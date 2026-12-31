@@ -134,6 +134,15 @@ export function noteRowsOf(db: DatabaseType, sessionId: string): Array<{ person:
   return db.prepare("SELECT person, at FROM session_note_people WHERE session_id = ? ORDER BY at, person").all(sessionId) as Array<{ person: string; at: string }>;
 }
 
+/** What a chat was copied from, kept for human notes: a copy can what its source can (specs/025-notes-canvas, FR-031). */
+export function recordNoteCopy(db: DatabaseType, source: string, copy: string): void {
+  db.prepare("INSERT OR IGNORE INTO session_note_copies (session_id, source_id) VALUES (?, ?)").run(copy, source);
+}
+
+export function noteCopySource(db: DatabaseType, sessionId: string): string | undefined {
+  return db.prepare("SELECT source_id FROM session_note_copies WHERE session_id = ?").pluck().get(sessionId) as string | undefined;
+}
+
 /**
  * Start the list of a session that is being made now (its own `createSession`, a copy, or the anchor of a connector account,
  * whose only people are the account its email names). Only this write may start a clean list: it is the one place that knows

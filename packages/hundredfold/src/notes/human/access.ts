@@ -1,42 +1,366 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { sessionHasOnlyPersonBehind, sessionStanding } from "../../calendar/privacy/personal-employees.js";
+import type { IncomingMessage } from "node:http";
+import type { AccountsRuntime } from "../../accounts/runtime.js";
+import { isActiveOwner, operatorMode } from "../../calendar/operator-mode.js";
+import { onlyPersonBehind, personalSlots, sessionStanding } from "../../calendar/privacy/personal-employees.js";
 import { personSlots, type Reader } from "../../calendar/privacy/readable.js";
 import { requesterOf } from "../../calendar/privacy/requesters.js";
-import { isRun } from "../../calendar/privacy/run-sessions.js";
+import { runOwner } from "../../calendar/privacy/run-sessions.js";
+import { BEHIND_UNKNOWN, BEHIND_UNRECORDED, noteCopySource } from "../../calendar/privacy/session-people.js";
+import { ACT_AS_HEADER, authSessionUserId, hasGatewayBearerAuth, verifiedAuthDeviceId } from "../../gateway/auth.js";
+import { CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../../mcp/identity.js";
+import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
+import { sessionScopeDepartment } from "../../sessions/session-scope.js";
+import { wireHeader, wireHeaderAliases } from "../../shared/wire-names.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
+import { peopleBehindChat, peopleBehindTodo } from "./chat-people.js";
 
 /**
- * Who may read a human note (specs/025-notes-canvas, P7), as far as the chats marked by one need it asked: a person reads
- * a note they own or are shared, and a chat reads it only through the one person it acts for. All of P7 and FR-031,
- * which takes this over, belongs in this module.
+ * Who may reach a human note (specs/025-notes-canvas: FR-009, FR-030 to FR-036, plan.md P7). This module is the one judge:
+ * routes, the live connection, tools, search, files and the chats a note marks all ask it, and none keeps a rule of its own.
+ *
+ * Whatever is not understood here is `none`: a chat of a kind not listed, a chat whose origin cannot be followed, a note
+ * with no row. Nothing is opened by default.
+ *
+ * Everything is judged when asked, from the rows as they are. The one thing kept is what `markedNoteReader` works out about
+ * a chat, for the length of the request or frame it was made for, so access taken back is gone on the next one.
  */
 
-/**
- * The person slots a chat reads notes with: those of the person it acts for with full access, while nobody else is behind
- * it. None for a scheduler run, a chat that acts on one board only, and a chat whose people are not recorded.
- */
-function slotsOfChat(db: DatabaseType, sessionId: string, employee: string | null): string[] {
-  if (isRun(db, sessionId)) return [];
-  const standing = sessionStanding(db, sessionId, employee);
-  const requester = requesterOf(db, sessionId);
-  if (standing.kind === "stray" || (requester && requester.scopeBoard !== null)) return [];
-  const person = standing.kind === "personal" ? standing.person : requester?.person;
-  if (person === undefined || !sessionHasOnlyPersonBehind(db, sessionId, person)) return [];
-  return personSlots(db, memberIdOf(person));
+export type NoteAccess = "none" | "read" | "edit" | "owner";
+
+/** Why a writer keeps a chat or a Todo from a note (FR-035). */
+export type ClosedBy = "somebody_else" | "not_recorded";
+
+interface Note {
+  id: string;
+  owner: string | null;
+  openToCompany: boolean;
+  locked: boolean;
+  deleted: boolean;
+  purged: boolean;
 }
 
-function slotsOfReader(db: DatabaseType, reader: Reader): readonly string[] {
-  if (reader.kind === "person") return reader.slots;
-  return reader.kind === "session" ? slotsOfChat(db, reader.sessionId, reader.employee) : [];
+function noteOf(db: DatabaseType, noteId: string): Note | undefined {
+  const row = db.prepare("SELECT owner, open_to_company AS open, locked, deleted_at AS deletedAt, purged_at AS purgedAt FROM human_notes WHERE id = ?")
+    .get(noteId) as { owner: string | null; open: number; locked: number; deletedAt: string | null; purgedAt: string | null } | undefined;
+  if (!row) return undefined;
+  return {
+    id: noteId, owner: row.owner, openToCompany: row.open === 1, locked: row.locked !== 0,
+    deleted: row.deletedAt !== null || row.purgedAt !== null, purged: row.purgedAt !== null,
+  };
+}
+
+/* ── People ─────────────────────────────────────────────────────────────────── */
+
+/** What whoever holds these person slots can do with a note: it is theirs, it is shared with them, or neither. */
+function ofPerson(db: DatabaseType, slots: readonly string[], note: Note): NoteAccess {
+  if (note.owner !== null && slots.includes(note.owner)) return "owner";
+  const roles = db.prepare("SELECT role FROM human_note_people WHERE note_id = ? AND person IN (SELECT value FROM json_each(?))")
+    .pluck().all(note.id, JSON.stringify(slots)) as string[];
+  if (roles.includes("edit")) return "edit";
+  return roles.includes("read") ? "read" : "none";
+}
+
+/** Whether a note's owner holds the owner role now, which only then lets the note be opened to agents or a department (FR-034). */
+function isInstanceOwner(db: DatabaseType, owner: string | null): owner is string {
+  if (owner === null) return false;
+  const userId = memberIdOf(owner);
+  return userId === undefined ? owner === OPERATOR_ASSIGNEE : isActiveOwner(db, userId);
+}
+
+const samePerson = (db: DatabaseType, left: string, right: string): boolean => left === right || personalSlots(db, left).includes(right);
+
+/* ── Which chat it is ───────────────────────────────────────────────────────── */
+
+interface Link {
+  id: string;
+  source: string;
+  sourceRef: string;
+  sessionKey: string | null;
+  employee: string | null;
+  parentId: string | null;
+  scopeDepartment: string | null;
+  /** The calendar a scheduler run planned. */
+  run: string | undefined;
+  /** What the chat is a copy of. */
+  copiedFrom: string | undefined;
+}
+
+/** Where a person's words start a chat: the app, its terminal view, and the connectors that stand for a person. */
+const PERSON_SOURCES: ReadonlySet<string> = new Set(["web", REMOTE_MCP_SESSION_SOURCE, "slack", "telegram", "discord", "whatsapp"]);
+/** Cron jobs, the board walk (which runs as cron) and both kinds of hook. */
+const UNATTENDED_SOURCES: ReadonlySet<string> = new Set(["cron", "hook"]);
+
+/** Any other source is not listed, a custom app's and the gateway's own checks among them, and reaches nothing. */
+function isListedKind(source: string, run: string | undefined): boolean {
+  if (source === "calendar") return run !== undefined;
+  return PERSON_SOURCES.has(source) || UNATTENDED_SOURCES.has(source);
+}
+
+/** A copy made before copies were recorded: it has the key a copy is given and keeps its source's ref. */
+const isUnrecordedCopy = (link: Link): boolean =>
+  link.copiedFrom === undefined && /^web:\d+$/.test(link.sessionKey ?? "") && link.sessionKey !== link.sourceRef;
+
+function linkOf(db: DatabaseType, sessionId: string): Link | undefined {
+  const row = db.prepare(`SELECT source, source_ref AS sourceRef, session_key AS sessionKey, employee, parent_session_id AS parentId,
+    scope_department AS scopeDepartment FROM sessions WHERE id = ?`)
+    .get(sessionId) as Omit<Link, "id" | "run" | "copiedFrom"> | undefined;
+  if (!row) return undefined;
+  const link: Link = { ...row, id: sessionId, run: runOwner(db, sessionId), copiedFrom: noteCopySource(db, sessionId) };
+  // A copy is of its source's kind, which is judged on the source: a copy of a run's chat plans no calendar itself.
+  const known = link.copiedFrom !== undefined || (isListedKind(link.source, link.run) && !isUnrecordedCopy(link));
+  return known && sessionStanding(db, sessionId, link.employee).kind !== "stray" ? link : undefined;
 }
 
 /**
- * Whether the reader may read the note. A purged or deleted note still answers, from the row and the people it leaves; a
- * note there is no row for is closed to everybody.
+ * The chat, then what it is a copy of or was started under, and so on to where it began. Undefined when any of them is gone,
+ * is of a kind not listed or is a stray: then nothing can be said of this one.
  */
-export function mayReadNote(db: DatabaseType, reader: Reader, noteId: string): boolean {
-  const slots = slotsOfReader(db, reader);
-  return slots.length > 0 && db.prepare(`SELECT 1 FROM human_notes note, json_each(?) slot WHERE note.id = ? AND (note.owner = slot.value
-      OR EXISTS (SELECT 1 FROM human_note_people shared WHERE shared.note_id = note.id AND shared.person = slot.value))`)
-    .get(JSON.stringify(slots), noteId) !== undefined;
+function lineageOf(db: DatabaseType, sessionId: string): Link[] | undefined {
+  const links: Link[] = [];
+  const seen = new Set<string>();
+  for (let id: string | null = sessionId; id !== null;) {
+    const link: Link | undefined = seen.has(id) ? undefined : linkOf(db, id);
+    if (!link) return undefined;
+    seen.add(id);
+    links.push(link);
+    id = link.copiedFrom ?? link.parentId;
+  }
+  return links;
+}
+
+/* ── Who it acts for ────────────────────────────────────────────────────────── */
+
+interface Acting { person: string; slots: string[] }
+
+/** The keys the gateway gives a chat it dispatched or woke on a Todo. */
+const TODO_CHAT_KEY = /^todo(-dispatcher)?:/;
+
+/**
+ * A person's own agent reads as its person, as for a private board. One dispatched or woken on a Todo is also "dispatched
+ * on a Todo", which reaches nothing through anybody: where two rows of FR-031 fit, the closed one holds.
+ */
+function ownAgentActing(db: DatabaseType, link: Link, person: string): Acting | undefined {
+  const boardOnly = TODO_CHAT_KEY.test(link.sourceRef) || (requesterOf(db, link.id)?.scopeBoard ?? null) !== null;
+  return boardOnly ? undefined : { person, slots: personalSlots(db, person) };
+}
+
+/** The person one chat acts for with full access by today's rules, judged by itself. */
+function ownActing(db: DatabaseType, link: Link): Acting | undefined {
+  if (link.run !== undefined || UNATTENDED_SOURCES.has(link.source)) return undefined;
+  const standing = sessionStanding(db, link.id, link.employee);
+  if (standing.kind === "personal") return ownAgentActing(db, link, standing.person);
+  const requester = requesterOf(db, link.id);
+  if (!requester || requester.scopeBoard !== null || requester.source === "calendar_run") return undefined;
+  return { person: requester.person, slots: personSlots(db, memberIdOf(requester.person)) };
+}
+
+/**
+ * From where the chat began down to it. A copy can what its source can. A spawned or delegated chat can no more than its
+ * parent: its own record must name the same person as the one above it.
+ */
+function actingThrough(db: DatabaseType, links: readonly Link[]): Acting | undefined {
+  let above: Acting | undefined;
+  for (const link of [...links].reverse()) {
+    if (link.copiedFrom !== undefined) continue;
+    const own = ownActing(db, link);
+    const bounded = link.parentId === null || (own !== undefined && above !== undefined && samePerson(db, above.person, own.person));
+    above = bounded ? own : undefined;
+  }
+  return above;
+}
+
+/* ── A chat and a note ──────────────────────────────────────────────────────── */
+
+interface Chat {
+  /** Everybody behind it (chat-people.ts). */
+  people: readonly string[];
+  acting: Acting | undefined;
+  /** The calendar of each scheduler run it comes from. */
+  runs: string[];
+  departments: string[];
+  employees: string[];
+}
+
+function chatOf(db: DatabaseType, sessionId: string): Chat | undefined {
+  const links = lineageOf(db, sessionId);
+  if (!links) return undefined;
+  return {
+    people: peopleBehindChat(db, sessionId),
+    acting: actingThrough(db, links),
+    runs: links.flatMap((link) => link.run ?? []),
+    departments: [...new Set(links.flatMap((link) => sessionScopeDepartment(link) ?? []))],
+    employees: links.flatMap((link) => link.employee ?? []),
+  };
+}
+
+/** Undefined while nobody but this person is behind these people, or nobody at all. */
+function writersBlock(db: DatabaseType, people: readonly string[], person: string): ClosedBy | undefined {
+  const others = people.filter((one) => !onlyPersonBehind(db, [one], person));
+  if (others.length === 0) return undefined;
+  return others.every((one) => one === BEHIND_UNRECORDED || one === BEHIND_UNKNOWN) ? "not_recorded" : "somebody_else";
+}
+
+interface Judged { access: NoteAccess; closedBy?: ClosedBy }
+
+const CLOSED: Judged = { access: "none" };
+
+/** "Through its person": what that person can, while nobody else is behind the chat. */
+function throughPerson(db: DatabaseType, chat: Chat, note: Note): Judged {
+  if (!chat.acting) return CLOSED;
+  const can = ofPerson(db, chat.acting.slots, note);
+  if (can === "none") return CLOSED;
+  const closedBy = writersBlock(db, chat.people, chat.acting.person);
+  return closedBy ? { access: "none", closedBy } : { access: can };
+}
+
+/** "Open notes": open to the company's agents, while nobody but the note's owner is behind the chat. */
+function asOpenNote(db: DatabaseType, chat: Chat, note: Note): Judged {
+  if (note.deleted || !note.openToCompany || !isInstanceOwner(db, note.owner)) return CLOSED;
+  const owner = note.owner;
+  // A scheduler run reaches open notes on its own calendar's owner alone.
+  if (!chat.runs.every((calendar) => samePerson(db, owner, calendar))) return CLOSED;
+  const closedBy = writersBlock(db, chat.people, owner);
+  return closedBy ? { access: "none", closedBy } : { access: "edit" };
+}
+
+/** A chat of a closed department needs the note opened to that department as well (FR-011), never instead. */
+function openedToDepartments(db: DatabaseType, departments: readonly string[], note: Note): boolean {
+  return departments.every((department) => isInstanceOwner(db, note.owner)
+    && db.prepare("SELECT 1 FROM human_note_departments WHERE note_id = ? AND department = ?").get(note.id, department) !== undefined);
+}
+
+/** A locked note (FR-009), or one somebody stopped the agent in (FR-021), is read and not changed. */
+function readOnly(db: DatabaseType, chat: Chat, note: Note): boolean {
+  return note.locked || db.prepare("SELECT 1 FROM human_note_stops WHERE note_id = ? AND employee IN (SELECT value FROM json_each(?))")
+    .get(note.id, JSON.stringify(chat.employees)) !== undefined;
+}
+
+/** An agent never has `owner`: what only a person may do is refused to it (FR-036). */
+function ofChat(db: DatabaseType, chat: Chat, note: Note): Judged {
+  if (!openedToDepartments(db, chat.departments, note)) return CLOSED;
+  const through = throughPerson(db, chat, note);
+  const open = asOpenNote(db, chat, note);
+  if (through.access === "none" && open.access === "none") {
+    const causes = [through.closedBy, open.closedBy];
+    return { access: "none", closedBy: causes.includes("somebody_else") ? "somebody_else" : causes.find(Boolean) };
+  }
+  const edits = [through.access, open.access].some((access) => access === "edit" || access === "owner");
+  return { access: edits && !readOnly(db, chat, note) ? "edit" : "read" };
+}
+
+/* ── The questions ──────────────────────────────────────────────────────────── */
+
+/**
+ * What the reader may do with a note now. A deleted note is its owner's alone, to restore it, and a purged one is nobody's.
+ */
+export function noteAccess(db: DatabaseType, reader: Reader, noteId: string): NoteAccess {
+  const note = noteOf(db, noteId);
+  if (!note || note.purged) return "none";
+  if (reader.kind === "person") {
+    const access = ofPerson(db, reader.slots, note);
+    return note.deleted && access !== "owner" ? "none" : access;
+  }
+  if (reader.kind !== "session" || note.deleted) return "none";
+  const chat = chatOf(db, reader.sessionId);
+  return chat ? ofChat(db, chat, note).access : "none";
+}
+
+/**
+ * Whether the reader may be given what carries a note: a chat that read it (FR-032). A deleted or purged note still answers,
+ * from the row and the people it leaves. Open notes no longer count once it is gone.
+ */
+export function markedNoteReader(db: DatabaseType, reader: Reader): (noteId: string) => boolean {
+  let chat: { facts: Chat | undefined } | undefined;
+  return (noteId) => {
+    const note = noteOf(db, noteId);
+    if (!note) return false;
+    if (reader.kind === "person") return ofPerson(db, reader.slots, note) !== "none";
+    if (reader.kind !== "session") return false;
+    chat ??= { facts: chatOf(db, reader.sessionId) };
+    return chat.facts !== undefined && ofChat(db, chat.facts, note).access !== "none";
+  };
+}
+
+export const mayReadMarked = (db: DatabaseType, reader: Reader, noteId: string): boolean => markedNoteReader(db, reader)(noteId);
+
+export type NoteSubject = { sessionId: string } | { todoId: string };
+
+/** The note asked about, or with none an open note of the asker's own: what "my notes" answers to. */
+function askedAbout(db: DatabaseType, slots: readonly string[], noteId: string | undefined): Note | undefined {
+  if (noteId !== undefined) return noteOf(db, noteId);
+  const owner = slots.includes(OPERATOR_ASSIGNEE) ? OPERATOR_ASSIGNEE : slots[0];
+  return owner === undefined ? undefined : { id: "", owner, openToCompany: true, locked: false, deleted: false, purged: false };
+}
+
+/** An agent on a Todo reaches only what is open, so there its writers are all that can be in the way. */
+function todoClosedBy(db: DatabaseType, todoId: string, note: Note): ClosedBy | undefined {
+  if (!note.openToCompany || !isInstanceOwner(db, note.owner)) return undefined;
+  if (db.prepare("SELECT 1 FROM work_items WHERE id = ?").get(todoId) === undefined) return undefined;
+  return writersBlock(db, peopleBehindTodo(db, todoId, null), note.owner);
+}
+
+/**
+ * Why a chat or a Todo's agents cannot reach a note because of who wrote what (FR-035), for the owner's own page. It is the
+ * same judgement, not a second one. Anybody but the note's owner is told nothing, and so is the owner when writers are not
+ * why. A chat that another account has written in no longer acts for its person at all (calendar/privacy/requesters.ts), so
+ * for a closed note there is no way in left to explain.
+ */
+export function whyClosed(db: DatabaseType, asker: Reader, subject: NoteSubject, noteId?: string): ClosedBy | undefined {
+  if (asker.kind !== "person") return undefined;
+  const note = askedAbout(db, asker.slots, noteId);
+  if (!note || note.deleted || note.owner === null || !asker.slots.includes(note.owner)) return undefined;
+  if ("todoId" in subject) return todoClosedBy(db, subject.todoId, note);
+  const chat = chatOf(db, subject.sessionId);
+  return chat && ofChat(db, chat, note).closedBy;
+}
+
+/* ── What only a person may do ──────────────────────────────────────────────── */
+
+export type PersonAction = "share" | "lock" | "unlock" | "delete" | "restore" | "open" | "close";
+
+export interface ActionRequest {
+  req: Pick<IncomingMessage, "headers" | "socket">;
+  home: string;
+  gatewayAuthToken: string | undefined;
+  /** `shouldRequireGatewayAuth` of the config as it is now. */
+  signInRequired: boolean;
+  /** `isSameOriginBrowserRequest` of this request. It counts only with sign-in off. */
+  sameOriginBrowser: boolean;
+  accounts: Pick<AccountsRuntime, "resolvePrincipal"> | undefined;
+}
+
+/** What an agent's tools, or the gateway replaying for somebody, put on a request. The app sends none of them. */
+const AGENT_HEADERS: readonly string[] = [CALLER_SESSION_HEADER, CALLER_SESSION_CAPABILITY_HEADER, TOOL_CALL_HEADER, ACT_AS_HEADER, wireHeader("session-id")]
+  .flatMap((header) => wireHeaderAliases(header.slice(wireHeader("").length)));
+
+/**
+ * The person slots of whoever is at the signed-in app this request comes from, and none for anything else.
+ *
+ * How the app is told from an agent: the app is a browser with a session cookie, and sends no other credential. An agent
+ * calls with its session's headers or with the gateway's token as a bearer, so either one is refused, whatever cookie comes
+ * with it. With sign-in off there is no cookie, and only a same-origin browser request on this machine is taken for the
+ * operator's app. A browser that is only paired names no account, and is refused while sign-in is required.
+ *
+ * It does not stop somebody with a shell on the machine, who can read the device store and forge either (spec, Assumptions).
+ */
+function appSlots(db: DatabaseType, from: ActionRequest): string[] {
+  const { headers } = from.req;
+  if (AGENT_HEADERS.some((name) => headers[name] !== undefined) || hasGatewayBearerAuth(headers, from.gatewayAuthToken)) return [];
+  const account = authSessionUserId(from.home, verifiedAuthDeviceId(headers, from.home));
+  if (account) return personSlots(db, account);
+  if (!from.signInRequired) return from.sameOriginBrowser && !operatorMode(db).closed ? [OPERATOR_ASSIGNEE] : [];
+  const principal = from.accounts?.resolvePrincipal(from.req);
+  return principal?.kind === "member" ? personSlots(db, principal.userId) : [];
+}
+
+/**
+ * The one question for FR-036: sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing it to
+ * agents or a department. Only the owner, at their own app. Opening is for an instance owner's note alone (FR-034).
+ */
+export function mayActOnNote(db: DatabaseType, from: ActionRequest, noteId: string, action: PersonAction): boolean {
+  const note = noteOf(db, noteId);
+  if (!note || note.purged || note.owner === null || !appSlots(db, from).includes(note.owner)) return false;
+  return action !== "open" || isInstanceOwner(db, note.owner);
 }

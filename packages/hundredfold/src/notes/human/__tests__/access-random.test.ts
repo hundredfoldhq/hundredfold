@@ -1,0 +1,277 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AccessWorld } from "./access-world.js";
+
+/**
+ * Random chats and notes against a plain model of FR-031 (specs/025-notes-canvas/spec.md) written from the spec's words and
+ * not from access.ts. A failure names its seed and round: `NOTE_ACCESS_SEED=<seed>` plays the same rounds again.
+ */
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-note-random-"));
+
+const ROUNDS = 250;
+const NOTES_A_ROUND = 6;
+const SEED = Number(process.env.NOTE_ACCESS_SEED ?? Math.floor(Math.random() * 2 ** 31));
+
+/* ── The model ──────────────────────────────────────────────────────────────── */
+
+type Who = "op" | "eve" | "mo";
+type Behind = Who | "nobody" | "unrecorded";
+type Kind = "app" | "connector" | "own" | "own-on-todo" | "dispatched" | "unattended" | "run" | "unlisted" | "spawned" | "copy";
+
+interface Model {
+  kind: Kind;
+  id: string;
+  behind: Set<Behind>;
+  /** The person the app or a connector started it for. */
+  startedBy?: Who;
+  /** Whose own agent it is. */
+  ownAgentOf?: Who;
+  closedDepartment: boolean;
+  calendar?: Who;
+  from?: Model;
+}
+
+interface Note { id: string; owner: Who; open: boolean; locked: boolean; read: Who[]; edit: Who[]; department: boolean }
+
+type Answer = "none" | "read" | "edit";
+
+const isInstanceOwner = (who: Who): boolean => who !== "mo";
+
+const lineage = (chat: Model): Model[] => (chat.from ? [chat, ...lineage(chat.from)] : [chat]);
+
+/** "Through its person": the middle column of the table, row by row. */
+function personOf(chat: Model): Who | undefined {
+  switch (chat.kind) {
+    case "app":
+    case "connector": return chat.startedBy;                      // "What that person can"
+    case "own": return chat.ownAgentOf;                           // "What its person can"
+    case "copy": return personOf(chat.from!);                     // "What its source can"
+    case "spawned": return spawnedPerson(chat);
+    case "own-on-todo":
+    case "dispatched":                                            // "Nothing"
+    case "unattended":
+    case "run":
+    case "unlisted": return undefined;
+  }
+}
+
+/** "What its parent can, and nothing if a person's own agent started it outside its department." */
+function spawnedPerson(chat: Model): Who | undefined {
+  const parent = personOf(chat.from!);
+  if (parent === undefined) return undefined;
+  const parentAgent = chat.from!.ownAgentOf;
+  if (parentAgent !== undefined && chat.ownAgentOf !== parentAgent) return undefined;
+  return chat.ownAgentOf === undefined || chat.ownAgentOf === parent ? parent : undefined;
+}
+
+const nobodyExcept = (chat: Model, who: Who): boolean => [...chat.behind].every((one) => one === who || one === "nobody");
+
+function personCan(who: Who, note: Note): Answer {
+  if (note.owner === who || note.edit.includes(who)) return "edit";
+  return note.read.includes(who) ? "read" : "none";
+}
+
+function answer(chat: Model, note: Note): Answer {
+  const all = lineage(chat);
+  if (all.some((one) => one.kind === "unlisted")) return "none";
+  if (all.some((one) => one.closedDepartment) && !(note.department && isInstanceOwner(note.owner))) return "none";
+  const person = personOf(chat);
+  let allowed: Answer = person !== undefined && nobodyExcept(chat, person) ? personCan(person, note) : "none";
+  const ownCalendar = all.every((one) => one.calendar === undefined || one.calendar === note.owner);
+  if (note.open && isInstanceOwner(note.owner) && ownCalendar && nobodyExcept(chat, note.owner)) allowed = "edit";
+  return allowed !== "none" && note.locked ? "read" : allowed;
+}
+
+/* ── The same chats, made with the gateway's own functions ──────────────────── */
+
+let w: AccessWorld;
+let world: typeof import("./access-world.js");
+let access: typeof import("../access.js");
+let registry: typeof import("../../../sessions/registry.js");
+let requesters: typeof import("../../../calendar/privacy/requesters.js");
+let sessionPeople: typeof import("../../../calendar/privacy/session-people.js");
+let writes: typeof import("../../../calendar/privacy/people-writes.js");
+let marks: typeof import("../../../calendar/privacy/marks.js");
+let chatPeople: typeof import("../chat-people.js");
+let runs: typeof import("../../../calendar/runs/store.js");
+
+beforeAll(async () => {
+  world = await import("./access-world.js");
+  w = await world.startAccessWorld();
+  await world.ownAgent(w.h, "butler", "mo-desk", w.moSlot);
+  access = await import("../access.js");
+  registry = await import("../../../sessions/registry.js");
+  requesters = await import("../../../calendar/privacy/requesters.js");
+  sessionPeople = await import("../../../calendar/privacy/session-people.js");
+  writes = await import("../../../calendar/privacy/people-writes.js");
+  marks = await import("../../../calendar/privacy/marks.js");
+  chatPeople = await import("../chat-people.js");
+  runs = await import("../../../calendar/runs/store.js");
+}, 120_000);
+afterAll(async () => { await w?.h.close(); });
+
+let state = SEED;
+/** mulberry32: small, seeded and the same everywhere. */
+function random(): number {
+  state = (state + 0x6d2b79f5) | 0;
+  let t = Math.imul(state ^ (state >>> 15), 1 | state);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+}
+const pick = <T,>(from: readonly T[]): T => from[Math.floor(random() * from.length)]!;
+const chance = (p: number): boolean => random() < p;
+
+const slot = (who: Who): string => (who === "op" ? "@operator" : who === "eve" ? w.eve.slot : w.moSlot);
+const stored = (behind: Behind): string => (behind === "nobody" || behind === "unrecorded" ? behind : slot(behind));
+const listOf = (behind: Iterable<Behind>) => sessionPeople.asNoteBehind([...behind].map(stored));
+const WRITERS: ReadonlyArray<readonly Behind[]> = [["nobody"], ["op"], ["op"], ["op"], ["eve"], ["mo"], ["unrecorded"], ["op", "mo"], ["op", "eve"]];
+const PEOPLE: readonly Who[] = ["op", "op", "eve", "mo"];
+
+interface Row { source?: string; employee: string; parent?: string; writers: readonly string[] }
+
+function create({ source, employee, parent, writers: by }: Row): string {
+  const ref = `random:${random()}`;
+  const list = parent ? sessionPeople.joinNoteBehind(by, chatPeople.peopleBehindChat(w.h.db, parent)) : sessionPeople.asNoteBehind(by);
+  return registry.createSession({
+    engine: "claude", source: source ?? "web", sourceRef: ref, sessionKey: ref, employee,
+    people: [...list] as [string], noteBehind: list, ...(parent ? { parentSessionId: parent } : {}),
+  } as Parameters<typeof registry.createSession>[0]).id;
+}
+
+const actsFor = (id: string, person: Who, source: "started" | "connector" | "dispatch" | "calendar_run", scopeBoard: string | null = null) =>
+  requesters.recordRequester(w.h.db, id, { person: slot(person), source, scopeBoard });
+
+const AGENT_OF: Record<string, Who | undefined> = { aide: "op", butler: "mo" };
+
+function model(kind: Kind, id: string, behind: readonly Behind[], employee: string, more: Partial<Model> = {}): Model {
+  const own = AGENT_OF[employee];
+  return {
+    kind, id, ownAgentOf: own, closedDepartment: employee === "sealer",
+    // A person's own agent has its person behind every chat it has.
+    behind: new Set([...behind, ...(own ? [own] : []), ...(more.from?.behind ?? [])]), ...more,
+  };
+}
+
+const ordinary = (): string => (chance(0.12) ? "sealer" : "alice");
+
+const ROOTS: Array<(behind: readonly Behind[]) => Model> = [
+  (behind) => {
+    const employee = ordinary();
+    const person = pick(PEOPLE);
+    const id = create({ employee, writers: behind.map(stored) });
+    actsFor(id, person, "started");
+    return model("app", id, behind, employee, { startedBy: person });
+  },
+  (behind) => {
+    const id = create({ source: pick(["slack", "telegram", "discord", "whatsapp"]), employee: "alice", writers: behind.map(stored) });
+    actsFor(id, "op", "connector");
+    return model("connector", id, behind, "alice", { startedBy: "op" });
+  },
+  (behind) => {
+    const employee = pick(["aide", "aide", "butler"]);
+    return model("own", create({ employee, writers: behind.map(stored) }), behind, employee);
+  },
+  (behind) => {
+    const employee = pick(["aide", "butler"]);
+    const ref = `todo:ENG-1:${employee}:${random()}`;
+    const id = registry.createSession({ engine: "claude", source: "web", sourceRef: ref, sessionKey: ref, employee,
+      people: behind.map(stored) as [string], noteBehind: listOf(behind) }).id;
+    return model("own-on-todo", id, behind, employee);
+  },
+  (behind) => {
+    const employee = ordinary();
+    const id = create({ employee, writers: behind.map(stored) });
+    actsFor(id, pick(PEOPLE), "dispatch", "ops");
+    return model("dispatched", id, behind, employee);
+  },
+  (behind) => {
+    const id = create({ source: pick(["cron", "hook"]), employee: "alice", writers: behind.map(stored) });
+    if (chance(0.3)) actsFor(id, pick(PEOPLE), "started");
+    return model("unattended", id, behind, "alice");
+  },
+  (behind) => {
+    const calendar = pick(PEOPLE);
+    const id = create({ source: "calendar", employee: "alice", writers: behind.map(stored) });
+    actsFor(id, calendar, "calendar_run");
+    const run = runs.insertRun(w.h.db, { owner: slot(calendar), trigger: "manual", status: "applied", fingerprint: "f", startedAt: world.AT } as never);
+    runs.updateRun(w.h.db, run, { sessionId: id });
+    return model("run", id, behind, "alice", { calendar });
+  },
+  (behind) => {
+    const id = create({ source: pick(["app", "held-check", "unheard-of"]), employee: "alice", writers: behind.map(stored) });
+    if (chance(0.5)) actsFor(id, pick(PEOPLE), "started");
+    return model("unlisted", id, behind, "alice");
+  },
+];
+
+/** A child, as the spawn and delegation routes record one. */
+function spawn(parent: Model, behind: readonly Behind[]): Model {
+  const employee = pick(["alice", "alice", "alice", "aide", "butler", "sealer"]);
+  const id = create({ employee, parent: parent.id, writers: behind.map(stored) });
+  requesters.recordRequester(w.h.db, id, requesters.requesterFromCaller(w.h.db, { kind: "session", callerId: parent.id }, () => undefined, employee));
+  return model("spawned", id, behind, employee, { from: parent });
+}
+
+/** A copy, as the duplicate route records one. A held chat is not copied. */
+function copy(source: Model): Model {
+  if (source.ownAgentOf === "mo") return source;
+  const by = pick(["op", "op", "eve"] as const);
+  registry.updateSession(source.id, { engineSessionId: "thread" });
+  const id = registry.duplicateSession(source.id).session.id;
+  marks.copyMarks(w.h.db, source.id, id);
+  writes.recordCopy(w.h.db, source.id, id, [slot(by)], listOf([by]));
+  actsFor(id, by, "started");
+  const employee = registry.getSession(source.id)!.employee!;
+  return model("copy", id, [by], employee, { from: source, closedDepartment: employee === "sealer" });
+}
+
+function randomChat(): Model {
+  let chat = pick(ROOTS)(pick(WRITERS));
+  for (let step = Math.floor(random() * 3); step > 0; step--) chat = chance(0.55) ? spawn(chat, pick(WRITERS)) : copy(chat);
+  // A heartbeat, a scheduled message or a child's reply lands in it, and it is judged again.
+  if (chance(0.3)) {
+    const behind = pick(WRITERS);
+    writes.recordWriters(w.h.db, chat.id, behind.map(stored), listOf(behind));
+    behind.forEach((one) => chat.behind.add(one));
+  }
+  return chat;
+}
+
+function randomNote(): Note {
+  const owner = pick(PEOPLE);
+  const others = (["op", "eve", "mo"] as const).filter((who) => who !== owner);
+  const read = others.filter(() => chance(0.4));
+  const edit = others.filter((who) => !read.includes(who) && chance(0.2));
+  const note = { owner, open: chance(0.5), locked: chance(0.15), read, edit, department: chance(0.4) };
+  const id = world.makeNote(w.h, {
+    owner: slot(owner), open: note.open, locked: note.locked, read: read.map(slot), edit: edit.map(slot),
+    departments: note.department ? ["sealed"] : [],
+  });
+  return { ...note, id };
+}
+
+const described = (chat: Model): string => lineage(chat)
+  .map((one) => `${one.kind}{behind ${[...one.behind].join("+")}${one.startedBy ? `, for ${one.startedBy}` : ""}${one.ownAgentOf ? `, ${one.ownAgentOf}'s agent` : ""}${one.closedDepartment ? ", closed department" : ""}${one.calendar ? `, calendar ${one.calendar}` : ""}}`)
+  .join(" from ");
+
+describe("random chats and notes against FR-031", () => {
+  it("answers as the model does", () => {
+    console.info(`note access rounds: NOTE_ACCESS_SEED=${SEED}`);
+    const seen = new Map<Answer, number>();
+    for (let round = 0; round < ROUNDS; round++) {
+      const chat = randomChat();
+      for (let n = 0; n < NOTES_A_ROUND; n++) {
+        const note = randomNote();
+        const expected = answer(chat, note);
+        const got = access.noteAccess(w.h.db, { kind: "session", sessionId: chat.id, employee: null }, note.id);
+        expect(got, `seed ${SEED}, round ${round}: ${described(chat)} on ${JSON.stringify(note)}`).toBe(expected);
+        seen.set(expected, (seen.get(expected) ?? 0) + 1);
+      }
+    }
+    // The rounds reach all three answers, or they prove little.
+    for (const one of ["none", "read", "edit"] as const) expect(seen.get(one) ?? 0, one).toBeGreaterThan(ROUNDS / 25);
+  }, 60_000);
+});
