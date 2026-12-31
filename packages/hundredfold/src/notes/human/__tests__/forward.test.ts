@@ -515,6 +515,48 @@ describe("what the live document does with what the step says", () => {
     expect(words(note)).toEqual({ task: "milk and eggs" })
   })
 
+  it.each([
+    ["a change of kind", (note: LiveNote) => agentDoes(note, intoTask("first", "task")), "task"],
+    ["a join", (note: LiveNote) => apply(note, new Page(note, BEN).make(join("note-top", "first")), BEN), "note-top"],
+  ] as const)(
+    "undoes, after %s, what they typed late with what they typed around it, the replacement undone in between",
+    async (_name, replaces, into) => {
+      const note = fresh((doc) => {
+        children(doc, "note").delete(0, 1)
+        addParagraph(doc, "note-top", "top ")
+        children(doc, "note").push(["first"])
+        addParagraph(doc, "second", "bread")
+      })
+      const ann = new Page(note)
+      const held = [typing(" rye", "second"), typing(" and eggs"), typing(" rolls", "second")].flatMap((edit) => ann.make(edit))
+      await replaces(note)
+      const before = words(note)
+      const replacement = history.length - 1
+      // Where the words are after an undo of the replacement is that undo's affair; here, how often.
+      const typedLate = (): number => Object.values(words(note)).join("|").split(" and eggs").length - 1
+      apply(note, [Y.mergeUpdates(held)])
+      const own = history.length - 1
+      expect(own).toBe(replacement + 1)
+      const after = words(note)
+      expect(after[into]).toContain("milk and eggs")
+      expect(after.second).toBe("bread rye rolls")
+
+      await undone(note, own)
+      expect(words(note)).toEqual(before)
+      await undone(note, history.length - 1)
+      expect(words(note)).toEqual(after)
+
+      await undone(note, replacement)
+      expect(typedLate()).toBe(1)
+      await undone(note, own)
+      expect(typedLate()).toBe(0)
+      expect(words(note).second).toBe("bread")
+      await undone(note, history.length - 1)
+      expect(typedLate()).toBe(1)
+      expect(words(note).second).toBe("bread rye rolls")
+    },
+  )
+
   it("leaves a record that does no harm where the database will not take the sender's own write", async () => {
     const note = fresh()
     const heard: Unplaced[] = []
