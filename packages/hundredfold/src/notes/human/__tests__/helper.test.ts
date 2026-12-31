@@ -67,6 +67,23 @@ const endsAt = (kind: ToHelper["kind"], id: string, how: "crash" | "memory" | "s
   faults.dies = (message) => (message.kind === kind && message.note === id ? { how } : undefined)
 }
 
+describe("work that throws after it has begun to write", () => {
+  it("leaves the stored note, the pages and the next work as if it had never run", async () => {
+    const { id, note } = await fresh()
+    let heard = 0
+    note.listen({ changed: () => void heard++ }, PERSON)
+    const broken = writing((doc) => {
+      textOf(doc, "first").insert(0, "half ")
+      throw new Error("broke off")
+    })
+    await expect(note.write(PERSON, broken, yes)).rejects.toThrow("broke off")
+    await pass(1_000)
+    expect([heard, words(onDisk(db, id)), words(await loaded(note))]).toEqual([0, "", ""])
+    await note.write(PERSON, writing((doc) => ({ result: textOf(doc, "first").insert(0, "next ") })), yes)
+    expect([words(onDisk(db, id)), words(await loaded(note))]).toEqual(["next ", "next "])
+  })
+})
+
 describe("a helper that ends", () => {
   it("is followed by one that is given what was accepted and not yet written", async () => {
     const { id, note } = await fresh()

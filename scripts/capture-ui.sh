@@ -75,7 +75,7 @@ if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && { [[ $# 
   export HUNDREDFOLD_CAPTURE_SEED_ORG=1
 fi
 # Skills, cron and notes screens read their own fixtures (seed-pages.mjs), written the same way.
-if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && { [[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -Eq '^(skills|skill-detail|cron|cron-detail|notes|notes-editor|hooks)$'; }; then
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && { [[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -Eq '^(skills|skill-detail|cron|cron-detail|notes|notes-editor|notes-tabs|notes-phone-tabs|hooks)$'; }; then
   export HUNDREDFOLD_CAPTURE_SEED_PAGES=1
 fi
 # The Cron page's repeating Todos that start an agent need the calendar on, the seeded org (whom they start), the cron fixtures and the series (seed.mjs).

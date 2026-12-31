@@ -7,6 +7,7 @@ import {
   type SplitLayout,
 } from './split-layout'
 import { isUnknownTabId } from '@/components/shell/tabs/registry'
+import { parseNoteTabId } from '@/routes/notes/note-address'
 
 /** Its own key: the upstream working set keeps `hundredfold-chat-working-set`, which this layout also
  * writes (as its projection) so the two never disagree about membership.
@@ -29,9 +30,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** previewTab survives only when it names one of the group's tabs. */
-function withRevivedPreview(group: LayoutGroup, previewTab: unknown): LayoutGroup {
-  return typeof previewTab === 'string' && group.tabs.includes(previewTab) ? { ...group, previewTab } : group
+/** A preview mark survives only when it names one of the group's tabs, and the notes' only a note's. */
+function withRevivedPreview(group: LayoutGroup, previewTab: unknown, previewNote: unknown): LayoutGroup {
+  const held = (id: unknown): id is string => typeof id === 'string' && group.tabs.includes(id)
+  return {
+    ...group,
+    ...(held(previewTab) ? { previewTab } : {}),
+    ...(held(previewNote) && parseNoteTabId(previewNote) ? { previewNote } : {}),
+  }
 }
 
 function reviveGroup(value: Record<string, unknown>, id: string, seenSessions: Set<string>): LayoutNode | null {
@@ -44,7 +50,7 @@ function reviveGroup(value: Record<string, unknown>, id: string, seenSessions: S
   }
   if (tabs.length === 0) return null
   const activeTab = typeof value.activeTab === 'string' && tabs.includes(value.activeTab) ? value.activeTab : tabs[0]
-  return withRevivedPreview({ type: 'group', id, tabs, activeTab }, value.previewTab)
+  return withRevivedPreview({ type: 'group', id, tabs, activeTab }, value.previewTab, value.previewNote)
 }
 
 function reviveSplit(value: Record<string, unknown>, id: string, seenSessions: Set<string>, seenIds: Set<string>): LayoutNode | null {

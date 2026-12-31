@@ -651,17 +651,12 @@
       "max-depth",
       "max-lines-per-function"
     ],
-    "packages/web/src/routes/notes/note-list.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/routes/notes/note-mic.tsx": [
       "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/notes/page.tsx": [
-      "complexity",
-      "max-lines-per-function",
-      "typescript/no-floating-promises"
+      "max-lines-per-function"
     ],
     "packages/web/src/routes/org/page.tsx": [
       "max-lines-per-function"

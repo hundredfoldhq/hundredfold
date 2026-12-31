@@ -139,3 +139,21 @@ export function onDisk(db: Database, noteId: string): Y.Doc {
   blocks(doc)
   return doc
 }
+
+/** Each character of `text` with its marks, read off the items: the library's own delta drops a mark named `__proto__`. */
+export function marksIn(text: Y.Text): string[] {
+  const marks = new Map<string, unknown>()
+  const found: string[] = []
+  for (let item = text._start; item; item = item.right) {
+    const { content } = item
+    if (item.deleted) continue
+    if (content instanceof Y.ContentFormat) {
+      if (content.value === null) marks.delete(content.key)
+      else marks.set(content.key, content.value)
+    }
+    if (!(content instanceof Y.ContentString)) continue
+    const on = [...marks].map(([key, value]) => `${key}=${JSON.stringify(value)}`).sort().join()
+    found.push(...[...content.str].map((char) => (on ? `${char}[${on}]` : char)))
+  }
+  return found
+}

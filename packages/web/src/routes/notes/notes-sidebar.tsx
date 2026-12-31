@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { PenSquare } from "@/components/ui/icon"
 import { dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
@@ -8,25 +8,32 @@ import { useTabState } from "@/components/shell/tabs/tab-state"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { FolderRows } from "./note-folders"
 import { CreateError, NoteRows, SearchField } from "./note-list"
-import { buildNotesPath, loadLastNotesLocation, parseNotesLocation, type NotesLocation } from "./notes-route"
+import { noteAt, noteHref } from "./note-address"
+import { parseNotesLocation, type NotesLocation } from "./notes-route"
 import { useCreateNote, useNotes } from "./use-notes"
 import { notesIn } from "./visible-notes"
 
 const NOTES_TAB_ID = routeTabFor({ pathname: "/notes", search: "" })!.tabId
 
-/** What the Notes tab is showing, open or not: the note the list marks as current, and its folder. */
+/** The list the Notes tab is showing, open or not. */
 function useNotesTabLocation(): NotesLocation {
   const state = useTabState(NOTES_TAB_ID)
   return useMemo(() => parseNotesLocation(tabPath(NOTES_TAB_ID, state) ?? "/notes"), [state])
 }
 
-/** The folder whose notes the sidebar lists. Picking one only filters the list; when the tab moves to another note or
+/** The open note is the one in the tab in front, which is what the address names. */
+function useOpenNotePath(): string | null {
+  const front = noteAt(useLocation().pathname)
+  return front?.kind === "agent" ? front.path : null
+}
+
+/** The folder whose notes the sidebar lists. Picking one only filters the list; when the Notes tab moves to another
  *  folder, the sidebar follows it. */
 function useSidebarFolder(tab: NotesLocation) {
-  const [folder, setFolder] = useState(() => (tab.listOpen ? tab.folder : loadLastNotesLocation()?.folder ?? null))
+  const [folder, setFolder] = useState(() => tab.folder)
   useEffect(() => {
     if (tab.listOpen) setFolder(tab.folder)
-  }, [tab.folder, tab.listOpen, tab.notePath])
+  }, [tab.folder, tab.listOpen])
   return [folder, setFolder] as const
 }
 
@@ -44,11 +51,12 @@ function SidebarTop({ onNew }: { onNew: () => void }) {
 
 /**
  * The Notes section's sidebar, on the same panel as the chat, consoles and calendar lists: folders, then the notes of the
- * one picked, with search and New note. Picking a note opens it in the Notes tab.
+ * one picked, with search and New note. Picking a note opens it in its own tab.
  */
 export default function NotesSidebar() {
   const navigate = useNavigate()
   const tab = useNotesTabLocation()
+  const openPath = useOpenNotePath()
   const [picked, setFolder] = useSidebarFolder(tab)
   const [query, setQuery] = useState("")
   const notesQuery = useNotes(query)
@@ -62,12 +70,10 @@ export default function NotesSidebar() {
   // rows the gateway answers with are the folders of the matches, not the folders there are.
   const listed = query ? null : folder
 
-  const open = (notePath: string, under: string | null) => { void navigate(buildNotesPath({ folder: under, notePath, listOpen: true })) }
-
   async function createNewNote() {
     // A refusal is shown from `createNote.error`, so there is nothing to do with it here.
     const created = await createNote.mutateAsync({ title: "New Note", body: "", ...(folder !== null ? { folder } : {}) }).catch(() => null)
-    if (created) open(created.note.path, folder)
+    if (created) void navigate(noteHref({ kind: "agent", path: created.note.path }))
   }
 
   return (
@@ -84,11 +90,10 @@ export default function NotesSidebar() {
       <div role="group" aria-label="Note list" className="mt-2 min-h-0 flex-1 overflow-y-auto border-t border-[var(--separator)] px-2 pb-3 pt-2">
         <NoteRows
           notes={notesIn(notes, listed)}
-          selectedPath={tab.notePath}
+          selectedPath={openPath}
           query={query}
           loading={notesQuery.isPending}
           error={notesQuery.isError}
-          onSelect={(notePath) => open(notePath, listed)}
         />
       </div>
     </aside>

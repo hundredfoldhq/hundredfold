@@ -60,6 +60,8 @@ export interface Seen {
 export interface Part {
   by: Author | undefined
   made: Uint8Array[]
+  /** What is reported in its place if it cannot be committed. */
+  otherwise?: Unplaced[]
 }
 
 export interface AppliedUpdate extends Seen {

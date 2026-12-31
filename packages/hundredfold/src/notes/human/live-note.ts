@@ -526,30 +526,48 @@ export class Note {
     throw new Refused("denied")
   }
 
-  private take(result: AppliedUpdate, by: Author, from: Listener | undefined): Applied {
+  private async take(result: AppliedUpdate, by: Author, from: Listener | undefined): Promise<Applied> {
     this.count(from, nameOf(by), result.writers)
     const late = result.late.flatMap((part) => part.made)
+    let unplaced = result.unplaced
     if (!result.made.length && !late.length) {
       this.owed = true
       this.seen(result, this.seq)
       this.scheduleWrite()
-    } else {
-      this.keep(result, late, by, from)
+    } else if (!this.keep(result, late, by, from)) {
+      await this.withdraw(late.length, nameOf(by))
+      unplaced = [...unplaced, ...result.late.flatMap((part) => part.otherwise ?? [])]
     }
-    this.tellUnplaced(result.unplaced)
+    this.tellUnplaced(unplaced)
     this.treeSeen()
     return { seq: this.seq }
   }
 
-  private keep(result: AppliedUpdate, late: Uint8Array[], by: Author, from: Listener | undefined): void {
+  /** False if what was written for late words could not be committed, along with the update it came with. */
+  private keep(result: AppliedUpdate, late: Uint8Array[], by: Author, from: Listener | undefined): boolean {
     const writer = [...result.late].reverse().find((part) => part.by)?.by ?? by
     // What code wrote for late words is committed before anybody hears of it.
     const committed = late.length ? (): void => this.tellChanged(late, undefined) : undefined
     this.accept([...result.made, ...late], nameOf(writer), committed)
     this.seen(result, this.seq)
     this.tellChanged(result.made, from)
-    if (late.length) this.flush()
-    else this.scheduleWrite()
+    if (late.length) return this.flush()
+    this.scheduleWrite()
+    return true
+  }
+
+  /**
+   * Takes out what was written for late words, which the database would not have. The update stays, to be written, and
+   * the document is loaded again without the rest.
+   */
+  private async withdraw(parts: number, person: string): Promise<void> {
+    if (this.unwritten.trim(parts, person)) this.seq--
+    this.drop()
+    try {
+      await this.load(person)
+    } catch (error) {
+      logger.warn(`Note ${this.id} could not be loaded again: ${String(error)}`)
+    }
   }
 
   private count(from: Listener | undefined, person: string, writers: number): void {

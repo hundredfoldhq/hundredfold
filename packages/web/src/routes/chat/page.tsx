@@ -190,7 +190,7 @@ function ChatPage() {
   // The rail's section (plan D10): the chat list shows for Chats, the consoles list for Consoles; a page is no section.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
-  const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState, show: workingSet.split.show }), [focusedTabId, workingSet.setTabState, workingSet.split.show])
+  const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState, show: workingSet.split.show, keep: workingSet.split.keep }), [focusedTabId, workingSet.setTabState, workingSet.split.show, workingSet.split.keep])
   const chatsSection = shellSection.section === CHATS_SECTION
   // The ribbon's toggle folds the sidebar the section shows.
   const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])

@@ -14,7 +14,10 @@ import {
 import { ChangeRecorder } from "../change-record.js"
 import { takenOut } from "../taken-out.js"
 
-vi.mock("../taken-out.js", () => ({ takenOut: vi.fn(() => ({ late: [], unseen: new Set() })) }))
+vi.mock("../taken-out.js", async (original) => ({
+  ...(await original<typeof import("../taken-out.js")>()),
+  takenOut: vi.fn(() => ({ late: [], unseen: new Set() })),
+}))
 
 vi.mock("../repair.js", async (original) => {
   const repair = await original<typeof import("../repair.js")>()
@@ -226,7 +229,7 @@ describe("letting go and loading", () => {
 
   it("does nothing until a note is opened", async () => {
     const timers = vi.getTimerCount()
-    await testNotes(db).close()
+    await await testNotes(db).close()
     expect(vi.getTimerCount()).toBe(timers)
   })
 })
@@ -393,7 +396,14 @@ describe("what a page sends", () => {
     expect(saved).toEqual([(first as { seq: number }).seq])
   })
 
+  /** For what is about size alone: the step for late words has each update recorded, which takes seconds for megabytes. */
+  const withoutTheStep = async (): Promise<void> => {
+    await live.close()
+    live = testNotes(db, { afterUpdate: undefined })
+  }
+
   it("is refused when it takes the words past 2 MB, and taken when it makes them fewer", async () => {
+    await withoutTheStep()
     const { note, page } = await fresh()
     const big = "x".repeat(1024 * 1024)
     expect((await page.send(note, type(big)))[0]).toHaveProperty("seq")
@@ -430,7 +440,8 @@ describe("what a page sends", () => {
     children(doc, "note").push(["first"])
     db.prepare("INSERT INTO human_note_updates (note_id, seq, data) VALUES (?, 1000, ?)")
       .run(id, Buffer.from(Y.encodeStateAsUpdate(doc, vector)))
-    live = testNotes(db)
+    // About size alone too, so without the step, which records each update and takes seconds for megabytes.
+    live = testNotes(db, { afterUpdate: undefined })
     const again = live.open(id)
     const page = await Page.open(again)
     expect((await page.send(again, type("more")))[0]).toEqual({ refused: "large" })
@@ -549,16 +560,19 @@ describe("the step for words that arrive late", () => {
     add.mockRestore()
   })
 
-  it("is run for an update that only deletes, and not for one sent again", async () => {
+  it("is run for an update that only deletes or names deletions, and not for one sent again that does neither", async () => {
     let runs = 0
     await live.close()
     live = testNotes(db, { afterUpdate: () => void runs++ })
     const { note, page } = await fresh()
-    await page.send(note, type("typed"))
+    const [typed] = page.make(type("typed"))
+    await note.apply(typed, PERSON)
+    await note.apply(typed, PERSON)
+    expect(runs).toBe(1)
     await page.send(note, (doc) => textOf(doc, "first").delete(0, 2))
     expect(runs).toBe(2)
     await note.apply(Y.encodeStateAsUpdate(page.doc), PERSON)
-    expect(runs).toBe(2)
+    expect(runs).toBe(3)
   })
 
   it("tells whose words went in a block that somebody who had not seen them deleted", async () => {

@@ -12,6 +12,10 @@ it. That way you can look through the list without filling the window with tabs.
 
 A preview becomes an ordinary tab when you double-click it or send a message in it.
 
+A [note](notes.md) opens in a tab of its own in the same way. It is a preview until you double-click it or type in it, and the
+next note you open replaces it. Notes and chats have a preview each, so opening a note never replaces a chat. Drag a note from
+the list to a row of tabs to open it there, or to the edge of a pane to put it beside what you are reading.
+
 - To close a tab, press its **×** or click it with the middle mouse button.
 - To keep a tab for good, right-click it and choose **Pin tab**. Pinned tabs sit first and stay open when you close all tabs.
 - To bring back a tab you closed, open the [command palette](search.md#run-a-command) and run **Reopen Closed Tab**.

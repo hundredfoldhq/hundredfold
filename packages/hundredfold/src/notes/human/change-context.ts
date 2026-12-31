@@ -106,6 +106,8 @@ export class UndoContext {
     this.added = new Set(record.steps.flatMap((step) => step.added.map((block) => block.id)))
     for (const change of [record, ...later]) {
       expand(change.copies, this.copies)
+      // The write that made these states them too: this is for a caller whose `later` leaves it out.
+      expand(change.carried ?? [], this.copies)
       for (const [old, fresh] of change.replaced) if (change !== record) this.renames.set(old, fresh)
     }
     this.taken = takenBy(record)
@@ -267,21 +269,26 @@ export class UndoContext {
 
   private rememberMoves(taken: Set<string>): void {
     const putIn = new Set(this.record.steps.flatMap((step) => spanIds(step.puts).map(unitKey)))
-    for (const [client, clock, toClient, toClock, length] of this.record.copies) {
+    // By each copy of something the change took out, what it was made of.
+    const sources = new Map<string, UnitId>()
+    for (const [client, clock, toClient, toClock, length] of allCopies(this.record)) {
       for (let i = 0; i < length; i++) {
-        const key = unitKey([client, clock + i])
-        const to: UnitId = [toClient, toClock + i]
-        if (this.stayed.has(unitKey(to))) continue
-        // A copy of a copy is still the older text: split twice, or converted twice, in one change.
-        const original = this.movedByChange.get(key) ?? (putIn.has(key) ? null : ([client, clock + i] as UnitId))
-        if (original && taken.has(key)) this.movedByChange.set(unitKey(to), original)
+        const from: UnitId = [client, clock + i]
+        const to = unitKey([toClient, toClock + i])
+        if (!this.stayed.has(to) && taken.has(unitKey(from))) sources.set(to, from)
       }
+    }
+    // A copy of a copy is still the older text: split twice, or converted twice, in one change. It is followed back in
+    // whatever order the copies are listed: one made afterwards (`carried`) can be what the change moved on.
+    for (const [to, from] of sources) {
+      const original = followIn(sources, from)
+      if (!putIn.has(unitKey(original))) this.movedByChange.set(to, original)
     }
   }
 
   private rememberCopies(taken: Set<string>): void {
     const originals: UnitId[] = []
-    for (const [client, clock, , , length] of this.record.copies) {
+    for (const [client, clock, , , length] of allCopies(this.record)) {
       append(originals, spanIds([[client, clock, length]]))
     }
     const found = this.locate(originals.map((id) => this.follow(id)))
@@ -292,6 +299,9 @@ export class UndoContext {
     }
   }
 }
+
+/** The copies the change made, and those made since of what it took out unseen. */
+const allCopies = ({ copies, carried }: ChangeRecord): Copy[] => (carried ? [...copies, ...carried] : copies)
 
 /** Everything the change removed from a sequence, whether by itself or with its block. */
 function takenBy(record: ChangeRecord): Set<string> {

@@ -48,6 +48,21 @@ export class Unwritten {
     this.words = undefined
   }
 
+  /**
+   * Takes the last `count` parts back out of the newest, which is then by `by`, with what waited to be told of them.
+   * Answers with whether nothing is left of it, in which case it is gone.
+   */
+  trim(count: number, by: string): boolean {
+    const unit = this.units.at(-1)!
+    unit.made = unit.made.slice(0, -count)
+    unit.by = by
+    unit.committed = undefined
+    this.words = undefined
+    if (unit.made.length) return false
+    this.units.pop()
+    return true
+  }
+
   /** The words of the note as it is with everything up to `through`. */
   read(text: SearchText, through: number): void {
     this.words = { text, through }

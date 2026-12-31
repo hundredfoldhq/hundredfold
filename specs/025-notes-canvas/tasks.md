@@ -98,7 +98,7 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
-- [ ] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and
+- [x] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and
       copy the text, and the record says which character became which (T001). So when an update puts text beside characters
       that were copied, the gateway puts that text beside their copies, under the name of whoever typed it. Before T022.
       It forwards words only along the links of the record. Words typed offline are not forwarded across a copy the record
@@ -139,6 +139,9 @@ Nothing shows a note until this stage is reviewed.
       are counted for each person too, not only for each connection. The log says which account and which note. Tests: one
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
+- [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
+      10,000 blocks), with the same records to the byte. Before T022. Then two cases an undo gets wrong without saying so:
+      put right, or reported.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
@@ -148,7 +151,7 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
       every row of the line's table, the operator not yet confirmed included; pressing it says what is not stopped; the reader
       is never shown to themselves, with the note open in two of their own windows too; an agent goes when it stops.
-- [ ] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,
+- [x] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,
       FR-044). Tests: a preview never replaces a chat; one tab for each note; a stored layout holds no title; on
       `action: "gone"` the tab, the sidebar and the overview drop the title they hold in memory too, and the owner of a
       deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.

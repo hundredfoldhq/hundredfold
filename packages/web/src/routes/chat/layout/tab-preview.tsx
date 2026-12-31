@@ -11,6 +11,7 @@ import { parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 import { parseViewTabId } from './view-tab'
 import { Slot } from '@/components/ui/slot'
 import { TabLead } from './pane-tab-face'
+import type { NoteLook } from '@/routes/notes/note-address'
 import { tabStatusOf, tabStatusPhrases } from './tab-status'
 
 /**
@@ -45,6 +46,7 @@ export interface TabPreviewTab {
   id: string
   title: string
   filePath?: string
+  noteLook?: NoteLook
 }
 
 function Row({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
@@ -125,7 +127,7 @@ export function TabPreviewBody({ tab }: { tab: TabPreviewTab }) {
   const path = tab.filePath ?? view?.name
   return (
     <>
-      <Heading lead={<TabLead tabId={tab.id} active />} title={tab.title} />
+      <Heading lead={<TabLead tabId={tab.id} active noteLook={tab.noteLook} />} title={tab.title} />
       {path ? <Row label={view ? 'File' : 'Path'} value={path} mono /> : null}
     </>
   )

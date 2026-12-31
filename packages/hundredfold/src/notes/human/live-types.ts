@@ -10,7 +10,7 @@
 import type * as Y from "yjs"
 import type { Span, ChangeRecord, Left } from "./change-types.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
-import type { Stated } from "./change-record.js"
+import type { Completion, Stated } from "./change-record.js"
 import type { Taken } from "./taken-out.js"
 
 export type { Taken }
@@ -166,20 +166,24 @@ export interface Listener {
 /* ── Words that arrive late (T026) ────────────────────────────────────────── */
 
 /**
- * Run in the helper after each page update that changed something, so that what it writes reaches the database in the same
- * transaction as the update. Its writes go through the same check as any other, are committed before listeners hear of
- * them, and are hidden from history, with the copies they state, so that an undo follows them.
+ * Run in the helper after each page update that changed something or names something deleted, so that what it writes
+ * reaches the database in the same transaction as the update. Its writes go through the same check as any other and are
+ * committed before listeners hear of them. One marked `own` is part of the update's change: it is given to that change's
+ * recorder, is shown and undone with it, and gets no record of its own. The others are hidden from history, with the
+ * copies they state, so that an undo follows them.
  */
 export type AfterUpdate = (arrived: Arrived) => Aftermath | undefined
 
 export interface Aftermath {
   /**
    * In order. Each is its writer's: not always whoever sent the update, as the late one can be the replacement. One that
-   * throws or is refused is left out and logged, the rest are made and `unplaced` is told. What it would have placed is
-   * not in the note, and only the log says so.
+   * throws or is refused is left out and logged, the rest are made, and what it says `otherwise` is reported with
+   * `unplaced`.
    */
-  writes: { by: Author; write: (copy: Y.Doc) => Stated }[]
+  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[]; own?: true }[]
   unplaced: Unplaced[]
+  /** What to add to the record of the update, asked once the writes are in, of the note as it is then. */
+  complete?: (note: Y.Doc) => Completion
 }
 
 export interface Unplaced {
@@ -205,8 +209,8 @@ export interface Arrived {
   by: Author
   /**
    * What has been done to the note and is still kept, oldest first, the changes still being made included, each with who
-   * made it. The last is the update that has just arrived, on its own, with what it took out. Until there is history it
-   * is the only one.
+   * made it. The last is the change the arrived update is part of, with what that has put in the note and taken out so
+   * far: until there is history, that update on its own, and the only one.
    */
   records(): readonly Recorded[]
 }
@@ -215,6 +219,11 @@ export interface Recorded {
   /** Nobody for the gateway's own mending. */
   by: Author | undefined
   record: ChangeRecord
+  /**
+   * An undo or a restore, which the history says: what it copied it brought back, and no erasure of the old reaches the
+   * copy. The gateway's mending is known by having nobody.
+   */
+  restores?: true
 }
 
 /* ── History (the second pull request) ────────────────────────────────────── */

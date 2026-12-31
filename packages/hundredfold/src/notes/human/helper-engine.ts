@@ -1,11 +1,12 @@
 /** What the notes helper does with each message. It holds the documents, and nothing else: no database, no secret. */
+import { forwardLate } from "./forward.js"
 import { NoteDoc, type Log } from "./helper-note.js"
 import type { Answer, Kind, Results, ToHelper } from "./helper-protocol.js"
 import { WORKS, type Works } from "./helper-works.js"
 import type { AfterUpdate } from "./live-types.js"
 
 export interface EngineOptions {
-  /** The step for words that arrive late. */
+  /** The step for words that arrive late: `forwardLate` unless another is given. */
   afterUpdate?: AfterUpdate
   works?: Works
 }
@@ -15,9 +16,11 @@ type Of<K extends Kind> = ToHelper & { kind: K }
 export class Engine {
   private readonly notes = new Map<string, NoteDoc>()
   private readonly works: Works
+  private readonly options: EngineOptions
 
-  constructor(private readonly log: Log, private readonly options: EngineOptions = {}) {
-    this.works = options.works ?? WORKS
+  constructor(private readonly log: Log, given: EngineOptions = {}) {
+    this.options = { afterUpdate: forwardLate, ...given }
+    this.works = given.works ?? WORKS
   }
 
   /** One message, answered. A fault of the helper's own drops the note, whose document can no longer be trusted. */
@@ -92,10 +95,20 @@ export class Engine {
     if (doc.broken()) return { refused: "busy" }
     const write = this.works.writes[work.name]
     if (!write) throw new Error(`There is no work ${work.name}`)
+    // The work writes a copy, so what it throws leaves the document untouched. Anything else drops the note.
+    let threw = false
     let done
     try {
-      done = doc.commit({}, (copy) => write(copy, work.data))
+      done = doc.commit({}, (copy) => {
+        try {
+          return write(copy, work.data)
+        } catch (error) {
+          threw = true
+          throw error
+        }
+      })
     } catch (error) {
+      if (!threw) throw error
       return { threw: error }
     }
     const { admitted, result } = done

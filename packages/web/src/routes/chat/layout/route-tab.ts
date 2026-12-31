@@ -1,5 +1,5 @@
-import { tabPath } from '@/components/shell/tabs/registry'
-import { focusedGroup, groupOfSession, openDocTab, openStandaloneTab, paneSessionForTab, showTab, workingSetFromLayout, type SplitLayout } from './split-layout'
+import { tabKindOf, tabPath } from '@/components/shell/tabs/registry'
+import { focusedGroup, groupOfSession, openDocTab, openNoteTab, openStandaloneTab, paneSessionForTab, showTab, workingSetFromLayout, type SplitLayout } from './split-layout'
 
 /**
  * A tab as an address names it: its id, and the inner state the address carries (a Settings section, a cron
@@ -32,13 +32,14 @@ export function withTabState(layout: SplitLayout, tabId: string, state: unknown)
 
 /**
  * The tab an address names, opened or focused: shown where it is open, else opened in the focused pane (over
- * its chat, as a document opens), else, with no pane at all, in a pane of its own. Its state is what the address
+ * its chat, as a document opens; a note as its pane's note preview), else, with no pane at all, in a pane of its own. Its state is what the address
  * says; an open tab the address names as it already is (a reload, a link to where it is) keeps the state it holds
  * beyond its address, such as a panel open inside it. Nothing else in the layout moves (plan D6, D9).
  */
 export function openRouteTab(layout: SplitLayout, tab: RouteTab): SplitLayout {
   const wasOpen = groupOfSession(layout, tab.tabId) !== null
-  const placed = wasOpen ? showTab(layout, tab.tabId) : openDocTab(layout, null, tab.tabId)
+  const open = tabKindOf(tab.tabId) === 'note' ? openNoteTab(layout, tab.tabId) : openDocTab(layout, null, tab.tabId)
+  const placed = wasOpen ? showTab(layout, tab.tabId) : open
   const opened = groupOfSession(placed, tab.tabId) ? placed : openStandaloneTab(layout, tab.tabId)
   const held = layout.tabState[tab.tabId]
   const asItIs = wasOpen && held !== undefined && tabPath(tab.tabId, held) !== null && tabPath(tab.tabId, held) === tabPath(tab.tabId, tab.state)

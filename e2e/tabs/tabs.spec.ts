@@ -310,25 +310,21 @@ test('a deep link opens its tab in the focused pane', async ({ browser }) => {
   await context.close()
 })
 
-test('a Notes pane behind the focused chat takes a new note into its own tab, leaving the address and focus alone', async ({ browser, request }) => {
-  const { context, page, chats: [a] } = await openTwoPanes(browser, { second: () => ['app:notes'], share: 0.65, viewport: { width: 1920, height: 1080 } })
-  const notesPane = page.locator('[data-page-in-tab]:visible')
-  // Beside the workspace's sidebar the pane is the open note alone, where it opens the newest note by itself.
-  await expect(notesPane.locator('[data-notes-page="editor"]')).toBeVisible()
+test('a note behind the focused chat shows what is written to it, leaving the address and focus alone', async ({ browser, request }) => {
+  const headers = { authorization: `Bearer ${gatewayToken()}` }
+  const created = await request.post('/api/notes', { headers, data: { title: `Background note ${Date.now()}`, body: 'First words.', path: `e2e-background-${Date.now()}.md` } })
+  const { note } = await created.json() as { note: { path: string; revision: string } }
+  const { context, page, chats: [a] } = await openTwoPanes(browser, { second: () => [`note:${note.path}`], share: 0.65, viewport: { width: 1920, height: 1080 } })
+  const notePane = page.locator(`[data-note-tab="${note.path}"]`)
+  await expect(notePane.getByLabel('Edit note body')).toContainText('First words.')
 
-  const title = `Background note ${Date.now()}`
-  const created = await request.post('/api/notes', {
-    headers: { authorization: `Bearer ${gatewayToken()}` },
-    data: { title, body: 'Written while another pane is in front.', path: `e2e-background-${Date.now()}.md` },
-  })
-  expect(created.ok()).toBe(true)
+  const updated = await request.put('/api/notes', { headers, data: { path: note.path, expectedRevision: note.revision, body: 'Written while another pane is in front.' } })
+  expect(updated.ok()).toBe(true)
 
-  // The pane has a note open, in its own tab.
-  await expect(notesPane.getByRole('textbox', { name: 'Note title' })).toBeVisible({ timeout: 15_000 })
-  await expect.poll(async () => JSON.stringify((await storedLayout(page)).tabState?.['app:notes'] ?? null), { timeout: 15_000 }).toContain('/n/')
+  await expect(notePane.getByLabel('Edit note body')).toContainText('Written while another pane is in front.', { timeout: 15_000 })
   expect(await address(page)).toBe(`/?session=${a}`)
   expect((await storedLayout(page)).focusedGroupId).toBe('g1')
-  await page.screenshot({ path: artifactPath('06-notes-behind.png') })
+  await page.screenshot({ path: artifactPath('06-note-behind.png') })
   await context.close()
 })
 
@@ -345,8 +341,13 @@ test('the Notes section lists notes in the sidebar, which resizes and keeps its 
   const notesPane = page.locator('[data-page-in-tab]:visible')
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Notes', exact: true }).click()
   const sidebar = page.getByRole('complementary', { name: 'Notes' })
-  await sidebar.getByRole('button', { name: new RegExp(title) }).click()
-  await expect(notesPane.getByLabel('Edit note body')).toContainText(body)
+  // A note opens in the focused pane, so the narrow one is focused first.
+  await notesPane.click()
+  await sidebar.getByRole('link', { name: new RegExp(title) }).click()
+  const note = page.locator('[data-note-tab]')
+  await expect(note.getByLabel('Edit note body')).toContainText(body)
+  expect((await note.boundingBox())!.width).toBeLessThan(DESKTOP.width / 2)
+  expect(focused(await storedLayout(page)).id).toBe('g2')
   await page.screenshot({ path: artifactPath('07-notes-sidebar.png') })
 
   const column = page.locator('[data-chat-list-column]').locator('..')

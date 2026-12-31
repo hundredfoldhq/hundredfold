@@ -1,7 +1,7 @@
 /** Reads what one closing transaction did to a note. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Cut, Mark, Path, Snap, Step, UnitId } from "./change-types.js"
+import type { Cut, GoneText, Mark, Path, Snap, Span, Step, UnitId } from "./change-types.js"
 import type { TextRun } from "./change-match.js"
 import {
   addSpan,
@@ -11,6 +11,8 @@ import {
   entry,
   idsIn,
   itemValue,
+  formatted,
+  markOn,
   runsOf,
   snapshot,
   unitKey,
@@ -53,6 +55,8 @@ interface Context {
   next?: Y.Transaction
   /** Units the change put in with its earlier transactions. */
   own: Set<string>
+  /** Units in the note that the writer had not seen. Copies are looked for as if they were not there. */
+  unseen?: ReadonlySet<string>
   reading: Reading
 }
 
@@ -133,19 +137,17 @@ function readMapKeys(map: Y.Map<unknown>, path: Path, keys: Set<string | null>, 
   }
 }
 
-function formatted(attributes: Record<string, unknown>, format: Y.ContentFormat): Record<string, unknown> {
-  const next = { ...attributes }
-  if (format.value === null) delete next[format.key]
-  else next[format.key] = format.value
-  return next
-}
-
 /** The formatting in force after an item, seen the way it is or is not part of. */
 const through = (attributes: Record<string, unknown>, item: Y.Item, seen: boolean): Record<string, unknown> =>
   seen && item.content instanceof Y.ContentFormat ? formatted(attributes, item.content) : attributes
 
-/** Every countable unit, seen both ways, in document order. */
-function* bothViews(type: Sequence, was: Visible, is: Visible): Generator<{ old?: Unit; now?: Unit; item: Y.Item }> {
+/** Every countable unit, seen both ways, in document order, but for those in `skip`. */
+function* bothViews(
+  type: Sequence,
+  was: Visible,
+  is: Visible,
+  skip?: ReadonlySet<string>,
+): Generator<{ old?: Unit; now?: Unit; item: Y.Item }> {
   let before: Record<string, unknown> = {}
   let after: Record<string, unknown> = {}
   for (let item = type._start; item; item = item.right) {
@@ -157,6 +159,7 @@ function* bothViews(type: Sequence, was: Visible, is: Visible): Generator<{ old?
     const content = item.content.getContent()
     for (let i = 0; i < content.length; i++) {
       const unit = { client: item.id.client, clock: item.id.clock + i, value: content[i] as unknown }
+      if (skip?.has(unitKey([unit.client, unit.clock]))) continue
       yield {
         item,
         old: inOld ? { ...unit, attributes: before } : undefined,
@@ -177,13 +180,13 @@ interface SequenceDiff {
 }
 
 /** Anchors are what stood there before the change, so `own`, what it has typed so far, is not one. */
-function diffSequence(type: Sequence, { was, is, own }: Context): SequenceDiff {
+function diffSequence(type: Sequence, { was, is, own }: Context, skip?: ReadonlySet<string>): SequenceDiff {
   const diff: SequenceDiff = { cuts: [], tail: [], puts: [], kept: [] }
   let last: UnitId | undefined
   let open: SequenceDiff["cuts"][number] | undefined
   let unanchored: SequenceDiff["cuts"] = []
   let ending: SequenceDiff["cuts"] = []
-  for (const { old, now } of bothViews(type, was, is)) {
+  for (const { old, now } of bothViews(type, was, is, skip)) {
     if (old && now) {
       open = undefined
       ending.forEach((cut) => (cut.atEnd = false))
@@ -224,8 +227,8 @@ export function marksOf(kept: SequenceDiff["kept"]): Mark[] {
   for (const { old, now } of kept) {
     if (old.attributes === now.attributes) continue
     for (const key of new Set([...Object.keys(old.attributes), ...Object.keys(now.attributes)])) {
-      const before = old.attributes[key] ?? null
-      const after = now.attributes[key] ?? null
+      const before = markOn(old.attributes, key)
+      const after = markOn(now.attributes, key)
       if (!isDeepStrictEqual(before, after)) addMark(marks, now, key, before, after)
     }
   }
@@ -249,13 +252,26 @@ const isBody = (type: Sequence, path: Path): boolean =>
 
 function readCuts(cuts: SequenceDiff["cuts"], type: Sequence, path: Path, { was, reading }: Context): void {
   const isText = type instanceof Y.Text
-  for (const { units: taken, left, right, atEnd } of cuts) {
+  for (const { units: taken, left, right } of cuts) {
     const cut: Cut = { path, kind: isText ? "text" : "list", runs: runsOf(taken, isText, was), left, right }
     reading.step.cuts.push(cut)
-    // Taken from the end of its text: it may turn up as another's, as a split makes it do.
-    const end = atEnd && isBody(type, path) ? textRun(taken, type) : null
+  }
+}
+
+/**
+ * What was taken from the end of a block's text and what was put there, as the writer saw it: it may turn up as
+ * another's, as a split makes it do, or have been another's, as a join does.
+ */
+function readEnds(diff: SequenceDiff, type: Sequence, path: Path, context: Context): void {
+  if (!isBody(type, path)) return
+  const { unseen, reading } = context
+  const saw = unseen?.size ? diffSequence(type, context, unseen) : diff
+  for (const { units: taken, atEnd } of saw.cuts) {
+    const end = atEnd ? textRun(taken, type) : null
     if (end) reading.cuts.set(path[0], end)
   }
+  const tail = textRun(saw.tail, type)
+  if (tail) reading.tails.set(path[0], tail)
 }
 
 function readSequence(type: Sequence, path: Path, context: Context): void {
@@ -266,8 +282,7 @@ function readSequence(type: Sequence, path: Path, context: Context): void {
   const put: Snap = { kind: isText ? "text" : "list", runs: runsOf(diff.puts, isText, is) }
   notePuts(reading.step, idsIn(put))
   noteElements(reading.step, put)
-  const tail = isBody(type, path) ? textRun(diff.tail, type) : null
-  if (tail) reading.tails.set(path[0], tail)
+  readEnds(diff, type, path, context)
   append(reading.step.marks, marksOf(diff.kept))
 }
 
@@ -303,7 +318,12 @@ function readType(blocks: Blocks, type: Y.AbstractType<unknown>, keys: Set<strin
 }
 
 /** Call only while `tr` is closing, in its document's `afterTransaction`: what it deleted is gone after that. */
-export function readTransaction(blocks: Blocks, tr: Y.Transaction, own: Set<string>): Reading {
+export function readTransaction(
+  blocks: Blocks,
+  tr: Y.Transaction,
+  own: Set<string>,
+  unseen?: ReadonlySet<string>,
+): Reading {
   const reading: Reading = {
     step: emptyStep(),
     lost: new Map(),
@@ -313,9 +333,51 @@ export function readTransaction(blocks: Blocks, tr: Y.Transaction, own: Set<stri
     tails: new Map(),
   }
   const [next] = writtenSince(tr)
-  const context: Context = { tr, was: visibleBefore(tr), is: visibleAfter(tr), next, own, reading }
+  const context: Context = { tr, was: visibleBefore(tr), is: visibleAfter(tr), next, own, unseen, reading }
   for (const [type, keys] of tr.changed) {
     readType(blocks, type as Y.AbstractType<unknown>, keys, context)
   }
   return reading
+}
+
+/** Where a removed text stood: its block, and the keys that led to it. */
+function homeOf(blocks: Blocks, struct: Y.Item): { block: string; path: string[] } | null {
+  const path: string[] = []
+  let item: Y.Item | null = struct
+  while (item && !isBlocks(blocks, item.parent as Y.AbstractType<unknown>)) {
+    path.unshift(item.parentSub ?? "")
+    item = (item.parent as Y.AbstractType<unknown>)._item
+  }
+  return item?.parentSub ? { block: item.parentSub, path } : null
+}
+
+/** The ids of `type` in their order, and which of them were gone before `tr` took the text out. */
+function orderOf(type: Y.Text, tr: Y.Transaction): Pick<GoneText, "order" | "erased"> {
+  const order: Span[] = []
+  const erased: [number, number][] = []
+  let at = 0
+  for (let one: Y.Item | null = type._start; one; one = one.right) {
+    addSpan(order, [one.id.client, one.id.clock], one.length)
+    if (one.deleted && !Y.isDeleted(tr.deleteSet, one.id)) {
+      const last = erased.at(-1)
+      if (last && last[0] + last[1] === at) last[1] += one.length
+      else erased.push([at, one.length])
+    }
+    at += one.length
+  }
+  return erased.length ? { order, erased } : { order }
+}
+
+/** The order of the ids in each text `tr` took out of the note. Read before Yjs drops it, as the rest is. */
+export function removedTexts(blocks: Blocks, tr: Y.Transaction): GoneText[] {
+  const gone: GoneText[] = []
+  Y.iterateDeletedStructs(tr, tr.deleteSet, (struct) => {
+    if (!(struct instanceof Y.Item) || !(struct.content instanceof Y.ContentType)) return
+    const type: unknown = struct.content.type
+    // An empty one too: its id is all that says where words typed into it were going.
+    if (!(type instanceof Y.Text)) return
+    const home = homeOf(blocks, struct)
+    if (home) gone.push({ ...home, text: [struct.id.client, struct.id.clock], ...orderOf(type, tr) })
+  })
+  return gone
 }

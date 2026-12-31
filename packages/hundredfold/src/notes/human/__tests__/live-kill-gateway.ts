@@ -22,10 +22,17 @@ note.listen({
   saved: (seq) => send({ type: "saved", seq }),
 })
 
-process.on("message", ({ page, number, update }: { page: number; number: number; update: string }) => {
+interface Sent {
+  page: number
+  number: number
+  update: string
+  oneAction?: boolean
+}
+
+process.on("message", ({ page, number, update, oneAction }: Sent) => {
   const answer = (result: Applied): void => send({ type: "applied", page, number, result })
-  void note.apply(Buffer.from(update, "base64"), { person: `user:${page}` }, { from: connections[page], applied: answer })
-    .then(answer)
+  const how = { from: connections[page], applied: answer, oneAction }
+  void note.apply(Buffer.from(update, "base64"), { person: `user:${page}` }, how).then(answer)
 })
 
 void note.diff({ person: "user:0" }, () => true).then((state) => {

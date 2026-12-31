@@ -283,6 +283,12 @@ describe("whatever is taken can be written again", () => {
 })
 
 describe("a tree broken on a large scale", () => {
+  // What is timed is the mending. The record that late words need costs far more than it in an edit this large.
+  beforeEach(async () => {
+    await live.close()
+    live = testNotes(db, { afterUpdate: undefined })
+  })
+
   const paragraph = (doc: Y.Doc, id: string): void => {
     addBlock(doc, id, "affine:paragraph")
   }

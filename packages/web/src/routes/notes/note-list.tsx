@@ -4,6 +4,10 @@ import { InlineMessage } from "@/components/ui/inline-message"
 import { ChevronLeft, PenSquare, Search } from "@/components/ui/icon"
 import type { NoteSummary } from "./types"
 import { cn } from "@/lib/utils"
+import { Link } from "react-router-dom"
+import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
+import { noteHref, noteLook, noteTabId, type NoteRef } from "./note-address"
+import { NOTE_ICONS, NOTE_LOOK_NAMES } from "./note-icon"
 
 interface NoteListProps {
   title: string
@@ -13,7 +17,6 @@ interface NoteListProps {
   loading?: boolean
   error?: boolean
   onQueryChange: (query: string) => void
-  onSelect: (path: string) => void
   onCreate: () => void
   createError?: Error | null
   onBack?: () => void
@@ -69,7 +72,6 @@ export function NoteList({
   loading,
   error,
   onQueryChange,
-  onSelect,
   onCreate,
   createError = null,
   onBack,
@@ -96,13 +98,7 @@ export function NoteList({
         ) : (
           <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary p-1">
             {notes.map((note) => (
-              <NoteRow
-                key={note.path}
-                note={note}
-                selected={selectedPath === note.path}
-                onSelect={onSelect}
-                variant="mobile"
-              />
+              <NoteRow key={note.path} note={note} selected={selectedPath === note.path} variant="mobile" />
             ))}
           </div>
         )}
@@ -117,51 +113,48 @@ export function NoteList({
 }
 
 /** The sidebar's note rows, or why there are none. */
-export function NoteRows({ notes, selectedPath, query, loading, error, onSelect }: Pick<NoteListProps, "notes" | "selectedPath" | "query" | "loading" | "error" | "onSelect">) {
+export function NoteRows({ notes, selectedPath, query, loading, error }: Pick<NoteListProps, "notes" | "selectedPath" | "query" | "loading" | "error">) {
   if (loading || error || notes.length === 0) return <QuietState label={emptyLabelFor({ loading, error, query })} />
   return (
     <>
       {notes.map((note) => (
-        <NoteRow key={note.path} note={note} selected={selectedPath === note.path} onSelect={onSelect} variant="desktop" />
+        <NoteRow key={note.path} note={note} selected={selectedPath === note.path} variant="desktop" />
       ))}
     </>
   )
 }
 
-function NoteRow({
-  note,
-  selected,
-  onSelect,
-  variant,
-}: {
-  note: NoteSummary
-  selected: boolean
-  onSelect: (path: string) => void
-  variant: "desktop" | "mobile"
-}) {
+/** A note's link: a press opens it in its tab, and on the desktop it can be dragged to a strip or a pane's edge. */
+function NoteRow({ note, selected, variant }: { note: NoteSummary; selected: boolean; variant: "desktop" | "mobile" }) {
+  const ref: NoteRef = { kind: "agent", path: note.path }
+  const look = noteLook(ref)
+  const Icon = NOTE_ICONS[look]
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={() => onSelect(note.path)}
+    <Link
+      to={noteHref(ref)}
+      aria-current={selected ? "page" : undefined}
+      data-note-row={note.path}
+      {...(variant === "desktop" ? openTabDragProps(noteTabId(ref)) : null)}
       className={cn(
-        "flex w-full flex-col justify-center text-left transition-[scale,background-color] duration-150 active:scale-[0.99]",
+        "focus-outline flex w-full flex-col justify-center text-left outline-none transition-[scale,background-color] duration-150 active:scale-[0.99]",
         variant === "mobile"
           ? cn("notes-inset-row min-h-[62px] gap-0.5 rounded-[var(--radius-lg)] px-3 py-2.5", selected ? "bg-[var(--accent-fill)]" : "active:bg-[var(--fill-quaternary)]")
           : cn("min-h-[60px] gap-0.5 rounded-[var(--radius-lg)] px-3 py-2.5", selected ? "bg-[var(--accent-fill)]" : "hover:bg-[var(--fill-quaternary)]"),
       )}
     >
       <span className={cn(
-        "w-full truncate font-[var(--weight-semibold)] leading-[var(--leading-snug)] text-[var(--text-primary)]",
+        "flex w-full items-center gap-1.5 font-[var(--weight-semibold)] leading-[var(--leading-snug)] text-[var(--text-primary)]",
         variant === "mobile" ? "text-[length:var(--text-body)]" : "text-[length:var(--text-subheadline)]",
       )}>
-        {note.title}
+        <Icon size={14} data-note-icon={look} aria-hidden className="shrink-0 text-[var(--text-secondary)]" />
+        <span className="sr-only">{`${NOTE_LOOK_NAMES[look]}: `}</span>
+        <span className="truncate">{note.title}</span>
       </span>
       <span className="flex w-full gap-2 text-[length:var(--text-footnote)]">
         <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">{formatUpdatedAt(note.updatedAt)}</span>
         <span className="truncate text-[var(--text-tertiary)]">{note.preview || "No additional text"}</span>
       </span>
-    </button>
+    </Link>
   )
 }
 

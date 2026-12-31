@@ -8,7 +8,7 @@
 import * as Y from "yjs"
 import type { AppliedUpdate, Part, Seen } from "./helper-protocol.js"
 import { ChangeRecorder } from "./change-record.js"
-import type { Span } from "./change-types.js"
+import type { Copy, Span } from "./change-types.js"
 import { applyUpdate } from "./live-apply.js"
 import {
   decodeBounded, isPiecemeal, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters, type Decoded,
@@ -39,6 +39,8 @@ interface Source {
   room?: number
   /** Nothing that adds to the note is taken. */
   heavy?: boolean
+  /** A write that is part of a page's change: the record of that change, and what the write copied. */
+  partOf?: { late: Late; copied: Copy[] }
 }
 
 /**
@@ -169,6 +171,8 @@ function leftOver(doc: Y.Doc): Refusal | undefined {
   return [...doc.share.keys()].some((name) => name !== "blocks") ? "id" : undefined
 }
 
+const namesDeletions = (update: Uint8Array): boolean => Y.decodeUpdate(update).ds.clients.size > 0
+
 /** Nothing for what is not an update, or is past the bounds. */
 function decode(update: Uint8Array): Decoded | undefined {
   try {
@@ -281,7 +285,9 @@ export class NoteDoc {
     if (over) return { refused: over }
     const late = watch?.()
     // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
-    const applied = this.integrateRecorded(update, decoded, late, fit === "new" && marked)
+    const applied = source.partOf
+      ? this.integratePart(update, decoded, source.partOf)
+      : this.integrateRecorded(update, decoded, late, fit === "new" && marked)
     return this.settle(applied, source, writers, late)
   }
 
@@ -327,6 +333,24 @@ export class NoteDoc {
       this.guard("Recording an update for words that arrive late", () => {
         if (own) late.taken = takenOut(tr, update)
         const options: RecordOptions = { oneAction: own && marked, unseen: own ? late.taken.unseen : undefined }
+        late.recorder.add(tr, options)
+        late.failed = false
+      })
+    })
+  }
+
+  /**
+   * `integrate`, for a write that is part of a page's change, which its recorder has the start of. One that is refused
+   * leaves that record naming what the note never got, which an undo does not find and passes over.
+   */
+  private integratePart(update: Uint8Array, decoded: Decoded, { late, copied }: NonNullable<Source["partOf"]>): Integrated {
+    let first = true
+    return integrate(this.doc, update, decoded, (tr) => {
+      const options: RecordOptions = { copied: first ? copied : [] }
+      first = false
+      if (late.failed) return
+      late.failed = true
+      this.guard("Recording words that arrived late", () => {
         late.recorder.add(tr, options)
         late.failed = false
       })
@@ -426,34 +450,50 @@ export class NoteDoc {
   }
 
   /**
-   * The step for words that arrive late. Not run for an update that changed nothing, so that nothing is moved twice.
-   * Its failure never costs the update, which is in already.
+   * The step for words that arrive late. Run too for an update that changed nothing but names something deleted: the note
+   * may have dropped that already, and hold a copy of it. Its failure never costs the update, which is in already.
    */
   private arrived(
     by: Author, { added, made }: Done, late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
   ): void {
-    if (made.length && !late.failed) {
+    if (!late.failed && (made.length || namesDeletions(late.update))) {
       this.guard("Moving words that arrived late", () => this.moveLate(by, added, late, afterUpdate, into))
     }
     this.closeRecord(late)
   }
 
   private moveLate(
-    by: Author, added: Span[], { update, taken, recorder }: Late, afterUpdate: AfterUpdate,
-    into: { late: Part[]; unplaced: Unplaced[] },
+    by: Author, added: Span[], late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
   ): void {
+    const { update, taken, recorder } = late
     const records = (): Recorded[] => [{ by, record: recorder.record() }]
     const aftermath: Aftermath | undefined = afterUpdate(
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return
-    for (const { by: writer, write } of aftermath.writes) {
-      this.guard("Writing words that arrived late", () => {
-        const { admitted } = this.commit({ unbounded: true }, write)
-        if ("made" in admitted) into.late.push({ by: writer, made: admitted.made })
-        if ("refused" in admitted) this.log(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
-      })
+    const { writes, complete } = aftermath
+    const failed: Unplaced[] = []
+    for (const one of writes) {
+      const made = this.writeLate(one, late)
+      if (made) into.late.push({ by: one.by, made, otherwise: one.otherwise })
+      else failed.push(...(one.otherwise ?? []))
     }
-    into.unplaced.push(...aftermath.unplaced)
+    if (complete) recorder.complete(complete(this.doc))
+    into.unplaced.push(...aftermath.unplaced, ...failed)
+  }
+
+  /** Nothing if the write is not in the note. One that fails does not cost those after it, or what is said of them. */
+  private writeLate({ write, own }: Aftermath["writes"][number], late: Late): Uint8Array[] | undefined {
+    let made: Uint8Array[] | undefined
+    this.guard("Writing words that arrived late", () => {
+      const partOf = own ? { late, copied: [] as Copy[] } : undefined
+      const { admitted } = this.commit({ unbounded: true, partOf }, (copy) => {
+        const { copies } = write(copy)
+        if (partOf) partOf.copied = copies
+      })
+      if ("made" in admitted) made = admitted.made
+      if ("refused" in admitted) this.log(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+    })
+    return made
   }
 
   /** Runs what is not the document's own, whose failure is not the note's. */
