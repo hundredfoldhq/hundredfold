@@ -13,6 +13,7 @@ import { mayAgentlessTakeOn, scopeDepartmentOfItem } from "../work-items/departm
 import { getWorkItem, linkSession } from "../work-items/store.js";
 import { actorSession } from "../work-items/origin.js";
 import { deliveryRefused, dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { inheritNoteMarks } from "../calendar/privacy/marks.js";
 import { NOBODY, personalSenderRefusal, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
@@ -52,13 +53,27 @@ export interface TodoSessionDelivery {
   reachRunningTurn?: true;
   /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
   behind?: Behind;
-  /** The session that wrote what is delivered, when one did: a person's own employee writes into no chat with somebody else behind it. */
-  from?: string | null;
+  /** The session that wrote what is delivered, or null where none did: a person's own employee writes into no chat with somebody else
+   *  behind it, and the chat delivered into takes the writer's note marks. Required, so that no caller leaves it out unsaid. */
+  from: string | null;
+  /** The chat whose words are delivered where `from` does not name it: its note marks go with them, and nothing else is judged by it. */
+  marksFrom?: string;
 }
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
  *  session is detached from the Todo or the Todo's private board is closed to it. Only the first reached the session. */
 export type SessionDeliveryOutcome = "delivered" | "capped" | "detached" | "private";
+
+/** Claimed with the note marks of the chat that wrote it, in one write: a delivery that can't be marked is not claimed. */
+function claimMarked(
+  identity: Parameters<typeof claimSessionDelivery>[0], cap: number | undefined, writer: string | null | undefined,
+): ReturnType<typeof claimSessionDelivery | typeof claimSessionDeliveryWithinSourceLimit> {
+  return initDb().transaction(() => {
+    const claim = cap === undefined ? claimSessionDelivery(identity) : claimSessionDeliveryWithinSourceLimit(identity, cap);
+    if (writer && claim.delivery && !isTodoDetachedRefusal(claim.delivery)) inheritNoteMarks(initDb(), writer, identity.targetSessionId);
+    return claim;
+  })();
+}
 
 /** Deliver into a live session through the outbox. A repeat of the same
  *  `sourceAttempt` to the same session is accepted once and never re-sent.
@@ -90,7 +105,7 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
       ...(delivery.reachRunningTurn ? { reachRunningTurn: true as const } : {}),
     },
   };
-  const claim = cap === undefined ? claimSessionDelivery(identity) : claimSessionDeliveryWithinSourceLimit(identity, cap);
+  const claim = claimMarked(identity, cap, delivery.marksFrom ?? delivery.from);
   const claimed = claim.delivery;
   if (!claimed) return "capped";
   // The session detached from the Todo: the claim was refused and nothing is sent.
@@ -172,24 +187,30 @@ function planSpawn(context: ApiContext, input: WakeOnTodoInput, employee: Employ
  *  which is parentless and employee-less like any portal session. */
 function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null, spawn: Spawn): Session {
   const sessionKey = employee ? `todo:${input.workItemId}:${employee.name}:${crypto.randomUUID()}` : rootTodoSessionKey(input.workItemId);
-  const session = createSession({
-    engine: spawn.engineName,
-    source: "web",
-    sourceRef: sessionKey,
-    connector: "web",
-    sessionKey,
-    replyContext: { source: "web" },
-    userId: input.userId,
-    employee: employee?.name,
-    ...(input.behind ? { people: input.behind } : {}),
-    model: spawn.model,
-    effortLevel: spawn.effortLevel,
-    ...(spawn.pin.claudeConfigDir ? { claudeConfigDir: spawn.pin.claudeConfigDir } : {}),
-    prompt: spawn.prompt,
-    title: input.title.slice(0, 200),
-    portalName: context.getConfig().portal?.portalName,
-    transportMeta: reroutedSessionMeta(spawn.reroute, metaWithAccountPick(undefined, spawn.pin)),
-  });
+  // The brief may be another chat's words (a comment's, a task's): the row is written with its note marks or not at all.
+  const session = initDb().transaction(() => {
+    const created = createSession({
+      engine: spawn.engineName,
+      source: "web",
+      sourceRef: sessionKey,
+      connector: "web",
+      sessionKey,
+      replyContext: { source: "web" },
+      userId: input.userId,
+      employee: employee?.name,
+      ...(input.behind ? { people: input.behind } : {}),
+      model: spawn.model,
+      effortLevel: spawn.effortLevel,
+      ...(spawn.pin.claudeConfigDir ? { claudeConfigDir: spawn.pin.claudeConfigDir } : {}),
+      prompt: spawn.prompt,
+      title: input.title.slice(0, 200),
+      portalName: context.getConfig().portal?.portalName,
+      transportMeta: reroutedSessionMeta(spawn.reroute, metaWithAccountPick(undefined, spawn.pin)),
+    });
+    const writer = input.marksFrom ?? input.from;
+    if (writer) inheritNoteMarks(initDb(), writer, created.id);
+    return created;
+  })();
   const item = getWorkItem(input.workItemId);
   recordRequester(initDb(), session.id, item && dispatchRequester(item));
   linkSession(input.workItemId, session.id, input.actor, input.role, actorSession(input.actorSessionId));

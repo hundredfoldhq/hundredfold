@@ -179,8 +179,8 @@ import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
-import { recordReceived } from "./private-mark-recorder.js";
-import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
+import { handOnNoteMarks, recordReceived } from "./private-mark-recorder.js";
+import { copyMarks, inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
@@ -340,7 +340,7 @@ import {
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
 } from "./work-item-query.js";
-import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
+import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, handOnDelegation, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
@@ -4422,6 +4422,7 @@ export async function handleApiRequest(
       const project = projectBrief(workItem.id);
       const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
       const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
+      const taskWriter = delegationCaller.kind === "session" ? delegationCaller.callerId : undefined;
       if (reused && employeeName) {
         try {
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
@@ -4429,6 +4430,7 @@ export async function handleApiRequest(
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
+            handOnDelegation(taskWriter, delegatorSession?.id, reused.id); // Before the brief is stored there.
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -4491,13 +4493,13 @@ export async function handleApiRequest(
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
           }, { ...selection, ...(primary?.ownLogin ? { ownLogin: true } : {}) })),
         });
-        session = asksToDetach
-          ? initDb().transaction(() => {
-            const created = createDelegate();
-            detachSession(parentSessionId!, created.id, "creation");
-            return created;
-          })()
-          : createDelegate();
+        session = initDb().transaction(() => {
+          const created = createDelegate();
+          if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
+          // The task, in its title and first message, is the caller's words: the row is written with their marks or not at all.
+          handOnDelegation(taskWriter, delegatorSession?.id, created.id);
+          return created;
+        })();
         recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
@@ -4675,6 +4677,7 @@ export async function handleApiRequest(
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
+        onCreated: spawnCaller.kind === "session" ? (id) => inheritNoteMarks(initDb(), spawnCaller.callerId, id) : undefined,
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);
@@ -5068,6 +5071,7 @@ export async function handleApiRequest(
         queuePaused: () => context.sessionManager.getQueue().isPaused(pausableKey),
       });
       const boundaryEngine = boundaryInterrupt && isBoundaryInterruptibleEngine(engine) ? engine : undefined;
+      handOnNoteMarks(res); // Nothing below refuses the words.
       if (shouldInterruptRunningTurn) supersedeRunningTurn(session);
 
       // Persist the message immediately. For notifications, store the clean

@@ -645,6 +645,7 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
     }).immediate());
     const started = startPuttingInProgress(target, held.context, {
       actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      marksFrom: held.session.id, // The task is this chat's words, in the Todo it made or in the suffix.
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);

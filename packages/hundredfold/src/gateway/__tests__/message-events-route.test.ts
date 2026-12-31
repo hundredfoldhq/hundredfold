@@ -74,7 +74,7 @@ describe("the other ways a session is given something, or gives something", () =
     const item = createWorkItem({ title: "Wake target", source: "human" });
     const woken = wakeEmployeeOnTodo(context, {
       workItemId: item.id, title: item.title, message: "Look at this.", displayMessage: "Look at this.", deliveryKind: "todo-mention", sourceId: item.id, sourceAttempt: "wake-1",
-      role: "consult", actor: "operator", employee: { name: "eng-dev", displayName: "eng-dev", department: "engineering", rank: "employee", engine: "claude", model: "opus", persona: "Works on engineering." } as Employee,
+      role: "consult", actor: "operator", from: null, employee: { name: "eng-dev", displayName: "eng-dev", department: "engineering", rank: "employee", engine: "claude", model: "opus", persona: "Works on engineering." } as Employee,
     } as Parameters<typeof wakeEmployeeOnTodo>[1]);
     expect(woken).toMatchObject({ ok: true, started: true });
     expect(kindsIn((woken as unknown as { session: Session }).session.id)[0]).toBe("systemToAgent");
