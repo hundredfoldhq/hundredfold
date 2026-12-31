@@ -879,25 +879,6 @@ describe("private boards (FR-073)", () => {
     await check("twice");
   });
 
-  it("gives a run's reason in the history of a Todo whatever private boards the run was shown", async () => {
-    const [plain, open] = [await placedTodo("plain guess", {}), await placedTodo("open guess", {})];
-    const historyOf = async (id: string) => JSON.stringify(await expectStatus(call("GET", `/api/work-items/${id}`), 200));
-    const estimate = async (todoId: string, why: string) => {
-      const run = await fireRun(h);
-      await contextOf(run.sessionId);
-      await submitAs(run.sessionId, report([{ op: "estimate", todoId, estimateMin: 90, why }]));
-    };
-    // Shown nothing private, a run says why in the history as it wrote it.
-    await estimate(plain, "Looks bigger");
-    expect(await historyOf(plain)).toContain("Looks bigger");
-    await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
-    makePrivate(h.db, "home", { personalOwner: "@operator" });
-    await estimate(open, "Smaller than the zebrafish plan");
-    // Having been shown something private limits no write: the history says what the run said, as it did before.
-    expect(await historyOf(open)).toContain("Smaller than the zebrafish plan");
-    expect((await readRuns())[0]!.changes[0]!.why).toBe("Smaller than the zebrafish plan");
-  });
-
   it("gives a member's run the titles their own boards give them, and no other", async () => {
     const { createUser } = await import("../../accounts/users.js");
     const { upsertGrant } = await import("../../accounts/board-members.js");

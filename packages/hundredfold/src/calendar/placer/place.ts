@@ -7,9 +7,9 @@
 import { buildCalendar, type Calendar } from "./free.js"
 import type { Job } from "./order.js"
 import type { OpenTime } from "./freed.js"
-import { runPass, type Pass, type PlanBlock } from "./pass.js"
+import { runPass, toPlanBlock, type Pass, type PlanBlock } from "./pass.js"
 import { atRiskList, dayLoads, deadlineStatuses, hardAtRisk, unplacedWork } from "./risk.js"
-import type { Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot, PlacerStanding } from "./types.js"
+import type { DeadlineStatus, Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot, PlacerStanding } from "./types.js"
 import { toInstant, toMin } from "../time.js"
 
 export { expandBusy } from "./repeat.js"
@@ -20,9 +20,9 @@ export type * from "./types.js"
  * The replan the deadline states are read from. It follows each deadline past
  * the horizon, and runs a second time when a hard one has to go first.
  */
-function dryRun(calendar: Calendar): { pass: Pass; urgent: Set<string> } {
+function dryRun(calendar: Calendar, from?: readonly PlanBlock[]): { pass: Pass; urgent: Set<string> } {
   const until = (job: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, job.dueAt ?? 0))
-  const options = { mode: "replan", until, fresh: true } as const
+  const options = { mode: "replan", until, from, fresh: true } as const
   const plain = runPass(calendar, { ...options, urgent: new Set() })
   const urgent = hardAtRisk(calendar, plain)
   const pass = urgent.size === 0 ? plain : runPass(calendar, { ...options, urgent })
@@ -92,6 +92,52 @@ function changesFrom(before: readonly PlacerBlock[], pass: Pass): Changes {
   return { ...changes, moves: [...changedInPlace(before, after), ...changes.moves] }
 }
 
+/**
+ * How many times one repair may go over the calendar. The slowest of the crowded random calendars tried took 26, and nothing in the
+ * placer holds it to a number: a repair that gets here stops, and the next one goes on from there.
+ */
+const MAX_PASSES = 40
+
+/** The time each Todo's blocks hold, to tell whether a pass changed any. */
+const heldTimes = (blocks: readonly PlanBlock[]): string =>
+  blocks.map(({ todoId, start, end, source }) => `${todoId} ${start} ${end} ${source === "fixed"}`).sort().join()
+
+/**
+ * One pass, or for a repair of a calendar with work aimed at a time of day, one after another until nothing changes. Work that slides
+ * up behind aimed work can have that move again at its next turn, the other slides after it, and so on. Left to later repairs, that
+ * shifted blocks a few minutes at a time for over an hour. Each pass is told what the one before left open, as the next repair would
+ * be, so the work ends where those repairs would have left it. The dry run is that of the calendar as it ends.
+ */
+function settle(calendar: Calendar, mode: PlaceMode, openBefore: OpenTime | undefined): { dry: Pass; pass: Pass } {
+  // What another calendar holds is put in every pass, and is not this one's to start from.
+  const elsewhere = new Set<string | null>(calendar.snapshot.elsewhere?.map((block) => block.id))
+  // The next repair would find what a pass placed, or added as the snapshot said, as rows like any other: each with an id of its
+  // own, which orders name blocks by, and free to move.
+  const placed = new Set<string>()
+  const carried = ({ stands: _stands, ...block }: PlanBlock): PlanBlock => {
+    if (block.id !== null) return block
+    const id = `pass:${placed.size}`
+    placed.add(id)
+    return { ...block, id }
+  }
+  const once = (open: OpenTime | undefined, from?: readonly PlanBlock[]) => {
+    const dry = dryRun(calendar, from)
+    const pass = runPass(calendar, { mode, urgent: dry.urgent, until: () => calendar.horizonEnd, openBefore: open, from })
+    const left = pass.blocks.filter((block) => !elsewhere.has(block.id)).map(carried)
+    return { dry: dry.pass, pass, left, changed: heldTimes(left) !== heldTimes(from ?? calendar.snapshot.blocks.map(toPlanBlock)) }
+  }
+  let last = once(openBefore)
+  const released = [...last.pass.released]
+  const aimed = mode === "repair" && last.pass.jobs.some((job) => job.schedulable && job.preferred)
+  for (let passes = 1; aimed && last.changed && passes < MAX_PASSES; passes++) {
+    last = once(last.pass.open, last.left)
+    released.push(...last.pass.released)
+  }
+  // To the caller, what a pass placed is still to be added.
+  const blocks = last.pass.blocks.map((block) => (block.id !== null && placed.has(block.id) ? { ...block, id: null } : block))
+  return { dry: last.dry, pass: { ...last.pass, blocks, released } }
+}
+
 export interface Placed extends PlacerResult {
   open: OpenTime
 }
@@ -99,9 +145,8 @@ export interface Placed extends PlacerResult {
 /** `place`, for a caller that keeps the calendar: work slides forward into what has opened since `openBefore`, and it is told what is open now. */
 export function placeSince(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode, openBefore: OpenTime | undefined): Placed {
   const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
-  const dry = dryRun(calendar)
-  const actual = runPass(calendar, { mode, urgent: dry.urgent, until: () => calendar.horizonEnd, openBefore })
-  const deadlines = deadlineStatuses(calendar, dry.pass)
+  const { dry, pass: actual } = settle(calendar, mode, openBefore)
+  const deadlines = deadlineStatuses(calendar, dry)
   const unplaced = unplacedWork(calendar, actual)
   return {
     ...changesFrom(snapshot.blocks, actual),
@@ -116,6 +161,12 @@ export function placeSince(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMo
 export function place(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): PlacerResult {
   const { open: _open, ...result } = placeSince(snapshot, now, mode, undefined)
   return result
+}
+
+/** The deadline states alone, for a caller that asks what a change would do to them: they come from the dry run, so nothing is placed. */
+export function deadlinesOf(snapshot: PlacerSnapshot, now: Instant): DeadlineStatus[] {
+  const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
+  return deadlineStatuses(calendar, dryRun(calendar).pass)
 }
 
 /**

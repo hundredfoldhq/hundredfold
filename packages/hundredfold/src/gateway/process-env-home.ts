@@ -63,3 +63,14 @@ export function homesNamedByProcess(pid: number): string[] {
   const homes = names.map((name) => env.get(name)).filter((value) => value !== undefined && value !== "") as string[];
   return [...new Set(homes.map(resolveHomeIdentity))];
 }
+
+/**
+ * The home a detached daemon was started to serve. Every build's daemon sets the older name, and an older build's
+ * only that one while inheriting the current one, so the older name decides where both are there. A caller
+ * asking what cannot be ruled out takes every home instead, from `homesNamedByProcess`.
+ */
+export function homeSetForDaemon(pid: number): string | undefined {
+  const env = readProcessEnv(pid);
+  if (!env) return undefined;
+  return envAliases("HOME").reverse().map((name) => env.get(name)).find((value) => value !== undefined && value !== "");
+}

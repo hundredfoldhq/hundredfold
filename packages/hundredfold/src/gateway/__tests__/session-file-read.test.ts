@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
+import { seesAll } from "./sees-all.js";
 import { execFileSync } from "node:child_process";
 import os from "node:os";
 import fs from "node:fs";
@@ -77,7 +78,7 @@ async function call(
   const url = new URL(`http://gw/api/sessions/${sessionId}/files/${mode}`);
   if (filePath !== null) url.searchParams.set("path", filePath);
   const { res, out } = fakeRes();
-  await handler.handleSessionFileRead(res, { sessionId, mode, url, caller }, context);
+  await handler.handleSessionFileRead(res, { sessionId, mode, url, caller, seen: seesAll }, context);
   const isJson = String(out.headers?.["Content-Type"] ?? "").startsWith("application/json");
   const json = isJson && out.body !== undefined ? JSON.parse(String(out.body)) : undefined;
   return { ...out, json };
@@ -229,7 +230,7 @@ async function probe(
   const url = new URL(sessionId ? `http://gw/api/sessions/${sessionId}/files/probe` : "http://gw/api/files/probe");
   for (const one of paths) url.searchParams.append("path", one);
   const { res, out } = fakeRes();
-  await handler.handleSessionFileProbe(res, { sessionId, url, caller }, context);
+  await handler.handleSessionFileProbe(res, { sessionId, url, caller, seen: seesAll }, context);
   return { status: out.status, json: JSON.parse(String(out.body)) };
 }
 
@@ -313,7 +314,7 @@ describe("handleSessionFileRoutes", () => {
     const { res, out } = fakeRes();
     const url = new URL(`http://gw${pathname}`);
     const req = {} as import("node:http").IncomingMessage;
-    const handled = await handler.handleSessionFileRoutes(req, res, { method, pathname: url.pathname, url }, () => ({ kind: "operator" }), context);
+    const handled = await handler.handleSessionFileRoutes(req, res, { method, pathname: url.pathname, url }, { caller: () => ({ kind: "operator" }), seen: seesAll }, context);
     return { handled, ...out };
   }
 
