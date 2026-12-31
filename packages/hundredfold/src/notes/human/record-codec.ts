@@ -6,6 +6,7 @@
 import { deserialize, serialize } from "node:v8"
 import { deflateRawSync, inflateRawSync } from "node:zlib"
 import type { ChangeRecord, Snap, Span, Step, ValueChange } from "./change-types.js"
+import type { Kept } from "./helper-protocol.js"
 
 /** Goes up when a record changes shape in a way an earlier gateway cannot read. The first byte of everything packed. */
 export const FORMAT = 1
@@ -33,6 +34,24 @@ export function unpack<T = ChangeRecord>(data: Uint8Array): T | undefined {
   } catch {
     return undefined
   }
+}
+
+/** What stands where a record could not be made. No packed record, of any shape, starts with 0. */
+export const UNRECORDED: Kept = {
+  record: Uint8Array.of(0), trace: Uint8Array.of(0), size: 0, blocks: [], shown: true,
+}
+
+export const isUnrecorded = ({ record }: Pick<Kept, "record">): boolean => record[0] === 0
+
+/**
+ * The updates a kept version is made of. `lengths` is set for one that holds several, as the stored bytes are; without
+ * it the version is one update.
+ */
+export function partsOf(state: Uint8Array, lengths?: readonly number[]): Uint8Array[] {
+  const bytes = inflateRawSync(state)
+  if (!lengths) return [bytes]
+  let from = 0
+  return lengths.map((length) => bytes.subarray(from, from += length))
 }
 
 /** Every stretch of ids in what a snapshot holds, however deep. */

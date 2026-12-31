@@ -72,7 +72,7 @@ export type ToHelper = { note: string } & (
    */
   | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; words: boolean }
   /** Makes the note hold what a kept version held. */
-  | { kind: "restore"; by: Author; state: Uint8Array; words: boolean }
+  | { kind: "restore"; by: Author; state: Uint8Array; parts?: number[]; words: boolean }
   /** Takes out formatting that marks nothing. */
   | { kind: "tidy" }
   /**
@@ -114,8 +114,8 @@ export interface AppliedUpdate extends Seen {
   unplaced: Unplaced[]
   /** How many writers the update added. */
   writers: number
-  /** What this update did, for the change it is part of. `failed` where no record of it could be made. */
-  history?: Kept | { failed: true }
+  /** What this update did, for the change it is part of. `UNRECORDED` where no record of it could be made. */
+  history?: Kept
   /** As `history`, without what was found out about late words: kept instead if their writes cannot be committed. */
   plain?: Kept
 }

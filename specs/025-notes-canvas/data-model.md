@@ -51,14 +51,15 @@ the note is given only to somebody who may see a version that has it.
 ## History
 
 **`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `shown`,
-`undone_by`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
+`undone_by`, `version_id`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
 the same transaction as its updates. `kind` is edit, undo, restore, made, repair or late. `shown` is 0 for what the history
 keeps but never lists.
 
-**`human_note_records`** (`num`, `note_id`, `change_id`, `size`, `trace`, `record`): the records of a change, in the order
+**`human_note_records`** (`num`, `note_id`, `change_id`, `size`, `trace`, `record`, `since`): the records of a change, in the order
 `num`. While a change is open each update leaves a small record of its own, written with it: what that update did, without
-`before`. When the change ends, the one record of all of it replaces them, in one transaction, and keeps the place of the
-last of them. So a gateway or a helper that stops in the middle of a change leaves it as its small records: it is shown and
+`before`. When the change ends, the one record of all of it replaces them, in one transaction, keeps the place of the
+last of them, and notes in `since` where the first stood. An undo reads every other record from there on: what others did
+to the change's words while it was still being typed is among them. So a gateway or a helper that stops in the middle of a change leaves it as its small records: it is shown and
 undone like any other, but not put back exactly, and the answer to its undo says so. A refused or discarded update leaves no
 record. `size` is the record's, unpacked. `trace` is the same record with every word and value taken out, which is what
 late words read: who typed which ids, what was taken out, where copies went, and the elements drawn.
@@ -67,6 +68,14 @@ Both are packed as a number for their shape, then the deflated bytes of the valu
 infinities and `-0` as they were, as an undo compares exactly. One with a number this gateway does not know, as an older
 gateway finds after a newer one's backup, counts as not recorded: its change is shown and cannot be undone, and the note
 loads all the same. Bytes and big integers are never in a note.
+
+**What cannot be recorded** is accepted all the same, and the history says so. Its change is shown, cannot be undone, and
+names in `version_id` a version of the note as it was just before, so there is always a way back. None of the rest of an
+open change is recorded once a part of it could not be: half a record is never undone, and the next change starts afresh.
+One such version is kept for an open change, and one mark in `human_note_records` (one zero byte), which is moved to the end
+with each further part. An undo of an earlier change needs every record made since; where one is marked missing, or cannot
+be read, it is refused and names the version kept before that. The same mark is left by a restore over a note that cannot
+be opened, so that nothing from before it is taken back.
 
 A record is what undo needs: ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
 and text that was taken out and came back. To put a change back exactly, it also holds `before`: what the change altered as it
@@ -84,9 +93,12 @@ history, and cannot be undone. A repair is the gateway mending a broken block tr
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
-**`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given
-(after the tidying, below), and before the first change once the newest is 10 minutes old and the note has changed since,
-so that the end of each sitting is kept.
+**`human_note_versions`** (`id`, `note_id`, `at`, `state`, `parts`): compressed. One is kept before a restore, when access
+is given (after the tidying, below), before the first change once the newest is 10 minutes old and the note has changed
+since, so that the end of each sitting is kept, and before what cannot be recorded. That last one is made of the stored
+bytes as they are, several updates whose lengths are in `parts`, so it needs nothing of the helper. Stored bytes may still
+hold words since removed, so a version is never sent to anybody as it is stored: it is read into a document first, and what
+is given comes from that.
 
 **`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `at`): late words that could not be
 put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while they may read the

@@ -5,11 +5,12 @@
  */
 import {
   dismissUnplaced, documentNumber, lastStart, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
-  unplacedFor, versionState, type HistoryWrite, type Kind,
+  unplacedFor, versionState, type HistoryWrite, type Kind, type VersionState,
 } from "./history-store.js"
 import { allowed, nameOf, Note } from "./live-note.js"
 import type { Kept } from "./helper-protocol.js"
-import type { Author, ChangeEntry, Refusal, Returned, Undid, VersionEntry } from "./live-types.js"
+import type { Author, ChangeEntry, Refusal, Returned, Undid, Unrecorded, VersionEntry } from "./live-types.js"
+import { isUnrecorded, UNRECORDED } from "./record-codec.js"
 
 /** What an undo may bring the helper, unpacked. */
 export const UNDO_MAX_BYTES = 64 * 1024 * 1024
@@ -22,7 +23,7 @@ function made(by: Author, kind: Kind, records: Kept[], undoes?: string): { id: s
   const id = newId()
   const at = new Date().toISOString()
   const about = { change: { id, by, kind, startedAt: at }, endedAt: at, undoes }
-  const writes = records.map((kept): HistoryWrite => ({ ...about, ...kept, shown: true }))
+  const writes = records.map((kept): HistoryWrite => ({ ...about, ...kept, shown: true, lost: isUnrecorded(kept) }))
   return { id, writes: writes.length ? writes : [{ ...about, blocks: [], shown: true }] }
 }
 
@@ -38,7 +39,9 @@ export class HistoryNote extends Note {
   }
 
   versions(may: () => boolean, since?: string): VersionEntry[] | undefined {
-    return allowed(may) ? listVersions(this.shared.db, this.id, since) : undefined
+    if (!allowed(may)) return undefined
+    this.flush()
+    return listVersions(this.shared.db, this.id, since)
   }
 
   unplaced(by: Author, may: () => boolean): Returned[] | undefined {
@@ -112,19 +115,23 @@ export class HistoryNote extends Note {
 
   /* ── Taking a change back ───────────────────────────────────────────────── */
 
-  async undo(changeId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | Refused | undefined> {
+  async undo(changeId: string, by: Author, may: () => boolean, since?: string):
+    Promise<Undid | Refused | Unrecorded | undefined> {
     if (!listedChange(this.shared.db, this.id, changeId, since)) return undefined
     if (this.gone) return { refused: "gone" }
-    const answer = await this.whenSettled(nameOf(by), async () => ({ undid: await this.undoNow(changeId, by, may) }))
+    const answer = await this.whenSettled(nameOf(by), async () => ({ undid: await this.undoNow(changeId, by, may, since) }))
     return "refused" in answer ? answer : answer.undid
   }
 
-  private async undoNow(changeId: string, by: Author, may: () => boolean): Promise<Undid | Refused | undefined> {
+  private async undoNow(changeId: string, by: Author, may: () => boolean, since?: string):
+    Promise<Undid | Refused | Unrecorded | undefined> {
     // A change still being typed is over once it is to be taken back.
     await this.endChanges(this.open.has(changeId) ? [changeId] : [])
     if (this.open.has(changeId) || !this.flush()) return { refused: "busy" }
-    const rows = undoRows(this.shared.db, this.id, changeId)
+    const rows = undoRows(this.shared.db, this.id, changeId, since)
     if (!rows) return undefined
+    // Without every record since, what became of the change's words cannot be known, and is not guessed at.
+    if ("missing" in rows) return { refused: "unrecorded", version: rows.missing }
     if (rows.size > UNDO_MAX_BYTES) return { refused: "large" }
     const person = nameOf(by)
     const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), words: this.askWords() }, person)
@@ -141,23 +148,26 @@ export class HistoryNote extends Note {
   /* ── Restoring a version ────────────────────────────────────────────────── */
 
   async restore(versionId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | Refused | undefined> {
-    const state = versionState(this.shared.db, this.id, versionId, since)
-    if (!state) return undefined
+    this.flush()
+    const version = versionState(this.shared.db, this.id, versionId, since)
+    if (!version) return undefined
     if (this.gone) return { refused: "gone" }
     const person = nameOf(by)
-    const closed = () => this.run(() => this.restoreClosed(state, by, may))
+    const closed = () => this.run(() => this.restoreClosed(version, by, may))
     if (this.shared.guard.refusal(person, this.id) === "closed") return closed()
-    const outcome = await this.whenSettled(person, () => this.restoreNow(state, by, may))
+    const outcome = await this.whenSettled(person, () => this.restoreNow(version, by, may))
     return "refused" in outcome && outcome.refused === "closed" ? closed() : outcome
   }
 
-  private async restoreNow(state: Uint8Array, by: Author, may: () => boolean): Promise<Undid | Refused> {
+  private async restoreNow(version: VersionState, by: Author, may: () => boolean): Promise<Undid | Refused> {
     const person = nameOf(by)
-    if (!this.flush() || !(await this.keepVersion(person, true))) return { refused: "busy" }
-    const result = await this.send<"restore">({ kind: "restore", by, state, words: this.askWords() }, person)
+    const earlier = this.flush() ? await this.keepVersion(person, true) : undefined
+    if (!earlier) return { refused: "busy" }
+    const result = await this.send<"restore">({ kind: "restore", by, ...version, words: this.askWords() }, person)
     if ("refused" in result) return result
     if (!allowed(may)) this.deny(person)
     const { id, writes } = made(by, "restore", result.history ? [result.history] : [])
+    for (const write of writes) if (write.lost) write.version = earlier
     this.commit(result, result.made, person, writes)
     this.treeSeen()
     await this.applyDue()
@@ -165,12 +175,13 @@ export class HistoryNote extends Note {
   }
 
   /** A note that cannot be opened has the version put in place of what is stored, which is kept aside. */
-  private restoreClosed(state: Uint8Array, by: Author, may: () => boolean): Undid | Refused {
+  private restoreClosed(version: VersionState, by: Author, may: () => boolean): Undid | Refused {
     // It may have been opened again while this waited its turn. What was accepted is written first, to be kept with the rest.
     if (this.shared.guard.refusal(undefined, this.id) !== "closed" || !this.flush()) return { refused: "busy" }
     if (!allowed(may)) return { refused: "denied" }
-    const { id, writes } = made(by, "restore", [])
-    replaceStored(this.shared.db, this.id, state, writes[0])
+    // Nothing of what was there can be read, so nothing from before this can be taken back.
+    const { id, writes } = made(by, "restore", [UNRECORDED])
+    replaceStored(this.shared.db, this.id, version, writes[0])
     this.startAfresh()
     return { changeId: id, left: [], exact: true }
   }

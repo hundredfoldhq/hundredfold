@@ -4,11 +4,11 @@
  * never read here.
  */
 import { randomBytes } from "node:crypto"
-import { inflateRawSync } from "node:zlib"
+import { deflateRawSync } from "node:zlib"
 import type { Database } from "better-sqlite3"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Author, ChangeEntry, Returned, Unplaced, VersionEntry } from "./live-types.js"
-import { FORMAT } from "./record-codec.js"
+import { FORMAT, partsOf } from "./record-codec.js"
 
 /** What the history keeps: `repair` and `late` are the gateway's own writes, never listed and never undone. */
 export type Kind = "edit" | "undo" | "restore" | "made" | "repair" | "late"
@@ -33,6 +33,27 @@ export interface HistoryWrite extends Partial<Omit<Kept, "blocks" | "shown">> {
   endedAt?: string
   /** The change this one takes back. */
   undoes?: string
+  /** No record could be made of this, or of an earlier part of the same change. */
+  lost?: boolean
+  /** The version that holds the note as it was before what could not be recorded. */
+  version?: string
+  /** That version, where it is to be kept with this write. */
+  before?: StoredVersion
+}
+
+/** The note as it is stored, to be kept as a version. */
+export interface StoredVersion {
+  id: string
+  at: string
+  state: Uint8Array
+  parts: number[]
+}
+
+export function storedVersion(parts: readonly Uint8Array[]): StoredVersion {
+  return {
+    id: newId(), at: new Date().toISOString(), state: deflateRawSync(Buffer.concat(parts), { level: 1 }),
+    parts: parts.map((part) => part.length),
+  }
 }
 
 export const newId = (): string => randomBytes(12).toString("base64url")
@@ -58,23 +79,35 @@ function together(held: string | undefined, more: string[]): string {
   return JSON.stringify([...new Set([...(held ? (JSON.parse(held) as string[]) : []), ...more])])
 }
 
-function writeChange(db: Database, noteId: string, write: HistoryWrite): void {
-  const { change, blocks, shown, endedAt, undoes, record, trace, size } = write
+/** The row of the change itself. */
+function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
+  const { change, blocks, shown, endedAt, version = null } = write
   const held = db.prepare("SELECT blocks, shown FROM human_note_changes WHERE id = ?").get(change.id) as
     | { blocks: string; shown: number }
     | undefined
   const listIt = listed({ by: change.by, kind: change.kind, shown })
   if (held) {
-    db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ?, ended_at = coalesce(?, ended_at) WHERE id = ?")
-      .run(together(held.blocks, blocks), held.shown || listIt, endedAt ?? null, change.id)
+    db.prepare(`UPDATE human_note_changes SET blocks = ?, shown = ?, ended_at = coalesce(?, ended_at),
+      version_id = coalesce(version_id, ?) WHERE id = ?`)
+      .run(together(held.blocks, blocks), held.shown || listIt, endedAt ?? null, version, change.id)
   } else {
-    db.prepare(`INSERT INTO human_note_changes (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(change.id, noteId, ...stored(change.by), change.startedAt, endedAt ?? null, change.kind, together(undefined, blocks), listIt)
+    db.prepare(`INSERT INTO human_note_changes
+      (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown, version_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(change.id, noteId, ...stored(change.by), change.startedAt, endedAt ?? null, change.kind,
+        together(undefined, blocks), listIt, version)
   }
+}
+
+function writeChange(db: Database, noteId: string, write: HistoryWrite): void {
+  const { change, undoes, record, trace, size, lost, before } = write
+  if (before) addVersion(db, noteId, before)
+  writeHeader(db, noteId, write)
   if (record && trace) {
-    db.prepare("INSERT INTO human_note_records (note_id, change_id, size, trace, record) VALUES (?, ?, ?, ?, ?)")
-      .run(noteId, change.id, size, bytes(trace), bytes(record))
+    // The mark of what is missing stands where the newest of it happened: an undo of anything before that reads it.
+    if (lost) db.prepare("DELETE FROM human_note_records WHERE change_id = ? AND substr(record, 1, 1) = x'00'").run(change.id)
+    db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(null, noteId, change.id, size, bytes(trace), bytes(record))
   }
   if (undoes) db.prepare("UPDATE human_note_changes SET undone_by = ? WHERE id = ?").run(change.id, undoes)
 }
@@ -91,7 +124,7 @@ export function writeHistory(db: Database, noteId: string, writes: HistoryWrite[
 
 /**
  * Ends a change. With `whole`, the record of all of it takes the place of what its updates left, where the last of them
- * stood in the order.
+ * stood in the order, and remembers where the first did.
  */
 export function endChange(db: Database, changeId: string, endedAt: string, whole?: Kept): void {
   db.transaction(() => {
@@ -99,11 +132,12 @@ export function endChange(db: Database, changeId: string, endedAt: string, whole
       .get(changeId) as { note_id: string; kind: Kind; blocks: string; shown: number; by: string; session_id: string | null } | undefined
     if (!held) return
     db.prepare("UPDATE human_note_changes SET ended_at = ? WHERE id = ?").run(endedAt, changeId)
-    const last = db.prepare("SELECT max(num) FROM human_note_records WHERE change_id = ?").pluck().get(changeId) as number | null
+    const { first, last } = db.prepare(`SELECT min(coalesce(since, num)) AS first, max(num) AS last
+      FROM human_note_records WHERE change_id = ?`).get(changeId) as { first: number | null; last: number | null }
     if (!whole || last === null) return
     db.prepare("DELETE FROM human_note_records WHERE change_id = ?").run(changeId)
-    db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(last, held.note_id, changeId, whole.size, bytes(whole.trace), bytes(whole.record))
+    db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record, since) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(last, held.note_id, changeId, whole.size, bytes(whole.trace), bytes(whole.record), first)
     const by = authorOf(held.by, held.session_id)
     db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ? WHERE id = ?")
       .run(together(held.blocks, whole.blocks), listed({ by, kind: held.kind, shown: whole.shown }), changeId)
@@ -152,9 +186,10 @@ export function listedChange(db: Database, noteId: string, changeId: string, sin
 export function listChanges(db: Database, noteId: string, since = ""): ChangeEntry[] {
   // Recorded: there are records, and none of a shape this gateway does not know.
   const rows = db.prepare(`SELECT c.*, coalesce(
-      (SELECT min(substr(r.record, 1, 1) = ?) FROM human_note_records r WHERE r.change_id = c.id), 0) AS recorded
+      (SELECT min(substr(r.record, 1, 1) = ?) FROM human_note_records r WHERE r.change_id = c.id), 0) AS recorded,
+      (SELECT v.id FROM human_note_versions v WHERE v.id = c.version_id AND v.at >= ?) AS version
     FROM human_note_changes c WHERE c.note_id = ? AND c.shown = 1 AND c.started_at >= ? ORDER BY c.started_at, c.rowid`)
-    .all(Buffer.of(FORMAT), noteId, since) as Record<string, unknown>[]
+    .all(Buffer.of(FORMAT), since, noteId, since) as Record<string, unknown>[]
   return rows.map((row) => ({
     id: row.id as string,
     by: row.by as string,
@@ -165,6 +200,7 @@ export function listChanges(db: Database, noteId: string, since = ""): ChangeEnt
     blocks: JSON.parse(row.blocks as string) as string[],
     undoneBy: row.undone_by as string | null,
     undoable: !!row.recorded,
+    version: row.version as string | null,
   }))
 }
 
@@ -175,11 +211,24 @@ export interface UndoRows {
   later: Buffer[]
 }
 
-/** What an undo of the change reads. `size` is what it all takes unpacked, which is asked before any of it is read. */
-export function undoRows(db: Database, noteId: string, changeId: string): { size: number; read(): UndoRows } | undefined {
-  const first = db.prepare("SELECT min(num) FROM human_note_records WHERE change_id = ? AND note_id = ?")
-    .pluck().get(changeId, noteId) as number | null
-  if (first === null) return undefined
+/**
+ * What an undo of the change reads. `size` is what it all takes unpacked, which is asked before any of it is read.
+ * `missing`: one of the later records cannot be had, with the version kept before that, if this reader may see one.
+ * Nothing where the change's own record cannot be had.
+ */
+export function undoRows(db: Database, noteId: string, changeId: string, since = ""):
+  { size: number; read(): UndoRows } | { missing: string | null } | undefined {
+  const known = Buffer.of(FORMAT)
+  const own = db.prepare(`SELECT min(coalesce(since, num)) AS first, min(substr(record, 1, 1) = ?) AS readable
+    FROM human_note_records WHERE change_id = ? AND note_id = ?`).get(known, changeId, noteId) as
+    { first: number | null; readable: number | null }
+  const { first } = own
+  if (first === null || !own.readable) return undefined
+  const gap = db.prepare(`SELECT (SELECT v.id FROM human_note_versions v WHERE v.id = c.version_id AND v.at >= ?) AS version
+    FROM human_note_records r JOIN human_note_changes c ON c.id = r.change_id
+    WHERE r.note_id = ? AND r.num >= ? AND substr(r.record, 1, 1) != ? ORDER BY r.num LIMIT 1`)
+    .get(since, noteId, first, known) as { version: string | null } | undefined
+  if (gap) return { missing: gap.version }
   const size = db.prepare("SELECT total(size) FROM human_note_records WHERE note_id = ? AND num >= ?")
     .pluck().get(noteId, first) as number
   const records = (where: string, order: string): Buffer[] => db.prepare(
@@ -188,9 +237,12 @@ export function undoRows(db: Database, noteId: string, changeId: string): { size
   return { size, read: () => ({ target: records("=", "DESC"), later: records("!=", "ASC") }) }
 }
 
-export function addVersion(db: Database, noteId: string, state: Uint8Array, at: string): void {
-  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state) VALUES (?, ?, ?, ?)")
-    .run(newId(), noteId, at, bytes(state))
+export function addVersion(
+  db: Database, noteId: string, { id = newId(), at, state, parts }: Partial<StoredVersion> & { at: string; state: Uint8Array },
+): string {
+  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state, parts) VALUES (?, ?, ?, ?, ?)")
+    .run(id, noteId, at, bytes(state), parts ? JSON.stringify(parts) : null)
+  return id
 }
 
 export function listVersions(db: Database, noteId: string, since = ""): VersionEntry[] {
@@ -198,10 +250,18 @@ export function listVersions(db: Database, noteId: string, since = ""): VersionE
     .all(noteId, since) as VersionEntry[]
 }
 
+export interface VersionState {
+  state: Buffer
+  /** As `StoredVersion.parts`, for a version made of the stored bytes. */
+  parts?: number[]
+}
+
 /** A version of this note that a reader with this `since` may see, packed. */
-export const versionState = (db: Database, noteId: string, versionId: string, since = ""): Buffer | undefined =>
-  db.prepare("SELECT state FROM human_note_versions WHERE id = ? AND note_id = ? AND at >= ?")
-    .pluck().get(versionId, noteId, since) as Buffer | undefined
+export function versionState(db: Database, noteId: string, versionId: string, since = ""): VersionState | undefined {
+  const row = db.prepare("SELECT state, parts FROM human_note_versions WHERE id = ? AND note_id = ? AND at >= ?")
+    .get(versionId, noteId, since) as { state: Buffer; parts: string | null } | undefined
+  return row && { state: row.state, ...(row.parts !== null && { parts: JSON.parse(row.parts) as number[] }) }
+}
 
 /** When the newest version was kept, and whether the note has changed since: since it was made, if there is none. */
 export function versionsAt(db: Database, noteId: string): { at?: number; changed: boolean } {
@@ -233,8 +293,8 @@ export const documentNumber = (db: Database, noteId: string): number =>
  * Puts a version in place of what is stored of a note that cannot be opened, keeping what was there aside, and gives the
  * note a new document number. In one transaction.
  */
-export function replaceStored(db: Database, noteId: string, version: Uint8Array, restored: HistoryWrite): void {
-  const state = inflateRawSync(version)
+export function replaceStored(db: Database, noteId: string, version: VersionState, restored: HistoryWrite): void {
+  const [state, ...log] = partsOf(version.state, version.parts)
   const at = new Date().toISOString()
   db.transaction(() => {
     const parts = [
@@ -245,6 +305,8 @@ export function replaceStored(db: Database, noteId: string, version: Uint8Array,
     parts.forEach((data, part) => keep.run(noteId, at, part, data))
     db.prepare("INSERT OR REPLACE INTO human_note_docs (note_id, state) VALUES (?, ?)").run(noteId, state)
     db.prepare("DELETE FROM human_note_updates WHERE note_id = ?").run(noteId)
+    const update = db.prepare("INSERT INTO human_note_updates (note_id, seq, data) VALUES (?, ?, ?)")
+    log.forEach((data, i) => update.run(noteId, i + 1, bytes(data)))
     db.prepare("UPDATE human_notes SET doc_number = doc_number + 1, words_behind = 1 WHERE id = ?").run(noteId)
     writeHistory(db, noteId, [restored], [])
   }).immediate()

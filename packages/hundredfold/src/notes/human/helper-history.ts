@@ -2,17 +2,21 @@
  * The history of one note as the helper has it: the recorders of the changes still being typed, and what late words read
  * of the changes that are over. It makes records and hands them to the gateway, which keeps them.
  */
-import { deflateRawSync, inflateRawSync } from "node:zlib"
+import { deflateRawSync } from "node:zlib"
+import * as Y from "yjs"
 import { ChangeRecorder, type Stated } from "./change-record.js"
 import type { ChangeRecord } from "./change-types.js"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Log, Recorder, Recording } from "./helper-note.js"
 import type { Author, Recorded } from "./live-types.js"
-import { blocksIn, hasSteps, pack, traceOf, unpack } from "./record-codec.js"
+import { blocksIn, hasSteps, pack, partsOf, traceOf, unpack, UNRECORDED } from "./record-codec.js"
 
 /** A version as it is kept, and as it comes back. */
 export const compress = (state: Uint8Array): Uint8Array => deflateRawSync(state, { level: 1 })
-export const uncompress = (kept: Uint8Array): Uint8Array => inflateRawSync(kept)
+export function uncompress(kept: Uint8Array, lengths?: readonly number[]): Uint8Array {
+  const parts = partsOf(kept, lengths)
+  return parts.length === 1 ? parts[0] : Y.mergeUpdates(parts)
+}
 
 export function keptOf(record: ChangeRecord): Kept {
   const { data, size } = pack(record)
@@ -34,6 +38,44 @@ function small(record: ChangeRecord): Kept | undefined {
   const blocks = blocksIn(record)
   delete record.before
   return { ...keptOf(record), blocks }
+}
+
+/**
+ * A recorder that remembers it has failed. Whatever catches the fault goes on, and the record would then be of part of
+ * what was done, which is never kept.
+ */
+export class Watched implements Recorder {
+  failed = false
+  private readonly recorder: ChangeRecorder
+
+  constructor(stated?: Stated) {
+    this.recorder = new ChangeRecorder(stated)
+  }
+
+  private tried<T>(work: () => T): T {
+    try {
+      return work()
+    } catch (error) {
+      this.failed = true
+      throw error
+    }
+  }
+
+  add(...args: Parameters<ChangeRecorder["add"]>): void {
+    this.tried(() => this.recorder.add(...args))
+  }
+
+  complete(completion: Parameters<ChangeRecorder["complete"]>[0]): void {
+    this.tried(() => this.recorder.complete(completion))
+  }
+
+  record(): ChangeRecord {
+    return this.tried(() => this.recorder.record())
+  }
+
+  close(): ChangeRecord {
+    return this.tried(() => this.recorder.close())
+  }
 }
 
 interface Open {
@@ -65,8 +107,10 @@ class OfUpdate implements Recorder {
   }
 
   complete(completion: Parameters<ChangeRecorder["complete"]>[0]): void {
-    this.plain = this.part.record()
-    this.both((recorder) => recorder.complete(completion))
+    this.both((recorder) => {
+      if (recorder === this.part) this.plain = this.part.record()
+      recorder.complete(completion)
+    })
   }
 
   /** The change as it stands, which is what late words are told of it. */
@@ -110,8 +154,8 @@ export class NoteHistory {
       of,
       recorder: of,
       aside: (writer: Author, stated: Stated) => {
-        const recorder = new ChangeRecorder(stated)
-        return { recorder, kept: () => this.asideKept(writer, recorder) }
+        const recorder = new Watched(stated)
+        return { recorder, kept: () => this.written(recorder, writer) }
       },
       earlier: () => [
         ...this.over(),
@@ -122,7 +166,7 @@ export class NoteHistory {
   }
 
   /** What the update left, once it is in. A recorder that failed is not gone on with. */
-  took(id: string, of: OfUpdate): { history?: Kept | { failed: true }; plain?: Kept } {
+  took(id: string, of: OfUpdate): { history?: Kept; plain?: Kept } {
     if (!of.failed) {
       try {
         const history = small(of.close())
@@ -132,20 +176,17 @@ export class NoteHistory {
       }
     }
     this.open.delete(id)
-    return { history: { failed: true } }
+    return { history: UNRECORDED }
   }
 
-  /** The record of a write kept out of the history. */
-  private asideKept(by: Author, recorder: ChangeRecorder): Kept | undefined {
+  /** What a recorder of one write by code has of it, the write being in. */
+  written(recorder: Watched, by: Author | undefined, restores?: true): Kept | undefined {
+    if (recorder.failed) return UNRECORDED
     try {
-      const record = recorder.close()
-      if (!says(record)) return undefined
-      const kept = keptOf(record)
-      this.remember(kept, by)
-      return kept
+      return this.made(recorder.close(), by, restores)
     } catch (error) {
-      this.log(`A write of late words could not be recorded: ${String(error)}`)
-      return undefined
+      this.log(`A change could not be recorded: ${String(error)}`)
+      return UNRECORDED
     }
   }
 

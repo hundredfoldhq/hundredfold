@@ -1,7 +1,7 @@
 /** What the notes helper does with each message. It holds the documents, and nothing else: no database, no secret. */
-import { ChangeRecorder, type Stated } from "./change-record.js"
+import type { Stated } from "./change-record.js"
 import { forwardLate } from "./forward.js"
-import { compress, NoteHistory, uncompress } from "./helper-history.js"
+import { compress, NoteHistory, uncompress, Watched } from "./helper-history.js"
 import { NoteDoc, type Log } from "./helper-note.js"
 import type { Answer, Kind, Results, ToHelper } from "./helper-protocol.js"
 import { undoRecords } from "./helper-undo.js"
@@ -127,7 +127,7 @@ export class Engine {
     // What was forked from the note needs nothing the note lacks.
     if ("waiting" in admitted) return { refused: "unreadable" }
     if ("refused" in admitted) return { refused: admitted.refused }
-    return { made: admitted.made, result: result.result, history: history.made(recorder.close(), by), ...doc.seen(words) }
+    return { made: admitted.made, result: result.result, history: history.written(recorder, by), ...doc.seen(words) }
   }
 
   private read(doc: NoteDoc, { work }: Of<"read">): Results["read"] {
@@ -144,7 +144,7 @@ export class Engine {
   private repair({ doc, history }: Held, { breaks, words }: Of<"repair">): Results["repair"] {
     const { recorder, stated } = recorded()
     const made = doc.mend(breaks, recorder, stated)
-    return { made, history: made.length ? history.made(recorder.close(), undefined) : undefined, ...doc.seen(words) }
+    return { made, history: made.length ? history.written(recorder, undefined) : undefined, ...doc.seen(words) }
   }
 
   private undo({ doc, history }: Held, { by, target, later, words }: Of<"undo">): Results["undo"] {
@@ -155,14 +155,14 @@ export class Engine {
     return { made, history: kept, left, exact, ...doc.seen(words) }
   }
 
-  private restore({ doc, history }: Held, { by, state, words }: Of<"restore">): Results["restore"] {
+  private restore({ doc, history }: Held, { by, state, parts, words }: Of<"restore">): Results["restore"] {
     const { recorder, stated } = recorded()
     // Never refused for size: it puts back what the note held.
     const { admitted } = doc.commit({ unbounded: true, partOf: { late: { recorder }, copied: [] } }, (copy) => {
-      stated.copies.push(...restoreState(copy, uncompress(state)).copies)
+      stated.copies.push(...restoreState(copy, uncompress(state, parts)).copies)
     })
     if (!("made" in admitted)) return { refused: "refused" in admitted ? admitted.refused : "unreadable" }
-    return { made: admitted.made, history: history.made(recorder.close(), by, true), ...doc.seen(words) }
+    return { made: admitted.made, history: history.written(recorder, by, true), ...doc.seen(words) }
   }
 
   private tidy(doc: NoteDoc): Results["tidy"] {
@@ -178,7 +178,7 @@ export class Engine {
 }
 
 /** A recorder of one write by code, told of the copies it says it made. */
-function recorded(): { recorder: ChangeRecorder; stated: Stated } {
+function recorded(): { recorder: Watched; stated: Stated } {
   const stated: Stated = { copies: [], replaced: [] }
-  return { recorder: new ChangeRecorder(stated), stated }
+  return { recorder: new Watched(stated), stated }
 }

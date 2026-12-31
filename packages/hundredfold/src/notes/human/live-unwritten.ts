@@ -85,7 +85,7 @@ export class Unwritten {
     unit.by = by
     unit.committed = undefined
     unit.history = unit.history?.filter((write) => write.change.kind !== "late")
-      .map((write) => (plain && write.record ? { ...write, record: plain.record, trace: plain.trace, size: plain.size } : write))
+      .map((write) => (plain && write.record && !write.lost ? { ...write, record: plain.record, trace: plain.trace, size: plain.size } : write))
     this.words = undefined
     if (unit.made.length || unit.history?.length) return false
     this.units.pop()

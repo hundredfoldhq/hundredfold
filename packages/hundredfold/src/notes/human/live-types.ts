@@ -245,7 +245,8 @@ export interface LiveHistory {
    * ahead either way, leaving a break alone. Undefined for a change that is not there for this reader or cannot be
    * undone. `large`: it takes more than the helper has for one thing, and a version is the way back.
    */
-  undo(changeId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | { refused: Refusal } | undefined>
+  undo(changeId: string, by: Author, may: () => boolean, since?: string):
+    Promise<Undid | { refused: Refusal } | Unrecorded | undefined>
   versions(may: () => boolean, since?: string): VersionEntry[] | undefined
   /**
    * Makes the note hold what the version held, as one change. Keeps a version first. Never refused for size. A note that
@@ -282,6 +283,17 @@ export interface ChangeEntry {
   undoneBy: string | null
   /** False where no record of it could be made, or this gateway cannot read the one there is. */
   undoable: boolean
+  /** Where no record of it could be made: the version that holds the note as it was before what is missing. */
+  version: string | null
+}
+
+/**
+ * An undo of an earlier change that needs a record there is none of. `version` is the one kept before what is missing,
+ * null where there is none for this reader.
+ */
+export interface Unrecorded {
+  refused: "unrecorded"
+  version: string | null
 }
 
 export interface VersionEntry {

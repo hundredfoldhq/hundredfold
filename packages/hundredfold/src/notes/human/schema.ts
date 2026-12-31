@@ -107,12 +107,15 @@ CREATE TABLE IF NOT EXISTS human_note_changes (
   kind       TEXT NOT NULL CHECK (kind IN ('edit', 'undo', 'restore', 'made', 'repair', 'late')),
   blocks     TEXT NOT NULL CHECK (json_valid(blocks)),
   shown      INTEGER NOT NULL CHECK (shown IN (0, 1)),
-  undone_by  TEXT
+  undone_by  TEXT,
+  version_id TEXT
 )`;
 
 /**
  * The records of the changes, in the order `num`: one for a change that is over, and one for each update of a change
  * still open, or left so by a stop. `record` and `trace` are packed (`record-codec.ts`); `size` is the record's unpacked.
+ * `since` is set on the record of a whole change: where the first of the rows it replaced stood. A `record` that is one
+ * zero byte stands where none could be made.
  */
 const HUMAN_NOTE_RECORDS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_records (
@@ -121,7 +124,8 @@ CREATE TABLE IF NOT EXISTS human_note_records (
   change_id TEXT NOT NULL,
   size      INTEGER NOT NULL,
   trace     BLOB NOT NULL,
-  record    BLOB NOT NULL
+  record    BLOB NOT NULL,
+  since     INTEGER
 )`;
 
 /** Late words that could not be put anywhere, for whoever typed them, until they dismiss them. */
@@ -149,13 +153,17 @@ CREATE TABLE IF NOT EXISTS human_note_replaced (
   PRIMARY KEY (note_id, at, part)
 )`;
 
-/** `state` is compressed. */
+/**
+ * `state` is compressed. It is one update, or with `parts`, their lengths, several: the stored bytes as they were, which
+ * may still hold what had been removed by then. Those are only ever read into a document, never given as they are.
+ */
 const HUMAN_NOTE_VERSIONS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_versions (
   id      TEXT PRIMARY KEY,
   note_id TEXT NOT NULL,
   at      TEXT NOT NULL,
-  state   BLOB NOT NULL
+  state   BLOB NOT NULL,
+  parts   TEXT CHECK (parts IS NULL OR json_valid(parts))
 )`;
 
 /**

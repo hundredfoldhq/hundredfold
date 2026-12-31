@@ -2,10 +2,14 @@
  * The changes of one note still being typed, one for each person typing, and when each is over (specs/025-notes-canvas:
  * plan.md P5): after 5 quiet minutes; after 30 minutes, at the next pause; and at once when its records are so large that
  * taking all of it back would be heavy. Whatever else ends one, the live note says so.
+ *
+ * A change part of which could not be recorded is `lost` to its end: none of the rest is recorded either, as half a
+ * record is never undone.
  */
 import type { Kept } from "./helper-protocol.js"
 import { newId, type HistoryWrite } from "./history-store.js"
 import type { Author } from "./live-types.js"
+import { isUnrecorded, UNRECORDED } from "./record-codec.js"
 
 const QUIET_MS = 5 * 60_000
 const LONG_MS = 30 * 60_000
@@ -18,6 +22,9 @@ interface Open {
   by: Author
   started: number
   bytes: number
+  lost?: boolean
+  /** The version kept of the note before what could not be recorded: one for a change, however much of it that is. */
+  version?: string
   timer?: NodeJS.Timeout
 }
 
@@ -35,7 +42,7 @@ export class OpenChanges {
   }
 
   /** An accepted update left `kept` in the change `id`: answers with what to write of it. */
-  took(by: Author, id: string, { blocks, shown, record, trace, size }: Kept): HistoryWrite {
+  took(by: Author, id: string, kept: Kept): HistoryWrite {
     const key = keyOf(by)
     let change = this.open.get(key)
     if (change?.id !== id) {
@@ -43,10 +50,29 @@ export class OpenChanges {
       change = { id, by, started: Date.now(), bytes: 0 }
       this.open.set(key, change)
     }
+    change.lost ||= isUnrecorded(kept)
+    const { blocks, shown, record, trace, size } = change.lost ? { ...UNRECORDED, blocks: kept.blocks } : kept
     change.bytes += size
     this.arm(change, change.bytes > MAX_CHANGE_BYTES ? 0 : Date.now() - change.started < LONG_MS ? QUIET_MS : PAUSE_MS)
     const startedAt = new Date(change.started).toISOString()
-    return { change: { id, by, kind: "edit", startedAt }, blocks, shown, record, trace, size }
+    return { change: { id, by, kind: "edit", startedAt }, blocks, shown, record, trace, size, lost: change.lost }
+  }
+
+  private find(id: string): Open | undefined {
+    return [...this.open.values()].find((change) => change.id === id)
+  }
+
+  isLost(id: string): boolean {
+    return !!this.find(id)?.lost
+  }
+
+  versionOf(id: string): string | undefined {
+    return this.find(id)?.version
+  }
+
+  keptVersion(id: string, version: string): void {
+    const change = this.find(id)
+    if (change) change.version = version
   }
 
   private arm(change: Open, after: number): void {

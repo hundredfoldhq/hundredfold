@@ -260,6 +260,10 @@ of a busy note could be more than a gateway has memory for, and every restart wo
 records it needs with its own message. If they are more than one message may take, it is refused as `large` before it is
 sent, and the page points to the versions, as it does when an undo or a restore runs past the helper's time.
 
+Where no record of something can be made, it is accepted all the same: its change cannot be undone, a version of the note
+as it was before is kept from the stored bytes, and no undo goes past the gap, as it could only guess what became of the
+words.
+
 What follows about copies matters only for the second way.
 
 Text that a split, a join or a change of kind copies to another block is followed to where it was copied, so that others'

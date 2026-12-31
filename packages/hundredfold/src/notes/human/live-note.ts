@@ -11,13 +11,14 @@ import {
 } from "./helper-protocol.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
-import { addVersion, endChange, endStale, newId, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
+import { addVersion, endChange, endStale, newId, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
 import { GUARD, type Guard, type Verdict } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
 import type { Applied, Arrival, Author, Listener, Refusal, Unplaced, WriteKind } from "./live-types.js"
 import { Unwritten } from "./live-unwritten.js"
 import { Waiting, type Held } from "./live-waiting.js"
 import { OpenChanges } from "./open-changes.js"
+import { isUnrecorded } from "./record-codec.js"
 import type { Break } from "./repair.js"
 
 /** After the first change that is not on the disk. The write itself has the rest of the quarter second. */
@@ -51,7 +52,7 @@ export const nameOf = (by: Author): string => ("person" in by ? by.person : (by.
 /** A change of one write by code, or one the history does not list: over as soon as it is written. */
 export function whole(by: Author | undefined, kind: Kind, kept: Kept): HistoryWrite {
   const at = new Date().toISOString()
-  return { change: { id: newId(), by, kind, startedAt: at }, ...kept, endedAt: at }
+  return { change: { id: newId(), by, kind, startedAt: at }, ...kept, endedAt: at, lost: isUnrecorded(kept) }
 }
 
 export class Refused extends Error {
@@ -674,19 +675,30 @@ export class Note {
   private historyOf(result: AppliedUpdate, by: Author, change: string): HistoryWrite[] {
     const writes: HistoryWrite[] = []
     const { history } = result
-    if (history && "failed" in history) writes.push(this.unrecorded(by, change))
-    else if (history) writes.push(this.open.took(by, change, history))
+    if (history) writes.push(this.open.took(by, change, history))
     for (const part of result.late) if (part.history) writes.push(whole(part.by, "late", part.history))
+    this.pointBack(writes, change)
     return writes
   }
 
-  /** A change no record could be made of: it is over, and listed as one that cannot be undone. */
-  private unrecorded(by: Author, id: string): HistoryWrite {
-    const at = new Date().toISOString()
-    this.open.forget([id])
-    const none = Uint8Array.of(0)
-    const change = { id, by, kind: "edit" as const, startedAt: at }
-    return { change, blocks: [], shown: true, record: none, trace: none, size: 0, endedAt: at }
+  /**
+   * What could not be recorded has with it a version of the note as it was before: the stored bytes, so this is asked
+   * before the write is accepted. One for an open change.
+   */
+  private pointBack(writes: HistoryWrite[], open?: string): void {
+    const lost = writes.filter((write) => write.lost && !write.version)
+    if (!lost.length) return
+    let version = open === undefined ? undefined : this.open.versionOf(open)
+    if (!version) {
+      const stored = storedParts(this.shared.db, this.id)
+      if (!stored) return
+      const before = storedVersion([...stored.state, ...stored.log, ...this.unwritten.parts()])
+      writes[0].before = before
+      version = before.id
+      if (open !== undefined) this.open.keptVersion(open, version)
+      this.version = { at: Date.parse(before.at), changed: false }
+    }
+    for (const write of lost) write.version = version
   }
 
   /** False if what was written for late words could not be committed, along with the update it came with. */
@@ -740,7 +752,10 @@ export class Note {
     const records = new Map(this.shared.host.runs(this.loadedIn) ? await this.recordsOf(ending) : [])
     const at = new Date().toISOString()
     // One whose helper was lost meanwhile has ended already.
-    for (const id of ending) if (this.open.has(id)) endChange(this.shared.db, id, at, records.get(id))
+    for (const id of ending) {
+      // A change part of which is missing keeps what its updates left.
+      if (this.open.has(id)) endChange(this.shared.db, id, at, this.open.isLost(id) ? undefined : records.get(id))
+    }
     this.open.forget(ending)
   }
 
@@ -768,13 +783,13 @@ export class Note {
     }
   }
 
-  /** Keeps the note as it is as a version. False if it has none to give: its tree is broken, and was not to be mended. */
-  protected async keepVersion(person: string | undefined, mend: boolean, at = new Date()): Promise<boolean> {
+  /** Keeps the note as it is as a version. Nothing if it has none to give: its tree is broken, and was not to be mended. */
+  protected async keepVersion(person: string | undefined, mend: boolean, at = new Date()): Promise<string | undefined> {
     const { state } = await this.send<"version">({ kind: "version", keep: true, mend }, person)
-    if (!state) return false
-    addVersion(this.shared.db, this.id, state, at.toISOString())
+    if (!state) return undefined
+    const id = addVersion(this.shared.db, this.id, { at: at.toISOString(), state })
     this.version = { at: at.getTime(), changed: false }
-    return true
+    return id
   }
 
   /** Before a change: the end of the last sitting is kept, if that is not too soon after the version before it. */
@@ -900,6 +915,7 @@ export class Note {
   /** What code wrote: on the disk before anybody hears of it, or not kept at all. */
   protected commit(result: Seen, made: Uint8Array[], by: string | undefined, history?: HistoryWrite[]): void {
     const before = { stateVector: this.stateVector, breaks: this.breaks, size: this.size }
+    if (history) this.pointBack(history)
     this.accept(made, by, undefined, history)
     this.seen(result, this.seq)
     this.changedSinceLoad()

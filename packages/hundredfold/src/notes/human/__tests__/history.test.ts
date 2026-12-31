@@ -6,9 +6,10 @@ import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { ChangeRecorder } from "../change-record.js"
 import { sweepHistory } from "../history-store.js"
 import type { Author, LiveNote, LiveNotes, Undid } from "../live.js"
+import { partsOf } from "../record-codec.js"
 import { testNotes, writing, type Faults, type Running } from "./in-process.js"
 import {
-  addBlock, addNoteRow, AGENT, blocks, children, loaded, Page, PERSON, textOf, writeStart, yes,
+  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, loaded, Page, PERSON, textOf, writeStart, yes,
 } from "./live-world.js"
 
 const OTHER: Author = { person: "user:2" }
@@ -53,6 +54,11 @@ const type = (words: string, at?: number) => (doc: Y.Doc) => {
   text.insert(at ?? text.length, words)
 }
 const erase = (from: number, length: number) => (doc: Y.Doc) => textOf(doc, "first").delete(from, length)
+
+/** The next thing a recorder is given fails it. */
+const brokenRecorder = () => vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(() => {
+  throw new Error("broken recorder")
+})
 
 const words = async (note: LiveNote): Promise<string> => textOf(await loaded(note), "first").toString()
 
@@ -160,18 +166,98 @@ describe("taking a change back", () => {
     expect(await note.undo("nothing", PERSON, yes)).toBeUndefined()
   })
 
-  it("is not offered where no record could be made, and the typing goes on", async () => {
-    const { note, page } = await fresh()
+  it("is not offered for a change part of which could not be recorded, which keeps the note as it was before", async () => {
+    const { id, note, page } = await fresh()
     joined(note, page)
-    vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(() => {
-      throw new Error("broken recorder")
-    })
-    await say(note, page, type("unrecorded "), type("recorded"))
-    const [lost, next] = edits(note)
-    expect(lost).toMatchObject({ undoable: false, endedAt: expect.any(String) })
-    expect(next).toMatchObject({ undoable: true })
-    expect(await words(note)).toBe("unrecorded recorded")
+    await say(note, page, type("one "))
+    const held = note.versions(yes)!.length
+    brokenRecorder()
+    await say(note, page, type("two "), type("three "))
+
+    const [lost] = edits(note)
+    expect(edits(note)).toHaveLength(1)
+    expect(lost).toMatchObject({ undoable: false, endedAt: null, version: expect.any(String) })
+    expect(note.versions(yes)!.length).toBe(held + 1)
     expect(await note.undo(lost.id, PERSON, yes)).toBeUndefined()
+    // Ending it does not make a record of the part there is.
+    expect(edits(note)[0]).toMatchObject({ endedAt: expect.any(String), undoable: false })
+    // What the first update left, and one mark of what is missing however many updates that is.
+    expect(recordsOf(lost.id)).toBe(2)
+    expect(await words(note)).toBe("one two three ")
+
+    await say(note, page, type("four"))
+    const next = edits(note)[1]
+    expect(next).toMatchObject({ undoable: true, version: null })
+    await undone(note, next.id)
+    expect(await words(note)).toBe("one two three ")
+
+    await note.restore(lost.version!, PERSON, yes)
+    expect(await words(note)).toBe("one ")
+    expect(db.prepare("SELECT count(*) FROM human_note_versions WHERE note_id = ? AND parts IS NOT NULL").pluck().get(id)).toBe(1)
+  })
+
+  it("is refused where a record made since is missing, with the version kept before that", async () => {
+    const { note, page } = await fresh()
+    const mine = joined(note, page)
+    await say(note, page, type("mine "))
+    await mine.leave()
+    const theirs = await Page.open(note, OTHER)
+    const other = joined(note, theirs)
+    brokenRecorder()
+    await say(note, theirs, type("lost "))
+    joined(note, page)
+    await say(note, page, type("during "))
+    // Theirs is still being typed, and what they type now is missing too: it is after the start of the change here.
+    await say(note, theirs, type("still"))
+    const [first, lost, during] = edits(note)
+    await other.leave()
+
+    const refused = { refused: "unrecorded", version: lost.version }
+    expect(await note.undo(first.id, PERSON, yes)).toEqual(refused)
+    expect(await note.undo(during.id, PERSON, yes)).toEqual(refused)
+    // A reader who came later is told of no version from before they did.
+    expect(note.changes(yes, "9999")).toEqual([])
+    // The two typed at once, so either may stand first.
+    const held = await words(note)
+    expect(held).toContain("during ")
+    expect(held).toContain("still")
+
+    await pass(10)
+    await note.write(AGENT, writing((doc) => ({ result: type(" after")(doc) })), yes)
+    await undone(note, edits(note).at(-1)!.id)
+    expect(await words(note)).toBe(held)
+  })
+
+  it("is not offered for a save by code that could not be recorded, nor is anything before it", async () => {
+    const { note } = await fresh()
+    await note.write(AGENT, writing((doc) => ({ result: type("first ")(doc) })), yes)
+    await pass(10)
+    brokenRecorder()
+    await note.write(AGENT, writing((doc) => ({ result: type("second")(doc) })), yes)
+    const [first, lost] = edits(note)
+    expect(lost).toMatchObject({ undoable: false, version: expect.any(String) })
+    expect(await note.undo(first.id, PERSON, yes)).toEqual({ refused: "unrecorded", version: lost.version })
+    await note.restore(lost.version!, PERSON, yes)
+    expect(await words(note)).toBe("first ")
+  })
+
+  it("takes back words somebody else moved on while they were still being typed", async () => {
+    const { note, page } = await fresh()
+    const mine = joined(note, page)
+    await say(note, page, type("hello world"))
+    const theirs = await Page.open(note, OTHER)
+    const other = joined(note, theirs)
+    await say(note, theirs, (doc) => doc.transact(() => {
+      addParagraph(doc, "second", " world")
+      textOf(doc, "first").delete(5, 6)
+    }))
+    await other.leave()
+    await say(note, page, type("!"))
+    await mine.leave()
+
+    await undone(note, edits(note)[0].id)
+    const doc = await loaded(note)
+    expect([...blocks(doc).keys()].map((block) => blocks(doc).get(block)!.get("prop:text")?.toString() ?? "").join("")).toBe("")
   })
 
   it("leaves nothing of a refused update", async () => {
@@ -293,6 +379,8 @@ describe("versions", () => {
     expect(note.document).toBe(1)
     expect(await words(note)).toBe("good")
     expect(edits(note).at(-1)).toMatchObject({ id: answer.changeId, kind: "restore", undoable: false })
+    // Nothing of what was there can be read, so nothing from before this is taken back.
+    expect(await note.undo(edits(note)[0].id, PERSON, yes)).toEqual({ refused: "unrecorded", version: null })
     const aside = db.prepare("SELECT data FROM human_note_replaced WHERE note_id = ? ORDER BY part").pluck().all(id) as Buffer[]
     const replaced = new Y.Doc()
     for (const part of aside) Y.applyUpdate(replaced, part)
@@ -353,6 +441,25 @@ describe("giving somebody access", () => {
     Y.applyUpdate(unclean, Y.encodeStateAsUpdate(page.doc))
     textOf(unclean, "first").delete(0, 10)
     expect(Buffer.from(Y.encodeStateAsUpdate(unclean)).toString("latin1")).toContain("SECRETWORD")
+  })
+
+  it("has a version kept of the stored bytes show nothing that was removed before either", async () => {
+    const { note, page } = await written()
+    let since = ""
+    await note.cut(PERSON, (given) => void (since = given))
+    await pass(10)
+    joined(note, page)
+    brokenRecorder()
+    await say(note, page, type(" later"))
+    const { version } = edits(note, since)[0]
+    const row = db.prepare("SELECT state, parts FROM human_note_versions WHERE id = ?").get(version) as
+      { state: Buffer; parts: string }
+    // What is given of it is the document it makes, which the helper reads it into.
+    const read = new Y.Doc()
+    for (const part of partsOf(row.state, JSON.parse(row.parts) as number[])) Y.applyUpdate(read, part)
+    expect(Buffer.from(Y.encodeStateAsUpdate(read)).toString("latin1")).not.toMatch(/SECRET/)
+    await note.restore(version!, OTHER, yes, since)
+    expect(Buffer.from(((await note.diff(OTHER, yes)) as { update: Uint8Array }).update).toString("latin1")).not.toMatch(/SECRET/)
   })
 
   it("shows the new reader what changes afterwards", async () => {
