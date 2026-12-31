@@ -99,6 +99,13 @@ Nothing shows a note until this stage is reviewed.
       First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
       a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
+- [ ] T022a A time budget, with T022 and before a page can reach the live document. The time the gateway spends on what a
+      person's pages send, and on loading notes for them, is counted for each person over all their notes, and for each
+      note. Whoever, or whichever note, is past it (start at 10 seconds in a minute, and measure) has their connections
+      closed and is turned away for a while, with a close code of its own, so that the page keeps the unsent words and does
+      not come straight back. Text already saved can still be read. The log says which account and which note. Tests: one
+      person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
+      their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
