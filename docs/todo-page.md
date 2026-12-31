@@ -68,6 +68,9 @@ Open the **⋯** menu and choose **Add relation**. Choose **Blocks**, **Blocked 
 the other Todo. The link shows on the page, where you can also remove it. A linked Todo is listed, but you can't click through to
 it yet.
 
+With the [calendar](calendar.md) on, the same list has **Comes after** and **Must come after**, which set the
+[order the work is planned in](calendar-planning.md#put-one-todo-after-another).
+
 You can also ask an agent: "This is blocked by the pricing Todo".
 
 A blocking link is the useful one. When a Todo is blocked because it waits for others, its card lists them, and it returns to

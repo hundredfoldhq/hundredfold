@@ -76,7 +76,7 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
       requireReader(r, owner);
       return createLinkedTodo({
         db, owner, event, detail, board: boardNamed(r, owner, body.board), context: sync.contextFor(owner), by: cause,
-        write: { as: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version), reason: author.reason ?? undefined },
+        write: { as: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version, r.deps.visibility()), reason: author.reason ?? undefined },
       });
     });
     r.deps.repair().request(owner, cause);

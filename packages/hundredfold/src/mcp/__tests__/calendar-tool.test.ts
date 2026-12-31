@@ -54,6 +54,24 @@ describe("read", () => {
     expect(text).toMatch(/Schedules:\n- Work hours \[sch_\w+\]\n- Any time \[sch_\w+\]$/);
   });
 
+  it("says of an order what is wrong with it, and names a held repeat as a repeat", async () => {
+    const [write, send, draft] = [await createTodo({ title: "Write" }), await createTodo({ title: "Send" }), await createTodo({ title: "Draft" })];
+    const set = async (id: string, body: Record<string, unknown>) => {
+      const { version } = await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200);
+      await expectStatus(call("PATCH", `/api/work-items/${id}/schedule`, { expectedVersion: version, ...body }), 200);
+    };
+    for (const [id, time] of [[write, "14:00"], [send, "10:00"]] as const) await set(id, { fixedStart: at(MONDAY, time), fixedDurationMin: 30 });
+    await set(send, { orders: [{ do: "set", earlier: write, kind: "after" }] });
+    const body = { board: "platform", template: { title: "Practice" }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: MONDAY };
+    const practice = (await expectStatus(call("POST", "/api/calendar/series", body), 201)).series.id as string;
+    await expectStatus(call("PATCH", `/api/calendar/series/${practice}`, { orders: [{ do: "set", earlier: draft, kind: "must_after" }] }), 200);
+    await expectStatus(call("POST", `/api/work-items/${draft}/status`, { status: "cancelled" }), 200);
+    const text = await read();
+    expect(text).toContain(`- Send [${send}] out of order: it comes after ${write} Write but is planned to start before that ends`);
+    expect(text).toContain(`- Practice [repeating ${practice}] held: it waits for ${draft} Draft, which was cancelled, so a person has to choose`);
+    expect(text).not.toContain("undefined");
+  });
+
   it("says so when there is nothing, and names what is missing", async () => {
     expect(await read()).toContain("Nothing on it in this range.");
     expect(await agent.calendar({ op: "read" })).toBe("Error: reading the calendar rejected (400): from and to must be ISO 8601 dates or date-times");
