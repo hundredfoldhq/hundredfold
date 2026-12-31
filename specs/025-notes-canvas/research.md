@@ -666,6 +666,13 @@ pass in it. macOS, Windows and dictation were not tried.
 | F | The canvas drew no cards before Chrome 119 | `Promise.withResolvers`. Editor's | The app's own stand-in for it |
 | G | Code was not coloured in the desktop and mobile apps | The highlighter is WebAssembly, which the apps' policy refuses. Editor's | The highlighter's JavaScript engine |
 
+Left in the fixes of rows B and D:
+
+- A picture selected on its own on the canvas is neither copied nor cut over plain http, or where the write is refused,
+  and nothing says so. Nothing is lost. The editor gives the older way no snapshot to bring it back from.
+- If somebody else replaces several letters with fewer, inside the letters a composition is changing, theirs is written
+  over. More letters, or as many, are kept. Nothing shares a note between two people yet.
+
 Also seen, and left: the editor's formatting bar and Android's own Cut and Copy menu sit in the same place, Android's
 on top. A word the keyboard is still composing is not in the note until it is finished (a space, a stop, a tap
 elsewhere), so the warning before a page closes (FR-032) has to count it.
