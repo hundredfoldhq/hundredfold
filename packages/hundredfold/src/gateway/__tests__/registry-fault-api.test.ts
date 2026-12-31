@@ -13,6 +13,8 @@ const notify = vi.hoisted(() => vi.fn())
 vi.mock("../../sessions/operator-notification.js", () => ({ notifyOperatorChannel: notify }))
 
 const dbModule = await import("../../shared/db.js")
+const names = await import("../hidden-department-names.js")
+const helpers = await import("../route-helpers.js")
 let api: typeof import("../api.js")
 let fault: typeof import("../../shared/registry-fault.js")
 
@@ -98,6 +100,17 @@ describe("a corrupted registry behind the API", () => {
     expect(registry.prepare).not.toHaveBeenCalled()
     expect(registry.close).not.toHaveBeenCalled()
     expect(registry.pragma).not.toHaveBeenCalled()
+  })
+
+  it("still answers a refusal, without what it quotes, which could be the name of a private board", () => {
+    const sent: string[] = []
+    const res = { writeHead() { return this }, end(chunk: Buffer) { sent.push(chunk.toString("utf8")) } } as unknown as ServerResponse
+    const route = { method: "POST", pathname: "/api/cron", url: new URL("http://gateway.test/api/cron") }
+    names.hideDepartmentNames(res, route, () => { throw new Error("file is not a database") })
+
+    helpers.json(res, { error: 'department "hush" is private', code: "scope", department: "hush" }, 403)
+
+    expect(sent).toEqual([JSON.stringify({ error: 'department "…" is private', code: "scope" })])
   })
 
   it("answers status as degraded when the status request is the first to meet the damage", async () => {

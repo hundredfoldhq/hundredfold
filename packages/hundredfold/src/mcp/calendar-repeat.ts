@@ -2,6 +2,8 @@ import { HundredfoldMcpToolError } from "./toolkit.js";
 import { ANY_TIME_FLEX } from "../calendar/preferred-time.js";
 import { send, segment, without, query, type Call } from "./calendar-tools.js";
 import { flexText } from "./calendar-text.js";
+import { ordersText } from "./calendar-orders-text.js";
+import type { OrdersReply } from "../calendar/orders/view.js";
 
 /**
  * `calendar` op `repeat`: a user's repeating Todos, over the routes the app's editor uses (`/api/calendar/series`). The
@@ -59,8 +61,13 @@ function troubleText(problem: Row | null | undefined): string {
 /** Where its Todos are made: the board, or the project on it, as `board` takes it. */
 const placeText = (series: Row): string => String((series.project as Row | null | undefined)?.ref ?? series.board);
 
-/** One repeat as an agent reads it: its id first, then what it makes and when, then what is wrong with it. */
-export function seriesText(series: Row): string {
+/** One repeat as an agent reads it: its line, then a line for each of its orders. */
+export function seriesText(series: Row, after = ""): string {
+  return `${seriesLine(series)}${after}${ordersText(series.orders as OrdersReply | undefined, "  ")}`;
+}
+
+/** Its id first, then what it makes and when, then what is wrong with it. */
+function seriesLine(series: Row): string {
   const trouble = troubleText(series.problem as Row | null | undefined);
   const standing = standingText(series);
   if (series.private === true) {
@@ -115,6 +122,13 @@ function endedText(closed: number, left: number, asked: boolean): string {
   return `${made} ${plural(left, "open Todo")} stay${left === 1 ? "s" : ""} open as ${left === 1 ? "it is" : "they are"}.`;
 }
 
+/** What a change reaches: its orders at once, and everything else from the next Todo on. */
+function reachText(body: Row): string {
+  const orders = body.orders === undefined ? "" : " An order applies at once, to its open Todos too.";
+  const other = Object.keys(without(body, "owner", "reason", "orders", "confirm")).length === 0 ? "" : " A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its agent also moves the ones not yet started to its new time, agent or switch. A change starts nobody at that moment.";
+  return `${other}${orders}`;
+}
+
 /** Make (no `id`), change (`id`) or pause (`id`, `paused: true`) one. `reason` is the change record's. */
 async function write(call: Call): Promise<string> {
   const { fields } = call;
@@ -125,8 +139,7 @@ async function write(call: Call): Promise<string> {
     : await send(call, "changing the repeating Todo", "PATCH", `/api/calendar/series/${segment(fields, "id", "repeat")}`, without(body, "owner"));
   const series = reply.series as Row;
   const lead = creating ? "Made repeating Todo" : fields.paused === true ? "Paused repeating Todo" : "Changed repeating Todo";
-  const later = creating ? "" : " A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its agent also moves the ones not yet started to its new time, agent or switch. A change starts nobody at that moment.";
-  return `${lead} ${seriesText(series)}${later}`;
+  return `${lead} ${seriesText(series, creating ? "" : reachText(body))}`;
 }
 
 export async function repeat(call: Call): Promise<string> {

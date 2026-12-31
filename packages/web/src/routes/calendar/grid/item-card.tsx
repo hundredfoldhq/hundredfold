@@ -83,6 +83,7 @@ function useRepeatLook(owner: string | undefined, block: BlockWire): RepeatLook 
   const occurrence = useOccurrences(owner).get(block.todoId ?? "")
   return occurrence && {
     skipped: occurrence.occurrence.outcome === "skipped" || occurrence.occurrence.outcome === "skipped_by_person",
+    skippedFor: occurrence.occurrence.skippedFor,
     stack: occurrence.head && occurrence.series.overdueCount >= 2 ? stackText(occurrence.series.overdueCount) : "",
   }
 }

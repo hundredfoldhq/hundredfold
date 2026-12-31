@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { noteAccountsChanged } from "../calendar/operator-account.js";
 import { memberIdentity } from "../work-items/member-identity.js";
+import { accessWrite } from "./board-members.js";
 import { clearPeopleOfUser } from "../work-items/todo-people.js";
 import { isoNow, newId } from "./ids.js";
 
@@ -126,9 +127,11 @@ export function updateUser(db: DatabaseType, id: string, patch: UserPatch, now =
   const at = isoNow(now);
   const status = patch.status ?? existing.status;
   const disabledAt = status === "disabled" ? (existing.status === "disabled" ? existing.disabledAt : at) : null;
-  db.prepare("UPDATE users SET display_name = ?, status = ?, instance_role = ?, disabled_at = ?, updated_at = ? WHERE id = ?")
-    .run(patch.displayName ?? existing.displayName, status, patch.instanceRole ?? existing.instanceRole, disabledAt, at, id);
-  noteAccountsChanged(db);
+  accessWrite(db, () => {
+    db.prepare("UPDATE users SET display_name = ?, status = ?, instance_role = ?, disabled_at = ?, updated_at = ? WHERE id = ?")
+      .run(patch.displayName ?? existing.displayName, status, patch.instanceRole ?? existing.instanceRole, disabledAt, at, id);
+    noteAccountsChanged(db);
+  });
   return getUserById(db, id);
 }
 
@@ -142,6 +145,10 @@ export function setUserPasswordHash(db: DatabaseType, id: string, passwordHash: 
  * as the person responsible, each Todo told with a `person_changed` event. `onPeopleCleared` hears which Todos those were.
  */
 export function deleteUser(db: DatabaseType, id: string, onPeopleCleared?: (todoIds: string[]) => void): boolean {
+  return accessWrite(db, () => removeUser(db, id, onPeopleCleared));
+}
+
+function removeUser(db: DatabaseType, id: string, onPeopleCleared?: (todoIds: string[]) => void): boolean {
   const { deleted, cleared } = db.transaction((): { deleted: boolean; cleared: string[] } => {
     db.prepare("DELETE FROM board_members WHERE user_id = ?").run(id);
     db.prepare("DELETE FROM user_sessions WHERE user_id = ?").run(id);

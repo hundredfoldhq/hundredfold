@@ -255,3 +255,41 @@ describe('the copy-chat key with another tab focused in a wide window', () => {
     expect(copyChat).not.toHaveBeenCalled()
   })
 })
+
+// Wide enough for panes: each has its own title bar, whose menu acts on that pane's chat.
+describe.each([
+  ['Settings', 'app:settings', '/settings'],
+  ['Todos', 'todos:', '/todos'],
+  ['Calendar', 'calendar:', '/calendar'],
+])('the pane menu of a chat under the %s page in a wide window', (_name, tabId, path) => {
+  beforeEach(() => setUp(1400))
+
+  async function openPaneMenu() {
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^Actions for / }), { button: 0, ctrlKey: false })
+    await screen.findByRole('menu')
+    await settle()
+  }
+
+  it('offers no Chat/CLI choice until the chat is in front again', async () => {
+    persistSplitLayout(localStorage, { ...createSplitLayout([], null), root: { type: 'group', id: 'g1', tabs: [tabId, 'a'], activeTab: 'a' }, focusedGroupId: 'g1', nextId: 9 })
+    renderRoute('/?session=a')
+    await settle()
+    await act(() => { void testNavigate.current!(path) })
+    await settle()
+    expect(shown()).toBe(tabId)
+
+    await openPaneMenu()
+    expect(menuItems()).toContain('Open beside')
+    expect(screen.queryByRole('menuitemradio', { name: 'CLI' })).toBeNull()
+    expect(screen.queryByRole('menuitemradio', { name: 'Chat' })).toBeNull()
+
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await act(() => { void testNavigate.current!('/?session=a') })
+    await settle()
+    expect(shown()).toBe('a')
+    await openPaneMenu()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'CLI' }))
+    await settle()
+    expect(readViewMode('a')).toBe('cli')
+  })
+})
