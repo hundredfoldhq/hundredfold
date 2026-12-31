@@ -158,6 +158,20 @@ describe("words that arrive for a block that was replaced meanwhile", () => {
     expect(words(note)).toEqual({ task: "milk and eggs" })
   })
 
+  it("all land there, however many separate stretches they arrive in", { timeout: 60_000 }, async () => {
+    const note = fresh()
+    const ann = new Page(note)
+    // Each key is put in front of the one before, so none of them goes on from another.
+    ann.make((doc) => doc.transact(() => {
+      for (let key = 0; key < 6_000; key++) textOf(doc, "first").insert(4, String(key % 10))
+    }))
+    const typed = textOf(ann.doc, "first").toString()
+    await agentDoes(note, intoTask("first", "task"))
+    apply(note, [answer(note, ann)])
+    expect(words(note)).toEqual({ task: typed })
+    expect(unplaced).toEqual([])
+  })
+
   it("follow two replacements in a row", async () => {
     const note = fresh()
     const ann = new Page(note)

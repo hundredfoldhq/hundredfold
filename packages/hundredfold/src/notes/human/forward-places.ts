@@ -201,6 +201,10 @@ export class Places {
   /** Originals that a planned write takes out of the text they are in. */
   private readonly leaving = new Set<string>()
 
+  /** By key, the units of the sender's that this update added and that are to be placed. */
+  typed: ReadonlyMap<string, unknown> = new Map()
+  private readonly settled = new Set<string>()
+
   /** `records` is asked for only once something has to be looked up: an ordinary key never does. */
   constructor(
     readonly doc: Y.Doc,
@@ -218,12 +222,32 @@ export class Places {
     return itemAt(this.doc, id)?.content instanceof Y.ContentFormat
   }
 
-  /** The character `id`, or in a text of the note the first after it where that is a mark. Reads no records. */
+  /**
+   * The character `id`, or in a text of the note the first from it on that says where it stands: one that is there, or
+   * that was copied. A mark does not, nor does what went and has no copy, which a mark that was taken out is too.
+   * Records are read only once something there has gone, which an ordinary key does not meet.
+   */
   next(id: UnitId): UnitId | undefined {
     const item = itemAt(this.doc, id)
     if (!item) return id
-    for (const one of along(item, id, 1)) if (!this.mark(one)) return one
+    for (const one of along(item, id, 1)) {
+      if (itemAt(this.doc, one)!.deleted ? this.copiesOf(one).length : !this.mark(one)) return one
+    }
     return undefined
+  }
+
+  /** It has been decided where these go, or that they stay. */
+  settle(ids: readonly { id: UnitId }[]): void {
+    for (const { id } of ids) this.settled.add(unitKey(id))
+  }
+
+  /**
+   * A unit of the sender's that nothing has been decided of. It may have been typed since the one being placed, where
+   * it now stands between that one and what that one was typed beside, so it says nothing about where that goes.
+   */
+  private undecided(id: UnitId): boolean {
+    const key = unitKey(id)
+    return this.typed.has(key) && !this.settled.has(key)
   }
 
   /** Whether `id` is in a text of the note and no longer to be seen there. */
@@ -443,12 +467,16 @@ export class Places {
     return (exact.side === "after" ? past > 0 : past < 0) ? exact : around
   }
 
+  /** A mark is nothing to stand beside, nor is a word not yet placed: what was typed after it may have moved. */
+  private noGuide(id: UnitId): boolean {
+    return !!this.mark(id) || this.undecided(id)
+  }
+
   /** The nearest spot from `id` towards the side it is wanted on: one that is exact, if there is any. */
   near(id: UnitId, side: Spot["side"], seen = new Set<string>()): Spot | null {
     let around: Spot | null = null
     for (const one of this.from(id, side === "after" ? -1 : 1)) {
-      // A mark is nothing to stand beside: what was typed after it may have moved.
-      if (this.mark(one)) continue
+      if (this.noGuide(one)) continue
       const spot = this.spotOf(one, { side, seen }, !!around)
       if (spot && !spot.approximate) return around ? this.further(spot, around) : spot
       around ??= spot
@@ -459,6 +487,7 @@ export class Places {
   /** Whether `id` has been taken elsewhere, looking left past what was only erased. */
   moved(id: UnitId): boolean {
     for (const one of this.from(id, -1)) {
+      if (this.undecided(one)) continue
       if (this.shown(one)?.countable) return false
       if (this.copiesOf(one).length) return true
     }

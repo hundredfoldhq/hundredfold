@@ -74,6 +74,20 @@ const changed = (marks: Marks, [key, value]: [string, unknown]): Marks => {
 }
 
 /**
+ * What stood after `unit` before this update: past the sender's own words typed there since, which the note may show
+ * without a mark that was on them when they were typed.
+ */
+function standingAfter(units: Map<string, Unit>, unit: Unit): Unit["right"] {
+  let { right } = unit
+  for (let steps = 0; right && steps < units.size; steps++) {
+    const own = units.get(unitKey(right))
+    if (!own) break
+    right = own.right
+  }
+  return right
+}
+
+/**
  * `unit` and what this update typed back to where it started from, the earliest last, with the marks there: those of a
  * unit already worked out, or of what the note has.
  */
@@ -90,7 +104,8 @@ function typedBack(
     chain.push(one)
     const next = one.origin ? units.get(unitKey(one.origin)) : undefined
     if (!next || chain.length > units.size) {
-      return { chain, marks: (one.origin && charMarks(places, one.origin)) || between(places, one) }
+      const marks = (one.origin && charMarks(places, one.origin)) || between(places, { ...one, right: standingAfter(units, one) })
+      return { chain, marks }
     }
     one = next
   }

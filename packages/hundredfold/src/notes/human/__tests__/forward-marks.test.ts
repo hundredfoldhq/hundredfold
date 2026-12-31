@@ -117,6 +117,53 @@ describe("typing that arrives after a split of the paragraph", () => {
     closeWorld(s.world)
   })
 
+  /** `types` are what cam typed; the split has reached the gateway first, and then cam's updates, one by one or as one. */
+  function arrivesSplit(s: Scene, merged: boolean): void {
+    const seen = marked(s.cam.store.spaceDoc, "b1")
+    change(s.gateway, s.agent, () => run(s.world, s.agent, split))
+    const held = s.cam.held.splice(0)
+    for (const update of merged ? [Y.mergeUpdates(held)] : held) arrive(s.gateway, s.cam, update)
+    expect(spelled(s.world.server, "b1")).toBe("milk")
+    expect(marked(s.world.server, "two")).toEqual(seen.slice(4))
+    expect(s.gateway.unplaced).toEqual([])
+    closeWorld(s.world)
+  }
+
+  it.each(MARKS)("takes plain words typed just before %s that was there", (_name, words, attributes) => {
+    const s = scene()
+    change(s.gateway, s.agent, () => writes(s, s.agent, words, 9, attributes))
+    receive(s.world, s.cam)
+    s.cam.offline = true
+    writes(s, s.cam, "X ", 9)
+    arrivesSplit(s, false)
+  })
+
+  it.each(MARKS)("takes plain words typed in front of %s of their own", (_name, words, attributes) => {
+    const s = scene()
+    s.cam.offline = true
+    writes(s, s.cam, words, 9, attributes)
+    writes(s, s.cam, "X ", 9)
+    arrivesSplit(s, false)
+  })
+
+  const CORRECTIONS: [string, [string, number][]][] = [
+    ["words in front of their own", [["world", 9], ["hello ", 9]]],
+    ["a letter into their own word", [["SIE ", 9], ["T", 11]]],
+    ["words in front of their own, twice over", [["c ", 9], ["b ", 9], ["a ", 9]]],
+  ]
+
+  describe.each(CORRECTIONS)("takes %s", (_name, typed) => {
+    it.each([
+      ["sent one by one", false],
+      ["as one update, as an answer to a sync is", true],
+    ])("%s", (_how, merged) => {
+      const s = scene()
+      s.cam.offline = true
+      for (const [words, at] of typed) writes(s, s.cam, words, at)
+      arrivesSplit(s, merged)
+    })
+  })
+
   it("moves words typed key by key into the second half, in their order", () => {
     const s = scene()
     s.cam.offline = true

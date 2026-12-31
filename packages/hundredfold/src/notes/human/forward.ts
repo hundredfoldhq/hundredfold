@@ -28,8 +28,8 @@
  *   erased letter in eight, in rounds with splits.
  * - An erasure that is first named after the replacement was undone is not carried to what the undo brought back: the
  *   letter stays.
- * - Words typed at the end of the half that a split left behind stay there: somebody who had seen the split writes the
- *   very same.
+ * - Words typed where a split cut a paragraph, or at its very end, stay at the end of the first half: somebody who had
+ *   seen the split writes the very same. Those typed at the cut can lose a mark there, or take one.
  * - A split that arrives late takes with it only what its sender had seen: words somebody else typed anywhere after the
  *   cut stay in the first half, and are not reported. Where they typed beside the cut, no copy is linked either, so late
  *   typing into the moved part is not carried on, and undoing a later join of the halves can bring erased text back.
@@ -60,16 +60,21 @@ function addedUnits(item: Y.Item, added: Span[], deletes: Deletes): Unit[] {
   })
 }
 
+/** The unit among `units` that `id` names, or else the one that says where `id` stands now. */
+function among(places: Places, units: Map<string, Unit>, id: UnitId): Unit | undefined {
+  const next = units.get(unitKey(id)) ?? places.next(id)
+  return Array.isArray(next) ? units.get(unitKey(next)) : next
+}
+
 /** Units in an order in which each follows those it was typed beside. */
-function inOrder(units: Map<string, Unit>): Unit[] {
+function inOrder(places: Places, units: Map<string, Unit>): Unit[] {
   const done = new Set<string>()
   const order: Unit[] = []
   for (const start of units.values()) {
     const stack = [start]
     while (stack.length) {
       const unit = stack.at(-1)!
-      const waiting = [unit.origin, unit.right]
-        .map((id) => id && units.get(unitKey(id)))
+      const waiting = [unit.origin && units.get(unitKey(unit.origin)), unit.right && among(places, units, unit.right)]
         .find((other) => other && !done.has(unitKey(other.id)))
       if (waiting && stack.length <= units.size) {
         stack.push(waiting)
@@ -102,11 +107,25 @@ function inPlace(places: Places, { id: { client, clock }, length, rightOrigin }:
 /** The characters the update added, from its bytes: what went into something removed is nowhere else. */
 function arrivedUnits(places: Places, update: Uint8Array, added: Span[], deletes: Deletes): Map<string, Unit> {
   const units = new Map<string, Unit>()
+  const take = (struct: Y.Item): void => {
+    for (const unit of addedUnits(struct, added, deletes)) units.set(unitKey(unit.id), unit)
+  }
+  const here: Y.Item[] = []
   for (const struct of Y.decodeUpdate(update).structs) {
     // Deleted content still links a chain.
     if (!(struct instanceof Y.Item) || !(inText(struct.content) || struct.content instanceof Y.ContentDeleted)) continue
-    if (inPlace(places, struct)) continue
-    for (const unit of addedUnits(struct, added, deletes)) units.set(unitKey(unit.id), unit)
+    if (inPlace(places, struct)) here.push(struct)
+    else take(struct)
+  }
+  // What was typed in front of a word of the sender's own that is not in its place goes where that word goes, though
+  // it can be seen where it was typed: one update holds both, as an answer to a sync does.
+  const waits = ({ id, rightOrigin }: Y.Item): boolean =>
+    !units.has(unitKey([id.client, id.clock])) &&
+    !!rightOrigin &&
+    !!among(places, units, [rightOrigin.client, rightOrigin.clock])
+  for (let held = -1; held !== units.size; ) {
+    held = units.size
+    for (const struct of here) if (waits(struct)) take(struct)
   }
   return units
 }
@@ -444,6 +463,7 @@ function planAll(plan: Plan, units: Unit[]): void {
       // A record that cannot be read costs the move, never the report.
       lose(plan, run, undefined)
     }
+    plan.places.settle(run)
   }
 }
 
@@ -459,10 +479,11 @@ export function forwardLate({ doc, update, added, taken, by, records }: Arrived)
   const places = new Places(doc, recorded)
   const deletes = deletesIn(update)
   const units = arrivedUnits(places, update, added, deletes)
+  places.typed = units
   const marks = marksSeen(places, units)
   const plan: Plan = { places, marks, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
   // What the update took out unseen is in the order it stood in.
-  planAll(plan, [...(taken.late as Unit[]), ...inOrder(units)])
+  planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
   let erased: UnitId[] = []
   try {
     erased = erasedCopies(places, deletes, added)
