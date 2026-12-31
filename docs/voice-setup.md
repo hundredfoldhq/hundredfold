@@ -94,10 +94,45 @@ Leave `/v1` off the address. `apiKey` is optional. The server must be able to re
 If you use OpenAI or your own server in a noisy room, install the local speech as well. The gateway then uses it to tell speech from
 noise.
 
+## Speak with Ming
+
+Ming is a more expressive voice than Kokoro. It needs a graphics card, which can be in another machine than the gateway's.
+On that machine you need:
+
+- **Linux**, with Hundredfold installed, or a copy of its `ming_server.py` and `ming_engine.py`.
+- **An NVIDIA graphics card** with about 3 GB of its memory free, and a driver for CUDA 12. We tested it on a Quadro RTX 5000,
+  where it makes speech about twice as fast as it is spoken. A slower card may leave gaps.
+- **Python 3.10 to 3.13** with `venv` and `pip`.
+- **Free disk space:** about 9 GB.
+
+1. Start the server there. The first time, it installs itself, which can take a while:
+
+   ```bash
+   hundredfold ming-server --host 0.0.0.0
+   ```
+
+   It is ready when it says so. Leave out `--host` if the gateway is on the same machine. The server has no key, so anyone who can
+   reach it can use it: open its port, 8791, only to the gateway. To keep it running, start it from a service manager such as systemd.
+
+2. If it is on another machine, tell the gateway where, in `config.yaml`:
+
+   ```yaml
+   voice:
+     ming: { baseUrl: "http://192.168.1.20:8791" }
+   ```
+
+3. In **Settings > Voice**, set **Speaks with** to **Ming**, and choose a voice.
+
+To go back, choose the other one. Each keeps its own settings. Listening is set up separately, as before.
+
+Ming speaks English and Chinese, at its own pace: **Speaking speed** does not apply to it. It makes one sentence at a time, so
+several people talking at once wait for each other.
+
 ## Change how it sounds
 
 **Settings > Voice** has:
 
+- **Speaks with:** what speaks the replies, and with Ming, its voice.
 - **Speaking speed:** from 0.8 to 1.5 times the normal pace. The config key takes anything from 0.5 to 2.
 - **Voice style:** your own directions, such as "Replies much shorter, more personal, a bit funny." It appears once voice mode is
   on.
@@ -134,13 +169,15 @@ and the voice button tells you which key to fix.
 | `mode` | `hands-free` or `push-to-talk` | `hands-free` |
 | `language` | Language code, for OpenAI or your own server. Local speech is English only | `en` |
 | `stt.provider` | What listens: `local`, `openai` or `openai-compatible` | `local` |
-| `tts.provider` | What speaks: `local` or `openai-compatible` | `local` |
+| `tts.provider` | What speaks: `local`, `openai-compatible` or `ming` | `local` |
 | `stt.model` | The listening model | `parakeet-tdt-0.6b-v2`, `gpt-live-transcribe` or `whisper-1`, by provider |
 | `tts.model` | The speaking model | `kokoro-v1.0` or `tts-1`, by provider |
 | `stt.baseUrl`, `tts.baseUrl` | The address of an `openai-compatible` server | none |
 | `stt.apiKey`, `tts.apiKey` | A `${VARIABLE}` that holds the key | none |
 | `tts.voice` | The voice | `af_heart` or `alloy`, by provider |
-| `tts.speed` | Speaking speed, 0.5 to 2 | `1.0` |
+| `tts.speed` | Speaking speed, 0.5 to 2. Not for `ming` | `1.0` |
+| `ming.baseUrl` | The address of the Ming server | `http://127.0.0.1:8791` |
+| `ming.voice` | `US_Emma`, `UK_George` or `UK_Charlotte` | `US_Emma` |
 | `vad.threshold` | How sure it must be that a sound is speech, 0 to 1 | `0.5` |
 | `vad.minSpeechMs` | Shortest sound that counts as speech | `250` |
 | `vad.silenceMs` | Silence that ends your turn | `1000` |
@@ -186,6 +223,7 @@ The models are downloaded to your machine during the install. Hundredfold doesn'
 | Parakeet TDT 0.6B v2 | CC-BY-4.0 for the converted model. See also NVIDIA's model card |
 | Parakeet Unified 0.6B, both versions | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). Commercial use is allowed |
 | Kokoro 82M v1.0 | Apache 2.0 |
+| Ming-3.0-tts 0.5b | MIT |
 | Silero VAD | MIT |
 
 ## Related

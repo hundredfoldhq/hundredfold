@@ -744,6 +744,19 @@ describe("registry", () => {
     expect(createTtsProvider(resolve(own))).toBeInstanceOf(OpenAiCompatibleTtsProvider);
   });
 
+  it("speaks through the Ming server at voice.ming, and says it was Ming that failed", async () => {
+    const audio = pcm(30, 800);
+    const server = await httpServer((_request, res) => { res.writeHead(200, { "Content-Type": "audio/pcm" }); res.end(audio); });
+    const ming = createTtsProvider(resolve({ tts: { provider: "ming" }, ming: { baseUrl: server.url, voice: "UK_George" } }));
+    expect(ming.id).toBe("ming");
+    expect((await drain(synth(ming))).equals(audio)).toBe(true);
+    expect(server.seen[0]!.url).toBe("/v1/audio/speech");
+    expect(JSON.parse(server.seen[0]!.body.toString())).toMatchObject({ voice: "UK_George", response_format: "pcm" });
+    const broken = await httpServer((_request, res) => { res.writeHead(500); res.end(JSON.stringify({ error: { message: "Ming failed: FloatingPointError" } })); });
+    const failing = createTtsProvider(resolve({ tts: { provider: "ming" }, ming: { baseUrl: broken.url } }));
+    await expect(drain(synth(failing))).rejects.toThrow("the Ming server failed (HTTP 500): Ming failed: FloatingPointError");
+  });
+
   it("closing the shared local speech stops its sidecar and cancels a running install", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "voice-registry-"));
     const cancel = vi.spyOn(SpeechInstaller.prototype, "cancel");

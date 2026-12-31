@@ -4,7 +4,8 @@
  * `POST {baseUrl}/v1/audio/transcriptions` with the whole utterance as a WAV (batch, so no
  * partials; it asks for `verbose_json`, whose segments say how sure the model was, and falls back to `json`
  * for a server that refuses that), and `POST {baseUrl}/v1/audio/speech` asking for `pcm`, then `wav`; a server
- * that can only return MP3 is refused with a message that says so. The key is optional.
+ * that can only return MP3 is refused with a message that says so. The key is optional. The Ming server speaks the
+ * same shape, so the `ming` provider is this one at its address.
  */
 import { resolveEnvVar } from "../../shared/env-ref.js";
 import { logger } from "../../shared/logger.js";
@@ -191,12 +192,15 @@ function formatNotSupported(error: unknown): boolean {
 }
 
 export class OpenAiCompatibleTtsProvider implements TtsProvider {
-  readonly id = "openai-compatible";
   readonly sampleRate = TTS_RATE;
   readonly #key: string | undefined;
 
   constructor(private readonly side: ResolvedVoiceSide & { voice: string; speed: number }, env: NodeJS.ProcessEnv = process.env) {
     this.#key = resolveEnvVar(side.apiKeyRef ?? undefined, env);
+  }
+
+  get id(): string {
+    return this.side.provider;
   }
 
   get defaultVoice(): string {
@@ -217,7 +221,7 @@ export class OpenAiCompatibleTtsProvider implements TtsProvider {
   private async openSpeech(text: string, options: TtsSynthesisOptions): Promise<Response> {
     const base = { model: this.side.model, input: text, voice: options.voice ?? this.side.voice, speed: options.speed ?? this.side.speed };
     const request = (format: string): SpeechRequest => ({
-      url: endpoint(this.side, "speech"), key: this.#key, body: { ...base, response_format: format }, signal: options.signal, who: "the speech server",
+      url: endpoint(this.side, "speech"), key: this.#key, body: { ...base, response_format: format }, signal: options.signal, who: this.id === "ming" ? "the Ming server" : "the speech server",
     });
     try {
       return await postSpeech(request("pcm"));

@@ -1073,7 +1073,8 @@ export default function SettingsPage() {
               {/* -- Section 8: Voice (voice mode) -- */}
               {shown("voice") && <><VoiceSection
                 onChange={updateConfig}
-                spokenSpeed={config.voice?.tts?.speed}
+                tts={config.voice?.tts}
+                ming={config.voice?.ming}
                 voiceModeOn={config.voice?.enabled === true}
               />
 

@@ -116,11 +116,13 @@ Every key is optional. `voice:` lives in `config.yaml`; a wrong value is reporte
 | `stt.model` | per provider | `local`: `parakeet-tdt-0.6b-v2` (default), `parakeet-unified-en-0.6b` or `parakeet-unified-en-0.6b-streaming`, and nothing else; `openai`: `gpt-live-transcribe`; `openai-compatible`: `whisper-1`, or whatever name the server uses. |
 | `stt.baseUrl` | — | Required for `openai-compatible`: the server's root, without `/v1`. http or https. |
 | `stt.apiKey` | — | A `${VAR}` reference to an environment variable. A literal key is refused. |
-| `tts.provider` | `local` | `local` or `openai-compatible`. |
+| `tts.provider` | `local` | `local`, `openai-compatible` or `ming`. |
 | `tts.model` | per provider | `local`: `kokoro-v1.0`; `openai-compatible`: `tts-1`. |
 | `tts.voice` | `local`: `af_heart`; `openai-compatible`: `alloy` | The voice. |
 | `tts.speed` | `1.0` | How fast the assistant speaks its replies, as a multiplier of the voice's natural pace: 0.5 to 2. A change applies to the next sentence spoken, with no restart. See [Speaking speed](#speaking-speed). |
 | `tts.baseUrl`, `tts.apiKey` | — | As for `stt`. |
+| `ming.baseUrl` | `http://127.0.0.1:8791` | The Ming server's root, without `/v1`. |
+| `ming.voice` | `US_Emma` | `US_Emma`, `UK_George` or `UK_Charlotte`. |
 | `vad.threshold` | `0.5` | Speech probability that counts as speech, 0 to 1. Raise it if knocks and taps start utterances. |
 | `vad.minSpeechMs` | `250` | Speech must last this long, unbroken, to start an utterance, 50 to 2000, so a knock or a tap that is shorter never counts. Raise it if short noises still get through; a short word such as "yes" or "stop" is voiced for roughly 300 to 500 ms, so keep it under that. |
 | `vad.silenceMs` | `1000` | Silence that ends an utterance, 200 to 5000. A shorter pause than this does not end your turn; lower it for a snappier reply, raise it if the assistant still cuts in on your pauses. |
@@ -192,6 +194,15 @@ voice:
 
 `apiKey` is optional here. Speech-to-text is batch, and asks for `verbose_json` so [phantom words](#noise-and-phantom-words) can be told from speech: the whole utterance is sent when you stop, so no partial transcripts. Text-to-speech asks for `pcm`, then `wav`; a server that can only return MP3 is refused with a message saying so. Audio at another sample rate is converted to 24 kHz.
 
+### Ming
+
+`tts.provider: ming` speaks through `ming_server.py`, which `hundredfold ming-server` runs on a Linux machine with an NVIDIA card ([setup](../voice-setup.md#speak-with-ming)). On the wire it is the OpenAI-compatible provider: `POST /v1/audio/speech` with `pcm`. It is a provider of its own, with a `ming` block of its own, so that changing `tts.provider` is all it takes to go from one voice to the other and back; the rest of `tts` (`model`, `voice`, `baseUrl`, `apiKey`) belongs to the others and is never sent to Ming.
+
+- `ming_server.py` is standard library only. It installs a venv, Ming's code and its weights at pinned versions, runs itself again inside the venv, and serves one reply at a time. A caller that hangs up (a barge-in) stops its reply within a chunk.
+- `ming_engine.py` runs the model. The released code makes about a quarter of a second of speech a second on a Quadro RTX 5000; this makes about two. Its docstring says how.
+- Each voice is a short clip the server makes once with Ming's built-in speaker and then clones for every sentence, so that all sentences sound like one person. Ming can also design a voice from a description, but it did not follow English ones reliably: the same request for a man gave a voice of anything from 125 to 276 Hz.
+- Ming sometimes ends a fragment at once, in silence. The engine draws it again.
+
 ### Voice activity detection with a hosted provider
 
 The gateway decides when you have stopped speaking. With the local models installed it uses Silero, even when speech-to-text is hosted. Without them it falls back to a simple in-process loudness detector, which is less accurate: a fan or a keyboard can start an utterance. Install the local models if you use a hosted provider with a noisy room.
@@ -235,6 +246,7 @@ Where the pace is applied:
 |---|---|
 | Local (Kokoro) | Kokoro is asked to speak at the speed, which changes the pace of the voice itself. |
 | OpenAI-compatible servers | The speed goes in the speech request's `speed` field. |
+| Ming | Not applied: Ming speaks at its own pace, and Settings hides the control. |
 
 The pace is applied on the gateway rather than as a playback rate in each client because everything that depends on how much of a reply was heard is measured on the audio the client plays: the words recorded as spoken, what is read out again after you interrupt, and when you speak over the assistant. That audio is already at the chosen speed, so those stay right. A playback rate in the client would make the time played differ from the audio sent, and each client would have to correct for it. An OpenAI-compatible server is assumed to apply `speed` (Kokoro and Speaches do); if yours ignores it, point `tts.model` at one that does.
 
@@ -249,6 +261,7 @@ The gateway does not ship the models; it downloads them on first use.
 - **Parakeet TDT 0.6B v2** (speech-to-text): NVIDIA's model, converted to ONNX by a third party under CC-BY-4.0; see NVIDIA's model card for its community model licence.
 - **Parakeet Unified 0.6B (English)**, offline and streaming (speech-to-text, opt-in): NVIDIA's model, governed by the [NVIDIA Open Model License Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/): commercial use is allowed, and NVIDIA claims no rights in what it transcribes. Passing the model on to others requires a copy of that agreement and the notice "Licensed by NVIDIA Corporation under the NVIDIA Open Model License"; the gateway does not do that, because it does not ship the model: the install fetches the third-party ONNX conversions ([the encoder and decoder](https://huggingface.co/eschmidbauer/parakeet-unified-en-0.6b-onnx) and [the vocabulary](https://huggingface.co/mrfakename/parakeet-unified-ONNX), both marked with that licence; for the streaming model also [its encoder graph](https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-streaming-1120ms), whose repository has no licence metadata; its safety note cites the same NVIDIA licence) from Hugging Face straight onto your machine, so the agreement is between you and NVIDIA. One of the conversions the install does not use is labelled CC-BY-4.0 on its page, which is not what NVIDIA's own model card says; the agreement is the one that applies. You must not bypass or disable the model's guardrails without an equivalent of your own, and your licence ends if you sue anyone claiming the model infringes a patent or copyright.
 - **Kokoro-82M v1.0** (text-to-speech): Apache-2.0.
+- **Ming-3.0-tts 0.5b** (text-to-speech, opt-in, on the machine that runs its server): MIT, code and weights.
 - **Silero VAD**: MIT.
 
 ## Starting voice on a new chat

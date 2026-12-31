@@ -76,6 +76,7 @@ export function createSttProvider(resolved: ResolvedVoiceConfig, deps: ProviderD
 export function createTtsProvider(resolved: ResolvedVoiceConfig, deps: ProviderDeps = {}): TtsProvider {
   if (resolved.tts.off) return new SpeakingOffTtsProvider(resolved.tts.provider, resolved.tts.off);
   switch (resolved.tts.provider) {
+    case "ming":
     case "openai-compatible": return new OpenAiCompatibleTtsProvider(resolved.tts, keyEnvironment(deps));
     default: return new LocalTtsProvider(deps.local ?? sharedLocalSpeech(resolved, deps.home), resolved.tts);
   }
