@@ -22,9 +22,12 @@ let live: LiveNotes
 beforeAll(() => {
   db = initDb()
 })
+/** These are tests of what a note may hold, not of the time it is given: nothing counts against anybody here. */
+const untimed = (): LiveNotes => testNotes(db, { takes: () => 0 })
+
 beforeEach(() => {
   vi.useFakeTimers()
-  live = testNotes(db)
+  live = untimed()
 })
 afterEach(async () => {
   await live.close()
@@ -45,7 +48,7 @@ const atOnce = (page: Page, edit: (doc: Y.Doc) => void): Uint8Array => Y.mergeUp
 /** What the note is, to whoever opens it after the gateway has stopped. */
 async function reopened(id: string): Promise<Y.Doc> {
   await live.close()
-  live = testNotes(db)
+  live = untimed()
   const doc = await loaded(live.open(id))
   Y.encodeStateAsUpdate(doc)
   return doc
@@ -191,7 +194,7 @@ describe("a note with all the writers it may have", () => {
     expect((await page.send(note, (doc) => textOf(doc, "first").insert(0, "still ")))[0]).toHaveProperty("seq")
     note.release()
     await live.close()
-    live = testNotes(db)
+    live = untimed()
     const again = live.open(note.id)
     await expect(again.write(AGENT, writing((doc) => ({ result: textOf(doc, "first").insert(0, "agent ") })), yes))
       .resolves.toHaveProperty("seq")
@@ -283,12 +286,6 @@ describe("whatever is taken can be written again", () => {
 })
 
 describe("a tree broken on a large scale", () => {
-  // What is timed is the mending. The record that late words need costs far more than it in an edit this large.
-  beforeEach(async () => {
-    await live.close()
-    live = testNotes(db, { afterUpdate: undefined })
-  })
-
   const paragraph = (doc: Y.Doc, id: string): void => {
     addBlock(doc, id, "affine:paragraph")
   }
