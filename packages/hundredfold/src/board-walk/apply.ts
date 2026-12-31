@@ -59,11 +59,13 @@ export function stuckEpisode(item: WorkItem): string {
   return `${item.status}@${statusSince(item)}`;
 }
 
+const walkPeople = ({ people }: Pick<ApplyDeps, "people">): NoteBehind => people?.() ?? NOTE_UNRECORDED;
+
 function comment({ settings, people }: ApplyDeps, item: WorkItem, body: string): WorkItemComment | undefined {
   if (!settings.actions.comment) return undefined;
   try {
     // It quotes the walk's own reason, so it is by everybody behind the walk's chat.
-    return addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system", writers: writersQuoting(people?.() ?? NOTE_UNRECORDED) });
+    return addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system", writers: writersQuoting(walkPeople({ people })) });
   } catch (error) {
     logger.warn(`Board walk: comment on ${item.id} failed: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
@@ -279,7 +281,7 @@ export function startTodo(deps: ApplyDeps, decision: StartDecision): TickEntry {
   if (limited) return { ...entry, kind: "refused", outcome: limited };
   let result: StartTodoDispatcherResult;
   try {
-    result = deps.dispatch(item, decision, deps.people?.() ?? NOTE_UNRECORDED);
+    result = deps.dispatch(item, decision, walkPeople(deps));
   } catch (error) {
     return { ...entry, kind: "refused", outcome: `the Dispatcher could not start: ${errorText(error)}` };
   }

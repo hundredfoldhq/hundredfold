@@ -205,8 +205,7 @@ export async function handleSessionQueueRoute(
   req: HttpRequest,
   res: ServerResponse,
   context: ApiContext,
-  behind: () => Behind,
-  noteBehind: () => NoteBehind,
+  { behind, noteBehind }: Pick<QueueRouteArgs, "behind" | "noteBehind">,
 ): Promise<boolean> {
   for (const route of QUEUE_ROUTES) {
     if (route.method !== method) continue;

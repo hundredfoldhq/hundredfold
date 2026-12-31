@@ -290,8 +290,8 @@ export type DecisionAnswerCaller =
 const saidOrUnknown = (behind: Behind | undefined): Behind => behind ?? UNKNOWN_BEHIND;
 
 /** Who is behind an answer, for notes: who gave it, and everybody behind the chat whose question it quotes. */
-function noteBehindAnswer(row: DecisionRow, answerer: NoteBehind): NoteBehind {
-  return joinNoteBehind(answerer, peopleBehindChat(initDb(), row.askerSessionId));
+function noteBehindAnswer(row: DecisionRow, answerer?: NoteBehind): NoteBehind {
+  return joinNoteBehind(answerer ?? noteAnswererOfRecord(row), peopleBehindChat(initDb(), row.askerSessionId));
 }
 
 const noteAnswerer = (caller: DecisionAnswerCaller): NoteBehind =>
@@ -512,9 +512,7 @@ function wakeNote(item: WorkItem, employee: Employee | undefined): string {
  * session, else a new one linked to the Todo, else the org root's. Safe to repeat: the delivery's attempt key is
  * `decision:<id>`, so the outbox accepts it once.
  */
-export function deliverAnswerToOwner(
-  context: ApiContext, row: DecisionRow, by: Starter, behind?: Behind, answerer: NoteBehind = noteAnswererOfRecord(row),
-): string | undefined {
+export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter, behind?: Behind, answerer?: NoteBehind): string | undefined {
   const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
   if (!item || row.state !== "answered" || row.answerSurface === null) return undefined;
   const view = textViewOf(row);

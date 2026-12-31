@@ -193,8 +193,7 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
         title: `Hold check: ${label}`,
         held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: heldToolNames("held-chat") },
         // The gateway starts these by itself: nobody is behind them.
-        people: NOBODY_BEHIND,
-        noteBehind: NOTE_NOBODY,
+        people: NOBODY_BEHIND, noteBehind: NOTE_NOBODY,
       }).id;
       made.push(id);
       return id;

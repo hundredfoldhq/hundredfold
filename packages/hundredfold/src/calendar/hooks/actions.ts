@@ -27,9 +27,10 @@ export function calendarSpawnPrompt(template: string | undefined, payload: Calen
   return `${head}\n\n${fence}json\n${body}\n${fence}`;
 }
 
-async function spawn(
-  context: ApiContext, action: BoardHookSpawn, payload: CalendarHookPayload, named: readonly string[], noteBehind: NoteBehind,
-): Promise<ActionOutcome> {
+/** What the actions of one firing share: the payload, the private Todos it names, and who is behind it for notes. */
+export interface Firing { payload: CalendarHookPayload; named: readonly string[]; noteBehind: NoteBehind }
+
+async function spawn(context: ApiContext, action: BoardHookSpawn, { payload, named, noteBehind }: Firing): Promise<ActionOutcome> {
   const outcome = await spawnSession(context, {
     // Only an employee on its board is ever given a private Todo.
     ...carrying(initDb(), named, calendarSpawnPrompt(action.prompt, payload)),
@@ -48,11 +49,9 @@ async function spawn(
   return { status: "error", sessionId, error: redactText(outcome.session.lastError ?? "the session was created but could not be started") };
 }
 
-export function runCalendarAction(
-  context: ApiContext, hook: BoardHookConfig, kind: CalendarActionKind, payload: CalendarHookPayload, named: readonly string[],
-  noteBehind: NoteBehind,
-): Promise<ActionOutcome> {
-  if (kind === "spawn") return spawn(context, hook.action.spawn!, payload, named, noteBehind);
+export function runCalendarAction(context: ApiContext, hook: BoardHookConfig, kind: CalendarActionKind, firing: Firing): Promise<ActionOutcome> {
+  const { payload } = firing;
+  if (kind === "spawn") return spawn(context, hook.action.spawn!, firing);
   if (kind === "command") return runCommandAction(hook.action.command!, payload);
   return runNotifyAction(context, hook.action.notify!, payload);
 }

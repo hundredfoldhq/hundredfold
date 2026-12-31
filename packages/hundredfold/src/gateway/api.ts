@@ -2706,7 +2706,7 @@ export async function handleApiRequest(
       }
     }
 
-    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, () => behindOfWrite(req, context), () => noteBehindOfWrite(req, context))) return;
+    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, { behind: () => behindOfWrite(req, context), noteBehind: () => noteBehindOfWrite(req, context) })) return;
 
     // POST /api/sessions/bulk-delete
     if (method === "POST" && pathname === "/api/sessions/bulk-delete") {

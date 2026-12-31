@@ -2,7 +2,7 @@ import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import type { HeldGrant } from "../sessions/held/held-sessions.js";
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
-import { behindStart, joinNoteBehind, NOTE_UNRECORDED, type BehindBoth, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { behindStart, joinNoteBehind, NOTE_UNRECORDED, type BehindBoth, type NoteBehind, type PeopleBoth } from "../calendar/privacy/session-people.js";
 import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
@@ -372,6 +372,12 @@ function markQuick(context: ApiContext, input: SpawnSessionInput, selection: Ext
   return supported ? { ...selection, quickPreset: true } : selection;
 }
 
+/** Everybody behind a spawn, both ways, as `createSession` takes them. */
+function spawnPeople({ behind, noteBehind, parentSessionId }: SpawnSessionInput): PeopleBoth {
+  const listed = noteBehindStart(noteBehind, parentSessionId);
+  return behind ? { people: behindStart(initDb(), behind, parentSessionId), noteBehind: listed } : { noteBehind: listed };
+}
+
 /** `behindStart` for notes: whoever starts it, and everybody behind its parent. A start that says nothing is not recorded. */
 function noteBehindStart(started: SpawnSessionInput["noteBehind"], parentSessionId: string | undefined): NoteBehind {
   return joinNoteBehind(started ?? NOTE_UNRECORDED, parentSessionId ? peopleBehindChat(initDb(), parentSessionId) : undefined);
@@ -400,9 +406,7 @@ function createSpawnedSession(
     // spawning a phantom group that renders with the portal's own title.
     employee: employeeName,
     parentSessionId: input.parentSessionId,
-    ...(input.behind
-      ? { people: behindStart(initDb(), input.behind, input.parentSessionId), noteBehind: noteBehindStart(input.noteBehind, input.parentSessionId) }
-      : { noteBehind: noteBehindStart(input.noteBehind, input.parentSessionId) }),
+    ...spawnPeople(input),
     effortLevel: selection.effortLevel,
     ...stored,
     claudeConfigDir: selection.claudeConfigDir,
