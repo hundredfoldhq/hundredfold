@@ -40,7 +40,8 @@ export function escalationReasonLabel(reason: unknown): string | null {
 }
 
 /** A Todo's events without the closes that were undone and their undoing, as the gateway reads them to say what state the
- *  Todo is in and since when (`standingEvents` there). The activity feed shows both. */
+ *  Todo is in and since when (`standingEvents` there). A skip the calendar took back is such a pair too. The activity
+ *  feed shows both. */
 export function standingEvents(events: readonly WorkItemEventWire[]): WorkItemEventWire[] {
   const undoneBy = (e: WorkItemEventWire) => (typeof e.detail?.undoneClose === "string" ? e.detail.undoneClose : undefined)
   const undone = new Set(events.map(undoneBy))

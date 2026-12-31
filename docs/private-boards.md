@@ -1,6 +1,6 @@
 # Private boards
 
-A private board is a Todo board that only the people and agents on it can read. To everyone else its Todos don't exist. Everyone
+A private board is a Todo board that only the people and agents on it can read. To everyone else it doesn't exist. Everyone
 also has a personal board, which is always private and theirs alone.
 
 Privacy here is between people who use the app, and it guides what agents see. It does not hide anything from whoever runs the
@@ -23,7 +23,7 @@ A person with a board role, who is not an instance owner, can make private only 
 
 ## Choose who is on it
 
-- **People:** press **Share board** and invite them. The roles are the same as on [any shared board](people.md#what-each-role-can-do).
+- **People:** press **Share board** and invite them. Only an owner of the board can. The roles are the same as on [any shared board](people.md#what-each-role-can-do).
 - **Agents:** the agents of the board's department are on it. To add another, press **Share board**. An agent you add can read and change
   the board's Todos and be given them to work on.
 
@@ -32,7 +32,9 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 ## What happens to a chat that reads one
 
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
-chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why.
+chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why. It applies to the chat a board member
+has with [their own agent](#let-a-board-member-have-agents) too: take them off the board and the chat is gone from their view until they
+are back on it.
 
 The agent is told to keep what it read to itself. Hundredfold does not check what it writes afterwards, so it could still repeat it in a
 comment, a note or a message elsewhere.
@@ -90,8 +92,9 @@ was said.
 | | Who can see it |
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
-| A private board somebody else owns | You can't open it, even as an instance owner |
-| That the board exists, its name, and who is on it | Instance owners, in **Settings > People** |
+| A chat that has read something from it, and the files in that chat | The people and agents on it. A file that was also given to another chat can be opened by whoever can open that one |
+| That the board exists, its name, and who is on it | The people and agents on it. Not other instance owners |
+| The agents of a department whose board is private | Everyone, in the organisation. Their department is left out for anyone not on the board |
 | What work on it costs | Instance owners, in [Statistics](statistics.md), as totals with no titles or text |
 | Time it takes on a shared calendar view | Others see it as busy, with no title |
 
@@ -100,6 +103,12 @@ account hands their private boards, but not their personal board, to the operato
 
 ## What it does not stop
 
+- **A name that is taken.** A new board with the same name as a private one gets a number at the end of its address, such as `plans-2`.
+- **A name guessed right.** Somebody who types the exact name into a request that is refused can tell from the answer that a private
+  board goes by it.
+- **The configuration.** If the settings file names the board, in the list of allowed departments or in a [board hook](board-hooks.md),
+  every instance owner can read it there.
+- **The number of a Todo you move off it.** It keeps the letters it began with, which come from the board's name.
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.
 - **An agent repeating what it read.** It is asked not to, and nothing checks.

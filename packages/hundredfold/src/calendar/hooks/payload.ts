@@ -4,12 +4,11 @@ import { actorOfChange } from "./actor.js";
 import type { HookActor } from "../../board-hooks/types.js";
 import type { BoardHookConfig, CalendarHookEvent } from "../../shared/board-hooks-config.js";
 import { getWorkItem } from "../../work-items/store.js";
-import { hearRunSession } from "../privacy/calendar-replies.js";
 import { dispatchRefusal } from "../privacy/dispatch-refusal.js";
 import { BOARD_ONLY } from "../privacy/personal-employees.js";
 import { boardMemberIdOf, privateBoardOfTodo, Visibility } from "../privacy/readable.js";
-import { readRun } from "../runs/store.js";
 import type { RawEntry, RawEvent } from "./events.js";
+import { runHearer } from "../privacy/run-words.js";
 import { joinNoteBehind, NOTE_UNRECORDED, type NoteBehind } from "../privacy/session-people.js";
 import { writersNow } from "../../notes/human/authors.js";
 import { noteBehindActor, noteBehindTodos, peopleBehindChat } from "../../notes/human/chat-people.js";
@@ -18,8 +17,9 @@ import { noteBehindActor, noteBehindTodos, peopleBehindChat } from "../../notes/
  * What a calendar hook is told (FR-054, FR-073). A calendar holds every Todo of its owner, and a hook is the
  * instance's, so each hook is told only what it could be given on a Todo's own event (`board-hooks/dispatcher.ts`):
  * a Todo on a private board is named only to a hook whose one action is a session for an employee who may be given it,
- * and a run's own words only when it ran on the operator's calendar and its session carried nothing private. To every
- * other hook that time is busy time, with no Todo, title or reason, as it is to a reader who is not on the board.
+ * and a run's own words only when it ran on the operator's calendar and nothing private is among what they can name
+ * or its session carried (privacy/run-words.ts). To every other hook that time is busy time, with no Todo, title or
+ * reason, as it is to a reader who is not on the board.
  *
  * Of a member's calendar it is told whose it is, what happened and how many changes there were, and nothing of them,
  * whatever board a Todo is on: only its owner may open it (`caller.ts`), and a hook is the operator's. An instance
@@ -73,15 +73,16 @@ function standing(db: DatabaseType, audience: Audience, todoId: string): "open" 
   return audience.kind === "employee" && dispatchRefusal(db, item, audience.employee, BOARD_ONLY) === undefined ? "private" : "closed";
 }
 
-function reasonFor(db: DatabaseType, raw: RawEvent, reason: string | null): string | null {
-  if (!reason || raw.runId === null) return reason;
-  return hearRunSession(db, nobody(db), readRun(db, raw.runId)?.sessionId, new Set()) ? reason : null;
+/** A run's words are on every entry of its event or on none, so it is asked once, however many there are. */
+function narrowedWords(db: DatabaseType, raw: RawEvent, entries: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  if (raw.runId === null || !entries.some((entry) => entry.reason) || runHearer(db, nobody(db), new Set())(raw.runId)) return entries;
+  return entries.map((entry) => (entry.reason ? { ...entry, reason: null } : entry));
 }
 
 type Entry = Exclude<RawEntry, { entity: "busy" } | { entity: "override" }>;
 
 /** An entry about a Todo, as the audience may have it: whole, or as busy time, or (for a deadline) not at all. */
-function todoEntry(db: DatabaseType, audience: Audience, raw: RawEvent, entry: Entry, named: Set<string>): Record<string, unknown> | undefined {
+function todoEntry(db: DatabaseType, audience: Audience, entry: Entry, named: Set<string>): Record<string, unknown> | undefined {
   const where = standing(db, audience, entry.todoId);
   if (where === "private") named.add(entry.todoId);
   const title = getWorkItem(entry.todoId)?.title ?? null;
@@ -89,12 +90,12 @@ function todoEntry(db: DatabaseType, audience: Audience, raw: RawEvent, entry: E
   if (entry.entity === "deadline") return where === "closed" ? undefined : { ...entry, title };
   const { todoId: _todoId, reason, ...rest } = entry;
   if (where === "closed") return { ...rest, private: true };
-  return { ...rest, todoId: entry.todoId, title, reason: reasonFor(db, raw, reason), private: where === "private" };
+  return { ...rest, todoId: entry.todoId, title, reason, private: where === "private" };
 }
 
-function told(db: DatabaseType, audience: Audience, raw: RawEvent, entry: RawEntry, named: Set<string>): Record<string, unknown> | undefined {
+function told(db: DatabaseType, audience: Audience, entry: RawEntry, named: Set<string>): Record<string, unknown> | undefined {
   if (entry.entity === "busy" || entry.entity === "override") return entry;
-  return todoEntry(db, audience, raw, entry, named);
+  return todoEntry(db, audience, entry, named);
 }
 
 /** What this hook may be told of an event, or undefined when nothing of it is the hook's to know. */
@@ -102,7 +103,7 @@ export function tellHook(db: DatabaseType, hook: Pick<BoardHookConfig, "action">
   const audience = audienceOf(hook);
   const named = new Set<string>();
   const changes = raw.entries.flatMap((entry) => {
-    const one = told(db, audience, raw, entry, named);
+    const one = told(db, audience, entry, named);
     return one ? [one] : [];
   });
   if (changes.length === 0 && raw.entries.length > 0) return undefined;
@@ -110,7 +111,7 @@ export function tellHook(db: DatabaseType, hook: Pick<BoardHookConfig, "action">
   return {
     base: {
       version: 1, event: raw.event, eventId: raw.eventId, at: raw.at, owner: raw.owner,
-      actor: actorOfChange(raw.actor, raw), summary: raw.summary(changes.length), changes: opens ? changes : [],
+      actor: actorOfChange(raw.actor, raw), summary: raw.summary(changes.length), changes: opens ? narrowedWords(db, raw, changes) : [],
     },
     named: opens ? [...named] : [],
   };

@@ -30,7 +30,7 @@ function rosterRole(employee: Employee): string {
 
 function rosterRow(employee: Employee, includeEngine: boolean): string {
   const engine = includeEngine ? ` · ${employee.engine}` : "";
-  return `- \`${employee.name}\` — ${rosterRole(employee)} · ${employee.department}${engine}`;
+  return `- \`${employee.name}\` — ${rosterRole(employee)}${employee.department ? ` · ${employee.department}` : ""}${engine}`;
 }
 
 function stablePriority(

@@ -50,6 +50,7 @@ export function CrumbBar({
   onCopyId,
   onAddRelation,
   mobile,
+  sidePadding = "px-10",
   kept,
   onKeep,
   mobileBackLabel = "Todos",
@@ -66,6 +67,8 @@ export function CrumbBar({
   /** Present where this reader may link Todos: offered in the More menu. */
   onAddRelation?: () => void
   mobile: boolean
+  /** The page's side padding on a desktop, which the crumbs share (`panePadding`). */
+  sidePadding?: string
   /** Whether this Todo is on the operator's Home board. */
   kept?: boolean
   onKeep?: (vars: { id: string; kept: boolean }) => void
@@ -79,7 +82,7 @@ export function CrumbBar({
       className={
         mobile
           ? "flex min-h-[52px] items-center gap-2 px-3.5 pb-2 pt-[calc(10px+var(--safe-top,0px))]"
-          : "mx-auto flex min-h-[56px] w-full max-w-[1080px] items-center gap-2 px-6 pb-2 pt-3.5 @2xl:px-10"
+          : `mx-auto flex min-h-[56px] w-full max-w-[1080px] items-center gap-2 pb-2 pt-3.5 ${sidePadding}`
       }
     >
       {mobile ? (

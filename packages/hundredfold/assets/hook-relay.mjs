@@ -156,6 +156,11 @@ async function main() {
     const rewrites = Boolean(output?.hookSpecificOutput?.updatedInput);
     if (output && !(rewrites && (!starts(reply.grantCli) || userRulesHold(payload)))) process.stdout.write(JSON.stringify(output));
   }
+  // A command too large for the gateway to take was judged by nothing, so it does not run.
+  if (response && response.status === 413 && payload.hook_event_name === "PreToolUse" && payload.tool_name === "Bash") {
+    process.stderr.write("Command blocked by Hundredfold security policy: it is too large to be judged");
+    process.exitCode = 2;
+  }
   if (response && response.status === 451) {
     const text = await response.text().catch(() => "Command blocked by Hundredfold security policy");
     process.stderr.write(text || "Command blocked by Hundredfold security policy");

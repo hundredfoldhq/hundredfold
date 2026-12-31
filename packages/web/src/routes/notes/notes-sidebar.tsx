@@ -87,7 +87,7 @@ export default function NotesSidebar() {
       <div role="group" aria-label="Folders" hidden={query !== ""} className="max-h-[35%] shrink-0 overflow-y-auto px-2">
         <FolderRows folders={folders} total={notes.length} selectedFolder={folder} onSelect={setFolder} />
       </div>
-      <div role="group" aria-label="Note list" className="mt-2 min-h-0 flex-1 overflow-y-auto border-t border-[var(--separator)] px-2 pb-3 pt-2">
+      <div role="group" aria-label="Note list" data-scrollable className="mt-2 min-h-0 flex-1 overflow-y-auto border-t border-[var(--separator)] px-2 pb-3 pt-2">
         <NoteRows
           notes={notesIn(notes, listed)}
           selectedPath={openPath}

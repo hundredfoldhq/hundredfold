@@ -1,11 +1,12 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
-import { boardViewOf } from '@/routes/chat/layout/board-view'
 import { ExternalLink } from '@/components/ui/icon'
 import { isCustomAppTabId } from '@/apps/app-tabs'
 import { isInstalledApp } from '@/lib/app-shell'
 import { browserHref, type GatewayFileRef } from '@/lib/gateway-file'
 import { CalendarView } from '@/routes/calendar/chunks'
+import { docKey } from './doc-key'
+import { TabScroll } from './tab-scroll'
 
 const FileView = lazy(() => import('@/components/chat/file-view').then((m) => ({ default: m.FileView })))
 // The task page's own chunk, so the chat pays for it only once a Todo tab opens.
@@ -33,16 +34,18 @@ export function DocView({ doc }: { doc: DocTabRef }) {
   return (
     // Keyed, so the next document shown here starts clean rather than inheriting a failure.
     <DocErrorBoundary key={key} kind={doc.kind}>
-      <Suspense fallback={<div className="flex-1" />}>
-        <BoardDoc doc={doc} />
-        {doc.kind === 'calendar' ? <CalendarView /> : null}
-        {doc.kind === 'note' ? <NoteTabView tabId={doc.tabId} note={doc.note} /> : null}
-        {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
-        {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
-        {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
-        {doc.kind === 'app' ? (isCustomAppTabId(doc.tabId) ? <AppDocView tabId={doc.tabId} /> : <AppTabView tabId={doc.tabId} />) : null}
-        {doc.kind === 'subagent' ? <SubagentChatView sessionId={doc.subagent.sessionId} agent={{ id: doc.subagent.agentId, description: doc.subagent.description, agentType: doc.subagent.agentType }} /> : null}
-      </Suspense>
+      <TabScroll doc={doc}>
+        <Suspense fallback={<div className="flex-1" />}>
+          <BoardDoc doc={doc} />
+          {doc.kind === 'calendar' ? <CalendarView /> : null}
+          {doc.kind === 'note' ? <NoteTabView tabId={doc.tabId} note={doc.note} /> : null}
+          {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
+          {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
+          {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
+          {doc.kind === 'app' ? (isCustomAppTabId(doc.tabId) ? <AppDocView tabId={doc.tabId} /> : <AppTabView tabId={doc.tabId} />) : null}
+          {doc.kind === 'subagent' ? <SubagentChatView sessionId={doc.subagent.sessionId} agent={{ id: doc.subagent.agentId, description: doc.subagent.description, agentType: doc.subagent.agentType }} /> : null}
+        </Suspense>
+      </TabScroll>
     </DocErrorBoundary>
   )
 }
@@ -74,19 +77,6 @@ function BrowserTabLink({ file }: { file: GatewayFileRef }) {
       <ExternalLink size={16} aria-hidden />
     </a>
   )
-}
-
-function docKey(doc: DocTabRef): string {
-  if (doc.kind === 'todos') return 'todos'
-  if (doc.kind === 'calendar') return 'calendar'
-  if (doc.kind === 'todo') return `todo:${doc.todoId}`
-  // Each board tab's own view, which a tab that changes board hands on to the one it becomes (board-view.ts).
-  if (doc.kind === 'board') return boardViewOf(doc.tabId)
-  if (doc.kind === 'todo-board') return `todo-board:${doc.todoId}`
-  if (doc.kind === 'view') return `view:${doc.view.url}`
-  if (doc.kind === 'app' || doc.kind === 'note') return doc.tabId
-  if (doc.kind === 'subagent') return `subagent:${doc.subagent.sessionId}:${doc.subagent.agentId}`
-  return `file:${doc.file.sessionId}:${doc.file.path}`
 }
 
 const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', calendar: 'calendar', 'todo-board': 'Todo board', board: 'board', app: 'page', note: 'note' }

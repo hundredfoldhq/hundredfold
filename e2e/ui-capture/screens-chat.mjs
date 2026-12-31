@@ -104,6 +104,21 @@ export const CHAT_SCREENS = [
     },
   },
   {
+    // The open chat's menu from the rail's ⋯, above the Context icon.
+    name: 'chat-rail-menu',
+    viewports: ['desktop'],
+    title: 'Chat actions from the inspector rail',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      const trigger = page.locator('[data-rail-session-menu]').first()
+      if (!(await trigger.count())) return // a build before the rail had the menu
+      await trigger.click()
+      await page.getByRole('menu').waitFor({ timeout: 5_000 })
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     // Two panes: the first chat with its title bar and the delegation chat beside it.
     name: 'chat-multi-pane',
     viewports: ['desktop'],

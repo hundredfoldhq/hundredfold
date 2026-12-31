@@ -1,8 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
-import { sessionsMarkedNote } from "../calendar/privacy/marks.js";
 import { isOwnEmployeeOf, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
-import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { badRequest, json, notFound } from "../gateway/route-helpers.js";
@@ -14,7 +12,7 @@ import { pendingTurnMessageIds } from "../sessions/queue-item-registry.js";
 import { messageBodyError } from "../shared/message-body.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
-import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
+import { chatsClosedTo, ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
 import { CUT_OFF, liveHeadOf } from "./member-chat-live.js";
 import { REMOVED_EMPLOYEE, UNREADABLE_EMPLOYEE_NAME } from "../gateway/own-employee-words.js";
 import { makeStanding } from "./member-employees-routes.js";
@@ -76,10 +74,7 @@ function listChats(ctx: MemberRouteContext): void {
   const query = ctx.route.url.searchParams;
   const limit = pageSize(query.get("limit"));
   const employee = query.get("employee") ?? undefined;
-  // Left out where they are queried, so that a page is still a page: a chat marked with a note they may not read is not listed.
-  const hidden = new Visibility(db, { kind: "person", slots: personSlots(db, ctx.principal.userId) }).hiddenNotes();
-  const excludeIds = sessionsMarkedNote(db, hidden);
-  const ids = listChatsOf(db, person, { employee, archived: query.get("archived") === "1", limit: limit + 1, before: query.get("before") ?? undefined, beforeId: query.get("beforeId") ?? undefined, excludeIds });
+  const ids = listChatsOf(db, person, { employee, archived: query.get("archived") === "1", limit: limit + 1, before: query.get("before") ?? undefined, beforeId: query.get("beforeId") ?? undefined, except: chatsClosedTo(db, ctx.principal.userId) });
   const chats = ids.slice(0, limit).flatMap((id) => getSession(id) ?? []);
   const last = chats[chats.length - 1];
   // The next page starts after the last chat shown: its time and its id, so that chats used in the same instant are none of them skipped.
@@ -128,6 +123,18 @@ function ownChat(ctx: MemberRouteContext): Session | undefined {
 }
 
 /**
+ * The chat for an action that takes a body, asked before the body is read and again after it: a body can arrive slowly, and the
+ * member may have been taken off a board the chat carries while it did. Undefined once a refusal is written.
+ */
+async function ownChatAfterBody(ctx: MemberRouteContext, allowed: ReadonlySet<string>): Promise<{ session: Session; body: Record<string, unknown> } | undefined> {
+  if (!ownChat(ctx)) return undefined;
+  const body = await readFields(ctx.req, ctx.res, allowed);
+  if (!body) return undefined;
+  const session = ownChat(ctx);
+  return session ? { session, body } : undefined;
+}
+
+/**
  * `GET /api/member/chats/:id?before=<message id>&limit=`: the chat, and its words (not how the turn ran) newest last. While a turn runs it also
  * carries `liveStream`, the words written so far (`member-chat-live.ts`), read in the same tick as the rows, for the page to join with `chat:delta`.
  */
@@ -154,10 +161,10 @@ function openChat(ctx: MemberRouteContext): void {
 /** `POST /api/member/chats/:id/message {message}`: the member's words, queued behind a turn that runs now. */
 async function writeInChat(ctx: MemberRouteContext): Promise<void> {
   const db = ctx.deps.accounts.getDb();
-  const session = ownChat(ctx);
-  if (!session) return;
-  const body = await readFields(ctx.req, ctx.res, new Set(["message"]));
-  const message = body && wordsOf(ctx.res, body.message, "message");
+  const asked = await ownChatAfterBody(ctx, new Set(["message"]));
+  if (!asked) return;
+  const { session } = asked;
+  const message = wordsOf(ctx.res, asked.body.message, "message");
   if (message === undefined || !ctx.deps.chats) return;
   const writable = ownChatToWriteIn(db, ctx.principal.userId, session.id);
   if (!writable) return json(ctx.res, { error: "This chat is closed. Start a new one", status: "not_delivered" }, 409);
@@ -174,9 +181,8 @@ async function writeInChat(ctx: MemberRouteContext): Promise<void> {
 
 /** `POST /api/member/chats/:id/stop`: what runs ends and what waits is dropped; the chat is theirs to write in again. */
 async function stopChat(ctx: MemberRouteContext): Promise<void> {
-  const session = ownChat(ctx);
+  const session = (await ownChatAfterBody(ctx, new Set()))?.session;
   if (!session) return;
-  if (!(await readFields(ctx.req, ctx.res, new Set()))) return;
   const stopped = ctx.deps.chats?.stop(session, "member", "stopped");
   if (!stopped) return notFound(ctx.res);
   json(ctx.res, { status: "stopped", wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled });
@@ -184,9 +190,8 @@ async function stopChat(ctx: MemberRouteContext): Promise<void> {
 
 /** `POST /api/member/chats/:id/archive`: puts a chat away; not while it runs or waits. */
 async function archiveChat(ctx: MemberRouteContext): Promise<void> {
-  const session = ownChat(ctx);
+  const session = (await ownChatAfterBody(ctx, new Set()))?.session;
   if (!session) return;
-  if (!(await readFields(ctx.req, ctx.res, new Set()))) return;
   if (session.status === "running" || session.status === "waiting") return json(ctx.res, { error: "Stop the chat before archiving it" }, 409);
   const archived = archiveSession(session.id);
   ctx.deps.emit?.("session:updated", { sessionId: session.id });
