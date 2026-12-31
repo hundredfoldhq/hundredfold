@@ -16,7 +16,7 @@ process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfol
 let w: AccessWorld
 let world: typeof import("./access-world.js")
 let files: typeof import("../files.js")
-let live: typeof import("../live.js")
+let helper: typeof import("./in-process.js")
 let blocks: typeof import("./live-world.js")
 let identity: typeof import("../../../mcp/identity.js")
 
@@ -30,7 +30,7 @@ beforeAll(async () => {
   world = await import("./access-world.js")
   w = await world.startAccessWorld()
   files = await import("../files.js")
-  live = await import("../live.js")
+  helper = await import("./in-process.js")
   blocks = await import("./live-world.js")
   identity = await import("../../../mcp/identity.js")
   editor = w.mo.cookie
@@ -70,9 +70,9 @@ const answer = (reply: BoardReply): unknown => [reply.status, reply.text, reply.
 
 /** Stores the note through its live document, with a picture block for each source and no other. */
 async function storeWith(note: string, ...sources: string[]): Promise<void> {
-  const notes = live.createLiveNotes(w.h.db)
+  const notes = helper.testNotes(w.h.db)
   const held = notes.open(note)
-  const written = await held.write({ person: "@operator" }, (doc) => {
+  const written = await held.write({ person: "@operator" }, helper.writing((doc) => {
     if (!blocks.blocks(doc).has("page")) blocks.writeStart(doc)
     doc.transact(() => {
       const children = blocks.children(doc, "note")
@@ -83,9 +83,9 @@ async function storeWith(note: string, ...sources: string[]): Promise<void> {
       sources.forEach((source, at) => blocks.addBlock(doc, `picture${at}`, "affine:image", "note", { "prop:sourceId": source }))
     })
     return { result: undefined }
-  })
+  }), () => true)
   held.release()
-  notes.close()
+  await notes.close()
   expect(written).toHaveProperty("seq")
 }
 
@@ -360,6 +360,14 @@ describe("what two notes hold, and what goes", () => {
     expect(onDisk(note)).toEqual([hex(was), hex(is)].sort())
     expect(w.h.db.prepare("SELECT sha256 FROM human_note_files WHERE note_id = ? ORDER BY 1").pluck().all(note)).toEqual([hex(was), hex(is)].sort())
     expect((await open(w.op.cookie, note, sourceOf(is))).status).toBe(200)
+  })
+
+  it("keeps every upload of a note whose words are still to be read", async () => {
+    const note = sharedNote()
+    await upload(w.op.cookie, note, png("not yet read"))
+    w.h.db.prepare("UPDATE human_notes SET words_behind = 1 WHERE id = ?").run(note)
+    files.sweepNoteFiles(w.h.db, w.h.home, Date.now() + 2 * DAY)
+    expect(onDisk(note)).toHaveLength(1)
   })
 
   it("drops a purged note's files, and what a killed gateway left half done", async () => {

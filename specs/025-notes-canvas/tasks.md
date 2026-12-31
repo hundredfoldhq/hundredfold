@@ -72,9 +72,13 @@ Nothing shows a note until this stage is reviewed.
       reaches the recorder (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else.
       `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
       (T020), so the socket passes the mark to `apply`. Test that. With it go `from`, the connection's listener, and `may`,
-      which asks whether its person may still edit: it is asked right before an update that waited is applied. After a
-      refused update nothing more is taken from that connection, which is closed, with 4429 if the refusal is `worn`. After
-      `busy` the page keeps its document and connects again. A connection's largest message is set to what `live.ts` takes
+      which asks whether its person may still edit: it is asked once the helper has applied an update, right before it is
+      stored or told, and also before one that waited. A waiting update past 4 MB of one connection's is answered
+      `waiting` and not kept: the page has it still, and its sync brings it. Ask for the document only after `listen`, so
+      nothing is missed, and ask access again when the answer comes. After a refused update nothing more is taken from
+      that connection, which is closed, with 4429 if the refusal is `worn`, 4420 for `spent`, 4422 for `closed` and 4403
+      for `denied`. `stopped` on the listener closes it too. After `busy` the page keeps its document and connects
+      again. A connection's largest message is set to what `live.ts` takes
       of one update (8 MB), with room for what frames it. Words that could not be placed (T026) go to whoever typed them
       alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first
       transaction, to see whether anybody else writes where the change did: give it each transaction from
@@ -105,7 +109,7 @@ Nothing shows a note until this stage is reviewed.
       First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
       a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
-- [ ] T022a The notes helper, and a time budget. Its own pull request after T020 and T026, before T021. T022 is not merged
+- [x] T022a The notes helper, and a time budget. Its own pull request after T020 and T026, before T021. T022 is not merged
       without it.
       **The helper** is one process beside the gateway, with limits on memory and on the time one thing may take, and the only
       place where a note's document is ever open. `live.ts` moves into it, with the check, the repair, the recorder, late
@@ -129,7 +133,8 @@ Nothing shows a note until this stage is reviewed.
       and a note whose index is behind is read again when it is next loaded. Taking everything out of a long
       note is an ordinary act, so the recorder has to be quick itself, and T022 waits for that too.
       **A time budget.** The time the helper spends on what a person's pages send and ask for, and each time it has to be started again for it, is counted
-      for each person over all their notes, and for each note. Whoever, or whichever note, is past it (start at 10 seconds in
+      for each person over all their notes, and for each note, which is allowed as much for each person spending on it, so
+      that many writing together are not taken for one. Whoever, or whichever note, is past it (start at 10 seconds in
       a minute, and measure) has their connections closed and is turned away for a while, with a close code of its own, so
       that the page keeps the unsent words and does not come straight back. Text already saved can still be read. New writers
       are counted for each person too, not only for each connection. The log says which account and which note. Tests: one

@@ -52,8 +52,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
   says so.
 - **Unreadable**: an update past what one may be made of (plan.md, P4) is refused like any other: the connection is closed
   and the page reloads. An update past 8 MB, as much as a note may be stored, is refused as too large.
-- **Busy**: the database failed as the note was read or written. The connection is closed, and the page keeps its document,
-  connects again and sends what the note lacks.
+- **Busy**: the database or the notes helper failed as the note was read or written. The connection is closed, and the page
+  keeps its document, connects again and sends what the note lacks.
 - **Worn**: a note takes 20,000 writers, one for each time a page loads it and types. The next is refused, though reading,
   restoring and the pages already writing go on. Only a copy of the note, which starts afresh, takes new ones.
 
@@ -63,6 +63,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
 | 4404 | deleted | the owner is told so and offered Restore. Everybody else is told what 4403 tells them |
 | 4409 | the gateway has a newer version | reloads before it writes |
+| 4420 | this person, or this note, is past the time the helper gives in a minute | keeps the unsent words, and connects again after a minute |
+| 4422 | the note cannot be opened just now | says so. The saved words can still be read by search, and an earlier version restored |
 | 4429 | the note can take no new writer | keeps showing it, offers a copy of the note and the person's unsent words to copy |
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or

@@ -205,11 +205,15 @@ const entriesOf = (folder: string): string[] => {
   }
 }
 
-/** Uploads no note was ever stored with, once they have waited long enough. */
+/**
+ * Uploads no note was ever stored with, once they have waited long enough. A note whose words are still to be read
+ * (`words_behind`, live-store.ts) may hold a file nothing has recorded yet, so none of its files go.
+ */
 function dropUnused(db: Database, home: string, before: string): void {
   db.prepare("DELETE FROM human_note_uploads WHERE at <= ?").run(before)
   const unused = db.prepare(`SELECT note_id AS noteId, sha256 AS key FROM human_note_files AS f
-    WHERE NOT EXISTS (SELECT 1 FROM human_note_sources s WHERE s.note_id = f.note_id AND s.sha256 = f.sha256)
+    WHERE NOT EXISTS (SELECT 1 FROM human_notes n WHERE n.id = f.note_id AND n.words_behind = 1)
+      AND NOT EXISTS (SELECT 1 FROM human_note_sources s WHERE s.note_id = f.note_id AND s.sha256 = f.sha256)
       AND NOT EXISTS (SELECT 1 FROM human_note_uploads u WHERE u.note_id = f.note_id AND u.sha256 = f.sha256)`)
     .all() as Array<{ noteId: string; key: string }>
   const forget = db.prepare("DELETE FROM human_note_files WHERE note_id = ? AND sha256 = ?")

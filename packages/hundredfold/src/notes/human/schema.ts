@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS human_notes (
   updated_at      TEXT NOT NULL,
   updated_by      TEXT NOT NULL,
   deleted_at      TEXT,
-  purged_at       TEXT
+  purged_at       TEXT,
+  words_behind    INTEGER NOT NULL DEFAULT 0 CHECK (words_behind IN (0, 1))
 )`;
 
 const HUMAN_NOTE_PEOPLE_TABLE_DDL = `
