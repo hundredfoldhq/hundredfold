@@ -36,6 +36,7 @@ const UNNAMED: Record<string, [count: number, why: string]> = {
   "engines/opencode-v2-turn.ts createSession": [2, "the engine's own thread, not a chat of ours"],
   "gateway/connector-route.ts route": [1, "its options, above, name the operator"],
   "gateway/remote-mcp/principal.ts createSession": [1, "an empty chat: the list is started on the next line"],
+  "gateway/spawn-session.ts createSession": [1, "spawnPeople, above it, names both lists"],
   "gateway/member-start.ts startTodoDispatcher": [1, HANDED],
   "gateway/todo-comment-routing.ts deliverIntoSessionOutcome": [1, "the input made in wakeTarget names them"],
   "gateway/todo-comment-routing.ts wakeEmployeeOnTodo": [1, "the input made in wakeTarget names them"],

@@ -8,6 +8,7 @@ import { transition } from "../work-items/transitions.js";
 import { addComment } from "../work-items/comment-add.js";
 import { NOTE_UNRECORDED, type NoteBehind } from "../calendar/privacy/session-people.js";
 import { writersQuoting } from "../notes/human/authors.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import type { StartTodoDispatcherResult } from "../gateway/todo-dispatch.js";
 import type { BoardWalkSettings } from "./settings.js";
 import type { Gate, StartDecision, TodoDecision } from "./decisions.js";
@@ -64,8 +65,9 @@ const walkPeople = ({ people }: Pick<ApplyDeps, "people">): NoteBehind => people
 function comment({ settings, people }: ApplyDeps, item: WorkItem, body: string): WorkItemComment | undefined {
   if (!settings.actions.comment) return undefined;
   try {
-    // It quotes the walk's own reason, so it is by everybody behind the walk's chat.
-    return addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system", writers: writersQuoting(walkPeople({ people })) });
+    // The walk's reason sums up the Todo's words: by everybody behind the walk's chat, and by whoever wrote those.
+    const writers = writersQuoting(walkPeople({ people }), noteBehindTodos(initDb(), [item.id]));
+    return addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system", writers });
   } catch (error) {
     logger.warn(`Board walk: comment on ${item.id} failed: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;

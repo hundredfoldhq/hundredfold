@@ -71,6 +71,17 @@ describe("a sentence that lists settled children", () => {
   });
 });
 
+describe("what the board walk writes about a Todo", () => {
+  it("is by whoever wrote the Todo, though the walk's chat read it with its own tools", async () => {
+    const id = todo([BEN], { status: "backlog" });
+    const { applyTodo } = await import("../../../board-walk/apply.js");
+    const { NOTE_NOBODY } = await import("../../../calendar/privacy/session-people.js");
+    const deps = { settings: { actions: { comment: true, flagStuck: true } }, state: { stuckFlags: {} }, people: () => NOTE_NOBODY };
+    await applyTodo(deps as never, { id, action: "flag", reason: "nobody has touched it" } as never);
+    expect(gatewayWriters(id)).toEqual([BEN]);
+  });
+});
+
 describe("a wake that quotes a child", () => {
   it("adds the child's writers to the chat it goes into, linked to the child or not", async () => {
     const parent = todo([ANA], { status: "executing", assignee: "alice" });
