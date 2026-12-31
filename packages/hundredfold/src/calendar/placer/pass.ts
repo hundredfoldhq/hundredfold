@@ -69,6 +69,8 @@ export interface PassOptions {
   until: (job: Job) => number
   /** A repair's: what was open once the calendar was last placed. Work slides forward into what has opened since; without it none does. */
   openBefore?: OpenTime
+  /** What an earlier pass over this calendar left. Absent on the first, which takes the snapshot's blocks and adds its standing ones. */
+  from?: readonly PlanBlock[]
   /** A plan made afresh, which adds none of the snapshot's standing blocks: what deadline states are read from. */
   fresh?: true
 }
@@ -134,7 +136,7 @@ export function plannedMin(calendar: Calendar, blocks: readonly PlanBlock[]): nu
     .reduce((sum, block) => sum + Math.max(0, block.end - block.start - block.doneMin), 0)
 }
 
-function toPlanBlock(block: PlacerBlock): PlanBlock {
+export function toPlanBlock(block: PlacerBlock): PlanBlock {
   const { id, todoId, source, pinned, doneMin, record } = block
   return { id, todoId, source, pinned, doneMin, record, start: toMin(block.start), end: toMin(block.end), reason: null }
 }
@@ -611,8 +613,8 @@ function distanceFromAim(calendar: Calendar, job: Job, blocks: readonly Span[]):
  * moves one up: a Todo given a preferred time, or a time of day whose room has freed up, is placed by the next repair and not only
  * by a re-plan. It is judged at the Todo's own turn, against the calendar as the jobs before it left it, by how far the work lies from
  * its time with the work placed from scratch against with it left where it is. It moves only when it comes out nearer in all. The jobs
- * after it have not had their turn, and may free or take time it would have wanted, so later repairs can move it again, now and then
- * many times over before it stays where it is. Returns the workload the rest of the pass goes on with.
+ * after it have not had their turn, and may free or take time it would have wanted, so the next pass can move it again (`settle` in
+ * place.ts). Returns the workload the rest of the pass goes on with.
  */
 function reconsiderAway(state: State, job: Job, work: Workload): Workload {
   if (state.options.mode !== "repair" || !job.schedulable || !job.preferred) return work
@@ -750,8 +752,8 @@ function takeStock(calendar: Calendar, options: PassOptions): { state: State; jo
   const jobs = inTurn(made, options.urgent, after)
   const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map(), moves: new Set(), jobs, after }
   const byId = new Map(jobs.map((job) => [job.todo.id, job]))
-  const existing = snapshot.blocks.map(toPlanBlock)
-  if (!options.fresh) addStanding(state)
+  const existing = options.from?.map((block) => ({ ...block })) ?? snapshot.blocks.map(toPlanBlock)
+  if (!options.fresh && !options.from) addStanding(state)
   // Held by another calendar, and no more to this one than time that is taken and work that is planned.
   snapshot.elsewhere?.forEach((block) => keep(state, toPlanBlock(block)))
   // Time order, so each job's movable blocks are judged and trimmed earliest first.

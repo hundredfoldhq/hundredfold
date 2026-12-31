@@ -15,6 +15,7 @@ childProcess.spawn.mockImplementation(() => childProcess.child);
 const lifecycle = vi.hoisted(() => ({
   assertPortTakeoverAllowed: vi.fn(),
   getStatus: vi.fn(() => ({ running: true, pid: 123 })),
+  lookupPidOnPort: vi.fn((): { status: "none" } | { status: "found"; pid: number } => ({ status: "none" })),
   restartDetached: vi.fn(),
   startForeground: vi.fn(),
   startDaemon: vi.fn((): { exitCode: number | null; signalCode: null } => ({ exitCode: null, signalCode: null })),
@@ -70,6 +71,19 @@ describe("runStart", () => {
     await runStart({ daemon: false });
 
     expect(lifecycle.restartDetached).toHaveBeenCalledTimes(1);
+  });
+
+  // The takeover check has passed, so the holder is one this start may stop, this gateway or not.
+  it("restarts over a holder of the port that status does not take for this gateway", async () => {
+    lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+    lifecycle.lookupPidOnPort.mockReturnValueOnce({ status: "found", pid: 456 });
+    restartRequest.requestRestartFromGateway.mockResolvedValueOnce(false);
+
+    await runStart({ daemon: true, takePort: true });
+
+    expect(lifecycle.lookupPidOnPort).toHaveBeenCalledWith(21877);
+    expect(lifecycle.restartDetached).toHaveBeenCalledWith({ takePort: true, port: 21877 });
+    expect(lifecycle.startDaemon).not.toHaveBeenCalled();
   });
 
   it("passes --take-port to the detached restart helper when explicitly requested", async () => {
