@@ -1,0 +1,541 @@
+/**
+ * Keeps what a change found in each block it touched, and notices whether somebody else has written there
+ * since. The first of the two ways to undo, in `change-put-back.ts`, is given nothing else.
+ */
+import { createHash } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
+import * as Y from "yjs"
+import type { Altered, Before, IdRun, Listing, Print, Prior, PriorRun, Snap, Step } from "./change-types.js"
+import type { Unlisted, UnitId } from "./change-types.js"
+import {
+  entry,
+  idsIn,
+  itemValue,
+  live,
+  snapshot,
+  unitKey,
+  units,
+  unitsIn,
+  visibleAfter,
+  visibleBefore,
+  type Sequence,
+  type Visible,
+} from "./change-values.js"
+import { isBlocks } from "./change-diff.js"
+import { blocksOf, SIBLINGS, type Blocks, type ChildRef } from "./change-tree.js"
+
+type MapSnap = Extract<Snap, { kind: "map" }>
+type SequenceSnap = Extract<Snap, { kind: "text" | "list" }>
+
+/** What a transaction wrote in a block: where in its content, and whether in its list of children. */
+interface Touch {
+  /** The keys that lead to each thing written, as far as the first sequence. None of them for the whole block. */
+  content: string[][]
+  list: boolean
+}
+
+const CHILDREN = "sys:children"
+
+/** By block, places in its content, each once however often it is written: typing writes one over and over. */
+type Places = Map<string, Map<string, string[]>>
+
+function note(places: Places, id: string, paths: string[][]): void {
+  const held = places.get(id) ?? new Map<string, string[]>()
+  for (const path of paths) held.set(JSON.stringify(path), path)
+  places.set(id, held)
+}
+
+const placesIn = (places: Places, id: string): string[][] => [...(places.get(id)?.values() ?? [])]
+
+/** Whether one of the two places holds the other. */
+export const meets = (a: string[], b: string[]): boolean => a.every((key, i) => i >= b.length || key === b[i])
+
+/** The block that `type` is in, and what was written there. */
+function holder(blocks: Blocks, type: Y.AbstractType<unknown>, keys: Set<string | null>): [string, Touch] | null {
+  let current = type
+  let path: string[] = []
+  // Inside a list or a text, what is written is written in that.
+  let inside = keys.has(null)
+  while (current._item && current._item.parent !== (blocks as unknown)) {
+    const key = current._item.parentSub
+    if (key === null) {
+      path = []
+      inside = true
+    } else path.unshift(key)
+    current = current._item.parent as Y.AbstractType<unknown>
+  }
+  const id = current._item?.parentSub
+  if (!id) return null
+  const written = inside ? [path] : [...(keys as Set<string>)].map((key) => [...path, key])
+  const content = written.filter((at) => at[0] !== CHILDREN)
+  return [id, { content, list: content.length < written.length }]
+}
+
+/** Read as the transaction closes, before Yjs drops what it deleted. */
+function touchedBy(tr: Y.Transaction): Map<string, Touch> {
+  const blocks = blocksOf(tr.doc)
+  const touched = new Map<string, Touch>()
+  const add = (id: string, { content, list }: Touch): void => {
+    const was = touched.get(id)
+    touched.set(id, { content: [...(was?.content ?? []), ...content], list: list || !!was?.list })
+  }
+  for (const [type, keys] of tr.changed as Map<Y.AbstractType<unknown>, Set<string | null>>) {
+    if (isBlocks(blocks, type)) {
+      for (const id of keys) add(id as string, { content: [[]], list: true })
+      continue
+    }
+    const found = holder(blocks, type, keys)
+    if (found) add(...found)
+  }
+  return touched
+}
+
+/** A block as it was before `tr`, or null if it was not there. */
+function blockBefore(tr: Y.Transaction, id: string, was: Visible): MapSnap | null {
+  const item = entry(blocksOf(tr.doc) as Y.Map<unknown>, id, was, tr)
+  return item ? (snapshot(itemValue(item), was) as MapSnap) : null
+}
+
+function listBefore(tr: Y.Transaction, id: string, was: Visible): ChildRef[] {
+  const item = entry(blocksOf(tr.doc) as Y.Map<unknown>, id, was, tr)
+  const list = item && entry(itemValue(item) as Y.Map<unknown>, CHILDREN, was, tr)
+  if (!list) return []
+  return [...units(itemValue(list) as Sequence, was)].map((unit) => ({
+    child: unit.value as string,
+    ref: [unit.client, unit.clock],
+  }))
+}
+
+function listNow(blocks: Blocks, id: string, visible: Visible = live): ChildRef[] {
+  const list = blocks.get(id)?.get(CHILDREN)
+  if (!(list instanceof Y.Array)) return []
+  return [...units(list, visible)].map((unit) => ({ child: unit.value as string, ref: [unit.client, unit.clock] }))
+}
+
+const entryOf = (snap: MapSnap | null | undefined, key: string): Snap | undefined =>
+  snap?.entries.find(([name]) => name === key)?.[1]
+
+/** A block's content, which is all of it but the list of its children. */
+export const contentOf = (snap: MapSnap): MapSnap => ({
+  kind: "map",
+  entries: snap.entries.filter(([key]) => key !== CHILDREN),
+})
+
+const childrenOf = (snap: MapSnap): ChildRef[] => {
+  const list = entryOf(snap, CHILDREN)
+  if (!list) return []
+  return unitsIn(list).map((unit) => ({ child: (unit.value as { value: string }).value, ref: unit.id }))
+}
+
+/** A text or list by what is in it, without what each unit holds. */
+function idRuns(snap: SequenceSnap): IdRun[] {
+  return snap.runs.map(([client, clock, items, attributes]) =>
+    attributes ? [client, clock, items.length, attributes] : [client, clock, items.length],
+  )
+}
+
+/** Splits `snap` into its sequences and the rest of it, which is to be hashed. */
+function split(snap: Snap, path: string[], sequences: Print["sequences"]): unknown {
+  if (snap.kind === "json") return ["json", snap.value]
+  if (snap.kind !== "map") {
+    sequences.push([path, idRuns(snap)])
+    return [snap.kind]
+  }
+  const byKey = [...snap.entries].sort(([a], [b]) => (a < b ? -1 : 1))
+  return ["map", byKey.map(([key, value]) => [key, split(value, [...path, key], sequences)])]
+}
+
+const valueAt = (snap: Snap, path: string[]): Snap | undefined =>
+  path.reduce<Snap | undefined>((at, key) => (at?.kind === "map" ? entryOf(at, key) : undefined), snap)
+
+/** `parts` are the places to look at, and left out, everything. */
+export function printOf(snap: MapSnap, parts?: string[][]): Print {
+  const sequences: Print["sequences"] = []
+  const content = contentOf(snap)
+  const at = (path: string[]): unknown => {
+    const value = valueAt(content, path)
+    if (value) return [path, split(value, path, sequences)]
+    // Not there is one thing, and what would hold it being gone too is another: nothing can be put back in that.
+    return [path, valueAt(content, path.slice(0, -1)) ? null : "no holder"]
+  }
+  const rest = JSON.stringify(parts ? parts.map(at) : split(content, [], sequences))
+  return { rest: createHash("sha1").update(rest).digest("base64"), sequences, ...(parts && { parts }) }
+}
+
+/** A list or text of maps or texts, whose insides an id does not fix. */
+const nests = (snap: Snap): boolean => {
+  if (snap.kind === "json") return false
+  if (snap.kind === "map") return snap.entries.some(([, value]) => nests(value))
+  return snap.runs.some(([, , items]) => typeof items !== "string" && items.some((item) => item.kind !== "json"))
+}
+
+const nested = (block: MapSnap, part: string[]): boolean => {
+  const value = valueAt(block, part)
+  return !!value && nests(value)
+}
+
+/** By id, everything the steps of a record took out, replaced or removed. */
+export function piecesOf(steps: Step[]): Map<string, string | Snap> {
+  const pieces = new Map<string, string | Snap>()
+  const take = (snap: Snap): void => {
+    if (snap.kind === "map") return snap.entries.forEach(([, value]) => take(value))
+    if (snap.kind === "json") return
+    for (const { id, value } of unitsIn(snap)) pieces.set(unitKey(id), value)
+  }
+  for (const step of steps) {
+    for (const { kind, runs } of step.cuts) take({ kind, runs })
+    for (const { snap } of step.removed) take(snap)
+    for (const { before } of step.values) if (before) take(before)
+  }
+  return pieces
+}
+
+/** `was`, saying only how many units where `held` answers that they can be had from elsewhere. */
+function priorRuns(was: SequenceSnap, held: (key: string) => boolean): PriorRun[] {
+  const runs: PriorRun[] = []
+  for (const [client, clock, items, attributes] of was.runs) {
+    let from = 0
+    while (from < items.length) {
+      const there = held(unitKey([client, clock + from]))
+      let to = from + 1
+      while (to < items.length && held(unitKey([client, clock + to])) === there) to++
+      const part = there ? to - from : (items.slice(from, to) as string | Snap[])
+      runs.push(attributes ? [client, clock + from, part, attributes] : [client, clock + from, part])
+      from = to
+    }
+  }
+  return runs
+}
+
+/** What is to be put back where `was` has become `now`. */
+function priorOf(was: Snap, now: Snap | undefined, pieces: Map<string, unknown>): Prior {
+  if (was.kind === "json") return was
+  if (was.kind === "map") {
+    const { entries } = priorEntries(was, now?.kind === "map" ? now : null, pieces)
+    return { kind: "map", entries }
+  }
+  const there = new Set(now?.kind === was.kind ? idsIn(now).map(unitKey) : [])
+  return { kind: was.kind, runs: priorRuns(was, (key) => there.has(key) || pieces.has(key)) }
+}
+
+interface Priors {
+  entries: [string, Prior | null][]
+  /** The places the entries lead to. */
+  parts: string[][]
+}
+
+/** One key that differs, and with `wrote` given, only as far as the change wrote in it. */
+function priorEntry(
+  [a, b]: [Snap | undefined, Snap | undefined],
+  path: string[],
+  pieces: Map<string, unknown>,
+  wrote?: string[][],
+): { prior: Prior | null; parts: string[][] } | null {
+  if (wrote && a?.kind === "map" && b?.kind === "map") {
+    const { entries, parts } = priorEntries(a, b, pieces, wrote, path)
+    return entries.length ? { prior: { kind: "map", entries }, parts } : null
+  }
+  return { prior: a ? priorOf(a, b, pieces) : null, parts: [path] }
+}
+
+/**
+ * The keys that differ between the two, each as `was` had it. `wrote` leaves out what the change did not write,
+ * which somebody else did.
+ */
+function priorEntries(
+  was: MapSnap,
+  now: MapSnap | null,
+  pieces: Map<string, unknown>,
+  wrote?: string[][],
+  at: string[] = [],
+): Priors {
+  const out: Priors = { entries: [], parts: [] }
+  // By name: a table's block holds a key for each cell, and looking each one up in turn would take their square.
+  const [old, fresh] = [new Map(was.entries), new Map(now?.entries)]
+  for (const key of new Set([...old.keys(), ...fresh.keys()])) {
+    const sides: [Snap | undefined, Snap | undefined] = [old.get(key), fresh.get(key)]
+    const path = [...at, key]
+    if ((now && isDeepStrictEqual(...sides)) || (wrote && !wrote.some((one) => meets(one, path)))) continue
+    const found = priorEntry(sides, path, pieces, wrote)
+    if (!found) continue
+    out.entries.push([key, found.prior])
+    out.parts.push(...found.parts)
+  }
+  return out
+}
+
+/** What to keep of a block whose content the change altered, or null if all that differs is somebody else's. */
+function alteredBlock(
+  id: string,
+  was: MapSnap | null,
+  now: MapSnap | null,
+  pieces: Map<string, unknown>,
+  wrote: string[][],
+): { block: Altered; parts: string[][] } | null {
+  if (!was) return { block: { id, now: printOf(now as MapSnap) }, parts: [[]] }
+  const { entries, parts } = priorEntries(contentOf(was), now && contentOf(now), pieces, now ? wrote : undefined)
+  const prior = { kind: "map" as const, entries }
+  if (!now) return { block: { id, was: prior }, parts: [[]] }
+  return entries.length ? { block: { id, was: prior, now: printOf(now, parts) }, parts } : null
+}
+
+/** Which of `values` make its longest rising run, by index. */
+function rising(values: number[]): Set<number> {
+  const tails: number[] = []
+  const back: number[] = []
+  values.forEach((value, i) => {
+    let low = 0
+    for (let high = tails.length; low < high; ) {
+      const middle = (low + high) >> 1
+      if (values[tails[middle]] < value) low = middle + 1
+      else high = middle
+    }
+    back[i] = low ? tails[low - 1] : -1
+    tails[low] = i
+  })
+  const run = new Set<number>()
+  for (let i = tails.at(-1) ?? -1; i >= 0; i = back[i]) run.add(i)
+  return run
+}
+
+/** The block a block was swapped for, and that one in turn, or itself. */
+function successorsOf(replaced: [string, string][]): (child: string) => string {
+  const next = new Map(replaced)
+  return (child) => {
+    const seen = new Set<string>()
+    let id = child
+    while (next.has(id) && !seen.has(id)) {
+      seen.add(id)
+      id = next.get(id) as string
+    }
+    return id
+  }
+}
+
+/**
+ * For entries of `before` taken out, the reference in `now` that stands where each did. `listed` are the
+ * references the change made, and `as` answers with the block a child is listed as if it was never gone: the one
+ * that took its place in a change of kind, or itself if the editor's own undo put it back. One stands there if it
+ * is listed between the same entries that stayed, and in the same order as the others that do. A block the change
+ * moved is not one of these, wherever it ends.
+ */
+function standing(
+  before: ChildRef[],
+  now: ChildRef[],
+  listed: ChildRef[],
+  as: (child: string) => string | null,
+): Map<string, UnitId> {
+  const made = new Set(listed.map(({ ref }) => unitKey(ref)))
+  const there = new Set(now.map(({ ref }) => unitKey(ref)))
+  const had = new Set(before.map(({ ref }) => unitKey(ref)))
+  // Where each new listing is, and after how many entries that stayed.
+  const partners = new Map<string, { at: number; past: number; ref: UnitId }>()
+  let past = 0
+  now.forEach(({ child, ref }, at) => {
+    if (had.has(unitKey(ref))) past++
+    else if (made.has(unitKey(ref))) partners.set(child, { at, past, ref })
+  })
+  past = 0
+  const pairs: { key: string; at: number; ref: UnitId }[] = []
+  for (const { child, ref } of before) {
+    if (there.has(unitKey(ref))) past++
+    const partner = !there.has(unitKey(ref)) && partners.get(as(child) ?? "")
+    if (partner && partner.past === past) pairs.push({ key: unitKey(ref), at: partner.at, ref: partner.ref })
+  }
+  const run = rising(pairs.map((pair) => pair.at))
+  return new Map(pairs.flatMap(({ key, ref }, i) => (run.has(i) ? [[key, ref] as const] : [])))
+}
+
+/** How many later siblings an unlisted child remembers, which matter only where no earlier one is left. */
+const LATER = 8
+
+type ListedAs = Parameters<typeof standing>[3]
+
+/** Watches the document from the first transaction of a change until it is stopped. */
+export class BeforeWatch {
+  private doc?: Y.Doc
+  /** Each block the change has touched, as it was before the change first did. */
+  private readonly first = new Map<string, MapSnap | null>()
+  /** By id, the references the change has made, and where. */
+  private readonly made = new Map<string, { parent: string; child: string }>()
+  private readonly unlisted = new Set<string>()
+  /** By touched block, where in its content the change has written, and where somebody else has since. */
+  private readonly wrote: Places = new Map()
+  private readonly theirs: Places = new Map()
+  private readonly mine = new WeakSet<Y.Transaction>()
+  /** Those this has been told of, and those that wrote before the change began. */
+  private readonly heard = new WeakSet<Y.Transaction>()
+  /** The last transaction seen, which the next one shows to have been somebody else's if nobody claimed it. */
+  private pending?: { tr: Y.Transaction; touched: Map<string, Touch> }
+  private lost = false
+
+  private readonly listen = (tr: Y.Transaction): void => {
+    this.settle()
+    this.heard.add(tr)
+    this.pending = { tr, touched: touchedBy(tr) }
+  }
+
+  /** One transaction of the change. */
+  add(tr: Y.Transaction): void {
+    this.mine.add(tr)
+    if (!this.doc) {
+      this.doc = tr.doc
+      // Those queued ahead of it wrote before it did.
+      const queued = tr.doc._transactionCleanups
+      for (const earlier of queued.slice(0, Math.max(queued.indexOf(tr), 0))) this.heard.add(earlier)
+      // Before any observer or `afterTransaction` listener, so that one that closes the change is not ahead.
+      tr.doc.on("beforeObserverCalls", this.listen)
+    }
+    this.heard.add(tr)
+    // A note loaded afresh in the middle of a change may have been written to unseen.
+    if (tr.doc !== this.doc) this.lost = true
+    this.settle()
+    const was = visibleBefore(tr)
+    for (const [id, touch] of touchedBy(tr)) {
+      if (!this.first.has(id)) this.first.set(id, blockBefore(tr, id, was))
+      note(this.wrote, id, touch.content)
+      if (touch.list) this.relisted(tr, id, was)
+    }
+  }
+
+  private relisted(tr: Y.Transaction, parent: string, was: Visible): void {
+    const before = listBefore(tr, parent, was)
+    const now = listNow(blocksOf(tr.doc), parent, visibleAfter(tr))
+    const had = new Set(before.map(({ ref }) => unitKey(ref)))
+    const has = new Set(now.map(({ ref }) => unitKey(ref)))
+    for (const { child, ref } of now) if (!had.has(unitKey(ref))) this.made.set(unitKey(ref), { parent, child })
+    for (const key of had) if (!has.has(key)) this.unlisted.add(key)
+  }
+
+  /** Where `tr` wrote in blocks the change has touched, if it is not the change's. */
+  private writtenBy({ tr, touched }: { tr: Y.Transaction; touched: Map<string, Touch> }): [string, string[][]][] {
+    if (this.mine.has(tr)) return []
+    return [...touched].flatMap(([id, { content }]): [string, string[][]][] => {
+      return content.length && this.first.has(id) ? [[id, content]] : []
+    })
+  }
+
+  private settle(): void {
+    const { pending } = this
+    this.pending = undefined
+    if (!pending) return
+    for (const [id, paths] of this.writtenBy(pending)) note(this.theirs, id, paths)
+  }
+
+  /**
+   * By touched block, where somebody else has written by now. That takes in an edit still open or not yet told
+   * of, and leaves it unjudged: it may yet be handed over as the change's own.
+   */
+  private writtenOver(doc: Y.Doc): Places {
+    const untold = doc._transactionCleanups.filter((tr) => !this.heard.has(tr))
+    const unjudged = untold.map((tr) => ({ tr, touched: touchedBy(tr) }))
+    if (this.pending) unjudged.push(this.pending)
+    const over: Places = new Map([...this.theirs].map(([id, paths]) => [id, new Map(paths)]))
+    for (const [id, paths] of unjudged.flatMap((one) => this.writtenBy(one))) note(over, id, paths)
+    return over
+  }
+
+  stop(): void {
+    this.doc?.off("beforeObserverCalls", this.listen)
+  }
+
+  /** The blocks the change altered, or null if it cannot be put back. */
+  private alteredBlocks(blocks: Blocks, pieces: Map<string, unknown>): Altered[] | null {
+    const theirs = this.writtenOver(this.doc as Y.Doc)
+    const altered: Altered[] = []
+    for (const [id, was] of this.first) {
+      const wrote = placesIn(this.wrote, id)
+      // Before asking what differs: where the change took out what it had put in, nothing does, and what somebody
+      // else had written in that went with it.
+      if (placesIn(theirs, id).some((path) => wrote.some((one) => meets(path, one)))) return null
+      const map = blocks.get(id)
+      const now = map ? (snapshot(map, live) as MapSnap) : null
+      if (isDeepStrictEqual(was && contentOf(was), now && contentOf(now))) continue
+      const found = alteredBlock(id, was, now, pieces, wrote)
+      if (!found) continue
+      // What it altered may hold things an id does not fix.
+      if ([was, now].some((side) => side && found.parts.some((part) => nested(side, part)))) return null
+      altered.push(found.block)
+    }
+    return altered
+  }
+
+  /**
+   * What stood before the child at `at`, nearest first, as far as an undo could look: one the change took out is
+   * put back before those after it, so nothing beyond the first of those is ever asked for.
+   */
+  private earlier(before: ChildRef[], at: number): string[] {
+    const found: string[] = []
+    for (let i = at - 1; i >= 0 && found.length < SIBLINGS; i--) {
+      found.push(before[i].child)
+      if (this.unlisted.has(unitKey(before[i].ref))) break
+    }
+    return found
+  }
+
+  /** The entries of `before` the change took out. `stands` are those with a reference in their place. */
+  private takenFrom(before: ChildRef[], stands: Map<string, UnitId>): Unlisted[] {
+    const gone: Unlisted[] = []
+    // Those after that an undo will have in the list by then: the ones that stayed, and the ones it lists again
+    // first, which have a reference in their place. The nearest is last.
+    const later: string[] = []
+    for (let i = before.length - 1; i >= 0; i--) {
+      const { child, ref } = before[i]
+      const out = this.unlisted.has(unitKey(ref))
+      const at = stands.get(unitKey(ref))
+      if (out) {
+        const near = { prev: this.earlier(before, i), next: later.slice(-LATER).reverse() }
+        gone.push({ child, ref, ...(at && { at }), ...near })
+      }
+      if (!out || at) later.push(child)
+    }
+    return gone.reverse()
+  }
+
+  private listing(
+    blocks: Blocks,
+    parent: string,
+    was: MapSnap | null,
+    as: ListedAs,
+  ): Listing | null {
+    const now = listNow(blocks, parent)
+    const made = now.filter(({ ref }) => this.made.has(unitKey(ref)))
+    // Somebody else has put a child in a block the change made, which therefore cannot just go.
+    if (!was && blocks.has(parent) && made.length !== now.length) return null
+    const before = was ? childrenOf(was) : []
+    const gone = this.takenFrom(before, standing(before, now, made, as))
+    return { parent, made: made.map(({ child, ref }) => [child, ref[0], ref[1]]), gone }
+  }
+
+  private listings(blocks: Blocks, as: ListedAs): Listing[] | null {
+    const lists: Listing[] = []
+    let found = 0
+    for (const [parent, was] of this.first) {
+      const list = this.listing(blocks, parent, was, as)
+      if (!list) return null
+      found += list.made.length
+      // A block the change made is listed even with no children, so that one put in it later is noticed.
+      if (list.made.length || list.gone.length || (!was && blocks.has(parent))) lists.push(list)
+    }
+    // A reference the change made and did not take out again must still be there, or somebody else has.
+    const expected = [...this.made.keys()].filter((key) => !this.unlisted.has(key)).length
+    return found === expected ? lists : null
+  }
+
+  /** For the record, as the note now is. Undefined once it can no longer be vouched for. */
+  before(steps: Step[], replaced: [string, string][], returned: Set<string>): Before | undefined {
+    if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
+    const blocks = blocksOf(this.doc)
+    const altered = this.alteredBlocks(blocks, piecesOf(steps))
+    const successor = successorsOf(replaced)
+    const lists =
+      altered &&
+      this.listings(blocks, (child) => {
+        const now = successor(child)
+        return now !== child || returned.has(child) ? now : null
+      })
+    return altered && lists ? { blocks: altered, lists } : undefined
+  }
+}
+
+export const refOf = ([, client, clock]: Listing["made"][number]): UnitId => [client, clock]

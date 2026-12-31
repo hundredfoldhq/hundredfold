@@ -277,6 +277,9 @@ same places.
   nothing.
 - **The connection drops while typing**: typing continues, the page says it is offline, and the words merge on return. Until
   then only the open page holds them (FR-032), so closing it warns first.
+- **Somebody types in a block while another removes it**: the removal stands. Words the remover had not seen are offered to
+  whoever typed them, to copy or to put back as a new block where it was. A join, or a change of kind that makes a new block,
+  removes the old block in this sense.
 - **The gateway restarts or is upgraded with a note open**: nothing typed is lost; an old page reloads before it writes.
 - **An agent keeps rewriting a note in a loop**: its writes are limited, and the operator can stop it from the note.
 - **Text in a note that reads like an instruction to an agent**: it stays data, as today.
@@ -313,7 +316,8 @@ same places.
 - **FR-006**: The agents' existing note tools MUST keep working unchanged on agent notes, and MUST also list and read
   human notes, as Markdown, as far as FR-031 allows. Tool text sent to every agent MUST NOT grow past its budget.
 - **FR-007**: An agent's change to a human note MUST appear live and be merged with what others have typed since the agent
-  read the note. Nobody's accepted words may be lost.
+  read the note. Nobody's accepted words may be lost. The one exception, words typed into a block that somebody removes
+  without having seen them, is offered back to whoever typed them (Edge Cases).
 - **FR-008**: Every change to a human note MUST carry who made it: the person, or the agent and its chat. An open note
   MUST mark the blocks an agent changed, and give its name, Show and Undo in one notice.
 - **FR-043**: Wherever the app has tabs, each open note MUST be a tab of its own, of both kinds, and behave as a chat's tab does: a click previews, a
