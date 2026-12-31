@@ -299,8 +299,8 @@ Private words made before then are still kept apart and are shown only to people
 
 **Files in a chat** are read by whoever may read the chat (`calendar/privacy/file-access.ts`, the one place that decides
 it, by asking who may read the session). To anybody else a file is one that does not exist: it is left out of the list, and
-reading, describing, deleting or probing it by its id or its path, from another chat's file links too, answers as for a file
-that was never there. Nor can they hand it on: attached to a message, a new chat, a delegation or a Todo it is an unknown file.
+reading, describing, deleting or probing it by its id or its path, from another chat's file links and the knowledge reader too,
+answers as for a file that was never there. That holds for a person and for a calling chat alike. Nor can they hand it on: attached to a message, a new chat, a delegation or a Todo it is an unknown file.
 
 - A file is in the chat whose upload folder holds it (uploaded there, pushed there, or a picture a tool call returned), and in
   every chat it was given to since: on a message, a spawn or a delegation, or with a copy of the chat. The second kind is the
@@ -310,8 +310,11 @@ that was never there. Nor can they hand it on: attached to a message, a new chat
   before the table that no message shows and no chat's folder holds: nothing says whose it is, and closing it would take it
   from everybody.
 - Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
-- An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name is
-  marked with the board, unless the file is also in a chat that carries nothing private.
+- An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
+  gives one to another chat, is marked with the board, unless the file is also in a chat that carries nothing private.
+- A session that gives such a file away marks the chat it gives it to as a message would, at that moment, so the file stays with
+  the board's members. A person's own agent hands on no mark of its person's board, and a person who attaches their own file to
+  an open chat hands on none either: the file is then open to whoever reads that chat, which is what they asked for.
 - Upgrading fills the table once from the messages already there. An older gateway opens the database and ignores the table,
   and the trigger goes on recording under it. What only the newer code records (an agent's send, a copy's tool pictures) is missing
   for that time, which can keep such a file from the readers of the second chat and opens nothing.
@@ -371,6 +374,8 @@ These are bound by the session's instructions only:
 - **Custom apps, shared notes and the gateway log.** They are not sorted by board. An app keeps what it is given, and
   log lines can name Todos and files.
 - **A file before it is sent.** One uploaded and not yet sent is in no chat, so every owner can read it until it is.
+- **Files on another machine.** An agent that runs on another host keeps its files there, and a chat's file links read that
+  host as they always did. Only the gateway's own store is judged by chat.
 - **What a browser has already opened.** It may keep its own copy of a file after the chat closes to its reader.
 - **Anything already synced out.** A work block [synced to an external
   calendar](calendar.md#what-is-read-and-written) carries its Todo's title there, and whoever that

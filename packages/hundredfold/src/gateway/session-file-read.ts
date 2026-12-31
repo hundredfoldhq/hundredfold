@@ -204,6 +204,7 @@ function isLocalFileReadable(access: FileAccess, requested: string): boolean {
 
 /** A path with no session behind it: only what the knowledge and managed-file readers would serve. */
 function isInstanceFileReadable(access: FileAccess, requested: string): boolean {
+  if (!access.canReadPath(path.resolve(HUNDREDFOLD_HOME, requested))) return false;
   const root = requested.split("/")[0];
   if (root === "knowledge" || root === "docs") return resolveKnowledgeFile(requested, HUNDREDFOLD_HOME).ok;
   return (root === "files" || root === "uploads") && isManagedFileReadable(access, requested);

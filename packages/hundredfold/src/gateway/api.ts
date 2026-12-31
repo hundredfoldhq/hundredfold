@@ -2270,6 +2270,10 @@ export async function handleApiRequest(
       const rel = readCleanSearchParam(url, "path");
       if (!rel) return badRequest(res, 'path is required — use a relative path inside the Hundredfold instance, e.g. "knowledge/some-file.md"');
       const result = readKnowledgeFile(rel, hundredfoldHome, Number(url.searchParams.get("offset") ?? 0));
+      // A file of a chat closed to the caller is not there for them, whatever the read made of it.
+      if ((result.ok || result.reason !== "invalid-path") && !new FileAccess(requestVisibility(req, context)).canReadPath(path.resolve(hundredfoldHome, rel))) {
+        return json(res, { error: `no such instance file: ${rel}` }, 404);
+      }
       if (!result.ok) {
         if (result.reason === "forbidden") return json(res, { error: result.detail }, 403);
         if (result.reason === "not-found") return json(res, { error: result.detail }, 404);
@@ -4409,6 +4413,7 @@ export async function handleApiRequest(
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
+            new FileAccess(requestVisibility(req, context)).markGiven(attachments, reused.id);
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -4479,6 +4484,7 @@ export async function handleApiRequest(
           })()
           : createDelegate();
         recordMarks(initDb(), session.id, project.boards);
+        new FileAccess(requestVisibility(req, context)).markGiven(attachments, session.id);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
         rehomeAttachmentsToSession(attachments, session.id);
@@ -4634,6 +4640,8 @@ export async function handleApiRequest(
       // Otherwise the account the request's device was signed in with; a spawn from a tool carries neither
       // and inherits its parent's.
       const userId = requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader);
+      const access = new FileAccess(requestVisibility(req, context));
+      const attachments = access.attachable(body.attachments);
       const spawned = await spawnSession(context, {
         prompt: spawnedDetached && typeof prompt === "string" ? withNotListeningNotice(prompt, SPAWNER_NOT_LISTENING_NOTICE, true) : prompt,
         detachedFromParent: spawnedDetached,
@@ -4651,7 +4659,8 @@ export async function handleApiRequest(
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
         requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName),
-        attachments: new FileAccess(requestVisibility(req, context)).attachable(body.attachments),
+        attachments,
+        onCreated: (sessionId) => access.markGiven(attachments, sessionId),
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
@@ -5060,6 +5069,7 @@ export async function handleApiRequest(
       const userMedia = isNotification ? [] : fileIdsToMedia(body.attachments);
       // Re-home any attachments uploaded without a sessionId (defensive; usually a no-op
       // since the web client now scopes uploads to the session).
+      new FileAccess(requestVisibility(req, context)).markGiven(body.attachments, session.id);
       if (isNotification) recordFilesGiven(initDb(), body.attachments, session.id);
       else rehomeAttachmentsToSession(body.attachments, session.id);
       const sessionKey = session.sessionKey || session.sourceRef || session.id;

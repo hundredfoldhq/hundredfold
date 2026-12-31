@@ -63,8 +63,8 @@ describe("the chats a file is in", () => {
     const at = path.join(UPLOADS_DIR, "2026-01-01", "s1", "a.txt");
     fs.mkdirSync(path.dirname(at), { recursive: true });
     fs.writeFileSync(at, "a");
-    expect([at, fs.realpathSync(at), path.dirname(at)].map(chatOfFolder)).toEqual(["s1", "s1", "s1"]);
-    expect([null, UPLOADS_DIR, path.join(UPLOADS_DIR, "2026-01-01"), path.join(UPLOADS_DIR, "mine", "s1", "a.txt"), "/etc/hosts"].map(chatOfFolder))
+    expect([at, fs.realpathSync(at), path.dirname(at)].map((at) => chatOfFolder(at))).toEqual(["s1", "s1", "s1"]);
+    expect([null, UPLOADS_DIR, path.join(UPLOADS_DIR, "2026-01-01"), path.join(UPLOADS_DIR, "mine", "s1", "a.txt"), "/etc/hosts"].map((at) => chatOfFolder(at)))
       .toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 });

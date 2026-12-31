@@ -59,11 +59,11 @@ function readsItself(route: ParsedRoute, sessionId: string): boolean {
 
 /** A read is about what its path names: a file or a log of a Todo or session names neither in its body, nor does a stored file its chats. */
 function namedByPath(named: Named, route: ParsedRoute): void {
+  for (const id of chatsBehindFile(route)) named.sessions.add(id);
   if (route.method !== "GET") return;
   const head = route.pathname.split("/").slice(0, 4).join("/");
   addId(named, matchRoute("/api/work-items/:id", head)?.id);
   addId(named, matchRoute("/api/sessions/:id", head)?.id);
-  for (const id of chatsBehindFile(route)) named.sessions.add(id);
 }
 
 /** The private boards among what was named that the caller is a member of, or was started for. */

@@ -67,6 +67,7 @@ async function answers(who: Owner, file: Stored, at = inStore(file)): Promise<Re
     inline: await get(`/api/files/${file.id}?inline=1`),
     head: (await asOwner(h, who, "HEAD", `/api/files/${file.id}`)).status,
     read: await get(`/api/files/read?path=${at}`),
+    knowledge: await get(`/api/knowledge/read?path=${at}`),
     probe: await get(`/api/files/probe?path=${at}`),
     linkRead: (await asOwner(h, who, "GET", `/api/sessions/${w.openChat}/files/read?path=${abs}`)).status,
     linkRaw: (await asOwner(h, who, "GET", `/api/sessions/${w.openChat}/files/raw?path=${abs}`)).status,
@@ -90,7 +91,7 @@ afterAll(async () => { await h.close(); });
 describe("a file in a chat that is closed to an owner", () => {
   it("answers them on every route as a file that does not exist", async () => {
     const none = await missing(w.other);
-    expect(none).toMatchObject({ listed: false, meta: [404, expect.any(String)], read: [404, expect.any(String)], linkProbe: [false] });
+    expect(none).toMatchObject({ listed: false, meta: [404, expect.any(String)], read: [404, expect.any(String)], knowledge: [404, "{\"error\":\"no such instance file: AT\"}"], linkProbe: [false] });
     expect(await answers(w.other, closed)).toEqual(none);
   });
 
@@ -103,11 +104,11 @@ describe("a file in a chat that is closed to an owner", () => {
 
   it("is reached by the owner whose board it is, and by the chat itself", async () => {
     expect(await answers(w.op, closed)).toMatchObject({
-      listed: true, meta: [200, expect.any(String)], content: [200, "words of closed.txt"], head: 200, read: [200, expect.stringContaining("words of closed.txt")],
+      listed: true, meta: [200, expect.any(String)], content: [200, "words of closed.txt"], head: 200, read: [200, expect.stringContaining("words of closed.txt")], knowledge: [200, expect.stringContaining("words of closed.txt")],
       probe: [200, expect.stringContaining("true")], linkRead: 200, linkProbe: [true],
     });
     expect((await asSession(w.opChat, "GET", "/api/files")).body.map((file: Stored) => file.id)).toContain(closed.id);
-    for (const url of [`/api/files/${closed.id}`, `/api/files/${closed.id}/meta`, `/api/files/read?path=${inStore(closed)}`]) {
+    for (const url of [`/api/files/${closed.id}`, `/api/files/${closed.id}/meta`, `/api/files/read?path=${inStore(closed)}`, `/api/knowledge/read?path=${inStore(closed)}`]) {
       expect((await asSession(w.opChat, "GET", url)).status, url).toBe(200);
       expect((await asSession(w.openChat, "GET", url)).status, url).toBe(404);
     }
@@ -131,6 +132,10 @@ describe("a file in a chat that is closed to an owner", () => {
     for (const at of [folder, `${folder}/guess.txt`]) {
       const reply = await asOwner(h, w.other, "GET", `/api/files/read?path=${at}`);
       expect([reply.status, reply.text], at).toEqual([404, none.text]);
+      for (const query of ["", "&offset=-1", "&offset=5"]) {
+        const known = await asOwner(h, w.other, "GET", `/api/knowledge/read?path=${at}${query}`);
+        expect([known.status, known.body.error], at + query).toEqual([404, `no such instance file: ${at}`]);
+      }
     }
   });
 
@@ -140,6 +145,7 @@ describe("a file in a chat that is closed to an owner", () => {
     const at = `${path.dirname(inStore(open))}/alias/closed.txt`;
     expect((await asOwner(h, w.other, "GET", `/api/files/read?path=${at}`)).status).toBe(404);
     expect((await asOwner(h, w.other, "GET", `/api/sessions/${w.openChat}/files/read?path=${at}`)).status).toBe(404);
+    expect((await asOwner(h, w.other, "GET", `/api/knowledge/read?path=${at}`)).status).toBe(404);
     expect((await asOwner(h, w.op, "GET", `/api/files/read?path=${at}`)).status).toBe(200);
     fs.unlinkSync(alias);
   });
@@ -249,24 +255,79 @@ describe("a file in no closed chat", () => {
   });
 });
 
-describe("a session that is given a closed chat's file", () => {
-  it("is marked as if it had read the chat, and by a file that is open elsewhere is not", async () => {
-    const marks = (id: string): string[] => h.db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(id) as string[];
+describe("an agent on the board, in a chat that has read nothing private", () => {
+  const marks = (id: string): string[] => h.db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(id) as string[];
+  let made = 0;
+  let file: Stored;
+
+  beforeAll(() => {
     h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, 'alice', '@operator', '2026-01-01')").run(w.opBoard);
+  });
+  afterAll(() => { h.db.prepare("DELETE FROM board_employee_grants WHERE department = ?").run(w.opBoard); });
+  beforeEach(async () => { file = await publish(w.opChat, `by-an-agent-${++made}.txt`); });
+
+  it("is not marked by a list, nor by a file that is open elsewhere", async () => {
+    const reader = await chat();
+    expect((await send(w.op, await chat(), [file.id])).status).toBe(200);
+    expect((await asSession(reader, "GET", "/api/files")).text).not.toContain(closed.id);
+    for (const url of [`/api/files/${file.id}`, `/api/files/read?path=${inStore(file)}`]) expect((await asSession(reader, "GET", url)).status, url).toBe(200);
+    expect(marks(reader)).toEqual([]);
+  });
+
+  it.each<[string, (at: string) => string, string?]>([
+    ["content", () => `/api/files/${file.id}`], ["headers", () => `/api/files/${file.id}`, "HEAD"], ["description", () => `/api/files/${file.id}/meta`],
+    ["path", (at) => `/api/files/read?path=${at}`], ["knowledge reader", (at) => `/api/knowledge/read?path=${at}`],
+    ["knowledge reader, padded", (at) => `/api/knowledge/read?path=%20${at}%20`],
+  ])("is marked as if it had read the chat, by its %s", async (_what, url, method = "GET") => {
+    const reader = await chat();
+    expect((await asSession(reader, method, url(inStore(file)))).status).toBe(200);
+    expect(marks(reader)).toEqual([w.opBoard]);
+  });
+
+  it.each(["files", "knowledge"])("is marked when the %s reader gets there through a link in an open chat's folder", async (reads) => {
+    const alias = path.join(path.dirname(onDisk(open)), `to-${reads}`);
+    fs.symlinkSync(path.dirname(onDisk(file)), alias);
     try {
-      const both = await publish(w.opChat, "open-too.txt");
-      expect((await send(w.op, w.openChat, [both.id])).status).toBe(200);
-      for (const url of [`/api/files/${closed.id}`, `/api/files/${closed.id}/meta`, `/api/files/read?path=${inStore(closed)}`]) {
-        const reader = await chat();
-        expect((await asSession(reader, "GET", "/api/files")).text).not.toContain(closed.id);
-        expect((await asSession(reader, "GET", `/api/files/${both.id}`)).status).toBe(200);
-        expect(marks(reader)).toEqual([]);
-        expect((await asSession(reader, "GET", url)).status, url).toBe(200);
-        expect(marks(reader), url).toEqual([w.opBoard]);
-      }
+      const reader = await chat();
+      const at = `${path.dirname(inStore(open))}/to-${reads}/${file.filename}`;
+      expect((await asSession(reader, "GET", `/api/${reads}/read?path=${at}`)).status).toBe(200);
+      expect(marks(reader)).toEqual([w.opBoard]);
     } finally {
-      h.db.prepare("DELETE FROM board_employee_grants WHERE department = ?").run(w.opBoard);
+      fs.unlinkSync(alias);
     }
+  });
+
+  const delegate = (sender: string, extra: Record<string, unknown> = {}) => asSession(sender, "POST", "/api/delegations", { task: "go", employee: "alice", attachments: [file.id], ...extra });
+  const ways: Array<[string, (sender: string) => Promise<string>]> = [
+    ["a message", async (sender) => {
+      const to = await chat();
+      expect((await asSession(sender, "POST", `/api/sessions/${to}/message`, { message: "here", attachments: [file.id] })).status).toBe(200);
+      return to;
+    }],
+    ["a spawn", async (sender) => (await asSession(sender, "POST", "/api/sessions", { prompt: "go", employee: "alice", attachments: [file.id] })).body.id],
+    ["a delegation", async (sender) => (await delegate(sender)).body.sessionId],
+    ["a delegation into a live chat", async (sender) => {
+      const first = await asSession(sender, "POST", "/api/delegations", { task: "go", employee: "alice" });
+      expect([first.status, marks(first.body.sessionId)]).toEqual([201, []]);
+      const second = await delegate(sender, { workItemId: first.body.workItemId });
+      expect([second.status, second.body.sessionId]).toEqual([expect.any(Number), first.body.sessionId]);
+      return second.body.sessionId;
+    }],
+  ];
+  it.each(ways)("gives the file away by %s and both chats are closed with it", async (_way, give) => {
+    const sender = await chat();
+    const to = await give(sender);
+    expect(h.db.prepare("SELECT COUNT(*) FROM sessions WHERE id = ?").pluck().get(to)).toBe(1);
+    expect([marks(sender), marks(to)]).toEqual([[w.opBoard], [w.opBoard]]);
+    expect(await answers(w.other, file)).toEqual(await missing(w.other));
+    expect((await asOwner(h, w.other, "GET", `/api/sessions/${to}`)).status).toBe(404);
+    expect((await asOwner(h, w.op, "GET", `/api/sessions/${to}`)).status).toBe(200);
+  });
+
+  it("marks nobody by giving away a file that is open", async () => {
+    const [sender, to] = [await chat(), await chat()];
+    expect((await asSession(sender, "POST", `/api/sessions/${to}/message`, { message: "here", attachments: [open.id] })).status).toBe(200);
+    expect([marks(sender), marks(to)]).toEqual([[], []]);
   });
 });
 
@@ -313,7 +374,7 @@ describe("a calling chat that may not read the chat a file is in", () => {
     return [
       (await asSession(caller, "GET", "/api/files")).body.some((one: Stored) => one.id === file.id),
       await ask("GET", `/api/files/${file.id}/meta`), await ask("GET", `/api/files/${file.id}`), await ask("GET", `/api/files/read?path=${at}`),
-      await ask("GET", `/api/files/probe?path=${at}`), await ask("DELETE", `/api/files/${file.id}`),
+      await ask("GET", `/api/knowledge/read?path=${at}`), await ask("GET", `/api/files/probe?path=${at}`), await ask("DELETE", `/api/files/${file.id}`),
       await ask("POST", "/api/delegations", { task: "go", employee: "alice", attachments: [file.id] }),
     ];
   };
@@ -333,7 +394,7 @@ describe("a calling chat that may not read the chat a file is in", () => {
     const file = await publish(w.opChat, `asked-${Math.random()}.txt`);
     const none = { id: NO_FILE, filename: "none.txt", path: path.join(h.home, "none.txt") };
     const unknown = await answersTo(caller, none, `uploads/2026-01-01/${NO_FILE}/none.txt`);
-    expect(unknown.map((one) => (Array.isArray(one) ? one[0] : one))).toEqual([false, 404, 404, 404, 403, 403, 400]);
+    expect(unknown.map((one) => (Array.isArray(one) ? one[0] : one))).toEqual([false, 404, 404, 404, 404, 403, 403, 400]);
     expect(await answersTo(caller, file)).toEqual(unknown);
     expect((await asSession(caller, "GET", `/api/files/${open.id}`)).status).toBe(200);
 

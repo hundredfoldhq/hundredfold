@@ -8,6 +8,7 @@ import type { Visibility } from "./readable.js";
 import { closedRunSessions } from "./run-sessions.js";
 import { canReadSession, hiddenSessionIds } from "./session-access.js";
 import { privateBoardsCarried } from "./detect.js";
+import { inheritMarks, recordMarks } from "./marks.js";
 import { matchRoute, type ParsedRoute } from "../../gateway/route-helpers.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 
@@ -68,20 +69,49 @@ export class FileAccess {
     return fileIds.filter((id) => typeof id !== "string" || !getFile(id) || this.find(id));
   }
 
+  /**
+   * The reader, a session, gives these files to a chat. Doing so hands on what is in them, so where that is private the
+   * sender is marked as if it had read them, and the chat takes what the sender hands on (marks.ts): otherwise a file sent
+   * from a closed chat to an open one would be everybody's. Called as the files are given, whatever the request answers.
+   * A person who gives a file away means to, and marks nothing.
+   */
+  markGiven(fileIds: unknown, to: string): void {
+    const { reader } = this.visibility;
+    if (reader.kind !== "session" || !Array.isArray(fileIds) || !this.visibility.active) return;
+    const files = fileIds.flatMap((id) => (typeof id === "string" ? this.find(id) ?? [] : []));
+    const boards = [...new Set(files.flatMap((file) => privateBoardsOf(chatsOfFile(initDb(), file))))].filter((board) => this.visibility.canReadBoard(board));
+    if (boards.length === 0) return;
+    recordMarks(initDb(), reader.sessionId, boards);
+    inheritMarks(initDb(), reader.sessionId, to);
+  }
+
   /** Whether a path on this machine may be read, by its name and by where it leads. One outside the store is not judged here. */
   canReadPath(target: string): boolean {
     if (!this.someClosed) return true;
-    const named = path.resolve(target);
-    let real = named;
-    try {
-      real = fs.realpathSync.native(named);
-    } catch { /* nothing there: its name decides, so a guess in a closed chat's folder learns nothing */ }
-    return [...new Set([named, real])].every((one) => this.readsOneOf(chatsOfPath(initDb(), one)));
+    return [...new Set([path.resolve(target), leadsTo(target)])].every((one) => this.readsOneOf(chatsOfPath(initDb(), one)));
   }
 }
 
+/** Where a path leads. With nothing there its name decides, so a guess in a closed chat's folder learns nothing. */
+function leadsTo(target: string): string {
+  try {
+    return fs.realpathSync.native(target);
+  } catch {
+    return path.resolve(target);
+  }
+}
+
+/** The private boards a file in these chats carries: none when one of the chats carries none, since it is open there. */
+function privateBoardsOf(chats: readonly string[]): string[] {
+  const carried = chats.map((id) => privateBoardsCarried(initDb(), { sessions: [getSession(id) ?? { id }] }));
+  return carried.every((boards) => boards.length > 0) ? carried.flat() : [];
+}
+
+/** The routes that read a file by its path in the instance. */
+const PATH_READS = ["/api/files/read", "/api/knowledge/read"];
+
 function chatsOfRead({ pathname, url }: ParsedRoute): string[] {
-  if (pathname === "/api/files/read") return chatsOfPath(initDb(), path.resolve(HUNDREDFOLD_HOME, url.searchParams.get("path") ?? ""));
+  if (PATH_READS.includes(pathname)) return chatsOfPath(initDb(), leadsTo(path.resolve(HUNDREDFOLD_HOME, (url.searchParams.get("path") ?? "").trim())));
   const id = (matchRoute("/api/files/:id", pathname) ?? matchRoute("/api/files/:id/meta", pathname))?.id;
   const file = id ? getFile(id) : undefined;
   return file ? chatsOfFile(initDb(), file) : [];
@@ -92,7 +122,7 @@ function chatsOfRead({ pathname, url }: ParsedRoute): string[] {
  * read the chat (gateway/private-mark-recorder.ts). None when one of them carries nothing private: it is open there.
  */
 export function chatsBehindFile(route: ParsedRoute): string[] {
-  if (!route.pathname.startsWith("/api/files/")) return [];
+  if (!["GET", "HEAD"].includes(route.method) || !(route.pathname.startsWith("/api/files/") || PATH_READS.includes(route.pathname))) return [];
   const chats = chatsOfRead(route);
-  return chats.every((id) => privateBoardsCarried(initDb(), { sessions: [getSession(id) ?? { id }] }).length > 0) ? chats : [];
+  return privateBoardsOf(chats).length > 0 ? chats : [];
 }

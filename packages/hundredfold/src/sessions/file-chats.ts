@@ -22,37 +22,42 @@ function realOf(target: string): string | undefined {
   }
 }
 
-/** Where a path is under a root, by the root's own name or by where that leads; undefined when it is not under it. */
-function partsUnder(root: string, target: string): string[] | undefined {
-  for (const base of new Set([path.resolve(root), realOf(root)])) {
-    const relative = base === undefined ? "" : path.relative(base, target);
+/** A folder of the store, by its own name and by where that leads. */
+const namesOf = (root: string): string[] => [...new Set([path.resolve(root), realOf(root) ?? path.resolve(root)])];
+
+/** Where a path is under a folder of the store; undefined when it is not under it. */
+function partsUnder(names: readonly string[], target: string): string[] | undefined {
+  for (const base of names) {
+    const relative = path.relative(base, target);
     if (relative && !path.isAbsolute(relative) && relative.split(path.sep)[0] !== "..") return relative.split(path.sep);
   }
   return undefined;
 }
 
 /** The chat whose upload folder this path is, or is in. */
-export function chatOfFolder(target: string | null): string | undefined {
-  const parts = target ? partsUnder(UPLOADS_DIR, path.resolve(target)) : undefined;
+export function chatOfFolder(target: string | null, uploads = namesOf(UPLOADS_DIR)): string | undefined {
+  const parts = target ? partsUnder(uploads, path.resolve(target)) : undefined;
   return parts && DATE_FOLDER.test(parts[0]) ? parts[1] : undefined;
 }
 
 const chatsGiven = (db: DatabaseType, fileId: string): string[] =>
   db.prepare("SELECT session_id FROM file_chats WHERE file_id = ?").pluck().all(fileId) as string[];
 
-/** The chats a file is in, sorted by nothing: the first is the one it is stored under, where there is one. */
-export function chatsOfFile(db: DatabaseType, file: Pick<FileMeta, "id" | "path">, given = chatsGiven(db, file.id)): string[] {
-  const stored = chatOfFolder(file.path);
-  return stored === undefined ? given : [stored, ...given];
+const withStored = (stored: string | undefined, given: string[]): string[] => (stored === undefined ? given : [stored, ...given]);
+
+/** The chats a file is in: the one it is stored under, where there is one, then those it was given to. */
+export function chatsOfFile(db: DatabaseType, file: Pick<FileMeta, "id" | "path">): string[] {
+  return withStored(chatOfFolder(file.path), chatsGiven(db, file.id));
 }
 
-/** `chatsOfFile` for the rows of a list: what was given is read once for all of them. */
+/** `chatsOfFile` for the rows of a list: what was given, and where the store is, are read once for all of them. */
 export function chatsOfFiles(db: DatabaseType): (file: FileMeta) => string[] {
   const given = new Map<string, string[]>();
   for (const row of db.prepare("SELECT file_id, session_id FROM file_chats").all() as Array<{ file_id: string; session_id: string }>) {
     given.set(row.file_id, [...given.get(row.file_id) ?? [], row.session_id]);
   }
-  return (file) => chatsOfFile(db, file, given.get(file.id) ?? []);
+  const uploads = namesOf(UPLOADS_DIR);
+  return (file) => withStored(chatOfFolder(file.path, uploads), given.get(file.id) ?? []);
 }
 
 /**
@@ -60,8 +65,8 @@ export function chatsOfFiles(db: DatabaseType): (file: FileMeta) => string[] {
  * `files/<id>/`, named by it. A path with no record is judged by its folder alone.
  */
 export function chatsOfPath(db: DatabaseType, target: string): string[] {
-  const upload = partsUnder(UPLOADS_DIR, target);
-  const managed = partsUnder(FILES_DIR, target);
+  const upload = partsUnder(namesOf(UPLOADS_DIR), target);
+  const managed = partsUnder(namesOf(FILES_DIR), target);
   const names = [target, ...(upload ? [path.join(UPLOADS_DIR, ...upload)] : []), ...(managed ? [path.join(FILES_DIR, ...managed)] : [])];
   const files = db.prepare("SELECT id, path FROM files WHERE id = ? OR path IN (SELECT value FROM json_each(?))")
     .all(managed?.[0] ?? "", JSON.stringify(names)) as Array<Pick<FileMeta, "id" | "path">>;

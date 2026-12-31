@@ -30,7 +30,7 @@ export type ReadRule =
    * `/api/config` and `/api/hooks` answer what is written there, which an owner reads to change it.
    */
   | "no-content"
-  /** Stored files: one in a chat is read by whoever may read a chat it is in, and is unknown to anyone else (calendar/privacy/file-access.ts). */
+  /** Stored files, by id or by a path in the instance: one in a chat is read by whoever may read a chat it is in, and is unknown to anyone else (calendar/privacy/file-access.ts). */
   | "file-gate"
   /** Notes, logs and app data, which the gateway cannot sort by board (docs/private-boards.md). */
   | "not-enforced"
@@ -75,9 +75,9 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/pins/:key", "/api/remote-mcp", "/api/skills", "/api/skills*", "/api/skills/:name", "/api/sprints",
     "/api/sprints*", "/api/sprints/:id", "/api/status", "/api/usage/analytics", "/api/terminals", "/api/terminals*", "/api/terminals/hosts",
     "/api/voice*", "/api/voice/*", "/api/voice/config", "/api/work-grants*"),
-  ...rules("file-gate", "/api/files", "/api/files*", "/api/files/", "/api/files/:id", "/api/files/:id/meta", "/api/files/probe", "/api/files/read"),
+  ...rules("file-gate", "/api/files", "/api/files*", "/api/files/", "/api/files/:id", "/api/files/:id/meta", "/api/files/probe", "/api/files/read", "/api/knowledge/read"),
   ...rules("not-enforced",
-    "/api/knowledge/read", "/api/knowledge/search",
+    "/api/knowledge/search",
     "/api/logs", "/api/logs/tail", "/api/notes", "/api/notes/read",
     "/api/apps", "/api/apps*", "/api/apps/:id", "/api/apps/:id/assets/*", "/api/apps/:id/client.js", "/api/apps/:id/icon.svg", "/api/apps/:id/settings", "/api/apps/:id/shared/:key", "/api/apps/:id/timers",
     "/api/apps/:id/webhooks", "/api/apps/:id/webhooks/:name/calls", "/api/apps/:id/webhooks/:name/calls/:callId"),
