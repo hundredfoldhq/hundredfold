@@ -165,7 +165,8 @@ Nothing shows a note until this stage is reviewed.
       buttons, since the editor has keys only. From T007, before two can share a note: a composition writes over what
       somebody else put there meanwhile, if they replaced several letters with fewer. That loses their words (FR-007), so it
       is mended here, in the patch to the editor, with a browser test of an agent's save in the word being composed;
-      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
+      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture somebody else has just put in may be refused for a second or so, until the gateway has it on
+      the note's list: the page tries again. A picture from the internet loads when clicked, and
       directly (FR-020). The page marks as one action what one input event did (a key, a paste, a drop, a menu choice), and
       not what two events left in one bundle, and sends it as one update (`Y.mergeUpdates`), because many actions are several
       writes. An exact undo relies on this, keeping others' words does not (P5). The offline queue keeps each update with its
