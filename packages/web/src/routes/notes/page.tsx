@@ -1,78 +1,47 @@
-import { useMemo, useState } from "react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { useLocation } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
-import { noteHref } from "./note-address"
-import { FolderHome } from "./note-folders"
-import { NoteList } from "./note-list"
+import { Button } from "@/components/ui/button"
+import { PenSquare } from "@/components/ui/icon"
+import { CreateError, useNewNote } from "./new-note"
+import { NoteShelves } from "./note-shelves"
 import { useNotesShell } from "./note-shell"
-import { NoteUnavailable } from "./note-unavailable"
-import { useCreateNote, useNotes } from "./use-notes"
-import { buildNotesPath, parseNotesLocation, type NotesLocation } from "./notes-route"
-import { notesIn } from "./visible-notes"
+import { NotesOverview } from "./notes-overview"
+import { parseNotesLocation } from "./notes-route"
+
+/** The phone's Notes: a large title over the one list, with a floating New note where one is offered. */
+function PhoneList({ folder }: { folder: string | null }) {
+  const newNote = useNewNote()
+  return (
+    <section className="relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
+      <header className="px-5 pb-3 pt-3">
+        <h1 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">Notes</h1>
+      </header>
+      <NoteShelves touch folder={folder} />
+      {newNote.offered && (
+        <>
+          {/* Beside the floating button, and clear of it. */}
+          <CreateError error={newNote.error} className="pb-8 pl-5 pr-24 pt-2" />
+          <Button size="icon-lg" aria-label="New note" onClick={newNote.make} className="absolute bottom-5 right-5 size-14 rounded-full shadow-[var(--shadow-overlay)]">
+            <PenSquare size={24} aria-hidden />
+          </Button>
+        </>
+      )}
+    </section>
+  )
+}
 
 /**
- * The Notes tab. Each note opens in a tab of its own (note-tab-view.tsx), so where the workspace has its sidebar there
- * is nothing to list here; on a phone, which has none, this is the folders and then the list.
+ * The Notes tab. Each note opens in a tab of its own (note-tab-view.tsx), so where the workspace has its sidebar this is
+ * the overview of every note; on a phone, which has none, it is the list itself.
  */
 export function NotePage() {
   const { stacked, showList } = useNotesShell()
-  const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const [query, setQuery] = useState("")
-
-  const location = useMemo(() => parseNotesLocation(pathname), [pathname])
-  const { folder: selectedFolder, listOpen } = location
-
-  const notesQuery = useNotes(query)
-  const createNote = useCreateNote()
-
-  const visibleNotes = useMemo(() => notesIn(notesQuery.data?.notes ?? [], selectedFolder), [notesQuery.data?.notes, selectedFolder])
-
-  const go = (next: NotesLocation) => { void navigate(buildNotesPath(next)) }
-
-  async function createNewNote() {
-    // A refusal is shown from `createNote.error`, so there is nothing to do with it here.
-    const created = await createNote.mutateAsync({
-      title: "New Note",
-      body: "",
-      ...(selectedFolder !== null ? { folder: selectedFolder } : {}),
-    }).catch(() => null)
-    if (created) void navigate(noteHref({ kind: "agent", path: created.note.path }))
-  }
-
-  const folderTitle = selectedFolder === null
-    ? "All Notes"
-    : (notesQuery.data?.folders.find((f) => f.path === selectedFolder)?.name || selectedFolder || "Notes")
-
-  const phone = () => {
-    if (!listOpen) {
-      return <FolderHome folders={notesQuery.data?.folders ?? []} total={notesQuery.data?.notes.length ?? 0} selectedFolder={selectedFolder} listOpen={listOpen} onSelect={(folder) => go({ folder, notePath: null, listOpen: true })} />
-    }
-    return (
-      <NoteList
-        title={folderTitle}
-        notes={visibleNotes}
-        selectedPath={null}
-        query={query}
-        loading={notesQuery.isPending}
-        error={notesQuery.isError}
-        onQueryChange={setQuery}
-        onCreate={() => { void createNewNote() }}
-        createError={createNote.error}
-        onBack={() => go({ folder: null, notePath: null, listOpen: false })}
-      />
-    )
-  }
+  const { folder } = parseNotesLocation(useLocation().pathname)
 
   return (
     <PageLayout>
-      <div data-notes-page={stacked ? "stacked" : "editor"} className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
-        {stacked ? phone() : (
-          <>
-            <h1 className="sr-only">Notes</h1>
-            <NoteUnavailable onShowList={showList}>Choose a note to begin writing.</NoteUnavailable>
-          </>
-        )}
+      <div data-notes-page={stacked ? "stacked" : "overview"} className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
+        {stacked ? <PhoneList folder={folder} /> : <NotesOverview onShowList={showList} />}
       </div>
     </PageLayout>
   )

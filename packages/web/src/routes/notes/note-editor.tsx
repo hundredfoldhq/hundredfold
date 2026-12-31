@@ -1,8 +1,7 @@
 import { Button } from "@/components/ui/button"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Check, ChevronLeft, PanelLeft, PenLine } from "@/components/ui/icon"
+import { Check, ChevronLeft, PanelLeft } from "@/components/ui/icon"
 import { ApiError, api } from "@/lib/api"
-import { MarkdownView } from "@/components/markdown-view"
 import { cn } from "@/lib/utils"
 import type { NoteDocument } from "./types"
 import {
@@ -13,6 +12,7 @@ import {
 } from "./note-content"
 import { afterSaves, isSaving, sameText, sendNoteSave, type NoteText } from "./note-saves"
 import { NoteMic } from "./note-mic"
+import { NoteFile, NoteMore, NoteWhere } from "./note-file"
 import { Banner } from "@/components/ui/banner"
 
 type SavePhase = "saved" | "unsaved" | "saving" | "conflict" | "error"
@@ -246,10 +246,10 @@ export function NoteEditor({
     editor.change(next)
   }
   const bodyRef = useRef<HTMLTextAreaElement>(null)
-  // The body has two modes: rendered markdown at rest, and a plain textarea for
-  // writing. A brand-new / empty note opens straight in writing mode. All save,
-  // conflict, draft, and dictation behaviour is unchanged across both.
+  // It opens as the file it is, and is written in the Markdown editor behind Edit Markdown. A new or empty note opens
+  // straight in the editor. Saving, conflicts, drafts and dictation work the same in both.
   const [editing, setEditing] = useState(() => editor.draft.body.trim() === "")
+  const done = () => { bodyRef.current?.blur(); setEditing(false) }
 
   const startEditing = useCallback((caret?: "end") => {
     setEditing(true)
@@ -278,12 +278,10 @@ export function NoteEditor({
     })
   }, [editor, onEdit])
 
-  const hasBody = editor.draft.body.trim().length > 0
-
   return (
     // Laid out by the pane it is in, not by the window: beside the sidebar it can be far narrower than the window.
     <section className="@container/note relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
-      <header className="absolute inset-x-2 top-1 z-10 flex min-h-12 items-center gap-2 @xl/note:inset-x-4 @xl/note:top-2">
+      <header className="flex min-h-12 shrink-0 items-center gap-2 px-2 pt-1 @xl/note:px-4 @xl/note:pt-2">
         {onShowList && (
           <Button variant="ghost" size="icon" aria-label="Show the note list" onClick={onShowList} className="shrink-0 text-[var(--text-tertiary)]">
             <PanelLeft size={18} aria-hidden />
@@ -300,71 +298,51 @@ export function NoteEditor({
             <span className="max-w-[38vw] truncate">{backLabel}</span>
           </Button>
         )}
-        <span className="absolute left-1/2 -translate-x-1/2 tabular-nums text-[length:var(--text-caption1)] text-[var(--text-tertiary)] @xl/note:static @xl/note:ml-1 @xl/note:translate-x-0">
+        {!editing && <NoteWhere path={note.path} />}
+        <span className="ml-auto shrink-0 tabular-nums text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
           {saveLabel(editor.phase)}
         </span>
-        <div className="ml-auto flex shrink-0 items-center">
+        <div className="flex shrink-0 items-center">
           {editing ? (
-            <Button
-              variant="ghost"
-              onClick={() => { bodyRef.current?.blur(); setEditing(false) }}
-              className="font-[var(--weight-semibold)] text-[var(--accent)]"
-            >
+            <Button variant="ghost" onClick={done} className="font-[var(--weight-semibold)] text-[var(--accent)]">
               <Check size={17} aria-hidden />
               Done
             </Button>
           ) : (
-            <Button variant="ghost" size="icon" aria-label="Edit note" onClick={() => startEditing("end")} className="text-[var(--text-tertiary)]">
-              <PenLine size={18} aria-hidden />
-            </Button>
+            <NoteMore path={note.path} />
           )}
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-36 pt-16 @xl/note:px-14 @xl/note:pb-32 @xl/note:pt-20">
-        <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col">
-          <div className="tabular-nums text-center text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-            {formatEditedAt(note.updatedAt)}
-          </div>
-          <input
-            aria-label="Note title"
-            value={editor.draft.title}
-            onChange={(event) => change({ ...editor.draft, title: event.target.value })}
-            className="notes-title mt-5 w-full border-0 bg-transparent text-balance font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] @xl/note:mt-7"
-            placeholder="Note title"
-          />
-          {editing ? (
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-36 pt-3 @xl/note:px-10 @xl/note:pb-32 @xl/note:pt-5">
+        {editing ? (
+          <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col px-2">
+            <h1 className="sr-only">{editor.draft.title || "Note"}</h1>
+            <div className="tabular-nums text-center text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+              {formatEditedAt(note.updatedAt)}
+            </div>
+            <input
+              aria-label="Note title"
+              value={editor.draft.title}
+              onChange={(event) => change({ ...editor.draft, title: event.target.value })}
+              className="notes-title mt-5 w-full border-0 bg-transparent text-balance font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] @xl/note:mt-7"
+              placeholder="Note title"
+            />
             <textarea
               ref={bodyRef}
               aria-label="Note body"
               value={editor.draft.body}
               onChange={(event) => change({ ...editor.draft, body: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === "Escape") { event.currentTarget.blur(); setEditing(false) }
+                if (event.key === "Escape") done()
               }}
               className="mt-5 min-h-[55vh] w-full flex-1 resize-none border-0 bg-transparent text-pretty text-[length:var(--text-body)] leading-[1.62] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
               placeholder="Start writing…"
             />
-          ) : (
-            <div
-              role="button"
-              tabIndex={0}
-              aria-label="Edit note body"
-              onClick={() => startEditing("end")}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); startEditing("end") }
-              }}
-              className={cn(
-                "mt-5 min-h-[55vh] w-full flex-1 cursor-text",
-                !hasBody && "text-[length:var(--text-body)] leading-[1.62] text-[var(--text-tertiary)]",
-              )}
-            >
-              {hasBody
-                ? <MarkdownView content={editor.draft.body} isDark={isDark} underPageTitle />
-                : "Start writing…"}
-            </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <NoteFile path={note.path} updatedAt={note.updatedAt} title={editor.draft.title} body={editor.draft.body} isDark={isDark} onEdit={() => startEditing("end")} />
+        )}
       </div>
 
       {(editor.phase === "conflict" || editor.phase === "error") && (

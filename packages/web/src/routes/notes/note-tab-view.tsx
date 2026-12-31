@@ -75,8 +75,6 @@ function AgentNoteView({ tabId, path }: { tabId: string; path: string }) {
   const back = () => { void navigate(shell?.addressOf("/notes") ?? "/notes") }
   return (
     <div data-note-tab={path} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {/* The title is a field, so the page is named out of sight. */}
-      <h1 className="sr-only">{note.title || "Note"}</h1>
       <div className="min-h-0 flex-1">
         <NoteEditor
           key={note.path}
