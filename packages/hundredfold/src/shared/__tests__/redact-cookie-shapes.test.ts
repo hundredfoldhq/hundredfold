@@ -272,6 +272,45 @@ describe("names and tokens after a colour code", () => {
     }
   });
 
+  it("are hidden where they are curl's options and others read with them", { timeout: 60_000 }, () => {
+    for (const code of [`${ESC}[32m`, "\\x1b[1;32m", `${ESC}[1m${ESC}[31m`]) {
+      for (const command of [
+        `curl -U me:${VALUE} http://h.test`,
+        `curl -vU me:${VALUE} http://h.test`,
+        `curl -Ume:${VALUE} http://h.test`,
+        `curl -U "me:two words ${VALUE}" h`,
+        `curl -x h -U 'me:${VALUE}' h`,
+        `curl -vu me:${VALUE} http://h.test`,
+        `--oauth2-bearer ${VALUE}`,
+      ]) {
+        expectHidden(`${code}${command}`, "y\n".repeat(16_380));
+        expectHidden(command.split(" ").map((word) => `${code}${word}`).join(" "), "y\n".repeat(16_380));
+      }
+    }
+    expect(redactText(`${ESC}[32mcurl -U me:${VALUE} http://h.test${ESC}[0m\nok`)).toBe(`${ESC}[32mcurl -U [REDACTED] http://h.test${ESC}[0m\nok`);
+    // Its `curl` is further back than one part of a long text reaches.
+    expect(redactLargeText(`${ESC}[32mcurl ${"-H a:b ".repeat(10_000)}-U me:${VALUE} h`)).not.toContain(VALUE);
+  });
+
+  it("have the whole of a long value hidden wherever a long text is cut", { timeout: 60_000 }, () => {
+    const long = "Zq9X".repeat(2_500);
+    const lines = (length: number) => "step ok: compiled a module\n".repeat(Math.ceil(length / 27));
+    for (const value of [`password: ${long}`, `password: "${long}"`, `eyJ${long}.${long.slice(0, 5_000)}.${long.slice(0, 100)}`]) {
+      for (let at = 22_000; at <= 68_000; at += 2_999) {
+        const out = redactLargeText(`${ESC}[0m${lines(at)}${ESC}[32m${value}\n${lines(20_000)}after`);
+        expect(out, `${value.slice(0, 12)} ${at}`).not.toContain("Zq9X");
+        expect(out.match(/compiled a module/g)?.length).toBe(Math.ceil(at / 27) + Math.ceil(20_000 / 27));
+      }
+    }
+    // Longer than any part can be, with a code between it and its name.
+    expect(redactLargeText(`${ESC}[32mpassword${ESC}[0m: "${long.repeat(30)}"\nok`)).not.toContain("Zq9X");
+  });
+
+  it("move on past a part that is shorter than the overlap", () => {
+    const text = `${ESC}[32mok\n${"a".repeat(100_000)}\n${ESC}[32mpassword: ${VALUE}`;
+    expect(redactLargeText(text)).not.toContain(VALUE);
+  });
+
   it("does not go round again where taking codes out makes more of them", () => {
     const nested = `${`${ESC}[`.repeat(5_000)}${"31m".repeat(5_000)}password: ${VALUE}`;
     expect(() => redactLargeText(nested)).not.toThrow();
