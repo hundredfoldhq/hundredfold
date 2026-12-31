@@ -50,6 +50,7 @@ function item({ block, parent }: Flat[number]): Item {
     family: TEXT_KINDS.has(block.kind) ? "text" : block.kind,
     // A heading's level or a list's style is changed in place. Only a change of this makes a new block.
     kind: block.kind,
+    style: block.kind === "paragraph" || block.kind === "list" ? block.type : "",
     words: wordsIn(block),
     under: parent ? wordsIn(parent) : "",
   }
@@ -157,7 +158,11 @@ function arrange(merge: Merge, gone: Set<number>): void {
   merge.next.forEach(({ block }, j) => {
     if (gone.has(j)) return
     if (!merge.ids.has(j)) {
-      merge.ids.set(j, idOf(makeBlock(merge.context.tree.doc, block, merge.context.sources)))
+      const made = idOf(makeBlock(merge.context.tree.doc, block, merge.context.sources))
+      merge.ids.set(j, made)
+      // One that was read and has no block now was taken out by somebody since.
+      const read = merge.pairs.get(j)
+      if (read !== undefined) merge.context.broughtBack.push({ was: merge.old[read].block.id!, now: made })
       place(merge, j)
     } else if (merge.moved.has(j) || reparented(merge, j)) place(merge, j)
   })

@@ -82,35 +82,6 @@ describe("words changed in place", () => {
 })
 
 describe("a block somebody has changed the shape of", () => {
-  it("follows words split into a new block", () => {
-    const server = note("first half and second half")
-    const was = read(server)
-    const block = blockWith(server, "first half and second half")
-    const { store, send } = editor(server)
-    // As the editor splits a paragraph: the tail goes to a new block.
-    const whole = model(store, idOf(block))
-    const tail = whole.text!.split(15)
-    const above = store.getParent(whole)!
-    store.addBlock("affine:paragraph", { text: tail }, above, above.children.indexOf(whole) + 1)
-    send()
-    save(server, was, "first half and second portion")
-    expect(read(server).markdown).toBe("first half and \n\nsecond portion".replace("and ", "and&#32;").replace("&#32;", " "))
-  })
-
-  it("rewords a paragraph that has become a task", () => {
-    const server = note("buy paint")
-    const was = read(server)
-    const block = blockWith(server, "buy paint")
-    const { store, send } = editor(server)
-    const old = model(store, idOf(block))
-    const above = store.getParent(old)!
-    store.addBlock("affine:list", { type: "todo", text: old.text!.clone() }, above, above.children.indexOf(old))
-    store.deleteBlock(old)
-    send()
-    save(server, was, "buy white paint")
-    expect(read(server).markdown).toBe("- [ ] buy white paint")
-  })
-
   it("puts back a block the agent reworded that somebody has removed", () => {
     const server = note("one\n\ntwo\n\nthree")
     const was = read(server)
@@ -130,6 +101,230 @@ describe("a block somebody has changed the shape of", () => {
     send()
     save(server, was, "one!\n\ntwo\n\nthree")
     expect(read(server).markdown).toBe("one!\n\nthree")
+  })
+})
+
+describe("words found again after their block was split or changed kind", () => {
+  /** As the editor splits a paragraph: the tail goes to a new block under it. */
+  function split(server: Y.Doc, content: string, at: number): void {
+    const { store, send } = editor(server)
+    const whole = model(store, idOf(blockWith(server, content)))
+    const above = store.getParent(whole)!
+    store.addBlock("affine:paragraph", { text: whole.text!.split(at) }, above, above.children.indexOf(whole) + 1)
+    send()
+  }
+
+  /** As the editor turns a paragraph into a task: a new block with a copy of its words, and the old one goes. */
+  function turn(server: Y.Doc, content: string): void {
+    const { store, send } = editor(server)
+    const old = model(store, idOf(blockWith(server, content)))
+    const above = store.getParent(old)!
+    store.addBlock("affine:list", { type: "todo", text: old.text!.clone() }, above, above.children.indexOf(old))
+    store.deleteBlock(old)
+    send()
+  }
+
+  function write(server: Y.Doc, content: string): Stored {
+    const { store, send } = editor(server)
+    const above = model(store, idOf([...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:note")!))
+    const id = store.addBlock("affine:paragraph", { text: library.text(content) }, above)
+    send()
+    return stored(server).get(id)!
+  }
+
+  const sentence = "first half and then the second half of it"
+
+  it("follows a long tail split into a new block", () => {
+    const server = note(sentence)
+    const was = read(server)
+    split(server, sentence, 15)
+    const saved = saveNote(server, was, sentence.replace("second", "other"), options)
+    expect(read(server).markdown).toBe("first half and \n\nthen the other half of it")
+    expect(saved.broughtBack).toEqual([])
+  })
+
+  it("rewords a paragraph that has become a task", () => {
+    const server = note("buy the white paint")
+    const was = read(server)
+    turn(server, "buy the white paint")
+    expect(saveNote(server, was, "buy the green paint", options).broughtBack).toEqual([])
+    expect(read(server).markdown).toBe("- [ ] buy the green paint")
+  })
+
+  it("puts short words back rather than look for them", () => {
+    const server = note("buy paint")
+    const was = read(server)
+    const id = idOf(blockWith(server, "buy paint"))
+    turn(server, "buy paint")
+    const saved = saveNote(server, was, "buy green paint", options)
+    expect(read(server).markdown).toBe("- [ ] buy paint\n\nbuy green paint")
+    expect(saved.broughtBack).toEqual([{ was: id, now: idOf(blockWith(server, "buy green paint")) }])
+  })
+
+  it.each([
+    ["somebody has written the same again", "please call the supplier today", "please call the supplier today"],
+    ["they stand inside an older block too", "please call the supplier today", "and please call the supplier today, twice"],
+  ])("changes nobody's words where %s", (_case, content, other) => {
+    const server = note(content)
+    const was = read(server)
+    turn(server, content)
+    const theirs = write(server, other)
+    saveNote(server, was, "please call the bank today", options)
+    expect(String(textIn(theirs))).toBe(other)
+    expect(read(server).markdown).toContain("- [ ] please call the supplier today")
+    expect(read(server).markdown).toContain("please call the bank today")
+  })
+
+  it("does not take a line written elsewhere for one that was turned and then typed in", () => {
+    const server = note("please call the supplier today\n\nlater")
+    const was = read(server)
+    turn(server, "please call the supplier today")
+    textIn(blockWith(server, "please call the supplier today")).insert(7, "Ann to ")
+    const theirs = write(server, "please call the supplier today")
+    saveNote(server, was, "please call the bank today\n\nlater", options)
+    expect(String(textIn(theirs))).toBe("please call the supplier today")
+    expect(read(server).markdown).toContain("please Ann to call the supplier today")
+  })
+
+  it("does not take a line written further down for a tail that was split off", () => {
+    const server = note(`${sentence}\n\nlater`)
+    const was = read(server)
+    const { store, send } = editor(server)
+    model(store, idOf(blockWith(server, sentence))).text!.delete(15, sentence.length - 15)
+    send()
+    const theirs = write(server, sentence.slice(15))
+    saveNote(server, was, `${sentence.replace("second", "other")}\n\nlater`, options)
+    expect(String(textIn(theirs))).toBe(sentence.slice(15))
+  })
+
+  it("does not guess which of two the same were read", () => {
+    const server = note("please call the supplier today\n\nplease call the supplier today")
+    const was = read(server)
+    const [first, second] = [...stored(server).values()].filter((block) => String(block.get("prop:text")) === "please call the supplier today")
+    const { store, send } = editor(server)
+    store.deleteBlock(model(store, idOf(first)))
+    store.deleteBlock(model(store, idOf(second)))
+    send()
+    const theirs = write(server, "please call the supplier today")
+    saveNote(server, was, "please call the bank today\n\nplease call the supplier today", options)
+    expect(String(textIn(theirs))).toBe("please call the supplier today")
+  })
+
+  it("does not look in a block that was there when the note was read", () => {
+    const server = note("please call the supplier today\n\nx")
+    const was = read(server)
+    const older = blockWith(server, "x")
+    const { store, send } = editor(server)
+    store.deleteBlock(model(store, idOf(blockWith(server, "please call the supplier today"))))
+    model(store, idOf(older)).text!.delete(0, 1)
+    model(store, idOf(older)).text!.insert("please call the supplier today", 0)
+    send()
+    saveNote(server, was, "please call the bank today\n\nx", options)
+    expect(String(textIn(older))).toBe("please call the supplier today")
+  })
+})
+
+describe("what somebody took out that the agent wrote in", () => {
+  const surface = (doc: Y.Doc): Y.Map<Y.Map<unknown>> => {
+    const block = [...stored(doc).values()].find((one) => one.get("sys:flavour") === "affine:surface")!
+    return (block.get("prop:elements") as Y.Map<unknown>).get("value") as Y.Map<Y.Map<unknown>>
+  }
+  const table = "| Room | Work |\n| --- | --- |\n| Kitchen | Paint |\n| Hall | Shelves |"
+  const only = (doc: Y.Doc): Stored => [...stored(doc).values()].find((block) => block.get("sys:flavour") === "affine:table")!
+
+  /** Takes out a row or column as the editor does: its keys and its cells. */
+  function drop(server: Y.Doc, content: string, part: "rows" | "columns"): string {
+    const block = only(server)
+    const cell = [...block.entries()].find(([, value]) => value instanceof Y.Text && String(value) === content)![0]
+    const [row, column] = cell.slice("prop:cells.".length, -".text".length).split(":")
+    const id = part === "rows" ? row : column
+    server.transact(() => {
+      for (const key of [...block.keys()]) {
+        const gone = key.startsWith(`prop:${part}.${id}.`) || (part === "rows" ? key.startsWith(`prop:cells.${id}:`) : key.includes(`:${id}.`))
+        if (gone) block.delete(key)
+      }
+    })
+    return id
+  }
+
+  it.each([
+    ["rows", "Shelves", "| Room | Work |\n| --- | --- |\n| Kitchen | Paint |\n| Hall | Shelves and hooks |"],
+    ["columns", "Work", "| Room | Work |\n| --- | --- |\n| Kitchen | Paint |\n| Hall | Shelves and hooks |"],
+  ] as const)("puts back %s of a table, whole, and says so", (part, content, expected) => {
+    const server = note(table)
+    const was = read(server)
+    const id = drop(server, content, part)
+    const saved = saveNote(server, was, was.markdown.replace("Shelves", "Shelves and hooks"), options)
+    expect(read(server).markdown).toBe(expected)
+    expect(saved.broughtBack).toEqual([{ was: `${idOf(only(server))}#${id}`, now: idOf(only(server)) }])
+  })
+
+  it("leaves a row gone that the agent did not write in", () => {
+    const server = note(table)
+    const was = read(server)
+    drop(server, "Shelves", "rows")
+    expect(saveNote(server, was, was.markdown.replace("Paint", "Paint it"), options).broughtBack).toEqual([])
+    expect(read(server).markdown).toBe("| Room | Work |\n| --- | --- |\n| Kitchen | Paint it |")
+  })
+
+  it("puts back a block, and not one the agent only emptied", () => {
+    const server = note("one\n\nthe second of them\n\n![cat](https://p.example/c.png)")
+    const was = read(server)
+    const id = idOf(blockWith(server, "the second of them"))
+    const { store, send } = editor(server)
+    store.deleteBlock(model(store, id))
+    send()
+    const saved = saveNote(server, was, was.markdown.replace("the second", "the other"), options)
+    expect(saved.broughtBack).toEqual([{ was: id, now: idOf(blockWith(server, "the other of them")) }])
+  })
+
+  it("puts back a card", () => {
+    const server = note("Page\n\n```canvas\ncard a: Price\n```")
+    const was = read(server)
+    const name = /card ([\w-]+):/.exec(was.markdown)![1]
+    const { store, send } = editor(server)
+    store.deleteBlock(model(store, name))
+    send()
+    const saved = saveNote(server, was, was.markdown.replace("Price", "Price of it"), options)
+    expect(read(server).markdown).toContain(": Price of it")
+    expect(saved.broughtBack.map((one) => one.was)).toEqual([name])
+    expect(stored(server).get(saved.broughtBack[0].now)!.get("prop:displayMode")).toBe("edgeless")
+  })
+
+  it("keeps the words of a canvas text that has gone, as a card", () => {
+    const server = note("Page\n\n```canvas\ncard a: Price\n```")
+    server.transact(() => surface(server).set("t1", new Y.Map<unknown>([["type", "text"], ["id", "t1"], ["xywh", "[0,0,10,10]"], ["text", new Y.Text("loose words")]])))
+    const was = read(server)
+    surface(server).delete("t1")
+    const saved = saveNote(server, was, was.markdown.replace("loose words", "looser words"), options)
+    expect(read(server).markdown).toContain(": looser words")
+    expect(saved.broughtBack.map((one) => one.was)).toEqual(["t1"])
+  })
+
+  const arrowed = "Page\n\n```canvas\ncard a: Price\narrow page -> a: if yes\n```"
+
+  it("draws a relabelled arrow again", () => {
+    const server = note(arrowed)
+    const was = read(server)
+    const id = was.arrows[0].id
+    surface(server).delete(id)
+    const saved = saveNote(server, was, was.markdown.replace("if yes", "if they agree"), options)
+    expect(read(server).markdown).toContain(": if they agree")
+    expect(saved.broughtBack.map((one) => one.was)).toEqual([id])
+  })
+
+  it("keeps a label as a card where the arrow has nothing left to join", () => {
+    const server = note(arrowed)
+    const was = read(server)
+    const name = /card ([\w-]+):/.exec(was.markdown)![1]
+    const id = was.arrows[0].id
+    const { store, send } = editor(server)
+    store.deleteBlock(model(store, name))
+    send()
+    surface(server).delete(id)
+    saveNote(server, was, was.markdown.replace("if yes", "if they agree"), options)
+    expect(surface(server).size).toBe(0)
+    expect(read(server).markdown).toContain(": if they agree")
   })
 })
 
@@ -186,6 +381,25 @@ describe("blocks taken out, moved and turned", () => {
     expect(edit(server, () => "- b\n  - a\n- c")).toBe("- b\n  - a\n- c")
     expect(edit(server, () => "- a\n- b\n- c")).toBe("- a\n- b\n- c")
     expect(ids()).toEqual(before)
+  })
+
+  it.each([
+    ["one of several the same", "- Done\n- Done\n- Done\n\nlone filo", "- Done\n- Ask again\n- Done\n\nlone a1 filo", [0, 2]],
+    ["a line rewritten from end to end, with another like it gone", "one\n\ntwo\n\nsix", "one\n\nred", [0]],
+    ["the bullet in the quote, not the task that says more of it", "> words\n>\n> - kofi the\n\n- [ ] the", "> words\n>\n> - a1 the", [0]],
+    ["the numbered item, not a bullet that says as much", "- tesu it's\n\n1. a-b it's", "1. a0 it's", []],
+    ["the line with a word changed, not one with the same words turned round", "- daba koko peru\n- and\n- peru daba", "- daba a0 peru\n- and", [1]],
+  ])("changes %s where it stands", (_case, markdown, sent, untouched) => {
+    const server = note(markdown)
+    const lines = () => [...stored(server).values()].filter((block) => block.get("prop:text") instanceof Y.Text)
+    const before = lines().map((block) => [idOf(block), String(block.get("prop:text"))])
+    edit(server, () => sent)
+    const after = lines().map((block) => [idOf(block), String(block.get("prop:text"))])
+    for (const i of untouched) expect(after).toContainEqual(before[i])
+    // What was rewritten is the block that stood there, so words on their way still reach it.
+    const rewritten = after.find(([, words]) => !before.some(([, was]) => was === words))!
+    const stood = { "Ask again": 1, red: 1, "a1 the": 1, "a0 it's": 1, "daba a0 peru": 0 }[rewritten[1]]!
+    expect(rewritten[0]).toBe(before[stood][0])
   })
 
   it("turns a paragraph into a task with a copy of its words and formatting", () => {

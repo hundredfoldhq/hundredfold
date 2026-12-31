@@ -51,13 +51,15 @@ function between(low: string | null, high: string | null): string {
   return generateKeyBetween(low, high !== null && low !== null && high <= low ? null : high)
 }
 
-/** Puts the new and the moved lines where they were written, between the lines that are still there. */
-function arrange(block: YBlock, { part, old, ids, moved }: Side): void {
+/**
+ * Puts the new, the moved and the returning lines where they were written, between the lines that are still there.
+ */
+function arrange(block: YBlock, { part, old, ids, moved }: Side, back: Set<string>): void {
   ids.forEach((id, i) => {
-    if (old.includes(id) && !moved.has(i)) return
-    // One that somebody has taken out since stays out.
+    if (old.includes(id) && !moved.has(i) && !back.has(id)) return
+    // One that somebody has taken out since stays out, unless the writer wrote in it.
     const all = tableShape(block)[part]
-    if (moved.has(i) && !all.includes(id)) return
+    if (moved.has(i) && !all.includes(id) && !back.has(id)) return
     const now = all.filter((other) => other !== id)
     const before = ids.slice(0, i).filter((other) => now.includes(other)).at(-1)
     const at = before ? now.indexOf(before) : -1
@@ -89,8 +91,7 @@ function mergeCell(change: TableChange, key: [string, string], before: Delta, af
   if (sameCell(before, after)) return
   const text = textOf(change.block, cellKey(row, col))
   const was = change.read.texts[`${change.id}#${row}:${col}`]
-  if (text && was) mergeText({ before, after, read: was, into: target(text), elsewhere: [] })
-  // The row or column has been taken out since. What was written still goes in.
+  if (text && was) mergeText({ before, after, read: was, into: target(text) })
   else if (!text) change.block.set(cellKey(row, col), textFrom(after))
 }
 
@@ -102,23 +103,41 @@ function fill(block: YBlock): void {
   }
 }
 
-export function mergeTable(change: TableChange): void {
+/** The lines somebody has taken out since that the writer put words in: the words would be dropped with them. */
+function returning({ old, ids }: Side, present: string[], wrote: (line: number) => boolean): string[] {
+  return ids.filter((id, i) => old.includes(id) && !present.includes(id) && wrote(i))
+}
+
+/** Gives the rows and columns that were put back. */
+export function mergeTable(change: TableChange): string[] {
   const { block, before, after, shape } = change
   const columns = lines("columns", shape.columns, columnsOf(before), columnsOf(after))
   // Rows are matched on the columns both have, or a new column would make every row look new.
   const shared = (rows: Delta[][], ids: string[]): Delta[][] =>
     rows.map((row) => shape.columns.filter((id) => columns.ids.includes(id)).map((id) => row[ids.indexOf(id)] ?? []))
   const rows = lines("rows", shape.rows, shared(before, shape.columns), shared(after, columns.ids))
-  arrange(block, columns)
-  arrange(block, rows)
+  /** What the writer saw in the cell that is now at `r`, `c`. */
+  const seen = (r: number, c: number): Delta =>
+    before[shape.rows.indexOf(rows.ids[r])]?.[shape.columns.indexOf(columns.ids[c])] ?? []
+  const wrote = (r: number, c: number): boolean => plain(after[r][c] ?? []) !== "" && !sameCell(seen(r, c), after[r][c])
+  const held = tableShape(block)
+  const back = new Set([
+    ...returning(rows, held.rows, (r) => columns.ids.some((_, c) => wrote(r, c))),
+    ...returning(columns, held.columns, (c) => rows.ids.some((_, r) => wrote(r, c))),
+  ])
+  arrange(block, columns, back)
+  arrange(block, rows, back)
+  const present = tableShape(block)
   rows.ids.forEach((row, r) => {
     columns.ids.forEach((col, c) => {
-      const [i, j] = [shape.rows.indexOf(row), shape.columns.indexOf(col)]
-      mergeCell(change, [row, col], i < 0 || j < 0 ? [] : (before[i]?.[j] ?? []), after[r][c] ?? [])
+      if (!present.rows.includes(row) || !present.columns.includes(col)) return
+      // A line put back has lost its cells: they go in as the writer has them.
+      if (back.has(row) || back.has(col)) block.set(cellKey(row, col), textFrom(after[r][c] ?? []))
+      else mergeCell(change, [row, col], seen(r, c), after[r][c] ?? [])
     })
   })
-  const present = tableShape(block)
   removeLines(change, rows, present.columns)
   removeLines(change, columns, tableShape(block).rows)
   fill(block)
+  return [...back]
 }

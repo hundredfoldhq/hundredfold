@@ -7,7 +7,7 @@ import { addNote, ensurePageNote, ensureSurface, makeBlock, newId, object, rando
 import { type ArrowLine, type CanvasBlock, CanvasLineError, type CardLine, nameOf, PAGE } from "./canvas.js"
 import type { MergeContext } from "./change.js"
 import { claim, type Container, mergeBlocks, touched } from "./merge.js"
-import { cardNotes, childrenOf, idOf, pageNotes, surfaceOf, type YBlock } from "./note.js"
+import { blocksOf, cardNotes, childrenOf, idOf, pageNotes, surfaceOf, type YBlock } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
 import { boxes, freeBox, heightFor, xywh } from "./place-card.js"
 import { namedArrows, type ReadArrow, wordsOf } from "./read.js"
@@ -107,8 +107,8 @@ function fillCard(merge: CanvasMerge, note: YBlock, text: string): void {
   tree.push(idOf(makeBlock(tree.doc, line, sources)), idOf(note))
 }
 
-/** A new card, placed beside what its first arrow joins it to. */
-function addCard(merge: CanvasMerge, card: CardLine, names: Map<string, string>): void {
+/** A new card, placed beside what its first arrow joins it to. Gives its id. */
+function addCard(merge: CanvasMerge, card: CardLine, names: Map<string, string>): string {
   const { doc } = merge.context.tree
   const joined = merge.after.arrows.find((arrow) => arrow.from === card.name || arrow.to === card.name)
   const other = joined && (joined.from === card.name ? joined.to : joined.from)
@@ -118,13 +118,21 @@ function addCard(merge: CanvasMerge, card: CardLine, names: Map<string, string>)
   merge.context.tree.adopt(idOf(note))
   names.set(card.name, idOf(note))
   fillCard(merge, note, card.text)
+  return idOf(note)
+}
+
+const broughtBack = (merge: CanvasMerge, was: string, now: string): void => {
+  merge.context.broughtBack.push({ was, now })
 }
 
 /** A card's words changed: merged like the page's. One that is gone comes back with what was written. */
 function changeCard(merge: CanvasMerge, card: CardLine, was: CardLine, names: Map<string, string>): void {
   if (was.text === card.text) return
   const note = cardNamed(merge.context.tree.doc, card.name)
-  if (!note) return addCard(merge, card, names)
+  if (!note) {
+    if (card.text) broughtBack(merge, card.name, addCard(merge, card, names))
+    return
+  }
   const before = claim(parse(was.text, merge.options), merge.context.read.cards[card.name] ?? {})
   mergeBlocks(merge.context, cardContainer(idOf(note)), before, parse(card.text, merge.options))
 }
@@ -173,11 +181,13 @@ function reword(merge: CanvasMerge, names: Map<string, string>): void {
     if (was === undefined || was === text) continue
     const words = now.get(name)
     // What it labelled has been taken off the canvas since: the words are kept, as a card.
-    if (!words) addCard(merge, { name, text, line }, names)
+    if (!words) {
+      if (text) broughtBack(merge, name, addCard(merge, { name, text, line }, names))
+    }
     else if ("text" in words) {
       const read = merge.context.read.texts[name]
       const change = { before: [{ insert: was }], after: [{ insert: text }], read, into: target(words.text) }
-      mergeText({ ...change, elsewhere: [] })
+      mergeText(change)
     } else words.block.set(words.prop, mergeString(was, wordsOf(words), text))
   }
 }
@@ -197,33 +207,50 @@ const CONNECTOR = {
   strokeWidth: 4,
 }
 
-function drawArrow(merge: CanvasMerge, line: ArrowLine, names: Map<string, string>): void {
+/** Draws it and gives its id, or nothing where something it was to join has gone. */
+function drawArrow(merge: CanvasMerge, line: ArrowLine, names: Map<string, string>): string | null {
   const { doc } = merge.context.tree
   ensureSurface(doc)
   const now = namesNow(doc)
   const resolve = (name: string): string =>
     name === PAGE ? idOf(pageNotes(doc)[0] ?? ensurePageNote(doc)) : (names.get(name) ?? now.get(name) ?? name)
   const [from, to] = [resolve(line.from), resolve(line.to)]
+  if ([from, to].some((end) => !blocksOf(doc).has(end) && !elementsOf(doc)?.has(end))) return null
   const id = newId()
   const element = object({ type: "connector", id, index: "a0", seed: randomSeed(), ...CONNECTOR })
   element.set("source", { id: from })
   element.set("target", { id: to })
   elementsOf(doc)!.set(id, element)
-  if (!line.label) return
+  if (!line.label) return id
   const [a, b] = [boxes(doc).get(from), boxes(doc).get(to)]
   const middle = (p: number, q: number): number => Math.round((p + q) / 2)
   const centre: [number, number] = a && b ? [middle(a.x + a.w / 2, b.x + b.w / 2), middle(a.y + a.h / 2, b.y + b.h / 2)] : [0, 0]
   label(element, line.label, centre)
+  return id
+}
+
+/** An arrow, or, where it cannot be drawn, its label as a card: the words are kept. */
+function arrowOrCard(merge: CanvasMerge, line: ArrowLine, was: string, names: Map<string, string>): string | null {
+  const drawn = drawArrow(merge, line, names)
+  if (drawn || !line.label) return drawn
+  const card = addCard(merge, { name: was, text: line.label, line: line.line }, names)
+  broughtBack(merge, was, card)
+  return null
 }
 
 function relabel(merge: CanvasMerge, read: ReadArrow, line: ArrowLine, names: Map<string, string>): void {
   const element = elementsOf(merge.context.tree.doc)?.get(read.id)
-  if (!element) return drawArrow(merge, line, names)
+  if (!element) {
+    // Somebody has taken the arrow out. Words the writer put on it bring it back; a label they emptied does not.
+    const drawn = line.label ? arrowOrCard(merge, line, read.id, names) : null
+    if (drawn) broughtBack(merge, read.id, drawn)
+    return
+  }
   const text = element.get("text")
   const stored = merge.context.read.texts[read.id]
   if (text instanceof Y.Text && stored) {
     const change = { before: [{ insert: read.label }], after: line.label ? [{ insert: line.label }] : [] }
-    mergeText({ ...change, read: stored, into: target(text), elsewhere: [] })
+    mergeText({ ...change, read: stored, into: target(text) })
   } else if (line.label) label(element, line.label, [0, 0])
 }
 
@@ -242,5 +269,5 @@ export function mergeCanvas(merge: CanvasMerge): void {
   reword(merge, names)
   for (const arrow of changes.remove) removeArrow(merge, arrow)
   for (const { read, line } of changes.relabel) relabel(merge, read, line, names)
-  for (const arrow of changes.add) drawArrow(merge, arrow, names)
+  for (const line of changes.add) arrowOrCard(merge, line, `${line.from} -> ${line.to}`, names)
 }

@@ -29,3 +29,18 @@ export function idRuns(text: Y.Text): IdRun[] {
 
 export const unitKeys = (runs: IdRun[]): string[] =>
   runs.flatMap(([client, clock, length]) => Array.from({ length }, (_, i) => `${client}:${clock + i}`))
+
+/** One entry of a list of ids, or a run of entries taken out of it, by the id Yjs gave the first. */
+export type Entry = { id: [client: number, clock: number] } & ({ value: string } | { gone: number })
+
+/** A list in order, with where entries have been taken out of it. */
+export function entries(list: Y.Array<string>): Entry[] {
+  const found: Entry[] = []
+  type Held = Item & { content: { getContent: () => string[] } }
+  for (let item = (list as unknown as { _start: Held | null })._start; item; item = item.right as Held | null) {
+    const { client, clock } = item.id
+    if (item.deleted) found.push({ id: [client, clock], gone: item.length })
+    else if (item.countable) found.push(...item.content.getContent().map((value, i): Entry => ({ id: [client, clock + i], value })))
+  }
+  return found
+}

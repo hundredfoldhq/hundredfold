@@ -28,8 +28,18 @@ const WORDS = [
 const sentence = (dice: Random, length = 2 + dice.below(6)): string =>
   Array.from({ length }, () => WORDS[dice.below(WORDS.length)]).join(" ")
 
+/** What notes are full of: the same short lines again and again, long enough to be looked for or not. */
+const STOCK = ["the", "Done", "Follow up next week.", "To be decided with the team.", "مرحبا 👍"]
+const stock = (dice: Random): string => STOCK[dice.below(STOCK.length)]
+
 const chunk = (dice: Random): string => {
   const kinds = [
+    () => stock(dice),
+    () => {
+      const item = stock(dice)
+      return `- ${item}\n- ${item}\n- ${item}`
+    },
+    () => `- [ ] ${stock(dice)}\n- [ ] ${stock(dice)}`,
     () => sentence(dice),
     () => sentence(dice),
     () => `## ${sentence(dice)}`,
@@ -146,6 +156,35 @@ function turn(round: Round, doc: Y.Doc): void {
   stored(doc).delete(id)
 }
 
+/** Writes a line the note already has, in a new paragraph of their own. */
+function repeat(round: Round, doc: Y.Doc): { id: string; words: string } | null {
+  // Not one that has been typed in: a word of the person's own would then be there twice.
+  const lines = texts(doc).map(({ text }) => text.toString()).filter((words) => words && !/[\nß]/.test(words))
+  const page = [...stored(doc).values()].find((block) => block.get("sys:flavour") === "affine:note")
+  if (!lines.length || !page) return null
+  const words = lines[round.dice.below(lines.length)]
+  const id = `repeat${round.next++}`
+  const made = new Y.Map<unknown>()
+  for (const [key, value] of [["sys:id", id], ["sys:flavour", "affine:paragraph"], ["sys:version", 1]] as const) made.set(key, value)
+  made.set("sys:children", new Y.Array())
+  made.set("prop:type", "text")
+  made.set("prop:text", new Y.Text(words))
+  stored(doc).set(id, made)
+  const children = page.get("sys:children") as Y.Array<string>
+  children.insert(round.dice.below(children.length + 1), [id])
+  return { id, words }
+}
+
+/** A text without what was typed into it, taken out the last first, as one may have been typed inside another. */
+function untyped(text: string): string {
+  const numbers = [...text.matchAll(/p(\d+)ß/g)].map((found) => Number(found[1])).sort((a, b) => b - a)
+  return numbers.reduce((left, n) => left.replace(` p${n}ß `, ""), text)
+}
+
+/** Each block's own words. */
+const wordsByBlock = (doc: Y.Doc): Map<string, string> =>
+  new Map([...stored(doc)].flatMap(([id, block]) => (block.get("prop:text") instanceof Y.Text ? [[id, String(block.get("prop:text"))]] : [])))
+
 interface Sent {
   markdown: string
   /** The blocks this save removes or turns into another kind. */
@@ -163,6 +202,8 @@ interface Chunk {
   line: number
   moved?: boolean
   changed?: boolean
+  /** As it was read. */
+  first?: string
 }
 
 function chunks(was: NoteRead): Chunk[] {
@@ -174,7 +215,7 @@ function chunks(was: NoteRead): Chunk[] {
   let part: string[] = []
   let start = 1
   const close = () => {
-    if (part.length) out.push({ text: part.join("\n"), block: was.page[start], line: start })
+    if (part.length) out.push({ text: part.join("\n"), first: part.join("\n"), block: was.page[start], line: start })
     part = []
   }
   for (const content of page.split("\n")) {
@@ -205,6 +246,19 @@ function reword(round: Round, content: string): string {
   if (/^[ap]\d+ß$/.test(word[0])) return content
   if (what === 1) return `${prefix}${rest.slice(0, from)}${token(round, "a")}${rest.slice(to)}`
   return found.length > 2 && from > 0 ? `${prefix}${rest.slice(0, from - 1)}${rest.slice(to)}` : content
+}
+
+/** The blocks none of whose words are left. */
+function rewritten(page: Chunk[], owners: NoteRead["page"]): string[] {
+  const said = (line = ""): string[] => line.match(/[\p{L}\p{N}]{2,}/gu) ?? []
+  return page.flatMap(({ text, first, line }) => {
+    const lines = text.split("\n")
+    return (first?.split("\n") ?? []).flatMap((was, i) => {
+      const block = owners[line + i]
+      const left = said(was).some((word) => said(lines[i]).includes(word))
+      return block && said(was).length && !left ? [block] : []
+    })
+  })
 }
 
 /** What an agent might do with the text it read. */
@@ -251,6 +305,8 @@ function agentEdit(round: Round, was: NoteRead, first = false): Sent {
   }
   // Moved and reworded at once, a short block cannot be told from one removed and another written.
   for (const chunk of page.filter((one) => one.moved && one.changed)) for (const id of blocksIn(chunk)) gone.add(id)
+  // With one block removed and another rewritten from end to end, either could be the one that stayed.
+  if (gone.size) for (const id of rewritten(page, was.page)) gone.add(id)
   const kept = page.filter((one) => Boolean(one.moved) !== Boolean(one.changed)).flatMap(blocksIn)
   return { markdown: [...page.map((part) => part.text), canvas].filter(Boolean).join("\n\n"), gone, reworded, kept: kept.filter((id) => !gone.has(id)) }
 }
@@ -282,7 +338,7 @@ function sound(doc: Y.Doc): string[] {
 const count = (text: string, word: string): number => text.split(word).length - 1
 
 /** How often the rounds did each thing, so that a change to them cannot quietly stop one happening. */
-const seen = { sameParagraph: 0, split: 0, turned: 0 }
+const seen = { sameParagraph: 0, split: 0, turned: 0, repeated: 0 }
 
 function play(seed: number, agents: number): void {
   const dice = random(seed)
@@ -292,8 +348,13 @@ function play(seed: number, agents: number): void {
   const round: Round = { dice, server, tokens: [], next: 0 }
   const reads = Array.from({ length: agents }, () => read(server))
   const person = copy(server, 1 + dice.below(1 << 30))
+  const atRead = wordsByBlock(server)
   const sends = reads.map((was, i) => agentEdit(round, was, i === 0))
   const gone = new Set(sends.flatMap((sent) => [...sent.gone]))
+  // Two blocks saying the same are one like the other, so which of them went or moved cannot be told.
+  const goneWords = new Set([...gone].map((id) => atRead.get(id)))
+  const twins = new Set([...atRead].filter(([, words]) => [...atRead.values()].filter((other) => other === words).length > 1).map(([id]) => id))
+  for (const id of twins) if (goneWords.has(atRead.get(id))) gone.add(id)
   const same = sends[0].reworded
   const target = sameParagraph && same.length ? same[dice.below(same.length)] : undefined
   if (target) seen.sameParagraph++
@@ -301,9 +362,11 @@ function play(seed: number, agents: number): void {
   for (let n = dice.below(4); n > 0; n--) type(round, person, new Set(), target)
   if (dice.below(5) === 0) (seen.split++, split(round, person))
   if (dice.below(6) === 0) (seen.turned++, turn(round, person))
+  const written = dice.below(3) === 0 ? repeat(round, person) : null
+  if (written) seen.repeated++
   sync(server, person)
   // Two dividers are one like the other, so which of them went cannot be told.
-  const existed = new Set([...stored(server)].filter(([, block]) => block.get("sys:flavour") !== "affine:divider").map(([id]) => id))
+  const existed = new Set([...stored(server)].filter(([id, block]) => block.get("sys:flavour") !== "affine:divider" && !twins.has(id)).map(([id]) => id))
   // What is still on its way.
   for (let n = 1 + dice.below(4); n > 0; n--) type(round, person, gone, target)
   sends.forEach((sent, i) => saveNote(server, reads[i], sent.markdown, options))
@@ -315,6 +378,12 @@ function play(seed: number, agents: number): void {
   const [mine, theirs] = [read(server).markdown, read(person).markdown]
   expect(theirs).toBe(mine)
   expect(sound(server)).toEqual([])
+  // What somebody wrote since the read is theirs, however like the agent's text it is. The one case let through: one
+  // agent has removed the line it copies, so another, rewording it, can take the copy for it.
+  if (written && (agents === 1 || !goneWords.has(written.words))) {
+    const now = wordsByBlock(server).get(written.id)
+    expect(now === undefined ? now : untyped(now), ["--- read", reads[0].markdown, "--- now", mine].join("\n")).toBe(written.words)
+  }
   // A word the agent wrote and then took out again before saving was never saved.
   const saved = round.tokens.filter((word) => word.startsWith("p") || sends.some((sent) => sent.markdown.includes(word)))
   const wrong = saved.filter((word) => count(mine, word) !== 1)
@@ -338,7 +407,7 @@ describe.each([
         throw error
       }
     }
-    process.stdout.write(`same paragraph ${seen.sameParagraph}, split ${seen.split}, turned ${seen.turned} (running totals)\n`)
+    process.stdout.write(`same paragraph ${seen.sameParagraph}, split ${seen.split}, turned ${seen.turned}, repeated ${seen.repeated} (running totals)\n`)
     if (ROUNDS >= 100) expect(seen.sameParagraph).toBeGreaterThan(ROUNDS / 6)
   })
 })

@@ -1,20 +1,32 @@
 /** One block's change, made to the block the writer read, wherever it is now. */
 import * as Y from "yjs"
 import { addBlock, FLAVOURS, type Sources } from "./build.js"
+import { findCopy, type Since } from "./find-copy.js"
 import { blocksOf, childIds, flavourOf, idOf, textOf, type YBlock } from "./note.js"
 import type { NoteRead, ReadText } from "./read.js"
 import { mergeTable } from "./table-merge.js"
-import { type Copy, mergeString, mergeText, takeCopy, type Target, target } from "./text-merge.js"
+import { mergeString, mergeText, type Target, target } from "./text-merge.js"
 import { type Block, type Delta, plain, sameMarks } from "./types.js"
 import type { Tree } from "./tree.js"
 import { idRuns, unitKeys } from "./ytext.js"
+
+/**
+ * Words the writer changed whose place somebody had taken out since: they are put back, so that nothing written is
+ * dropped, and whoever saves is told, to tell the writer and the person.
+ */
+export interface BroughtBack {
+  /** What it was read as: a block's or an element's id, a card's name, or a table's id, `#` and a row or column. */
+  was: string
+  /** The block or element that holds the words now. */
+  now: string
+}
 
 export interface MergeContext {
   tree: Tree
   read: NoteRead
   sources: Sources
-  /** Texts added since the read: where characters that are gone may have been copied to. */
-  elsewhere: Copy[]
+  since: Since
+  broughtBack: BroughtBack[]
 }
 
 /** The words of a block that has them, as formatted text. */
@@ -101,24 +113,16 @@ function setProps(context: MergeContext, block: YBlock, before: Block, after: Bl
   retitle(context, block, before, after)
 }
 
-function words(context: MergeContext, into: Target, read: ReadText, before: Block, after: Block): void {
+function words(into: Target, read: ReadText, before: Block, after: Block, find: (words: string) => Y.Text | null): void {
   const [was, is] = [deltaFor(before), deltaFor(after)]
-  if (was && is && !sameDelta(was, is)) {
-    mergeText({ before: was, after: is, read, into, elsewhere: context.elsewhere })
-  }
+  if (was && is && !sameDelta(was, is)) mergeText({ before: was, after: is, read, into, find })
 }
 
 function table(context: MergeContext, id: string, block: YBlock, before: Block, after: Block): void {
   const shape = context.read.tables[id]
   if (before.kind !== "table" || after.kind !== "table" || !shape) return
-  mergeTable({ block, before: before.rows, after: after.rows, shape, read: context.read, id })
-}
-
-/** Where a block that is gone had its words copied to, by a change of kind or a join. */
-function copyOf(context: MergeContext, read: ReadText | undefined): Copy | null {
-  if (!read?.text) return null
-  // Looked for without being taken: the merge of the words takes it.
-  return context.elsewhere.find((copy) => takeCopy({ ...copy, fresh: [...copy.fresh] }, read.text) >= 0) ?? null
+  const back = mergeTable({ block, before: before.rows, after: after.rows, shape, read: context.read, id })
+  context.broughtBack.push(...back.map((line) => ({ was: `${id}#${line}`, now: id })))
 }
 
 /** The block's id now; "gone" when there is nothing to do; "make" when the writer's words need a block again. */
@@ -126,13 +130,14 @@ export type Changed = { id: string } | "gone" | "make"
 
 function changeGone(context: MergeContext, id: string, before: Block, after: Block, differs: boolean): Changed {
   if (!differs) return "gone"
-  const read = context.read.texts[id]
-  const copy = copyOf(context, read)
   const [was, is] = [deltaFor(before), deltaFor(after)]
   if (!was || !is) return "make"
-  // Somebody has turned it into another kind, or joined it on. The words change where they are now.
-  if (!copy) return sameDelta(was, is) ? "gone" : "make"
-  words(context, target(copy.text, []), read!, before, after)
+  const read = context.read.texts[id]
+  const copy = read ? findCopy(context.since, read.text, { gone: id }) : null
+  // Somebody has turned it into another kind. The words change where they are now.
+  if (copy) words(target(copy, []), read!, before, after, () => copy)
+  // Words that were only emptied or left as they were do not bring a block back.
+  else if (!sameDelta(was, is) && plain(is)) return "make"
   return "gone"
 }
 
@@ -144,7 +149,10 @@ function changeFound(context: MergeContext, found: YBlock, before: Block, after:
   if (!turned) setProps(context, block, before, after)
   const text = textOf(block)
   const read = context.read.texts[id]
-  if (text && read) words(context, target(text, turned?.keys), read, before, after)
+  if (text && read) {
+    const tail = (gone: string) => findCopy(context.since, gone, { split: idOf(block) })
+    words(target(text, turned?.keys), read, before, after, tail)
+  }
   return block
 }
 

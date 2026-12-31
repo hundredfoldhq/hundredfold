@@ -10,17 +10,17 @@ import type * as Y from "yjs"
 import { ensurePageNote, ensureRoot, makeBlock, type Sources } from "./build.js"
 import { type CanvasBlock, splitCanvas } from "./canvas.js"
 import { type CanvasMerge, checkCanvas, mergeCanvas } from "./canvas-merge.js"
-import type { MergeContext } from "./change.js"
+import { madeSince } from "./find-copy.js"
+import type { BroughtBack, MergeContext } from "./change.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
-import { addressOf, blocksOf, type FileAddresses, flavourOf, idOf, pageNotes, textOf } from "./note.js"
+import { addressOf, blocksOf, type FileAddresses, flavourOf, idOf, pageNotes } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
 import type { NoteRead } from "./read.js"
-import { type Copy, copyIn } from "./text-merge.js"
 import { Tree } from "./tree.js"
 import { type Block, plain } from "./types.js"
-import { unitKeys } from "./ytext.js"
 
 export { CanvasLineError } from "./canvas.js"
+export { type BroughtBack } from "./change.js"
 export { type FileAddresses } from "./note.js"
 export { type NoteRead, readNote, revisionOf } from "./read.js"
 
@@ -43,19 +43,6 @@ function filesOf(doc: Y.Doc, options: FileAddresses): { sources: Sources; parsin
   }
 }
 
-/** Texts holding characters that were not there when the note was read. */
-function newTexts(doc: Y.Doc, read: NoteRead): Copy[] {
-  const known = new Set(Object.values(read.texts).flatMap(({ runs }) => unitKeys(runs)))
-  const out: Copy[] = []
-  for (const block of blocksOf(doc).values()) {
-    const text = textOf(block)
-    if (!text) continue
-    const copy = copyIn(text, known)
-    if (copy.fresh.some(Boolean)) out.push(copy)
-  }
-  return out
-}
-
 const pageContainer = (doc: Y.Doc): Container => ({
   holders: () => pageNotes(doc).map(idOf),
   lastHolder: () => idOf(ensurePageNote(doc)),
@@ -69,6 +56,7 @@ const NOTHING_READ: NoteRead = {
   texts: {},
   tables: {},
   blocks: [],
+  listed: {},
   arrows: [],
 }
 
@@ -81,10 +69,16 @@ interface Change {
   addOnly: boolean
 }
 
+export interface Saved {
+  /** What had been taken out since the read and is back, with the words the writer changed. */
+  broughtBack: BroughtBack[]
+}
+
 /** Makes a change in one transaction, after making sure that all of it can be made. */
-function change(doc: Y.Doc, { read, before, after, blocks, addOnly }: Change, options: WriteOptions): void {
+function change(doc: Y.Doc, { read, before, after, blocks, addOnly }: Change, options: WriteOptions): Saved {
   const { sources, parsing } = filesOf(doc, options)
-  const context: MergeContext = { tree: new Tree(doc), read, sources, elsewhere: newTexts(doc, read) }
+  const tree = new Tree(doc)
+  const context: MergeContext = { tree, read, sources, since: madeSince(tree, read), broughtBack: [] }
   const canvas: CanvasMerge | null = after.canvas
     ? { context, before: before.canvas, after: after.canvas, options: parsing, addOnly }
     : null
@@ -94,18 +88,19 @@ function change(doc: Y.Doc, { read, before, after, blocks, addOnly }: Change, op
     mergeBlocks(context, pageContainer(doc), old, blocks)
     if (canvas) mergeCanvas(canvas)
   }, options.origin)
+  return { broughtBack: context.broughtBack }
 }
 
 /**
  * Merges what a writer sent, made against what they read, into the note as it is now. Throws `CanvasLineError`,
  * having changed nothing, when a line of the canvas block cannot be read or names nothing.
  */
-export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: WriteOptions): void {
-  if (markdown === read.markdown) return
+export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: WriteOptions): Saved {
+  if (markdown === read.markdown) return { broughtBack: [] }
   const before = splitCanvas(read.markdown)
   const sent = splitCanvas(markdown, before.canvas !== null)
   const blocks = parse(sent.page, filesOf(doc, options).parsing)
-  change(doc, { read, before, after: sent, blocks, addOnly: false }, options)
+  return change(doc, { read, before, after: sent, blocks, addOnly: false }, options)
 }
 
 /** Adds at the end of the page, and to the canvas. Nothing is changed or removed. */

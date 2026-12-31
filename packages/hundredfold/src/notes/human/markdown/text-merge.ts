@@ -21,66 +21,29 @@ export interface Target {
 
 export const target = (text: Y.Text, keys = unitKeys(idRuns(text))): Target => ({ text, keys })
 
-/**
- * A text that holds characters nobody had read: it may hold copies of ones that are gone, made by splitting a
- * block, joining two or changing a kind. Each copy is taken once.
- */
-export interface Copy {
-  text: Y.Text
-  words: string
-  fresh: boolean[]
-}
-
-export const copyIn = (text: Y.Text, known: Set<string>): Copy => ({
-  text,
-  words: text.toString(),
-  fresh: unitKeys(idRuns(text)).map((key) => !known.has(key)),
-})
-
-/** Where `words` stand in a copy's new characters, which are then spoken for, or -1. */
-export function takeCopy({ words: held, fresh }: Copy, words: string): number {
-  for (let at = held.indexOf(words); at >= 0; at = held.indexOf(words, at + 1)) {
-    if (!fresh.slice(at, at + words.length).every(Boolean)) continue
-    fresh.fill(false, at, at + words.length)
-    return at
-  }
-  return -1
-}
-
-/** A shorter run that is gone was more likely taken out than copied. */
-const COPIED = 8
-
 export interface TextChange {
   /** The words as what was read says them, and as what was sent says them. */
   before: Delta
   after: Delta
   read: ReadText
   into: Target
-  /** Texts that may hold copies of characters that are gone: what was split off, joined on or turned into. */
-  elsewhere: Copy[]
+  /** Where a run of characters that is gone may be found again. */
+  find?: (words: string) => Y.Text | null
 }
 
-/** Where each character that was read is now: by its id, or else as the copy somebody's editor made of it. */
-function locate({ read, into, elsewhere }: TextChange): (Place | null)[] {
+/** Where each character that was read is now: by its id, or else where its block's words have gone. */
+function locate({ read, into, find }: TextChange): (Place | null)[] {
   const here = new Map(into.keys.map((key, index) => [key, { text: into.text, index }]))
   const found = unitKeys(read.runs).map((key) => here.get(key) ?? null)
   let from = 0
   while (from < found.length) {
     let to = from
     while (to < found.length && !found[to]) to++
-    if (to - from >= Math.min(COPIED, found.length)) relocate(found, read.text.slice(from, to), from, elsewhere)
+    const text = find && to > from ? find(read.text.slice(from, to)) : null
+    if (text) for (let i = from; i < to; i++) found[i] = { text, index: i - from }
     from = to + 1
   }
   return found
-}
-
-function relocate(found: (Place | null)[], words: string, from: number, copies: Copy[]): void {
-  for (const copy of copies) {
-    const at = takeCopy(copy, words)
-    if (at < 0) continue
-    for (let i = 0; i < words.length; i++) found[from + i] = { text: copy.text, index: at + i }
-    return
-  }
 }
 
 type Attributes = Record<string, unknown>
@@ -203,6 +166,6 @@ export function mergeString(before: string, current: string, after: string): str
     text.delete(hunk.a0, hunk.a1 - hunk.a0)
     text.insert(hunk.a0, current.slice(hunk.b0, hunk.b1))
   }
-  mergeText({ before: [{ insert: before }], after: [{ insert: after }], read, into: target(text), elsewhere: [] })
+  mergeText({ before: [{ insert: before }], after: [{ insert: after }], read, into: target(text) })
   return text.toString()
 }

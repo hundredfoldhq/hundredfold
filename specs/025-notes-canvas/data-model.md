@@ -37,9 +37,19 @@ memory. Never sent to anybody: they can hold deleted text.
 
 **`human_note_reads`** (`note_id`, `revision`, `blocks`, `at`): what an agent was given, so that its save can be compared with
 it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `blocks` is the record `readNote` makes
-(`notes/human/markdown/read.ts`), as JSON: the Markdown, which block starts on each of its lines, and for each text its words
-and the Yjs id of every character, so that a change lands on those very characters however much was typed round them. It is
-a few times the size of the Markdown.
+(`notes/human/markdown/read.ts`), as JSON:
+
+| Key | What it holds | 1,000-block note |
+| --- | --- | --- |
+| `revision`, `markdown` | what the agent was given | 74 kB |
+| `page`, `cards` | which block starts on each line of the page, and of each card's text | 21 kB |
+| `texts` | by block, table cell or canvas element: the words and the Yjs ids of their characters, as runs, so that a change lands on those very characters however much was typed round them | 160 kB |
+| `tables` | a table's row and column ids, in order | by its tables |
+| `blocks` | the id of every block there was, which tells what somebody has added since | 15 kB |
+| `listed` | the Yjs id of the entry that listed each block under its parent, which says where a block that is gone had stood | 34 kB |
+| `arrows` | each arrow's id, ends and label | by its arrows |
+
+In all about 305 kB for a note of 1,000 blocks, a little over four times its Markdown.
 Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in

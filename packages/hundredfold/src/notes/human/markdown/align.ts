@@ -10,6 +10,8 @@ export interface Item {
   /** Only items of one family can be one block that changed. */
   family: string
   kind: string
+  /** How it is written: a heading's level or a list's marker. */
+  style?: string
   words: string
   /** The words of the block above, which tells two blocks that say much the same apart. */
   under: string
@@ -22,27 +24,55 @@ export interface Alignment {
   moved: Set<number>
 }
 
-type Bag = Map<string, number>
-
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" })
 
-function bag(words: string): Bag {
-  const out: Bag = new Map()
-  for (const { segment, isWordLike } of segmenter.segment(words.toLowerCase())) {
-    if (isWordLike || /\p{Extended_Pictographic}/u.test(segment)) out.set(segment, (out.get(segment) ?? 0) + 1)
-  }
-  return out
+interface Words {
+  /** In the order they stand, and how often each is there. */
+  list: string[]
+  bag: Map<string, number>
 }
 
-const size = (words: Bag): number => [...words.values()].reduce((sum, count) => sum + count, 0)
+function wordsOf(text: string): Words {
+  const list: string[] = []
+  const bag = new Map<string, number>()
+  for (const { segment, isWordLike } of segmenter.segment(text.toLowerCase())) {
+    if (!isWordLike && !/\p{Extended_Pictographic}/u.test(segment)) continue
+    list.push(segment)
+    bag.set(segment, (bag.get(segment) ?? 0) + 1)
+  }
+  return { list, bag }
+}
 
-/** How much of two lots of words is shared, from 0 to 1. */
-function likeness(a: Bag, b: Bag): number {
-  const total = size(a) + size(b)
+/** The most words the two have in the same order. */
+function inTurn(a: string[], b: string[]): number {
+  const row = new Array<number>(b.length + 1).fill(0)
+  for (const word of a) {
+    let above = 0
+    for (let j = 1; j <= b.length; j++) {
+      const was = row[j]
+      row[j] = word === b[j - 1] ? above + 1 : Math.max(row[j], row[j - 1])
+      above = was
+    }
+  }
+  return row[b.length]
+}
+
+/** Blocks longer than this are weighed by which words they share alone. */
+const MOST_COMPARED = 40_000
+
+/**
+ * How much of two lots of words is shared, from 0 to 1: half for which words, half for their order, so that a line
+ * with a word changed beats one that has the same words the other way round.
+ */
+function likeness(a: Words, b: Words): number {
+  const total = a.list.length + b.list.length
   if (!total) return 0
   let shared = 0
-  for (const [word, count] of a) shared += Math.min(count, b.get(word) ?? 0)
-  return (2 * shared) / total
+  for (const [word, count] of a.bag) shared += Math.min(count, b.bag.get(word) ?? 0)
+  const which = (2 * shared) / total
+  // Order can only lower it, and below this nothing is paired.
+  if (which < 0.3 || a.list.length * b.list.length > MOST_COMPARED) return which
+  return (which + (2 * inTurn(a.list, b.list)) / total) / 2
 }
 
 const END = (old: Item[], next: Item[]) => ({ a0: old.length, a1: old.length, b0: next.length, b1: next.length })
@@ -50,10 +80,10 @@ const END = (old: Item[], next: Item[]) => ({ a0: old.length, a1: old.length, b0
 interface Side {
   index: number
   item: Item
-  words: Bag
+  words: Words
 }
 
-const sides = (items: Item[]): Side[] => items.map((item, index) => ({ index, item, words: bag(item.words) }))
+const sides = (items: Item[]): Side[] => items.map((item, index) => ({ index, item, words: wordsOf(item.words) }))
 
 /**
  * Past this many possible pairs, a note has been so largely rewritten that weighing them all would hold the gateway
@@ -95,6 +125,9 @@ function claim(old: Side[], next: Side[], pairs: Map<number, number>, worth: (wa
 
 const underSame = (was: Side, is: Side): number => (was.item.under === is.item.under ? 0.01 : 0)
 
+/** Words can be shared by chance: of two of one kind, the one written the same way is likelier. */
+const writtenSame = (was: Side, is: Side): number => (was.item.style === is.item.style ? 0.25 : 0)
+
 /** Surely the same block: nothing in it changed, or hardly anything. */
 function surely(was: Side, is: Side): number {
   if (was.item.kind !== is.item.kind) return 0
@@ -114,21 +147,24 @@ function probably(was: Side, is: Side, inPlace: boolean): number {
   const same = was.item.kind === is.item.kind
   const like = likeness(was.words, is.words)
   // Of two that say as much, the one that still has a neighbour of the old one's.
-  return like >= (same ? 0.4 : 0.6) ? like + (same ? 1 : 0) + underSame(was, is) + (inPlace ? 0.02 : 0) : 0
+  if (like < (same ? 0.4 : 0.6)) return 0
+  return like + (same ? 1 + writtenSame(was, is) : 0) + underSame(was, is) + (inPlace ? 0.02 : 0)
 }
 
 /** How good it is to call these two one block that was changed. */
-function score(was: Side, is: Side, inPlace: boolean): number {
+function score(was: Side, is: Side, inPlace: number): number {
   if (was.item.family !== is.item.family) return 0
   const same = was.item.kind === is.item.kind
   const like = likeness(was.words, is.words)
   // A change of kind makes a new block in the editor, so one of the same kind is believed first.
-  if (like >= (same ? 0.3 : 0.6)) return like * like * (same ? 2 : 1) + (same ? 0.5 : 0) + underSame(was, is)
+  if (like >= (same ? 0.3 : 0.6)) {
+    return like * like * (same ? 2 : 1) + (same ? 0.5 + writtenSame(was, is) : 0) + underSame(was, is)
+  }
   if (!same) return 0
   // Rewritten from end to end. One block of a kind gone and one come is that block, so that what is being typed in it
   // stays; with more than one to choose from, the one that stood there, then the one nearer in length.
   const [a, b] = [was.item.words.length, is.item.words.length]
-  return 0.05 + (inPlace ? 0.02 : 0) + (0.01 * Math.min(a, b)) / Math.max(a, b, 1)
+  return 0.05 + 0.02 * inPlace + (0.01 * Math.min(a, b)) / Math.max(a, b, 1)
 }
 
 /** For each place in a list, the nearest one before it that has a partner, as that partner, or -1. */
@@ -143,18 +179,55 @@ function neighbours(length: number, partner: (index: number) => number | undefin
   return out
 }
 
-/** Whether two loose blocks stand in the same place: after the same block, or before it, whatever else has moved. */
-function places(old: number, next: number, pairs: Map<number, number>): (was: Side, is: Side) => boolean {
+/**
+ * How far two loose blocks stand in the same place: 0, or 1 where they follow the same block, or come before it,
+ * whatever else has moved, and 2 where they are as far from it too.
+ */
+function places(old: number, next: number, pairs: Map<number, number>): (was: Side, is: Side) => number {
   const back = new Map([...pairs].map(([is, was]) => [was, is]))
   const sides = ([1, -1] as const).map((step) => ({
+    ends: step === 1 ? [-1, -1] : [old, next],
     old: neighbours(old, (i) => (back.has(i) ? i : undefined), step),
     next: neighbours(next, (j) => pairs.get(j), step),
   }))
-  return (was, is) => sides.some((side) => side.old[was.index] === side.next[is.index])
+  return (was, is) =>
+    Math.max(
+      0,
+      ...sides.map((side) => {
+        const beside = side.old[was.index]
+        if (beside !== side.next[is.index]) return 0
+        const [a, b] = beside < 0 ? side.ends : [beside, back.get(beside)!]
+        return was.index - a === is.index - b ? 2 : 1
+      }),
+    )
+}
+
+/**
+ * Of several blocks that say the same, any may be taken for any. Where one was rewritten, those kept are chosen so
+ * that the one left over is the one that stood where the new words are.
+ */
+function leaveInPlace(old: Side[], pairs: Map<number, number>): void {
+  const partner = new Map([...pairs].map(([is, was]) => [was, is]))
+  const same = (i: number, k: number): boolean => old[i].item.key === old[k].item.key
+  /** Whether something new with no partner stands before `j`, past any others that say the same. */
+  const roomBefore = (j: number, i: number): boolean => {
+    let k = j - 1
+    while (k >= 0 && pairs.has(k) && same(pairs.get(k)!, i)) k--
+    return k >= 0 && !pairs.has(k)
+  }
+  // From the end, so that one taken for a later block makes room for the one before.
+  for (let i = old.length - 2; i >= 0; i--) {
+    const j = partner.get(i)
+    if (j === undefined || partner.has(i + 1) || !same(i, i + 1) || (i > 0 && !partner.has(i - 1))) continue
+    if (!roomBefore(j, i)) continue
+    pairs.set(j, i + 1)
+    partner.delete(i)
+    partner.set(i + 1, j)
+  }
 }
 
 /** The pairs that keep their order and score the most between them. */
-function inOrder(old: Side[], next: Side[], inPlace: (was: Side, is: Side) => boolean): [number, number][] {
+function inOrder(old: Side[], next: Side[], inPlace: (was: Side, is: Side) => number): [number, number][] {
   const [n, m] = [old.length, next.length]
   const best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1))
   const scores = old.map((was) => next.map((is) => score(was, is, inPlace(was, is))))
@@ -205,12 +278,13 @@ export function align(old: Item[], next: Item[]): Alignment {
   }
   claim(was, is, pairs, surely)
   // Neighbours that have moved away say nothing about where a block stands.
-  const standing = (): ((was: Side, is: Side) => boolean) => {
+  const standing = (): ((was: Side, is: Side) => number) => {
     const gone = outOfOrder(pairs)
     return places(old.length, next.length, new Map([...pairs].filter(([j]) => !gone.has(j))))
   }
   const sure = standing()
-  claim(was, is, pairs, (a, b) => probably(a, b, sure(a, b)))
+  claim(was, is, pairs, (a, b) => probably(a, b, sure(a, b) > 0))
+  leaveInPlace(was, pairs)
   const taken = new Set(pairs.values())
   const left = was.filter((side) => !taken.has(side.index))
   const right = is.filter((side) => !pairs.has(side.index))

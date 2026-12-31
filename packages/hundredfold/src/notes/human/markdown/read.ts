@@ -9,6 +9,7 @@ import {
   blocksOf,
   cardNotes,
   cellKey,
+  childIds,
   type FileAddresses,
   idOf,
   pageNotes,
@@ -22,7 +23,7 @@ import {
 import { arrows, canvasWords, type Words } from "./surface.js"
 import { type Block, flatten } from "./types.js"
 import { write, type Written } from "./write.js"
-import { type IdRun, idRuns } from "./ytext.js"
+import { entries, type IdRun, idRuns } from "./ytext.js"
 
 /** A text as it was read: its words and its characters' ids. */
 export interface ReadText {
@@ -50,6 +51,8 @@ export interface NoteRead {
   tables: Record<string, TableShape>
   /** Every block the note held. One that is not here was added by somebody since. */
   blocks: string[]
+  /** The id of the entry that listed each block under its parent, which says where it was after it has gone. */
+  listed: Record<string, [client: number, clock: number]>
   arrows: ReadArrow[]
 }
 
@@ -75,6 +78,15 @@ function blockTexts(doc: Y.Doc, block: Block, into: NoteRead): void {
   if (block.kind === "table") return tableTexts(stored, block.id!, into)
   const text = textOf(stored)
   if (text) into.texts[block.id!] = readText(text)
+}
+
+function listings(doc: Y.Doc): NoteRead["listed"] {
+  const found: NoteRead["listed"] = {}
+  for (const block of blocksOf(doc).values()) {
+    const children = childIds(block)
+    for (const entry of children ? entries(children) : []) if ("value" in entry) found[entry.value] = entry.id
+  }
+  return found
 }
 
 /** One container's blocks as Markdown, with their texts noted. */
@@ -118,8 +130,9 @@ function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlo
 }
 
 export function readNote(doc: Y.Doc, files: FileAddresses): NoteRead {
-  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], arrows: [] }
+  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], listed: {}, arrows: [] }
   read.blocks = [...blocksOf(doc).keys()]
+  read.listed = listings(doc)
   const page = part(doc, readPage(doc, files), read)
   read.page = page.owners
   const canvas = canvasPart(doc, files, read)
