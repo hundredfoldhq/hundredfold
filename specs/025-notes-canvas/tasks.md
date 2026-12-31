@@ -135,6 +135,9 @@ Nothing shows a note until this stage is reviewed.
       are counted for each person too, not only for each connection. The log says which account and which note. Tests: one
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
+- [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
+      10,000 blocks), with the same records to the byte. Before T022. Then two cases an undo gets wrong without saying so:
+      put right, or reported.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
