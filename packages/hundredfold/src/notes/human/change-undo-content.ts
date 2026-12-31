@@ -69,6 +69,13 @@ function tombstone(context: UndoContext, id: UnitId, kind: Cut["kind"]): Spot | 
   return { seq: target.parent, index }
 }
 
+/** Whether what stood before was copied elsewhere and has since been erased there. */
+function neighbourErased(context: UndoContext, { left }: Cut): boolean {
+  if (!left) return false
+  const now = context.follow(left)
+  return unitKey(now) !== unitKey(left) && !context.find(now)
+}
+
 /** After what stood before, else where they were, else before what stood after, else at the end. */
 function spotFor(context: UndoContext, cut: Cut): Spot | null {
   const at =
@@ -90,12 +97,46 @@ function insertUnits(context: UndoContext, { seq, index }: Spot, items: Item[]):
   })
 }
 
+interface Piece {
+  /** A character of the same cut that is back already, which these go after. */
+  after?: UnitId
+  items: Item[]
+}
+
+/**
+ * What is to be put back of a cut, in the pieces that characters already there divide it into. A split and a
+ * join can put some of a cut back and leave the rest to the undo, which then does not all belong in one spot.
+ */
+function piecesOfCut(context: UndoContext, { kind, runs }: Cut, items: Item[]): Piece[] {
+  const wanted = new Map(items.map((item) => [unitKey(item.id), item]))
+  const all = unitsIn({ kind, runs })
+  // All at once: a search for each character would take a long text's length squared.
+  const back = context.locate(all.filter(({ id }) => context.passed.has(unitKey(id))).map(({ id }) => context.follow(id)))
+  let piece: Piece = { items: [] }
+  const pieces = [piece]
+  for (const { id } of all) {
+    const item = wanted.get(unitKey(id))
+    if (item) piece.items.push(item)
+    else if (context.passed.has(unitKey(id)) && back.has(unitKey(context.follow(id)))) {
+      if (piece.items.length) pieces.push((piece = { items: [] }))
+      piece.after = id
+    }
+  }
+  return pieces.filter((one) => one.items.length)
+}
+
+function restorePiece(context: UndoContext, cut: Cut, { after, items }: Piece): void {
+  const spot = beside(context, after, cut.kind, 1) ?? spotFor(context, cut)
+  if (spot) insertUnits(context, spot, items)
+  else if (items.some((item) => !context.typed.has(unitKey(item.id)))) context.leave(cut.path[0], "gone")
+}
+
 function restoreCut(context: UndoContext, cut: Cut): void {
   const items = unitsIn(filtered({ kind: cut.kind, runs: cut.runs }, current(context, cut.path[0])))
   if (!items.length) return
-  const spot = spotFor(context, cut)
-  if (spot) insertUnits(context, spot, items)
-  else if (items.some((item) => !context.typed.has(unitKey(item.id)))) context.leave(cut.path[0], "gone")
+  // What comes back may then not be where it stood, which the page is to say.
+  if (neighbourErased(context, cut)) context.leave(cut.path[0], "kept")
+  for (const piece of piecesOfCut(context, cut, items)) restorePiece(context, cut, piece)
 }
 
 /** The characters of `snap` that would be lost if there were nowhere to put them back. */

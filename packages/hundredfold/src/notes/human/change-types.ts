@@ -103,9 +103,9 @@ export interface Step {
 
 /**
  * Where an undo did not leave things as they were before the change. `kept`: something the change put in is still
- * there. `gone`: something it took out could not be brought back. `moved`: a block is not where it was.
- * `setting`: a setting, kind or formatting somebody has changed since. `back`: what came back may include text
- * somebody has since deleted from a copy the change made of it.
+ * there, or what came back may not be where it stood. `gone`: something it took out could not be brought back.
+ * `moved`: a block is not where it was. `setting`: a setting, kind or formatting somebody has changed since.
+ * `back`: what came back may include text somebody has since deleted from a copy the change made of it.
  */
 export interface Left {
   block: string

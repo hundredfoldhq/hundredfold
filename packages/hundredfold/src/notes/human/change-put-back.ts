@@ -280,7 +280,9 @@ function placeAgain(refs: ChildRef[], entry: Unlisted, mine: Set<string>, succes
   const [before, after] = [beside(entry.prev[0]), beside(entry.next[0])]
   if (before) return before.at + 1
   if (after) return after.at
-  const taken = refs.find((ref) => ref.child === successor && mine.has(unitKey(ref.ref)))
+  // One person alone never gets here but for a block that stood first: what stood before one is back by now.
+  const converted = entry.prev.length > 0 && successor !== entry.child
+  const taken = converted && refs.find((ref) => ref.child === successor && mine.has(unitKey(ref.ref)))
   if (taken) return refs.indexOf(taken)
   const index = indexFor(others.map((other) => other.child), entry)
   return index < others.length ? others[index].at : refs.length
