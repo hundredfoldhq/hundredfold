@@ -1,12 +1,12 @@
 /** Builds a change record, one transaction at a time. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import type * as Y from "yjs"
-import type { Added, ChangeRecord, Copy, GoneText, Mark, Move, Place, Removed, Run, Snap, Step, UnitId } from "./change-types.js"
+import type { Added, ChangeRecord, Copy, GoneText, Mark, Move, Place, Removed, Run, Snap, Span, Step, UnitId } from "./change-types.js"
 import { addCopy, addSpan, append, filtered, unitKey, unitsIn, without } from "./change-values.js"
 import { BeforeWatch } from "./change-before.js"
 import { marksOf, readTransaction, removedTexts, type Gone, type Reading } from "./change-diff.js"
 import { firstTwo, linksIn, segments, type Block, type Facts, type Link, type Part, type TextRun } from "./change-match.js"
-import { takenBack } from "./change-readded.js"
+import { takenBack, type Renamed } from "./change-readded.js"
 import { inPlace, tookPlace } from "./change-shape.js"
 import { ChildList } from "./change-list.js"
 import { blocksOf, parentsRead, placeOf, type Blocks, type ChildRef, type Parents } from "./change-tree.js"
@@ -291,8 +291,8 @@ interface TakingBack {
   step: Step
   /** Blocks of the step that stand nowhere firm: what came, went or moved. */
   unsettled: Set<string>
-  /** By new id, what was there all along. */
-  renamed: Map<string, [UnitId, UnitId]>
+  /** What was there all along, under new ids. */
+  renamed: Renamed[]
 }
 
 /** What one transaction added and removed, which says nothing about where its other blocks stand. */
@@ -509,7 +509,7 @@ export class ChangeRecorder {
     }
     if (!step.added.some((came) => went.has(came.id))) return
     const unsettled = new Set([...churnIn(step), ...step.moves.map((move) => move.id)])
-    const taking: TakingBack = { step, unsettled, renamed: new Map() }
+    const taking: TakingBack = { step, unsettled, renamed: [] }
     const taken = new Map<Step, Set<Removed>>()
     step.added = step.added.filter((came) => {
       const found = went.get(came.id)
@@ -522,7 +522,7 @@ export class ChangeRecorder {
       return false
     })
     for (const [from, blocks] of taken) from.removed = from.removed.filter((block) => !blocks.has(block))
-    step.puts = without(step.puts, taking.renamed)
+    step.puts = without(step.puts, this.keepOwn(taking.renamed))
   }
 
   /** Where the block put back is listed now, and its children. */
@@ -550,17 +550,30 @@ export class ChangeRecorder {
   }
 
   private takeContent({ step, renamed }: TakingBack, removed: Removed, came: Added): void {
-    const back = takenBack(came.id, removed.snap, came.snap, step)
-    for (const [key, ids] of back) renamed.set(key, ids)
-    for (const [, fresh] of back.values()) this.own.remove(fresh)
-    for (const [old, fresh] of back.values()) this.rename(old, fresh)
+    for (const one of takenBack(came.id, removed.snap, came.snap, step)) {
+      renamed.push(one)
+      const [old, fresh, length] = one
+      addCopy(this.copies, old, fresh, length)
+      this.trace({ old, fresh, length, renamed: true })
+    }
   }
 
-  /** `old` is called `fresh` now, and nothing else about it has changed. */
-  private rename(old: UnitId, fresh: UnitId): void {
-    addCopy(this.copies, old, fresh)
-    if (this.own.has(old)) this.own.add(fresh)
-    this.trace({ old, fresh, length: 1, renamed: true })
+  /**
+   * What the change typed is its own under the new ids too, and what it did not type is not. Done for all that was
+   * put back at once: ids added in among others are put in order when next asked for, which is not for each block.
+   * Answers with the new ids.
+   */
+  private keepOwn(renamed: Renamed[]): IdRanges {
+    const fresh = new IdRanges()
+    for (const [, id, length] of renamed) {
+      this.own.remove(id, length)
+      fresh.add(id, length)
+    }
+    const typed = renamed.flatMap(([old, [client, clock], length]) =>
+      this.own.within(old, length).map(([from, to]): Span => [client, clock + from - old[1], to - from]),
+    )
+    for (const [client, clock, length] of typed) this.own.add([client, clock], length)
+    return fresh
   }
 
   private findCopies(step: Step, facts: () => Facts | undefined, oneAction: boolean): void {

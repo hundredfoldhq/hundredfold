@@ -222,6 +222,26 @@ describe("recording a very large change", () => {
     expect(ms).toBeLessThan(6_000)
   })
 
+  // What the change put in is its own, and stays its own under the ids it is put back with, as by undo and redo.
+  it("pastes 2,000 paragraphs, takes them out and puts them back", () => {
+    const doc = note(3, numbered)
+    const pasted = ids(2_000, "p")
+    const paste = () => add(doc, pasted, (i) => `${i} ${LINE} ${LINE} ${LINE} ${LINE} ${LINE}`)
+    const { record: made, ms } = record(doc, paste, () => take(doc, pasted), paste)
+    expect(made.steps.flatMap((step) => step.added)).toHaveLength(2_000)
+    expect(made.steps.flatMap((step) => step.removed)).toEqual([])
+    expect(ms).toBeLessThan(8_000)
+  }, 120_000)
+
+  // Each block put back is listed by a new reference, and is found again by the old one.
+  it("takes out all 40,000 blocks of a note and puts them back", () => {
+    const doc = note(40_000, () => null)
+    const all = ids(40_000)
+    const { record: made, ms } = record(doc, () => take(doc, all), () => add(doc, all, () => null))
+    expect(made.steps.flatMap((step) => step.removed)).toEqual([])
+    expect(ms).toBeLessThan(10_000)
+  }, 120_000)
+
   it("looks past a very large erasure for what stands next", () => {
     const doc = note(1, () => `${"x".repeat(1_000_000)}y`)
     const text = textOf(doc, "b0")

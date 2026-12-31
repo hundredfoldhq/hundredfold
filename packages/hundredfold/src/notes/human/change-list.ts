@@ -4,7 +4,7 @@
  */
 import type * as Y from "yjs"
 import type { UnitId } from "./change-types.js"
-import { visibleAfter, visibleBefore, type Visible } from "./change-values.js"
+import { unitKey, visibleAfter, visibleBefore, type Visible } from "./change-values.js"
 import type { ChildRef } from "./change-tree.js"
 import { IdRanges } from "./id-ranges.js"
 
@@ -45,8 +45,11 @@ const clockAt = ({ clock, length }: Part, done: number, fromEnd: boolean): numbe
   fromEnd ? clock + length - 1 - done : clock + done
 
 export class ChildList {
-  /** Entries that are known by another reference than the one they had when read, by where they are. */
-  private renamed?: Map<number, UnitId>
+  /**
+   * Entries that are known by another reference than the one they had when read: the reference by where the entry
+   * is, and where it is by the reference.
+   */
+  private renamed?: { refs: Map<number, UnitId>; at: Map<string, number> }
   /** By client, its parts in clock order. */
   private byId?: Map<number, Part[]>
 
@@ -88,7 +91,7 @@ export class ChildList {
 
   private entry(part: Part, index: number): ChildRef {
     const ref: UnitId = [part.client, part.clock + index - part.at]
-    return { child: part.values[index - part.at] as string, ref: this.renamed?.get(index) ?? ref }
+    return { child: part.values[index - part.at] as string, ref: this.renamed?.refs.get(index) ?? ref }
   }
 
   at(index: number): ChildRef {
@@ -121,12 +124,14 @@ export class ChildList {
   }
 
   /** Where the entry with this reference is. */
-  indexOf([client, clock]: UnitId): number | undefined {
-    for (const [index, ref] of this.renamed ?? []) if (ref[0] === client && ref[1] === clock) return index
+  indexOf(ref: UnitId): number | undefined {
+    const renamed = this.renamed?.at.get(unitKey(ref))
+    if (renamed !== undefined) return renamed
+    const [client, clock] = ref
     const part = this.partHolding(client, clock)
     if (!part) return undefined
     const index = part.at + clock - part.clock
-    return this.renamed?.has(index) ? undefined : index
+    return this.renamed?.refs.has(index) ? undefined : index
   }
 
   /** The part that read the entry with this id. */
@@ -156,7 +161,11 @@ export class ChildList {
 
   rename(old: UnitId, fresh: UnitId): void {
     const index = this.indexOf(old)
-    if (index !== undefined) (this.renamed ??= new Map()).set(index, fresh)
+    if (index === undefined) return
+    this.renamed ??= { refs: new Map(), at: new Map() }
+    this.renamed.at.delete(unitKey(old))
+    this.renamed.refs.set(index, fresh)
+    this.renamed.at.set(unitKey(fresh), index)
   }
 
   /** The references of the entries from `from` up to `to`. */

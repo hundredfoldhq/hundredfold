@@ -2,6 +2,7 @@
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Attributes, Copy, Run, Snap, Span, UnitId } from "./change-types.js"
+import type { IdRanges } from "./id-ranges.js"
 
 export type Sequence = Y.Text | Y.Array<unknown>
 export type Visible = (item: Y.Item) => boolean
@@ -251,10 +252,12 @@ export function spanIds(spans: Span[]): UnitId[] {
   )
 }
 
-/** `spans` without the ids that are keys of `ids`. */
-export function without(spans: Span[], ids: Map<string, unknown>): Span[] {
+/** `spans` without the ids in `ids`. */
+export function without(spans: Span[], ids: IdRanges): Span[] {
   const left: Span[] = []
-  for (const id of spanIds(spans)) if (!ids.has(unitKey(id))) addSpan(left, id)
+  for (const [client, clock, length] of spans) {
+    for (const [from, to] of ids.without([client, clock], length)) addSpan(left, [client, from], to - from)
+  }
   return left
 }
 
