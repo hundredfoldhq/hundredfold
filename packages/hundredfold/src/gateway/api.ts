@@ -93,7 +93,6 @@ import {
   listDeadLetterSessionDeliveries,
   requeueDeadLetterSessionDelivery,
   acceptSessionDelivery,
-  getFile,
   getSessionBySessionKey,
   recordChildReportedToParent,
   RESTART_ACK_META_KEY,
@@ -184,6 +183,8 @@ import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
 import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
+import { FileAccess } from "../calendar/privacy/file-access.js";
+import { recordFilesGiven } from "../sessions/file-chats.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
 import { handleNoticesApi } from "./notices-api.js";
@@ -616,10 +617,10 @@ function preserveLinkedAttempt(
   return preserved;
 }
 
-/** Find managed attachment IDs that have no registry row or readable file. */
-function findUnresolvedAttachmentIds(fileIds: string[]): string[] {
+/** Find managed attachment IDs that have no registry row or readable file, or whose file is kept from the caller. */
+function findUnresolvedAttachmentIds(fileIds: string[], access: FileAccess): string[] {
   return fileIds.filter((id) => {
-    const meta = getFile(id);
+    const meta = access.find(id);
     if (!meta) return true;
     const managedPath = path.join(FILES_DIR, meta.id, meta.filename);
     return !fs.existsSync(managedPath) && (!meta.path || !fs.existsSync(meta.path));
@@ -3703,7 +3704,7 @@ export async function handleApiRequest(
         // gated by the standing file-read policy (assessFileRead) against the
         // canonical opened file, size-capped by fstat on the same descriptor,
         // and copied from that descriptor (symlink-swap-proof).
-        const ingested = readLocalFileForIngestion(body.path.trim(), ATTACHMENT_MAX_BYTES);
+        const ingested = readLocalFileForIngestion(body.path.trim(), ATTACHMENT_MAX_BYTES, new FileAccess(requestVisibility(req, context)));
         if (!ingested.ok) {
           return json(
             res,
@@ -4175,7 +4176,7 @@ export async function handleApiRequest(
         }
         const normalizedAttachments = body.attachments.map((entry: string) => entry.trim());
         attachments = normalizedAttachments;
-        const unresolvedAttachments = findUnresolvedAttachmentIds(normalizedAttachments);
+        const unresolvedAttachments = findUnresolvedAttachmentIds(normalizedAttachments, new FileAccess(requestVisibility(req, context)));
         if (unresolvedAttachments.length > 0) {
           return json(res, {
             error: "One or more managed attachments could not be resolved",
@@ -4650,7 +4651,7 @@ export async function handleApiRequest(
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
         requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName),
-        attachments: body.attachments,
+        attachments: new FileAccess(requestVisibility(req, context)).attachable(body.attachments),
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
@@ -4678,6 +4679,8 @@ export async function handleApiRequest(
       const current = getSession(params.id);
       if (!current) return notFound(res);
       session = maybeRevertEngineOverride(current, undefined, context.getConfig());
+      // A file kept from the sender is dropped, as an id that names no file is.
+      body.attachments = new FileAccess(requestVisibility(req, context)).attachable(body.attachments);
 
       // Child callbacks claim a durable outbox identity before entering this
       // route. The receipt is the source of truth; request payload fields are
@@ -5057,7 +5060,8 @@ export async function handleApiRequest(
       const userMedia = isNotification ? [] : fileIdsToMedia(body.attachments);
       // Re-home any attachments uploaded without a sessionId (defensive; usually a no-op
       // since the web client now scopes uploads to the session).
-      if (!isNotification) rehomeAttachmentsToSession(body.attachments, session.id);
+      if (isNotification) recordFilesGiven(initDb(), body.attachments, session.id);
+      else rehomeAttachmentsToSession(body.attachments, session.id);
       const sessionKey = session.sessionKey || session.sourceRef || session.id;
       // Parent callbacks and agent-to-agent notifications must survive a crash
       // after this route accepts them but before their engine turn starts. Persist
@@ -5297,7 +5301,7 @@ export async function handleApiRequest(
     }
 
     // POST /api/sessions/:id/attachments and GET /api/sessions/:id/files/{read,raw} (session-file-read.ts).
-    if (await handleSessionFileRoutes(req, res, { method, pathname, url }, () => resolveScopedWriteCallerIdentity(req, context), context)) return;
+    if (await handleSessionFileRoutes(req, res, { method, pathname, url }, { caller: () => resolveScopedWriteCallerIdentity(req, context), seen: () => requestVisibility(req, context) }, context)) return;
 
     if (method === "GET" && pathname === "/api/cron/series") return cronSeriesList(req, res, context);
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
@@ -5610,7 +5614,7 @@ export async function handleApiRequest(
 
     // /api/files — file upload/download/management
     if (pathname.startsWith("/api/files")) {
-      const handled = await handleFilesRequest(req, res, { method, pathname, url }, context);
+      const handled = await handleFilesRequest(req, res, { method, pathname, url }, context, () => requestVisibility(req, context));
       if (handled) return;
     }
 

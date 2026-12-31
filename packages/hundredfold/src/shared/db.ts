@@ -22,6 +22,7 @@ import { MEMBER_ALLOWANCE_DDL } from '../sessions/held/allowance-schema.js';
 import { migrateAppsSchema } from '../apps/migrate.js';
 import { migrateWorkGrantsSchema } from '../work-grants/gateway-store.js';
 import { migrateFilesSchema } from '../sessions/migrate-files.js';
+import { migrateFileChats } from '../sessions/file-chats-schema.js';
 import { CREATE_ENGINE_SPEND_TABLE } from '../sessions/engine-spend.js';
 import { CREATE_SESSION_COST_MARKS_TABLE } from '../sessions/cost-marks.js';
 import { migrateUsageLedger } from '../sessions/usage-ledger.js';
@@ -295,6 +296,7 @@ export function initDb(): Database.Database {
     database.exec(MEMBER_ALLOWANCE_DDL);
     database.exec(CREATE_FILES_TABLE);
     migrateFilesSchema(database);
+    migrateFileChats(database); // once: the files already on messages
     database.exec(CREATE_CHAT_PINS_TABLE);
     database.exec(CREATE_TOOL_DETAILS_TABLE);
     database.exec(CREATE_ENGINE_SPEND_TABLE);

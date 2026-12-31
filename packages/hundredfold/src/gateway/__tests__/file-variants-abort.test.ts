@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { seesAll } from "./sees-all.js";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,6 +56,7 @@ async function request(query: string, clientLeaves: boolean): Promise<Response> 
     res as unknown as ServerResponse,
     { method: "GET", pathname: "/api/files/leftvideo", url: new URL(`/api/files/leftvideo${query}`, "http://localhost") },
     { emit: () => {} } as unknown as import("../api.js").ApiContext,
+    seesAll,
   );
   return res;
 }

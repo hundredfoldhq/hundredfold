@@ -1,0 +1,265 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BoardHarness, BoardReply } from "./board-harness.js";
+import { asOwner, seedWorld, startWorld, type Owner, type Seeded } from "./operator-world.js";
+
+/**
+ * A stored file is read by whoever may read one of the chats it is in, and is not there for anyone else, on every route
+ * that lists, opens, hands on or deletes one. Two owner accounts, each with a chat closed to the other.
+ */
+
+let h: BoardHarness;
+let w: Seeded;
+/** Published in the operator's closed chat; stored in an open chat's folder and given to nobody else; in no chat. */
+let closed: Stored;
+let open: Stored;
+let loose: Stored;
+
+interface Stored { id: string; filename: string; path: string | null }
+
+const NO_FILE = "00000000-0000-4000-8000-000000000000";
+const base64 = (text: string): string => Buffer.from(text).toString("base64");
+const asSession = async (id: string, method: string, url: string, body?: unknown): Promise<BoardReply> => {
+  const identity = await import("../../mcp/identity.js");
+  return h.request(method, url, {
+    bearer: true,
+    headers: {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+    },
+    ...(body === undefined ? {} : { body }),
+  });
+};
+const publish = async (chat: string, filename: string, text = `words of ${filename}`): Promise<Stored> => {
+  const made = await asSession(chat, "POST", `/api/sessions/${chat}/attachments`, { filename, content: base64(text) });
+  expect([made.status, made.text]).toEqual([201, expect.stringContaining(filename)]);
+  return made.body;
+};
+const upload = async (who: Owner, filename: string, extra: Record<string, unknown> = {}): Promise<Stored> => {
+  const made = await asOwner(h, who, "POST", "/api/files", { filename, content: base64(`words of ${filename}`), ...extra });
+  expect([made.status, made.text]).toEqual([201, expect.stringContaining(filename)]);
+  return made.body;
+};
+const send = (who: Owner, chat: string, attachments: string[]): Promise<BoardReply> =>
+  asOwner(h, who, "POST", `/api/sessions/${chat}/message`, { message: "look at this", attachments });
+const onDisk = (file: Stored): string => file.path ?? path.join(h.home, "files", file.id, file.filename);
+const inStore = (file: Stored): string => path.relative(fs.realpathSync(h.home), fs.realpathSync(onDisk(file)));
+const listedTo = async (who: Owner): Promise<string[]> => (await asOwner(h, who, "GET", "/api/files")).body.map((file: Stored) => file.id);
+const mediaOf = (chat: string): string => (h.db.prepare("SELECT media FROM messages WHERE session_id = ? AND media IS NOT NULL").pluck().all(chat) as string[]).join();
+const chat = async (marks: string[] = []): Promise<string> => {
+  const { createSession } = await import("../../sessions/registry.js");
+  const { recordMarks } = await import("../../calendar/privacy/marks.js");
+  const { id } = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never);
+  recordMarks(h.db, id, marks);
+  return id;
+};
+
+/** Every way to ask for one file, with the id and the path of it left out of the answer. */
+async function answers(who: Owner, file: Stored, at = inStore(file)): Promise<Record<string, unknown>> {
+  const asked = (reply: BoardReply) => [reply.status, reply.text.replaceAll(at, "AT").replaceAll(onDisk(file), "PATH").replaceAll(file.id, "ID")];
+  const get = async (url: string) => asked(await asOwner(h, who, "GET", url));
+  const abs = encodeURIComponent(path.join(h.home, at));
+  return {
+    listed: (await listedTo(who)).includes(file.id),
+    meta: await get(`/api/files/${file.id}/meta`),
+    content: await get(`/api/files/${file.id}`),
+    inline: await get(`/api/files/${file.id}?inline=1`),
+    head: (await asOwner(h, who, "HEAD", `/api/files/${file.id}`)).status,
+    read: await get(`/api/files/read?path=${at}`),
+    probe: await get(`/api/files/probe?path=${at}`),
+    linkRead: (await asOwner(h, who, "GET", `/api/sessions/${w.openChat}/files/read?path=${abs}`)).status,
+    linkRaw: (await asOwner(h, who, "GET", `/api/sessions/${w.openChat}/files/raw?path=${abs}`)).status,
+    linkProbe: Object.values((await asOwner(h, who, "GET", `/api/sessions/${w.openChat}/files/probe?path=${abs}`)).body.reachable),
+  };
+}
+
+/** The same questions about a file that was never there. */
+const missing = (who: Owner): Promise<Record<string, unknown>> =>
+  answers(who, { id: NO_FILE, filename: "none.txt", path: path.join(h.home, "none.txt") }, `uploads/2026-01-01/${NO_FILE}/none.txt`);
+
+beforeAll(async () => {
+  h = await startWorld();
+  w = await seedWorld(h);
+  closed = await publish(w.opChat, "closed.txt");
+  open = await publish(w.openChat, "open.txt");
+  loose = await upload(w.op, "loose.txt");
+}, 60_000);
+afterAll(async () => { await h.close(); });
+
+describe("a file in a chat that is closed to an owner", () => {
+  it("answers them on every route as a file that does not exist", async () => {
+    const none = await missing(w.other);
+    expect(none).toMatchObject({ listed: false, meta: [404, expect.any(String)], read: [404, expect.any(String)], linkProbe: [false] });
+    expect(await answers(w.other, closed)).toEqual(none);
+  });
+
+  it("cannot be deleted by them, and is still there", async () => {
+    const refused = await asOwner(h, w.other, "DELETE", `/api/files/${closed.id}`);
+    const none = await asOwner(h, w.other, "DELETE", `/api/files/${NO_FILE}`);
+    expect([refused.status, refused.text]).toEqual([404, none.text]);
+    expect(fs.existsSync(onDisk(closed))).toBe(true);
+  });
+
+  it("is reached by the owner whose board it is, and by the chat itself", async () => {
+    expect(await answers(w.op, closed)).toMatchObject({
+      listed: true, meta: [200, expect.any(String)], content: [200, "words of closed.txt"], head: 200, read: [200, expect.stringContaining("words of closed.txt")],
+      probe: [200, expect.stringContaining("true")], linkRead: 200, linkProbe: [true],
+    });
+    expect((await asSession(w.opChat, "GET", "/api/files")).body.map((file: Stored) => file.id)).toContain(closed.id);
+    for (const url of [`/api/files/${closed.id}`, `/api/files/${closed.id}/meta`, `/api/files/read?path=${inStore(closed)}`]) {
+      expect((await asSession(w.opChat, "GET", url)).status, url).toBe(200);
+      expect((await asSession(w.openChat, "GET", url)).status, url).toBe(404);
+    }
+  });
+
+  it("works the other way round", async () => {
+    const theirs = await publish(w.otherChat, "theirs.txt");
+    expect(await answers(w.op, theirs)).toEqual(await missing(w.op));
+    expect(await answers(w.other, theirs)).toMatchObject({ listed: true, head: 200, linkRead: 200 });
+  });
+
+  it("holds for a scheduler run's files, which its person alone reads", async () => {
+    const ofRun = await publish(w.opRun, "run.txt");
+    expect(await answers(w.other, ofRun)).toEqual(await missing(w.other));
+    expect((await answers(w.op, ofRun)).head).toBe(200);
+  });
+
+  it("says nothing of the chat's folder, or of a name guessed in it", async () => {
+    const folder = path.dirname(inStore(closed));
+    const none = await asOwner(h, w.other, "GET", `/api/files/read?path=uploads/2026-01-01/${NO_FILE}`);
+    for (const at of [folder, `${folder}/guess.txt`]) {
+      const reply = await asOwner(h, w.other, "GET", `/api/files/read?path=${at}`);
+      expect([reply.status, reply.text], at).toEqual([404, none.text]);
+    }
+  });
+
+  it("is reached by no link to it from a folder they may read", async () => {
+    const alias = path.join(path.dirname(onDisk(open)), "alias");
+    fs.symlinkSync(path.dirname(onDisk(closed)), alias);
+    const at = `${path.dirname(inStore(open))}/alias/closed.txt`;
+    expect((await asOwner(h, w.other, "GET", `/api/files/read?path=${at}`)).status).toBe(404);
+    expect((await asOwner(h, w.other, "GET", `/api/sessions/${w.openChat}/files/read?path=${at}`)).status).toBe(404);
+    expect((await asOwner(h, w.op, "GET", `/api/files/read?path=${at}`)).status).toBe(200);
+    fs.unlinkSync(alias);
+  });
+
+  it("stays closed when the chat is deleted", async () => {
+    const gone = await chat([w.opBoard]);
+    const file = await publish(gone, "gone.txt");
+    const given = await upload(w.op, "gone-given.txt", { sessionId: w.opRun });
+    expect((await send(w.op, gone, [given.id])).status).toBe(200);
+    expect((await asOwner(h, w.op, "DELETE", `/api/sessions/${gone}`)).status).toBe(200);
+    for (const one of [file, given]) {
+      expect(await answers(w.other, one)).toEqual(await missing(w.other));
+      expect((await answers(w.op, one)).head).toBe(200);
+    }
+  });
+});
+
+describe("a file given to a second chat", () => {
+  it("is closed to whoever may read neither", async () => {
+    const second = await chat([w.opBoard]);
+    const file = await publish(w.opChat, "twice.txt");
+    expect((await send(w.op, second, [file.id])).status).toBe(200);
+    expect(mediaOf(second)).toContain(file.id);
+    expect(await answers(w.other, file)).toEqual(await missing(w.other));
+    expect((await asSession(second, "GET", `/api/files/${file.id}`)).status).toBe(200);
+  });
+
+  it.each([["the first", true], ["the second", false]])("is open to whoever may read %s", async (_which, openFirst) => {
+    const [first, second] = openFirst ? [w.openChat, w.opChat] : [w.opChat, w.openChat];
+    const file = await publish(first, `both-${openFirst}.txt`);
+    if (!openFirst) expect((await answers(w.other, file)).head).toBe(404);
+    expect((await send(w.op, second, [file.id])).status).toBe(200);
+    for (const who of [w.op, w.other]) expect(await answers(who, file)).toMatchObject({ listed: true, head: 200, linkRead: 200, linkProbe: [true] });
+  });
+
+  it("is in the chat it was spawned, delegated or copied into", async () => {
+    const file = await publish(w.opChat, "handed.txt");
+    const inChats = (): string[] => h.db.prepare("SELECT session_id FROM file_chats WHERE file_id = ?").pluck().all(file.id) as string[];
+    const spawned = await asOwner(h, w.op, "POST", "/api/sessions", { prompt: "go", employee: "alice", attachments: [file.id] });
+    expect([spawned.status, inChats()]).toEqual([201, expect.arrayContaining([spawned.body.id])]);
+    const delegated = await asOwner(h, w.op, "POST", "/api/delegations", { task: "go", employee: "alice", attachments: [file.id] });
+    expect([delegated.status, inChats()]).toEqual([201, expect.arrayContaining([delegated.body.sessionId])]);
+    const { duplicateSession, updateSession } = await import("../../sessions/registry.js");
+    const original = await chat();
+    const kept = await publish(original, "copied.txt");
+    updateSession(original, { engineSessionId: "engine-1" } as never);
+    const copy = duplicateSession(original).session.id;
+    h.db.prepare("DELETE FROM messages WHERE session_id = ?").run(original);
+    expect(h.db.prepare("SELECT session_id FROM file_chats WHERE file_id = ?").pluck().all(kept.id)).toContain(copy);
+  });
+
+  it("is in the chat an agent sent it to, though no message shows it", async () => {
+    const target = await chat();
+    const file = await publish(w.openChat, "agent.txt");
+    expect((await asSession(w.openChat, "POST", `/api/sessions/${target}/message`, { message: "here", attachments: [file.id] })).status).toBe(200);
+    expect(mediaOf(target)).toBe("");
+    expect(h.db.prepare("SELECT session_id FROM file_chats WHERE file_id = ?").pluck().all(file.id)).toContain(target);
+  });
+});
+
+describe("handing on a file one may not read", () => {
+  it("does nothing by message or spawn, as for an id that names no file", async () => {
+    const mine = await chat();
+    expect((await send(w.other, mine, [closed.id])).status).toBe(200);
+    const spawned = await asOwner(h, w.other, "POST", "/api/sessions", { prompt: "go", employee: "alice", attachments: [closed.id] });
+    expect(spawned.status).toBe(201);
+    expect(mediaOf(mine) + mediaOf(spawned.body.id)).toBe("");
+    expect((await answers(w.other, closed)).head).toBe(404);
+  });
+
+  it("is refused by delegation with the answer an unknown id gets", async () => {
+    const ask = async (id: string) => {
+      const reply = await asOwner(h, w.other, "POST", "/api/delegations", { task: "go", employee: "alice", attachments: [id] });
+      return [reply.status, reply.text.replaceAll(id, "ID")];
+    };
+    expect(await ask(closed.id)).toEqual(await ask(NO_FILE));
+  });
+
+  it("is refused by path, into a chat and onto a Todo", async () => {
+    for (const url of [`/api/sessions/${w.openChat}/attachments`, `/api/work-items/${w.sharedTodo}/attachments`]) {
+      const ask = async (at: string) => {
+        const reply = await asOwner(h, w.other, "POST", url, { path: at });
+        return [reply.status, reply.text.replaceAll(at, "AT")];
+      };
+      expect(await ask(onDisk(closed)), url).toEqual(await ask(path.join(path.dirname(onDisk(open)), "none.txt")));
+      expect((await ask(onDisk(open)))[0], url).toBe(201);
+    }
+  });
+});
+
+describe("a file in no closed chat", () => {
+  it("is every owner's, as it was", async () => {
+    for (const file of [open, loose]) for (const who of [w.op, w.other]) expect((await answers(who, file)).head, file.filename).toBe(200);
+    expect(await listedTo(w.other)).toEqual(expect.arrayContaining([open.id, loose.id]));
+    expect((await asOwner(h, w.other, "DELETE", `/api/files/${loose.id}`)).status).toBe(200);
+    expect(h.db.prepare("SELECT COUNT(*) FROM files WHERE id = ?").pluck().get(loose.id)).toBe(0);
+  });
+
+  it("is kept by no shared cache, since who may read it can change", async () => {
+    expect((await asOwner(h, w.op, "GET", `/api/files/${open.id}`)).header("cache-control")).toMatch(/^private,/);
+  });
+});
+
+describe("a session that is given a closed chat's file", () => {
+  it("is marked as if it had read the chat, and by a file that is open elsewhere is not", async () => {
+    const marks = (id: string): string[] => h.db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(id) as string[];
+    h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, 'alice', '@operator', '2026-01-01')").run(w.opBoard);
+    try {
+      const both = await publish(w.opChat, "open-too.txt");
+      expect((await send(w.op, w.openChat, [both.id])).status).toBe(200);
+      for (const url of [`/api/files/${closed.id}`, `/api/files/${closed.id}/meta`, `/api/files/read?path=${inStore(closed)}`]) {
+        const reader = await chat();
+        expect((await asSession(reader, "GET", "/api/files")).text).not.toContain(closed.id);
+        expect((await asSession(reader, "GET", `/api/files/${both.id}`)).status).toBe(200);
+        expect(marks(reader)).toEqual([]);
+        expect((await asSession(reader, "GET", url)).status, url).toBe(200);
+        expect(marks(reader), url).toEqual([w.opBoard]);
+      }
+    } finally {
+      h.db.prepare("DELETE FROM board_employee_grants WHERE department = ?").run(w.opBoard);
+    }
+  });
+});
