@@ -44,7 +44,7 @@ format to ask for.
 | `---` | a divider |
 | bold, italic, struck, code, link | the same |
 | link to another note's address | a link to that note |
-| `![text](address)` | a picture from the internet, which loads when clicked (FR-020). With the address `read_note` gave for a picture in this note, that picture |
+| `![text](address)` | a picture from the internet, which loads when clicked (FR-020). With the address `read_note` gave for a picture or an attached file in this note, that picture or file, and the text is its caption or name. `read_note` writes both this way, an attached file's address ending in `#file` |
 | a picture with any other address, such as a file's path, or one in a table cell | the same characters, as plain text. The gateway never opens the path |
 | a list, code or a table inside a quote or a list item | stays inside it where the editor can hold it. Otherwise the whole quote or item is kept as written, in a code block, and never split |
 | a footnote mark, maths or a tag such as `<br>` within a sentence | the same characters, as plain text, where they were |
@@ -54,6 +54,50 @@ format to ask for.
 Read back, every word is there and in the same order, but not always letter for letter. Spacing between lists and a code
 language's short name may differ, and a block with no rich form comes back inside a code fence. Sending back what `read_note`
 gave, unchanged, changes nothing in the note. The revision always stands for the text `read_note` gave, not for the text that was sent.
+
+## Where two readings were possible
+
+Each takes the one that loses nothing.
+
+| Case | What happens |
+| --- | --- |
+| a quote of several paragraphs | a quote for each, so that each has the bar. A list or code in a quote goes under the paragraph before it, where the editor draws it below the bar |
+| a quote or list item holding a table | kept whole as code. The editor holds tables in a card only; lists, code, quotes, headings, dividers, pictures and files it holds, so this is the only case |
+| a picture within a sentence | the characters, so that the sentence stays whole. A picture alone on its line is a picture |
+| a link with a title | the characters, so that the title's words stay |
+| a bare web or email address | a link, as other Markdown readers take it |
+| a line break within a paragraph | kept as a line break |
+| a numbered item that is also a task | a task |
+| a canvas block with more text after it | still the canvas block, when the note had one and the text holds just one |
+| a block the agent removed that somebody has written in since, captioned, or put something new under | kept with everything under it, empty lines and what the agent removed with it, and the save says so (`broughtBack`) |
+| a block the agent removed that somebody has since moved something else under | removed. What was moved there takes its place |
+| empty blocks, which Markdown does not show, under one the agent removed | removed with it |
+| a new line | after the nearest line written before it that is still there, under what it was written under, and never at the end of the note unless that line is there. Where the line it was written under has gone, under the nearest one over that. A line somebody turned into another kind counts as still there, as what it became, while it says the same: where it stood, or, where no other line says the same, wherever it is. With no line before it, before the next one, or else first. Of two lines that say exactly the same, where somebody has turned one, it may come after either |
+| a block the agent moved, whose new holder somebody has removed, or with no line left to go by | stays where it is. One written first, with nothing after it to go by, goes first |
+| a block, table row or column, or card the agent reworded that somebody has removed | put back with the agent's words, and the save says so (`broughtBack`), for the answer to the agent and the page. One the agent only emptied stays removed |
+| a canvas text or an arrow's label reworded after it was removed, with nothing left to draw it on | its words as a card, and said the same way |
+| the words of a block that was split or has changed kind | changed where they are now only if they stand exactly so: 16 characters or more, the same in what was read once and in the note once, all the text of a block made since the read, and that block straight after the one they were split from, or of another kind than the one it replaced, wherever it stands. Otherwise the block counts as removed, which at worst leaves words twice |
+| one of several blocks that say the same, rewritten | the one that stood there |
+| a block rewritten from end to end | the same block, when it is the only one of its kind that could be it, so that what is being typed in it stays. It goes where a new line written there would. Where somebody has taken the old one out or turned it, and the new words are not in its place, they are only new. In code that somebody made of it, formatting and links are written out as Markdown |
+| words changed by the agent | replaced a whole word at a time, so that what somebody is still typing lands beside a new word and not inside it |
+| a caption or file name changed by both | both changes, as in running text |
+| an arrow labelled by both | both labels |
+| a table row with more cells than the header, often from a pipe nobody escaped | the table is widened. No cell is dropped |
+| a reference definition | left out only where a link or picture carries its address. Of two of one name the first counts, and the other is kept as code |
+| a link with no words | the characters, so that the address stays |
+| a link to one of the note's own files | `[name](address)` is always a link, on a line of its own too. A file is written as `![name](address#file)`: the `#file` says it is a file and not a picture, where one source is both. A server never sees it. A link may have it or not. A file's line written without it is plain text, and the file stays |
+| a file or picture of this note whose line the agent removed, its address (without `#file`) still anywhere in what was sent | stays, and the save says so (`broughtBack`), unless another picture or file block of the same source stands in the note once the save is done. So one can be moved between the page and a card, one of two copies removed, and a file removed while a picture of the same source stays. A link does not count as another one |
+| a file or picture of this note the agent removed, its address nowhere in what was sent | taken out |
+| a picture from the internet whose line the agent removed or gave another address | taken out like any other line: nothing is stored for it |
+| a table found under a list item or a quote, where the editor puts none | written after it |
+| the note's blocks do not form a tree just then, after two changes that did not fit | neither read nor saved by this module, and nothing changes. It does not repair: the gateway does, and answers `busy` meanwhile |
+| words that look like a task box or a picture | written escaped, so they read back as words |
+| a card the agent removed that somebody has moved something into or captioned something in, or that holds the last block of a file of this note whose address is still sent | kept |
+| somebody moved the line a block was written after | a new block follows it there. One that was there already does not, and goes by a line nobody has moved. A line moved once the one it hung under was gone cannot be told from one left behind, and counts as not moved |
+| an arrow to a card the agent removed | removed, unless somebody has written on it since |
+
+Words that are still on their way from a page when the agent's save removes their block, or makes it again as another kind,
+are not placed by the save. That is T026 and T031.
 
 ## The canvas block
 
@@ -89,7 +133,7 @@ already there is left as one.
 
 | Case | Answer |
 | --- | --- |
-| merged | 200 with the note as it is now and its new revision. Others' changes are in it |
+| merged | 200 with the note as it is now and its new revision. Others' changes are in it. It says what was kept or put back (`broughtBack`) and which files and pictures went (`removed`): those whose source now stands in no block, so not one only moved, or one of two copies |
 | the revision is no longer held | 409, "read the note again", nothing changed |
 | locked | 403, "its owner has locked this note" |
 | this agent was stopped in this note | 403, saying so |
