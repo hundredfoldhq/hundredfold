@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { answerAsk, renderAskHost, stubBrowserDialogs } from '@/test/ask'
 import { inspectorTabOf, revealInspectorSection, resetInspectorStoreForTest, setInspectorOpen } from '@/components/chat/inspector/inspector-store'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useEffect, type ReactNode } from 'react'
@@ -163,6 +164,21 @@ describe('the context figures of a chat', () => {
     await userEvent.keyboard('{Enter}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy Session ID' }))
     expect(copyId).toHaveBeenCalledWith('s1')
+  })
+
+  it('shows a rename made from the rail at once, on the rail and in the next prompt', async () => {
+    resetInspectorStoreForTest()
+    await preloadMenuPopup()
+    stubBrowserDialogs()
+    renderAskHost()
+    const rename = vi.fn(() => Promise.resolve())
+    live.state = { ...live.state, session: { id: 's1', status: 'idle', engine: 'claude', title: 'Before' } }
+    render(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set(), rename } as unknown as PaneSessionActions} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Session menu for Before' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    await answerAsk('Rename', 'After')
+    await waitFor(() => expect(rename).toHaveBeenCalledWith('s1', 'After'))
+    expect(screen.getByRole('button', { name: 'Session menu for After' })).toBeTruthy()
   })
 
   it('has no actions menu on the rail of a chat that is not started', () => {

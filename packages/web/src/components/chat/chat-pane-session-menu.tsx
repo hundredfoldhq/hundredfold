@@ -29,7 +29,6 @@ interface ChatPaneSessionMenuProps {
   title: string
   session: Session
   actions: PaneSessionActions
-  /** The title bar shows a new title at once; the rail has no label to update. */
   onRenamed?: (title: string) => void
   /** `bar` is the pane's title bar; `rail` is the inspector rail at its right edge. */
   placement?: 'bar' | 'rail'
