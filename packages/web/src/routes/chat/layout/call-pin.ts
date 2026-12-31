@@ -39,6 +39,7 @@ export function markCallTab<T extends { id: string }>(item: T, chatId: string | 
 export function useCallPin(layout: SplitLayout, hydrated: boolean, setLayout: Dispatch<SetStateAction<SplitLayout>>): void {
   const chatId = useLiveCallSessionId()
   useEffect(() => {
-    if (hydrated) setLayout((current) => followCallPin(current, chatId))
+    // Asked only when there is something to change: with no call, the layout's owner never hears from here.
+    if (hydrated && followCallPin(layout, chatId) !== layout) setLayout((current) => followCallPin(current, chatId))
   }, [chatId, hydrated, layout, setLayout])
 }
