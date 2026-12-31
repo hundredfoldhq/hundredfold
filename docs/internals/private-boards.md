@@ -271,7 +271,12 @@ A scheduler run on a member's calendar is stricter: only that member reads it, w
 touched. See [Who can open a run](calendar.md#privacy).
 
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
-delegation in it, unless it is the session it reports to or one of its own children.
+delegation in it, unless it is the session it reports to (the last one that delegated into it, or the
+one that spawned it, which keeps the exception either way) or one of its own children. The same rule,
+with the same exceptions, covers pushing a file into it, naming it as the parent of a spawn or
+delegation, and tagging it with `~`; to compact, detach, re-attach or "send now" it is a session
+that does not exist. A session always pushes files into itself. Stopping is left to the stop route,
+which lets an agent stop only what it spawned or delegated to.
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
