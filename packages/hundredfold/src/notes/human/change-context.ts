@@ -12,7 +12,7 @@ export interface Found {
   attributes: Record<string, unknown>
 }
 
-export const idOfKey = (key: string): UnitId => key.split(":").map(Number) as UnitId
+const idOfKey = (key: string): UnitId => key.split(":").map(Number) as UnitId
 
 export function expand(copies: Copy[], into: Map<string, UnitId>): void {
   for (const [client, clock, toClient, toClock, length] of copies) {
@@ -20,15 +20,17 @@ export function expand(copies: Copy[], into: Map<string, UnitId>): void {
   }
 }
 
-/** What `id` is called now, by what each copy made of it. */
-export function followIn(copies: Map<string, UnitId>, id: UnitId): UnitId {
+/** What `id` is called now, by what each copy made of it. `each` is told every id on the way, the last too. */
+export function followIn(copies: Map<string, UnitId>, id: UnitId, each?: (key: string) => void): UnitId {
   let current = id
+  each?.(unitKey(id))
   // A stored record is data from outside this run: a loop in it must not hang the gateway.
   const seen = new Set<string>()
   for (let next = copies.get(unitKey(current)); next; next = copies.get(unitKey(current))) {
     if (seen.has(unitKey(next))) break
     seen.add(unitKey(current))
     current = next
+    each?.(unitKey(current))
   }
   return current
 }
@@ -70,6 +72,11 @@ export class UndoContext {
    * touches anything, every id it was put in under. Typed and then split off, it has two.
    */
   readonly own: ReadonlyMap<string, UnitId[]>
+  /**
+   * Every id one of those has ever had, through each copy and as this undo puts them back. Kept up rather than worked
+   * out when asked: that would take the number of texts asked about times all the change typed.
+   */
+  readonly everOwn = new Set<string>()
   /** Ids of characters of the change's own that stay where they are, so that nothing brings them back elsewhere. */
   readonly kept = new Set<string>()
   private readonly unfinished = new Map<string, Left>()
@@ -116,7 +123,7 @@ export class UndoContext {
   private byWhatTheyAreNow(ids: UnitId[]): Map<string, UnitId[]> {
     const chars = new Map<string, UnitId[]>()
     for (const id of ids) {
-      const now = unitKey(this.follow(id))
+      const now = unitKey(followIn(this.copies, id, (one) => this.everOwn.add(one)))
       const under = chars.get(now)
       if (under) under.push(id)
       else chars.set(now, [id])
@@ -158,6 +165,7 @@ export class UndoContext {
   restored = (from: UnitId, to: UnitId): void => {
     addCopy(this.made, from, to)
     this.back.set(unitKey(from), to)
+    if (this.everOwn.has(unitKey(from))) this.everOwn.add(unitKey(to))
     // Putting back a copy puts back what it was a copy of.
     const original = this.movedByChange.get(unitKey(from))
     if (original) this.back.set(unitKey(original), to)

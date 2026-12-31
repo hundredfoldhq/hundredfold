@@ -161,12 +161,12 @@ function namings(blocks: Blocks): Map<unknown, Naming[]> {
 /** Whether what `at` names is one to overlook: it goes with what is being undone. */
 export type Excused = (at: Path) => boolean
 
-/** The rows and columns of a table that have words in a cell. */
-function filled(blocks: Blocks, table: string, excused: Excused): Set<string> {
+/** The row and the column of each cell of a table that has words in it. */
+function filled(blocks: Blocks, table: string, excused: Excused = () => false): string[][] {
   const words = [...(blocks.get(table)?.entries() ?? [])].filter(([key, value]) => {
     return value instanceof Y.Text && value.length > 0 && !excused([table, key])
   })
-  return new Set(words.flatMap(([key]) => linesOf(key)))
+  return words.map(([key]) => linesOf(key))
 }
 
 const membersOf = (blocks: Blocks, { block, mindmap }: Thing & { kind: "node" }): Y.Map<unknown> | null => {
@@ -194,7 +194,7 @@ export function hanging<T extends Thing>(blocks: Blocks, things: T[], excused: E
   // Each table is read once, however many of its rows are asked about.
   const tables = new Map<string, Set<string>>()
   const words = (table: string): Set<string> => {
-    const found = tables.get(table) ?? filled(blocks, table, excused)
+    const found = tables.get(table) ?? new Set(filled(blocks, table, excused).flat())
     tables.set(table, found)
     return found
   }
@@ -207,8 +207,9 @@ export function hanging<T extends Thing>(blocks: Blocks, things: T[], excused: E
 }
 
 /**
- * The rows and columns among `things` that `record` itself took out again, and that have words in them by now, with
- * the changes that took out what each is made of: its own settings, and its cells where the other line is there.
+ * The rows and columns among `things` that `record` itself took out again, and that have words in them by now which
+ * would be seen, with the changes that took out what each is made of: its own settings, and its cells where the other
+ * line is there. Words in a cell whose other line somebody else has taken out bring nothing back.
  */
 export function linesToReturn(
   blocks: Blocks,
@@ -224,12 +225,20 @@ export function linesToReturn(
     if (change.path.length === 1) last.set(`${change.path[0]} ${change.key}`, change)
   }
   // One that somebody else took out stays out.
-  const lines = filledAgain.filter(({ block, made }) => !last.get(`${block} ${made.key}`)?.after)
-  const back = new Set(lines.flatMap((line) => (line.kind === "line" ? [`${line.block} ${lineName(line)}`] : [])))
+  const own = filledAgain.filter(({ block, made }) => !last.get(`${block} ${made.key}`)?.after)
+  const nameOf = (thing: Added): string => (thing.kind === "line" ? `${thing.block} ${lineName(thing)}` : "")
+  const back = new Set(own.map(nameOf))
   const standing = (table: string, line: string): boolean => {
     const [axis, id] = line.split(" ")
     return back.has(`${table} ${line}`) || there(table, `prop:${axis}.${id}.${axis === "rows" ? "rowId" : "columnId"}`)
   }
+  const seen = [...new Set(own.map(({ block }) => block))].flatMap((table) => {
+    const cells = filled(blocks, table).filter((of) => of.every((line) => standing(table, line)))
+    return cells.flat().map((line) => `${table} ${line}`)
+  })
+  const inView = new Set(seen)
+  for (const name of back) if (!inView.has(name)) back.delete(name)
+  const lines = own.filter((thing) => back.has(nameOf(thing)))
   const taken = [...last.values()].filter(({ path: [table], key, before, after }) => {
     const of = linesOf(key)
     if (!before || after || there(table, key) || !of.some((line) => back.has(`${table} ${line}`))) return false

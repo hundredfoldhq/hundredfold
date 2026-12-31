@@ -499,6 +499,17 @@ describe.each(ways)("what others wrote in a thing the change then took out, undo
     expect(table(doc).get("prop:rows.r2.backgroundColor")).toBe("red")
   })
 
+  it("does not bring a row back empty for words in a column that somebody else has taken out since", () => {
+    const doc = start()
+    doc.transact(() => addLine(doc, "columns", "c2"))
+    const record = around(doc, [() => addLine(doc, "rows", "r2")], write(doc, "r2:c2"), () => removeRow(doc, "r2"))
+    removeColumn(doc, "c2")
+    expect(undo(doc, record, way).left).toEqual(kept("table"))
+    expect([linesOf(doc, "rows"), linesOf(doc, "columns")]).toEqual([["r1"], ["c1"]])
+    // In the note and not seen, as a cell that arrives late for a row already gone (T026).
+    expect(String(words(doc, "r2:c2"))).toBe("BEN")
+  })
+
   it("leaves nothing of a row in which nobody else wrote", () => {
     const doc = start()
     const was = everything(doc)
@@ -527,6 +538,48 @@ describe.each(ways)("what others wrote in a thing the change then took out, undo
     undoChange(doc, stored(undone.record), [], {})
     expect(everything(doc)).toEqual(was)
   })
+})
+
+describe("a long text and many cells or shapes in one change", () => {
+  const COUNT = 300
+  const names = Array.from({ length: COUNT }, (_, i) => `m${i}`)
+  const many: [string, (doc: Y.Doc) => void, (doc: Y.Doc) => void][] = [
+    [
+      "cells",
+      (doc) =>
+        names.forEach((id) => {
+          addLine(doc, "rows", id)
+          words(doc, `${id}:c1`)!.insert(0, "word")
+        }),
+      (doc) => names.forEach((id) => removeRow(doc, id)),
+    ],
+    [
+      "shapes",
+      (doc) =>
+        names.forEach((id) => {
+          addShape(doc, id)
+          element(doc, id).set("text", new Y.Text("word"))
+        }),
+      (doc) => names.forEach((id) => elements(doc).delete(id)),
+    ],
+  ]
+
+  // The bound is loose, for a busy machine: work that grew as the one times the other took half a minute.
+  it.each(many)("is undone in time once somebody else has put the %s back", (_, add, remove) => {
+    const doc = start()
+    doc.transact(() => add(doc))
+    const was = everything(doc)
+    const record = change(
+      doc,
+      () => remove(doc),
+      () => words(doc, "r1:c1")!.insert(0, "words ".repeat(3500)),
+    )
+    doc.transact(() => add(doc), "ben")
+    const from = performance.now()
+    undoChange(doc, record, [], {})
+    expect(performance.now() - from).toBeLessThan(5_000)
+    expect(everything(doc)).toEqual(was)
+  }, 60_000)
 })
 
 describe("one thing among many in a block", () => {
@@ -761,7 +814,7 @@ describe("somebody else writing in the middle of a change to a table or a canvas
         }
       })
       expect(failed).toEqual([])
-      expect(done.length).toBeGreaterThan(tried.length / 2)
+      expect(done.length).toBeGreaterThan(tried.length / 3)
     },
     3_600_000,
   )

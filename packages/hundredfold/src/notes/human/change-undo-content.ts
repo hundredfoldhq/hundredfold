@@ -21,7 +21,7 @@ import {
   untouched,
   type Sequence,
 } from "./change-values.js"
-import { idOfKey, type Found, type UndoContext } from "./change-context.js"
+import type { Found, UndoContext } from "./change-context.js"
 import { linesToReturn } from "./change-hanging.js"
 
 interface Spot {
@@ -241,12 +241,7 @@ function asLeft(context: UndoContext, now: Snap | undefined, after: Snap | undef
  */
 function alreadyBack(context: UndoContext, now: Snap | undefined, before: Snap | undefined): boolean {
   if (!same(now, before)) return false
-  if (!now || !idsIn(now).length) return true
-  // By what they are called by now: this undo may have brought back the block they are in, or a text they were
-  // copied from.
-  const ids = [...context.own].flatMap(([key, under]) => [idOfKey(key), ...under])
-  const own = new Set(ids.map((id) => unitKey(context.follow(id))))
-  return !idsIn(now).some((id) => own.has(unitKey(id)))
+  return !now || !idsIn(now).some((id) => context.everOwn.has(unitKey(id)))
 }
 
 /** The places of the texts that the change took others' words out of: by cutting there, or with the whole text. */

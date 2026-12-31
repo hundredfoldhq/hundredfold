@@ -252,10 +252,13 @@ function middleRound(steps: Step[], careful: boolean): void {
       receive(world, who)
       possible &&= perform(world, who, some, fresh)
     }
+    const taken = new Set<string>()
     const theirs = () => {
       const was = letters(world)
+      const there = [...blocksIn(world).keys()]
       later.push(recording(world, ben, () => act(ben, steps.slice(-2, -1))))
       const now = letters(world)
+      for (const id of there) if (!blocksIn(world).has(id)) taken.add(id)
       must = missing([...must, ...missing(now, was)], missing(was, now))
     }
     const record = recording(world, person, () => {
@@ -266,7 +269,8 @@ function middleRound(steps: Step[], careful: boolean): void {
     if (!possible || findBreaks(world.server).length) return
     const after = letters(world)
     const undone = undoChange(world.server, careful ? withoutBefore(record) : record, later, {})
-    const said = undone.left.some(({ what }) => what === "gone")
+    // Words have no home left only where the other person took out the block they came from.
+    const said = undone.left.some(({ what, block }) => what === "gone" && taken.has(block))
     expect(said ? [] : missing(must, letters(world)), "characters lost").toEqual([])
     expect(findBreaks(world.server)).toEqual([])
     undoChange(world.server, stored(undone.record), [], {})
