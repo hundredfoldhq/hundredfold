@@ -1,5 +1,5 @@
 diff --git a/src/inline/services/event.ts b/src/inline/services/event.ts
-index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02d211d80e 100644
+index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7c82bb521 100644
 --- a/src/inline/services/event.ts
 +++ b/src/inline/services/event.ts
 @@ -1,4 +1,5 @@
@@ -8,7 +8,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
  
  import type { InlineEditor } from '../inline-editor.js';
  import type { InlineRange } from '../types.js';
-@@ -12,10 +13,30 @@ import { transformInput } from '../utils/transform-input.js';
+@@ -12,10 +13,33 @@ import { transformInput } from '../utils/transform-input.js';
  import type { BeforeinputHookCtx, CompositionEndHookCtx } from './hook.js';
  
  export class EventService<TextAttributes extends BaseTextAttributes> {
@@ -31,6 +31,9 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
  
    private _isComposing = false;
  
++  // What the composition holds so far, which is all there is to go by when its end never comes.
++  private _data = '';
++
 +  private _line: {
 +    line: string;
 +    before: Y.RelativePosition[];
@@ -40,11 +43,20 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
    private readonly _isRangeCompletelyInRoot = (range: Range) => {
      if (range.commonAncestorContainer.ownerDocument !== document) return false;
  
-@@ -42,6 +63,24 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -42,6 +66,33 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
    };
  
    private readonly _onBeforeInput = (event: InputEvent) => {
 +    // A keyboard may compose over words that are already there, and only this says which.
++    if (this._isComposing && event.inputType === 'insertCompositionText') this._data = event.data ?? '';
++    // An input method that sends no end: this is input it says is not composed.
++    if (this._isComposing && !event.isComposing && !event.inputType.includes('Composition')) {
++      if (this.holds) {
++        this._inputAfterNoEnd(event);
++        return;
++      }
++      this._drop();
++    }
 +    if (this._isComposing && !this._composed && event.inputType === 'insertCompositionText') {
 +      this._composed = true;
 +      const [target] = event.getTargetRanges();
@@ -65,13 +77,11 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
      const range = this.editor.rangeService.getNativeRange();
      if (
        this.editor.isReadonly ||
-@@ -141,51 +180,183 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -141,51 +192,279 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      }
    };
  
 -  private readonly _onCompositionEnd = async (event: CompositionEvent) => {
--    this._isComposing = false;
--    if (!this.editor.rootElement || !this.editor.rootElement.isConnected) {
 +  private _takeLine() {
 +    const { yText } = this.editor;
 +    const line = yText.toString();
@@ -87,8 +97,8 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +  private _hold(range: InlineRange | null) {
 +    if (!range || !this._line) {
 +      this._held = null;
-       return;
-     }
++      return;
++    }
 +    const { line, before, after } = this._line;
 +    const to = range.index + range.length;
 +    this._held = {
@@ -99,13 +109,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +      after: after.slice(range.index, to + 1),
 +    };
 +  }
- 
--    const range = this.editor.rangeService.getNativeRange();
--    if (
--      this.editor.isReadonly ||
--      !range ||
--      !this._isRangeCompletelyInRoot(range)
--    )
++
 +  /**
 +   * What the composed words change in what they were composed over, and where that is now. Only the letters that
 +   * differ are written, so that the rest keep their bold, their links and whatever others have typed among them.
@@ -125,19 +129,25 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +    if (/[\uDC00-\uDFFF]/.test(old[old.length - end] ?? '')) end--;
 +
 +    const now = (position: Y.RelativePosition) => Y.createAbsolutePositionFromRelativePosition(position, doc)?.index;
++    const letter = ({ item }: Y.RelativePosition) => `${item?.client}:${item?.clock}`;
++    const here = (from: number, to: number) =>
++      Array.from({ length: Math.max(0, to - from) }, (_, offset) => letter(Y.createRelativePositionFromTypeIndex(this.editor.yText, from + offset)));
++    if (old && data !== old) {
++      const first = now(held.before[0]);
++      const last = now(held.after[old.length]);
++      const taken = new Set(held.before.map(letter));
++      if (first !== undefined && last !== undefined && !here(first, last).some(one => taken.has(one))) {
++        return { range: { index: last, length: 0 }, data, caret: last + data.length };
++      }
++    }
 +    const replaced = old.length - start - end;
 +    const from = now(replaced ? held.before[start] : held.after[start]);
 +    const to = replaced ? now(held.after[old.length - end]) : from;
 +    if (from === undefined || to === undefined) return null;
 +    // Somebody else typed among the letters to be replaced: theirs stays, however few, and ours goes after it.
 +    // A letter is theirs by where it came from, not by what it is.
-+    const letter = ({ item }: Y.RelativePosition) => `${item?.client}:${item?.clock}`;
 +    const ours = new Set(held.before.slice(start, old.length - end).map(letter));
-+    const theirs =
-+      this.editor.yText.toString().slice(from, to) !== old.slice(start, old.length - end) &&
-+      Array.from({ length: to - from }, (_, offset) => Y.createRelativePositionFromTypeIndex(this.editor.yText, from + offset)).some(
-+        now => !ours.has(letter(now))
-+      );
++    const theirs = this.editor.yText.toString().slice(from, to) !== old.slice(start, old.length - end) && here(from, to).some(one => !ours.has(one));
 +    const range = theirs ? { index: to, length: 0 } : { index: from, length: Math.max(0, to - from) };
 +    const written = data.slice(start, data.length - end);
 +    return { range, data: written, caret: range.index + written.length + end };
@@ -177,14 +187,113 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +    return undefined;
 +  }
 +
++  // A composition is going on over letters of this line, or at a place in it.
++  get holds() {
++    return this._isComposing && !!this._held;
++  }
++
++  private _drop() {
+     this._isComposing = false;
+-    if (!this.editor.rootElement || !this.editor.rootElement.isConnected) {
++    this._composed = false;
++    this._held = null;
++  }
++
++  // Ends a composition the browser has not ended, as its end would have.
++  private _end() {
++    if (!this.holds) {
++      this._drop();
+       return;
+     }
++    this._onCompositionEnd(new CompositionEvent('compositionend', { data: this._composed ? this._data : '' })).catch(console.error);
++    return this.editor.waitForUpdate();
++  }
+ 
++  private _inputAfterNoEnd(event: InputEvent) {
+     const range = this.editor.rangeService.getNativeRange();
+-    if (
+-      this.editor.isReadonly ||
+-      !range ||
+-      !this._isRangeCompletelyInRoot(range)
+-    )
++    // Meant for another line: that one takes it.
++    if (!range || !this._isRangeCompletelyInRoot(range)) {
++      this._end()?.catch(console.error);
+       return;
++    }
++    event.preventDefault();
++    const { inputType } = event;
++    const data = event.data ?? event.dataTransfer?.getData('text/plain') ?? null;
++    this._end()
++      ?.then(() => {
++        const range = this.editor.getInlineRange();
++        if (range) transformInput<TextAttributes>(inputType, data, {} as TextAttributes, range, this.editor as never);
++      })
++      .catch(console.error);
++  }
+ 
+-    this.editor.rerenderWholeEditor();
+-    await this.editor.waitForUpdate();
++  // Words that have no place left in the note are handed to whoever offers them back to the person.
++  private _handOver(words: string) {
++    if (!words || words === this._held?.text) return;
++    window.dispatchEvent(new CustomEvent('hundredfold:unplaced-words', { detail: { words, doc: this.editor.yText.doc } }));
++  }
+ 
+-    const inlineRange = this._compositionInlineRange;
+-    if (!inlineRange) return;
++  // The line is being taken off the screen under a composition, which the browser then drops without an end: it was
++  // removed, turned into another kind of block or moved, or the note is being closed.
++  private _leave() {
++    if (!this.holds || !this._composed) return;
++    let type: Y.AbstractType<unknown> | null = this.editor.yText;
++    while (type && !type._item?.deleted) type = (type._item?.parent ?? null) as Y.AbstractType<unknown> | null;
++    const change = type || this.editor.isReadonly ? null : this._change(this._data);
++    if (change) this._write(new CompositionEvent('compositionend', { data: this._data }), change.range, change.data);
++    else this._handOver(this._data);
++    this._drop();
++  }
+ 
+-    event.preventDefault();
++  private readonly _onFocusOut = () => {
++    // After the browser has had the chance to end it itself.
++    setTimeout(() => {
++      const root = this.editor.rootElement;
++      const at = document.activeElement;
++      if (this._isComposing && root?.isConnected && !(at && at !== document.body && (at.contains(root) || root.contains(at)))) {
++        this._end()?.catch(console.error);
++      }
++    });
++  };
++
++  private readonly _onVisibilityChange = () => {
++    if (!this._isComposing || document.visibilityState !== 'hidden') return;
++    const at = document.activeElement;
++    const root = this.editor.rootElement;
++    if (this.holds && root && at instanceof HTMLElement && at.contains(root)) {
++      at.blur();
++      at.focus();
++    }
++    if (this._isComposing) this._end()?.catch(console.error);
++  };
++
 +  private readonly _onCompositionEnd = async (event: CompositionEvent) => {
 +    this._isComposing = false;
 +    const root = this.editor.rootElement;
-+    if (!root?.isConnected || this.editor.isReadonly) return;
++    if (!root?.isConnected) return;
++    if (this.editor.isReadonly) {
++      // Locked while it was being composed.
++      if (this._composed && this._held) this._handOver(event.data);
++      const stale = this._composed || this.editor.renderService.behind;
++      this._composed = false;
++      this._held = null;
++      if (stale) this.editor.rerenderWholeEditor();
++      return;
++    }
 +
 +    const native = this.editor.rangeService.getNativeRange();
 +    const inRoot = !!native && this._isRangeCompletelyInRoot(native);
-+
+ 
 +    // Nothing was composed: the caret only passed through a word. Drawing the line again would drop whatever has
 +    // been selected since, which also went unheard while the keyboard was composing. A line with an embed is drawn
 +    // again all the same, to make the embed what it was.
@@ -192,11 +301,9 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +    if (!this._composed && !behind && !root.querySelector('[data-v-embed="true"]')) {
 +      this._held = null;
 +      if (inRoot) this._onSelectionChange();
-       return;
++      return;
 +    }
- 
--    this.editor.rerenderWholeEditor();
--    await this.editor.waitForUpdate();
++
 +    // The line that was composed in is known by what it holds, so the words are written even when the caret
 +    // has already gone elsewhere, and the caret is then left where it went.
 +    const held = this._composed && !!this._held;
@@ -204,6 +311,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +
 +    // Where the browser has the caret, asked before the line is drawn again, and whether the line is still ours alone.
 +    const left = inRoot ? this.editor.toInlineRange(native) : null;
++    this._composed = false;
 +    const before = this._held;
 +    const alone = !!before && this.editor.yText.toString() === before.line;
 +
@@ -219,9 +327,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +        event.preventDefault();
 +        this._write(event, change.range, change.data);
 +      }
- 
--    const inlineRange = this._compositionInlineRange;
--    if (!inlineRange) return;
++
 +      await this.editor.waitForUpdate();
 +      if (!change) {
 +        const caret = behind && left && !this._isComposing ? this._moved(left) : null;
@@ -231,14 +337,13 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
 +      if (inRoot && !this._isComposing && before) {
 +        this.editor.setInlineRange(this._caret(left, before, event.data, change.caret, alone));
 +      }
- 
--    event.preventDefault();
++
 +      this.editor.slots.inputting.next(event.data ?? '');
 +    } finally {
 +      if (!inRoot) this.editor.rangeService.unlockSyncInlineRange();
 +    }
 +  };
- 
++
 +  private _write(event: CompositionEvent, range: InlineRange, data: string) {
 +    const replaced = range.length ? this._attributesAt(range.index) : undefined;
      const ctx: CompositionEndHookCtx<TextAttributes> = {
@@ -272,10 +377,11 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
    private readonly _onCompositionStart = (event: CompositionEvent) => {
      this._isComposing = true;
 +    this._composed = false;
++    this._data = '';
      if (!this.editor.rootElement) return;
      // embeds is not editable and it will break IME
      const embeds = this.editor.rootElement.querySelectorAll(
-@@ -196,11 +367,10 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -196,11 +475,10 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      });
  
      const range = this.editor.rangeService.getNativeRange();
@@ -291,17 +397,34 @@ index b48b07134effc0facde8ae660f58b4f6598da818..1e4b01c44a27fa28c11e05a219177e02
  
      this.editor.slots.inputting.next(event.data ?? '');
    };
+@@ -218,6 +496,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+     )
+       return;
+ 
++    this._data = event.data ?? this._data;
+     this.editor.slots.inputting.next(event.data ?? '');
+   };
+ 
+@@ -369,6 +648,9 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+       'keydown',
+       this._onKeyDown
+     );
++    this.editor.disposables.addFromEvent(document, 'focusout', this._onFocusOut);
++    this.editor.disposables.addFromEvent(document, 'visibilitychange', this._onVisibilityChange);
++    this.editor.disposables.add({ dispose: () => this._leave() });
+     if (rootElement) {
+       this.editor.disposables.addFromEvent(rootElement, 'click', this._onClick);
+     }
 diff --git a/src/inline/services/render.ts b/src/inline/services/render.ts
-index 0626ce347a78605fcdd19ea2d8d615746c896210..62533097ebf411079a61ccefd5c7bf00760a48f7 100644
+index 0626ce347a78605fcdd19ea2d8d615746c896210..37fee082f1661af5dab3c374b127d23fa884e981 100644
 --- a/src/inline/services/render.ts
 +++ b/src/inline/services/render.ts
-@@ -25,6 +25,13 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+@@ -25,6 +25,12 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
        );
      }
  
-+    // Drawing a line again takes the browser's composition out of it, and the composed words are then lost. What
-+    // others type meanwhile is in the note at once, and is drawn when the composition ends.
-+    if (this.editor.isComposing && !transaction.local) {
++    // A line being composed in is drawn when the composition ends. What others type is in the note at once.
++    if (this.editor.eventService.holds && !transaction.local) {
 +      this._behind = true;
 +      return;
 +    }
@@ -309,7 +432,7 @@ index 0626ce347a78605fcdd19ea2d8d615746c896210..62533097ebf411079a61ccefd5c7bf00
      this.render();
  
      const inlineRange = this.editor.inlineRange$.peek();
-@@ -74,6 +81,12 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+@@ -74,6 +80,12 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
      });
    };
  
@@ -322,7 +445,7 @@ index 0626ce347a78605fcdd19ea2d8d615746c896210..62533097ebf411079a61ccefd5c7bf00
    private _rendering = false;
    get rendering() {
      return this._rendering;
-@@ -83,6 +96,7 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+@@ -83,6 +95,7 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
      if (!this.editor.rootElement) return;
  
      this._rendering = true;

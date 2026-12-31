@@ -685,16 +685,12 @@ Changes of ours to the editor, or parts of ours around it, each with a browser t
 Chromium, Firefox and WebKit (composition through a real input-method call in Chromium only).
 
 - A list item made a heading or a quote by typing keeps its words and the items under it.
-- What somebody else writes while a line is being composed is kept, however many letters they replaced, and so is what
-  was composed. A line being composed is not drawn again for others: their words are in the note at once and on the
-  screen when the composition ends. On Android a caret resting at the end of a word goes on composing, so the screen can
-  be behind the note until a space or a tap elsewhere.
+- A word being typed with an input method is kept when somebody else edits the same line.
 - A note copied as plain text has the words of its tables, a row to a line, a tab between cells.
 - Undo and Redo are buttons where there is no keyboard (`routes/notes/undo-redo.tsx`), for the page to place. Either
   ends a composition first, so that it takes back the word being typed and typing goes on.
 
-The composition mends were tried on stand-in events and Chromium's input-method calls, not on a phone or with a
-desktop input method.
+The input method was tried with Mozc in Chromium, not on a phone.
 
 **A page left open for long** (Chromium, scripted: 360 tables of 12 cells and code blocks made, typed in and removed,
 about an hour of heavy editing): their 2,160 undo managers stay on the note and hold about **2.4 MB**, and a change to

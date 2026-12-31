@@ -185,8 +185,9 @@ Nothing shows a note until this stage is reviewed.
       memory only, never in the browser's storage (FR-032). Tests: online at the same moment; ten minutes offline; the block
       replaced by a change of kind and not removed.
       Mended ahead of the page, and the long-open page measured ([research.md](research.md) section 10, "Mended before
-      the note page"): the list item that lost its text, the composition that wrote over somebody else, table words in
-      copied plain text, Undo and Redo as buttons and `pnpm dev`.
+      the note page"): the list item that lost its text, words being typed with an input method, table words in copied
+      plain text, Undo and Redo as buttons and `pnpm dev`. The page offers back what the editor's `onUnplaced` hands it:
+      a word that was being typed when its block was removed or turned into another, or the note locked.
       After a refused update (too large, a bad id; not `busy`) the page reloads before it writes again, since nothing later
       of the old one is taken. What the gateway never confirmed is offered to copy. A note that can take no new writer (4429) is
       still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).

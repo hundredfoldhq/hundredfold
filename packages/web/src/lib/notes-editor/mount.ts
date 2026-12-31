@@ -28,6 +28,11 @@ export interface NoteEditorOptions {
   mode: 'page' | 'canvas'
   readOnly: boolean
   dark: boolean
+  /**
+   * Told of words that were being typed with an input method when their place went: the block was removed or turned
+   * into another, or the note was locked. They are in the note nowhere, so the screen has to offer them.
+   */
+  onUnplaced?(words: string): void
 }
 
 export interface NoteEditor {
@@ -100,10 +105,19 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
   copyAndCut(std, host)
 }
 
+/** Passes on what the editor could put nowhere (see our patch to its composition handling). */
+function unplacedWords(doc: Y.Doc, tell: NoteEditorOptions['onUnplaced']): () => void {
+  const listen = (event: Event) => {
+    const { words, doc: from } = (event as CustomEvent<{ words: string; doc: unknown }>).detail
+    if (from === doc) tell?.(words)
+  }
+  window.addEventListener('hundredfold:unplaced-words', listen)
+  return () => window.removeEventListener('hundredfold:unplaced-words', listen)
+}
+
 /**
- * Ends a word still being composed, which puts it in the note, and leaves the caret and the keyboard where they are.
- * A line must not be drawn again under a composition: the browser drops it there without a word, and nothing typed
- * afterwards reaches the note. A phone's keyboard composes nearly all the time.
+ * Ends a word still being composed, which puts it in the note, and leaves the caret and the keyboard where they are:
+ * what a button changes is then changed under no composition. A phone's keyboard composes nearly all the time.
  */
 function compositions(host: HTMLElement): () => void {
   let composing = false
@@ -173,6 +187,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   if (mode === 'edgeless') keepPastedAddresses(std)
   // After the above, so that a read-only note is asked first.
   if (options.readOnly) holdStill(std, host)
+  const stopUnplaced = unplacedWords(options.doc, options.onUnplaced)
   render(std, host, container)
 
   const history = historyOf(store, host, options.readOnly, () => mounted)
@@ -187,6 +202,8 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       // Removing the host is what unmounts the scope. If the caller's element has already left the document,
       // that happened then.
       host.remove()
+      // After the removal, which is when a word still being composed is written or handed over.
+      stopUnplaced()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
       releaseStyles()
