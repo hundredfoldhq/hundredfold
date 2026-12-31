@@ -22,6 +22,12 @@ export function chooseNotes(next: Partial<Choice>): void {
   for (const listener of listeners) listener()
 }
 
+/** A folder opened is where New goes. Closing the one that holds that choice steps it out; closing another leaves it. */
+export function chooseFolder(path: string, open: boolean): void {
+  if (open) return chooseNotes({ folder: path })
+  if (choice.folder === path || choice.folder.startsWith(`${path}/`)) chooseNotes({ folder: path.split("/").slice(0, -1).join("/") })
+}
+
 /** A board member does not get agents' notes (FR-018), so theirs is never the Agents filter. */
 export function useNoteChoice(member: boolean): Choice {
   const chosen = useSyncExternalStore(subscribe, () => choice)

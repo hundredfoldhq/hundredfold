@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, alpha, intoNotes, open, row, seedNotes, shown, sidebar, tab, tabsOf, writeNote } from './notes-app'
+import { DESKTOP, PHONE, alpha, intoNotes, open, row, seedNotes, shown, sidebar, tab, tabsOf, writeNote } from './notes-app'
 
 test.beforeEach(seedNotes)
 
@@ -27,6 +27,29 @@ const fold = (page: Page, name: string | RegExp) => sidebar(page).getByRole('but
 const overview = (page: Page) => page.locator('[data-notes-overview]')
 const cards = (page: Page) => overview(page).locator('[data-note-card]')
 const fileRows = (page: Page) => overview(page).locator('tbody tr')
+
+test.describe('an agent note\'s file while a save fails', () => {
+  for (const [where, viewport] of [['a phone', PHONE], ['the desktop', DESKTOP]] as const) {
+    test(`is still edited on ${where}: the message takes room of its own`, async ({ browser }) => {
+      const { context, page } = await open(browser, { viewport, at: '/notes/all/n/product/alpha' })
+      await page.route('**/api/notes', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: 'no' } }) : route.fallback()))
+      const edit = page.getByRole('button', { name: 'Edit Markdown' })
+
+      await edit.click()
+      await page.getByRole('textbox', { name: 'Note body' }).fill('Words that do not arrive.')
+      await page.getByRole('textbox', { name: 'Note body' }).press('Escape')
+      const banner = page.getByRole('alert', { name: 'Note save paused' })
+      await expect(banner).toBeVisible()
+
+      const said = (await banner.boundingBox())!
+      const button = (await edit.boundingBox())!
+      expect(said.y + said.height).toBeLessThanOrEqual(button.y)
+      await edit.click()
+      await expect(page.getByRole('textbox', { name: 'Note body' })).toHaveValue('Words that do not arrive.')
+      await context.close()
+    })
+  }
+})
 
 test.describe('the one list', () => {
   test('holds the reader\'s own, shared and agents\' notes; folders open in place and stay as left', async ({ browser }) => {

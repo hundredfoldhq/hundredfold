@@ -11,7 +11,7 @@ import { walkNoteList } from "./list-keys"
 import { noteAt, noteHref, noteTabId } from "./note-address"
 import { NOTE_ICONS, NOTE_LOOK_NAMES } from "./note-icon"
 import { folderOfFile, folderTree, foldersDownTo, newestFirst, type FolderNode, type NoteFilter, type ShelfId, type ShelfNote } from "./shelf-list"
-import { chooseNotes, loadFolds, saveFolds, useNoteChoice } from "./shelf-state"
+import { chooseFolder, chooseNotes, loadFolds, saveFolds, useNoteChoice } from "./shelf-state"
 import { useShelves, type ShelfState } from "./use-shelves"
 
 const FILTERS: { value: NoteFilter; label: string }[] = [
@@ -35,20 +35,20 @@ const NOTHING: Record<ShelfId, string> = {
 }
 
 /** What the reader opened by looking: the open note's shelf and folders, and a folder named by the address. */
-function useRevealed(keys: string[]) {
+function useRevealed(openId: string | null, keys: string[]) {
   const signature = keys.join("\n")
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set(keys))
   useEffect(() => {
     if (signature) setRevealed(new Set(signature.split("\n")))
-  }, [signature])
+  }, [openId, signature])
   const forget = (key: string) => setRevealed((now) => new Set([...now].filter((one) => one !== key)))
   return { revealed, forget }
 }
 
 /** Folded and open, as left on this device; what holds the open note opens by itself. */
-function useFolds(reveal: string[]) {
+function useFolds(openId: string | null, reveal: string[]) {
   const [folds, setFolds] = useState(loadFolds)
-  const { revealed, forget } = useRevealed(reveal)
+  const { revealed, forget } = useRevealed(openId, reveal)
   const isOpen = (key: string, openByDefault: boolean) => revealed.has(key) || (folds[key] ?? openByDefault)
   const set = (key: string, open: boolean) => {
     const next = { ...folds, [key]: open }
@@ -252,7 +252,7 @@ function AgentShelf({ state, folds, alone, openId, touch }: ShelfProps) {
           openByDefault={alone}
           openId={openId}
           touch={touch}
-          onFolder={(path, nowOpen) => chooseNotes({ folder: nowOpen ? path : "" })}
+          onFolder={chooseFolder}
         />
       ))}
     </section>
@@ -325,7 +325,7 @@ export function NoteShelves({ touch = false, folder = null, className }: {
   const [query, setQuery] = useState("")
   const { mine, shared, agents } = useShelves(query.trim())
   const { openId, reveal } = useOpenNote(mine.notes, folder)
-  const folds = useFolds(reveal)
+  const folds = useFolds(openId, reveal)
   const shows = (shelf: ShelfId) => filter === "all" || filter === shelf
   const props = { folds, openId, touch, alone: filter !== "all" }
 

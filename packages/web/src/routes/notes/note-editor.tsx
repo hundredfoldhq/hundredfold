@@ -318,6 +318,32 @@ export function NoteEditor({
         </div>
       </header>
 
+      {(editor.phase === "conflict" || editor.phase === "error") && (
+        <Banner
+          level={editor.phase === "conflict" ? "warning" : "error"}
+          aria-label={editor.phase === "conflict" ? "Note changed elsewhere" : "Note save paused"}
+          // Over the typing it floats, so as not to shift it, and its soft ground sits on an opaque one. Over a file it
+          // takes room of its own: floating, it would cover Edit Markdown.
+          className={cn(
+            "z-20 mx-auto max-w-[680px] bg-overlay p-3 shadow-overlay",
+            editing ? "absolute inset-x-4 top-14 @xl/note:top-16" : "mt-1 w-[calc(100%-2rem)] shrink-0",
+            editor.phase === "conflict" ? "bg-[linear-gradient(var(--warning-soft),var(--warning-soft))]" : "bg-[linear-gradient(var(--danger-soft),var(--danger-soft))]",
+          )}
+          action={editor.phase === "conflict" ? (
+            <div className="flex shrink-0 gap-1">
+              <Button variant="ghost" size="sm" aria-label="Reload remote note" onClick={() => { void editor.reload() }}>
+                Reload
+              </Button>
+              <Button variant="secondary" size="sm" aria-label="Overwrite remote note" onClick={() => { void editor.overwrite() }}>
+                Overwrite
+              </Button>
+            </div>
+          ) : undefined}
+        >
+          {editor.message}
+        </Banner>
+      )}
+
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-36 pt-3 @xl/note:px-10 @xl/note:pb-32 @xl/note:pt-5">
         {editing ? (
           <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col px-2">
@@ -348,30 +374,6 @@ export function NoteEditor({
           <NoteFile path={note.path} updatedAt={note.updatedAt} title={editor.draft.title} body={editor.draft.body} isDark={isDark} onEdit={() => startEditing("end")} />
         )}
       </div>
-
-      {(editor.phase === "conflict" || editor.phase === "error") && (
-        <Banner
-          level={editor.phase === "conflict" ? "warning" : "error"}
-          aria-label={editor.phase === "conflict" ? "Note changed elsewhere" : "Note save paused"}
-          // It floats over the note, so its soft ground sits on an opaque one.
-          className={cn(
-            "absolute inset-x-4 top-14 z-20 mx-auto max-w-[680px] bg-overlay p-3 shadow-overlay @xl/note:top-16",
-            editor.phase === "conflict" ? "bg-[linear-gradient(var(--warning-soft),var(--warning-soft))]" : "bg-[linear-gradient(var(--danger-soft),var(--danger-soft))]",
-          )}
-          action={editor.phase === "conflict" ? (
-            <div className="flex shrink-0 gap-1">
-              <Button variant="ghost" size="sm" aria-label="Reload remote note" onClick={() => { void editor.reload() }}>
-                Reload
-              </Button>
-              <Button variant="secondary" size="sm" aria-label="Overwrite remote note" onClick={() => { void editor.overwrite() }}>
-                Overwrite
-              </Button>
-            </div>
-          ) : undefined}
-        >
-          {editor.message}
-        </Banner>
-      )}
 
       <NoteMic offered={editing} onTranscript={insertDictation} />
     </section>

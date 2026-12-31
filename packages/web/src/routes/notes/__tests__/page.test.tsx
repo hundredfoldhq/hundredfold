@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { MemoryRouter, useLocation } from "react-router-dom"
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -83,6 +83,9 @@ const folders = [
   { path: "research", name: "research", count: 1 },
 ]
 
+/** A third note, in a folder inside `product`. */
+const withDeep = [...summaries, { ...summaries[0]!, path: "knowledge/product/deep/plan.md", title: "Deep plan", folder: "product/deep", revision: "revision-d" }]
+
 /** A stand-in for `GET /api/human-notes`, which the gateway does not answer yet. */
 const person = (id: string, title: string, more: Partial<HumanNote> = {}): HumanNote => ({
   id, title, folder: "", updatedAt: "2026-07-12T10:00:00.000Z", preview: `${title}, in a line.`, hasCanvas: false, role: "owner", ...more,
@@ -143,7 +146,10 @@ const sidebar = () => screen.getByRole("complementary", { name: "Notes" })
 const noteRow = (name: RegExp) => within(sidebar()).findByRole("link", { name })
 const address = () => screen.getByTestId("location").textContent
 
+let goTo: NavigateFunction
+
 function LocationProbe() {
+  goTo = useNavigate()
   const location = useLocation()
   return <output data-testid="location">{location.pathname}{location.search}</output>
 }
@@ -255,6 +261,20 @@ describe("the sidebar's one list", () => {
     // It can be folded again while the note is still open.
     fireEvent.click(fold(/Agents’ notes/))
     expect(within_().queryByRole("link", { name: /Interview notes/ })).toBeNull()
+  })
+
+  it("shows the note brought to the front again, though it is filed beside the one before", async () => {
+    const beside = { ...summaries[0]!, path: "knowledge/product/voice.md", title: "Voice and tone", revision: "revision-v" }
+    mocks.listNotes.mockResolvedValue({ notes: [...summaries, beside], folders })
+    renderPage("/notes/all/n/product/principles")
+    await noteRow(/Product principles/)
+    fireEvent.click(fold(/Agents’ notes/))
+    expect(within_().queryByRole("link", { name: /Voice and tone/ })).toBeNull()
+
+    // As pressing its tab does.
+    act(() => { void goTo("/notes/all/n/product/voice") })
+
+    expect((await noteRow(/Voice and tone/)).getAttribute("aria-current")).toBe("page")
   })
 
   it("opens the note pressed at its own address, and can be dragged to a tab", async () => {
@@ -403,6 +423,22 @@ describe("New note", () => {
     fireEvent.click(newNote()!)
 
     await waitFor(() => expect(mocks.createNote).toHaveBeenCalledWith({ title: "New Note", body: "" }))
+  })
+
+  // Alone, every folder starts open, so the first press on one closes it.
+  it.each([
+    ["another folder is closed", ["research", "research", "product"], "research"],
+    ["the chosen folder is closed, for the one that holds it", ["deep", "deep", "deep"], "product"],
+    ["a folder holding the chosen one is closed, for the top", ["deep", "deep", "product"], undefined],
+  ])("keeps New where the reader is when %s", async (_when, presses, folder) => {
+    mocks.listNotes.mockResolvedValue({ notes: withDeep, folders: [...folders, { path: "product/deep", name: "deep", count: 1 }] })
+    renderPage()
+    await within(await screen.findByRole("complementary", { name: "Notes" })).findByRole("button", { name: /Agents’ notes\s*3/ })
+    choose("Agents")
+    for (const name of presses) fireEvent.click(fold(name))
+    fireEvent.click(newNote()!)
+
+    await waitFor(() => expect(mocks.createNote).toHaveBeenCalledWith({ title: "New Note", body: "", ...(folder ? { folder } : {}) }))
   })
 
   describe("when refused", () => {
