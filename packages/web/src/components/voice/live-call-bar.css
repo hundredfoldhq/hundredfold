@@ -20,3 +20,32 @@ body:has(.live-call-bar) [data-shell="root"] {
 body:has(.live-call-bar) [data-shell="root"] > * {
   --safe-top: 0px;
 }
+
+.live-call-row {
+  padding-inline: 12px;
+}
+
+/*
+ * The desktop shell, where the window buttons are part of the page. The bar is the window's top row: it steps clear of
+ * the buttons, and what the frame below cut out or stepped over for them is not needed while it stands there.
+ */
+@media (min-width: 701px) {
+  html[data-window-chrome] .live-call-row {
+    padding-left: max(12px, var(--window-controls-inset-left));
+    padding-right: max(12px, var(--window-controls-inset-right));
+  }
+  html[data-window-chrome="macos-overlay"] body:has(.live-call-bar) nav[aria-label="Primary"] {
+    padding-top: 4px;
+  }
+}
+
+html[data-window-chrome] body:has(.live-call-bar) :is([data-window-buttons-cutout], [data-window-controls-cutout]) {
+  display: none;
+}
+
+html[data-window-chrome] body:has(.live-call-bar) [data-shell="root"] > * {
+  --window-controls-notch: 0px;
+  --window-controls-cutout-width: 0px;
+  --window-cutout-clear: 0px;
+  --window-card-top: 8px;
+}

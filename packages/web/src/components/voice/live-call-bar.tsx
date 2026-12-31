@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useRunningCall } from '@/components/chat/use-voice'
 import { isHeld, VoiceControl } from '@/components/chat/voice-control'
 import { sessionPath } from '@/components/chat/chat-route-helpers'
+import { loneLabelGrowClass, WindowDragSpace } from '@/components/shell/window-chrome/drag-space'
+import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
 import { Waveform } from '@/components/ui/icon'
 import { cleanPreview } from '@/lib/clean-preview'
 import { raiseNotice } from '@/lib/notices'
@@ -35,15 +37,16 @@ function LiveCallBar({ call }: { call: LiveCall }) {
       aria-label="Voice call"
       data-live-call
       data-state={voice.phase}
+      {...dragRegionProps()}
       className="live-call-bar z-40 flex items-end border-b border-[var(--separator)] bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
     >
-      <div className="flex h-[var(--live-call-height)] w-full items-center gap-2 px-[max(12px,var(--window-controls-inset-right,0px))]">
+      <div {...dragRegionProps()} className="live-call-row flex h-[var(--live-call-height)] w-full items-center gap-2">
         <button
           type="button"
           data-live-call-open
           disabled={call.sessionId === null}
           onClick={() => { if (call.sessionId) void navigate(sessionPath(call.sessionId)) }}
-          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 border-none bg-transparent p-0 text-left text-inherit disabled:cursor-default"
+          className={`${loneLabelGrowClass()} flex h-full min-w-0 cursor-pointer items-center gap-2 border-none bg-transparent p-0 text-left text-inherit disabled:cursor-default`}
         >
           <Waveform className="size-5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">
@@ -51,6 +54,8 @@ function LiveCallBar({ call }: { call: LiveCall }) {
             <span className="block truncate text-caption1 opacity-80" role="status">Voice call · {status}</span>
           </span>
         </button>
+        {/* In a window with no title bar of its own this row is one: its empty part moves the window. */}
+        <WindowDragSpace />
         {control ? <VoiceControl voice={voice} withEnd={false} /> : null}
         {/* Said in a word: a bare cross would read as putting the bar away. */}
         <button

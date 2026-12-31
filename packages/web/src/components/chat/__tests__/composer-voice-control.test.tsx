@@ -1,4 +1,4 @@
-import { act, render, renderHook } from '@testing-library/react'
+import { act, fireEvent, render, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { endLiveCall, useCallOnScreen } from '@/lib/voice/live-call'
 import { fakeCall } from '@/test/fake-voice-call'
@@ -38,6 +38,38 @@ describe('ComposerVoiceControl', () => {
     expect(onScreen.result.current).toBe(true)
     view.unmount()
     expect(onScreen.result.current).toBe(false)
+  })
+
+  it('ends a held talk when the button goes away, changes call or is hidden', () => {
+    const see = stubObserver()
+    const talking = (id: string) => {
+      let call!: ReturnType<typeof fakeCall>
+      act(() => { call = fakeCall(id, 'push-to-talk') })
+      act(() => call.dispatch({ type: 'resumed' }))
+      return call
+    }
+    const held = (call: ReturnType<typeof fakeCall>): UseVoice => ({ ...voiceFor(call), mode: 'push-to-talk' })
+    const press = (view: ReturnType<typeof render>) => fireEvent.pointerDown(view.container.querySelector('[data-voice-control]')!)
+
+    const gone = talking('s1')
+    const first = render(<ComposerVoiceControl voice={held(gone)} sessionId="s1" />)
+    press(first)
+    first.unmount()
+    expect(gone.presses.slice(0, 2)).toEqual(['down', 'up'])
+
+    const left = talking('s2')
+    const second = render(<ComposerVoiceControl voice={held(left)} sessionId="s2" />)
+    press(second)
+    // The same button, now on another chat's controller: the release would go to the wrong one.
+    second.rerender(<ComposerVoiceControl voice={held(null as never)} sessionId="s3" />)
+    expect(left.presses[1]).toBe('up')
+    second.unmount()
+
+    const folded = talking('s4')
+    const third = render(<ComposerVoiceControl voice={held(folded)} sessionId="s4" />)
+    press(third)
+    see(false)
+    expect(folded.presses).toContain('up')
   })
 
   it('shows nothing of the call for another chat\'s control', () => {

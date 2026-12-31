@@ -14,6 +14,7 @@ import { raiseNotice } from "@/lib/notices"
 import { useSessions, usePinnedSessions, useSessionCounts, useSessionSearch, useUpdateSession, useDeleteSession, useBulkDeleteSessions, useDuplicateSession, useArchiveSession, useUnarchiveSession, useStopSession } from "@/hooks/use-sessions"
 import { usePins, useTogglePin } from "@/hooks/use-pins"
 import { useCallChat } from "@/components/voice/use-call-chat"
+import { VoiceRowMark } from "@/components/voice/voice-row-mark"
 import { useLiveCallSessionId } from "@/lib/voice/live-call"
 import {
   ContextMenu,
@@ -198,6 +199,7 @@ interface SessionRowProps {
   selectedId: string | null
   readSessions: Set<string>
   pinnedSessions: Set<string>
+  voiceSessionId?: string | null
   renamingSessionId: string | null
   renameCancelledRef: React.MutableRefObject<boolean>
   fixTitle: (title: string | undefined, employee: string | undefined) => string
@@ -223,6 +225,7 @@ const SessionRow = React.memo(function SessionRow({
   selectedId,
   readSessions,
   pinnedSessions,
+  voiceSessionId,
   renamingSessionId,
   renameCancelledRef,
   fixTitle,
@@ -332,6 +335,7 @@ const SessionRow = React.memo(function SessionRow({
             </span>
           )}
           <SessionDepartmentBadge department={session.scopeDepartment} />
+          {voiceSessionId === session.id ? <VoiceRowMark /> : null}
           {isPinned ? (
             <Pin className="size-3 shrink-0 text-[var(--text-tertiary)] transition-opacity group-hover/session:lg:opacity-0 group-has-[[data-menu-open]]/session:lg:opacity-0" />
           ) : null}
@@ -387,6 +391,7 @@ interface EmployeeRowProps {
   selectedId: string | null
   readSessions: Set<string>
   pinnedSessions: Set<string>
+  voiceSessionId?: string | null
   expanded: Record<string, boolean>
   renamingSessionId: string | null
   renameCancelledRef: React.MutableRefObject<boolean>
@@ -413,6 +418,7 @@ const EmployeeRow = React.memo(function EmployeeRow({
   selectedId,
   readSessions,
   pinnedSessions,
+  voiceSessionId,
   expanded,
   renamingSessionId,
   renameCancelledRef,
@@ -457,6 +463,7 @@ const EmployeeRow = React.memo(function EmployeeRow({
     selectedId,
     readSessions,
     pinnedSessions,
+    voiceSessionId,
     renamingSessionId,
     renameCancelledRef,
     fixTitle,
@@ -520,6 +527,8 @@ const EmployeeRow = React.memo(function EmployeeRow({
                   <span className="shrink-0 tabular-nums">
                     {sessionCount === 1 ? "1 chat" : `${sessionCount} chats`}
                   </span>
+                  {/* Folded, the group's row is all there is of the chat in voice mode. */}
+                  {!(isExpanded && loadedCount > 1) && empSessions.some((s) => s.id === voiceSessionId) ? <VoiceRowMark /> : null}
                   {isPinned ? (
                     <Pin className="size-3 shrink-0 text-[var(--text-tertiary)]" />
                   ) : null}

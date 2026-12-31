@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -55,6 +55,8 @@ const marks = () => screen.queryAllByRole('img', { name: 'In voice mode' })
 
 beforeEach(() => {
   localStorage.clear()
+  // The view with no per-agent groups, so a chat is drawn once.
+  localStorage.setItem('hundredfold-sidebar-focus-mode', 'focused')
   data.sessions = [chat('s1', 'Alpha chat', 1), chat('s2', 'Bravo chat', 2)]
   data.pins = new Set()
   data.pin.mockClear()
@@ -92,6 +94,19 @@ describe('the chat list during a voice call', () => {
     renderSidebar()
     act(() => { fakeCall('h') })
     expect(order('Chat a', 'Chat h')).toEqual(['Chat h', 'Chat a'])
+  })
+
+  it("marks the chat inside its agent's group, on the group's row while folded and on its own once open", () => {
+    data.sessions = [chat('s1', 'Alpha chat', 1), chat('s2', 'Bravo chat', 2)].map((s) => ({ ...s, employee: 'writer' }))
+    localStorage.setItem('hundredfold-sidebar-focus-mode', 'all')
+    renderSidebar()
+    act(() => { fakeCall('s2') })
+    // Under Pinned, and on the folded group.
+    expect(marks()).toHaveLength(2)
+    fireEvent.click(screen.getByText('2 chats'))
+    // Under Pinned, and on the chat's own row in the open group.
+    expect(marks()).toHaveLength(2)
+    expect(screen.getByText('2 chats').closest('button')!.querySelector('[data-voice-row-mark]')).toBeNull()
   })
 
   it('fetches the chat when the loaded list does not reach back to it', async () => {

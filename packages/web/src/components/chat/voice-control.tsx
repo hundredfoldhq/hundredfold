@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { UseVoice } from './use-voice'
 import type { VoicePhase } from '@/lib/voice/state'
 import { voiceLog } from '@/lib/voice-log'
@@ -160,7 +161,21 @@ function pressProps(voice: UseVoice, held: boolean) {
   }
 }
 
+/**
+ * A held button that goes away (the reader moved on) never hears the release, and the call now outlives it: whatever
+ * was being said ends there. `pttUp` does nothing when nothing is held.
+ */
+function useReleaseWithButton(voice: UseVoice): void {
+  const held = voice.enabled && isHeld(voice)
+  useEffect(() => {
+    const controller = voice.controller
+    if (!held || !controller) return
+    return () => controller.pttUp()
+  }, [voice.controller, held])
+}
+
 export function VoiceControl({ voice, withEnd = true }: { voice: UseVoice; withEnd?: boolean }) {
+  useReleaseWithButton(voice)
   if (!voice.enabled) return null
   const view = voiceControlView(voice)
   const label = voiceControlLabel(voice)

@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Notices } from '@/components/ui/notices'
 import { endLiveCall, liveCall, showingCall } from '@/lib/voice/live-call'
+import { queryKeys } from '@/lib/query-keys'
 import { fakeCall } from '@/test/fake-voice-call'
 import { findNotice, noticeTitles } from '@/test/notices'
 import { LiveCallHost } from '../live-call-bar'
@@ -16,7 +17,7 @@ function Where() {
 }
 
 function renderHost() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/todos']}>
@@ -28,9 +29,15 @@ function renderHost() {
   )
 }
 
+let client: QueryClient
+
 const bar = () => screen.queryByRole('region', { name: 'Voice call' })
 
-afterEach(() => { act(() => endLiveCall()) })
+/** Marks left by a test would read to the next as a control still showing its call. */
+const marks: Array<() => void> = []
+const onScreen = () => { marks.push(showingCall()) }
+
+afterEach(() => { act(() => { endLiveCall(); marks.splice(0).forEach((release) => release()) }) })
 
 describe('the call bar', () => {
   it('is absent with no call running', () => {
@@ -56,6 +63,15 @@ describe('the call bar', () => {
     expect(bar()).toBeNull()
     act(() => release())
     expect(bar()).not.toBeNull()
+  })
+
+  it('takes a new name for the chat when the chat is renamed', async () => {
+    renderHost()
+    act(() => { fakeCall('s1') })
+    expect(await screen.findByText('Release plan')).toBeTruthy()
+    getSession.mockResolvedValueOnce({ id: 's1', title: 'Launch notes' })
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.sessions.all }))
+    expect(await screen.findByText('Launch notes')).toBeTruthy()
   })
 
   it('leads back to the chat without touching the call', () => {
@@ -89,6 +105,18 @@ describe('the call bar', () => {
     expect(screen.getAllByRole('button', { name: 'End voice mode' })).toHaveLength(1)
   })
 
+  it('ends a held talk when the bar goes while the button is down', () => {
+    renderHost()
+    let call!: ReturnType<typeof fakeCall>
+    act(() => { call = fakeCall('s1', 'push-to-talk') })
+    act(() => call.dispatch({ type: 'resumed' }))
+    fireEvent.pointerDown(bar()!.querySelector('[data-voice-control]')!)
+    act(onScreen)
+    expect(bar()).toBeNull()
+    // Releasing twice is harmless: the controller ignores a release with nothing held.
+    expect(call.presses.slice(0, 2)).toEqual(['down', 'up'])
+  })
+
   it('ends the call when the signed-in app goes away', () => {
     const view = renderHost()
     let call!: ReturnType<typeof fakeCall>
@@ -109,7 +137,7 @@ describe('the call bar', () => {
     renderHost()
     let call!: ReturnType<typeof fakeCall>
     act(() => { call = fakeCall('s1') })
-    act(() => { showingCall() })
+    act(onScreen)
     act(() => call.dispatch({ type: 'failed', message: 'The connection could not be restored.' }))
     expect(noticeTitles()).not.toContain('Voice mode ended')
   })
