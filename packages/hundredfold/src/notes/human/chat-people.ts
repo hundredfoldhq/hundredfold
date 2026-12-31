@@ -147,7 +147,7 @@ const GOOGLE_ACTORS: ReadonlySet<string> = new Set(["google", "google-calendar"]
  * The calendar's run and repeating Todo actors are not here: each stands for whoever caused it.
  */
 const GATEWAY_ACTORS: ReadonlySet<string> = new Set([
-  "reconciler", "park-expiry", "policy:dependency-release", "policy:account-removal", "availability-resume", "todo-recovery",
+  "reconciler", "park-expiry", "policy:trust", "policy:dependency-release", "policy:account-removal", "availability-resume", "todo-recovery",
   "quiet-watch", "dispatch-schedule", "board-walk", "placer", "personal-board", "child-settle-wake", "hundredfold", "migration",
 ]);
 

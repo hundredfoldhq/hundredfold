@@ -364,12 +364,31 @@ describe("a chat the gateway starts", () => {
     const gateways = [
       RECONCILER_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR, ACCOUNT_REMOVAL_ACTOR, AVAILABILITY_RESUME_ACTOR,
       TODO_RECOVERY_ACTOR, QUIET_WATCH_ACTOR, BOARD_WALK_ACTOR, DISPATCH_SCHEDULE_ACTOR, RETIRED_APPROVAL_AUTHOR,
-      "placer", "personal-board", "child-settle-wake", "hundredfold",
+      "placer", "personal-board", "child-settle-wake", "hundredfold", "policy:trust",
     ];
     expect(Object.fromEntries(gateways.map((actor) => [actor, by(actor)]))).toEqual(Object.fromEntries(gateways.map((actor) => [actor, ["nobody"]])));
     for (const raw of ["a-new-sweeper", "hook:on-todo", "calendar", "run:run_unknown", "system", null]) expect(by(raw), String(raw)).toEqual(["unrecorded"]);
     // A gateway name on an agent's own write is that agent's, which names no chat.
     expect(by("board-walk", "employee")).toEqual(["unrecorded"]);
+  });
+
+  it("set off by a run or a repeating Todo has whoever is behind that run's chat or set the series", async () => {
+    const runs = await import("../../../calendar/runs/store.js");
+    const { noteSeriesCause } = await import("../../../calendar/causes.js");
+    const store = await import("../../../work-items/store.js");
+    const asked = registry.createSession({
+      engine: "claude", source: "web", sourceRef: "run-chat", people: ["user:usr_rory"], noteBehind: sessionPeople.asNoteBehind(["user:usr_rory"]),
+    }).id;
+    const run = runs.insertRun(h.db, { owner: "@operator", trigger: "manual", status: "applied", fingerprint: "f", startedAt: new Date().toISOString() } as never);
+    runs.updateRun(h.db, run, { sessionId: asked });
+    expect([...people.noteBehindActor(h.db, { kind: "system", raw: `run:${run}` })]).toEqual(["user:usr_rory"]);
+    h.db.prepare(
+      `INSERT INTO calendar_series (id, owner, board, template, rule, kind, starts_on, owed_from, created_by, created_at, updated_at)
+       VALUES ('ser_weekly', '@operator', 'general', '{}', '{}', 'must_do', '2030-01-07', '2030-01-07', 'x', 'x', 'x')`,
+    ).run();
+    noteSeriesCause(h.db, "ser_weekly", "@operator", { raw: "user:usr_weekly", kind: "member", member: "usr_weekly" });
+    const todoId = store.createWorkItem({ title: "Water the plants", department: "ops", source: "connector", sourceRef: "calendar-series:ser_weekly:2030-01-07" }).id;
+    expect([...people.noteBehindActor(h.db, { kind: "system", raw: "calendar", todoId })]).toEqual(["user:usr_weekly"]);
   });
 
   it("set off by a Todo a connector or a job made has whoever wrote it, and nobody to name where that was not kept", async () => {

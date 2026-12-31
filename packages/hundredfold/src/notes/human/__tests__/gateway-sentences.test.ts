@@ -96,6 +96,23 @@ describe("a child closed for the operator by a chat", () => {
   });
 });
 
+describe("a repeating Todo the calendar closed with a note", () => {
+  it("has whoever set the series behind the sentence that quotes it", async () => {
+    const { noteSeriesCause } = await import("../../../calendar/causes.js");
+    h.db.prepare(
+      `INSERT INTO calendar_series (id, owner, board, template, rule, kind, starts_on, owed_from, created_by, created_at, updated_at)
+       VALUES ('ser_daily', '@operator', 'general', '{}', '{}', 'must_do', '2030-01-07', '2030-01-07', 'x', 'x', 'x')`,
+    ).run();
+    noteSeriesCause(h.db, "ser_daily", "@operator", { raw: "user:usr_daily", kind: "member", member: "usr_daily" });
+    const parent = todo([ANA], { status: "blocked", assignee: "alice" });
+    const child = todo([BEN], { parentId: parent, status: "in_review", source: "connector", sourceRef: "calendar-series:ser_daily:2030-01-07" });
+    const { transition } = await import("../../../work-items/transitions.js");
+    transition(child, "done", "calendar", { detail: { note: "Skipped" } });
+    await flush(parent, { unavailable: "unused" });
+    expect(gatewayWriters(parent)).toEqual([ANA, BEN, "user:usr_daily"]);
+  });
+});
+
 describe("what the board walk writes about a Todo", () => {
   it("is by whoever wrote the Todo, though the walk's chat read it with its own tools", async () => {
     const id = todo([BEN], { status: "backlog" });

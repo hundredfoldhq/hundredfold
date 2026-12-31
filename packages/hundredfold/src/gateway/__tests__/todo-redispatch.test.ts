@@ -97,6 +97,13 @@ describe("redispatchTodo", () => {
 
     expect(redispatchTodo(item.id, context, REASON)).toEqual({ unavailable: "no engine is available" });
   });
+
+  it("keeps the Dispatcher's word that a refusal is the gateway's own", () => {
+    const item = store.createWorkItem({ title: "claim refused", status: "executing", assignee: "platform-worker" });
+    startTodoDispatcher.mockReturnValue({ ok: false, status: 409, body: { error: "it is claimed" }, gatewayWords: true });
+
+    expect(redispatchTodo(item.id, context, REASON)).toEqual({ unavailable: "it is claimed", gatewayWords: true });
+  });
 });
 
 /**
