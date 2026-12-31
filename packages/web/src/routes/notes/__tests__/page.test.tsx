@@ -278,6 +278,49 @@ describe("the sidebar's one list", () => {
   })
 })
 
+describe("the list by keyboard", () => {
+  const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key })
+  const at = () => document.activeElement!.getAttribute("data-note-row") ?? document.activeElement!.textContent
+
+  it("goes down from the search, up and down the rows, and opens and folds with right and left", async () => {
+    renderPage()
+    await listed()
+
+    within_().getByRole("searchbox").focus()
+    press("ArrowDown")
+    expect(at()).toBe("Work")
+    press("ArrowDown")
+    expect(at()).toBe("people/h1")
+    // Left on a note goes to its folder; left again folds it, right opens it.
+    press("ArrowLeft")
+    expect(at()).toBe("Work")
+    press("ArrowLeft")
+    expect(fold("Work").getAttribute("aria-expanded")).toBe("false")
+    press("ArrowRight")
+    expect(fold("Work").getAttribute("aria-expanded")).toBe("true")
+    press("ArrowRight")
+    expect(at()).toBe("people/h1")
+
+    press("End")
+    expect(at()).toContain("Agents’ notes")
+    press("ArrowDown")
+    expect(at()).toContain("Agents’ notes")
+    press("ArrowRight")
+    expect(fold(/Agents’ notes/).getAttribute("aria-expanded")).toBe("true")
+    press("ArrowDown")
+    press("ArrowRight")
+    press("ArrowDown")
+    const deepest = at()
+    press("ArrowLeft")
+    press("ArrowLeft")
+    press("ArrowLeft")
+    expect(at()).toContain("Agents’ notes")
+    expect(deepest).not.toContain("Agents’ notes")
+    press("Home")
+    expect(at()).toBe("Work")
+  })
+})
+
 describe("the filter", () => {
   it("shows one kind alone, with no heading of its own", async () => {
     renderPage()

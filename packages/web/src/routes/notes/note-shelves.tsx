@@ -7,6 +7,7 @@ import { OptionPills } from "@/components/ui/option-pills"
 import { useMember } from "@/hooks/use-principal"
 import { cn } from "@/lib/utils"
 import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
+import { walkNoteList } from "./list-keys"
 import { noteAt, noteHref, noteTabId } from "./note-address"
 import { NOTE_ICONS, NOTE_LOOK_NAMES } from "./note-icon"
 import { folderOfFile, folderTree, foldersDownTo, newestFirst, type FolderNode, type NoteFilter, type ShelfId, type ShelfNote } from "./shelf-list"
@@ -303,7 +304,7 @@ function ShelfSearch({ name, query, onQueryChange }: { name: string; query: stri
       <label className="relative flex items-center text-[var(--text-tertiary)]">
         <Search size={17} className="pointer-events-none absolute left-3" aria-hidden />
         <span className="sr-only">{name}</span>
-        <Input type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={name} className="pl-9" />
+        <Input type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={name} className="text-ellipsis pl-9" />
       </label>
     </div>
   )
@@ -329,7 +330,7 @@ export function NoteShelves({ touch = false, folder = null, className }: {
   const props = { folds, openId, touch, alone: filter !== "all" }
 
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+    <div onKeyDown={walkNoteList} className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <ShelfSearch name={SEARCH_NAMES[filter]} query={query} onQueryChange={setQuery} />
       <OptionPills
         label="Show"

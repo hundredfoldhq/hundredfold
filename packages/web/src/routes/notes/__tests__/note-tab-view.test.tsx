@@ -349,6 +349,17 @@ describe("an agent note's frame", () => {
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy()
   })
 
+  it("says nothing of saving or dictation while it is only read, and both in the editor", async () => {
+    renderNote()
+    await theFile()
+    expect(screen.queryByText("Saved")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Voice input" })).toBeNull()
+
+    enterEdit()
+    expect(screen.getByText("Saved")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Voice input" })).toBeTruthy()
+  })
+
   it.each([
     ["Copy link", new URL("/notes/all/n/product/principles", window.location.origin).href],
     ["Copy file path", "knowledge/product/principles.md"],
@@ -371,6 +382,10 @@ describe("an agent note's frame", () => {
   })
 
   it("shows the words typed once the editor is done with, and sends them", async () => {
+    let land = () => {}
+    mocks.updateNote.mockImplementation(() => new Promise((resolve) => {
+      land = () => resolve({ note: { ...productDocument, body: "Written in the editor.", revision: "revision-2" } })
+    }))
     renderNote()
     await theFile()
     fireEvent.change(enterEdit(), { target: { value: "Written in the editor." } })
@@ -379,7 +394,11 @@ describe("an agent note's frame", () => {
     expect(screen.queryByLabelText("Note body")).toBeNull()
     expect(screen.getByText("Written in the editor.")).toBeTruthy()
     await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledWith(expect.objectContaining({ body: "Written in the editor." })))
-    expect(await screen.findByText("Saved")).toBeTruthy()
+    // What is still on its way is said over the file too, until it has landed.
+    expect(screen.getByText("Saving…")).toBeTruthy()
+    await act(async () => land())
+    expect(screen.queryByText("Saving…")).toBeNull()
+    expect(screen.queryByText("Saved")).toBeNull()
   })
 })
 
@@ -410,6 +429,8 @@ describe("a note's tab left and come back to", () => {
   }
 
   const sent = () => mocks.updateNote.mock.calls.map(([input]) => [input.expectedRevision, input.body])
+  /** Back on the file with nothing on its way and nothing wrong, the header says nothing of saving. */
+  const settled = () => expect(screen.queryByText(/Saving…|Not saved|Changed elsewhere|Save paused/)).toBeNull()
 
   it.each([
     ["announced", true],
@@ -454,7 +475,7 @@ describe("a note's tab left and come back to", () => {
     await tick(1000)
 
     expect(sent()).toEqual([["revision-1", "Slow to save"]])
-    expect(screen.getByText("Saved")).toBeTruthy()
+    settled()
     expect(localStorage.getItem(noteDraftKey(path))).toBeNull()
   })
 
@@ -474,7 +495,7 @@ describe("a note's tab left and come back to", () => {
     await tick(1000)
 
     expect(sent()).toEqual([["revision-1", "First words"], ["revision-1+", "First words and more"]])
-    expect(screen.getByText("Saved")).toBeTruthy()
+    settled()
     expect(localStorage.getItem(noteDraftKey(path))).toBeNull()
   })
 
@@ -518,7 +539,7 @@ describe("a note's tab left and come back to", () => {
     await tick(1000)
 
     expect(sent()).toEqual([["revision-1", "First words"], ["revision-1+", "First words and more"]])
-    expect(screen.getByText("Saved")).toBeTruthy()
+    settled()
   })
 
   describe("where the browser will not keep a draft", () => {

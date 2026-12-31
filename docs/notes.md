@@ -24,6 +24,9 @@ open or fold is remembered on that device, and the shelf that holds the open not
 Above the list, **All**, **Mine**, **Shared** and **Agents** show one kind alone. Search looks through what the filter
 shows, and its box says so.
 
+With a keyboard, the down arrow goes from the search box into the list and the up and down arrows move through it. The
+right arrow opens a folder and the left arrow closes it, or goes up to the folder a note is in. **Enter** opens the note.
+
 Press the word **Notes** at the top of the sidebar for the overview: your notes and those shared with you as cards, and
 the agents' notes changed last as a table of files. It follows the filter; under **Agents** the table lists every one.
 
@@ -51,7 +54,7 @@ takes its place unless you have typed in it or pinned it.
 
 ## Dictate a note
 
-Press the microphone at the bottom of a note and speak. Tap it once to start and again to stop, or hold it while you talk. The text
+In the editor, press the microphone at the bottom and speak. Tap it once to start and again to stop, or hold it while you talk. The text
 is added to the note.
 
 This uses the speech recognition you set up for [voice](voice-setup.md).

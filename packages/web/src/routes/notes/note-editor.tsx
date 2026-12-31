@@ -300,10 +300,13 @@ export function NoteEditor({
           </Button>
         )}
         {!editing && <NoteWhere path={note.path} />}
-        <span className="ml-auto shrink-0 tabular-nums text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-          {saveLabel(editor.phase)}
-        </span>
-        <div className="flex shrink-0 items-center">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {/* A file nobody is editing has nothing to say here; its frame says when it changed. */}
+          {(editing || editor.phase !== "saved") && (
+            <span className="tabular-nums text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+              {saveLabel(editor.phase)}
+            </span>
+          )}
           {editing ? (
             <Button variant="ghost" onClick={done} className="font-[var(--weight-semibold)] text-[var(--accent)]">
               <Check size={17} aria-hidden />
@@ -370,7 +373,7 @@ export function NoteEditor({
         </Banner>
       )}
 
-      <NoteMic onTranscript={insertDictation} />
+      <NoteMic offered={editing} onTranscript={insertDictation} />
     </section>
   )
 }

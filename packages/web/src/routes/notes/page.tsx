@@ -8,16 +8,15 @@ import { useNotesShell } from "./note-shell"
 import { NotesOverview } from "./notes-overview"
 import { parseNotesLocation } from "./notes-route"
 
-/** The phone's Notes: a large title over the one list, with a floating New note where one is offered. */
+/** The phone's Notes: the one list, with a floating New note where one is offered. */
 function PhoneList({ folder }: { folder: string | null }) {
   const newNote = useNewNote()
   return (
-    <section className="relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
-      {/* Above the fade the shell lays over the top of a phone's pane. */}
-      <header className="relative z-10 px-5 pb-3 pt-3">
-        <h1 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">Notes</h1>
-      </header>
-      <NoteShelves touch folder={folder} />
+    // Above the fade the shell lays over the top of a phone's pane: the list scrolls under its own search, not the bar.
+    <section className="relative z-10 flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
+      {/* The shell's bar names the screen; this is for a screen reader's headings. */}
+      <h1 className="sr-only">Notes</h1>
+      <NoteShelves touch folder={folder} className="pt-3" />
       {newNote.offered && (
         <>
           {/* Beside the floating button, and clear of it. */}

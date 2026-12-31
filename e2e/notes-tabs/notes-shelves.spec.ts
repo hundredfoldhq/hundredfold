@@ -51,6 +51,26 @@ test.describe('the one list', () => {
     await context.close()
   })
 
+  test('arrows walk the list, open and fold it, and Enter opens the note', async ({ browser }) => {
+    const { context, page, errors } = await open(browser, { unfolded: false })
+    await sidebar(page).getByRole('searchbox').focus()
+
+    await page.keyboard.press('ArrowDown')
+    await expect(fold(page, /^Agents’ notes/)).toBeFocused()
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key)
+    await expect(row(page, 'Harvest calendar').or(row(page, 'Lantern workshop')).and(page.locator(':focus'))).toHaveCount(1)
+    const chosen = await page.locator(':focus').getAttribute('data-note-row')
+    await page.keyboard.press('Enter')
+    await expect(page.locator(`[data-note-file="${chosen}"]`)).toBeVisible()
+    // Focus stays in the list, so the arrows carry on: out to the folder, and close it.
+    await page.keyboard.press('ArrowLeft')
+    await expect(fold(page, 'product')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(fold(page, 'product')).toHaveAttribute('aria-expanded', 'false')
+    expect(errors).toEqual([])
+    await context.close()
+  })
+
   test('a note that is open is found: its shelf and folder open by themselves, and it is marked', async ({ browser }) => {
     const { context, page } = await open(browser, { unfolded: false, at: '/notes/all/n/research/gamma' })
     await intoNotes(page)
