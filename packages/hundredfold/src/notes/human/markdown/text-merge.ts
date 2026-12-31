@@ -57,6 +57,20 @@ const attributesByUnit = (text: Y.Text): Attributes[] =>
 const beyondMarkdown = (attributes: Attributes = {}): Attributes =>
   Object.fromEntries(Object.entries(attributes).filter(([key]) => !(MARK_KEYS as readonly string[]).includes(key)))
 
+/**
+ * Places that follow on from one another, taken together. Yjs ruins both halves of a character written as two
+ * units if it is asked to change one of them alone.
+ */
+function stretches<T extends Place>(places: T[], alike: (a: T, b: T) => boolean = () => true): (T & { length: number })[] {
+  const out: (T & { length: number })[] = []
+  for (const place of places) {
+    const last = out.at(-1)
+    if (last && last.text === place.text && last.index + last.length === place.index && alike(last, place)) last.length++
+    else out.push({ ...place, length: 1 })
+  }
+  return out
+}
+
 interface Edit extends Place {
   remove: number
   put?: Delta
@@ -92,7 +106,7 @@ function anchor(plan: Plan, p: number): Place {
 
 function hunkEdits(plan: Plan, hunk: Hunk, order: number): Edit[] {
   const gone = plan.stored.slice(hunk.a0, hunk.a1).flatMap((s) => (s >= 0 && plan.found[s] ? [plan.found[s]!] : []))
-  const edits: Edit[] = gone.map((place) => ({ ...place, remove: 1, order }))
+  const edits: Edit[] = stretches(gone).map(({ length, ...place }) => ({ ...place, remove: length, order }))
   if (hunk.b1 > hunk.b0) {
     const at = gone[0] ?? anchor(plan, hunk.a0)
     const units = attributesByUnit(at.text)
@@ -113,14 +127,18 @@ const formatting = (was: Marks | undefined, is: Marks | undefined): Attributes |
 /** Formatting the writer changed on words they kept. */
 function reformat(plan: Plan, hunks: Hunk[]): void {
   const [was, is] = [marksByUnit(plan.change.before), marksByUnit(plan.change.after)]
+  const units: (Place & { attributes: Attributes; said: string })[] = []
   let [a, b] = [0, 0]
   for (const hunk of [...hunks, { a0: was.length, a1: was.length, b0: is.length, b1: is.length }]) {
     for (; a < hunk.a0; a++, b++) {
       const attributes = formatting(was[a], is[b])
       const place = attributes && plan.stored[a] >= 0 ? plan.found[plan.stored[a]] : null
-      if (place) place.text.format(place.index, 1, attributes!)
+      if (place) units.push({ ...place, attributes: attributes!, said: JSON.stringify(attributes) })
     }
     ;[a, b] = [hunk.a1, hunk.b1]
+  }
+  for (const { text, index, length, attributes } of stretches(units, (x, y) => x.said === y.said)) {
+    text.format(index, length, attributes)
   }
 }
 
@@ -142,6 +160,19 @@ export function mergeText(change: TextChange): void {
   reformat(plan, hunks)
   // From the back, so that no edit moves the ones still to be made; at one place, out before in.
   edits.sort((a, b) => b.index - a.index || b.remove - a.remove || b.order - a.order).forEach(apply)
+}
+
+/**
+ * Puts words in a text that had none when it was read, after whatever somebody has put there since. Inside a
+ * transaction.
+ */
+export function addWords(text: Y.Text, words: Delta): void {
+  if (!plain(words) || text.toString() === plain(words)) return
+  let at = text.length
+  for (const run of at ? [{ insert: " " }, ...words] : words) {
+    text.insert(at, run.insert, { ...("attributes" in run ? run.attributes : {}) })
+    at += run.insert.length
+  }
 }
 
 /** Whether anybody has put a character in this text since it was read. */

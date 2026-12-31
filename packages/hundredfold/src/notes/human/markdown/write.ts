@@ -76,16 +76,27 @@ function item(block: Block & { kind: "list" }, number: number): Line[] {
   const mark = marker(block, number)
   const width = block.type === "todo" ? 2 : mark.length
   let own = writeInline(block.text)
+  // A box typed as words would make a task of an item that is none.
+  if (block.type !== "todo") own = own.replace(/^\[(?=[ xX]\](\s|$))/, "\\[")
   // A task needs words to be one, and words under an empty item would be taken for its own.
   if (!own && (block.type === "todo" || readsAsWords(block.children[0]))) own = PLACEHOLDER
   const [first, ...more] = own.split("\n")
   const head = [{ text: (mark + first).trimEnd(), id: block.id }, ...indent(more.map((text) => ({ text })), " ".repeat(width))]
   const rest = numbered(block.children).flatMap(({ block: child, number }, i) => {
-    const gap = child.kind === "list" || (!own && i === 0) ? [] : [{ text: "" }]
+    const afterWords = i === 0 ? own !== "" : block.children[i - 1].kind === "paragraph"
+    const tight = child.kind === "list" && (!afterWords || followsWords(child, number))
+    const gap = tight || (!own && i === 0) ? [] : [{ text: "" }]
     return [...gap, ...writeBlock(child, number)]
   })
   return [...head, ...indent(rest, " ".repeat(width))]
 }
+
+/**
+ * Whether a list that starts with this item can follow words with no blank line between. An empty item and a number
+ * other than 1 cannot: a lone `-` would make a heading of the words, and the rest would be read as more of them.
+ */
+const followsWords = (block: Block, number: number): boolean =>
+  block.kind === "list" && (block.type === "todo" || (writeInline(block.text) !== "" && (block.type !== "numbered" || number === 1)))
 
 /** Each block with the number it shows, if it is a numbered item: its own, or one more than the item before. */
 function numbered(blocks: Block[]): { block: Block; number: number }[] {

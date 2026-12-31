@@ -6,11 +6,13 @@ import { createHash } from "node:crypto"
 import type * as Y from "yjs"
 import { nameOf, PAGE, writeCanvas, type CanvasBlock } from "./canvas.js"
 import {
+  addressOf,
   blocksOf,
   cardNotes,
   cellKey,
   childIds,
   type FileAddresses,
+  flavourOf,
   idOf,
   pageNotes,
   readBlocks,
@@ -51,6 +53,8 @@ export interface NoteRead {
   tables: Record<string, TableShape>
   /** Every block the note held. One that is not here was added by somebody since. */
   blocks: string[]
+  /** The note's pictures and files, by the address each is read at. */
+  files: Record<string, { source: string; attachment: boolean }>
   /** The id of the entry that listed each block under its parent, which says where it was after it has gone. */
   listed: Record<string, [client: number, clock: number]>
   arrows: ReadArrow[]
@@ -78,6 +82,17 @@ function blockTexts(doc: Y.Doc, block: Block, into: NoteRead): void {
   if (block.kind === "table") return tableTexts(stored, block.id!, into)
   const text = textOf(stored)
   if (text) into.texts[block.id!] = readText(text)
+}
+
+export function noteFiles(doc: Y.Doc, options: FileAddresses): NoteRead["files"] {
+  const found: NoteRead["files"] = {}
+  for (const block of blocksOf(doc).values()) {
+    const flavour = flavourOf(block)
+    if (flavour !== "affine:image" && flavour !== "affine:attachment") continue
+    const source = String(block.get("prop:sourceId") ?? "")
+    found[addressOf(block, options)] = { source, attachment: flavour === "affine:attachment" }
+  }
+  return found
 }
 
 function listings(doc: Y.Doc): NoteRead["listed"] {
@@ -130,9 +145,10 @@ function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlo
 }
 
 export function readNote(doc: Y.Doc, files: FileAddresses): NoteRead {
-  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], listed: {}, arrows: [] }
+  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], files: {}, listed: {}, arrows: [] }
   read.blocks = [...blocksOf(doc).keys()]
   read.listed = listings(doc)
+  read.files = noteFiles(doc, files)
   const page = part(doc, readPage(doc, files), read)
   read.page = page.owners
   const canvas = canvasPart(doc, files, read)

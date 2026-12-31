@@ -9,7 +9,7 @@ import { mathFromMarkdown } from "mdast-util-math"
 import { gfm } from "micromark-extension-gfm"
 import { math } from "micromark-extension-math"
 import { isRemotePicture } from "./addresses.js"
-import { inline, type Source, written } from "./parse-inline.js"
+import { characters, type Definition, inline, type Source } from "./parse-inline.js"
 import { type Block, type Delta, type ListType, plain } from "./types.js"
 
 /** Stands for no words where Markdown needs some: an empty task, or an empty item before its first paragraph. */
@@ -18,11 +18,13 @@ export const NOTHING = "\u200B"
 export interface ParseOptions {
   /** Whether an address is one this note's own picture or file was given. */
   isNoteFile?: (address: string) => boolean
+  /** Whether it is one of the note's attached files. */
+  isAttachment?: (address: string) => boolean
 }
 
 interface Context extends Source, ParseOptions {
-  /** The reference definitions something points at. */
-  used: Set<string>
+  /** The blocks that hold definitions, to be left out again where their links carry the address. */
+  defined: Map<Block, Definition>
 }
 
 const FRONT_MATTER = /^---\n(?=[A-Za-z0-9_-]+:(?: |\n))[\s\S]*?\n(?:---|\.\.\.)(?:\n|$)/
@@ -31,7 +33,7 @@ const lineOf = (node: RootContent): number => node.position!.start.line
 
 const kept = (context: Context, node: RootContent, language: string | null = null): Block => ({
   kind: "code",
-  code: written(context, node),
+  code: characters(context, node),
   language,
   line: lineOf(node),
   children: [],
@@ -39,21 +41,35 @@ const kept = (context: Context, node: RootContent, language: string | null = nul
 
 const words = (delta: Delta): Delta => (plain(delta) === NOTHING ? [] : delta)
 
+/** Where an image points, written in place or by reference. */
+function imageTarget(context: Context, node: PhrasingContent): Definition | null {
+  if (node.type === "image") return node
+  return node.type === "imageReference" ? (context.definitions.get(node.identifier) ?? null) : null
+}
+
 /** A picture the note can show: one on the internet, or one of its own. */
 function picture(context: Context, node: PhrasingContent): Block | null {
-  const target = node.type === "image" ? node : node.type === "imageReference" ? context.definitions.get(node.identifier) : null
+  const target = imageTarget(context, node)
   if (!target || (target.title ?? "") !== "") return null
   if (!isRemotePicture(target.url) && !context.isNoteFile?.(target.url)) return null
   const caption = (node as { alt?: string | null }).alt ?? ""
+  if (node.type === "imageReference") context.consumed.add(target)
   return { kind: "image", address: target.url, caption, line: node.position!.start.line, children: [] }
 }
 
-/** A paragraph that is nothing but pictures, one to a line or side by side, or null. */
+/** A link to one of the note's own attached files. */
+function attached(context: Context, node: PhrasingContent): Block | null {
+  if (node.type !== "link" || node.title || !context.isAttachment?.(node.url)) return null
+  const name = plain(inline(context, node.children))
+  return { kind: "file", address: node.url, name, line: node.position!.start.line, children: [] }
+}
+
+/** A paragraph that is nothing but pictures and files, one to a line or side by side, or null. */
 function pictures(context: Context, node: Paragraph): Block[] | null {
   const blocks: Block[] = []
   for (const child of node.children) {
     if ((child.type === "text" && child.value.trim() === "") || child.type === "break") continue
-    const found = picture(context, child)
+    const found = picture(context, child) ?? attached(context, child)
     if (!found) return null
     blocks.push(found)
   }
@@ -107,9 +123,21 @@ function item(context: Context, list: List, node: ListItem, index: number): Bloc
   }
 }
 
+/** A bare address takes the backslash of the pipe after it for its own. A cell's `\\|` is a pipe wherever it stands. */
+const unpiped = (delta: Delta): Delta =>
+  delta.map((run) => {
+    const link = run.attributes?.link
+    if (!link?.includes("\\|")) return run
+    const plainPipe = (text: string): string => text.replaceAll("\\|", "|")
+    return { insert: plainPipe(run.insert), attributes: { ...run.attributes, link: plainPipe(link) } }
+  })
+
+/** A row longer than the header, often by a pipe nobody escaped, widens the table: none of it is dropped. */
 function table(context: Context, node: Table): Block {
-  const rows = node.children.map((row) => row.children.map((cell) => inline(context, cell.children)))
-  return { kind: "table", rows, line: lineOf(node), children: [] }
+  const rows = node.children.map((row) => row.children.map((cell) => unpiped(inline(context, cell.children))))
+  const width = Math.max(...rows.map((row) => row.length))
+  const full = rows.map((row) => [...row, ...Array.from({ length: width - row.length }, () => [])])
+  return { kind: "table", rows: full, line: lineOf(node), children: [] }
 }
 
 type Reader<T extends RootContent["type"]> = (context: Context, node: Extract<RootContent, { type: T }>) => Block[]
@@ -129,8 +157,11 @@ const READERS: { [T in RootContent["type"]]?: Reader<T> } = {
   thematicBreak: (_context, node) => [{ kind: "divider", line: lineOf(node), children: [] }],
   table: (context, node) => [table(context, node)],
   html: (context, node) => [kept(context, node, "html")],
-  // Used ones live on in their links. One with a title, or that nothing points at, would be lost.
-  definition: (context, node) => (context.used.has(node.identifier) && !node.title ? [] : [kept(context, node)]),
+  definition: (context, node) => {
+    const block = kept(context, node)
+    context.defined.set(block, node)
+    return [block]
+  },
 }
 
 /** Anything with no reader has no rich form. */
@@ -139,10 +170,23 @@ function block(context: Context, node: RootContent): Block[] {
   return reader ? reader(context, node) : [kept(context, node)]
 }
 
-function references(node: Root | RootContent | PhrasingContent, into: Set<string>): Set<string> {
-  if (node.type === "linkReference" || node.type === "imageReference") into.add(node.identifier)
-  if ("children" in node) for (const child of node.children as RootContent[]) references(child, into)
+/** Every definition counts for the whole text, wherever it stands, and of two of one name the first. */
+function definitionsIn(node: Root | RootContent, into: Map<string, Definition>): Map<string, Definition> {
+  if (node.type === "definition" && !into.has(node.identifier)) into.set(node.identifier, node)
+  if ("children" in node) for (const child of node.children as RootContent[]) definitionsIn(child, into)
   return into
+}
+
+/**
+ * A definition lives on in the links and pictures that use it. One with a title, one nothing uses, or one that
+ * something still names in its characters would be lost without its own words.
+ */
+function needed(context: Context, blocks: Block[]): Block[] {
+  return blocks.flatMap((block) => {
+    const definition = context.defined.get(block)
+    const carried = definition && context.consumed.has(definition) && !context.quoted.has(definition) && !definition.title
+    return carried ? [] : [{ ...block, children: needed(context, block.children) }]
+  })
 }
 
 function tree(markdown: string): Root {
@@ -165,9 +209,14 @@ function frontMatter(markdown: string): { block: Block[]; rest: string } {
 export function parse(markdown: string, options: ParseOptions = {}): Block[] {
   const front = frontMatter(markdown.replace(/\r\n?/g, "\n"))
   const root = tree(front.rest)
-  const definitions = new Map(
-    root.children.flatMap((node) => (node.type === "definition" ? [[node.identifier, node] as const] : [])),
-  )
-  const context: Context = { markdown: front.rest, definitions, used: references(root, new Set()), ...options }
-  return [...front.block, ...root.children.flatMap((node) => block(context, node))]
+  const context: Context = {
+    markdown: front.rest,
+    definitions: definitionsIn(root, new Map()),
+    consumed: new Set(),
+    quoted: new Set(),
+    defined: new Map(),
+    ...options,
+  }
+  const blocks = root.children.flatMap((node) => block(context, node))
+  return [...front.block, ...needed(context, blocks)]
 }

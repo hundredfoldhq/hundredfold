@@ -46,6 +46,7 @@ it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `b
 | `texts` | by block, table cell or canvas element: the words and the Yjs ids of their characters, as runs, so that a change lands on those very characters however much was typed round them | 160 kB |
 | `tables` | a table's row and column ids, in order | by its tables |
 | `blocks` | the id of every block there was, which tells what somebody has added since | 15 kB |
+| `files` | each picture's and file's address and source, so that one removed since can be put back | by its pictures and files |
 | `listed` | the Yjs id of the entry that listed each block under its parent, which says where a block that is gone had stood | 34 kB |
 | `arrows` | each arrow's id, ends and label | by its arrows |
 

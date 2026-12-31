@@ -9,6 +9,7 @@ import { makeBlock } from "./build.js"
 import { childIds, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
 import { writtenSince } from "./text-merge.js"
 import { type Block, flatten, plain } from "./types.js"
+import { entries } from "./ytext.js"
 
 export interface Container {
   /** The ids of the cards that hold its top blocks now. */
@@ -70,8 +71,6 @@ interface Merge {
   ids: Map<number, string>
   /** For each new item, the index of the one above it, or -1. */
   parents: number[]
-  /** What an old block's id has become. */
-  turned: Map<string, string>
 }
 
 const present = (merge: Merge, id: string | undefined): id is string =>
@@ -85,19 +84,21 @@ function changeKept(merge: Merge): Set<number> {
     const differs = item(merge.old[i]).key !== item(merge.next[j]).key || numberChanged(before, after)
     const changed: Changed = changeBlock(merge.context, before, after, differs)
     if (changed === "gone") gone.add(j)
-    else if (changed !== "make") {
-      merge.ids.set(j, changed.id)
-      merge.turned.set(before.id!, changed.id)
-    }
+    else if (changed !== "make") merge.ids.set(j, changed.id)
   }
   return gone
 }
 
-/** Whether the writer put it under something else. */
+/**
+ * Whether the writer put it under something else, going by what was read and what was sent alone: what somebody
+ * else has moved or taken out since is not the writer's doing.
+ */
 function reparented(merge: Merge, j: number): boolean {
-  const was = merge.old[merge.pairs.get(j)!].parent?.id
-  const is = merge.ids.get(merge.parents[j])
-  return (was === undefined ? undefined : (merge.turned.get(was) ?? was)) !== is
+  const was = merge.old[merge.pairs.get(j)!].parent
+  const is = merge.parents[j]
+  if (is < 0) return was !== null
+  const before = merge.pairs.get(is)
+  return before === undefined || merge.old[before].block !== was
 }
 
 /** A block near `j` that stays where it is, to put it beside. */
@@ -118,16 +119,37 @@ function previous(merge: Merge, j: number): string | undefined {
 }
 
 /**
- * Up from a neighbour to the one that is directly under the wanted holder: a note can indent a block under
- * another where Markdown cannot say so.
+ * Up from a neighbour to the one that is directly under a wanted holder: a note can indent a block under another
+ * where Markdown cannot say so. Nothing, if somebody has since moved the neighbour from under them all.
  */
-function climb(merge: Merge, from: string, holders: Set<string>): string {
-  let at = from
-  for (let parent = merge.context.tree.parentOf(at); parent !== undefined && !holders.has(parent); ) {
+function climb(merge: Merge, from: string, holders: Set<string>): string | undefined {
+  for (let at = from; ; ) {
+    const parent = merge.context.tree.parentOf(at)
+    if (parent === undefined) return undefined
+    if (holders.has(parent)) return at
     at = parent
-    parent = merge.context.tree.parentOf(at)
   }
-  return at
+}
+
+/** The nearest block written before `j` that still stands under a holder. */
+function earlier(merge: Merge, j: number, holders: Set<string>): string | undefined {
+  for (let k = j - 1; k >= 0; k--) {
+    const id = merge.ids.get(k)
+    const found = present(merge, id) ? climb(merge, id, holders) : undefined
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+/** Puts a block just after the one written before it, if that one is still under where it belongs. */
+function follow(merge: Merge, id: string, holders: Set<string>, before: string | undefined, after: string | undefined): boolean {
+  const { tree } = merge.context
+  const up = before === undefined ? undefined : climb(merge, before, holders)
+  if (up === undefined) return false
+  // Between two that stand together, however deep, it goes there.
+  const together = after !== undefined && tree.parentOf(after) === tree.parentOf(before!)
+  tree.beside(id, together ? before! : up, "after")
+  return true
 }
 
 /** Puts a block beside a neighbour in what was written, or, with none, at the end of what it is under. */
@@ -136,10 +158,12 @@ function beside(merge: Merge, j: number, before: string | undefined, after: stri
   const id = merge.ids.get(j)!
   const above = merge.ids.get(merge.parents[j])
   const holders = new Set(above === undefined ? merge.container.holders() : [above])
-  if (before !== undefined) {
-    const together = after !== undefined && tree.parentOf(after) === tree.parentOf(before)
-    tree.beside(id, together ? before : climb(merge, before, holders), "after")
-  } else if (after !== undefined) tree.beside(id, climb(merge, after, holders), "before")
+  if (follow(merge, id, holders, before, after)) return
+  const next = after === undefined ? undefined : climb(merge, after, holders)
+  if (next !== undefined) return tree.beside(id, next, "before")
+  // With nothing above it to go under, it follows whatever was written before it.
+  const last = above === undefined ? earlier(merge, j, holders) : undefined
+  if (last !== undefined) tree.beside(id, last, "after")
   else tree.push(id, above ?? merge.container.lastHolder())
 }
 
@@ -178,13 +202,18 @@ export function touched({ tree, read }: MergeContext, block: YBlock): boolean {
       writtenSince(textOf(block, cellKey(row, column)), read.texts[`${id}#${row}:${column}`])
     if (rows.some((row) => columns.some((column) => typed(row, column)))) return true
   }
-  return childIds(block)
-    .toArray()
-    .some((child) => !read.blocks.includes(child) || (tree.block(child) && touched({ tree, read } as MergeContext, tree.block(child)!)))
+  return entries(childIds(block)).some((entry) => {
+    if (!("value" in entry)) return false
+    // New here, or moved in from somewhere else: either way it was not under this block when it was read.
+    const was = read.listed[entry.value]
+    if (!was || was[0] !== entry.id[0] || was[1] !== entry.id[1]) return true
+    const child = tree.block(entry.value)
+    return child !== undefined && touched({ tree, read } as MergeContext, child)
+  })
 }
 
 /** A caption or a file's name that is no longer what was read. */
-function retitled(block: YBlock, was: Block): boolean {
+export function retitled(block: YBlock, was: Block): boolean {
   if (was.kind === "image") return String(block.get("prop:caption") ?? "") !== was.caption
   return was.kind === "file" && String(block.get("prop:name") ?? "") !== was.name
 }
@@ -212,7 +241,7 @@ export function mergeBlocks(context: MergeContext, container: Container, before:
   const index = new Map(next.map(({ block }, j) => [block, j]))
   const { pairs, moved } = align(old.map(item), next.map(item))
   const parents = next.map(({ parent }) => (parent ? index.get(parent)! : -1))
-  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map(), turned: new Map() }
+  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map() }
   const gone = changeKept(merge)
   arrange(merge, gone)
   takeOut(merge)

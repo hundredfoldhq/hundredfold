@@ -6,13 +6,14 @@ import * as Y from "yjs"
 import { addNote, ensurePageNote, ensureSurface, makeBlock, newId, object, randomSeed } from "./build.js"
 import { type ArrowLine, type CanvasBlock, CanvasLineError, type CardLine, nameOf, PAGE } from "./canvas.js"
 import type { MergeContext } from "./change.js"
-import { claim, type Container, mergeBlocks, touched } from "./merge.js"
+import { claim, type Container, mergeBlocks, retitled, touched } from "./merge.js"
 import { blocksOf, cardNotes, childrenOf, idOf, pageNotes, surfaceOf, type YBlock } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
 import { boxes, freeBox, heightFor, xywh } from "./place-card.js"
 import { namedArrows, type ReadArrow, wordsOf } from "./read.js"
 import { arrows, canvasWords, elementsOf } from "./surface.js"
-import { mergeString, mergeText, target, writtenSince } from "./text-merge.js"
+import { addWords, mergeString, mergeText, target, writtenSince } from "./text-merge.js"
+import { flatten } from "./types.js"
 
 export interface CanvasMerge {
   context: MergeContext
@@ -67,9 +68,14 @@ function namesNow(doc: Y.Doc): Map<string, string> {
   return new Map(ids.map((id) => [nameOf(id), id]))
 }
 
-/** The arrows the writer's lines are compared with: those read, or, for lines only added, those there are. */
+/**
+ * The arrows the writer's lines are compared with: those read, or, for lines only added, those there are. Labels are
+ * as their lines say them, which is what is sent back: a space at the end of one is lost on the way.
+ */
 const arrowsRead = ({ addOnly, before, context }: CanvasMerge): ReadArrow[] =>
-  addOnly ? namedArrows(context.tree.doc) : before ? context.read.arrows : []
+  addOnly
+    ? namedArrows(context.tree.doc).map((arrow) => ({ ...arrow, label: arrow.label.trimEnd() }))
+    : (before?.arrows ?? []).map(({ label }, i) => ({ ...context.read.arrows[i], label }))
 
 function checkArrows(merge: CanvasMerge): void {
   const { after, addOnly, context } = merge
@@ -155,8 +161,15 @@ function dropArrows(merge: CanvasMerge, id: string): void {
 
 /** Takes out a card nobody has written in since. */
 function removeCard(merge: CanvasMerge, card: CardLine): void {
-  const note = cardNamed(merge.context.tree.doc, card.name)
+  const { tree, read } = merge.context
+  const note = cardNamed(tree.doc, card.name)
   if (!note || touched(merge.context, note)) return
+  const old = flatten(claim(parse(card.text, merge.options), read.cards[card.name] ?? {}))
+  const captioned = old.some(({ block }) => {
+    const now = block.id === undefined ? undefined : tree.block(block.id)
+    return now !== undefined && retitled(now, block)
+  })
+  if (captioned) return
   const id = idOf(note)
   empty(merge, note)
   dropArrows(merge, id)
@@ -248,10 +261,12 @@ function relabel(merge: CanvasMerge, read: ReadArrow, line: ArrowLine, names: Ma
   }
   const text = element.get("text")
   const stored = merge.context.read.texts[read.id]
-  if (text instanceof Y.Text && stored) {
-    const change = { before: [{ insert: read.label }], after: line.label ? [{ insert: line.label }] : [] }
-    mergeText({ ...change, read: stored, into: target(text) })
-  } else if (line.label) label(element, line.label, [0, 0])
+  const after = line.label ? [{ insert: line.label }] : []
+  if (!(text instanceof Y.Text)) {
+    if (line.label) label(element, line.label, [0, 0])
+  } else if (stored) mergeText({ before: [{ insert: read.label }], after, read: stored, into: target(text) })
+  // Somebody has labelled it since: both labels are kept.
+  else addWords(text, after)
 }
 
 function removeArrow(merge: CanvasMerge, read: ReadArrow): void {

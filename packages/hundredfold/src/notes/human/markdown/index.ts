@@ -13,9 +13,9 @@ import { type CanvasMerge, checkCanvas, mergeCanvas } from "./canvas-merge.js"
 import { madeSince } from "./find-copy.js"
 import type { BroughtBack, MergeContext } from "./change.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
-import { addressOf, blocksOf, type FileAddresses, flavourOf, idOf, pageNotes } from "./note.js"
+import { type FileAddresses, idOf, pageNotes } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
-import type { NoteRead } from "./read.js"
+import { type NoteRead, noteFiles } from "./read.js"
 import { Tree } from "./tree.js"
 import { type Block, plain } from "./types.js"
 
@@ -29,17 +29,15 @@ export interface WriteOptions extends FileAddresses {
   origin?: unknown
 }
 
-/** The pictures and files the note has, by the address each is read at. */
-function filesOf(doc: Y.Doc, options: FileAddresses): { sources: Sources; parsing: ParseOptions } {
-  const known = new Map<string, string>()
-  for (const block of blocksOf(doc).values()) {
-    const flavour = flavourOf(block)
-    if (flavour !== "affine:image" && flavour !== "affine:attachment") continue
-    known.set(addressOf(block, options), String(block.get("prop:sourceId") ?? ""))
-  }
+/** The pictures and files the note has, and had when it was read: one taken out since can come back. */
+function filesOf(doc: Y.Doc, options: FileAddresses, was: NoteRead["files"] = {}): { sources: Sources; parsing: ParseOptions } {
+  const known = new Map(Object.entries({ ...was, ...noteFiles(doc, options) }))
   return {
-    sources: { sourceOf: (address) => known.get(address) ?? address },
-    parsing: { isNoteFile: (address) => known.has(address) },
+    sources: { sourceOf: (address) => known.get(address)?.source ?? address },
+    parsing: {
+      isNoteFile: (address) => known.has(address),
+      isAttachment: (address) => known.get(address)?.attachment === true,
+    },
   }
 }
 
@@ -56,6 +54,7 @@ const NOTHING_READ: NoteRead = {
   texts: {},
   tables: {},
   blocks: [],
+  files: {},
   listed: {},
   arrows: [],
 }
@@ -76,7 +75,7 @@ export interface Saved {
 
 /** Makes a change in one transaction, after making sure that all of it can be made. */
 function change(doc: Y.Doc, { read, before, after, blocks, addOnly }: Change, options: WriteOptions): Saved {
-  const { sources, parsing } = filesOf(doc, options)
+  const { sources, parsing } = filesOf(doc, options, read.files)
   const tree = new Tree(doc)
   const context: MergeContext = { tree, read, sources, since: madeSince(tree, read), broughtBack: [] }
   const canvas: CanvasMerge | null = after.canvas
@@ -99,7 +98,7 @@ export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: 
   if (markdown === read.markdown) return { broughtBack: [] }
   const before = splitCanvas(read.markdown)
   const sent = splitCanvas(markdown, before.canvas !== null)
-  const blocks = parse(sent.page, filesOf(doc, options).parsing)
+  const blocks = parse(sent.page, filesOf(doc, options, read.files).parsing)
   return change(doc, { read, before, after: sent, blocks, addOnly: false }, options)
 }
 
@@ -120,6 +119,12 @@ export function writeNote(doc: Y.Doc, note: { title: string; markdown: string },
   const sent = splitCanvas(note.markdown)
   const parsed = parse(sent.page, filesOf(doc, options).parsing)
   const blocks = repeats(parsed[0], note.title) ? parsed.slice(1) : parsed
+  // A canvas line that names nothing refuses the note before anything is made of it.
+  if (sent.canvas) {
+    const context = { tree: new Tree(doc), read: NOTHING_READ } as MergeContext
+    const { parsing } = filesOf(doc, options)
+    checkCanvas({ context, before: null, after: sent.canvas, options: parsing, addOnly: true })
+  }
   doc.transact(() => {
     ensureRoot(doc, note.title)
     const card = ensurePageNote(doc)

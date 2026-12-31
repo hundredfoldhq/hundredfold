@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { type BlockSuite, loadBlockSuite, type Store } from "../../__tests__/blocksuite.js"
-import { appendToNote, CanvasLineError, saveNote } from "../index.js"
+import { appendToNote, CanvasLineError, saveNote, writeNote } from "../index.js"
 import { blockWith, edit, idOf, note, options, read, save, type Stored, stored, textIn } from "./fixtures.js"
 
 let library: BlockSuite
@@ -431,6 +431,205 @@ describe("blocks taken out, moved and turned", () => {
   })
 })
 
+describe("what a review found", () => {
+  const reachable = (doc: Y.Doc): boolean => {
+    const listed = new Set([...stored(doc).values()].flatMap((block) => (block.get("sys:children") as Y.Array<string>).toArray()))
+    return [...stored(doc)].every(([id, block]) => block.get("sys:flavour") === "affine:page" || listed.has(id))
+  }
+  const card = (doc: Y.Doc): Stored => [...stored(doc).values()].find((block) => block.get("prop:displayMode") === "edgeless")!
+
+  /** As Tab, Shift-Tab and dragging do: the same block, listed somewhere else. */
+  function move(server: Y.Doc, content: string, under: (store: Store) => ReturnType<typeof model>): void {
+    const { store, send } = editor(server)
+    store.moveBlocks([model(store, idOf(blockWith(server, content)))], under(store))
+    send()
+  }
+  const note_ = (server: Y.Doc) => (store: Store) =>
+    model(store, idOf([...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:note")!))
+
+  it("saves whole after somebody has moved the block it would go beside", () => {
+    const server = note("- P\n  - S")
+    const was = read(server)
+    move(server, "S", note_(server))
+    saveNote(server, was, "- P\n  - S\n  - new words", options)
+    expect(read(server).markdown).toBe("- P\n  - new words\n- S")
+    expect(reachable(server)).toBe(true)
+  })
+
+  it.each([
+    ["in a sentence", "a 😀 b", "a **😀** b"],
+    ["with the words round it", "Ship it 🚀 today", "*Ship it 🚀 today*"],
+    ["in a cell", "| a |\n| --- |\n| go 🚀 now |", "| a |\n| --- |\n| **go 🚀 now** |"],
+    ["in a card", "x\n\n```canvas\ncard a: go 🚀 now\n```", "go **🚀** now"],
+    ["outside the first plane", "see 𠜎 here", "see [𠜎 here](https://a.example)"],
+  ])("formats a character of two units whole, %s", (_case, markdown, change) => {
+    const server = note(markdown)
+    const was = read(server)
+    const sent = markdown.includes("canvas") ? was.markdown.replace("go 🚀 now", change) : change
+    saveNote(server, was, sent, options)
+    expect(read(server).markdown).toBe(sent)
+  })
+
+  it("keeps a card that somebody has moved a paragraph into", () => {
+    const server = note("keep me please\n\nother\n\n```canvas\ncard a: Card text\n```")
+    const was = read(server)
+    move(server, "keep me please", (store) => model(store, idOf(card(server))))
+    saveNote(server, was, "keep me please\n\nother\n\n```canvas\n```", options)
+    expect(read(server).markdown).toContain("keep me please")
+  })
+
+  it("keeps a card holding a picture somebody has captioned", () => {
+    const server = note("x\n\n```canvas\ncard a: ![](https://p.example/c.png)\n```")
+    const was = read(server)
+    ;[...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:image")!.set("prop:caption", "revenue")
+    saveNote(server, was, "x\n\n```canvas\n```", options)
+    expect(read(server).markdown).toContain("![revenue]")
+  })
+
+  it.each([
+    ["a row wider than its header", "| Command | Meaning |\n| --- | --- |\n| ps aux | grep node | find the process |", ["ps aux", "grep node", "find the process"]],
+    ["a pipe in code in a cell", "| Command | Meaning |\n| --- | --- |\n| `ps | grep` | find it |", ["ps", "grep", "find it"]],
+    ["a reference to an address a link may not have", "Read the [spec][s].\n\n[s]: ../docs/spec.md", ["../docs/spec.md"]],
+    ["a definition inside an item", "- See [d][d]\n\n  [d]: https://a.example/x", ["https://a.example/x"]],
+    ["a definition inside a quote", "> See [d][d]\n>\n> [d]: https://a.example/x", ["https://a.example/x"]],
+    ["two definitions of one name", "[a][1]\n\n[1]: https://first.example/a\n[1]: https://second.example/b", ["[a](https://first.example/a)", "https://second.example/b"]],
+    ["a link with no words", "see [](http://a.example/x) end", ["http://a.example/x"]],
+  ])("keeps every word of %s", (_case, markdown, kept) => {
+    const server = note("Intro")
+    saveNote(server, read(server), `Intro\n\n${markdown}`, options)
+    const now = read(server).markdown
+    for (const words of kept) expect(now).toContain(words)
+  })
+
+  it.each(["[www.example.com|Home]", "|www.x.example^", "Mirror|http://a.example|b", "see:http://localhost:XXXX"])(
+    "reads a note that says %s",
+    (words) => {
+      const server = note("placeholder")
+      const text = textIn(blockWith(server, "placeholder"))
+      text.delete(0, text.length)
+      text.insert(0, words)
+      expect(() => saveNote(server, read(server), `${read(server).markdown}\n\nmore`, options)).not.toThrow()
+      expect(String(text)).toBe(words)
+    },
+  )
+
+  it("reads an address before a pipe in a cell as it is", () => {
+    const server = note("| a |\n| --- |\n| http://x.example\\| |")
+    const cell = [...[...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:table")!.values()]
+    expect(cell.filter((value) => value instanceof Y.Text).map(String)).toContain("http://x.example|")
+  })
+
+  it.each([
+    ["turns it into a task", (store: Store, id: string) => {
+      const old = model(store, id)
+      const above = store.getParent(old)!
+      const made = store.addBlock("affine:list", { type: "todo", text: old.text!.clone() }, above, above.children.indexOf(old))
+      store.moveBlocks([...old.children], model(store, made))
+      store.deleteBlock(old)
+    }],
+    ["deletes it and keeps what is under it", (store: Store, id: string) => {
+      const old = model(store, id)
+      store.deleteBlock(old, { bringChildrenTo: store.getParent(old)! })
+    }],
+  ])("leaves blocks where they are when somebody %s", (_case, act) => {
+    const server = note("- Alpha\n- Bravo\n  - Child\n- Delta\n\nZed")
+    const was = read(server)
+    const { store, send } = editor(server)
+    act(store, idOf(blockWith(server, "Bravo")))
+    send()
+    const before = read(server).markdown
+    saveNote(server, was, was.markdown.replace("Zed", "Zed again"), options)
+    expect(read(server).markdown).toBe(before.replace("Zed", "Zed again"))
+  })
+
+  it("keeps an arrow's label somebody has written since, beside the agent's", () => {
+    const server = note("x\n\n```canvas\ncard a: A\narrow page -> a\n```")
+    const was = read(server)
+    const surface = [...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:surface")!
+    const arrow = [...((surface.get("prop:elements") as Y.Map<unknown>).get("value") as Y.Map<Y.Map<unknown>>).values()][0]
+    arrow.set("text", new Y.Text("blocked by"))
+    saveNote(server, was, was.markdown.replace(/(arrow page -> \S+)/, "$1: depends on"), options)
+    expect(read(server).markdown).toContain(": blocked by depends on")
+  })
+
+  it("leaves a label with a space at its end alone", () => {
+    const server = note("x\n\n```canvas\ncard a: A\narrow page -> a: yes\n```")
+    const surface = [...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:surface")!
+    const arrow = [...((surface.get("prop:elements") as Y.Map<unknown>).get("value") as Y.Map<Y.Map<unknown>>).values()][0]
+    ;(arrow.get("text") as Y.Text).insert(3, " ")
+    const was = read(server)
+    saveNote(server, was, was.markdown.replace("x", "y"), options)
+    expect(String(arrow.get("text"))).toBe("yes ")
+  })
+
+  it("renames and moves an attached file as the block it is", () => {
+    const server = note("Zed")
+    const file = new Y.Map<unknown>([["sys:id", "file1"], ["sys:flavour", "affine:attachment"], ["sys:version", 1], ["sys:children", new Y.Array()], ["prop:name", "report.pdf"], ["prop:sourceId", "src1"]])
+    server.transact(() => {
+      stored(server).set("file1", file)
+      const holder = [...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:note")!
+      ;(holder.get("sys:children") as Y.Array<string>).insert(0, ["file1"])
+    })
+    const was = read(server)
+    expect(saveNote(server, was, was.markdown.replace("report.pdf", "final.pdf"), options).broughtBack).toEqual([])
+    expect(file.get("prop:name")).toBe("final.pdf")
+    edit(server, () => "Zed\n\n[final.pdf](/api/human-notes/n1/files/src1)")
+    expect(read(server).markdown).toBe("Zed\n\n[final.pdf](/api/human-notes/n1/files/src1)")
+    expect([...stored(server).values()].filter((block) => block.get("sys:flavour") === "affine:attachment")).toHaveLength(1)
+  })
+
+  it("keeps what somebody added under an item above it when it is turned into code", () => {
+    const server = note("- some list item words\n\nZed")
+    const was = read(server)
+    const { store, send } = editor(server)
+    store.addBlock("affine:list", { text: library.text("typed sub item") }, model(store, idOf(blockWith(server, "some list item words"))))
+    send()
+    saveNote(server, was, was.markdown.replace("- some list item words", "```\nsome list item words\n```"), options)
+    expect(read(server).markdown).toBe("```\nsome list item words\n```\n\n- typed sub item\n\nZed")
+  })
+
+  it("makes nothing of a new note with a canvas line that names nothing", () => {
+    const doc = new Y.Doc()
+    expect(() => writeNote(doc, { title: "t", markdown: "x\n\n```canvas\narrow page -> nowhere\n```" }, options)).toThrow(CanvasLineError)
+    expect(stored(doc).size).toBe(0)
+  })
+
+  it.each([
+    ["an empty item", "- above\n  - PH", ""],
+    ["a number other than 1", "- above\n\n  5. PH", "five"],
+  ])("keeps %s under an item's words apart from them", (_case, markdown, words) => {
+    const server = note(markdown)
+    const text = textIn(blockWith(server, "PH"))
+    text.delete(0, 2)
+    text.insert(0, words)
+    const was = read(server)
+    const blocks = stored(server).size
+    saveNote(server, was, was.markdown.replace("above", "above all"), options)
+    expect(stored(server).size).toBe(blocks)
+    expect(read(server).markdown).toBe(was.markdown.replace("above", "above all"))
+    expect(String(textIn(blockWith(server, "above all")))).toBe("above all")
+  })
+
+  it.each([
+    ["a box typed in an item", "- PH", "[x] not a task"],
+    ["a picture typed as words", "PH", "![a](https://x.example/p.png)"],
+  ])("reads %s back as words", (_case, markdown, words) => {
+    const server = note(markdown)
+    const block = blockWith(server, "PH")
+    const text = textIn(block)
+    text.delete(0, 2)
+    text.insert(0, words)
+    const was = read(server)
+    // Written so that it reads as neither.
+    expect(was.markdown).not.toMatch(/^(- \[x\]|!\[)/m)
+    saveNote(server, was, `${was.markdown}\n\nmore`, options)
+    expect(String(text)).toBe(words)
+    expect([...stored(server).values()].map((one) => one.get("sys:flavour"))).not.toContain("affine:image")
+    saveNote(server, read(server), "more", options)
+    expect(stored(server).get(idOf(block))).toBeUndefined()
+  })
+})
+
 describe("tables", () => {
   const table = "| Room | Work |\n| --- | --- |\n| Kitchen | Paint |\n| Hall | Shelves |"
   const only = (doc: Y.Doc): Stored => [...stored(doc).values()].find((block) => block.get("sys:flavour") === "affine:table")!
@@ -562,6 +761,28 @@ describe("the record", () => {
     server.on("afterTransaction", (transaction: Y.Transaction) => origins.push(transaction.origin))
     saveNote(server, read(server), "a2\n\n- c\n\n```canvas\ncard n: m\n```", { ...options, origin: "an agent" })
     expect(origins).toEqual(["an agent"])
+  })
+})
+
+describe("the keys that order a table", () => {
+  const orders = (doc: Y.Doc): string[] =>
+    [...[...stored(doc).values()].find((block) => block.get("sys:flavour") === "affine:table")!.entries()]
+      .filter(([key]) => key.startsWith("prop:rows.") && key.endsWith(".order"))
+      .map(([, value]) => String(value))
+
+  it("are made as the editor makes them, however often a row is put between two", () => {
+    const server = note("| a |\n| --- |\n| first row |\n| last row |")
+    for (let i = 0; i < 40; i++) edit(server, (md) => md.replace("| first row |", `| first row |\n| row number ${i} |`))
+    for (const order of orders(server)) expect(order).toMatch(/^[a-zA-Z][0-9A-Za-z]{1,24}0[1-9A-Za-z]{32}$/)
+    expect(read(server).markdown).toContain("| row number 39 |\n| row number 38 |")
+  })
+
+  it("never stop a save, whatever is stored", () => {
+    const server = note("| a |\n| --- |\n| one |")
+    const table = [...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:table")!
+    for (const key of [...table.keys()]) if (key.startsWith("prop:rows.") && key.endsWith(".order")) table.set(key, `z${key.length}`)
+    expect(() => edit(server, (md) => `${md}\n| two |`)).not.toThrow()
+    expect(read(server).markdown).toContain("| two |")
   })
 })
 

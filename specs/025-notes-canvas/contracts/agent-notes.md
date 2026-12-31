@@ -77,6 +77,14 @@ Each takes the one that loses nothing.
 | a block rewritten from end to end | the same block, when it is the only one of its kind that could be it |
 | words changed by the agent | replaced a whole word at a time, so that what somebody is still typing lands beside a new word and not inside it |
 | a caption or file name changed by both | both changes, as in running text |
+| an arrow labelled by both | both labels |
+| a table row with more cells than the header, often from a pipe nobody escaped | the table is widened. No cell is dropped |
+| a reference definition | left out only where a link or picture carries its address. Of two of one name the first counts, and the other is kept as code |
+| a link with no words | the characters, so that the address stays |
+| a line that is only a link to one of the note's own files | that file, so renaming or moving the line renames or moves it |
+| words that look like a task box or a picture | written escaped, so they read back as words |
+| a card the agent removed that somebody has moved something into, or captioned something in | kept |
+| somebody moved the block a new one was to go beside | it goes beside the next one that is still there, under what it was written under |
 | an arrow to a card the agent removed | removed, unless somebody has written on it since |
 
 Words that are still on their way from a page when the agent's save removes their block, or makes it again as another kind,

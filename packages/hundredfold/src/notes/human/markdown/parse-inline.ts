@@ -3,10 +3,18 @@ import type { PhrasingContent, RootContent } from "mdast"
 import { linkAddress } from "./addresses.js"
 import { type Delta, type Marks, tidy } from "./types.js"
 
+export interface Definition {
+  url: string
+  title?: string | null
+}
+
 export interface Source {
   markdown: string
   /** Where each reference definition points, by its identifier. */
-  definitions: Map<string, { url: string; title?: string | null }>
+  definitions: Map<string, Definition>
+  /** The definitions that live on in a link or a picture, and those something still points at in its characters. */
+  consumed: Set<Definition>
+  quoted: Set<Definition>
 }
 
 /** A node's own characters. A continuation line inside a quote or a list item loses the container's prefix. */
@@ -17,16 +25,40 @@ export function written(source: Source, node: RootContent | PhrasingContent): st
   return [first, ...rest.map((line) => line.slice(/^[ \t>]*/.exec(line.slice(0, prefix))![0].length))].join("\n")
 }
 
+/** Notes what the characters of `node` point at, so that the definitions they need are kept beside them. */
+export function quote(source: Source, node: RootContent | PhrasingContent): void {
+  if (node.type === "linkReference" || node.type === "imageReference") {
+    const found = source.definitions.get(node.identifier)
+    if (found) source.quoted.add(found)
+  }
+  if ("children" in node) for (const child of node.children as RootContent[]) quote(source, child)
+}
+
+/** A node kept as the characters it was written as. */
+export function characters(source: Source, node: RootContent | PhrasingContent): string {
+  quote(source, node)
+  return written(source, node)
+}
+
 const run = (insert: string, marks: Marks): Delta => [
   Object.keys(marks).length ? { insert, attributes: marks } : { insert },
 ]
 
-/** A link that would lose words as a link (a title) or lead somewhere the editor does not allow stays as written. */
+/**
+ * A link that would lose words as a link (a title, or no words to carry the address) or lead somewhere the editor
+ * does not allow stays as written.
+ */
 function link(source: Source, node: PhrasingContent, marks: Marks): Delta {
   if (node.type !== "link" && node.type !== "linkReference") return []
   const target = node.type === "link" ? node : source.definitions.get(node.identifier)
   const address = target && !target.title ? linkAddress(target.url) : null
-  return address === null ? run(written(source, node), marks) : inline(source, node.children, { ...marks, link: address })
+  const linked = address === null ? [] : inline(source, node.children, { ...marks, link: address })
+  if (linked.length) {
+    if (node.type === "linkReference") source.consumed.add(target!)
+    return linked
+  }
+  // A bare address the reader made a link of by itself has no place of its own: its words are all there is of it.
+  return node.position ? run(characters(source, node), marks) : inline(source, node.children, marks)
 }
 
 const WRAPPERS = { strong: "bold", emphasis: "italic", delete: "strike" } as const
@@ -48,7 +80,7 @@ function one(source: Source, node: PhrasingContent, marks: Marks): Delta {
       return link(source, node, marks)
     default:
       // A picture inside a sentence, a footnote's mark, maths, a tag: the same characters, where they were.
-      return run(written(source, node), marks)
+      return run(characters(source, node), marks)
   }
 }
 

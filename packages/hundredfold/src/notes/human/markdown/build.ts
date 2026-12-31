@@ -1,9 +1,9 @@
 /** Puts new blocks into a stored note, shaped as the editor makes them. */
 import { randomBytes, randomInt } from "node:crypto"
-import { generateKeyBetween } from "fractional-indexing"
 import * as Y from "yjs"
 import { blocksOf, cellKey, childIds, idOf, pageNotes, rootOf, surfaceOf, type YBlock } from "./note.js"
 import type { Block, BlockKind, Delta } from "./types.js"
+import { keyBetween } from "./order-keys.js"
 
 /** Letters, digits, `-` and `_`, and unguessable: the editor writes ids into its page. */
 export const newId = (): string => randomBytes(9).toString("base64url")
@@ -48,7 +48,7 @@ export function tableProps(rows: Delta[][]): Record<string, unknown> {
   const props: Record<string, unknown> = {}
   const keys = (count: number): string[] => {
     let last: string | null = null
-    return Array.from({ length: count }, () => (last = generateKeyBetween(last, null)))
+    return Array.from({ length: count }, () => (last = keyBetween(last, null)))
   }
   const ids = (part: "rows" | "columns", id: "rowId" | "columnId", count: number): string[] =>
     keys(count).map((order) => {

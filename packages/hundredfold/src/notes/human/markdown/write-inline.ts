@@ -2,6 +2,7 @@
  * Formatted text as Markdown that reads back as the same words. It escapes only what it must, checks the result by
  * reading it, and escapes everything when the light touch was not enough.
  */
+import type { PhrasingContent } from "mdast"
 import { fromMarkdown } from "mdast-util-from-markdown"
 import { gfmFromMarkdown } from "mdast-util-gfm"
 import { mathFromMarkdown } from "mdast-util-math"
@@ -111,14 +112,19 @@ function attempt(delta: Delta, escape: Escape, options: InlineOptions): string {
 const loose = (text: string): string => text.split("\n").map((line) => line.trim()).join("\n").trim()
 
 /** Whether the written text, read on its own, is one paragraph with the same words. */
-function reads(markdown: string, delta: Delta): boolean {
+function reads(markdown: string, delta: Delta, { oneLine }: InlineOptions): boolean {
   const root = fromMarkdown(markdown, {
     extensions: [gfm({ singleTilde: false }), math()],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   })
   const [first] = root.children
   if (root.children.length !== 1 || first.type !== "paragraph") return false
-  return loose(plain(inline({ markdown, definitions: new Map() }, first.children))) === loose(plain(delta))
+  // A block of nothing but pictures is read as pictures, not as their characters. Headings and cells are not.
+  const shown = (node: PhrasingContent): boolean =>
+    node.type === "image" || node.type === "break" || (node.type === "text" && !node.value.trim())
+  if (!oneLine && first.children.some((node) => node.type === "image") && first.children.every(shown)) return false
+  const source = { markdown, definitions: new Map(), consumed: new Set<never>(), quoted: new Set<never>() }
+  return loose(plain(inline(source, first.children))) === loose(plain(delta))
 }
 
 /** Text of these alone needs no checking. */
@@ -131,7 +137,7 @@ export function writeInline(delta: Delta, options: InlineOptions = {}): string {
   const inCode = codeOnOneLine(delta)
   const first = attempt(inCode, light, options)
   // In a table the pipes are the row's, so a cell is checked without them.
-  const check = (markdown: string): boolean => reads(options.table ? markdown.replace(/\\\|/g, "|") : markdown, delta)
+  const check = (markdown: string): boolean => reads(options.table ? markdown.replace(/\\\|/g, "|") : markdown, delta, options)
   if (check(first)) return first
   const second = attempt(inCode, heavy, options)
   return check(second) ? second : attempt([{ insert: text }], heavy, options)

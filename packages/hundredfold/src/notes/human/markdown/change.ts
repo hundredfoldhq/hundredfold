@@ -55,14 +55,14 @@ function turn(context: MergeContext, block: YBlock, after: Block): { block: YBlo
   const made = addBlock(tree.doc, FLAVOURS[after.kind], defaults(after))
   made.set("prop:text", text)
   const [was, is] = [idOf(block), idOf(made)]
-  // Code holds no blocks, so what was under it follows it.
+  // Code holds no blocks, so what was under it follows it: the new block goes in before what is lifted out.
   if (after.kind !== "code") {
     for (const child of childIds(block).toArray()) {
       tree.detach(child)
       tree.push(child, is)
     }
   }
-  tree.beside(is, was, "after")
+  tree.beside(is, was, after.kind === "code" ? "before" : "after")
   tree.remove(was)
   return { block: made, keys }
 }

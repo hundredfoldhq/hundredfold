@@ -2,12 +2,12 @@
  * A table's change: rows and columns are matched as blocks are, then cells are merged one at a time. What somebody
  * has typed in keeps its row and column.
  */
-import { generateKeyBetween } from "fractional-indexing"
 import { align, type Item } from "./align.js"
 import { newId, textFrom } from "./build.js"
+import { keyBetween } from "./order-keys.js"
 import { cellKey, tableShape, type TableShape, textOf, type YBlock } from "./note.js"
 import type { NoteRead } from "./read.js"
-import { mergeText, target, writtenSince } from "./text-merge.js"
+import { addWords, mergeText, target, writtenSince } from "./text-merge.js"
 import { type Delta, plain, sameMarks } from "./types.js"
 
 export interface TableChange {
@@ -46,11 +46,6 @@ function lines(part: Side["part"], old: string[], before: Delta[][], after: Delt
 
 const orderKey = (part: string, id: string): string => `prop:${part}.${id}.order`
 
-/** A key between two, or after the first where two writers made the same one. */
-function between(low: string | null, high: string | null): string {
-  return generateKeyBetween(low, high !== null && low !== null && high <= low ? null : high)
-}
-
 /**
  * Puts the new, the moved and the returning lines where they were written, between the lines that are still there.
  */
@@ -65,7 +60,7 @@ function arrange(block: YBlock, { part, old, ids, moved }: Side, back: Set<strin
     const at = before ? now.indexOf(before) : -1
     const order = (index: number): string | null => (now[index] ? String(block.get(orderKey(part, now[index]))) : null)
     block.set(`prop:${part}.${id}.${part === "rows" ? "rowId" : "columnId"}`, id)
-    block.set(orderKey(part, id), between(order(at), order(at + 1)))
+    block.set(orderKey(part, id), keyBetween(order(at), order(at + 1)))
   })
 }
 
@@ -91,8 +86,10 @@ function mergeCell(change: TableChange, key: [string, string], before: Delta, af
   if (sameCell(before, after)) return
   const text = textOf(change.block, cellKey(row, col))
   const was = change.read.texts[`${change.id}#${row}:${col}`]
-  if (text && was) mergeText({ before, after, read: was, into: target(text) })
-  else if (!text) change.block.set(cellKey(row, col), textFrom(after))
+  if (!text) change.block.set(cellKey(row, col), textFrom(after))
+  else if (was) mergeText({ before, after, read: was, into: target(text) })
+  // The cell had no text when it was read, and somebody has given it one since.
+  else addWords(text, after)
 }
 
 /** Every cell of every line there is now has a text. */
