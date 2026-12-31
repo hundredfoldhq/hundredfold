@@ -7,7 +7,7 @@ import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { createLiveNotes, type LiveNote, type LiveNotes } from "../live.js"
 import {
-  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, elements, onDisk, Page, PERSON, plain, loaded, writeStart,
+  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, elements, onDisk, Page, PERSON, plain, loaded, textOf, writeStart,
 } from "./live-world.js"
 import { random } from "./note-random.js"
 
@@ -34,6 +34,20 @@ const BAD = "not plain"
 
 const element = (id: string): Y.Map<unknown> => new Y.Map<unknown>([["id", id], ["type", "shape"]])
 
+/** A value is made afresh for each document: a shared type goes into one only. */
+type Make = () => unknown
+
+const canvas = (id: string, type: string, key: string, value: Make) => (doc: Y.Doc): void =>
+  void elements(doc).set(id, new Y.Map<unknown>([["id", id], ["type", type], [key, value()]]))
+
+const setting = (flavour: string, key: string, value: Make) => (doc: Y.Doc): void =>
+  void addBlock(doc, "holder", flavour, "note", { [key]: value() })
+
+const link = (params: unknown) => (doc: Y.Doc): void =>
+  textOf(doc, "first").insert(0, "see", { reference: { type: "LinkedPage", pageId: "other", params } })
+
+const map = (entries: Record<string, unknown>): Y.Map<unknown> => new Y.Map(Object.entries(entries))
+
 /** Each is one thing a page might send. */
 const HOSTILE: Record<string, (doc: Y.Doc) => void> = {
   "a block under a bad id": (doc) => void addBlock(doc, BAD, "affine:paragraph"),
@@ -58,6 +72,19 @@ const HOSTILE: Record<string, (doc: Y.Doc) => void> = {
   "a kind that is a text": (doc) => void blocks(doc).get("first")!.set("sys:flavour", new Y.Text("affine:paragraph")),
   "a size that cannot be read as words": (doc) => void blocks(doc).get("note")!.set("prop:xywh", { toString: 1 }),
   "a size that is a map": (doc) => void blocks(doc).get("note")!.set("prop:xywh", new Y.Map()),
+  "a group with a bad member": canvas("g", "group", "children", () => map({ [BAD]: true })),
+  "a group whose members are a list": canvas("g", "group", "children", () => Y.Array.from([BAD])),
+  "a mind map with a node under a bad one": canvas("m", "mindmap", "children", () => map({ a: { index: "a0", parent: BAD } })),
+  "a connector from a bad id": canvas("c", "connector", "source", () => ({ id: BAD })),
+  "a connector to a bad id, held in a shared map": canvas("c", "connector", "target", () => map({ id: BAD })),
+  "a frame with a bad member": setting("affine:frame", "prop:childElementIds", () => map({ [BAD]: true })),
+  "a frame with a bad member, as plain data": setting("affine:frame", "prop:childElementIds", () => ({ [BAD]: true })),
+  "a framed view of a bad id": setting("affine:surface-ref", "prop:reference", () => BAD),
+  "a database with a bad row": setting("affine:database", "prop:cells", () => map({ [BAD]: new Y.Map() })),
+  "a card that points at a bad block": setting("affine:embed-linked-doc", "prop:params", () => map({ blockIds: Y.Array.from([BAD]) })),
+  "a card that points at a bad element, as plain data": setting("affine:embed-linked-doc", "prop:params", () => ({ elementIds: [BAD] })),
+  "a link that points at a bad block": link({ blockIds: [BAD] }),
+  "a link that points at a bad row": link({ databaseRowId: BAD }),
   "an element under a bad id": (doc) => void elements(doc).set(BAD, element(BAD)),
   "an element that says another id": (doc) => void elements(doc).set("e1", element(BAD)),
   "an element that is plain data": (doc) => void elements(doc).set("e1", { id: BAD } as never),
@@ -109,6 +136,38 @@ describe("an update with an id that is not plain, or a shape a note may not have
     expect(page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", "other"))[0]).toEqual({ refused: "id" })
     expect(blocks(loaded(note)).get("new")!.get("sys:id")).toBe("new")
     note.release()
+  })
+
+  it("takes references that name plain ids, and refuses a bad one added to them later", async () => {
+    const { id, note, page } = await fresh()
+    const good = [
+      canvas("g", "group", "children", () => map({ first: true })),
+      canvas("m", "mindmap", "children", () => map({ first: { index: "a0" }, g: { index: "a1", parent: "first" } })),
+      canvas("c", "connector", "source", () => ({ position: [0, 0] })),
+      canvas("d", "connector", "target", () => ({ id: "g" })),
+      setting("affine:frame", "prop:childElementIds", () => map({ g: true })),
+      (doc: Y.Doc) => void addBlock(doc, "view", "affine:surface-ref", "note", { "prop:reference": "" }),
+      (doc: Y.Doc) => void addBlock(doc, "table", "affine:database", "note", { "prop:cells": map({ first: new Y.Map() }) }),
+      link({ mode: "page", blockIds: ["first"], elementIds: ["g"] }),
+    ]
+    for (const edit of good) expect(page.send(note, (doc) => doc.transact(() => edit(doc)))[0]).toHaveProperty("seq")
+    note.release()
+    live.close()
+    live = createLiveNotes(db)
+    const again = live.open(id)
+    const holder = (doc: Y.Doc, key: string) => blocks(doc).get("holder")!.get(key) as Y.Map<unknown>
+    const member = (doc: Y.Doc, key: string) => elements(doc).get(key)!.get("children") as Y.Map<unknown>
+    const later: ((doc: Y.Doc) => unknown)[] = [
+      (doc) => member(doc, "g").set(BAD, true),
+      (doc) => member(doc, "m").set("first", { index: "a0", parent: BAD }),
+      (doc) => holder(doc, "prop:childElementIds").set(BAD, true),
+      (doc) => (blocks(doc).get("table")!.get("prop:cells") as Y.Map<unknown>).set(BAD, new Y.Map()),
+      (doc) => blocks(doc).get("view")!.set("prop:reference", BAD),
+    ]
+    const before = plain(loaded(again))
+    for (const edit of later) expect(new Page(again).send(again, edit)[0]).toEqual({ refused: "id" })
+    expect(plain(loaded(again))).toEqual(before)
+    again.release()
   })
 
   it("is refused when code writes it", async () => {

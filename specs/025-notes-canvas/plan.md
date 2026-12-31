@@ -154,7 +154,7 @@ within 250 ms. After a crash, an open page sends again whatever the gateway lack
 Every write goes through one place (`live.ts`):
 
 - **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
-  `-` and `_`. A note's words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and
+  `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. A note's words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and
   an undo, a restore, a repair and forwarded words pass. A refused update is taken out by loading the note afresh.
   Nothing more is taken from its connection, as a later update can build on it or delete what it was to replace: the
   connection is closed and the page reloads before it writes.

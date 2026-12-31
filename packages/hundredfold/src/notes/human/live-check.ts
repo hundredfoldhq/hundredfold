@@ -1,18 +1,14 @@
 /**
  * What may be in a note's document. Block and canvas element ids are letters, digits, `-` and `_`, and the places that
  * hold them have the types the editor gives them. So do a block's kind and size, which are read as words. What refers to
- * an id from elsewhere, as a group to its members or a connector to its ends, is not read.
+ * an id from elsewhere is held to the same (`live-refs.ts`).
  *
  * The check reads what Yjs made of an update, not the update itself: every item a transaction added, where it went and
  * what it is linked to. So no way of writing an update can make it read as one thing and integrate as another. The same
  * check reads a whole stored note as it is loaded.
  */
 import * as Y from "yjs"
-
-const PLAIN_ID = /^[A-Za-z0-9_-]+$/
-
-/** `__proto__` is plain, but a block under it is lost from any copy made into an ordinary object. */
-export const isPlainId = (id: unknown): id is string => typeof id === "string" && PLAIN_ID.test(id) && id !== "__proto__"
+import { isPlainId, linkIsSound, refersSoundly, REFERENCES, type Reference } from "./live-refs.js"
 
 /**
  * What a shared type is, by where it stands. `blocks` is the one root; a `block` is an entry of it; `children` is its
@@ -102,6 +98,48 @@ function entryMayHold(role: Role, key: string, parent: Y.AbstractType<unknown>, 
 const sameList = (item: Y.Item, neighbour: Y.Item | null): boolean =>
   !neighbour || (neighbour.parent === item.parent && neighbour.parentSub === item.parentSub)
 
+/** A reference that a transaction wrote to, at any depth: the block or element, the key, and what is asked of it. */
+interface Touched {
+  holder: Y.Map<unknown>
+  key: string
+  kind: Reference
+}
+
+/** What has been found out about the types of one document. */
+interface Known {
+  roles: Map<Y.AbstractType<unknown>, Role>
+  /** For a type that nothing is asked of: the reference it is part of, if any. */
+  inside: Map<Y.AbstractType<unknown>, Touched | null>
+}
+
+/** The reference an item is, or is part of. Climbs without recursion, as far as something is asked of a type. */
+function referenceAbove(doc: Y.Doc, item: Y.Item, known: Known): Touched | null {
+  const passed: Y.AbstractType<unknown>[] = []
+  let found: Touched | null = null
+  for (let at: Y.Item | null = item; at; ) {
+    const parent = at.parent as Y.AbstractType<unknown>
+    const role = roleOf(doc, parent, known.roles)
+    if (role !== "other") {
+      const kind = (role === "block" || role === "element") && REFERENCES[role].get(at.parentSub ?? "")
+      if (kind) found = { holder: parent as Y.Map<unknown>, key: at.parentSub!, kind }
+      break
+    }
+    const before = known.inside.get(parent)
+    if (before !== undefined) {
+      found = before
+      break
+    }
+    passed.push(parent)
+    at = parent._item
+  }
+  for (const type of passed) known.inside.set(type, found)
+  return found
+}
+
+/** A link is formatting on a text, with what it points at. */
+const linksSoundly = ({ content }: Y.Item): boolean =>
+  !(content instanceof Y.ContentFormat) || content.key !== "reference" || linkIsSound(content.value)
+
 function itemIsSound(doc: Y.Doc, item: Y.Item, known: Map<Y.AbstractType<unknown>, Role>): boolean {
   // A note has no documents inside it.
   if (item.content instanceof Y.ContentDoc) return false
@@ -128,11 +166,14 @@ export function* itemsBetween(
 
 /** Whether every item a transaction added may be there. Ask before it is cleaned up, in `afterTransaction`. */
 export function addedIsSound(doc: Y.Doc, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>): boolean {
-  const known = new Map<Y.AbstractType<unknown>, Role>()
+  const known: Known = { roles: new Map(), inside: new Map() }
+  const touched = new Set<Touched>()
   for (const item of itemsBetween(doc, from, to)) {
-    if (!itemIsSound(doc, item, known)) return false
+    if (!itemIsSound(doc, item, known.roles) || !linksSoundly(item)) return false
+    const reference = referenceAbove(doc, item, known)
+    if (reference) touched.add(reference)
   }
-  return true
+  return [...touched].every(({ holder, key, kind }) => refersSoundly(kind, holder.get(key)))
 }
 
 /** Whether the whole document may be what it is: what a stored note is asked as it is loaded. */
