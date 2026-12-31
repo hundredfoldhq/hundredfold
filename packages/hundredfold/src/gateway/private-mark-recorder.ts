@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
 import { calendarsNamedIn, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
-import { keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
+import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
@@ -16,8 +16,8 @@ import type { CallerIdentity } from "./session-comm-guards.js";
  * gates that hide what the caller may not read: it looks at what the successful answer names (the Todos and sessions in
  * its path and body) and marks the calling session with the private boards among them that it is a member of.
  *
- * What a session hands on is not recorded here: the route that hands it over marks the other session itself, in the
- * write that stores the words (`hand-over.ts`).
+ * What a session hands on is marked where it is handed over, in the write that stores the words (`hand-over.ts`). The one
+ * thing left to pass on here is what a delegation's own answer told the caller: the board of the Todo it names.
  */
 
 const ID_KEYS = new Set(["id", "todoId", "workItemId", "sessionId", "childSessionId"]);
@@ -79,6 +79,13 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   ];
 }
 
+/** The delegate's session, where the answer is a delegation's: its Todo link already closes it, and the mark keeps it so. */
+function delegatedTo(route: ParsedRoute, body: unknown): string | undefined {
+  if (route.method !== "POST" || route.pathname !== "/api/delegations") return undefined;
+  const { sessionId } = (body ?? {}) as { sessionId?: unknown };
+  return typeof sessionId === "string" ? sessionId : undefined;
+}
+
 function parsed(body: Buffer | string | undefined, isJson: boolean): unknown {
   if (body === undefined || !isJson) return undefined;
   try {
@@ -98,6 +105,8 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
     if (!readsItself(route, sessionId)) named.sessions.delete(sessionId);
     recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
   }
+  const delegate = delegatedTo(route, body);
+  if (delegate) inheritMarks(db, sessionId, delegate);
 }
 
 /** A file is streamed, so what a read's path names is recorded as the reply starts, before a byte of it leaves. */

@@ -162,6 +162,12 @@ describe("the session handed words is marked before they are shown", () => {
     closedToTheOutsider(edited);
   });
 
+  it("the delegate of a private Todo keeps its board when the answer is where the delegator first had it", async () => {
+    const reply = await call("POST", "/api/delegations", { workItemId: openTodo("insider", "home"), employee: "insider", task: "start" }, asSession(newSession()));
+    expect(reply.status, JSON.stringify(reply.body)).toBe(201);
+    expect(marksOf(reply.body.sessionId)).toEqual(["home"]);
+  });
+
   it("the manager told of a delegation, and another session named to have its card", async () => {
     const [from, parent, manager] = [marked(), newSession(), newSession("ops-lead")];
     registry.updateSession(manager, { status: "running" });
