@@ -150,7 +150,9 @@ describe("a home that shares a machine with another instance", { timeout: PORT_P
 
   itNeedsProcessEnvReads("checks status on the port it is given, not the configured one", async () => {
     const port = await freePort();
-    const child = spawnListeningGatewayChild(port, { hundredfoldHome: tmpHome });
+    const scripts = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-daemon-lookalike-"));
+    tempDirs.push(scripts);
+    const child = spawnDaemonLookalike(port, tmpHome, scripts);
     children.push(child);
     await waitForSpawn(child);
     await waitForListening(port);

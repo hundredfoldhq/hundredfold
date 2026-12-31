@@ -20,7 +20,7 @@ import { withOpencodeAccountKeys } from "../shared/child-env.js";
 import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 import { parseNetstatListeners, readNetstatTable } from "./netstat.js";
 import { launchUnderway, recordLaunch } from "./launch-record.js";
-import { isGatewayPidOfHome, readPidFile } from "./home-gateway.js";
+import { isGatewayPidOfHome, isShownGatewayOfHome, readPidFile } from "./home-gateway.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { parseNetstatAddress } from "./netstat.js";
@@ -288,6 +288,9 @@ function assertPidBelongsToThisInstance(
 
   const owner = readProcessHundredfoldHome(pid);
   if (owner.status === "found" && owner.identity === HUNDREDFOLD_HOME_IDENTITY) return;
+  // That reads the current name first: an older build's daemon names this home under its own and may carry
+  // another under the current one, and so may the shell a foreground gateway was started from.
+  if (isShownGatewayOfHome(HUNDREDFOLD_HOME, pid)) return;
 
   // A foreground gateway (`hundredfold start` without --daemon) IS the CLI process, so
   // it inherits the user's shell env and carries no HUNDREDFOLD_HOME — only a spawned
@@ -345,7 +348,8 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
     const commandLooksLikeGateway = pidLooksLikeGateway(pid);
     // A PID file copied along with another instance's home names that instance's
     // gateway. It does not hold our port, so --take-port gives no licence to stop it.
-    const foreignAndOffPort = portOwner.status !== "found" && pidBelongsToAnotherHome(pid);
+    const foreignAndOffPort = portOwner.status !== "found" && pidBelongsToAnotherHome(pid)
+      && !isShownGatewayOfHome(HUNDREDFOLD_HOME, pid);
     if (foreignAndOffPort || !shouldSignalPidFileProcess(pid, portOwner, commandLooksLikeGateway)) {
       logger.warn(
         foreignAndOffPort
@@ -674,15 +678,10 @@ export function getStatus(port?: number): GatewayStatus {
   const targetPort = port ?? resolvePort();
 
   const pid = readPidFile(HUNDREDFOLD_HOME);
-  if (pid !== undefined) {
-    if (isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
-    // Stale PID file — fall back to port check.
-    const portPid = findPidOnPort(targetPort);
-    if (portPid) return { running: true, pid: portPid };
-    return { running: false, pid };
-  }
+  if (pid !== undefined && isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
 
+  // No PID file, or a stale one: what holds the port is this home's gateway only when shown to be.
   const portPid = findPidOnPort(targetPort);
-  if (portPid) return { running: true, pid: portPid };
-  return { running: false, pid: null };
+  if (portPid && isShownGatewayOfHome(HUNDREDFOLD_HOME, portPid)) return { running: true, pid: portPid };
+  return { running: false, pid: pid ?? null };
 }

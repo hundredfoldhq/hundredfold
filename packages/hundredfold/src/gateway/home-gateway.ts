@@ -6,7 +6,7 @@ import { resolveHomeIdentity } from "../shared/home.js";
 import { readGatewayInfo, recordedByAnotherHome, type GatewayInfo } from "./gateway-info.js";
 import { pidListensOn } from "./pid-listens.js";
 import { homesNamedByProcess } from "./process-env-home.js";
-import { isOwnPidOrThread, isRecordedGatewayRunning } from "./recorded-process.js";
+import { isOwnPidOrThread, isRecordedGatewayRunning, isRecordedProcess } from "./recorded-process.js";
 
 // The home rename loads this before the home is settled: nothing here may load shared/paths.
 
@@ -125,6 +125,36 @@ export function isGatewayPidOfHome(home: string, pid: unknown, { ifUnreadable = 
   if (says === "identity" && isRecordedGatewayRunning(info, pid, { ifUnreadable })) return true;
   return isRecordedGatewayRunning(null, pid, { ifUnreadable })
     && runsAsGateway({ pid, identity, info, recordFile, ifUnreadable }, says === "identity");
+}
+
+/** For a record that keeps no identity for its pid, as an older build's and one written on Windows do not. */
+function holdsRecordedPort(record: GatewayInfo, pid: number, identity: string): boolean {
+  if (record.identities?.[pid] !== undefined || typeof record.port !== "number") return false;
+  // A record too old to say which home wrote it may be a copy, so an environment naming another home wins.
+  if (record.home === undefined) {
+    const homes = homesNamedByProcess(pid);
+    if (homes.length > 0 && !homes.includes(identity)) return false;
+  }
+  return pidListensOn(pid, record.port) === true;
+}
+
+/**
+ * Whether `pid` is shown to be the gateway of `home`, for a caller about to signal it, or to report whatever
+ * holds a port as that gateway. `isGatewayPidOfHome` also counts what only cannot be ruled out.
+ *
+ * The identity the home's record keeps for its own pid settles it. Failing that, a daemon's environment says
+ * which home it serves, under any of the names. Where that says nothing, as for a foreground gateway and for
+ * every process on Windows, the record has to name the pid and the pid has to hold the recorded port.
+ */
+export function isShownGatewayOfHome(home: string, pid: unknown): boolean {
+  if (!isPidOfAnotherProcess(pid)) return false;
+  const identity = resolveHomeIdentity(home);
+  const info = readGatewayInfo(path.join(home, "gateway.json"));
+  const record = info?.pid === pid && !recordedByAnotherHome(info, identity) ? info : null;
+  if (isRecordedProcess(record, pid)) return true;
+  const named = homeNamedBy(pid, commandLineOf(pid), identity);
+  if (named !== "unsaid") return named === "this";
+  return record !== null && holdsRecordedPort(record, pid, identity);
 }
 
 /** The number in the PID file: undefined with no file to read, NaN when it holds none. */
