@@ -48,13 +48,30 @@ const harness = {
   text(): string {
     return [...doc.getMap<Y.Map<unknown>>('blocks').values()].map((block) => String(block.get('prop:text') ?? '')).join('\n')
   },
+  /** Each block under the page in reading order, with what a cut and a paste have to bring back. Ids are left out. */
+  kept(): string[] {
+    const blocks = doc.getMap<Y.Map<unknown>>('blocks')
+    const of = (id: string): string[] => {
+      const block = blocks.get(id)!
+      const props = ['type', 'checked', 'text', 'sourceId', 'name', 'width', 'height'].map((key) => String(block.get(`prop:${key}`) ?? ''))
+      const elements = block.get('prop:elements') as { get(key: string): unknown } | undefined
+      const drawn = elements?.get('value') as Y.Map<Y.Map<unknown>> | undefined
+      const shapes = drawn ? [...drawn.values()].map((element) => `element:${String(element.get('type'))}:${String(element.get('text') ?? '')}`).sort() : []
+      const children = (block.get('sys:children') as Y.Array<string>).toArray()
+      return [`${String(block.get('sys:flavour'))}|${props.join('|')}`, ...shapes, ...children.flatMap(of)]
+    }
+    const page = [...blocks.entries()].find(([, block]) => block.get('sys:flavour') === 'affine:page')!
+    return of(page[0])
+  },
   /** Every piece of text in the note, table cells among them, with its formatting. */
   texts: () => allTexts(doc).map((text) => text.toDelta() as { insert: string; attributes?: Record<string, unknown> }[]),
   /** Somebody else's copy of the note puts words into the piece of text that holds `find`, at `index`. */
-  typeElsewhere(find: string, index: number, words: string): void {
+  typeElsewhere(find: string, index: number, words: string, over = 0): void {
     const other = new Y.Doc()
     Y.applyUpdate(other, Y.encodeStateAsUpdate(doc))
-    allTexts(other).find((text) => text.toString().includes(find))!.insert(index, words)
+    const theirs = allTexts(other).find((text) => text.toString().includes(find))!
+    theirs.delete(index, over)
+    theirs.insert(index, words)
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, Y.encodeStateVector(doc)))
   },
   /** Formats the letters of `word` where it first appears. */

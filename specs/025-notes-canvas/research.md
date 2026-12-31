@@ -585,7 +585,7 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 
 | Commit | What it fixes | What ours adds |
 | --- | --- | --- |
-| [`890c440d1`](https://github.com/toeverything/AFFiNE/commit/890c440d1) | A composition is written over the range its first step says it replaces, not at the caret | Nothing is written when nothing was composed; a selection made meanwhile is heard; the range follows what others type; only the letters that differ are written; the note is written before anything is waited for |
+| [`890c440d1`](https://github.com/toeverything/AFFiNE/commit/890c440d1) | A composition is written over the range its first step says it replaces, not at the caret | Nothing is written when nothing was composed; a selection made meanwhile is heard; the range follows what others type; only the letters that differ are written; the note is written before anything is waited for; the caret stays where the keyboard left it |
 
 Their later change to the same file (`6fbc24ec4` and the ones before it) rewrites it around the input bridge of their own
 Android app, and was not carried.
@@ -661,7 +661,7 @@ pass in it. macOS, Windows and dictation were not tried.
 | A | A space at the end of a line was lost while a keyboard composed, and words ran together or doubled | The editor keeps spaces with `white-space-collapse`, unknown before Chrome 114 and Safari 17.4. Editor's | One rule in `editor.css` |
 | B | On Android, moving the caret into a word doubled it, typing into one doubled it, Backspace did not delete, and a long-press selection was lost; in a current Chromium as in the old one | The keyboard composes over words already there. The editor inserts the composed word at the caret, redraws when nothing was typed, hears no selection meanwhile, and reads where to write only after a wait, by when the next composition has begun (`std`, `inline/services/event.ts`). Editor's | A patch to that one file, after AFFiNE's own (section 9). Tested by `composition.spec.ts` |
 | C | No way to undo on a phone | The editor has keys only. Editor's | `undo()` and `redo()` on the editor's handle; the screen (T031) needs buttons |
-| D | Cut and Copy did nothing in the Android app; over plain http a cut took the words and paste put nothing back | The web view refuses `navigator.clipboard.write`; over http there is none and the editor then handles no copy or paste; Android drops the selection before the editor deletes. Editor's | `copy-fallback.ts` |
+| D | Cut and Copy did nothing in the Android app; over plain http a cut took the words and paste put nothing back | The web view refuses `navigator.clipboard.write`; over http there is none and the editor then handles no copy or paste; Android drops the selection before the editor deletes. Editor's | `copy-fallback.ts` puts what the editor would have written, snapshot and all, so blocks, pictures and files come back whole; a picture with no snapshot is not put, and is then not cut. The snapshot's wrapper is repeated there, which the tests that compare blocks after Cut and Paste would catch changing |
 | E | The slash menu never opened on Android | It listens for the key, and the keyboard names none. Editor's | `phone-keys.ts` |
 | F | The canvas drew no cards before Chrome 119 | `Promise.withResolvers`. Editor's | The app's own stand-in for it |
 | G | Code was not coloured in the desktop and mobile apps | The highlighter is WebAssembly, which the apps' policy refuses. Editor's | The highlighter's JavaScript engine |

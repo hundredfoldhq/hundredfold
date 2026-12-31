@@ -55,10 +55,10 @@ function composer() {
       // Which the browser does itself: a composition is not the page's to stop.
       // Over letters drawn apart, bold and plain, it is left as it is: the line is drawn again from the note.
       if (startContainer !== endContainer) return
-      replaced.deleteContents()
-      const written = document.createTextNode(data)
-      replaced.insertNode(written)
-      getSelection()!.collapse(written, data.length)
+      // In the same piece of text, as the browser does: the editor reads each span as holding one.
+      const written = startContainer as Text
+      written.replaceData(startOffset, endOffset - startOffset, data)
+      getSelection()!.collapse(written, startOffset + data.length)
     },
     end: (data) => target().dispatchEvent(new CompositionEvent('compositionend', { data, bubbles: true, composed: true })),
   }
@@ -154,6 +154,63 @@ for (const [where, index, typed, result] of [
   })
 }
 
+const caret = (page: Page) =>
+  page.evaluate(() => {
+    const { std } = document.querySelector('editor-host') as unknown as { std: { selection: { value: { from?: { index: number } }[] } } }
+    return std.selection.value[0]?.from?.index
+  })
+
+for (const [where, index] of [
+  ['inside the composed word', 60],
+  ['elsewhere in the line', 5],
+] as const) {
+  test(`a caret the keyboard left ${where} stays there`, async ({ page }) => {
+    await inTheWord(page)
+    await play(page, ...ADD_A_LETTER, `composer.at('who is doing', ${index})`, `composer.end('its')`)
+    await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('it.', 'its.'))
+    // Long enough for a caret moved after the line was drawn again to be heard of.
+    await page.waitForTimeout(300)
+    expect(await caret(page)).toBe(index)
+  })
+}
+
+// "doing" runs from 53 to 58.
+for (const [where, offset] of [
+  ['the start', 0],
+  ['the middle', 2],
+  ['the end', 5],
+] as const) {
+  test(`a letter added at ${where} of a word, twice in a row, leaves the caret after it`, async ({ page }) => {
+    await open(page)
+    await page.locator('rich-text', { hasText: 'who is doing' }).click()
+    let word = 'doing'
+    for (const [nth, letter] of ['X', 'Y'].entries()) {
+      const at = offset === 5 ? word.length : offset + nth
+      const next = word.slice(0, at) + letter + word.slice(at)
+      // The keyboard takes up the word round the caret, writes it anew, and leaves the caret after the new letter.
+      await play(
+        page,
+        `composer.at('who is', ${53 + at})`,
+        'composer.start()',
+        `composer.update('${next}', [53, ${53 + word.length}])`,
+        `composer.at('who is', ${53 + at + 1})`,
+        `composer.end('${next}')`,
+      )
+      word = next
+      await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', word))
+      await page.waitForTimeout(300)
+      expect(await caret(page)).toBe(53 + at + 1)
+    }
+  })
+}
+
+test('somebody else replacing a letter of the word during a composition keeps theirs', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `composer.update('dzzng', [53, 58])`, `${harness}.typeElsewhere('who is doing', 54, 'Z', 1)`, `composer.end('dzzng')`)
+  await expect.poll(() => words(page, 'who is')).toContain('Z')
+  expect(await words(page, 'who is')).toContain('zz')
+})
+
 test('a word partly bold keeps its bold when a letter is added', async ({ page }) => {
   await open(page)
   await page.evaluate(`${harness}.format('doi', { bold: true })`)
@@ -215,6 +272,23 @@ test.describe('a desktop input method', () => {
       await input.commit('日本')
       const all = async () => (await texts(page)).map((d) => d.map((one) => one.insert).join(''))
       await expect.poll(all).toContain(before.slice(0, from) + '日本' + before.slice(from + length))
+    })
+  }
+
+  // Characters that take two of a string's units each.
+  for (const [start, over, composed] of [
+    ['𠮷田さん ', 2, '𠮷野'],
+    ['😀ab ', 3, '😀ac'],
+  ] as const) {
+    test(`composes ${composed} over part of ${start.trim()}`, async ({ page }) => {
+      await open(page)
+      await page.evaluate(`${harness}.typeElsewhere('Measure the hall', 0, '${start}')`)
+      await select(page, 'Measure the hall', 0, over)
+      const { compose, commit } = await ime(page)
+      await compose(composed)
+      await commit(composed)
+      const before = [...start].slice(over).join('')
+      await expect.poll(() => words(page, 'Measure the hall')).toBe(`${composed}${before}Measure the hall`)
     })
   }
 

@@ -1,5 +1,5 @@
 diff --git a/src/inline/services/event.ts b/src/inline/services/event.ts
-index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d0021544226c35 100644
+index b48b07134effc0facde8ae660f58b4f6598da818..fb5ea2559c5ee00ddc3273f244c0ebaee989b908 100644
 --- a/src/inline/services/event.ts
 +++ b/src/inline/services/event.ts
 @@ -1,4 +1,5 @@
@@ -8,7 +8,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
  
  import type { InlineEditor } from '../inline-editor.js';
  import type { InlineRange } from '../types.js';
-@@ -12,7 +13,18 @@ import { transformInput } from '../utils/transform-input.js';
+@@ -12,7 +13,21 @@ import { transformInput } from '../utils/transform-input.js';
  import type { BeforeinputHookCtx, CompositionEndHookCtx } from './hook.js';
  
  export class EventService<TextAttributes extends BaseTextAttributes> {
@@ -21,6 +21,9 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
 +  // What a composition will write over, held in the text so that it follows what others type meanwhile.
 +  private _held: {
 +    text: string;
++    // Where it began, and the whole line, as they were then.
++    index: number;
++    line: string;
 +    // Where each letter of it starts, and where each place between two letters ends what is before.
 +    before: Y.RelativePosition[];
 +    after: Y.RelativePosition[];
@@ -28,7 +31,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
  
    private _isComposing = false;
  
-@@ -42,6 +54,20 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -42,6 +57,20 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
    };
  
    private readonly _onBeforeInput = (event: InputEvent) => {
@@ -49,7 +52,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
      const range = this.editor.rangeService.getNativeRange();
      if (
        this.editor.isReadonly ||
-@@ -141,51 +167,127 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -141,51 +170,150 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      }
    };
  
@@ -62,11 +65,15 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
 +      this._held = null;
        return;
      }
-+    const text = yText.toString().slice(range.index, range.index + range.length);
++    const line = yText.toString();
++    const text = line.slice(range.index, range.index + range.length);
 +    const at = (offset: number, side: number) => Y.createRelativePositionFromTypeIndex(yText, range.index + offset, side);
 +    this._held = {
 +      text,
-+      before: Array.from(text, (_, offset) => at(offset, 0)),
++      index: range.index,
++      line,
++      // One for each unit of the string, which some characters take two of.
++      before: Array.from({ length: text.length }, (_, offset) => at(offset, 0)),
 +      after: Array.from({ length: range.length + 1 }, (_, offset) => at(offset, -1)),
 +    };
 +  }
@@ -101,9 +108,23 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
 +    const to = replaced ? now(held.after[old.length - end]) : from;
 +    if (from === undefined || to === undefined) return null;
 +    // Somebody else typed among the letters to be replaced: theirs stays, and ours goes after it.
-+    const range = to - from > replaced ? { index: to, length: 0 } : { index: from, length: Math.max(0, to - from) };
++    const theirs = to - from >= replaced && this.editor.yText.toString().slice(from, to) !== old.slice(start, old.length - end);
++    const range = theirs ? { index: to, length: 0 } : { index: from, length: Math.max(0, to - from) };
 +    const written = data.slice(start, data.length - end);
 +    return { range, data: written, caret: range.index + written.length + end };
++  }
++
++  /**
++   * The caret goes where the keyboard left it: inside the composed words, or wherever it has been put since. When
++   * others have typed meanwhile the browser's places are no longer the note's, and it goes after the words.
++   */
++  private _caret(native: InlineRange | null, held: { index: number; line: string }, data: string, end: number, alone: boolean): InlineRange {
++    const after = { index: end, length: 0 };
++    if (!native || !alone) return after;
++    const offset = native.index - held.index;
++    // The words may have been written a little to one side of where the browser had them.
++    const index = offset >= 0 && offset <= data.length ? end - data.length + offset : native.index;
++    return { index: Math.min(index, this.editor.yText.length), length: native.length };
 +  }
 +
 +  private _attributesAt(index: number): TextAttributes | undefined {
@@ -139,6 +160,11 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
 +    const held = this._composed && !!this._held;
 +    if (!held && !inRoot) return;
 +
++    // Where the browser has the caret, asked before the line is drawn again, and whether the line is still ours alone.
++    const left = inRoot ? this.editor.toInlineRange(native) : null;
++    const before = this._held;
++    const alone = !!before && this.editor.yText.toString() === before.line;
++
 +    if (!inRoot) this.editor.rangeService.lockSyncInlineRange();
 +    try {
 +      // Everything goes into the note before anything is waited for: a keyboard starts its next composition
@@ -156,8 +182,8 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
 -    if (!inlineRange) return;
 +      await this.editor.waitForUpdate();
 +      if (!change) return;
-+      if (inRoot && !this._isComposing) {
-+        this.editor.setInlineRange({ index: change.caret, length: 0 });
++      if (inRoot && !this._isComposing && before) {
++        this.editor.setInlineRange(this._caret(left, before, event.data, change.caret, alone));
 +      }
  
 -    event.preventDefault();
@@ -203,7 +229,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..bf675109c8e2ce0808152e84d0d00215
      if (!this.editor.rootElement) return;
      // embeds is not editable and it will break IME
      const embeds = this.editor.rootElement.querySelectorAll(
-@@ -196,11 +298,9 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -196,11 +324,9 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      });
  
      const range = this.editor.rangeService.getNativeRange();

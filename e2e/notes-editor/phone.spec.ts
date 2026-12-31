@@ -3,7 +3,7 @@
  * stood in for here: an Android keyboard names no key, its web view refuses the clipboard and drops the selection
  * at Cut, and it is older than the browsers the editor was written for.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 interface Harness {
   text(): string
@@ -115,4 +115,82 @@ test('Cut and Paste work where there is no clipboard object, as over plain http'
   if (browserName === 'webkit') return
   await page.keyboard.press('ControlOrMeta+v')
   await expect.poll(() => text(page)).toContain('keep this word')
+})
+
+/** What a Cut has to bring back, leaving out the empty line that is pasted over. */
+const kept = (page: Page) =>
+  page.evaluate(() => (window as unknown as { notesEditor: { kept(): string[] } }).notesEditor.kept().filter((one) => one !== 'affine:paragraph|text||||||').sort())
+
+/** What the editor holds as selected. It hears of the browser's selection, and of a key, a moment later. */
+const selected = (page: Page) =>
+  page.locator('editor-host').evaluate((host) => {
+    const { std } = host as unknown as { std: { selection: { value: { type: string }[] } } }
+    return std.selection.value.map((one) => one.type).join()
+  })
+
+const caretInto = async (page: Page, words: Locator) => {
+  await words.click()
+  await expect.poll(() => selected(page)).toBe('text')
+}
+
+/** Each key once the one before has been heard. */
+const selectBlocks = async (page: Page, from: Locator, ...keys: string[]) => {
+  await caretInto(page, from)
+  for (const key of ['Escape', ...keys]) {
+    await page.keyboard.press(key)
+    await expect.poll(() => selected(page)).not.toContain('text')
+    await page.waitForTimeout(200)
+  }
+}
+
+const lastLine = (page: Page) => page.locator('affine-paragraph rich-text').last()
+
+const CUTS = [
+  ['ticked and unticked tasks', '', (page: Page) => selectBlocks(page, page.locator('rich-text', { hasText: 'Order the paint' }), 'Shift+ArrowDown')],
+  ['a picture', '', (page: Page) => selectBlocks(page, lastLine(page), 'ArrowUp', 'ArrowUp')],
+  ['a file', '', (page: Page) => selectBlocks(page, lastLine(page), 'ArrowUp')],
+  ['everything on the canvas', '?mode=canvas', async (page: Page) => {
+    await page.mouse.click(20, 400)
+    await page.keyboard.press('ControlOrMeta+a')
+    await expect.poll(() => selected(page)).toContain('surface')
+  }],
+] as const
+
+for (const way of ['over plain http', 'where the write is refused'] as const) {
+  for (const [what, query, select] of CUTS) {
+    test(`Cut and Paste bring back ${what} ${way}`, async ({ page, browserName }) => {
+      test.skip(browserName === 'webkit', 'Headless WebKit on Linux pastes nothing from the keyboard')
+      await page.addInitScript((http) => {
+        if (http) {
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+          delete (window as { ClipboardItem?: unknown }).ClipboardItem
+        } else navigator.clipboard.write = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))
+      }, way === 'over plain http')
+      await open(page, query)
+      // The sample's last block, waited for.
+      if (!query) await expect(page.locator('affine-attachment')).toContainText('shopping-list')
+      else await expect(page.locator('affine-edgeless-note').getByText('Spring plan')).toBeVisible()
+      const before = await kept(page)
+      await select(page)
+      await page.keyboard.press('ControlOrMeta+x')
+      await expect.poll(async () => (await kept(page)).length).toBeLessThan(before.length)
+      if (!query) await caretInto(page, lastLine(page))
+      await page.waitForTimeout(300)
+      await page.keyboard.press('ControlOrMeta+v')
+      await expect.poll(() => kept(page)).toEqual(before)
+    })
+  }
+}
+
+test('a picture that cannot be put on the clipboard is not taken for written', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.write = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))
+  })
+  await open(page, '?empty=1')
+  // Cut deletes what it cut only once this resolves.
+  const written = await page.locator('editor-host').evaluate(async (host) => {
+    const { std } = host as unknown as { std: { clipboard: { writeToClipboard(make: () => Record<string, unknown>): Promise<void> } } }
+    return std.clipboard.writeToClipboard(() => ({ 'image/png': new Blob(['x'], { type: 'image/png' }) })).then(() => 'written', () => 'refused')
+  })
+  expect(written).toBe('refused')
 })
