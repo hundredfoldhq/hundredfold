@@ -5,14 +5,45 @@
 // A sidebar's note, or the phone list's, by its title: a button before notes had tabs, a link since.
 const noteRow = (page, title) => page.getByText(title, { exact: true }).locator('visible=true').first()
 
-// The note itself is drawn, not only named: its title is in the editor's field. (The list shows its first lines too.)
-const noteDrawn = (page, title) => page.waitForFunction((wanted) => [...document.querySelectorAll('input[aria-label="Note title"]')].some((field) => 'value' in field && field.value === wanted), title)
+// The note itself is drawn, not only named: its title is on its file, or in the editor's field on a build before the
+// file view. (The list shows names too.)
+const noteDrawn = (page, title) => page.waitForFunction((wanted) => [...document.querySelectorAll('[data-note-file] h1')].some((heading) => heading.textContent === wanted)
+  || [...document.querySelectorAll('input[aria-label="Note title"]')].some((field) => 'value' in field && field.value === wanted), title)
+
+/** Opens agents' shelf and these folders of it. A build without shelves has no such buttons. */
+const unfold = async (scope, ...folders) => {
+  for (const name of [/^Agents’ notes/, ...folders]) {
+    const fold = scope.getByRole('button', { name, exact: typeof name === 'string' }).locator('visible=true').first()
+    if (await fold.count() && await fold.getAttribute('aria-expanded') === 'false') await fold.click()
+  }
+}
+
+const made = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString()
+/** Made-up notes of people's, answered in place of `GET /api/human-notes`, which the gateway does not have yet. */
+const PEOPLES_NOTES = [
+  { id: 'sample1', title: 'Release plan', folder: 'Work', updatedAt: made(1), preview: 'Agree what is in, then check the upgrade from the last version.', hasCanvas: true, role: 'owner' },
+  { id: 'sample2', title: 'Weekend trip', folder: 'Home', updatedAt: made(20), preview: 'Trains leave on the hour. Pack the small tent.', hasCanvas: false, role: 'owner' },
+  { id: 'sample3', title: 'Reading list', folder: '', updatedAt: made(50), preview: 'Things to come back to when there is a quiet hour.', hasCanvas: false, role: 'owner', locked: true, closedToAgents: true },
+  { id: 'sample4', title: 'Launch budget', folder: '', updatedAt: made(5), preview: 'What we can spend on the launch, and what has gone already.', hasCanvas: false, role: 'viewer', owner: { id: 'u1', name: 'Ada Fox' } },
+  { id: 'sample5', title: 'Office move', folder: '', updatedAt: made(80), preview: 'Dates, boxes, and who has the keys.', hasCanvas: false, role: 'editor', owner: { id: 'u2', name: 'Sam Lee' } },
+]
+const standInNotes = (page) => page.route('**/api/human-notes', (route) => route.fulfill({ json: { notes: PEOPLES_NOTES } }))
+
+/** The list and the overview under one filter. A build without the filter is left as it opened. */
+const pickFilter = (name) => async (page) => {
+  const radio = page.getByRole('radio', { name, exact: true }).locator('visible=true').first()
+  if (await radio.count()) await radio.click()
+  await page.mouse.move(700, 600)
+  await page.waitForTimeout(400)
+}
+const notesScreen = (name, title, more = {}) => ({ name, title, url: () => '/notes', ready: 'Product brief', serviceWorkers: 'block', setup: standInNotes, ...more })
 
 /** A note kept, another previewed beside the chat, and a third dragged to a pane of its own: the sidebar's icons and the
  *  tabs' in one picture. A build without note tabs opens each in its Notes tab, and takes no drag. */
 const openNoteTabs = async (page) => {
   await page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
   const sidebar = page.getByRole('complementary', { name: 'Notes' })
+  await unfold(sidebar, 'meetings', 'product', 'research')
   await sidebar.getByText('Weekly sync', { exact: true }).click()
   await noteDrawn(page, 'Weekly sync')
   const tab = page.locator('[data-pane-tab-id^="note:"]')
@@ -35,6 +66,7 @@ const openNoteTabs = async (page) => {
 
 /** Two notes opened one after the other on a phone, kept by nothing: the row of tabs over the second. */
 const openPhoneNote = async (page) => {
+  await unfold(page, 'meetings', 'product')
   await noteRow(page, 'Weekly sync').click()
   await page.getByRole('button', { name: /^Back to (All )?Notes$/ }).click()
   await noteRow(page, 'Product brief').click()
@@ -142,17 +174,18 @@ export const PAGE_SCREENS = [
     url: () => '/hooks',
     ready: 'review-merge',
   },
-  {
-    name: 'notes',
-    title: 'Notes list',
-    url: () => '/notes/all',
-    ready: 'Product brief',
-  },
+  // The overview beside the sidebar's list; on a phone, the list.
+  notesScreen('notes', 'Notes: the list and the overview', { ready: 'Release plan|Product brief', readyLocator: (page) => page.getByText(/Release plan|Product brief/).locator('visible=true').first() }),
+  notesScreen('notes-mine', 'Notes: my own alone', { prepare: pickFilter('Mine'), readyLocator: (page) => page.getByText('Release plan').locator('visible=true').first() }),
+  notesScreen('notes-shared', 'Notes: shared with me alone', { prepare: pickFilter('Shared'), readyLocator: (page) => page.getByText('Launch budget').locator('visible=true').first() }),
+  notesScreen('notes-agents', 'Notes: agents’ notes alone', { prepare: pickFilter('Agents'), readyLocator: (page) => page.getByRole('radio', { name: 'Agents' }).or(page.getByText('Product brief')).locator('visible=true').first() }),
   {
     name: 'notes-editor',
     title: 'Note editor',
     url: () => '/notes/all/n/product/brief',
     ready: 'A short note on what the next release is for',
+    serviceWorkers: 'block',
+    setup: standInNotes,
   },
   {
     name: 'notes-tabs',
@@ -160,6 +193,8 @@ export const PAGE_SCREENS = [
     url: (f) => `/?session=${f.chatSession}`,
     ready: 'Add a step for the changelog',
     viewports: ['desktop'],
+    serviceWorkers: 'block',
+    setup: standInNotes,
     prepare: openNoteTabs,
   },
   {
