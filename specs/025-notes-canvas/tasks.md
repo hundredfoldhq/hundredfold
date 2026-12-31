@@ -94,7 +94,7 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
-- [ ] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and
+- [x] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and
       copy the text, and the record says which character became which (T001). So when an update puts text beside characters
       that were copied, the gateway puts that text beside their copies, under the name of whoever typed it. Before T022.
       It forwards words only along the links of the record. Words typed offline are not forwarded across a copy the record
@@ -135,6 +135,9 @@ Nothing shows a note until this stage is reviewed.
       are counted for each person too, not only for each connection. The log says which account and which note. Tests: one
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
+- [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
+      10,000 blocks), with the same records to the byte. Before T022. Then two cases an undo gets wrong without saying so:
+      put right, or reported.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 

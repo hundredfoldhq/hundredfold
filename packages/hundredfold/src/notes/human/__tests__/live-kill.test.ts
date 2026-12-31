@@ -13,7 +13,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { createLiveNotes } from "../live.js"
-import { addNoteRow, addParagraph, blocks, children, PERSON, plain, textOf, writeStart } from "./live-world.js"
+import {
+  addBlock, addNoteRow, addParagraph, blocks, children, loaded, Page as EditorPage, PERSON, plain, textOf, writeStart,
+} from "./live-world.js"
 import { random, type Random } from "./note-random.js"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -182,6 +184,10 @@ describe("a gateway killed while two people type", () => {
       const sentNow = new Set(pages.flatMap((page) => page.unconfirmed))
 
       if (round === rounds) {
+        // The note is compared with the pages, so everything sent is let in first: on a busy machine that takes a while.
+        const started = Date.now()
+        const unanswered = () => pages.some((page) => page.unconfirmed.some((one) => one.seq === undefined))
+        while (unanswered() && Date.now() - started < 120_000) await pause(10)
         await pause(600)
         gateway.process.kill("SIGKILL")
         await gateway.stopped
@@ -224,4 +230,58 @@ describe("a gateway killed while two people type", () => {
       console.log(`${rounds} kills, ${killedWithUnsaved} with words unsaved, ${words} edits, ${called} called saved`)
     }
   }, 600_000)
+})
+
+/** The paragraph `first` made a task, as the editor does it: a new block in the old one's place. */
+const turn = (doc: Y.Doc): void =>
+  doc.transact(() => {
+    const list = children(doc, "note")
+    const words = new Y.Text(textOf(doc, "first").toString())
+    addBlock(doc, "task", "affine:list", undefined, { "prop:type": "todo", "prop:text": words })
+    list.insert(list.toArray().indexOf("first"), ["task"])
+    list.delete(list.toArray().indexOf("first"), 1)
+    blocks(doc).delete("first")
+  })
+
+/** Hands one update to a gateway that is to die moving late words, and waits for it to be gone. */
+async function sentToOneThatDies(file: string, noteId: string, update: Uint8Array, dieAt: number): Promise<string> {
+  const child = fork(script, [file, noteId, String(dieAt)], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
+  const gone = new Promise<string>((resolve) => child.on("exit", (code, signal) => resolve(signal ?? String(code))))
+  child.on("message", (message: any) => {
+    if (message.type === "ready") child.send({ page: 0, number: 1, update: encode(update), oneAction: true })
+  })
+  return gone
+}
+
+describe("a gateway killed while it moves words that arrived late", () => {
+  const words = (doc: Y.Doc): Record<string, string> =>
+    Object.fromEntries(
+      [...blocks(doc)].flatMap(([id, block]) => {
+        const text = block.get("prop:text")
+        return text instanceof Y.Text && text.length ? [[id, text.toString()]] : []
+      }),
+    )
+
+  it.each([
+    ["between the update and the first write", 0],
+    ["after the first write", 1],
+  ])("has nothing of the update %s, and moves the words when the page sends it again", async (_when, dieAt) => {
+    const db = initDb()
+    const noteId = addNoteRow(db)
+    const setup = createLiveNotes(db)
+    const note = setup.open(noteId)
+    await note.write(PERSON, (doc) => ({ result: (writeStart(doc), textOf(doc, "first").insert(0, "milk")) }), "made")
+    const late = new EditorPage(note).make(turn)
+    new EditorPage(note, { person: "user:2" }).send(note, (doc) => textOf(doc, "first").insert(4, " eggs"))
+    setup.close()
+
+    expect(await sentToOneThatDies(db.name, noteId, late[0], dieAt)).toBe("SIGKILL")
+
+    const after = createLiveNotes(db)
+    const again = after.open(noteId)
+    expect(words(loaded(again))).toEqual({ first: "milk eggs" })
+    again.apply(late[0], PERSON, { oneAction: true })
+    expect(words(loaded(again))).toEqual({ task: "milk eggs" })
+    after.close()
+  }, 60_000)
 })
