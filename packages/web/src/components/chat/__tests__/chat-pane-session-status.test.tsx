@@ -181,6 +181,20 @@ describe('the context figures of a chat', () => {
     expect(screen.getByRole('button', { name: 'Session menu for After' })).toBeTruthy()
   })
 
+  it('shows a rename made from the title bar on the rail too', async () => {
+    resetInspectorStoreForTest()
+    await preloadMenuPopup()
+    stubBrowserDialogs()
+    renderAskHost()
+    const rename = vi.fn(() => Promise.resolve())
+    live.state = { ...live.state, session: { id: 's1', status: 'idle', engine: 'claude', title: 'Before' } }
+    render(<ChatPane sessionId="s1" isActive multiPane onClose={() => {}} onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set(), rename } as unknown as PaneSessionActions} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Before' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    await answerAsk('Rename', 'After')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Session menu for After' })).toBeTruthy())
+  })
+
   it('has no actions menu on the rail of a chat that is not started', () => {
     render(<ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set() } as unknown as PaneSessionActions} />)
     expect(screen.getByRole('toolbar', { name: 'Inspector views' })).toBeTruthy()
