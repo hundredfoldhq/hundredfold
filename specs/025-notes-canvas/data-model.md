@@ -44,7 +44,16 @@ Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in
 `<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file. One that was taken out of
-the note is given only to somebody who may see a version that has it.
+the note is given only to somebody who may see a version that has it. `sha256` is hex here. A block's `prop:sourceId`, and the
+address of the file, are the editor's own name for the same hash: base64 that is safe in an address, with its padding.
+`type` is read from the bytes.
+
+**`human_note_sources`** (`note_id`, `sha256`, `present`): every file the note has been stored with, and whether it is in it
+now. Written with the note's words for search, from the document being stored, in the same transaction.
+
+**`human_note_uploads`** (`note_id`, `sha256`, `person`, `at`): who has uploaded a file the note has not been stored with
+since. They alone are given it until then. A row goes when the note is stored with the file, or after a day. A file no note
+was ever stored with goes with its last row.
 
 ## History
 

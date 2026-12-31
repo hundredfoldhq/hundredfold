@@ -91,7 +91,7 @@ Nothing shows a note until this stage is reviewed.
       `human-notes:changed` in the feeds. A chat with no agent's name can be stopped too, which `human_note_stops` has no key for yet.
       A list needs a helper in `access.ts` that works out the chat once and then answers as `noteAccess` does: one answer for a
       chat on a long Todo takes tens of milliseconds. Not `markedNoteReader`, which still answers for deleted and purged notes.
-- [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
+- [x] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
 - [x] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and

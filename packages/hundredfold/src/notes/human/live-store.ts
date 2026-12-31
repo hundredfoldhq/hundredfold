@@ -1,6 +1,8 @@
-/** A note's document in the database: its state, the changes not yet folded into it, and its text for search. */
+/** A note's document in the database: its state, the changes not yet folded into it, and what is read off it for search and files. */
 import type { Database } from "better-sqlite3"
 import * as Y from "yjs"
+import { fileSources } from "./file-sources.js"
+import { recordNoteFiles } from "./files.js"
 
 const bytes = (data: Uint8Array): Buffer => Buffer.from(data.buffer, data.byteOffset, data.byteLength)
 
@@ -45,6 +47,8 @@ export interface Flush {
 export interface SearchText {
   title?: string
   body: string
+  /** The sources the document names, read with its words and recorded with them (files.ts). */
+  files: string[]
 }
 
 function index(db: Database, noteId: string, { title, body }: SearchText): void {
@@ -69,7 +73,10 @@ export function writeParts(db: Database, noteId: string, { updates, by, search }
       db.prepare("UPDATE human_notes SET updated_at = ?, updated_by = ? WHERE id = ?")
         .run(new Date().toISOString(), by, noteId)
     }
-    if (search) index(db, noteId, search)
+    if (search) {
+      index(db, noteId, search)
+      recordNoteFiles(db, noteId, search.files)
+    }
     return rows.length
   }).immediate()
 }
@@ -127,5 +134,9 @@ export function searchText(doc: Y.Doc): SearchText {
   if (page !== undefined) walk(page)
   for (const id of blocks.keys()) walk(id)
   const title = page === undefined ? undefined : blocks.get(page)!.get("prop:title")
-  return { title: title instanceof Y.Text ? title.toString() : undefined, body: words.filter(Boolean).join("\n") }
+  return {
+    title: title instanceof Y.Text ? title.toString() : undefined,
+    body: words.filter(Boolean).join("\n"),
+    files: fileSources(doc),
+  }
 }
