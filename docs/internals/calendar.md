@@ -1394,7 +1394,8 @@ run carried. If it read a Todo on a private board, sessions that are not on that
 appointments in Google, or give the block a neutral title such as "Appointment".
 
 **Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule
-fields, whoever's calendar it is on.
+fields, whoever's calendar it is on. Its history says when the scheduler changed its estimate but not why, since a reason
+can name other Todos: the reason is in [the run's record](#what-each-run-did).
 
 **What a run is shown.** A run's session gets the titles, times, deadlines and estimates of the open Todos on your
 calendar, including those on private boards you are on, and the titles of your busy blocks. It also gets your schedules,

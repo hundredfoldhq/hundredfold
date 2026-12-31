@@ -4,7 +4,7 @@ import { HUNDREDFOLD_HOME, LOGS_DIR } from "../shared/paths.js";
 import { pairCommandFor, resolveHundredfoldInstance } from "../shared/home.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { loadConfig } from "../shared/config.js";
-import { assertPortTakeoverAllowed, startForeground, startDaemon, getStatus, restartDetached, waitForDashboardReady, waitForPortListening } from "../gateway/lifecycle.js";
+import { assertPortTakeoverAllowed, startForeground, startDaemon, getStatus, lookupPidOnPort, restartDetached, waitForDashboardReady, waitForPortListening } from "../gateway/lifecycle.js";
 import { launchUnderway } from "../gateway/launch-record.js";
 import { requestRestartFromGateway } from "./restart-request.js";
 import { issueLocalBootstrapGrant, shouldRequireGatewayAuth } from "../gateway/auth.js";
@@ -103,8 +103,9 @@ export async function runStart(opts: StartOptions): Promise<void> {
   // asking the gateway to spawn the helper itself; when this CLI is running
   // inside a Hundredfold session, that keeps the restart handoff out of the engine
   // process tree that the old gateway is about to interrupt. Both look at the
-  // port this start targets, never the configured one --port replaced.
-  if (getStatus(port).running) {
+  // port this start targets, never the configured one --port replaced. A holder of that port that got past
+  // the check above may be stopped, so it is restarted over whether or not it is this gateway.
+  if (getStatus(port).running || lookupPidOnPort(port).status === "found") {
     if (await requestRestartFromGateway(fetch, { port })) {
       console.log("Gateway already running — restart requested from gateway.");
       return;
