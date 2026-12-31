@@ -243,13 +243,15 @@ function alreadyBack(context: UndoContext, now: Snap | undefined, before: Snap |
 }
 
 /**
- * A block the change made keeps what the change left it with. One that only took another's place, in a change of
- * kind, is that block still, and a text replaced in it goes back.
+ * A block or canvas element the change made keeps what the change left it with. A block that only took another's
+ * place, in a change of kind, is that block still, and a text replaced in it goes back.
  */
-const staysAsMade = (context: UndoContext, { path, before }: ValueChange): boolean =>
-  path.length === 1 &&
-  context.added.has(path[0]) &&
-  !(before?.kind === "text" && context.record.replaced.some(([, fresh]) => fresh === path[0]))
+function staysAsMade(context: UndoContext, change: ValueChange): boolean {
+  const { path, before } = change
+  if (context.finishing.is(change)) return true
+  const swapped = before?.kind === "text" && context.record.replaced.some(([, fresh]) => fresh === path[0])
+  return path.length === 1 && context.added.has(path[0]) && !swapped
+}
 
 /** Whether `revertValue` will put back what `change` replaced. */
 function putsBack(context: UndoContext, change: ValueChange): boolean {
@@ -424,7 +426,8 @@ function awaits(context: UndoContext, change: ValueChange): boolean {
   else {
     const map = context.resolve(change.path)
     if (!(map instanceof Y.Map) || !map.has(change.key)) return true
-    if (asLeft(context, snapshot(map.get(change.key), live), change.after)) context.going.add(thing)
+    const made = thing.kind === "element" ? context.finishing.finished(thing) : change.after
+    if (asLeft(context, snapshot(map.get(change.key), live), made)) context.going.add(thing)
     else context.leave(change.path[0], "kept")
   }
   return true

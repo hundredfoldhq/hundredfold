@@ -88,7 +88,12 @@
  * - a table's row or column, while any cell of it has words in it. Empty cells, a colour and a width go with it;
  * - a shape or other block on the canvas, while a connector ends on it or a group or mind map lists it;
  * - a mind map's node, while another hangs under it;
+ * - a shape that stays keeps the size, colour and ends the whole change left it with, as a block does its
+ *   settings: the editor adds a shape with no size and gives it one when the drag ends;
  * - what a later change of the same person hung on it counts too, so undoing last first always works.
+ * What already named a thing before the change put it there counts as well, so that where something was removed
+ * with a connector left pointing at it, undoing that and then undoing the undo leaves it in place, as `kept`. The
+ * editor takes the connectors on a thing out with it, and makes no groups here.
  * A frame is the exception: it takes in what lies inside it by itself, so what goes is taken off its list, and
  * undoing that undo puts it back on.
  * Words or a connector that arrive from somebody who had not seen the undo, for a row or shape already gone, are

@@ -154,7 +154,9 @@ export function printOf(snap: MapSnap, parts?: string[][]): Print {
   const content = contentOf(snap)
   const at = (path: string[]): unknown => {
     const value = valueAt(content, path)
-    return [path, value ? split(value, path, sequences) : null]
+    if (value) return [path, split(value, path, sequences)]
+    // Not there is one thing, and what would hold it being gone too is another: nothing can be put back in that.
+    return [path, valueAt(content, path.slice(0, -1)) ? null : "no holder"]
   }
   const rest = JSON.stringify(parts ? parts.map(at) : split(content, [], sequences))
   return { rest: createHash("sha1").update(rest).digest("base64"), sequences, ...(parts && { parts }) }

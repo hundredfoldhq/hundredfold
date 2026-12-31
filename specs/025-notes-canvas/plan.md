@@ -189,7 +189,8 @@ one person and with others editing beside, are exact.
 
 By either way, a thing the change added goes only if nothing of anybody else's hangs on it, and otherwise stays and is
 reported as `kept`: a table's row or column while a cell of it has words, a shape while a connector ends on it or a group
-or mind map lists it, a mind map's node while another hangs under it. A colour or a width alone goes with its row. A
+or mind map lists it, a mind map's node while another hangs under it. What stays keeps the size and colour the change left
+it with. A colour or a width alone goes with its row. A
 frame takes in what lies inside it by itself, so it is no reason to keep anything: what goes is taken off its list.
 
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.

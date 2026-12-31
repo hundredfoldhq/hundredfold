@@ -54,11 +54,30 @@ function removeRow(doc: Y.Doc, id: string): void {
   }
 }
 
-const addShape = (doc: Y.Doc, id: string) => elements(doc).set(id, map({ type: "shape", xywh: "[0,0,9,9]" }))
+const addShape = (doc: Y.Doc, id: string, xywh = "[0,0,9,9]") => elements(doc).set(id, map({ type: "shape", xywh }))
 const connect = (doc: Y.Doc, id: string, from: string, to: string) =>
   elements(doc).set(id, map({ type: "connector", source: { id: from }, target: { id: to } }))
 const group = (doc: Y.Doc, id: string, ids: string[]) =>
   elements(doc).set(id, map({ type: "group", children: map(Object.fromEntries(ids.map((one) => [one, true]))) }))
+/** Takes a shape out as the editor does: with the connectors on it, and off every list it is on. */
+function erase(doc: Y.Doc, id: string): void {
+  const ends = (one: Y.Map<unknown>) => ["source", "target"].map((end) => (one.get(end) as { id?: string } | undefined)?.id)
+  for (const [other, one] of [...elements(doc).entries()]) {
+    if (one.get("type") === "connector" && ends(one).includes(id)) erase(doc, other)
+  }
+  const lists = [
+    ...[...elements(doc).values()].map((one) => one.get("children")),
+    ...[...blocksIn(doc).values()].map((block) => block.get("prop:childElementIds")),
+  ]
+  for (const list of lists) {
+    if (!(list instanceof Y.Map)) continue
+    // What hung under it in a mind map goes with it.
+    const under = [...(list as Y.Map<{ parent?: string } | boolean>).entries()].filter(([, one]) => typeof one === "object" && one.parent === id)
+    for (const [child] of under) erase(doc, child)
+    list.delete(id)
+  }
+  elements(doc).delete(id)
+}
 const frame = (doc: Y.Doc, id: string, ids: string[]) =>
   addBlock(doc, "surface", id, "affine:frame", {
     childElementIds: map(Object.fromEntries(ids.map((one) => [one, true]))),
@@ -210,6 +229,80 @@ describe.each(ways)("something others hang on, undone by %s", (way) => {
     expect(everything(doc)).toEqual(was)
   })
 
+  // The editor adds a shape with no size and gives it one when the drag ends.
+  const draw = (doc: Y.Doc) => [() => addShape(doc, "new", "[5,5,0,0]"), () => element(doc, "new").set("xywh", "[5,5,200,100]")]
+
+  const taken: [string, (doc: Y.Doc) => void][] = [
+    ...hung,
+    ["recolours it", (doc) => element(doc, "new").set("fill", "red")],
+    ["writes in it", (doc) => element(doc, "new").set("text", new Y.Text("BEN"))],
+    ["moves it", (doc) => element(doc, "new").set("xywh", "[9,9,200,100]")],
+  ]
+
+  it.each(taken)("leaves a shape drawn by dragging its size once somebody else %s", (_, theirs) => {
+    const doc = start()
+    const record = change(doc, ...draw(doc))
+    theirs(doc)
+    const was = everything(doc)
+    expect(undo(doc, record, way).left).toEqual(kept("surface"))
+    expect(everything(doc)).toEqual(was)
+  })
+
+  it("leaves the ends of a connector drawn by dragging once somebody else groups it", () => {
+    const doc = start()
+    const line = () => elements(doc).set("line", map({ type: "connector", source: { id: "kept" }, target: { position: [1, 1] } }))
+    const record = change(doc, line, () => element(doc, "line").set("target", { id: "other" }))
+    group(doc, "set", ["line", "kept"])
+    const was = everything(doc)
+    expect(undo(doc, record, way).left).toEqual(kept("surface"))
+    expect(everything(doc)).toEqual(was)
+  })
+
+  it("takes a shape drawn by dragging, written in and coloured, with nobody else's work on it", () => {
+    const doc = start()
+    const was = everything(doc)
+    const record = change(
+      doc,
+      ...draw(doc),
+      () => element(doc, "new").set("text", new Y.Text()),
+      () => (element(doc, "new").get("text") as Y.Text).insert(0, "mine"),
+      () => element(doc, "new").set("fill", "red"),
+      () => element(doc, "new").delete("fill"),
+    )
+    const drawn = everything(doc)
+    const undone = undo(doc, record, way)
+    expect([undone.left, everything(doc)]).toEqual([[], was])
+    undoChange(doc, stored(undone.record), [], {})
+    expect(everything(doc)).toEqual(drawn)
+  })
+
+  it("keeps such a shape with somebody else's words, and takes out what the change typed", () => {
+    const doc = start()
+    const text = () => element(doc, "new").get("text") as Y.Text
+    const record = change(doc, ...draw(doc), () => element(doc, "new").set("text", new Y.Text()), () => text().insert(0, "mine "))
+    text().insert(5, "BEN")
+    expect(undo(doc, record, way).left).toEqual(kept("surface"))
+    expect([element(doc, "new").get("xywh"), String(text())]).toEqual(["[5,5,200,100]", "BEN"])
+  })
+
+  const inside: [string, (doc: Y.Doc) => void, string][] = [
+    ["a setting", (doc) => element(doc, "kept").delete("fill"), "kept"],
+    ["words", (doc) => element(doc, "kept").delete("text"), "kept"],
+    ["a member", (doc) => members(doc, "set").delete("kept"), "set"],
+  ]
+
+  it.each(inside)("puts %s taken out of something on the canvas nowhere once that is gone", (_, take, holder) => {
+    const doc = start()
+    element(doc, "kept").set("fill", "red")
+    element(doc, "kept").set("text", new Y.Text("words"))
+    group(doc, "set", ["kept", "other"])
+    const record = change(doc, () => take(doc))
+    elements(doc).delete(holder)
+    const was = everything(doc)
+    const undone = undo(doc, record, way)
+    expect([undone.exact, everything(doc)]).toEqual([false, was])
+  })
+
   it("keeps a block on the canvas that somebody else connects to", () => {
     const doc = start()
     const record = change(doc, () => addBlock(doc, "surface", "card", "affine:frame"))
@@ -341,7 +434,7 @@ describe("one thing among many in a block", () => {
 })
 
 /** One change each, on whatever the ones before have left. Answers with nothing where it cannot be done. */
-const STEPS: Record<string, (doc: Y.Doc, made: () => string) => (() => void) | null> = {
+const STEPS: Record<string, (doc: Y.Doc, made: () => string) => (() => void) | (() => void)[] | null> = {
   row: (doc, made) => () => addLine(doc, "rows", made()),
   column: (doc, made) => () => addLine(doc, "columns", made()),
   typed: (doc) => () => {
@@ -351,6 +444,11 @@ const STEPS: Record<string, (doc: Y.Doc, made: () => string) => (() => void) | n
   coloured: (doc) => () => table(doc).set(`prop:rows.${linesOf(doc, "rows").at(-1)}.backgroundColor`, "red"),
   unrow: (doc) => (linesOf(doc, "rows").length > 1 ? () => removeRow(doc, linesOf(doc, "rows").at(-1)!) : null),
   shape: (doc, made) => () => addShape(doc, made()),
+  drawn: (doc, made) => {
+    const id = made()
+    return [() => addShape(doc, id, "[5,5,0,0]"), () => element(doc, id).set("xywh", "[5,5,20,10]")]
+  },
+  erased: (doc) => (newest(doc).startsWith("n") ? () => erase(doc, newest(doc)) : null),
   connected: (doc, made) => () => connect(doc, made(), "kept", newest(doc)),
   grouped: (doc, made) => () => group(doc, made(), [newest(doc), "other"]),
   moved: (doc) => () => element(doc, newest(doc)).set("xywh", "[7,7,9,9]"),
@@ -385,7 +483,7 @@ function inOrder(names: string[]): void {
   for (const name of names) {
     const work = STEPS[name](doc, made)
     if (!work) return
-    records.push(change(doc, work))
+    records.push(change(doc, ...[work].flat()))
     states.push(everything(doc))
   }
   const log = [...records]
@@ -439,21 +537,48 @@ const ACTS = {
     if (linesOf(doc, "rows").length > 1) removeRow(doc, rng.pick(linesOf(doc, "rows")))
   },
   shape: (doc) => addShape(doc, fresh()),
+  draw: (doc) => addShape(doc, fresh(), "[5,5,0,0]"),
+  write: (doc, rng, letter) => {
+    const shape = element(doc, rng.pick(shapes(doc)))
+    if (!shape.has("text")) shape.set("text", new Y.Text())
+    ;(shape.get("text") as Y.Text).insert(0, letter)
+  },
+  paint: (doc, rng) => {
+    const shape = element(doc, rng.pick(shapes(doc)))
+    if (shape.has("fill")) shape.delete("fill")
+    else shape.set("fill", "red")
+  },
+  erase: (doc, rng) => {
+    if (shapes(doc).length > 1) erase(doc, rng.pick(shapes(doc)))
+  },
+  ungroup: (doc, rng) => {
+    const groups = [...elements(doc).entries()].flatMap(([id, one]) => (one.get("type") === "group" ? [id] : []))
+    if (groups.length) erase(doc, rng.pick(groups))
+  },
   connect: (doc, rng) => connect(doc, fresh(), rng.pick(shapes(doc)), rng.pick(shapes(doc))),
   group: (doc, rng) => group(doc, fresh(), [rng.pick(shapes(doc))]),
   move: (doc, rng) => element(doc, rng.pick(shapes(doc))).set("xywh", `[${rng.below(9)},0,9,9]`),
   frame: (doc, rng) => frame(doc, fresh(), [rng.pick(shapes(doc))]),
   node: (doc, rng) => {
-    const under = rng.pick([...members(doc, "mind").keys()])
+    const under = members(doc, "mind").size ? rng.pick([...members(doc, "mind").keys()]) : undefined
     const free = shapes(doc).filter((id) => !members(doc, "mind").has(id))
     if (free.length) members(doc, "mind").set(rng.pick(free), { index: "b", parent: under })
   },
 } satisfies Record<string, Act>
 
 /** What one person mostly does in a round, and what hangs on it, which is mostly the others'. */
-const ADDS: Act[] = [ACTS.row, ACTS.column, ACTS.shape, ACTS.row, ACTS.shape, ACTS.node, ACTS.connect, ACTS.type]
-const HANGS: Act[] = [ACTS.type, ACTS.type, ACTS.row, ACTS.column, ACTS.connect, ACTS.group, ACTS.node, ACTS.frame]
+const ADDS: Act[] = [ACTS.row, ACTS.column, ACTS.shape, ACTS.row, ACTS.draw, ACTS.node, ACTS.connect, ACTS.type, ACTS.draw, ACTS.write, ACTS.paint, ACTS.erase]
+const HANGS: Act[] = [ACTS.type, ACTS.type, ACTS.row, ACTS.column, ACTS.connect, ACTS.group, ACTS.node, ACTS.frame, ACTS.write, ACTS.paint, ACTS.erase, ACTS.ungroup]
 const ANY: Act[] = Object.values(ACTS)
+
+const inShapes = (doc: Y.Doc, letter: string): number =>
+  shapes(doc).flatMap((id) => [...String(element(doc, id).get("text") ?? "")].filter((char) => char === letter)).length
+
+/** What the editor cannot show: a thing of no type, which stops the whole canvas, and a shape of no size. */
+const misshapen = (doc: Y.Doc): string[] =>
+  [...elements(doc).entries()].flatMap(([id, one]) =>
+    !one.get("type") || String(one.get("xywh")).endsWith(",0,0]") ? [id] : [],
+  )
 
 /** How many times `letter` can be seen: in a cell whose row and column are both there. */
 function seen(doc: Y.Doc, letter: string): number {
@@ -465,15 +590,18 @@ function seen(doc: Y.Doc, letter: string): number {
   return shown.flatMap((cell) => [...String(words(doc, cell))].filter((char) => char === letter)).length
 }
 
-/** Every place where the canvas names something that is not there. */
-function namesNothing(doc: Y.Doc): string[] {
-  const there = (id: unknown) => typeof id !== "string" || elements(doc).has(id) || blocksIn(doc).has(id)
+const idsOn = (doc: Y.Doc): Set<unknown> => new Set([...elements(doc).keys(), ...blocksIn(doc).keys()])
+
+/** Every place where the canvas names something of `once` that is not there. */
+function namesNothing(doc: Y.Doc, once: Set<unknown>): string[] {
+  const now = idsOn(doc)
+  const there = (id: unknown) => now.has(id) || !once.has(id)
   return [...elements(doc).entries()].flatMap(([id, one]) => {
     const ends = ["source", "target"].map((end) => (one.get(end) as { id?: string } | undefined)?.id)
     const listed = one.get("children") as Y.Map<{ parent?: string }> | undefined
     const parents = [...(listed?.values() ?? [])].map((detail) => detail.parent)
     const missing = [...ends, ...(listed?.keys() ?? [])].filter((name) => !there(name))
-    const orphans = parents.filter((parent) => parent && !listed!.has(parent))
+    const orphans = parents.filter((parent) => parent && once.has(parent) && !now.has(parent))
     return [...missing, ...orphans].map((name) => `${id} names ${String(name)}`)
   })
 }
@@ -486,8 +614,12 @@ function randomRound(seed: number): void {
   const rng = random(seed)
   added = 0
   const doc = start()
-  const act = (origin: string, among: Act[]) => doc.transact(() => rng.pick(among)(doc, rng, origin[0]), origin)
+  const act = (origin: string, among: Act[]) => {
+    const one = rng.pick(among)
+    doc.transact(() => (shapes(doc).length ? one : ACTS.shape)(doc, rng, origin[0]), origin)
+  }
   for (let i = rng.below(3); i > 0; i--) act("setup", ANY)
+  doc.transact(() => misshapen(doc).forEach((id) => element(doc, id).set("xywh", "[5,5,20,10]")), "setup")
   const recorder = new ChangeRecorder()
   const listen = (tr: Y.Transaction) => {
     if (tr.origin === "ann") recorder.add(tr)
@@ -496,17 +628,21 @@ function randomRound(seed: number): void {
   doc.on("afterTransaction", listen)
   for (let i = 1 + rng.below(4); i > 0; i--) {
     act("ann", ADDS)
+    // The drag ends before anything else is done, by anybody.
+    doc.transact(() => misshapen(doc).forEach((id) => element(doc, id).set("xywh", "[5,5,20,10]")), "ann")
     if (meanwhile && rng.chance(0.5)) act("ben", HANGS)
   }
   doc.off("afterTransaction", listen)
   const record = stored(recorder.close())
   for (let i = rng.below(5); i > 0; i--) act("ben", HANGS)
   const was = everything(doc)
-  const [shown, gone] = [seen(doc, "b"), namesNothing(doc)]
+  const [shown, written, there] = [seen(doc, "b"), inShapes(doc, "b"), idsOn(doc)]
   const undone = undo(doc, record, rng.chance(0.2) ? "the careful way" : "putting back")
   expect(findBreaks(doc)).toEqual([])
   expect(seen(doc, "b"), "somebody else's words went from view").toBeGreaterThanOrEqual(shown)
-  expect(namesNothing(doc).filter((one) => !gone.includes(one))).toEqual([])
+  expect(inShapes(doc, "b"), "somebody else's words went from a shape").toBeGreaterThanOrEqual(written)
+  expect(namesNothing(doc, there)).toEqual([])
+  expect(misshapen(doc)).toEqual([])
   undoChange(doc, stored(undone.record), [], {})
   expect(everything(doc), "undoing the undo").toEqual(was)
 }

@@ -3,7 +3,7 @@ import * as Y from "yjs"
 import type { ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
 import { addCopy, append, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
-import { addedThings, thingFinder, type Added } from "./change-hanging.js"
+import { addedThings, finishingOf, thingFinder, type Added, type Finishing } from "./change-hanging.js"
 
 export interface Found {
   seq: Sequence
@@ -40,6 +40,7 @@ export class UndoContext {
   /** What the change added inside blocks that were there, and of those the ones to take out at the end. */
   readonly thingAt: (change: ValueChange) => Added | undefined
   readonly going = new Set<Added>()
+  readonly finishing: Finishing
   /** Blocks this undo put in place of others: old id, new id. */
   readonly swapped: [string, string][] = []
   /** By a block's former id, the one it has now: kinds changed since, or changed back by this undo. */
@@ -87,7 +88,9 @@ export class UndoContext {
     later: readonly ChangeRecord[],
   ) {
     this.blocks = blocksOf(doc)
-    this.thingAt = thingFinder(addedThings(record))
+    const things = addedThings(record)
+    this.thingAt = thingFinder(things)
+    this.finishing = finishingOf(record, things)
     this.stayed = new Set(spanIds(record.returned.ids).map(unitKey))
     this.passed = new Set(spanIds(record.returned.was).map(unitKey))
     this.added = new Set(record.steps.flatMap((step) => step.added.map((block) => block.id)))

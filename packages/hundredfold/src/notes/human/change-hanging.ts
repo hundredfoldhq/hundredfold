@@ -3,7 +3,7 @@
  * both ways of undoing ask here. The rules are in `changes.ts`.
  */
 import * as Y from "yjs"
-import type { ChangeRecord, Path, ValueChange } from "./change-types.js"
+import type { ChangeRecord, Path, Snap, ValueChange } from "./change-types.js"
 import { flavourOf, type Blocks } from "./change-tree.js"
 
 type Axis = "rows" | "columns"
@@ -74,6 +74,43 @@ export function thingFinder(things: Added[]): (change: ValueChange) => Added | u
   return ({ path, key }) => {
     const inside = path.length === 1 ? linesOf(key).flatMap((line) => lines.get(`${path[0]} ${line}`) ?? []) : []
     return inside[0] ?? made.get(path)?.get(key)
+  }
+}
+
+/** The canvas element that the entry at `path` and `key` is part of, or null. */
+const elementAt = (path: Path): string | null =>
+  path.length > 3 && path[1] === ELEMENTS[0] && path[2] === ELEMENTS[1] ? JSON.stringify([path[0], path[3]]) : null
+
+/** What a change did inside the canvas elements it added itself, after adding them. */
+export interface Finishing {
+  /** Whether `change` is part of finishing one. An entry of its list of members is a thing of its own. */
+  is(change: ValueChange): boolean
+  /** The element `thing` as the whole change left it: a shape is added with no size, and gets it when the drag ends. */
+  finished(thing: Pick<Added, "block" | "id" | "made">): Snap | undefined
+}
+
+/** `snap` with the entry at `keys` as `after`, or without it. */
+function withEntry(snap: Snap | undefined, [key, ...rest]: string[], after: Snap | undefined): Snap | undefined {
+  if (snap?.kind !== "map") return snap
+  const held = snap.entries.find(([name]) => name === key)?.[1]
+  const value = rest.length ? withEntry(held, rest, after) : after
+  const others = snap.entries.filter(([name]) => name !== key)
+  return { kind: "map", entries: value ? [...others, [key, value]] : others }
+}
+
+export function finishingOf(record: ChangeRecord, things: Added[]): Finishing {
+  const inside = new Map<string, ValueChange[]>()
+  for (const { kind, block, id } of things) if (kind === "element") inside.set(JSON.stringify([block, id]), [])
+  for (const change of inside.size ? record.steps.flatMap((step) => step.values) : []) {
+    inside.get(elementAt(change.path) ?? "")?.push(change)
+  }
+  return {
+    is: ({ path }) => inside.has(elementAt(path) ?? "") && path[4] !== "children",
+    finished: ({ block, id, made }) =>
+      (inside.get(JSON.stringify([block, id])) ?? []).reduce<Snap | undefined>(
+        (snap, { path, key, after }) => withEntry(snap, [...(path.slice(4) as string[]), key], after),
+        made.after,
+      ),
   }
 }
 
