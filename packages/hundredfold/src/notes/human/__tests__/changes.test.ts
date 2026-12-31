@@ -231,6 +231,39 @@ describe("blocks", () => {
     })
   })
 
+  // Both parents change kind, but what goes from one's old kind to the other's new one was moved, not carried over.
+  it("takes a block back from a new parent that is not its old one in another kind", () => {
+    const seed = [list("a", "one"), paragraph("b", "two", "a"), paragraph("c", "three", "a", 1)]
+    on(seed, ({ world, agent, ben }) => {
+      // Moving b out takes c, which stood below it, along inside it.
+      const record = change(
+        world,
+        agent,
+        { kind: "unnest", id: "b" },
+        { kind: "turn", id: "b", newId: "d" },
+        { kind: "turn", id: "a", newId: "e" },
+      )
+      const later = [change(world, ben, { kind: "type", id: "d", at: 0, text: "Q" })]
+      expect(undo(world, record, later).left).toEqual([])
+      expect([childrenOf(world.server, "a"), childrenOf(world.server, "b")]).toEqual([["b", "c"], []])
+      expect(textOf(world.server, "b")).toBe("Qtwo")
+    })
+  })
+
+  it.each([
+    ["among its siblings", [{ kind: "move", id: "c", parent: "a", index: 0 }]],
+    ["out and back", [{ kind: "move", id: "c", parent: "note", index: 0 }, { kind: "move", id: "c", parent: "a", index: 0 }]],
+  ] as [string, Op[]][])("puts a block back in its place when the change moved it %s and then turned its parent", (_how, moves) => {
+    const seed = [list("a", "one"), paragraph("b", "two", "a"), paragraph("c", "three", "a", 1)]
+    on(seed, ({ world, agent, ben }) => {
+      const record = change(world, agent, ...moves, { kind: "turn", id: "a", newId: "e" })
+      // Written in the turned block, so that undo goes by the rules and not the exact way.
+      const later = [change(world, ben, { kind: "type", id: "e", at: 0, text: "Q" })]
+      expect(undo(world, record, later).left).toEqual([])
+      expect(childrenOf(world.server, "a")).toEqual(["b", "c"])
+    })
+  })
+
   it("leaves a moved block where it is when going back would put it inside itself", () => {
     on([paragraph("a", "outer"), paragraph("b", "inner", "a")], ({ world, agent, ben }) => {
       const record = change(world, agent, { kind: "unnest", id: "b" })
