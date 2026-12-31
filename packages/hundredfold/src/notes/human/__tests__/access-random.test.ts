@@ -32,6 +32,8 @@ interface Model {
   closedDepartment: boolean;
   calendar?: Who;
   from?: Model;
+  /** The other chat a spawned one was recorded under, `from` being the one that started it. */
+  named?: Model;
   /** A copy whose source has been removed since. */
   lost?: boolean;
 }
@@ -43,7 +45,8 @@ type Answer = "none" | "read" | "edit";
 const isInstanceOwner = (who: Who): boolean => who !== "mo";
 
 /** The chat and what it comes from, as far as that can still be followed. */
-const lineage = (chat: Model): Model[] => (chat.from && !chat.lost ? [chat, ...lineage(chat.from)] : [chat]);
+const lineage = (chat: Model): Model[] =>
+  chat.lost ? [chat] : [chat, ...[chat.from, chat.named].flatMap((one) => (one ? lineage(one) : []))];
 
 /** The kind a copy's own record shows, which is its source's: a custom app's, and a run's with no run behind it, are of none. */
 const unlistedRecord = (chat: Model): boolean =>
@@ -71,7 +74,10 @@ function personOf(chat: Model): Who | undefined {
 /** "What its parent can, and nothing if a person's own agent started it outside its department." */
 function spawnedPerson(chat: Model): Who | undefined {
   // An own agent's child that is not an own agent was started outside its department.
-  return chat.from!.ownAgentOf === undefined ? personOf(chat.from!) : undefined;
+  if (chat.from!.ownAgentOf !== undefined) return undefined;
+  const person = personOf(chat.from!);
+  // Recorded under another chat too, it can no more than that one.
+  return chat.named && personOf(chat.named) !== person ? undefined : person;
 }
 
 const nobodyExcept = (chat: Model, who: Who): boolean => [...chat.behind].every((one) => one === who || one === "nobody");
@@ -158,7 +164,7 @@ function model(kind: Kind, id: string, behind: readonly Behind[], employee: stri
   return {
     kind, id, ownAgentOf: own, closedDepartment: employee === "sealer",
     // A person's own agent has its person behind every chat it has.
-    behind: new Set([...behind, ...(own ? [own] : []), ...(more.from?.behind ?? [])]), ...more,
+    behind: new Set([...behind, ...(own ? [own] : []), ...(more.from?.behind ?? []), ...(more.named?.behind ?? [])]), ...more,
   };
 }
 
@@ -214,12 +220,18 @@ const ROOTS: Array<(behind: readonly Behind[]) => Model> = [
   },
 ];
 
-/** A child, as the spawn and delegation routes record one. */
-function spawn(parent: Model, behind: readonly Behind[]): Model {
+/** Chats of earlier rounds, any of which a later one may name as its child's parent. */
+const earlier: Model[] = [];
+
+/** A child, as the spawn and delegation routes record one: now and then under another chat than the one that starts it. */
+function spawn(from: Model, behind: readonly Behind[]): Model {
   const employee = pick(["alice", "alice", "alice", "aide", "butler", "sealer"]);
-  const id = create({ employee, parent: parent.id, writers: behind.map(stored) });
-  requesters.recordRequester(w.h.db, id, requesters.requesterFromCaller(w.h.db, { kind: "session", callerId: parent.id }, () => undefined, employee));
-  return model("spawned", id, behind, employee, { from: parent });
+  const named = earlier.length > 0 && chance(0.3) ? pick(earlier) : undefined;
+  const writers = sessionPeople.joinNoteBehind(behind.map(stored), chatPeople.peopleBehindChat(w.h.db, from.id));
+  const id = create({ employee, parent: (named ?? from).id, writers });
+  sessionPeople.recordNoteStarter(w.h.db, id, from.id);
+  requesters.recordRequester(w.h.db, id, requesters.requesterFromCaller(w.h.db, { kind: "session", callerId: from.id }, () => undefined, employee));
+  return model("spawned", id, behind, employee, { from, ...(named ? { named } : {}) });
 }
 
 /** A copy, as the duplicate route records one. A held chat is not copied. */
@@ -247,6 +259,8 @@ function randomChat(): Model {
     writes.recordWriters(w.h.db, chat.id, behind.map(stored), listOf(behind));
     behind.forEach((one) => chat.behind.add(one));
   }
+  // A held chat of the member's own agent is nobody else's parent.
+  if (chat.ownAgentOf !== "mo") earlier.push(chat);
   return chat;
 }
 

@@ -147,6 +147,13 @@ CREATE TABLE IF NOT EXISTS session_note_copies (
   source_id  TEXT NOT NULL
 )`;
 
+/** The chat that started a chat recorded under another one, written in the same transaction as the chat. */
+const SESSION_NOTE_STARTERS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS session_note_starters (
+  session_id TEXT PRIMARY KEY,
+  starter_id TEXT NOT NULL
+)`;
+
 /** The notes a chat received something of. Only added to. */
 const SESSION_NOTE_MARKS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS session_note_marks (
@@ -185,6 +192,7 @@ export const NOTES_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: 
     "CREATE INDEX IF NOT EXISTS idx_text_authors_ref ON text_authors(kind, ref)"),
   table("session_note_people", SESSION_NOTE_PEOPLE_TABLE_DDL),
   table("session_note_copies", SESSION_NOTE_COPIES_TABLE_DDL),
+  table("session_note_starters", SESSION_NOTE_STARTERS_TABLE_DDL),
   table("session_note_marks", SESSION_NOTE_MARKS_TABLE_DDL),
   table("human_notes_fts", HUMAN_NOTES_FTS_TABLE_DDL),
 ];

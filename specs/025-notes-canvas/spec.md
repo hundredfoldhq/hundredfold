@@ -436,7 +436,7 @@ same places.
   only not recorded, it MUST say that instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
   to a department MUST be refused to every agent, on every route. They are accepted only from the owner's own signed-in
-  app, or from the operator's app with sign-in off.
+  app, or from the operator's app with sign-in off until an account is confirmed as the operator's.
 
   With sign-in on and no account yet confirmed as the operator's, a paired browser is the operator's app, and from the confirmation on it is not; a request with a chat's identity or the gateway's token is refused either way.
 - **FR-019**: The live connection MUST have the same sign-in and access checks as every other gateway route, checked again

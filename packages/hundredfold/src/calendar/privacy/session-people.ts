@@ -139,6 +139,19 @@ export function recordNoteCopy(db: DatabaseType, source: string, copy: string): 
   db.prepare("INSERT OR IGNORE INTO session_note_copies (session_id, source_id) VALUES (?, ?)").run(copy, source);
 }
 
+/**
+ * The chat that started this one, kept where that is not the chat it is recorded under: a caller may name its child's parent,
+ * and human notes judge a chat by both (specs/025-notes-canvas, P7). Written in the transaction that makes the session.
+ */
+export function recordNoteStarter(db: DatabaseType, sessionId: string, starterId: string): void {
+  db.prepare("INSERT OR IGNORE INTO session_note_starters (session_id, starter_id) SELECT id, ? FROM sessions WHERE id = ? AND parent_session_id IS NOT ?")
+    .run(starterId, sessionId, starterId);
+}
+
+export function noteStarterOf(db: DatabaseType, sessionId: string): string | undefined {
+  return db.prepare("SELECT starter_id FROM session_note_starters WHERE session_id = ?").pluck().get(sessionId) as string | undefined;
+}
+
 export function noteCopySource(db: DatabaseType, sessionId: string): string | undefined {
   return db.prepare("SELECT source_id FROM session_note_copies WHERE session_id = ?").pluck().get(sessionId) as string | undefined;
 }

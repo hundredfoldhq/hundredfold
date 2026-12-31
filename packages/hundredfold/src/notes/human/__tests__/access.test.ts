@@ -93,8 +93,11 @@ async function ok(reply: Promise<{ status: number; text: string; body: any }>): 
 const agent = (sessionId: string, url: string, body: unknown) => ok(w.h.request("POST", url, { bearer: true, headers: asSession(sessionId), body }));
 /** A chat the operator starts in the app, by the route. */
 const started = async (who = w.op): Promise<string> => (await ok(owners.asOwner(w.h, who, "POST", "/api/sessions", { prompt: "hi", employee: "alice" }))).id as string;
-const spawned = async (from: string, employee = "alice"): Promise<string> => (await agent(from, "/api/sessions", { prompt: "x", employee })).id as string;
-const delegated = async (from: string): Promise<string> => (await agent(from, "/api/delegations", { employee: "alice", task: "x" })).sessionId as string;
+/** By the tools' routes; `parentSessionId` names another chat as the parent, which only a call of its own making does. */
+const spawned = async (from: string, employee = "alice", parentSessionId?: string): Promise<string> =>
+  (await agent(from, "/api/sessions", { prompt: "x", employee, parentSessionId })).id as string;
+const delegated = async (from: string, parentSessionId?: string): Promise<string> =>
+  (await agent(from, "/api/delegations", { employee: "alice", task: "x", parentSessionId })).sessionId as string;
 /** A copy, by the route, made by this owner. */
 async function copyOf(source: string, by = w.op): Promise<string> {
   registry.updateSession(source, { engineSessionId: "thread" });
@@ -142,6 +145,9 @@ describe("FR-031: a chat of each kind", () => {
       expect(can(chat({ actsFor: w.moSlot }), closed)).toBe("none");
       expect(can(chat({ actsFor: w.moSlot }), note({ read: [w.moSlot] }))).toBe("read");
       expect(can(await started(w.eve), closed)).toBe("none");
+      // A note shared to the operator's account is the operator's to read, whichever way their chat came in.
+      const toAccount = note({ owner: w.eve.slot, edit: [w.op.slot] });
+      expect(can(chat({ source: "slack", actsFor: OPERATOR, requester: "connector" }), toAccount)).toBe("edit");
       // Nobody except that person is behind it.
       expect(can(chat({ actsFor: OPERATOR, behind: [OPERATOR, w.moSlot] }), closed)).toBe("none");
       expect(can(chat({ actsFor: OPERATOR, behind: ["unrecorded"] }), closed)).toBe("none");
@@ -293,6 +299,8 @@ describe("FR-031: a chat of each kind", () => {
       expect(can(chat({ employee: "aide", behind: [OPERATOR], parent: runChat(OPERATOR, [OPERATOR]) }), closed)).toBe("none");
       const outside = await spawned(chat({ employee: "aide", behind: [OPERATOR] }));
       expect(can(outside, closed)).toBe("none");
+      // Open notes go by who is behind it, as the table says for what is spawned.
+      expect(can(outside, note({ open: true }))).toBe("edit");
     });
 
     it("own agent | open notes", () => {
@@ -420,6 +428,52 @@ describe("FR-031: a chat of each kind", () => {
       expect(can(chat({ parent: "no-such-chat" }), open)).toBe("none");
       expect(can("no-such-chat", open)).toBe("none");
     });
+  });
+});
+
+describe("a chat recorded under another than the one that started it", () => {
+  /** What the chat that starts it gets, and what its child gets when it names a chat of the operator's own as the parent. */
+  const both = async (from: string, noteId: string) =>
+    [can(from, noteId), can(await spawned(from, "alice", await started()), noteId), can(await delegated(from, await started()), noteId)];
+
+  it("can no more than the chat that started it: a run, a copy of a job's chat, an orphan, a custom app's", async () => {
+    const closed = note();
+    const open = note({ open: true });
+    const eves = note({ open: true, owner: w.eve.slot });
+    const run = runChat(OPERATOR);
+    expect(await both(run, closed)).toEqual(["none", "none", "none"]);
+    expect(await both(run, eves)).toEqual(["none", "none", "none"]);
+    expect(await both(await copyOf(chat({ source: "cron", behind: ["nobody"] })), closed)).toEqual(["none", "none", "none"]);
+    const gone = chat({ actsFor: OPERATOR });
+    const orphan = chat({ actsFor: OPERATOR, parent: gone });
+    registry.deleteSession(gone);
+    expect(await both(orphan, closed)).toEqual(["none", "none", "none"]);
+    expect(await both(chat({ source: "app", behind: [OPERATOR] }), open)).toEqual(["none", "none", "none"]);
+  });
+
+  it("nor a removed own agent's chat, nor one of an agent somebody stopped", async () => {
+    await world.ownAgent(w.h, "temp", "olive-temp", OPERATOR);
+    await world.writeEmployee("ops", "bobby");
+    const closed = note();
+    const stray = chat({ actsFor: OPERATOR, employee: "temp" });
+    expect(can(stray, closed)).toBe("edit");
+    w.h.db.prepare("DELETE FROM personal_employees WHERE employee = 'temp'").run();
+    expect(await both(stray, closed)).toEqual(["none", "none", "none"]);
+    const stopped = note();
+    w.h.db.prepare("INSERT INTO human_note_stops (note_id, employee, by, at) VALUES (?, 'alice', '@operator', ?)").run(stopped, world.AT);
+    const theirs = chat({ actsFor: OPERATOR, employee: "bobby" });
+    expect(can(theirs, stopped)).toBe("edit");
+    expect(can(await spawned(await started(), "bobby", theirs), stopped)).toBe("read");
+  });
+
+  it("can no more than the parent either, and nothing once the chat that started it is gone", async () => {
+    const closed = note();
+    const from = await started();
+    const child = await spawned(from, "alice", await started());
+    expect(can(child, closed)).toBe("edit");
+    expect(can(await spawned(from, "alice", chat({ source: "cron", behind: ["nobody"] })), closed)).toBe("none");
+    expect(registry.deleteSession(from)).toBe(true);
+    expect([can(child, closed), can(child, note({ open: true }))]).toEqual(["none", "none"]);
   });
 });
 
@@ -618,6 +672,18 @@ describe("why it is closed (FR-035)", () => {
     expect([can(id, note()), why(id, note())]).toEqual(["none", "somebody_else"]);
   });
 
+  it("says nothing of a note a dedicated department's Todo is shut out of, which writers are not why", async () => {
+    fs.mkdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "vault"), { recursive: true });
+    fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "vault", "department.yaml"), "name: vault\nscope: dedicated\n");
+    await world.writeEmployee("vault", "keeper");
+    const todoId = todo("vault", [w.moSlot]);
+    const asker = { kind: "person" as const, slots: slotsOf(OPERATOR) };
+    const why = (noteId?: string) => access.whyClosed(w.h.db, asker, { todoId }, noteId);
+    expect(why(note({ open: true }))).toBeUndefined();
+    expect(why(note({ open: true, departments: ["vault"] }))).toBe("somebody_else");
+    expect(why()).toBe("somebody_else");
+  });
+
   it("says nothing where writers are not why", () => {
     const open = note({ open: true });
     expect(why(chat({ actsFor: OPERATOR }), open)).toBeUndefined();
@@ -680,6 +746,21 @@ describe("FR-036: what only a person may do", () => {
     const moNote = note({ owner: w.moSlot });
     const from = { req: { headers: { cookie: w.mo.cookie }, socket: {} } as never, home: w.h.home, gatewayAuthToken: await TOKEN(), accounts: w.h.rt, signInRequired: true, sameOriginBrowser: false };
     expect(ACTIONS.map((action) => access.mayActOnNote(w.h.db, from, moNote, action))).toEqual(ACTIONS.map((action) => action !== "open"));
+  });
+
+  it("is refused to a page of another origin, which the owner's cookie rides along from", async () => {
+    const mine = note();
+    const cookie = w.op.cookie;
+    const host = "127.0.0.1:7777";
+    const from = (headers: Record<string, string>) => may({ cookie, host, ...headers }, mine);
+    expect(await from({})).toBe(true);
+    expect(await from({ "sec-fetch-site": "same-origin", origin: `http://${host}` })).toBe(true);
+    // The development proxy rewrites the host: the browser's own word is what counts.
+    expect(await from({ "sec-fetch-site": "same-origin", origin: "http://localhost:5173" })).toBe(true);
+    for (const site of ["same-site", "cross-site", "none"]) expect(await from({ "sec-fetch-site": site, origin: `http://${host}` }), site).toBe(false);
+    // A browser that says nothing of the site: the origin has to be the address asked.
+    expect(await from({ origin: `http://${host}` })).toBe(true);
+    for (const origin of ["http://127.0.0.1:3999", "http://localhost:7777", "null"]) expect(await from({ origin }), origin).toBe(false);
   });
 
   it("takes a paired browser for the operator's app until the operator's account is confirmed, and not after", async () => {

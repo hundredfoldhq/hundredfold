@@ -1,17 +1,19 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { IncomingMessage } from "node:http";
+import { requestOrigin } from "../../accounts/origin.js";
 import type { AccountsRuntime } from "../../accounts/runtime.js";
 import { isActiveOwner, operatorMode } from "../../calendar/operator-mode.js";
 import { onlyPersonBehind, personalSlots, sessionStanding } from "../../calendar/privacy/personal-employees.js";
 import { personSlots, type Reader } from "../../calendar/privacy/readable.js";
 import { requesterOf } from "../../calendar/privacy/requesters.js";
 import { runOwner } from "../../calendar/privacy/run-sessions.js";
-import { BEHIND_UNKNOWN, BEHIND_UNRECORDED, noteCopySource } from "../../calendar/privacy/session-people.js";
+import { BEHIND_UNKNOWN, BEHIND_UNRECORDED, noteCopySource, noteStarterOf } from "../../calendar/privacy/session-people.js";
 import { ACT_AS_HEADER, authSessionUserId, hasGatewayBearerAuth, verifiedAuthDeviceId } from "../../gateway/auth.js";
 import { CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../../mcp/identity.js";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
 import { sessionScopeDepartment } from "../../sessions/session-scope.js";
 import { wireHeader, wireHeaderAliases } from "../../shared/wire-names.js";
+import { departmentScope, scopeDepartmentOfItem } from "../../work-items/department-scope.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { peopleBehindChat, peopleBehindTodo } from "./chat-people.js";
@@ -85,6 +87,8 @@ interface Link {
   run: string | undefined;
   /** What the chat is a copy of. */
   copiedFrom: string | undefined;
+  /** The chat that started it, where it is recorded under another: a caller may name its child's parent. */
+  startedBy: string | undefined;
 }
 
 /** Where a person's words start a chat: the app, its terminal view, and the connectors that stand for a person. */
@@ -105,9 +109,11 @@ const isUnrecordedCopy = (link: Link): boolean =>
 function linkOf(db: DatabaseType, sessionId: string): Link | undefined {
   const row = db.prepare(`SELECT source, source_ref AS sourceRef, session_key AS sessionKey, employee, parent_session_id AS parentId,
     scope_department AS scopeDepartment FROM sessions WHERE id = ?`)
-    .get(sessionId) as Omit<Link, "id" | "run" | "copiedFrom"> | undefined;
+    .get(sessionId) as Omit<Link, "id" | "run" | "copiedFrom" | "startedBy"> | undefined;
   if (!row) return undefined;
-  const link: Link = { ...row, id: sessionId, run: runOwner(db, sessionId), copiedFrom: noteCopySource(db, sessionId) };
+  const link: Link = {
+    ...row, id: sessionId, run: runOwner(db, sessionId), copiedFrom: noteCopySource(db, sessionId), startedBy: noteStarterOf(db, sessionId),
+  };
   // A copy is of its source's kind, which is judged on the source: a copy of a run's chat plans no calendar itself.
   const known = link.copiedFrom !== undefined || isListedKind(link.source, link.run);
   return known && sessionStanding(db, sessionId, link.employee).kind !== "stray" ? link : undefined;
@@ -117,57 +123,72 @@ function linkOf(db: DatabaseType, sessionId: string): Link | undefined {
 const hasLostSource = (db: DatabaseType, link: Link): boolean => isUnrecordedCopy(link)
   || (link.copiedFrom !== undefined && db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(link.copiedFrom) === undefined);
 
+/** What a chat comes from: what it is a copy of, or the chat it is recorded under and the one that started it. */
+const aboveOf = (link: Link): string[] =>
+  link.copiedFrom !== undefined ? [link.copiedFrom] : [link.parentId, link.startedBy].filter((id): id is string => typeof id === "string");
+
+/** `links` has whatever a chat comes from before the chat, so the chat asked about is last. */
 interface Lineage { links: Link[]; sourceLost: boolean }
 
 /**
- * The chat, then what it is a copy of or was started under, and so on to where it began. Undefined when a parent is gone, or
- * any of them is of a kind not listed or is a stray: then nothing can be said of this one. It stops at a copy whose source
- * cannot be found, which is then judged by its own record, for open notes alone.
+ * The chat and everything it comes from, back to where each began. Undefined when any of those is gone, is of a kind not
+ * listed or is a stray, or when they go round in a circle: then nothing can be said of this one. It stops at a copy whose
+ * source cannot be found, which is then judged by its own record, for open notes alone.
  */
 function lineageOf(db: DatabaseType, sessionId: string): Lineage | undefined {
   const links: Link[] = [];
-  const seen = new Set<string>();
-  for (let id: string | null = sessionId; id !== null;) {
-    const link: Link | undefined = seen.has(id) ? undefined : linkOf(db, id);
-    if (!link) return undefined;
-    seen.add(id);
+  /** False while what the chat comes from is still being followed. */
+  const followed = new Map<string, boolean>();
+  let sourceLost = false;
+  const follow = (id: string): boolean => {
+    const before = followed.get(id);
+    if (before !== undefined) return before;
+    const link = linkOf(db, id);
+    if (!link) return false;
+    followed.set(id, false);
+    if (hasLostSource(db, link)) {
+      if (!isListedKind(link.source, link.run)) return false;
+      sourceLost = true;
+    } else if (!aboveOf(link).every(follow)) return false;
+    followed.set(id, true);
     links.push(link);
-    if (hasLostSource(db, link)) return isListedKind(link.source, link.run) ? { links, sourceLost: true } : undefined;
-    id = link.copiedFrom ?? link.parentId;
-  }
-  return { links, sourceLost: false };
+    return true;
+  };
+  return follow(sessionId) ? { links, sourceLost } : undefined;
 }
 
 /* ── Who it acts for ────────────────────────────────────────────────────────── */
 
-interface Acting { person: string; slots: string[]; ownAgent?: boolean }
+interface Acting { person: string; ownAgent?: boolean }
 
 /** The person one chat acts for with full access by today's rules, judged by itself. */
 function ownActing(db: DatabaseType, link: Link): Acting | undefined {
   const standing = sessionStanding(db, link.id, link.employee);
   // A person's own agent works for its person however its chat was started, as it reads a private board.
-  if (standing.kind === "personal") return { person: standing.person, slots: personalSlots(db, standing.person), ownAgent: true };
+  if (standing.kind === "personal") return { person: standing.person, ownAgent: true };
   if (UNATTENDED_SOURCES.has(link.source)) return undefined;
   const requester = requesterOf(db, link.id);
   if (!requester || requester.scopeBoard !== null || requester.source === "calendar_run") return undefined;
-  return { person: requester.person, slots: personSlots(db, memberIdOf(requester.person)) };
+  return { person: requester.person };
 }
 
 /**
- * From where the chat began down to it. A copy can what its source can. A spawned or delegated chat of a company agent can
- * no more than its parent: its own record must name the same person as the one above it. A person's own agent has its own
- * row, and it is the writers behind it that keep it to its person.
+ * Whom a chat acts for, given whom those it comes from act for. A copy can what its source can. A spawned or delegated chat
+ * of a company agent can no more than its parent, or than the chat that started it: its own record must name the same
+ * person as each. A person's own agent has its own row, and it is the writers behind it that keep it to its person.
  */
+function actingAs(db: DatabaseType, link: Link, above: ReadonlyArray<Acting | undefined>): Acting | undefined {
+  if (link.copiedFrom !== undefined) return above[0];
+  const own = ownActing(db, link);
+  if (!own || own.ownAgent) return own;
+  return above.every((one) => one !== undefined && samePerson(db, one.person, own.person)) ? own : undefined;
+}
+
+/** From where each began down to the chat asked about, which is last. */
 function actingThrough(db: DatabaseType, links: readonly Link[]): Acting | undefined {
-  let above: Acting | undefined;
-  for (const link of [...links].reverse()) {
-    if (link.copiedFrom !== undefined) continue;
-    const own = ownActing(db, link);
-    const bounded = link.parentId === null || own?.ownAgent === true
-      || (own !== undefined && above !== undefined && samePerson(db, above.person, own.person));
-    above = bounded ? own : undefined;
-  }
-  return above;
+  const acting = new Map<string, Acting | undefined>();
+  for (const link of links) acting.set(link.id, actingAs(db, link, aboveOf(link).map((id) => acting.get(id))));
+  return acting.get(links[links.length - 1]!.id);
 }
 
 /* ── A chat and a note ──────────────────────────────────────────────────────── */
@@ -211,7 +232,7 @@ const CLOSED: Judged = { access: "none" };
 /** "Through its person": what that person can, while nobody else is behind the chat. */
 function throughPerson(db: DatabaseType, chat: Chat, note: Note): Judged {
   if (!chat.acting) return CLOSED;
-  const can = ofPerson(db, chat.acting.slots, note);
+  const can = ofPerson(db, personalSlots(db, chat.acting.person), note);
   if (can === "none") return CLOSED;
   const closedBy = writersBlock(db, chat.people, chat.acting.person);
   return closedBy ? { access: "none", closedBy } : { access: can };
@@ -296,10 +317,22 @@ function askedAbout(db: DatabaseType, slots: readonly string[], noteId: string |
   return owner === undefined ? undefined : { id: "", owner, openToCompany: true, locked: false, deleted: false, purged: false };
 }
 
-/** A Todo is asked about for the company's agents, which reach only what is open, so its writers are all that can be in the way. */
+/** Whether only a closed department's own agents work this Todo, and the note is not opened to it (FR-011). */
+function shutByDepartment(db: DatabaseType, item: { id: string; rootId: string; department: string | null }, note: Note): boolean {
+  const department = scopeDepartmentOfItem(item, (rootId) =>
+    db.prepare("SELECT department FROM work_items WHERE id = ?").get(rootId) as { department: string | null } | undefined);
+  return department !== null && departmentScope(department) === "dedicated" && !openedToDepartments(db, [department], note);
+}
+
+/**
+ * A Todo is asked about for the company's agents, which reach only what is open, so its writers are what can be in the way.
+ * Asked about one note its department shuts out, the writers are not why.
+ */
 function todoClosedBy(db: DatabaseType, todoId: string, note: Note): ClosedBy | undefined {
   if (!note.openToCompany || !isInstanceOwner(db, note.owner)) return undefined;
-  if (db.prepare("SELECT 1 FROM work_items WHERE id = ?").get(todoId) === undefined) return undefined;
+  const item = db.prepare("SELECT id, root_id AS rootId, department FROM work_items WHERE id = ?").get(todoId) as
+    { id: string; rootId: string; department: string | null } | undefined;
+  if (!item || (note.id !== "" && shutByDepartment(db, item, note))) return undefined;
   return writersBlock(db, peopleBehindTodo(db, todoId, null), note.owner);
 }
 
@@ -337,6 +370,18 @@ export interface ActionRequest {
 const AGENT_HEADERS: readonly string[] = [CALLER_SESSION_HEADER, CALLER_SESSION_CAPABILITY_HEADER, TOOL_CALL_HEADER, ACT_AS_HEADER, wireHeader("session-id")]
   .flatMap((header) => wireHeaderAliases(header.slice(wireHeader("").length)));
 
+/**
+ * Whether a browser says a page of another origin made the request. A cookie rides along from any page of the same site,
+ * another port of this host included. The browser's own word is taken first, which a page cannot write. A browser sends none
+ * over plain HTTP to another machine, and there the origin has to be the address the request was made to.
+ */
+function isFromAnotherPage(req: ActionRequest["req"]): boolean {
+  const site = req.headers["sec-fetch-site"];
+  if (site !== undefined) return site !== "same-origin";
+  const origin = req.headers.origin;
+  return origin !== undefined && origin !== requestOrigin(req);
+}
+
 /** Whether a request says it comes from a chat, or is made with the gateway's own token. */
 const isFromAgent = ({ req, gatewayAuthToken }: ActionRequest): boolean =>
   AGENT_HEADERS.some((name) => req.headers[name] !== undefined) || hasGatewayBearerAuth(req.headers, gatewayAuthToken);
@@ -346,14 +391,14 @@ const isFromAgent = ({ req, gatewayAuthToken }: ActionRequest): boolean =>
  *
  * How the app is told from an agent: the app is a browser with a session cookie, and sends no other credential. An agent
  * calls with its session's headers or with the gateway's token as a bearer, so either one is refused, whatever cookie comes
- * with it. A browser that is only paired names no account: it is taken for the operator's app until the operator's account
+ * with it, and so is a request the browser says another origin's page made. A browser that is only paired names no account: it is taken for the operator's app until the operator's account
  * is confirmed, and for nobody's after. With sign-in off there is no cookie, and until that confirmation a same-origin
  * browser request on this machine is taken for the operator's app.
  *
  * It does not stop somebody with a shell on the machine, who can read the device store and forge either (spec, Assumptions).
  */
 function appSlots(db: DatabaseType, from: ActionRequest): string[] {
-  if (isFromAgent(from)) return [];
+  if (isFromAgent(from) || isFromAnotherPage(from.req)) return [];
   const device = verifiedAuthDeviceId(from.req.headers, from.home);
   const account = authSessionUserId(from.home, device);
   if (account) return personSlots(db, account);

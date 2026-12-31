@@ -101,6 +101,10 @@ can what its source can (FR-031), and nothing else records the source. A chain o
 copy whose source cannot be found (removed, or copied before this table, which its session key tells) reaches nothing through
 its person, and open notes are judged by its own record.
 
+**`session_note_starters`** (`session_id`, `starter_id`): the chat that started this one, kept where the chat is recorded under
+another (a spawn or a delegation may name the parent), in the transaction that makes the session. Such a chat can no more
+than either: it is judged through both, as far back as each goes.
+
 ## Marks
 
 **`session_note_marks`** (`session_id`, `note_id`, `first_at`, `last_at`): the chat received something of this note. Only
