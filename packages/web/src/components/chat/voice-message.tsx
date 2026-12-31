@@ -53,10 +53,7 @@ function useProbedDuration(src: string, playable: string | undefined, stored: nu
   return [usableDuration(stored) ? stored : fromFile, note]
 }
 
-/** How far outside the screen a player still counts as on it. */
-const SEEN_MARGIN = '200px'
-
-/** True from the first time `element` is on or near the screen, while the player shows the same clip. */
+/** True from the first time `element` is on screen, while the player shows the same clip. */
 function useSeen(element: RefObject<HTMLElement | null>, src: string, watch: boolean): boolean {
   const [seen, setSeen] = useState<string>()
   useEffect(() => {
@@ -70,7 +67,7 @@ function useSeen(element: RefObject<HTMLElement | null>, src: string, watch: boo
       if (!entries.some((entry) => entry.isIntersecting)) return
       setSeen(src)
       observer.disconnect()
-    }, { rootMargin: SEEN_MARGIN })
+    })
     observer.observe(node)
     return () => observer.disconnect()
   }, [element, src, watch])
