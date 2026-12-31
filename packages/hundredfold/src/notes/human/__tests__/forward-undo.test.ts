@@ -256,6 +256,36 @@ describe.each(sees)("what somebody types into a block without having seen %s of 
   })
 })
 
+describe("words a page typed into a block joined away, and then took along itself, in one change", () => {
+  const paragraphs = (words: string[]): Op[] =>
+    words.map((text, index) => ({ kind: "add", id: `p${index}`, parent: "note", index, flavour: "affine:paragraph", text }))
+
+  it.each<[string, Op]>([
+    ["typed", { kind: "type", id: "p2", at: 5, text: "XY" }],
+    ["dragged there from another block", { kind: "drag", id: "p3", at: 1, length: 2, to: "p2", index: 5 }],
+  ])("are gone with that change undone, where they were %s", (_name, first) => {
+    const world = openWorld(library, paragraphs(["top ", "above ", "hello", "oXYr"]))
+    const [agent, ben, cam] = world.people
+    const s: Scene = { gateway: openGateway(world), agent, ben, cam }
+    cam.offline = true
+    does(s, agent, { kind: "join", id: "p2" })
+    const sorted = (): string[] => texts(s).split(", ").sort()
+    const before = sorted()
+    run(world, cam, first)
+    // The join of the block above takes the words along, in the copy that carried them over.
+    run(world, cam, { kind: "join", id: "p1" })
+    s.gateway.open = { recorder: new ChangeRecorder() }
+    const own = arrives(s)
+    s.gateway.open = undefined
+    const after = sorted()
+    const undone = undo(s, own)
+    expect(sorted()).toEqual(before)
+    undo(s, undone)
+    expect(sorted()).toEqual(after)
+    closeWorld(world)
+  })
+})
+
 describe("a page that had seen a split, and sends all it ever deleted", () => {
   const split: Op = { kind: "split", id: "b1", at: 3, newId: "s" }
   const after: [string, (s: Scene) => void][] = [

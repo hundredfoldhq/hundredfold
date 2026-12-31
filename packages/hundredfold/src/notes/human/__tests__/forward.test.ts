@@ -108,6 +108,15 @@ const join = (into: string, id: string) => (doc: Y.Doc): void => {
   })
 }
 
+const remove = (id: string) => (doc: Y.Doc): Stated => {
+  doc.transact(() => {
+    const list = children(doc, "note")
+    list.delete(list.toArray().indexOf(id), 1)
+    blocks(doc).delete(id)
+  })
+  return { copies: [], replaced: [] }
+}
+
 const agentDoes = (note: LiveNote, work: ReturnType<typeof intoTask>): Promise<unknown> =>
   note.write(AGENT, (copy) => ({ result: null, stated: recorded(AGENT, copy, work, work.replaced) }))
 
@@ -170,6 +179,24 @@ describe("words that arrive for a block that was replaced meanwhile", () => {
     apply(note, [answer(note, ann)])
     expect(words(note)).toEqual({ task: typed })
     expect(unplaced).toEqual([])
+  })
+
+  it("leave the note as it was with late erasing and typing undone, where the erased block is gone since", async () => {
+    const note = fresh((doc) => addBlock(doc, "second", "affine:paragraph", "note", { "prop:text": new Y.Text("bread") }))
+    const ann = new Page(note)
+    ann.make((doc) => doc.transact(() => {
+      textOf(doc, "first").delete(0, 2)
+      // Shares a letter with what is erased, and is typed where nothing has to carry it.
+      textOf(doc, "second").insert(5, " me")
+    }))
+    await agentDoes(note, intoTask("first", "task"))
+    apply(note, [answer(note, ann)])
+    expect(words(note)).toEqual({ task: "lk", second: "bread me" })
+    const typed = history.length - 1
+    // With the task gone, the undo has nowhere to put the erased letters back.
+    await note.write(AGENT, (copy) => ({ result: null, stated: recorded(AGENT, copy, remove("task")) }))
+    await undone(note, typed)
+    expect(words(note)).toEqual({ second: "bread" })
   })
 
   it("follow two replacements in a row", async () => {
@@ -668,13 +695,18 @@ describe("what the live document does with what the step says", () => {
     expect(onDisk(note.id)).toEqual({ task: "milk" })
   })
 
-  it("adds it to the record, so that undoing a late replacement gives the words once", async () => {
+  it.each([
+    ["somebody else", BEN],
+    ["the same person on another device, in an earlier change", ANN],
+  ])("adds it to the record, so that undoing a late replacement gives the words of %s once", async (_who, typist) => {
     const note = fresh()
     const cam = new Page(note)
     const held = cam.make((doc) => doc.transact(() => void intoTask("first", "task")(doc)))
-    apply(note, new Page(note, BEN).make(typing(" and eggs")), BEN)
+    apply(note, new Page(note, typist).make(typing(" and eggs")), typist)
     apply(note, held)
     expect(words(note)).toEqual({ task: "milk and eggs" })
+    // Those words are not the replacement's own: they are carried by a hidden write, which has an entry of its own.
+    expect(history).toHaveLength(3)
     const replacement = history.findIndex(({ record }) => record.carried?.length)
     expect(replacement).toBeGreaterThanOrEqual(0)
     await undone(note, replacement)

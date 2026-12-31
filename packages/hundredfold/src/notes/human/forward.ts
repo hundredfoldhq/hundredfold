@@ -132,6 +132,7 @@ function arrivedUnits(places: Places, update: Uint8Array, added: Span[], deletes
 
 const goesWith = (unit: Unit, before: Unit): boolean =>
   !unit.taken &&
+  !before.taken &&
   // Typed words, or what was erased again before it got here.
   (unit.erased ? before.erased : !before.erased && unit.char !== undefined && before.char !== undefined) &&
   unit.id[0] === before.id[0] &&
@@ -233,7 +234,7 @@ interface Planned {
   text: UnitId
   spot: Spot
   stands: UnitId[]
-  /** The sender's words, which came with this update. */
+  /** The sender's words, which their change being made put where they are. */
   own: boolean
   /** What the copies are to have on them, for words and embeds. */
   marks?: Marks
@@ -241,6 +242,8 @@ interface Planned {
 
 interface Plan {
   places: Places
+  /** Whether the change being made put `id` in the note, by this update or one before it. */
+  wrote: (id: UnitId) => boolean
   marks: (unit: Unit) => Marks
   authors: Authors
   writes: Planned[]
@@ -279,7 +282,8 @@ function planRun(plan: Plan, run: Unit[]): void {
   // Read before the copies are planned, which would be found in their place.
   const marks = first.format ? undefined : plan.marks(first)
   const stands = places.plan(run.map((unit) => unit.id), spot)
-  const own = !first.taken && isDeepStrictEqual(by, plan.authors.sender)
+  // Taken out unseen, they are part of the change all the same where the change itself had written them there.
+  const own = isDeepStrictEqual(by, plan.authors.sender) && (!first.taken || plan.wrote(first.id))
   plan.writes.push({ by, units: run, text: [client, clock], spot, stands, own, marks })
 }
 
@@ -455,6 +459,18 @@ function once<T>(read: () => T): () => T {
   return () => (value ??= read())
 }
 
+/** The ids the last record puts in the note: those of the change the update is part of. */
+function writtenBy(records: () => readonly Recorded[]): Plan["wrote"] {
+  const puts = once(() => {
+    const ids = new IdRanges()
+    for (const step of records().at(-1)?.record.steps ?? []) {
+      for (const [client, clock, length] of step.puts) ids.add([client, clock], length)
+    }
+    return ids
+  })
+  return (id) => puts().has(id)
+}
+
 function planAll(plan: Plan, units: Unit[]): void {
   for (const run of runsIn(units)) {
     try {
@@ -481,7 +497,7 @@ export function forwardLate({ doc, update, added, taken, by, records }: Arrived)
   const units = arrivedUnits(places, update, added, deletes)
   places.typed = units
   const marks = marksSeen(places, units)
-  const plan: Plan = { places, marks, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
+  const plan: Plan = { places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
   // What the update took out unseen is in the order it stood in.
   planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
   let erased: UnitId[] = []

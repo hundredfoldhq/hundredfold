@@ -188,8 +188,8 @@ export interface Arrived {
   by: Author
   /**
    * What has been done to the note and is still kept, oldest first, the changes still being made included, each with who
-   * made it. The last is the update that has just arrived, on its own, with what it took out. Until there is history it
-   * is the only one.
+   * made it. The last is the change the arrived update is part of, with what that has put in the note and taken out so
+   * far: until there is history, that update on its own, and the only one.
    */
   records(): readonly Recorded[]
 }
