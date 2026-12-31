@@ -118,6 +118,36 @@ describe("a member's own chat marked by a note", () => {
     expect(registry.getSession(id)?.status).not.toBe("running");
   });
 
+  it("takes no turn, no delivery and no Todo wake while they may not read the note", async () => {
+    const { runIfHeld } = await import("../../sessions/held/central.js");
+    const { chatStandingRefusal } = await import("../../gateway/own-delivery.js");
+    const { canMessageSession } = await import("../../work-items/employee-sessions.js");
+    const { CONFIG_PATH } = await import("../../shared/paths.js");
+    fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
+    fs.writeFileSync(CONFIG_PATH, "gateway:\n  port: 7799\nengines:\n  default: claude\n  claude:\n    bin: claude\n    model: sonnet\n");
+    const note = makeNote(h.db, { sharedWith: [person] });
+    const id = heldChat();
+    markNote(h.db, id, note);
+    const run = vi.fn(async () => ({ sessionId: "e1", result: "answered" }));
+    const asked = async () => ({
+      turn: (await runIfHeld("claude", { sessionId: id, prompt: "go on" } as never, run))!,
+      delivery: chatStandingRefusal(registry.getSession(id)!),
+      wake: canMessageSession(registry.getSession(id)!),
+    });
+    expect(await asked()).toEqual({ turn: expect.objectContaining({ result: "answered" }), delivery: undefined, wake: true });
+
+    unshareNote(h.db, note, person);
+    const closed = await asked();
+    expect(closed.turn.error).toContain("may not read a note it has read");
+    expect(closed.delivery).toContain("may not read a note it carries");
+    expect(closed.wake).toBe(false);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    shareNote(h.db, note, person);
+    expect((await asked()).wake).toBe(true);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves a page of the list a full page", async () => {
     const first = heldChat();
     const kept = heldChat();
