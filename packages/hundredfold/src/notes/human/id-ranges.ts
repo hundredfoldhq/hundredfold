@@ -13,9 +13,40 @@ export class IdRanges {
 
   add([client, clock]: UnitId, length = 1): void {
     const list = this.clients.get(client)
-    if (list) list.push([clock, clock + length])
-    else this.clients.set(client, [[clock, clock + length]])
+    if (!list) return void this.clients.set(client, [[clock, clock + length]])
+    const last = list.at(-1)
+    // Ids mostly come in order, and then there is nothing to put in order later.
+    if (!this.unsorted.has(client) && (!last || clock >= last[0])) {
+      if (last && clock <= last[1]) last[1] = Math.max(last[1], clock + length)
+      else list.push([clock, clock + length])
+      return
+    }
+    list.push([clock, clock + length])
     this.unsorted.add(client)
+  }
+
+  remove(id: UnitId, length = 1): void {
+    const held = this.within(id, length)
+    if (!held.length) return
+    const list = this.of(id[0])
+    const first = this.from(list, id[1])
+    const [from, to] = [id[1], id[1] + length]
+    const left: Range[] = []
+    if (list[first][0] < from) left.push([list[first][0], from])
+    const end = list[first + held.length - 1][1]
+    if (end > to) left.push([to, end])
+    list.splice(first, held.length, ...left)
+  }
+
+  /** The place in `list` of the first range that ends after `clock`. */
+  private from(list: Range[], clock: number): number {
+    let low = 0
+    for (let high = list.length; low < high; ) {
+      const middle = (low + high) >> 1
+      if (list[middle][1] <= clock) low = middle + 1
+      else high = middle
+    }
+    return low
   }
 
   private of(client: number): Range[] {
@@ -35,14 +66,8 @@ export class IdRanges {
   /** The stretches of the `length` ids from `id` on that are held, in order. */
   within([client, clock]: UnitId, length: number): Range[] {
     const list = this.of(client)
-    let low = 0
-    for (let high = list.length; low < high; ) {
-      const middle = (low + high) >> 1
-      if (list[middle][1] <= clock) low = middle + 1
-      else high = middle
-    }
     const found: Range[] = []
-    for (let i = low; i < list.length && list[i][0] < clock + length; i++) {
+    for (let i = this.from(list, clock); i < list.length && list[i][0] < clock + length; i++) {
       found.push([Math.max(clock, list[i][0]), Math.min(clock + length, list[i][1])])
     }
     return found

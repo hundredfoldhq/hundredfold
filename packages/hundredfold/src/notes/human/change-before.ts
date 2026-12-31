@@ -8,8 +8,9 @@ import * as Y from "yjs"
 import type { Altered, Before, IdRun, Listing, Print, Prior, PriorRun, Snap, Step } from "./change-types.js"
 import type { Unlisted, UnitId } from "./change-types.js"
 import {
+  append,
+  eachSpan,
   entry,
-  idsIn,
   itemValue,
   live,
   snapshot,
@@ -22,6 +23,7 @@ import {
   type Visible,
 } from "./change-values.js"
 import { isBlocks } from "./change-diff.js"
+import { IdRanges, type Range } from "./id-ranges.js"
 import { blocksOf, SIBLINGS, type Blocks, type ChildRef } from "./change-tree.js"
 
 type MapSnap = Extract<Snap, { kind: "map" }>
@@ -77,7 +79,9 @@ function touchedBy(tr: Y.Transaction): Map<string, Touch> {
   const touched = new Map<string, Touch>()
   const add = (id: string, { content, list }: Touch): void => {
     const was = touched.get(id)
-    touched.set(id, { content: [...(was?.content ?? []), ...content], list: list || !!was?.list })
+    if (!was) return void touched.set(id, { content, list })
+    append(was.content, content)
+    was.list ||= list
   }
   for (const [type, keys] of tr.changed as Map<Y.AbstractType<unknown>, Set<string | null>>) {
     if (isBlocks(blocks, type)) {
@@ -190,32 +194,63 @@ export function piecesOf(steps: Step[]): Map<string, string | Snap> {
   return pieces
 }
 
-/** `was`, saying only how many units where `held` answers that they can be had from elsewhere. */
-function priorRuns(was: SequenceSnap, held: (key: string) => boolean): PriorRun[] {
+/** The ids of what `piecesOf` would hold, as stretches: all that a record being made asks of them. */
+function heldBy(steps: Step[]): IdRanges {
+  const held = new IdRanges()
+  const take = (snap: Snap): void => {
+    if (snap.kind === "map") return snap.entries.forEach(([, value]) => take(value))
+    if (snap.kind === "json") return
+    for (const [client, clock, items] of snap.runs) held.add([client, clock], items.length)
+  }
+  for (const step of steps) {
+    for (const { kind, runs } of step.cuts) take({ kind, runs })
+    for (const { snap } of step.removed) take(snap)
+    for (const { before } of step.values) if (before) take(before)
+  }
+  return held
+}
+
+/** The stretches of the `length` ids from `id` on that are in either of the two, in order. */
+function inEither(id: UnitId, length: number, a: IdRanges, b: IdRanges): Range[] {
+  const found = [...a.within(id, length), ...b.within(id, length)].sort((one, other) => one[0] - other[0])
+  const merged: Range[] = []
+  for (const [from, to] of found) {
+    const last = merged.at(-1)
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to)
+    else merged.push([from, to])
+  }
+  return merged
+}
+
+/** `was`, saying only how many units where they are among those that can be had from elsewhere. */
+function priorRuns(was: SequenceSnap, there: IdRanges, taken: IdRanges): PriorRun[] {
   const runs: PriorRun[] = []
   for (const [client, clock, items, attributes] of was.runs) {
-    let from = 0
-    while (from < items.length) {
-      const there = held(unitKey([client, clock + from]))
-      let to = from + 1
-      while (to < items.length && held(unitKey([client, clock + to])) === there) to++
-      const part = there ? to - from : (items.slice(from, to) as string | Snap[])
+    const add = (from: number, part: number | string | Snap[]): void => {
       runs.push(attributes ? [client, clock + from, part, attributes] : [client, clock + from, part])
-      from = to
     }
+    let at = 0
+    for (const [start, end] of inEither([client, clock], items.length, there, taken)) {
+      const from = start - clock
+      if (from > at) add(at, items.slice(at, from) as string | Snap[])
+      at = end - clock
+      add(from, at - from)
+    }
+    if (at < items.length) add(at, items.slice(at) as string | Snap[])
   }
   return runs
 }
 
 /** What is to be put back where `was` has become `now`. */
-function priorOf(was: Snap, now: Snap | undefined, pieces: Map<string, unknown>): Prior {
+function priorOf(was: Snap, now: Snap | undefined, taken: IdRanges): Prior {
   if (was.kind === "json") return was
   if (was.kind === "map") {
-    const { entries } = priorEntries(was, now?.kind === "map" ? now : null, pieces)
+    const { entries } = priorEntries(was, now?.kind === "map" ? now : null, taken)
     return { kind: "map", entries }
   }
-  const there = new Set(now?.kind === was.kind ? idsIn(now).map(unitKey) : [])
-  return { kind: was.kind, runs: priorRuns(was, (key) => there.has(key) || pieces.has(key)) }
+  const there = new IdRanges()
+  if (now?.kind === was.kind) eachSpan(now, (id, length) => there.add(id, length))
+  return { kind: was.kind, runs: priorRuns(was, there, taken) }
 }
 
 interface Priors {
@@ -228,7 +263,7 @@ interface Priors {
 function priorEntry(
   [a, b]: [Snap | undefined, Snap | undefined],
   path: string[],
-  pieces: Map<string, unknown>,
+  pieces: IdRanges,
   wrote?: string[][],
 ): { prior: Prior | null; parts: string[][] } | null {
   if (wrote && a?.kind === "map" && b?.kind === "map") {
@@ -245,7 +280,7 @@ function priorEntry(
 function priorEntries(
   was: MapSnap,
   now: MapSnap | null,
-  pieces: Map<string, unknown>,
+  pieces: IdRanges,
   wrote?: string[][],
   at: string[] = [],
 ): Priors {
@@ -269,7 +304,7 @@ function alteredBlock(
   id: string,
   was: MapSnap | null,
   now: MapSnap | null,
-  pieces: Map<string, unknown>,
+  pieces: IdRanges,
   wrote: string[][],
 ): { block: Altered; parts: string[][] } | null {
   if (!was) return { block: { id, now: printOf(now as MapSnap) }, parts: [[]] }
@@ -440,7 +475,7 @@ export class BeforeWatch {
   }
 
   /** The blocks the change altered, or null if it cannot be put back. */
-  private alteredBlocks(blocks: Blocks, pieces: Map<string, unknown>): Altered[] | null {
+  private alteredBlocks(blocks: Blocks, pieces: IdRanges): Altered[] | null {
     const theirs = this.writtenOver(this.doc as Y.Doc)
     const altered: Altered[] = []
     for (const [id, was] of this.first) {
@@ -526,7 +561,7 @@ export class BeforeWatch {
   before(steps: Step[], replaced: [string, string][], returned: Set<string>): Before | undefined {
     if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
     const blocks = blocksOf(this.doc)
-    const altered = this.alteredBlocks(blocks, piecesOf(steps))
+    const altered = this.alteredBlocks(blocks, heldBy(steps))
     const successor = successorsOf(replaced)
     const lists =
       altered &&

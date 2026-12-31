@@ -45,9 +45,11 @@ export function parentsOf(blocks: Blocks): Map<string, string[]> {
 
 /** Where `siblings[index]` stands. */
 export function placeOf(parent: string, siblings: ChildRef[], index: number): Place {
-  const near = (side: ChildRef[]): string[] => side.slice(0, SIBLINGS).map((entry) => entry.child)
-  const prev = near(siblings.slice(0, index).reverse())
-  return { parent, ref: siblings[index].ref, index, prev, next: near(siblings.slice(index + 1)) }
+  // Only the neighbours kept are gone through: a whole list for each of its blocks would take their square.
+  const prev: string[] = []
+  for (let i = index - 1; i >= 0 && prev.length < SIBLINGS; i--) prev.push(siblings[i].child)
+  const next = siblings.slice(index + 1, index + 1 + SIBLINGS).map((entry) => entry.child)
+  return { parent, ref: siblings[index].ref, index, prev, next }
 }
 
 /** After the nearest earlier sibling that is there, else before the nearest later one. */

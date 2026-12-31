@@ -8,14 +8,16 @@
 import type { Place, Snap, UnitId } from "./change-types.js"
 import { plain } from "./change-values.js"
 import type { Blocks } from "./change-tree.js"
-import { afterSection, followed, newAfter, rightAfter, tookPlace } from "./change-shape.js"
+import { afterSection, followed, inPlace, newAfter, rightAfter, tookPlace } from "./change-shape.js"
+
+/** Code units whose ids follow each other and are formatted alike: writer, first clock, how many, formatting. */
+export type Part = [client: number, clock: number, length: number, format: Record<string, unknown>]
 
 /** Characters that stand together, which may be one end of a copy. */
 export interface TextRun {
-  /** One code unit for each id. */
   text: string
-  ids: UnitId[]
-  formats: Record<string, unknown>[]
+  /** Its ids and formatting, for each code unit of `text` in turn. */
+  parts: Part[]
   /** The `Y.Text` whose end it is, or nothing for the whole text of a block that came or went. */
   of?: object
 }
@@ -54,6 +56,37 @@ export interface Link {
 
 type Shape = (facts: Facts) => Link[]
 
+/** A stretch of a link along which both sides keep their ids in step and one formatting each. */
+export interface Segment {
+  old: UnitId
+  fresh: UnitId
+  length: number
+  before: Record<string, unknown>
+  after: Record<string, unknown>
+}
+
+/** The part of `parts` that holds the unit at `at`, and how far into it that is. */
+function partAt(parts: Part[], at: number): [part: number, into: number] {
+  let part = 0
+  let into = at
+  while (part < parts.length && into >= parts[part][2]) into -= parts[part++][2]
+  return [part, into]
+}
+
+export function* segments({ from, fromAt, to, toAt, length }: Link): Generator<Segment> {
+  let [a, x] = partAt(from.parts, fromAt)
+  let [b, y] = partAt(to.parts, toAt)
+  for (let left = length; left > 0; ) {
+    const [client, clock, size, before] = from.parts[a]
+    const [toClient, toClock, toSize, after] = to.parts[b]
+    const step = Math.min(left, size - x, toSize - y)
+    yield { old: [client, clock + x], fresh: [toClient, toClock + y], length: step, before, after }
+    left -= step
+    if ((x += step) === size) [a, x] = [a + 1, 0]
+    if ((y += step) === toSize) [b, y] = [b + 1, 0]
+  }
+}
+
 /** All of `to` is the end of `from`. */
 function fromEnd(from: TextRun, to: TextRun): Link[] {
   if (!from.text.endsWith(to.text)) return []
@@ -86,28 +119,34 @@ const withText = (list: Block[]): (Block & { run: TextRun })[] =>
  * Enter: what was cut from the end of a block is the new block straight after it or first inside it. With text
  * selected, the selection goes too, and the new block is the end of what was cut.
  */
-const split: Shape = ({ cuts, added, churned }) =>
-  [...cuts].flatMap(([block, cut]) =>
-    withText(added).flatMap((came) =>
+const split: Shape = ({ cuts, added, churned }) => {
+  const cames = withText(added)
+  return [...cuts].flatMap(([block, cut]) =>
+    cames.flatMap((came) =>
       came.place && cut.text.endsWith(came.run.text) && rightAfter(came.place, block, churned)
         ? fromEnd(cut, came.run)
         : [],
     ),
   )
+}
 
 /** Enter in a collapsed heading puts the new block after the section the heading hides. */
-const splitOfCollapsed: Shape = ({ blocks, cuts, added }) =>
-  [...cuts].flatMap(([block, cut]) =>
-    withText(added).flatMap((came) =>
+const splitOfCollapsed: Shape = ({ blocks, cuts, added }) => {
+  const cames = withText(added)
+  return [...cuts].flatMap(([block, cut]) =>
+    cames.flatMap((came) =>
       came.run.text === cut.text && afterSection(blocks, block, came.id) ? fromEnd(cut, came.run) : [],
     ),
   )
+}
 
 /**
  * Several blocks pasted at the cursor: the first line goes on the end of the block, and the text that was after
  * the cursor ends the last block pasted.
  */
 const pasteAtCursor: Shape = ({ blocks, cuts, tails, added }) => {
+  // Finding what stands after a block reads the whole note, which is not done where nothing was added.
+  if (!added.length) return []
   const made = new Map(withText(added).map((came) => [came.id, came.run]))
   const ids = new Set(added.map((came) => came.id))
   return [...cuts].flatMap(([block, cut]) => {
@@ -122,14 +161,16 @@ const pasteAtCursor: Shape = ({ blocks, cuts, tails, added }) => {
  * selection over both takes the end of the first and the start of the second, and what is left of the second
  * goes on.
  */
-const join: Shape = ({ blocks, cuts, tails, removed, churned }) =>
-  [...tails].flatMap(([block, tail]) =>
-    withText(removed).flatMap((gone) => {
+const join: Shape = ({ blocks, cuts, tails, removed, churned }) => {
+  const gones = withText(removed)
+  return [...tails].flatMap(([block, tail]) =>
+    gones.flatMap((gone) => {
       const whole = gone.run.text === tail.text
       if (!whole && !(cuts.has(block) && gone.run.text.endsWith(tail.text))) return []
       return gone.place && followed(blocks, gone.place, block, churned) ? fromEnd(gone.run, tail) : []
     }),
   )
+}
 
 /**
  * What the editor takes as a shortcut at the start of a paragraph to make a list item of it, by the kind of item:
@@ -162,24 +203,8 @@ const leftOf = (text: string): string[] => [
 /** No more than two of those that pass: two are enough to know that there is no single one. */
 export function firstTwo<T>(list: Iterable<T>, test: (one: T) => boolean): T[] {
   const found: T[] = []
-  for (const one of list) if (test(one) && found.push(one) === 2) break
+  for (const one of list) if (!found.includes(one) && test(one) && found.push(one) === 2) break
   return found
-}
-
-export function groupBy<T>(list: T[], keys: (one: T) => string[]): Map<string, T[]> {
-  const groups = new Map<string, T[]>()
-  for (const one of list) {
-    for (const key of keys(one)) {
-      const group = groups.get(key)
-      if (group) group.push(one)
-      else groups.set(key, [one])
-    }
-  }
-  return groups
-}
-
-function* under<T>(groups: Map<string, T[]>, keys: string[]): Generator<T> {
-  for (const key of keys) yield* groups.get(key) ?? []
 }
 
 type Texted = Block & { run: TextRun }
@@ -195,24 +220,25 @@ function turnedInto(gone: Texted, came: Texted, churned: Set<string>): boolean {
 
 /**
  * A block turned into another kind is a new block in its place, without any shortcut that was typed for it.
- * Blocks are looked for by their text and no further than a second one, from either side: a thousand with the
- * same words turned at once would otherwise be a million pairs.
+ * Blocks are looked for by their text and place, and no further than a second one, from either side: a thousand with
+ * the same words turned at once would otherwise be a million pairs.
  */
 const turned: Shape = ({ removed, added, churned }) => {
   const [gones, cames] = [withText(removed), withText(added)]
-  const gonesBy = groupBy(gones, (gone) => leftOf(gone.run.text))
-  const camesBy = groupBy(cames, (came) => [came.run.text])
+  const near = inPlace(
+    gones,
+    cames,
+    churned,
+    (gone) => ({ id: gone.id, keys: leftOf(gone.run.text), kind: kindOf(gone), at: gone.place }),
+    (came) => ({ key: came.run.text, kind: kindOf(came), place: came.place }),
+  )
   const fits = (gone: Texted, came: Texted) => turnedInto(gone, came, churned)
   return [
     ...gones.flatMap((gone) =>
-      firstTwo(under(camesBy, leftOf(gone.run.text)), (came) => fits(gone, came)).flatMap((came) =>
-        fromEnd(gone.run, came.run),
-      ),
+      firstTwo(near.cames(gone), (came) => fits(gone, came)).flatMap((came) => fromEnd(gone.run, came.run)),
     ),
     ...cames.flatMap((came) =>
-      firstTwo(under(gonesBy, [came.run.text]), (gone) => fits(gone, came)).flatMap((gone) =>
-        fromEnd(gone.run, came.run),
-      ),
+      firstTwo(near.gones(came), (gone) => fits(gone, came)).flatMap((gone) => fromEnd(gone.run, came.run)),
     ),
   ]
 }
@@ -221,21 +247,27 @@ const turned: Shape = ({ removed, added, churned }) => {
  * "```" and a language typed at the start of a paragraph: a code block takes its place, and the rest of the
  * text goes into a new paragraph after that.
  */
-const fenced: Shape = ({ removed, added, churned }) =>
-  added
+const fenced: Shape = ({ removed, added, churned }) => {
+  // Only a paragraph with the fence typed at its start, so that no other is held against each code block.
+  const fences = withText(removed).filter(
+    (gone) => gone.run.text.startsWith("```") && prop(gone, "sys:flavour") === "affine:paragraph",
+  )
+  if (!fences.length) return []
+  const cames = withText(added)
+  return added
     .filter((code) => prop(code, "sys:flavour") === "affine:code")
     .flatMap((code) =>
-      withText(removed).flatMap((gone) => {
-        const taken = code.place && tookPlace(gone.id, code.place, gone.place, churned)
-        if (!taken || prop(gone, "sys:flavour") !== "affine:paragraph") return []
+      fences.flatMap((gone) => {
+        if (!code.place || !tookPlace(gone.id, code.place, gone.place, churned)) return []
         const opening = `\`\`\`${prop(code, "prop:language") ?? ""}`
-        return withText(added).flatMap((came) => {
+        return cames.flatMap((came) => {
           const start = gone.run.text.slice(0, gone.run.text.length - came.run.text.length)
           if (start.replace(/\s$/, "") !== opening) return []
           return came.place && rightAfter(came.place, code.id, churned) ? fromEnd(gone.run, came.run) : []
         })
       }),
     )
+}
 
 const SHAPES: Shape[] = [split, splitOfCollapsed, pasteAtCursor, join, turned, fenced]
 
@@ -246,11 +278,14 @@ function tally<T, K>(list: T[], key: (one: T) => K): Map<K, number> {
   return counts
 }
 
+/** The id of the first of its characters. */
+const first = ({ parts: [[client, clock]] }: TextRun): string => `${client}:${clock}`
+
 /** The copies of one transaction. Where two could be made of the same text, or from it, neither is. */
 export function linksIn(facts: Facts): Link[] {
   // Two shapes can name the same copy. By key: where many blocks hold the same text, every pair of them can fit.
   const named = SHAPES.flatMap((shape) => shape(facts)).map(
-    (link) => [`${link.from.ids[0]} ${link.to.ids[0]} ${link.fromAt}`, link] as const,
+    (link) => [`${first(link.from)} ${first(link.to)} ${link.fromAt}`, link] as const,
   )
   const found = [...new Map(named).values()]
   const sources = tally(found, (link) => link.from)

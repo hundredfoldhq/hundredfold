@@ -35,7 +35,7 @@ function aligned(before: Item[], after: Item[]): [number, number][] {
   ]
 }
 
-const unit = ({ id: [client, clock], attributes }: Item) => ({ client, clock, value: null, attributes })
+const unit = ({ id: [client, clock], attributes }: Item) => ({ client, clock, attributes })
 
 /** What was there and is not now, as cuts between what stayed. */
 function cutsFrom(readded: Readded, path: Path, kind: SequenceSnap["kind"], before: Item[], stayed: Map<number, UnitId>) {
@@ -63,7 +63,7 @@ function compareSequences(readded: Readded, path: Path, before: SequenceSnap, af
   for (const [from, to] of pairs) {
     const [was, is] = [old[from], now[to]]
     readded.rename(was.id, is.id)
-    append(readded.step.marks, marksOf([{ old: unit(was), now: unit(is) }]))
+    append(readded.step.marks, marksOf([{ old: unit(was), now: unit(is), length: 1 }]))
     stayed.set(from, is.id)
     if (typeof was.value !== "string" && typeof is.value !== "string") {
       compareSnaps(readded, [...path, is.id] as Path, was.value, is.value)

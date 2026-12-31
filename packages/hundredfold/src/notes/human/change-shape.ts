@@ -24,6 +24,126 @@ export function rightAfter(place: Place, other: string, churned: Set<string>): b
   return before ? before === other : place.parent === other
 }
 
+/**
+ * Those of `wanted` among the siblings up to the first this transaction neither added nor removed: the only ones
+ * `nearest` can find.
+ */
+function* reach(siblings: string[], churned: Set<string>, wanted: Set<string>): Generator<string> {
+  for (const id of siblings) {
+    if (wanted.has(id)) yield id
+    if (!churned.has(id)) return
+  }
+}
+
+const settled = (siblings: string[], churned: Set<string>): string | null =>
+  siblings.find((id) => !churned.has(id)) ?? null
+
+const spotOf = ({ parent, prev, next }: Place, churned: Set<string>): string =>
+  JSON.stringify([parent, settled(prev, churned), settled(next, churned)])
+
+/** A block that may have been replaced: where it stood when it went, and by what its text is looked for. */
+export interface Went {
+  id: string
+  keys: string[]
+  kind: string
+  at?: Place
+}
+
+/** One that may have replaced it. */
+export interface Came {
+  key: string
+  kind: string
+  place?: Place
+}
+
+/** Blocks of one text: those at each spot, by kind, and by an id that says where they stand. */
+interface Alike<T> {
+  by: Map<string, T[]>
+  spots: Map<string, Map<string, T[]>>
+  /** All of them, and on the other side those listed beside themselves, of whom `spotOf` says nothing. */
+  rest: T[]
+}
+
+const listIn = <T>(map: Map<string, T[]>, key: string): T[] => {
+  let list = map.get(key)
+  if (!list) map.set(key, (list = []))
+  return list
+}
+
+function alikeIn<T>(index: Map<string, Alike<T>>, key: string): Alike<T> {
+  let found = index.get(key)
+  if (!found) index.set(key, (found = { by: new Map(), spots: new Map(), rest: [] }))
+  return found
+}
+
+function atSpot<T>(alike: Alike<T>, spot: string, kind: string, one: T): void {
+  let kinds = alike.spots.get(spot)
+  if (!kinds) alike.spots.set(spot, (kinds = new Map()))
+  listIn(kinds, kind).push(one)
+}
+
+/** Those of the same spot that are of another kind, as one of the same kind is no change of kind. */
+function* others<T>(alike: Alike<T>, spot: string, kind: string): Generator<T> {
+  for (const [other, list] of alike.spots.get(spot) ?? []) if (other !== kind) yield* list
+}
+
+/**
+ * Which blocks could have taken which others' places, as `tookPlace` reads it, without going through every pair:
+ * a few thousand with the same words would be millions of them. What it answers with holds every block that did,
+ * and some that did not, one of them perhaps twice.
+ */
+export function inPlace<G, C>(
+  gones: G[],
+  cames: C[],
+  churned: Set<string>,
+  went: (one: G) => Went,
+  came: (one: C) => Came,
+): { cames: (gone: G) => Iterable<C>; gones: (came: C) => Iterable<G> } {
+  const ids = new Set(gones.map((one) => went(one).id))
+  const newer = new Map<string, Alike<C>>()
+  for (const one of cames) {
+    const { key, kind, place } = came(one)
+    if (!place) continue
+    const alike = alikeIn(newer, key)
+    alike.rest.push(one)
+    for (const id of reach(place.next, churned, ids)) listIn(alike.by, id).push(one)
+    atSpot(alike, spotOf(place, churned), kind, one)
+  }
+  const older = new Map<string, Alike<G>>()
+  const unsound = ({ id, at }: Went): boolean => !!at && (at.prev.includes(id) || at.next.includes(id))
+  for (const one of gones) {
+    const gone = went(one)
+    for (const key of gone.keys) {
+      const alike = alikeIn(older, key)
+      listIn(alike.by, gone.id).push(one)
+      if (unsound(gone)) alike.rest.push(one)
+      else if (gone.at) atSpot(alike, spotOf(gone.at, churned), gone.kind, one)
+    }
+  }
+  function* taking(one: G): Generator<C> {
+    const gone = went(one)
+    for (const key of gone.keys) {
+      const alike = newer.get(key)
+      if (!alike) continue
+      if (unsound(gone)) {
+        yield* alike.rest
+        continue
+      }
+      yield* alike.by.get(gone.id) ?? []
+      if (gone.at) yield* others(alike, spotOf(gone.at, churned), gone.kind)
+    }
+  }
+  function* taken(one: C): Generator<G> {
+    const { key, kind, place } = came(one)
+    const alike = older.get(key)
+    if (!alike || !place) return
+    for (const id of reach(place.next, churned, ids)) yield* alike.by.get(id) ?? []
+    yield* others(alike, spotOf(place, churned), kind)
+    yield* alike.rest
+  }
+  return { cames: taking, gones: taken }
+}
+
 const children = (blocks: Blocks, id: string): string[] => childList(blocks, id)?.toArray() ?? []
 
 const flavourOf = (blocks: Blocks, id: string): unknown => blocks.get(id)?.get("sys:flavour")
