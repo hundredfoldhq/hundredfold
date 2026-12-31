@@ -381,7 +381,7 @@ is private. The chat, what it messages, spawns or delegates to, a copy of it and
 people who may read the note: a member's own chat too, once the note is taken back from them. A chat reads a marked chat
 only through the one person it acts for, with nobody else behind it. The mark is written before the words reach the other
 chat, and they are not delivered if it can't be written; a request that is refused marks nothing. The connector's hour applies
-to what it hands on. As below, files, apps and the gateway log are not sorted by it. ([The design](../../specs/025-notes-canvas/plan.md), P8.)
+to what it hands on. Apps and the gateway log are not sorted by it, and files are not yet covered for notes. ([The design](../../specs/025-notes-canvas/plan.md), P8.)
 
 ## What the gateway cannot enforce
 
