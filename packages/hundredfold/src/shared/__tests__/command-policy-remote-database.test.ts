@@ -98,6 +98,34 @@ describe("remote live-database refusal", () => {
     expect(actionOf(command, HOME_MOUNT)).toBe("block");
   });
 
+  // A subshell in a backtick substitution, two shells down.
+  it.each([
+    `bash -c $'bash -c "x=\\\\"\\\\\`(cd ${MOUNT}/sessions && sqlite3 registry.db)\\\\\`\\\\""'`,
+    `sh -c "bash -c \\$'x=\\"\\\`(cd ${MOUNT}/sessions && sqlite3 registry.db)\\\`\\"'"`,
+  ])("refuses a relative open in backticks: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  // The backticks or the heredoc remove one more level of escapes than the quotes show.
+  it.each([
+    `x=\`bash -c "bash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'"\``,
+    `\`hundredfold grant run -- bash -c "bash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'"\``,
+    `bash <<EOF\nbash -c "bash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'"\nEOF`,
+    `bash -c "bash <<EOF\nbash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'\nEOF"`,
+  ])("refuses a relative open two shells down in what is unescaped first: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  // What these run is not followed; they are refused by reading the quotes loosely.
+  it.each([
+    `bash -c 'su app -c $'\\''(cd ${MOUNT}/sessions; sqlite3 registry.db)'\\'''`,
+    `bash -c 'echo $'\\''(cd ${MOUNT}/sessions; sqlite3 registry.db)'\\'' | bash'`,
+    `bash -c $'c=$\\'{ cd ${MOUNT}/sessions && sqlite3 registry.db; }\\'; eval "$c"'`,
+    `bash -c 'ssh gateway true; su app -c $'\\''(cd ${MOUNT}/sessions; sqlite3 registry.db)'\\'''`,
+  ])("still refuses a relative open handed to a runner that is not followed: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
   it.each([
     "sqlite3 /tmp/x.db",
     "sqlite3 /srv/agents/main/app/data/app.db 'select 1'",
@@ -231,6 +259,23 @@ describe("remote live-database refusal", () => {
     "cd /srv/agents/main/app && sqlite3 registry.db",
     `cd ${MOUNT}/sessions && ssh gateway sqlite3 registry.db .tables`,
   ])("allows %s, which reaches no live database", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `bash -c 'cd '\\''${MOUNT}/sessions'\\'' && sqlite3 registry.db'`,
+    `bash -c "cd \\"${MOUNT}/sessions\\" && sqlite3 registry.db"`,
+    `find . -exec bash -c 'cd ${MOUNT}/sessions && sqlite3 registry.db' \\;`,
+    `eval 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
+    `bash -c 'eval $'\\''cd ${MOUNT}/sessions && sqlite3 registry.db'\\'''`,
+  ])("refuses a relative open in a script with quoting of its own: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `bash -c $'cd ${MOUNT} && ssh gateway \\'sqlite3 sessions/registry.db\\''`,
+    `bash -c $'cd ${MOUNT} && ls; ssh -o BatchMode=yes gateway "sqlite3 sessions/registry.db \\'select 1\\'"'`,
+  ])("allows an ssh query written inside a local script: %s", (command) => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });
 

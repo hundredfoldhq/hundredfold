@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { loadInstances, saveInstances } from "./instances.js";
 import { NAMES, isDefaultInstanceName, sameInstanceName } from "../shared/codename.js";
+import { isHomeGatewayRunning } from "../gateway/home-gateway.js";
 
 const GREEN = "\x1b[32m";
 const RED = "\x1b[31m";
@@ -24,17 +25,10 @@ export async function runRemove(name: string, opts: { force?: boolean }): Promis
 
   const instance = instances[index];
 
-  // Check if running
-  const pidFile = `${instance.home}/gateway.pid`;
-  if (fs.existsSync(pidFile)) {
-    try {
-      const pid = parseInt(fs.readFileSync(pidFile, "utf-8").trim(), 10);
-      process.kill(pid, 0);
-      console.error(`${RED}Error:${RESET} Instance "${name}" is still running. Stop it first with: hundredfold -i ${name} stop`);
-      process.exit(1);
-    } catch {
-      // Process not alive, continue
-    }
+  // --force deletes the home, so a gateway that cannot be read just now counts as running.
+  if (isHomeGatewayRunning(instance.home, { ifUnreadable: true })) {
+    console.error(`${RED}Error:${RESET} Instance "${name}" is still running. Stop it first with: hundredfold -i ${name} stop`);
+    process.exit(1);
   }
 
   // Remove from registry

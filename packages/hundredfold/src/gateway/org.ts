@@ -235,7 +235,8 @@ export function validateEmployeeUpdate(
       if (typeof v !== "string" || !v.trim()) {
         return { ok: false, error: `${key} must be a non-empty string` };
       }
-      updates[key] = v;
+      // The roster reads a department trimmed, so what is checked here has to be what it will read.
+      updates[key] = key === "department" ? v.trim() : v;
     }
   }
 

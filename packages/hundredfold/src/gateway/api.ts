@@ -105,6 +105,8 @@ import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../se
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { SESSION_RESET_INTERRUPTION_REASON, USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { LOST_CONVERSATION_META_KEY, UNHEARD_CONVERSATION_META_KEY } from "../sessions/sync-markers.js";
+import { readGatewayInfo } from "./gateway-info.js";
+import { isHomeGatewayRunning } from "./home-gateway.js";
 import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
@@ -433,6 +435,7 @@ import { todoBoardMoveRefusal } from "./todo-board-move.js";
 import { dispatchRefusal, mintRefusal, moveRefusal, personalMintBoard, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { armPrivateNotice } from "./private-notice.js";
+import { hideDepartmentNames } from "./hidden-department-names.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
 import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
@@ -1600,24 +1603,11 @@ function workspaceDisplayName(instance: Instance): string {
   return slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : PRODUCT_NAME;
 }
 
-function processIsAlive(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
-
-async function defaultWorkspaceRunning(instance: Instance, current: boolean): Promise<boolean> {
+export async function defaultWorkspaceRunning(instance: Instance, current: boolean): Promise<boolean> {
   if (current) return true;
-  try {
-    const info = JSON.parse(fs.readFileSync(path.join(instance.home, "gateway.json"), "utf8")) as { pid?: unknown; port?: unknown };
-    if (info.port !== instance.port || typeof info.pid !== "number" || !processIsAlive(info.pid)) return false;
-  } catch {
-    try {
-      const pid = Number.parseInt(fs.readFileSync(path.join(instance.home, "gateway.pid"), "utf8").trim(), 10);
-      if (!processIsAlive(pid)) return false;
-    } catch {
-      return false;
-    }
-  }
+  const info = readGatewayInfo(path.join(instance.home, "gateway.json"));
+  if (info && info.port !== instance.port) return false;
+  if (!isHomeGatewayRunning(instance.home)) return false;
   return checkInstanceHealth(instance.port);
 }
 
@@ -1675,6 +1665,7 @@ export async function handleApiRequest(
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
     // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
     if (identifiedCaller) armPrivateNotice(res, { method, pathname, url }, headerString(req.headers[CALLER_SESSION_HEADER]));
+    hideDepartmentNames(res, { method, pathname, url }, () => requestVisibility(req, context));
     // A ref (`<department>:<project>`) is split here, ahead of every gate, so each of them compares plain departments.
     if (await splitProjectRefs(req, res, { method, pathname, url }, () => mayReadAs(requestVisibility(req, context), resolveScopedWriteCallerIdentity(req, context)))) return;
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
@@ -2152,7 +2143,7 @@ export async function handleApiRequest(
       visibility: () => requestVisibility(req, context),
     })) return;
 
-    if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context)) return;
+    if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
 
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
     // aggregate over existing sessions.total_cost/total_turns/unpriced_turns; no budgets,
@@ -5310,7 +5301,7 @@ export async function handleApiRequest(
 
     if (method === "GET" && pathname === "/api/cron/series") return cronSeriesList(req, res, context);
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
+    if (await handleOrgApi(req, res, { method, pathname, url }, context, { starter: () => starterOfReader(requestReader(req, context)), visibility: () => requestVisibility(req, context) })) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
     if (handleNoticesApi(req, res, pathname)) return;

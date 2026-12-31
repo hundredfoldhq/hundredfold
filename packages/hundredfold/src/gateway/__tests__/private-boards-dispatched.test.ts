@@ -93,6 +93,30 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     expect(registry.listSessionsByWorkItem(todos.own).map((s) => s.employee)).toEqual(["todo-dispatcher"]);
   });
 
+  it("is told whose department the work is, while a session of an agent who is not on the board is not", async () => {
+    clearPrivacy(db);
+    makePrivate(db, "platform");
+    const own = store.createWorkItem({ title: "walrus platform", department: "platform", createdBy: "operator" }).id;
+    const elsewhere = store.createWorkItem({ title: "open", department: "household", createdBy: "operator" }).id;
+    const dispatched = async (id: string) => (await call("POST", `/api/work-items/${id}/dispatch`, {})).body.sessionId as string;
+    const told = async (who: string) => {
+      const org = (await call("GET", "/api/org", undefined, as(who))).body;
+      const rows = (await call("GET", "/api/departments", undefined, as(who))).body.departments as Array<{ slug: string; todoCount: number }>;
+      return {
+        insider: org.employees.find((employee: { name: string }) => employee.name === "insider").department,
+        one: (await call("GET", "/api/org/employees/insider", undefined, as(who))).body.department,
+        listed: rows.filter((row) => row.slug === "platform").map((row) => row.todoCount),
+      };
+    };
+    const dispatcher = await dispatched(own);
+    expect(await told(dispatcher)).toEqual({ insider: "platform", one: "platform", listed: [0] });
+    expect((await call("GET", `/api/work-items/${own}`, undefined, as(dispatcher))).body.workItem.department).toBe("platform");
+    const untold = { insider: "", one: "", listed: [] };
+    // Another Todo's Dispatcher is started for nothing on this board.
+    expect(await told(await dispatched(elsewhere))).toEqual(untold);
+    expect(await told(session("todo-dispatcher"))).toEqual(untold);
+  });
+
   it("hands it to an agent on the board", async () => {
     grantEmployee(db, "household", "insider");
     const { own } = family();
