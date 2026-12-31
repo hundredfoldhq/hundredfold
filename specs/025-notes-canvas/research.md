@@ -579,7 +579,7 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 | Commit | What it fixes | How it reaches us |
 | --- | --- | --- |
 | [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links. Bookmark cards and footnotes run the same code, but are not registered yet |
-| [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page | Block ids come from the shared document, which anybody who may edit can write |
+| [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page. Ours writes the id with `CSS.escape` | Block ids come from the shared document, which anybody who may edit can write |
 
 **Left out**
 

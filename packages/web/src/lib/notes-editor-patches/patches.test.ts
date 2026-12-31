@@ -10,6 +10,7 @@ import { normalizeUrl } from '@blocksuite/affine/shared/utils'
 import { render } from 'lit'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import postcss from 'postcss'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** An editor element built without an editor. The class is subclassed so that each test can register its own tag. */
@@ -75,9 +76,9 @@ describe('link schemes', () => {
 })
 
 describe('a collapsed heading', () => {
-  it('does not turn a block id holding markup into elements', () => {
-    const id = 'x"]{}<img src="nowhere" onerror="alert(1)">'
-    const heading = make<HTMLElement & { renderBlock(): unknown }>('probe-paragraph', ParagraphBlockComponent, {
+  /** What a heading that covers the block `id` puts on the page. */
+  function folded(tag: string, id: string): HTMLElement {
+    const heading = make<HTMLElement & { renderBlock(): unknown }>(tag, ParagraphBlockComponent, {
       model: {
         id: 'h',
         props: { type: 'h1', type$: { value: 'h1' }, collapsed: true, text: { yText: undefined } },
@@ -96,14 +97,29 @@ describe('a collapsed heading', () => {
       hasCitationSiblings: false,
       renderChildren: () => '',
     })
-    // The package writes the id into a selector. What it writes is then held inside the editor, and this id makes it
-    // a stylesheet that cannot be read, so none of it goes into the page.
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const out = document.createElement('div')
     render(heading.renderBlock() as never, out)
+    return out
+  }
+
+  /** Every property set by the stylesheets in `out`. */
+  function declared(out: HTMLElement): string[] {
+    const set: string[] = []
+    for (const style of out.querySelectorAll('style')) postcss.parse(style.textContent!).walkDecls((one) => void set.push(one.prop))
+    return set
+  }
+
+  it('does not turn a block id holding markup into elements, and still hides the block', () => {
+    const out = folded('probe-paragraph-markup', 'x<img src=nowhere onerror=alert(1)>')
     expect(out.querySelector('img')).toBeNull()
-    expect(out.textContent).not.toContain('onerror')
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('cannot hold'))
+    // The held build writes whatever it is handed as text, so it is here that the package's own insertion would show.
+    expect(declared(out)).toContain('display')
+  })
+
+  it('keeps a block id inside its selector', () => {
+    const set = declared(folded('probe-paragraph-rule', 'x"] , .human-note { background-image: url(https://other.example/p) } [data-z="'))
+    expect(set).toContain('display')
+    expect(set).not.toContain('background-image')
   })
 })
 

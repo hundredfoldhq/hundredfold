@@ -262,6 +262,9 @@ test('pasted content that holds a part left out keeps its words', async ({ page 
 test('a note that points elsewhere asks nobody, and offers to open no file', async ({ page }) => {
   await page.route(/\.example|workers\.dev/, (route) => route.abort())
   await open(page, '?held=1')
+  // Hidden by the rule its id is written into, which therefore still finds the block and does nothing besides.
+  await expect(page.getByText('A folded part')).toBeVisible()
+  await expect(page.getByText('folded away')).toBeHidden()
   const link = page.getByText('a page elsewhere')
   await link.hover()
   await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
