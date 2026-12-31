@@ -105,16 +105,21 @@ function isCopyOfAClosedChat(route: ParsedRoute, session: Session): boolean {
   return isPost(route, "/api/sessions/:id/duplicate") && (isRun(initDb(), session.id) || isHeldSession(session.id));
 }
 
+/**
+ * Whether the request writes into the chat as a message does, and so hands on the same marks: a message, now or later, or a
+ * file a session pushes into a chat other than its own.
+ */
+function writesInto(route: ParsedRoute, seen: Visibility, session: Session): boolean {
+  if (MESSAGE_WRITES.some((write) => isPost(route, write))) return true;
+  return isPost(route, "/api/sessions/:id/attachments") && seen.reader.kind === "session" && seen.reader.sessionId !== session.id;
+}
+
 function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDelivery: OwnDelivery): boolean {
   // The gateway's own delivery into this chat, a scheduler run's included: whoever made it was judged when it was made.
   if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
   if (isCopyOfAClosedChat(route, session)) return false;
-  if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
-  // A file a session pushes into another chat is written into it as a message is, and hands on the same marks.
-  if (isPost(route, "/api/sessions/:id/attachments") && seen.reader.kind === "session" && seen.reader.sessionId !== session.id) {
-    return mayMessageSession(seen, session);
-  }
+  if (writesInto(route, seen, session)) return mayMessageSession(seen, session);
   // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
   // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
   if (seen.reader.kind === "person") return canReadSession(seen, session);
