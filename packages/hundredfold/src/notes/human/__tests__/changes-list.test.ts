@@ -52,10 +52,10 @@ describe("a child list", () => {
       const rng = random(seed)
       const { list, edit, sync } = written(rng)
       for (let i = rng.below(15); i > 0; i--) edit()
-      const [before, was] = [ChildList.read(list, live), childRefs(list)]
+      const [before, was] = [ChildList.read(list as Y.Array<unknown>, live), childRefs(list)]
       for (let i = rng.below(6); i > 0; i--) edit()
       sync()
-      const [after, is] = [ChildList.read(list, live), childRefs(list)]
+      const [after, is] = [ChildList.read(list as Y.Array<unknown>, live), childRefs(list)]
       expect(before.slice(), `seed ${seed}`).toEqual(was)
       expect(after.slice(), `seed ${seed}`).toEqual(is)
       expect(ChildList.alike(before, after), `seed ${seed}`).toEqual(counted(was, is))
@@ -73,7 +73,7 @@ describe("a child list", () => {
       const rng = random(seed)
       const { list, edit } = written(rng)
       for (let i = 1 + rng.below(10); i > 0; i--) edit()
-      const read = ChildList.read(list, live)
+      const read = ChildList.read(list as Y.Array<unknown>, live)
       const was = childRefs(list)
       const renamed = read.shared()
       const plain = was.map((entry) => ({ ...entry }))
