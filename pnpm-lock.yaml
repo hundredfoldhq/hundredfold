@@ -113,12 +113,30 @@ importers:
       form-data:
         specifier: ^4.0.6
         version: 4.0.6
+      fractional-indexing:
+        specifier: ^3.2.0
+        version: 3.4.0
       js-yaml:
         specifier: ^4.3.0
         version: 4.3.0
       lodash:
         specifier: ^4.18.0
         version: 4.18.1
+      mdast-util-from-markdown:
+        specifier: ^2.0.3
+        version: 2.0.3
+      mdast-util-gfm:
+        specifier: ^3.1.0
+        version: 3.1.0
+      mdast-util-math:
+        specifier: ^3.0.0
+        version: 3.0.0
+      micromark-extension-gfm:
+        specifier: ^3.0.0
+        version: 3.0.0
+      micromark-extension-math:
+        specifier: ^3.1.0
+        version: 3.1.0
       node-cron:
         specifier: ^3.0.0
         version: 3.0.3
@@ -152,10 +170,16 @@ importers:
       yaml:
         specifier: 2.9.0
         version: 2.9.0
+      yjs:
+        specifier: ^13.6.33
+        version: 13.6.33
       zod:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
+      '@blocksuite/store':
+        specifier: 0.22.4
+        version: 0.22.4
       '@hundredfold/gateway-events':
         specifier: workspace:*
         version: link:../gateway-events
@@ -168,6 +192,9 @@ importers:
       '@types/js-yaml':
         specifier: ^4.0.0
         version: 4.0.9
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
       '@types/node-cron':
         specifier: ^3.0.0
         version: 3.0.11

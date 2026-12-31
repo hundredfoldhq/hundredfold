@@ -1,0 +1,133 @@
+/**
+ * The note as the Markdown an agent reads, with a revision that stands for exactly that text, and what is needed to
+ * later tell which characters of the note the agent's words came from.
+ */
+import { createHash } from "node:crypto"
+import type * as Y from "yjs"
+import { nameOf, PAGE, writeCanvas, type CanvasBlock } from "./canvas.js"
+import {
+  blocksOf,
+  cardNotes,
+  cellKey,
+  type FileAddresses,
+  idOf,
+  pageNotes,
+  readBlocks,
+  readPage,
+  tableShape,
+  type TableShape,
+  textOf,
+  type YBlock,
+} from "./note.js"
+import { arrows, canvasWords, type Words } from "./surface.js"
+import { type Block, flatten } from "./types.js"
+import { write, type Written } from "./write.js"
+import { type IdRun, idRuns } from "./ytext.js"
+
+/** A text as it was read: its words and its characters' ids. */
+export interface ReadText {
+  text: string
+  runs: IdRun[]
+}
+
+export interface ReadArrow {
+  id: string
+  from: string
+  to: string
+  label: string
+}
+
+/** Stored beside the revision. Plain JSON. */
+export interface NoteRead {
+  revision: string
+  markdown: string
+  /** The page's block starting on each line, by line number. */
+  page: Written["owners"]
+  /** The same for each card, by its name, in the card's own text. */
+  cards: Record<string, Written["owners"]>
+  /** By block id, `id#cell` for a table's cell, and element id for canvas text and arrows' labels. */
+  texts: Record<string, ReadText>
+  tables: Record<string, TableShape>
+  /** Every block the note held. One that is not here was added by somebody since. */
+  blocks: string[]
+  arrows: ReadArrow[]
+}
+
+export const revisionOf = (markdown: string): string => createHash("sha256").update(markdown).digest("hex")
+
+export const readText = (text: Y.Text): ReadText => ({ text: text.toString(), runs: idRuns(text) })
+
+export const wordsOf = (words: Words): string =>
+  "text" in words ? words.text.toString() : String(words.block.get(words.prop))
+
+function tableTexts(stored: YBlock, id: string, into: NoteRead): void {
+  const shape = tableShape(stored)
+  into.tables[id] = shape
+  const cells = shape.rows.flatMap((row) => shape.columns.map((column) => [row, column] as const))
+  for (const [row, column] of cells) {
+    const text = textOf(stored, cellKey(row, column))
+    if (text) into.texts[`${id}#${row}:${column}`] = readText(text)
+  }
+}
+
+function blockTexts(doc: Y.Doc, block: Block, into: NoteRead): void {
+  const stored = blocksOf(doc).get(block.id!)!
+  if (block.kind === "table") return tableTexts(stored, block.id!, into)
+  const text = textOf(stored)
+  if (text) into.texts[block.id!] = readText(text)
+}
+
+/** One container's blocks as Markdown, with their texts noted. */
+function part(doc: Y.Doc, blocks: Block[], into: NoteRead): Written {
+  for (const { block } of flatten(blocks)) blockTexts(doc, block, into)
+  return write(blocks)
+}
+
+/** Arrows with the names the canvas block uses: the page's cards all go by one. */
+export function namedArrows(doc: Y.Doc): (ReadArrow & { label: string })[] {
+  const page = new Set(pageNotes(doc).map(idOf))
+  const name = (id: string): string => (page.has(id) ? PAGE : nameOf(id))
+  return arrows(doc)
+    .map(({ id, from, to, element }) => ({
+      id,
+      from: name(from),
+      to: name(to),
+      label: (element.get("text") as Y.Text | undefined)?.toString() ?? "",
+    }))
+    .sort((a, b) => `${a.from} ${a.to} ${a.label}`.localeCompare(`${b.from} ${b.to} ${b.label}`))
+}
+
+function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlock {
+  const cards = cardNotes(doc).map((card, i) => {
+    const name = nameOf(idOf(card))
+    const written = part(doc, readBlocks(doc, card, files), into)
+    into.cards[name] = written.owners
+    return { name, text: written.markdown, line: i }
+  })
+  const texts = canvasWords(doc).map((words) => {
+    const name = nameOf(words.name)
+    if ("text" in words) into.texts[name] = readText(words.text)
+    return { name, text: wordsOf(words), line: 0 }
+  })
+  into.arrows = namedArrows(doc)
+  for (const { id, element } of arrows(doc)) {
+    const label = element.get("text") as Y.Text | undefined
+    if (label) into.texts[id] = readText(label)
+  }
+  return { cards, texts, arrows: into.arrows.map((arrow) => ({ ...arrow, line: 0 })) }
+}
+
+export function readNote(doc: Y.Doc, files: FileAddresses): NoteRead {
+  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], arrows: [] }
+  read.blocks = [...blocksOf(doc).keys()]
+  const page = part(doc, readPage(doc, files), read)
+  read.page = page.owners
+  const canvas = canvasPart(doc, files, read)
+  const drawn = canvas.cards.length + canvas.texts.length + canvas.arrows.length > 0
+  // Page code that would be taken for the canvas block is followed by the block itself, empty.
+  const looksLikeCanvas = /(^|\n)(`{3,}|~{3,})canvas[ \t]*\n(.*\n)*\2$/.test(page.markdown)
+  const block = drawn || looksLikeCanvas ? writeCanvas(canvas) : ""
+  read.markdown = [page.markdown, block].filter(Boolean).join("\n\n")
+  read.revision = revisionOf(read.markdown)
+  return read
+}

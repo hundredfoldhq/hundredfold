@@ -1,0 +1,214 @@
+/**
+ * Merges what a writer changed in one container, the page or a card, into the note as it is now: blocks changed in
+ * place, new ones put where they were written, moved ones moved, and removed ones removed unless somebody has
+ * written in them since.
+ */
+import { align, type Item } from "./align.js"
+import { changeBlock, type Changed, deltaFor, type MergeContext } from "./change.js"
+import { makeBlock } from "./build.js"
+import { childIds, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
+import { writtenSince } from "./text-merge.js"
+import { type Block, flatten, plain } from "./types.js"
+
+export interface Container {
+  /** The ids of the cards that hold its top blocks now. */
+  holders: () => string[]
+  /** The card a block goes to when nothing says where, made if there is none. */
+  lastHolder: () => string
+}
+
+type Flat = ReturnType<typeof flatten>
+
+/** What a block says, apart from where it is and what it holds. */
+function says(block: Block): unknown[] {
+  switch (block.kind) {
+    case "paragraph":
+      return [block.type, block.text]
+    case "list":
+      return [block.type, block.text, block.checked]
+    case "code":
+      return [block.code, block.language]
+    case "divider":
+      return []
+    case "table":
+      return [block.rows]
+    case "image":
+      return [block.address, block.caption]
+    case "file":
+      return [block.address, block.name]
+  }
+}
+
+const TEXT_KINDS = new Set(["paragraph", "list", "code"])
+
+const wordsIn = (block: Block): string =>
+  block.kind === "table" ? block.rows.flat().map(plain).join(" ") : plain(deltaFor(block) ?? [])
+
+function item({ block, parent }: Flat[number]): Item {
+  return {
+    key: JSON.stringify([block.kind, ...says(block)]),
+    family: TEXT_KINDS.has(block.kind) ? "text" : block.kind,
+    // A heading's level or a list's style is changed in place. Only a change of this makes a new block.
+    kind: block.kind,
+    words: wordsIn(block),
+    under: parent ? wordsIn(parent) : "",
+  }
+}
+
+const numberChanged = (before: Block, after: Block): boolean =>
+  before.kind === "list" && after.kind === "list" && before.order !== after.order
+
+interface Merge {
+  context: MergeContext
+  container: Container
+  old: Flat
+  next: Flat
+  pairs: Map<number, number>
+  moved: Set<number>
+  /** The stored block each new item is, once it has one. */
+  ids: Map<number, string>
+  /** For each new item, the index of the one above it, or -1. */
+  parents: number[]
+  /** What an old block's id has become. */
+  turned: Map<string, string>
+}
+
+const present = (merge: Merge, id: string | undefined): id is string =>
+  id !== undefined && merge.context.tree.parentOf(id) !== undefined
+
+/** Changes the blocks the writer kept, where they are. */
+function changeKept(merge: Merge): Set<number> {
+  const gone = new Set<number>()
+  for (const [j, i] of merge.pairs) {
+    const [before, after] = [merge.old[i].block, merge.next[j].block]
+    const differs = item(merge.old[i]).key !== item(merge.next[j]).key || numberChanged(before, after)
+    const changed: Changed = changeBlock(merge.context, before, after, differs)
+    if (changed === "gone") gone.add(j)
+    else if (changed !== "make") {
+      merge.ids.set(j, changed.id)
+      merge.turned.set(before.id!, changed.id)
+    }
+  }
+  return gone
+}
+
+/** Whether the writer put it under something else. */
+function reparented(merge: Merge, j: number): boolean {
+  const was = merge.old[merge.pairs.get(j)!].parent?.id
+  const is = merge.ids.get(merge.parents[j])
+  return (was === undefined ? undefined : (merge.turned.get(was) ?? was)) !== is
+}
+
+/** A block near `j` that stays where it is, to put it beside. */
+function stable(merge: Merge, j: number): string | undefined {
+  for (let k = j + 1; k < merge.next.length; k++) {
+    if (merge.parents[k] !== merge.parents[j] || !merge.pairs.has(k) || merge.moved.has(k)) continue
+    const id = merge.ids.get(k)
+    if (present(merge, id) && !reparented(merge, k)) return id
+  }
+  return undefined
+}
+
+function previous(merge: Merge, j: number): string | undefined {
+  for (let k = j - 1; k >= 0; k--) {
+    if (merge.parents[k] === merge.parents[j] && present(merge, merge.ids.get(k))) return merge.ids.get(k)
+  }
+  return undefined
+}
+
+/**
+ * Up from a neighbour to the one that is directly under the wanted holder: a note can indent a block under
+ * another where Markdown cannot say so.
+ */
+function climb(merge: Merge, from: string, holders: Set<string>): string {
+  let at = from
+  for (let parent = merge.context.tree.parentOf(at); parent !== undefined && !holders.has(parent); ) {
+    at = parent
+    parent = merge.context.tree.parentOf(at)
+  }
+  return at
+}
+
+/** Puts a block beside a neighbour in what was written, or, with none, at the end of what it is under. */
+function beside(merge: Merge, j: number, before: string | undefined, after: string | undefined): void {
+  const { tree } = merge.context
+  const id = merge.ids.get(j)!
+  const above = merge.ids.get(merge.parents[j])
+  const holders = new Set(above === undefined ? merge.container.holders() : [above])
+  if (before !== undefined) {
+    const together = after !== undefined && tree.parentOf(after) === tree.parentOf(before)
+    tree.beside(id, together ? before : climb(merge, before, holders), "after")
+  } else if (after !== undefined) tree.beside(id, climb(merge, after, holders), "before")
+  else tree.push(id, above ?? merge.container.lastHolder())
+}
+
+function place(merge: Merge, j: number): void {
+  const { tree } = merge.context
+  const id = merge.ids.get(j)!
+  const [before, after] = [previous(merge, j), stable(merge, j)]
+  // Never under itself, whatever the two trees make of each other.
+  if ([before ?? after, merge.ids.get(merge.parents[j])].some((other) => other !== undefined && tree.holds(id, other))) return
+  tree.detach(id)
+  beside(merge, j, before, after)
+}
+
+/** Puts in what is new and moves what was moved, in the order it was written, so what is above is there first. */
+function arrange(merge: Merge, gone: Set<number>): void {
+  merge.next.forEach(({ block }, j) => {
+    if (gone.has(j)) return
+    if (!merge.ids.has(j)) {
+      merge.ids.set(j, idOf(makeBlock(merge.context.tree.doc, block, merge.context.sources)))
+      place(merge, j)
+    } else if (merge.moved.has(j) || reparented(merge, j)) place(merge, j)
+  })
+}
+
+/** Whether somebody else has put anything in the block, or under it, since it was read. */
+export function touched({ tree, read }: MergeContext, block: YBlock): boolean {
+  const id = idOf(block)
+  if (writtenSince(textOf(block), read.texts[id])) return true
+  if (read.tables[id]) {
+    const { rows, columns } = tableShape(block)
+    const typed = (row: string, column: string) =>
+      writtenSince(textOf(block, cellKey(row, column)), read.texts[`${id}#${row}:${column}`])
+    if (rows.some((row) => columns.some((column) => typed(row, column)))) return true
+  }
+  return childIds(block)
+    .toArray()
+    .some((child) => !read.blocks.includes(child) || (tree.block(child) && touched({ tree, read } as MergeContext, tree.block(child)!)))
+}
+
+/** A caption or a file's name that is no longer what was read. */
+function retitled(block: YBlock, was: Block): boolean {
+  if (was.kind === "image") return String(block.get("prop:caption") ?? "") !== was.caption
+  return was.kind === "file" && String(block.get("prop:name") ?? "") !== was.name
+}
+
+function takeOut(merge: Merge): void {
+  const kept = new Set(merge.pairs.values())
+  for (let i = merge.old.length - 1; i >= 0; i--) {
+    if (kept.has(i)) continue
+    const was = merge.old[i].block
+    const block = merge.context.tree.block(was.id!)
+    if (block && !retitled(block, was) && !touched(merge.context, block)) merge.context.tree.remove(was.id!)
+  }
+}
+
+/** Gives each block of what was read the stored block it was written from. */
+export function claim(blocks: Block[], owners: Record<number, string>): Block[] {
+  for (const { block } of flatten(blocks)) block.id = owners[block.line!]
+  return blocks
+}
+
+/** `before` is what was read, claimed; `after` is what was sent. */
+export function mergeBlocks(context: MergeContext, container: Container, before: Block[], after: Block[]): void {
+  const old = flatten(before).filter(({ block }) => block.id !== undefined)
+  const next = flatten(after)
+  const index = new Map(next.map(({ block }, j) => [block, j]))
+  const { pairs, moved } = align(old.map(item), next.map(item))
+  const parents = next.map(({ parent }) => (parent ? index.get(parent)! : -1))
+  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map(), turned: new Map() }
+  const gone = changeKept(merge)
+  arrange(merge, gone)
+  takeOut(merge)
+}
