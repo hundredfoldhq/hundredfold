@@ -1,7 +1,9 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { sessionsCarrying } from "../calendar/privacy/detect.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
+import { chatSessionsOf } from "../sessions/held/member-chats.js";
+import { memberIdentity } from "../work-items/member-identity.js";
 import { listGrantsForUser } from "./board-members.js";
-import { hasChatCarrying } from "./member-chat-access.js";
 import { chatFrameFor, readChatEvent } from "./member-chat-feed.js";
 import { memberFrameFor, readCalendarChange, readTodoChange, type TodoChange } from "./member-feed.js";
 import { Viewer } from "./member-serialise.js";
@@ -134,7 +136,11 @@ function chatAccessFramesOf(deps: RegistryDeps, event: string, payload: unknown)
   const { entity, action, id } = (payload ?? {}) as { entity?: unknown; action?: unknown; id?: unknown };
   if (event !== "company:changed" || entity !== "department" || action !== "updated" || typeof id !== "string") return undefined;
   const frame = accessFrame(deps);
-  return (userId) => (hasChatCarrying(deps.getDb(), userId, id) ? frame : undefined);
+  let carrying: Set<string> | undefined;
+  return (userId) => {
+    carrying ??= new Set(sessionsCarrying(deps.getDb(), [id]));
+    return chatSessionsOf(deps.getDb(), [memberIdentity(userId)]).some((sessionId) => carrying!.has(sessionId)) ? frame : undefined;
+  };
 }
 
 function bell(): { ring(): void; on(listener: () => void): () => void } {

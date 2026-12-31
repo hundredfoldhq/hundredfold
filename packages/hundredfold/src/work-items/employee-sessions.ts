@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import type { Database as DatabaseType } from 'better-sqlite3';
-import { memberReadsCarried } from '../calendar/privacy/session-access.js';
-import { chatPersonOf } from '../sessions/held/member-chats.js';
+import { isClosedToItsMember } from '../calendar/privacy/session-access.js';
 import { initDb } from '../shared/db.js';
 import type { Session } from '../shared/types.js';
 import { getSession, listSessionsByWorkItem } from '../sessions/registry.js';
@@ -9,7 +8,6 @@ import { isLegacyWorkflowPhaseSession } from '../sessions/legacy-workflow-phase.
 import { isStoppedByUser } from '../sessions/stopped-marker.js';
 import { isTerminalSession } from '../terminals/session.js';
 import { isHookConsultation, toWorkItemLinkRole } from './link-role.js';
-import { memberIdOf } from './member-identity.js';
 
 /**
  * One session per employee per Todo, whatever started it.
@@ -128,14 +126,6 @@ export function isLiveEmployeeSession(session: Session | undefined, workItemId: 
     && !isLegacyWorkflowPhaseSession(session);
 }
 
-/** A board member's chat that carries a private board they are off is closed to
- *  them, so nothing is woken in it: what it then said they could not read. */
-function isClosedToItsMember(session: Session): boolean {
-  const db = initDb();
-  const userId = memberIdOf(chatPersonOf(db, session.id));
-  return userId !== undefined && !memberReadsCarried(db, userId, session);
-}
-
 /** Neither errored nor archived, not a terminal, not stopped on purpose, not
  *  a session reset with /new, which stays linked only as evidence of what it did,
  *  and not a member's chat closed to its member.
@@ -146,7 +136,7 @@ export function canMessageSession(session: Session): boolean {
     && !session.archivedAt
     && !session.sessionKey?.startsWith('archived:')
     && !isTerminalSession(session)
-    && !isClosedToItsMember(session);
+    && !isClosedToItsMember(initDb(), session.id);
 }
 
 /**

@@ -75,6 +75,22 @@ async function chatThatRead(todo: string, title: string): Promise<string> {
 }
 
 const mine = (method: string, url: string, body?: unknown) => h.as(cleo, method, url, body);
+/** A chat this one started: its reply and its sends go back to its parent. */
+function childOf(parent: string, title: string): string {
+  const child = heldChat(title);
+  h.db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(parent, child);
+  return child;
+}
+const queued = (id: string): number => h.db.prepare("SELECT COUNT(*) FROM queue_items WHERE session_id = ? AND status = 'pending'").pluck().get(id) as number;
+/** The gateway's own sends come back to this harness. */
+async function pointDeliveriesHere(): Promise<void> {
+  const { GATEWAY_INFO_FILE } = await import("../../shared/paths.js");
+  const { GATEWAY_TOKEN } = await import("./accounts-harness.js");
+  fs.writeFileSync(GATEWAY_INFO_FILE, JSON.stringify({ port: Number(new URL(h.baseUrl).port), host: "127.0.0.1", token: GATEWAY_TOKEN, pid: process.pid }));
+  const queue = h.context.sessionManager.getQueue();
+  for (const name of ["releaseCallbackDrain", "holdForCallbackDrain", "hasInFlightItem", "isRunning", "isPaused", "clearCancelled"]) queue[name] ??= () => false;
+  (await import("../../sessions/callbacks.js")).__resetCallbackRetrySweepForTest();
+}
 const listed = async (query = ""): Promise<string[]> => ((await mine("GET", `/api/member/chats${query}`)).body.chats as Array<{ id: string }>).map((chat) => chat.id);
 const NOT_THERE = () => mine("GET", "/api/member/chats/11111111-2222-4333-8444-555555555555");
 
@@ -293,6 +309,77 @@ describe("a member's own chat and the private boards it read", () => {
     } finally {
       h.rt.memberSockets.remove(socket);
     }
+  });
+
+  it("takes no send or stop from the member's other agents while closed, and the answer names no board", async () => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "written into");
+    const child = childOf(chat, "its child");
+    const other = heldChat("unrelated");
+    const send = () => tool(child, "POST", `/api/sessions/${chat}/message`, { message: "news" });
+    expect((await send()).status).toBe(200);
+    const waiting = queued(chat);
+    await remove(board);
+    const nobody = "11111111-2222-4333-8444-555555555555";
+    for (const reply of [await send(), await tool(other, "POST", `/api/sessions/${chat}/stop`, {}), await tool(child, "POST", `/api/sessions/${chat}/stop`, {})]) {
+      expect(reply.status, reply.text).toBe(404);
+      expect(reply.text).toBe((await tool(other, "GET", `/api/sessions/${nobody}`)).text);
+      expect(reply.text).not.toContain(board);
+    }
+    expect(queued(chat)).toBe(waiting);
+    await invite(board, "viewer");
+    expect((await tool(other, "POST", `/api/sessions/${chat}/stop`, {})).status).toBe(200);
+  });
+
+  it("starts no turn while closed, whatever queued it", async () => {
+    const { runIfHeld } = await import("../../sessions/held/central.js");
+    const { CONFIG_PATH } = await import("../../shared/paths.js");
+    fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
+    fs.writeFileSync(CONFIG_PATH, "gateway:\n  port: 7799\nengines:\n  default: claude\n  claude:\n    bin: claude\n    model: sonnet\n");
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "turn");
+    const run = vi.fn(async () => ({ sessionId: "e1", result: "answered" }));
+    const turn = () => runIfHeld("claude", { sessionId: chat, prompt: "go on" } as never, run);
+    expect((await turn())!.result).toBe("answered");
+    await remove(board);
+    const refused = await turn();
+    expect(refused!.error).toContain("closed while you are off a private board");
+    expect(refused!.error).not.toContain(board);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("is handed no reply of a child's while closed", async () => {
+    const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
+    await pointDeliveriesHere();
+    const reply = async (open: boolean): Promise<{ status: string; words: number }> => {
+      const { board, todo } = await privateBoard();
+      const chat = await chatThatRead(todo, `reply ${open}`);
+      const child = childOf(chat, `replying ${open}`);
+      registry.updateSession(child, { attemptToken: "attempt-1" });
+      if (!open) await remove(board);
+      await notifyParentSessionAndWait(registry.getSession(child)!, { result: "the child's answer" }, { alwaysNotify: true });
+      const status = (): string => h.db.prepare("SELECT status FROM callback_deliveries WHERE target_session_id = ?").pluck().get(chat) as string;
+      for (let i = 0; i < 50 && status() === "pending"; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      return { status: status(), words: queued(chat) };
+    };
+    expect(await reply(true)).toEqual({ status: "accepted", words: expect.any(Number) });
+    expect(await reply(false)).toEqual({ status: "dead_letter", words: 0 });
+  });
+
+  it("does not push older open chats off the end of its agents' list", async () => {
+    const { board, todo } = await privateBoard();
+    const scribe = "cleos-lister";
+    const own = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, own, `user:${cleo.userId}`, scribe);
+    await w.reloadOrg(h);
+    const open = heldChat("older and open", scribe);
+    const closed = heldChat("newer and closed", scribe);
+    expect((await tool(closed, "GET", `/api/work-items/${todo}`)).status).toBe(200);
+    h.db.prepare("UPDATE sessions SET last_activity = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", open);
+    const asking = heldChat("asking for the list");
+    await remove(board);
+    const listedFor = await tool(asking, "GET", `/api/sessions?group=${scribe}&limit=1`);
+    expect((listedFor.body as Array<{ id: string }>).map((row) => row.id)).toEqual([open]);
   });
 
   it("is still ended when its agent is removed, closed or not", async () => {

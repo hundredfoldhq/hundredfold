@@ -51,11 +51,6 @@ export function chatsClosedTo(db: DatabaseType, userId: string): string[] {
   return sessionsCarrying(db, new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) })).hiddenBoards());
 }
 
-/** Whether a chat of this member carries this board, whoever is on the board now. */
-export function hasChatCarrying(db: DatabaseType, userId: string, department: string): boolean {
-  return sessionsCarrying(db, [department]).some((sessionId) => chatHeldFor(db, userId, sessionId) !== undefined);
-}
-
 /** A chat of this member that takes a message now: still held (not closed by a failed check), and with one of their own employees. */
 export function ownChatToWriteIn(db: DatabaseType, userId: string, sessionId: string): Session | undefined {
   const session = ownChatOf(db, userId, sessionId);

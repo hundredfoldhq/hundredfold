@@ -283,13 +283,15 @@ handed on, and nothing else:
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
   except the session it reports to and its own children.
 
-**A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private board
-it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made private again
-without them), it is in none of their lists or Todo pages, it answers as a chat that does not exist when they open it, write in
-it, stop it or archive it, it sends them no live update, and their other agents can neither read it nor see it listed. Nothing is
-woken in it either: a start on its Todo begins a new chat. The whole chat closes, not only what came from the board, since the
-gateway does not know which words those were. Put back on the board, in any role, they have it again as it was. Their open pages
-are told to read again when a grant of theirs changes, and when a board one of their chats carries is made private or open.
+**A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private
+board it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made
+private again without them), it is in none of their lists or Todo pages, it answers as a chat that does not exist when they
+open it, write in it, stop it or archive it, it sends them no live update, and their other agents cannot read it, write in it,
+stop it or see it listed. No further turn starts in it either, since its member could not read, stop or account for one: a
+queued message, a child's reply and every other delivery of the gateway's own is refused, and a start on its Todo begins a new
+chat. The whole chat closes, not only what came from the board, since the gateway does not know which words those were. Put
+back on the board, in any role, they have it again as it was. Their open pages are told to read again when a grant of theirs
+changes, and when a board one of their chats carries is made private or open.
 
 What their agent's tools read marks the chat, as any session's reads do. A member's agent lists the Todos of every board its
 person is on, private ones included, so a plain list marks the chat with each private board it returns a Todo of. Removing the
