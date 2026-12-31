@@ -56,10 +56,8 @@ function codeSpan(text: string): string {
 }
 
 export function destination(address: string): string {
-  // eslint-disable-next-line no-control-regex
-  if (!/[\s()<>\u0000-\u001f]/.test(address)) return address
-  // eslint-disable-next-line no-control-regex
-  return `<${address.replace(/[<>\u0000-\u001f\u2028\u2029]/g, (c) => encodeURIComponent(c))}>`
+  if (!/[\s()<>\p{Cc}]/u.test(address)) return address
+  return `<${address.replace(/[<>\p{Cc}\u2028\u2029]/gu, (c) => encodeURIComponent(c))}>`
 }
 
 const WRAPS = ["link", "bold", "italic", "strike"] as const

@@ -93,7 +93,7 @@ Each takes the one that loses nothing.
 | the note's blocks do not form a tree just then, after two changes that did not fit | neither read nor saved by this module, and nothing changes. It does not repair: the gateway does, and answers `busy` meanwhile |
 | words that look like a task box or a picture | written escaped, so they read back as words |
 | a card the agent removed that somebody has moved something into or captioned something in, or that holds the last block of a file of this note whose address is still sent | kept |
-| somebody moved the line a block was written after | a new block follows it there. One that was there already does not, and goes by a line nobody has moved |
+| somebody moved the line a block was written after | a new block follows it there. One that was there already does not, and goes by a line nobody has moved. A line moved once the one it hung under was gone cannot be told from one left behind, and counts as not moved |
 | an arrow to a card the agent removed | removed, unless somebody has written on it since |
 
 Words that are still on their way from a page when the agent's save removes their block, or makes it again as another kind,

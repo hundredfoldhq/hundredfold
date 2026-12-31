@@ -15,7 +15,7 @@
  *   two unless somebody moved that.
  * - A block that is kept against the agent's removal keeps everything under it.
  *
- * Two things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
+ * Three things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
  * the line concerned, counted, and checked instead for words lost or doubled.
  */
 import { describe, expect, it } from "vitest"
@@ -344,6 +344,7 @@ const filesIn = (doc: Y.Doc): Map<string, string> =>
 
 /** What may put a line out of order. */
 const TURNED = "a turned line that cannot be gone by"
+const UPROOTED = "a line moved once the one it hung under was gone, taken as never moved"
 const SWAPPED = "two lines that changed places, the other taken as moved"
 
 /** The length of the longest order both lists have. */
@@ -506,11 +507,13 @@ function play(seed: number): Played | null {
     while (holder && !standsAs(holder) && !excused(holder)) holder = is[lines.indexOf(holder)]
     const held = holder && standsAs(holder)
     if (held && parentOf(doc, made) !== held && !excused(holder!)) fail("a new line is not under the line it was written under", line.body)
+    /** The line and those over it that it runs on from, which may be one block. */
+    const run = (k: number): Line[] => (k > 0 && lines[k].tight && !lines[k].marker ? [lines[k], ...run(k - 1)] : [lines[k]])
     let nearest = true
     for (let k = n - 1; k >= 0; k--) {
       const beside = is[k] === is[n] || lines[k] === is[n]
       // What is written after a line somebody has moved goes along with it, however deep that one was.
-      if ((nearest || beside) && shifted.has(lines[k].id!)) return
+      if ((nearest || beside) && run(k).some((one) => shifted.has(one.id!))) return
       if (standsAs(lines[k])) nearest = false
       if (!beside) continue
       const earlier = standsAs(lines[k])
@@ -577,17 +580,23 @@ function play(seed: number): Played | null {
     }
     return false
   }
+  const uprooted = original.some((line, i) => line.id && was[i]?.id && shifted.has(line.id) && !before.has(was[i]!.id!))
   for (const line of lines) {
     if (followsAMoved(line)) continue
     if (line.id && moved.has(line.id) && !twin(line) && !touched.has(line.id) && !done.has(line.id) && after.has(line.id) && before.has(line.id)) {
       const rank = rankOf(order, line.id)
-      if (rank !== sentRank(line) && rank !== rankOf([...before.keys()], line.id)) fail("a moved block is neither where sent nor where it was", line.body)
+      if (rank === sentRank(line) || rank === rankOf([...before.keys()], line.id)) continue
+      if (uprooted) allowed.add(UPROOTED)
+      else fail("a moved block is neither where sent nor where it was", line.body)
     }
   }
 
   for (const { was: id, now } of saved.broughtBack) {
     if (id !== now || !before.has(id) || !after.has(id)) continue
-    const lost = before.get(id)!.under.filter((child) => !after.has(child) && !moved.has(child))
+    // What hung under a line the agent moved out went along with that. One of the card's was the card's to take out.
+    const out = new Set([...moved, ...lines.filter(agentMoved).map((line) => line.id!)].flatMap((one) => [one, ...(before.get(one)?.under ?? [])]))
+    const ofCard = new Set(Object.values(read.cards).flatMap((owners) => Object.values(owners)))
+    const lost = before.get(id)!.under.filter((child) => !after.has(child) && !out.has(child) && !ofCard.has(child))
     const agentRemoved = lines.some((line) => line.id === id)
     if (lost.length && !agentRemoved) fail("a kept block lost what was under it", `${before.get(id)!.flavour} ${id} lost ${lost.map((child) => `${before.get(child)?.flavour} ${child}`).join()}`)
   }
