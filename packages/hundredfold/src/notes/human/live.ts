@@ -21,7 +21,8 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import { logger } from "../../shared/logger.js"
 import { ChangeRecorder } from "./change-record.js"
-import type { Span } from "./change-types.js"
+import type { Copy, Span } from "./change-types.js"
+import { forwardLate } from "./forward.js"
 import {
   decodeBounded, isPiecemeal, MAX_NEW_WRITERS, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters,
   type Decoded,
@@ -74,6 +75,8 @@ interface Source {
   unbounded?: boolean
   /** A page's update, for the step for late words: the mark it came with. */
   page?: { oneAction: boolean }
+  /** A write that is part of a page's change: the record of that change, and what the write copied. */
+  partOf?: { late: Late; copied: Copy[] }
 }
 
 /** No row, or a purged one. Every other failure to load can pass, and costs the note nothing. */
@@ -104,6 +107,15 @@ interface Late {
   taken: Taken
   recorder: ChangeRecorder
   failed?: boolean
+}
+
+/** What listeners are to hear of one thing that was applied. */
+interface News {
+  made: Uint8Array[]
+  from: Listener | undefined
+  seq: number
+  /** Whether it could have changed which block is listed where. */
+  tree: boolean
 }
 
 /** The recorder takes `unseen` once the module for late words is here. */
@@ -216,6 +228,8 @@ function leftOver(doc: Y.Doc): Refusal | undefined {
   return [...doc.share.keys()].some((name) => name !== "blocks") ? "id" : undefined
 }
 
+const namesDeletions = (update: Uint8Array): boolean => Y.decodeUpdate(update).ds.clients.size > 0
+
 class Note {
   /** Nothing while the note has to be loaded again and cannot be: then none is served, changed or folded. */
   private loaded?: Y.Doc
@@ -247,6 +261,8 @@ class Note {
   private readonly brought = new WeakMap<Listener, number>()
   /** Set while updates that waited are applied, so that the tree is looked at once, after the last. */
   private lookLater?: { tree: boolean }
+  /** Set while code's writes are gathered to be committed together. */
+  private batch?: News[]
   /** Connections that have had an update refused, and why. */
   private readonly turnedAway = new WeakMap<Listener, Refusal>()
   private readonly whenSound = new Set<() => void>()
@@ -457,7 +473,9 @@ class Note {
   private letIn(update: Uint8Array, decoded: Decoded, source: Source, allNew: boolean): Admitted {
     const late = this.watchFor(source, update)
     // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
-    const applied = this.integrateRecorded(update, decoded, late, allNew && !!source.page?.oneAction)
+    const applied = source.partOf
+      ? this.integratePart(update, decoded, source.partOf)
+      : this.integrateRecorded(update, decoded, late, allNew && !!source.page?.oneAction)
     const refused = this.settle(applied, source)
     if (!refused) return { seq: this.seq, added: applied.added, changed: applied.made.length > 0, late }
     if (late) this.closeRecord(late)
@@ -503,6 +521,24 @@ class Note {
       this.guard("Recording an update for words that arrive late", () => {
         if (own) late.taken = takenOut(tr, update)
         const options: RecordOptions = { oneAction: own && marked, unseen: own ? late.taken.unseen : undefined }
+        late.recorder.add(tr, options)
+        late.failed = false
+      })
+    })
+  }
+
+  /**
+   * `integrate`, for a write that is part of a page's change, which its recorder has the start of. One that is refused
+   * leaves that record naming what the note never got, which an undo does not find and passes over.
+   */
+  private integratePart(update: Uint8Array, decoded: Decoded, { late, copied }: NonNullable<Source["partOf"]>): Integrated {
+    let first = true
+    return integrate(this.doc, update, decoded, (tr) => {
+      const options: RecordOptions = { copied: first ? copied : [] }
+      first = false
+      if (late.failed) return
+      late.failed = true
+      this.guard("Recording words that arrived late", () => {
         late.recorder.add(tr, options)
         late.failed = false
       })
@@ -568,20 +604,57 @@ class Note {
     const [waiting, writer] = [this.unwritten.length, this.writtenBy]
     this.unwritten.push(...made)
     if (source.by) this.writtenBy = nameOf(source.by)
-    const seq = ++this.seq
+    const news: News = { made, from: source.from, seq: ++this.seq, tree }
     if (!source.code) this.scheduleWrite()
+    else if (this.batch) return void this.batch.push(news)
     else if (!this.write(false)) {
-      this.unwritten.length = waiting
-      this.writtenBy = writer
-      this.seq--
-      this.startAgain()
+      this.takeBack(waiting, writer, news.seq - 1)
       return "busy"
     }
     if (this.gone) return "gone"
-    for (const part of made) this.tell((listener) => listener.changed?.(part, source.from, seq))
-    if (source.code) this.tellSaved()
-    if (tree && !this.gone) this.treeChanged()
+    this.announce([news], !!source.code)
     return undefined
+  }
+
+  /** Tells of what was applied, and where it is committed already, that it is saved. */
+  private announce(all: News[], saved: boolean): void {
+    for (const { made, from, seq } of all) {
+      for (const part of made) this.tell((listener) => listener.changed?.(part, from, seq))
+    }
+    if (saved) this.tellSaved()
+    if (all.some((news) => news.tree) && !this.gone) this.treeChanged()
+  }
+
+  /** Takes out what the database would not have, leaving what was waiting before it. */
+  private takeBack(waiting: number, writer: string | undefined, seq: number): void {
+    this.unwritten.length = waiting
+    this.writtenBy = writer
+    this.seq = seq
+    this.startAgain()
+  }
+
+  /**
+   * Commits what code writes in `work` in one transaction with what is waiting, a page's update among it, so that a
+   * gateway killed on the way has neither or both. Listeners hear of the writes after that. False if the database would
+   * not take them: none of them is in the note then, and what was waiting still is.
+   */
+  private together(work: () => void): boolean {
+    const [waiting, writer, seq] = [this.unwritten.length, this.writtenBy, this.seq]
+    const batch: News[] = []
+    this.batch = batch
+    try {
+      work()
+    } finally {
+      this.batch = undefined
+    }
+    if (this.gone || !batch.length) return !this.gone
+    if (!this.write(false)) {
+      this.takeBack(waiting, writer, seq)
+      return false
+    }
+    if (this.gone) return false
+    this.announce(batch, true)
+    return true
   }
 
   private treeChanged(): void {
@@ -769,30 +842,49 @@ class Note {
   }
 
   /**
-   * The step for words that arrive late. Not run for an update that changed nothing, so that nothing is moved twice.
-   * Its failure never costs the update, which is in already.
+   * The step for words that arrive late. Run too for an update that changed nothing but names something deleted: the note
+   * may have dropped that already, and hold a copy of it. Its failure never costs the update, which is in already.
    */
   private arrived(by: Author, { added, changed, late }: Done): void {
     if (!late) return
-    if (changed && !late.failed && !this.gone) {
+    if (!late.failed && !this.gone && (changed || namesDeletions(late.update))) {
       this.guard("Moving words that arrived late", () => this.moveLate(by, added, late))
     }
     this.closeRecord(late)
   }
 
-  private moveLate(by: Author, added: Span[], { update, taken, recorder }: Late): void {
+  private moveLate(by: Author, added: Span[], late: Late): void {
+    const { update, taken, recorder } = late
     const records = (): Recorded[] => [{ by, record: recorder.record() }]
     const aftermath: Aftermath | undefined = this.options.afterUpdate!(
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return
-    for (const { by: writer, write } of aftermath.writes) {
-      if (this.gone) return
-      this.guard("Writing words that arrived late", () => {
-        const { admitted } = this.commit({ by: writer, unbounded: true }, write)
-        if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+    const { writes, complete } = aftermath
+    const failed: Unplaced[] = []
+    const kept = this.together(() => {
+      for (const one of writes) {
+        if (this.gone) return
+        if (!this.writeLate(one, late)) failed.push(...(one.otherwise ?? []))
+      }
+    })
+    const unplaced = [...aftermath.unplaced, ...(kept ? failed : writes.flatMap((one) => one.otherwise ?? []))]
+    if (complete && this.loaded) recorder.complete(complete(this.loaded))
+    this.tellUnplaced(unplaced)
+  }
+
+  /** False if the write is not in the note. One that fails does not cost those after it, or what is said of them. */
+  private writeLate({ by, write, own }: Aftermath["writes"][number], late: Late): boolean {
+    let written = false
+    this.guard("Writing words that arrived late", () => {
+      const partOf = own ? { late, copied: [] as Copy[] } : undefined
+      const { admitted } = this.commit({ by, unbounded: true, partOf }, (copy) => {
+        const { copies } = write(copy)
+        if (partOf) partOf.copied = copies
       })
-    }
-    this.tellUnplaced(aftermath.unplaced)
+      written = !("refused" in admitted)
+      if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+    })
+    return written
   }
 
   /** Each to whoever typed it, and to nobody else. */
@@ -947,7 +1039,8 @@ class Hold implements LiveNote {
   }
 }
 
-export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
+export function createLiveNotes(db: Database, given: LiveOptions = {}): LiveNotes {
+  const options: LiveOptions = { afterUpdate: forwardLate, ...given }
   const notes = new Map<string, Note>()
   return {
     open(noteId) {

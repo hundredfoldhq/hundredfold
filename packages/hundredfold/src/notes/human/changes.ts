@@ -41,6 +41,10 @@
  *   and its characters. Otherwise the old words go back in front, and what is there stays.
  * - Where text the change took out, or replaced, has nowhere to go back to, a run of the change's own text
  *   that could be what is left of it stays, all of it, and nothing brings any of it back a second time.
+ * - Words the change took out unseen, and that were copied on since (`carried`), are not the change's own. Undoing
+ *   it brings the originals back and takes the copies out; where a copy has been taken out since, the original stays
+ *   out too, so a record with such copies is never put back as it was. The write that made them is kept out of
+ *   history and is not undone, like a repair.
  * - Formatting and settings go back only where they are still as the change left them. One the change set
  *   more than once goes back to what it was before the change, and only from what the change left it at.
  *
@@ -117,11 +121,12 @@
  * rerepoportrt ". The block is then reported as `kept`.
  *
  * Words the document cannot keep: what somebody types into a block while another person, who has not seen it,
- * removes the block. A join removes a block, and so does a change of kind that puts a new one in its place (a
- * paragraph made a list item or back, a list made numbered), so those lose the words too. A change of a
- * paragraph's own type (a heading, a quote) keeps the block. Yjs drops a removed block's content with it, the
- * remover's record was made without the words, and undoing brings the block back as the remover saw it. It is
- * for the page, which still has the words, to offer them back.
+ * removes the block, or puts a new one in its place (a join, a paragraph made a list item or back, a list made
+ * numbered). Yjs drops a removed block's content with it. A record keeps the order of the ids in each text its change
+ * took out (`gone`), by which the gateway can put such words beside the copies of that text; where they were already
+ * there when the change arrived, its copies are looked for without them, and it holds them whole. What cannot be
+ * placed, as after a plain removal, is for the page, which still has the words, to offer back. A change of a
+ * paragraph's own type (a heading, a quote) keeps the block.
  *
  * A split or a change of kind made on a block somebody else removes at the same moment reaches the document as
  * a new block with nothing taken from anywhere, so undoing it takes the new block and its copied text away:
