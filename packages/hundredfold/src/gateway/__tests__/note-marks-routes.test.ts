@@ -525,6 +525,18 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       expect(notesOf(db, reader)).toEqual([note]);
     });
 
+    it("keep the note in a reply's notice when it is written again for what else the reply carries", async () => {
+      const { routeNotice } = await import("../../calendar/privacy/notice.js");
+      const { armPrivateNotice } = await import("../private-notice.js");
+      const run = await markedRun(makeNote(db));
+      makePrivate(db, "home");
+      // A route names the run's session in no field of its reply, only to the notice it writes itself.
+      const reply = routeNotice(db, { sessions: [{ id: run.session }], boards: ["home"] });
+      const res = {} as { __annotate?: (data: unknown) => { privateNotice: string } };
+      armPrivateNotice(res as never, { method: "GET", pathname: "/api/calendar" } as never);
+      expect(res.__annotate!(reply).privateNotice).toMatch(/PRIVATE BOARD "home".*PRIVATE NOTE/);
+    });
+
     it("reach a later run only where the calendar's owner may read the note, and mark that run", async () => {
       const { earlier, readable } = await modules();
       const visibility = () => new readable.Visibility(db, APP);
