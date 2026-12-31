@@ -631,14 +631,14 @@ when a phone has closed the page). **No real phone, Mac or Windows machine has b
 | Japanese | Not tried | Not tried | Works |
 | Dead keys, dictation | Not tried | Not tried | Neither could be tried |
 | Select with handles | Works with B; after typing, the first press may show the editor's bar without Android's menu, a second press shows it | Not tried | Double click selects |
-| Copy, cut, paste | Fixed (D) | Not tried | Works |
+| Copy, cut, paste | Fixed (D) | Words, and a selection running across two tasks, are cut; Pixel pastes them back whole, the iPhone's paste cannot be driven. Whole blocks on the iPhone: see below | Works |
 | Undo, redo | The editor offers no control for them: fixed (C) | Works | Works, by keys |
 | Slash menu, a table from it | Fixed (E) | Works | Works |
 | Lists and tasks | Work, by typed shortcuts | Work | Work |
 | Typing in a table | Works; a wide table scrolls sideways | Scrolls sideways | Works |
 | Keyboard over the line typed | The web view shrinks and the line stays in view | No keyboard | None |
 | Scrolling | Works | Not tried by finger | Works |
-| Canvas | Cards were missing (F). Two fingers pan and pinch zooms; one finger draws a selection box and does not pan | Draws | Draws; wheel pans, Control and wheel zooms |
+| Canvas | Cards were missing (F). Two fingers pan and pinch zooms; one finger draws a selection box and does not pan | Draws; two fingers pan and pinch zooms (real touch points on the Pixel, made-up pointer events on the iPhone) | Draws; wheel pans, Control and wheel zooms |
 | Page closed in the background | Kept after 2 minutes away; a page the system closed said so on return | Not tried | Not a phone |
 
 **How soon a phone closes a page** is not known. It depends on the phone's memory and what else is opened, so the help
@@ -670,8 +670,13 @@ Also seen, and left: the editor's formatting bar and Android's own Cut and Copy 
 on top. A word the keyboard is still composing is not in the note until it is finished (a space, a stop, a tap
 elsewhere), so the warning before a page closes (FR-032) has to count it.
 
-Not tried by anything here: cutting whole blocks in WebKit, which in emulation raises no cut for them at all, over
-https or plain http, and so deletes nothing.
+**Nobody has tried:**
+
+- The caret on a real Android keyboard after composing with the caret inside a word. It is tested with the recorded
+  order of events only.
+- Cutting whole blocks (selected as blocks, not as text) on an iPhone. Emulated WebKit raises no cut when nothing is
+  selected in the page itself, which is so for selected blocks, over https or plain http: nothing is cut and nothing
+  lost. Today's Notes editor is a plain text area with no such selection, so it has nothing to compare.
 
 ### Long notes
 
