@@ -13,12 +13,16 @@
  * - A new line comes after the nearest earlier line written beside it, or over it, that still stands, and nothing
  *   written after it is between the two unless somebody moved that.
  * - A block that is kept against the agent's removal keeps everything under it.
+ *
+ * Three things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
+ * the line concerned, counted, and checked instead for words lost or doubled.
  */
 import { describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { findBreaks } from "../../repair.js"
 import { addBlock, addNote, ensureRoot, ensureSurface } from "../build.js"
 import { readNote, saveNote, type WriteOptions } from "../index.js"
+import { entries } from "../ytext.js"
 import { person, stored, type Stored } from "./fixtures.js"
 import { random } from "./random.js"
 
@@ -335,8 +339,44 @@ const shot = (doc: Y.Doc): Map<string, Before> =>
 const filesIn = (doc: Y.Doc): Map<string, string> =>
   new Map([...stored(doc)].filter(([, one]) => isFile(one)).map(([id, one]) => [id, String(one.get("prop:sourceId"))]))
 
+/** What may put a line out of order. */
+const TURNED = "a turned line that cannot be gone by"
+const SWAPPED = "two lines that changed places, the other taken as moved"
+const REWORDED = "a removed and an added line taken as one rewording"
+
+/** The length of the longest order both lists have. */
+function common(a: string[], b: string[]): number {
+  const row = Array<number>(b.length + 1).fill(0)
+  for (const one of a) {
+    let corner = 0
+    b.forEach((other, j) => {
+      const above = row[j + 1]
+      row[j + 1] = one === other ? corner + 1 : Math.max(above, row[j])
+      corner = above
+    })
+  }
+  return row[b.length]
+}
+
+/** How often each word stands in these. */
+function counts(texts: string[]): Map<string, number> {
+  const found = new Map<string, number>()
+  for (const word of texts.flatMap((text) => text.match(/w\d+ß/g) ?? [])) found.set(word, (found.get(word) ?? 0) + 1)
+  return found
+}
+
+const wordsIn = (doc: Y.Doc, keys: string[]): Map<string, number> =>
+  counts([...stored(doc).values()].flatMap((block) => keys.map((key) => String(block.get(key) ?? ""))))
+const SAID = ["prop:text", "prop:name", "prop:caption"]
+
+interface Played {
+  wrong: [string, string][]
+  /** The allowed things that put a line out of order. */
+  allowed: Set<string>
+}
+
 /** One round: the invariants it broke, each with what was done. Null where the two people left no tree. */
-function play(seed: number): [string, string][] | null {
+function play(seed: number): Played | null {
   const round = build(seed)
   const { dice, doc, options } = round
   const read = readNote(doc, options)
@@ -344,28 +384,44 @@ function play(seed: number): [string, string][] | null {
   const theirs: Theirs = { done: new Set(), titled: new Set(), shifted: new Set() }
   const { done, titled, shifted } = theirs
   const people = Array.from({ length: dice.below(3) }, () => person(doc))
+  // Yjs picks these at random, and they decide who wins between edits made at once: a seed is to play out the same.
+  for (const [i, one] of people.entries()) one.doc.clientID = 1 + ((doc.clientID + i + 1) % (1 << 30))
   for (const one of people) for (let n = 1 + dice.below(2); n > 0; n--) act(round, one.doc, theirs, log)
   for (const one of people) one.send()
   if (findBreaks(doc).length) return null
   // What is under a block somebody has moved went with it.
   for (const id of [...shifted]) if (stored(doc).has(id)) for (const child of under(doc, id)) shifted.add(child)
+  // New blocks that a block there at the read, moved by somebody, now comes right after: where one of them is a turned
+  // block, that parts it from where the old one was listed.
+  const [known, parted] = [new Set(read.blocks), new Set<string>()]
+  for (const id of shifted) {
+    if (!known.has(id) || !stored(doc).has(id)) continue
+    const list = entries(kids(stored(doc).get(parentOf(doc, id))!))
+    for (let i = list.findIndex((entry) => "value" in entry && entry.value === id) - 1; i >= 0; i--) {
+      const entry = list[i]
+      if (!("value" in entry) || known.has(entry.value)) break
+      parted.add(entry.value)
+    }
+  }
   const canvas = cardOf(read.markdown)
   const original = linesOf(canvas.page, read.page)
   const lines = original.map((line) => ({ ...line }))
   const held = [...canvas.lines]
   const { touched, moved } = agent(round, lines, held, log)
   const sent = renderAll(lines, canvas.name, held)
-  if (sent === read.markdown) return []
+  const allowed = new Set<string>()
+  if (sent === read.markdown) return { wrong: [], allowed }
   const before = shot(doc)
   const files = filesIn(doc)
+  const had = { said: wordsIn(doc, SAID), text: wordsIn(doc, ["prop:text"]) }
   const context = () => `${JSON.stringify(read.markdown)}\n  did ${log.join("; ")}\n  sent ${JSON.stringify(sent)}\n  now ${JSON.stringify(readNote(doc, options).markdown)}`
   let saved: ReturnType<typeof saveNote>
   try {
     saved = saveNote(doc, read, sent, options)
   } catch (error) {
-    return [["threw", `${(error as Error).stack}\n${JSON.stringify(read.markdown)}\n  did ${log.join("; ")}`]]
+    return { wrong: [["threw", `${(error as Error).stack}\n${JSON.stringify(read.markdown)}\n  did ${log.join("; ")}`]], allowed }
   }
-  if (findBreaks(doc).length) return [["broke the tree", JSON.stringify(findBreaks(doc))]]
+  if (findBreaks(doc).length) return { wrong: [["broke the tree", JSON.stringify(findBreaks(doc))]], allowed }
   const after = shot(doc)
   const wrong: [string, string][] = []
   const fail = (name: string, detail = "") => wrong.push([name, `${detail}\n  ${context()}`])
@@ -423,6 +479,44 @@ function play(seed: number): [string, string][] | null {
     const old = original.find((other) => other.id === line.id)
     return line.id !== null && (moved.has(line.id) || !old || chain(original, was, old) !== chain(lines, is, line))
   }
+  const [then, now] = [original, lines].map((all) => all.flatMap((line) => line.id ?? []))
+  const longest = common(then, now)
+  // Of two that changed places the text does not say which moved.
+  const swapped = (line: Line): boolean =>
+    line.id !== null && then.includes(line.id) && common(then.filter((id) => id !== line.id), now.filter((id) => id !== line.id)) === longest
+  // Turned by somebody, and not to be found: typed in as well, turned back, alike another, reworded by the writer, or
+  // parted from where it was by a line moved in. Its length is no matter: that is asked only of words to be changed.
+  const turned = (line: Line): boolean => {
+    const old = original.find((other) => other.id === line.id)
+    const block = line.id && !before.has(line.id) ? standsAs(line) : undefined
+    if (!old || !block) return false
+    const is = stored(doc).get(block)!
+    const sameKind = (flavour(is) === "affine:list") === (old.marker !== "")
+    const twin = original.filter((other) => other.body === old.body).length > 1
+    return String(is.get("prop:text") ?? "") !== old.body || sameKind || twin || line.body !== old.body || parted.has(block)
+  }
+  // A new line that stands as the block of a removed one: what is on one side of the old and the other of the new has crossed.
+  const reworded = lines.flatMap((line, at) => {
+    const block = line.id ? undefined : standsAs(line)
+    const from = original.findIndex((other) => other.id === block)
+    return block && before.has(block) && from >= 0 && !lines.some((other) => other.id === block) ? [{ from, at }] : []
+  })
+  const crossed = (line: Line): boolean => {
+    const i = original.findIndex((other) => other.id === line.id)
+    return i >= 0 && reworded.some(({ from, at }) => i < from !== lines.indexOf(line) < at)
+  }
+  const kindOf = (line: Line): string | null => {
+    // A swap first: it puts a turned line out of order however long that is.
+    if (swapped(line)) return SWAPPED
+    if (turned(line)) return TURNED
+    return crossed(line) ? REWORDED : null
+  }
+  const excused = (...involved: Line[]): boolean => {
+    const kind = involved.map(kindOf).find((one) => one !== null)
+    if (kind) allowed.add(kind)
+    return kind !== undefined
+  }
+
   lines.forEach((line, n) => {
     // A line that runs on from the one above is no block of its own.
     if (line.id || (n > 0 && line.tight && !line.marker)) return
@@ -435,14 +529,16 @@ function play(seed: number): [string, string][] | null {
       const earlier = standsAs(lines[k])
       if (!earlier || earlier === made) continue
       const [from, to] = [order.indexOf(earlier), order.indexOf(made)]
-      if (to < from) return fail("a new line is before the line it was written after", line.body)
+      // What it hangs under is gone by too.
+      const over = is[n] ? [is[n]!] : []
+      if (to < from) return excused(lines[k], ...over) ? undefined : fail("a new line is before the line it was written after", line.body)
       const between = new Set(order.slice(from + 1, to))
       for (let m = n + 1; m < lines.length; m++) {
         const later = lines[m]
-        // A new one written after a line somebody has moved goes along with that.
-        if (!later.id && lines.slice(n + 1, m).some((one) => shifted.has(one.id!))) continue
         const block = standsAs(later)
-        if (block && between.has(block) && !shifted.has(block) && !agentMoved(later)) fail("a line written after a new line is before it", `${line.body} | ${later.body}`)
+        // A new block written after a line somebody has moved goes along with that.
+        if (block && !before.has(block) && lines.slice(n + 1, m).some((one) => shifted.has(one.id!))) continue
+        if (block && between.has(block) && !shifted.has(block) && !agentMoved(later) && !excused(lines[k], later, ...over)) fail("a line written after a new line is before it", `${line.body} | ${later.body}`)
       }
       return
     }
@@ -453,10 +549,34 @@ function play(seed: number): [string, string][] | null {
   const sequence = (all: Map<string, Before>) => [...all.keys()].filter((id) => ids.has(id))
   const inOrder = original.filter((line) => line.id && ids.has(line.id)).map((line) => line.id!)
   const listed = anchors.map((line) => line.id!)
+  // Nothing is lost or doubled where a line is out of order. What the save said it kept or put back may stand twice, as
+  // may a file beside a link to it, and of two lines alike either may be the one that went.
+  const checkWords = () => {
+    if (!allowed.size) return
+    const back = new Set(saved.broughtBack.flatMap(({ now }) => (stored(doc).has(now) ? [now, ...under(doc, now)] : [now])))
+    const once = counts([...stored(doc)].filter(([id]) => !back.has(id)).map(([, block]) => String(block.get("prop:text") ?? "")))
+    const [said, sends, wasRead] = [wordsIn(doc, SAID), counts([sent.replace(/\\n/g, "\n")]), counts([read.markdown.replace(/\\n/g, "\n")])]
+    for (const word of new Set([...had.said.keys(), ...sends.keys()])) {
+      const due = sends.has(word) ? had.said.has(word) || !wasRead.has(word) : !wasRead.has(word)
+      if (due && !said.has(word) && (wasRead.get(word) ?? 0) < 2) fail("a word was lost", word)
+      if ((once.get(word) ?? 0) > Math.max(had.text.get(word) ?? 0, sends.get(word) ?? 0)) fail("a word was doubled", word)
+    }
+  }
   // What the text itself reorders (two that changed places around them) is not the merge's.
-  if (listed.join() !== inOrder.join()) return wrong
-  if (sequence(before).join() !== inOrder.join()) return wrong
-  if (sequence(after).join() !== inOrder.join()) fail("blocks nobody moved changed order", `${inOrder} is ${sequence(after)}`)
+  if (listed.join() !== inOrder.join() || sequence(before).join() !== inOrder.join()) {
+    checkWords()
+    return { wrong, allowed }
+  }
+  const got = sequence(after)
+  if (got.join() !== inOrder.join()) {
+    const strict = new Set(anchors.filter((line) => kindOf(line) === null).map((line) => line.id!))
+    const [wanted, have] = [inOrder, got].map((all) => all.filter((id) => strict.has(id)).join())
+    if (wanted !== have) fail("blocks nobody moved changed order", `${inOrder} is ${got}`)
+    else {
+      const astray = anchors.filter((line) => inOrder.some((id) => inOrder.indexOf(id) < inOrder.indexOf(line.id!) !== got.indexOf(id) < got.indexOf(line.id!)))
+      for (const line of astray) excused(line)
+    }
+  }
 
   const rankOf = (all: string[], id: string) => all.slice(0, all.indexOf(id)).filter((one) => ids.has(one)).length
   const sentRank = (line: Line) => lines.slice(0, lines.indexOf(line)).filter((one) => one.id && ids.has(one.id)).length
@@ -484,23 +604,27 @@ function play(seed: number): [string, string][] | null {
     const agentRemoved = lines.some((line) => line.id === id)
     if (lost.length && !agentRemoved) fail("a kept block lost what was under it", `${before.get(id)!.flavour} ${id} lost ${lost.map((child) => `${before.get(child)?.flavour} ${child}`).join()}`)
   }
-  return wrong
+  checkWords()
+  return { wrong, allowed }
 }
 
 describe("whatever is sent", () => {
   it(`keeps files, kinds and places, over ${ROUNDS} rounds`, { timeout: 30_000 + ROUNDS * 200 }, () => {
     const found = new Map<string, { seed: number; detail: string; count: number }>()
     let played = 0
+    const allowed = new Map<string, number>()
     for (let i = 0; i < ROUNDS; i++) {
       const seed = SEED + i * 7919
-      const wrong = play(seed)
-      if (wrong) played++
-      for (const [name, detail] of wrong ?? []) {
+      const round = play(seed)
+      if (round) played++
+      for (const kind of round?.allowed ?? []) allowed.set(kind, (allowed.get(kind) ?? 0) + 1)
+      for (const [name, detail] of round?.wrong ?? []) {
         const had = found.get(name)
         const better = !had || detail.length < had.detail.length
         found.set(name, { seed: better ? seed : had.seed, detail: better ? detail : had.detail, count: (had?.count ?? 0) + 1 })
       }
     }
+    console.log(`notes markdown invariants: seed ${SEED}, ${ROUNDS} rounds, out of order as allowed: ${JSON.stringify(Object.fromEntries(allowed))}`)
     expect(played).toBeGreaterThan(ROUNDS / 2)
     const report = [...found].map(([name, one]) => `== ${name} (${one.count}), smallest NOTES_MARKDOWN_SEED=${one.seed}\n${one.detail}`)
     expect(report.join("\n"), report.join("\n")).toBe("")

@@ -14,6 +14,8 @@ const LONG = 16
 
 export interface Since {
   tree: Tree
+  /** The blocks there were when it was read. */
+  known: Set<string>
   /** Where each block was listed when it was read. */
   listed: NoteRead["listed"]
   /** Every text as it was read, and every one there is now, each kept apart from the next. */
@@ -35,7 +37,7 @@ export function madeSince(tree: Tree, read: NoteRead): Since {
     if (text && !known.has(id)) made.set(text.toString(), { id, text })
   }
   const was = apart(Object.values(read.texts).map(({ text }) => text))
-  return { tree, listed: read.listed, read: was, now: apart(now), made }
+  return { tree, known, listed: read.listed, read: was, now: apart(now), made }
 }
 
 /**
@@ -49,10 +51,15 @@ const holds = (entry: Entry | undefined, [client, clock]: [number, number]): boo
   return entry.id[0] === client && clock >= entry.id[1] && clock < entry.id[1] + entry.gone
 }
 
-/** Whether, going one way from `at`, the entry `mark` is reached among those taken out. */
-function beside(list: Entry[], at: number, step: 1 | -1, mark: [number, number]): boolean {
+/**
+ * Whether, going one way from `at`, the entry `mark` is reached with nothing between but what was taken out and blocks
+ * made since the read: turn two neighbours, and the second's new block lands between the first's and its old entry.
+ */
+function beside(list: Entry[], at: number, step: 1 | -1, mark: [number, number], known: Set<string>): boolean {
   for (let i = at + step; ; i += step) {
-    const found = holds(list[i], mark)
+    const entry = list[i]
+    if (entry && "value" in entry && !known.has(entry.value)) continue
+    const found = holds(entry, mark)
     if (found !== false) return found === true
   }
 }
@@ -62,7 +69,7 @@ function beside(list: Entry[], at: number, step: 1 | -1, mark: [number, number])
  * first in it, and a turned block just where the one it replaces was listed. A turn changes the flavour: the same
  * one there is a line somebody wrote again.
  */
-function inPlace({ tree, listed }: Since, id: string, from: From): boolean {
+function inPlace({ tree, known, listed }: Since, id: string, from: From): boolean {
   const parent = tree.parentOf(id)
   if (parent === undefined) return false
   const list = entries(childIds(tree.block(parent)!))
@@ -73,7 +80,7 @@ function inPlace({ tree, listed }: Since, id: string, from: From): boolean {
   }
   const mark = listed[from.gone]
   if (flavourOf(tree.block(id)!) === from.flavour) return false
-  return mark !== undefined && (beside(list, at, -1, mark) || beside(list, at, 1, mark))
+  return mark !== undefined && ([-1, 1] as const).some((step) => beside(list, at, step, mark, known))
 }
 
 const once = (all: string, words: string): boolean => all.indexOf(words) === all.lastIndexOf(words)
