@@ -1556,6 +1556,8 @@ interface Substitution {
   end: number;
   body: string;
   closed: boolean;
+  /** Whether it was found in double quotes, so that the quotes in it are its own (see {@link withoutSubstitutions}). */
+  quoted: boolean;
 }
 
 /**
@@ -1568,7 +1570,7 @@ function quotedSubstitutions(text: string, inQuotes = OPENS_IN_QUOTES, open: str
   const found: Substitution[] = [];
   const add = (end: number, closed: boolean): void => {
     const body = text.slice(start, end);
-    found.push({ start, end, closed, body: backticked ? body.replace(/\\([$`"\\])/g, "$1") : body });
+    found.push({ start, end, closed, quoted: true, body: backticked ? body.replace(/\\([$`"\\])/g, "$1") : body });
   };
   let start = -1;
   let depth = 0;
@@ -1614,7 +1616,7 @@ function escapedBackticks(text: string): Substitution[] {
     if (token !== "`") continue;
     if (start >= 0) {
       const body = text.slice(start, index);
-      if (/\\[$`\\]/.test(body)) found.push({ start, end: index, closed: true, body: body.replace(/\\([$`\\])/g, "$1") });
+      if (/\\[$`\\]/.test(body)) found.push({ start, end: index, closed: true, quoted: false, body: body.replace(/\\([$`\\])/g, "$1") });
     }
     start = start < 0 ? index + 1 : -1;
   }
@@ -1685,7 +1687,7 @@ function scriptDatabaseReason(text: string, initial: DatabaseRoots, depth = 0): 
   return outside !== undefined && affords(initial, outside) ? textDatabaseReason(outside, initial, depth) : undefined;
 }
 
-/** `script` with the substitutions in its double quotes blanked, so that every offset stays. */
+/** `script` with the substitutions found in it blanked, so that every offset stays. */
 function withoutSubstitutions(script: string, substitutions: readonly Substitution[]): string {
   let blanked = "";
   for (const { start, end } of substitutions) {
@@ -1707,9 +1709,17 @@ function textDatabaseReason(text: string, initial: DatabaseRoots, depth: number)
   const commands = separatedCommands(script);
   const reason = commandsDatabaseReason(scriptCommands(script, script, blanked, commands, substitutions), initial, depth);
   if (reason || blanked === script) return reason;
-  const nested = separatedCommands(blanked);
-  const same = nested.length === commands.length && nested.every(({ start }, i) => start === commands[i]!.start);
-  return same || !affords(initial, blanked) ? undefined : commandsDatabaseReason(scriptCommands(script, blanked, blanked, nested, substitutions), initial, depth);
+  // One found outside double quotes may stand in a single-quoted script (`sh -c '…'`), which blanking it hides from
+  // the reading of that script. So the split is also taken with those left as they are.
+  const quotedBlanked = withoutSubstitutions(script, substitutions.filter(({ quoted }) => quoted));
+  for (const read of new Set([blanked, quotedBlanked])) {
+    const nested = separatedCommands(read);
+    const same = nested.length === commands.length && nested.every(({ start }, i) => start === commands[i]!.start);
+    if (read === script || same || !affords(initial, read)) continue;
+    const found = commandsDatabaseReason(scriptCommands(script, read, blanked, nested, substitutions), initial, depth);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** `commands`, the ones `read` is split into, each with its text in `script`, what is left of it in `blanked` and the substitutions it holds. */

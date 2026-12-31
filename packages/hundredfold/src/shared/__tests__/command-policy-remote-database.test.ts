@@ -538,6 +538,14 @@ describe("remote live-database refusal", () => {
     expect(Date.now() - startedAt).toBeLessThan(5_000);
   });
 
+  // The quote in the first substitution garbles the first split, and the second must still read the `sh -c` script.
+  it.each([
+    `("$("'")")&(sh -c '"\`ssh w -o'\\''ProxyCommand=find ${MOUNT} -exec cp {} \\\\;'\\''\`"')`,
+    `echo "$(echo "'")"; sh -c '"\`ssh w -o'\\''ProxyCommand=find ${MOUNT} -exec cp {} \\\\;'\\''\`"'`,
+  ])("keeps a backtick span that is not in double quotes while blanking the others: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
   it("still refuses a mount path in a command beside an ssh one", () => {
     expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
   });
