@@ -64,3 +64,10 @@
 [data-theme='dark'] .human-note edgeless-note-background {
   outline: 1px solid color-mix(in oklab, var(--text-primary) 22%, transparent);
 }
+
+/* The editor keeps the spaces of its text with `white-space-collapse`, which Chrome before 114 and Safari before
+   17.4 do not know. There a space at the end of a line collapses, and an Android keyboard that is writing after it
+   loses its place. */
+.human-note [data-v-text] {
+  white-space: break-spaces;
+}

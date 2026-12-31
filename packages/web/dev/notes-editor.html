@@ -2,12 +2,17 @@
 <html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Notes editor (development)</title>
     <style>
       /* The app locks the page and scrolls inside panels; this page is one panel. */
       body { margin: 0; }
       #editor { position: fixed; inset: 0; background: var(--bg-secondary); }
+      /* With `?try=1`: the bar above the editor, and the editor above the keyboard, as a screen of the app sits. */
+      #try { position: fixed; inset: 0 0 auto; height: 44px; display: flex; gap: 6px; align-items: center; padding: 0 8px; background: var(--bg); color: var(--text-primary); font: 13px var(--font-ui); border-bottom: 1px solid var(--separator); z-index: 1; }
+      #try button { min-height: 32px; padding: 0 10px; border: 1px solid var(--separator); border-radius: 8px; }
+      #try output { overflow: hidden; }
+      #try ~ #editor { top: 45px; bottom: var(--keyboard-inset, 0px); }
     </style>
   </head>
   <body>
