@@ -870,6 +870,7 @@ describe("why a block moved, asked of the calendar tool", () => {
     const { createSession } = require_("../../sessions/registry.js");
     const session = createSession({ engine: "claude", source: "calendar", sourceRef: `calendar-run:${id}`, employee: plannerName } as never).id as string;
     require_("../../calendar/privacy/marks.js").recordMarks(h.db, session, boards);
+    require_("../../calendar/runs/store.js").recordRunTodos(h.db, id, [on.moved, on.removed, on.kept]);
     const applied = [
       { op: "move", todoId: on.moved, blockId: `blk_${id}_m`, before: span("09:00", "10:00"), after: span("14:00", "15:00"), why: WORDS.moved },
       { op: "remove", todoId: on.removed, blockId: `blk_${id}_r`, before: span("11:00", "12:00"), after: null, why: WORDS.removed },
@@ -890,7 +891,7 @@ describe("why a block moved, asked of the calendar tool", () => {
   const require_ = (path: string): any => importedModules.get(path);
 
   beforeAll(async () => {
-    for (const path of ["../../sessions/registry.js", "../../calendar/privacy/marks.js", "../../calendar/privacy/requesters.js"]) importedModules.set(path, await import(path));
+    for (const path of ["../../sessions/registry.js", "../../calendar/privacy/marks.js", "../../calendar/privacy/requesters.js", "../../calendar/runs/store.js"]) importedModules.set(path, await import(path));
     todos.moved = await todoOn(s.opBoard, "Write the board paper");
     todos.removed = await todoOn(s.opBoard, "Tidy the draft");
     todos.kept = await todoOn(s.opBoard, "Review the contract");
