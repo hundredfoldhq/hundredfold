@@ -16,7 +16,7 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [x] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
       in P1. Record the size of its chunks and that the start-up download is the same (FR-022, SC-005).
 - [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
-- [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
+- [x] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
       Chromium, Firefox and Safari (FR-023). After T002. The editor's browser tests pass every time in all three: two could fail
       by chance when T002 landed (moving a block by its handle, typing in a canvas card).
 - [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from

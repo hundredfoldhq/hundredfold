@@ -346,7 +346,12 @@ React file.
 
 Instead each rule's subject gets `:where(<roots>, <roots> *)` (`styles/hold.ts`). All three engines apply it to inputs, and it
 adds nothing to a rule's weight. What `@scope` alone gives, the nearer scope winning a tie, the editor has no use for. The cost
-is a CSS parser in the editor's download, about 21 kB compressed (postcss for the rules, css-tree for the selectors).
+is a CSS parser in the editor's download (postcss for the rules, css-tree for the selectors): opening the editor now takes
+3.56 MB, 1.05 MB compressed, about 23 kB of that more than the table above.
+
+A root must not select by part of a `class` value. `[class*="..."]` among the roots made Chromium style everything under any
+element whose class changed again, the app's elements too: 100 ms on a note of 1,000 blocks. The one element that had nothing
+else to be found by is given a class of ours.
 
 **For later tasks**
 
