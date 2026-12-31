@@ -13,7 +13,7 @@ import { getWorkItem, type ListWorkItemsFilter, type WorkItem } from "../../work
 import { accountStandsForOperator, operatorMode, ownerRoleStandsForOperator } from "../operator-mode.js";
 import { notesCarried, privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { everyMarkedNote, privacyRows, type PrivacyRows } from "./marks.js";
-import { mayReadNote } from "../../notes/human/access.js";
+import { markedNoteReader } from "../../notes/human/access.js";
 import { employeeStanding, NOBODY, personalSlots, sessionStanding, type EmployeeStanding, type Starter } from "./personal-employees.js";
 import { asPerson, slotsOfPerson, type PersonInput } from "./request-person.js";
 import { requesterOf } from "./requesters.js";
@@ -216,6 +216,7 @@ export class Visibility {
   private readonly boards: Map<string, PrivateBoard>;
   private readonly answers = new Map<string, boolean>();
   private readonly noteAnswers = new Map<string, boolean>();
+  private noteReader: ((noteId: string) => boolean) | undefined;
   /** Whether some chat is marked by a note, read with the boards. */
   readonly noteMarked: boolean;
 
@@ -252,7 +253,7 @@ export class Visibility {
   canReadNote(noteId: string): boolean {
     let answer = this.noteAnswers.get(noteId);
     if (answer === undefined) {
-      answer = mayReadNote(this.db, this.reader, noteId);
+      answer = (this.noteReader ??= markedNoteReader(this.db, this.reader))(noteId);
       this.noteAnswers.set(noteId, answer);
     }
     return answer;

@@ -1,19 +1,25 @@
 /**
  * The editor itself. It is large, so this module is only ever reached through `loadNoteEditor`.
  */
+// First, so that its styles are ahead of the packages'.
+import './styles/editor-css'
 import { ColorScheme } from '@blocksuite/affine/model'
 import { DocModeExtension, EditorSettingExtension, ThemeExtensionIdentifier, type DocModeProvider } from '@blocksuite/affine/shared/services'
 import { BlockStdScope } from '@blocksuite/affine/std'
 import type { ExtensionType, Store } from '@blocksuite/affine/store'
 import { signal } from '@preact/signals-core'
+import { installPdfPolyfills } from '@/lib/pdf/polyfills'
+import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
-import './editor.css'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
 import { keepPastedAddresses } from './pasted-address'
+import { tellOfSlash } from './phone-keys'
+import { copyAndCut } from './copy-fallback'
 import { holdStill } from './read-only'
+import { useHeldStyles } from './styles/registry'
 import { openWorkspace } from './workspace'
 
 export interface NoteEditorOptions {
@@ -25,6 +31,12 @@ export interface NoteEditorOptions {
 }
 
 export interface NoteEditor {
+  /**
+   * Takes back, or does again, the last change made here. A phone's keyboard has no keys for either, so the screen
+   * has to offer them. A read-only note takes neither.
+   */
+  undo(): void
+  redo(): void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
   unmount(): void
 }
@@ -40,24 +52,6 @@ export interface NoteEditor {
 function textUndoManagers(host: HTMLElement, store: Store): Y.UndoManager[] {
   const texts = host.querySelectorAll<HTMLElement & { undoManager?: Y.UndoManager }>('rich-text')
   return [...texts].map((text) => text.undoManager).filter((manager) => manager !== undefined && manager !== store.history.undoManager) as Y.UndoManager[]
-}
-
-/** The theme's variables are on the page while at least one editor is. */
-let themeUsers = 0
-let themeStyle: HTMLStyleElement | null = null
-
-function useTheme(): () => void {
-  if (themeUsers++ === 0) {
-    themeStyle = document.createElement('style')
-    themeStyle.dataset.notesEditor = 'theme'
-    themeStyle.textContent = themeStyleSheet()
-    document.head.append(themeStyle)
-  }
-  return () => {
-    if (--themeUsers > 0) return
-    themeStyle?.remove()
-    themeStyle = null
-  }
 }
 
 function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionType[] {
@@ -80,7 +74,33 @@ function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionTy
   ]
 }
 
+/** The elements the editor is drawn in. */
+function frame(mode: 'page' | 'edgeless', dark: boolean) {
+  const host = document.createElement('div')
+  host.className = 'human-note'
+  host.dataset.theme = dark ? 'dark' : 'light'
+  const viewport = document.createElement('div')
+  viewport.className = mode === 'page' ? 'affine-page-viewport' : 'affine-edgeless-viewport'
+  const container = document.createElement('div')
+  container.className = mode === 'page' ? 'page-editor' : 'edgeless-editor-container'
+  viewport.append(container)
+  host.append(viewport)
+  return { host, container }
+}
+
+/** Puts the editor in the page, with what a phone's keyboard and clipboard need of it. */
+function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): void {
+  if (!std.store.readonly) tellOfSlash(host)
+  container.append(std.render())
+  copyAndCut(std, host)
+}
+
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
+  // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
+  // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
+  installPdfPolyfills()
+  // Before the editor's widgets mount: each looks for it once.
+  clipboardOverHttp()
   const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
   const workspace = openWorkspace(options.doc, storeExtensions)
   const { store } = workspace
@@ -91,16 +111,9 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
     throw new Error('This document holds no page to edit')
   }
 
-  const releaseTheme = useTheme()
-  const host = document.createElement('div')
-  host.className = 'human-note'
-  host.dataset.theme = options.dark ? 'dark' : 'light'
-  const viewport = document.createElement('div')
-  viewport.className = mode === 'page' ? 'affine-page-viewport' : 'affine-edgeless-viewport'
-  const container = document.createElement('div')
-  container.className = mode === 'page' ? 'page-editor' : 'edgeless-editor-container'
-  viewport.append(container)
-  host.append(viewport)
+  // The theme first, so that the rest can set a variable of it anew.
+  const releaseStyles = useHeldStyles(themeStyleSheet())
+  const { host, container } = frame(mode, options.dark)
   element.append(host)
 
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
@@ -109,10 +122,16 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   if (mode === 'edgeless') keepPastedAddresses(std)
   // After the above, so that a read-only note is asked first.
   if (options.readOnly) holdStill(std, host)
-  container.append(std.render())
+  render(std, host, container)
 
   let mounted = true
   return {
+    undo() {
+      if (mounted && !options.readOnly) store.undo()
+    },
+    redo() {
+      if (mounted && !options.readOnly) store.redo()
+    },
     unmount() {
       if (!mounted) return
       mounted = false
@@ -122,7 +141,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       host.remove()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
-      releaseTheme()
+      releaseStyles()
     },
   }
 }

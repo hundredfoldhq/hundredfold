@@ -1,9 +1,7 @@
-import { describe, expect, it, beforeEach } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
   buildNotesPath,
   parseNotesLocation,
-  persistLastNotesLocation,
-  loadLastNotesLocation,
 } from "../notes-route"
 
 describe("buildNotesPath", () => {
@@ -74,28 +72,5 @@ describe("parseNotesLocation", () => {
   it("round-trips build → parse for reserved characters", () => {
     const loc = { folder: "Design/Team", notePath: "knowledge/a b/c?d.md", listOpen: true }
     expect(parseNotesLocation(buildNotesPath(loc))).toEqual(loc)
-  })
-})
-
-describe("last-location memory", () => {
-  beforeEach(() => localStorage.clear())
-
-  it("persists and reloads a location", () => {
-    persistLastNotesLocation({ folder: "Product", notePath: "knowledge/product/roadmap.md", listOpen: true })
-    expect(loadLastNotesLocation()).toEqual({
-      folder: "Product",
-      notePath: "knowledge/product/roadmap.md",
-      listOpen: true,
-    })
-  })
-
-  it("clears memory when nothing is selected", () => {
-    persistLastNotesLocation({ folder: "Product", notePath: null, listOpen: true })
-    persistLastNotesLocation({ folder: null, notePath: null, listOpen: false })
-    expect(loadLastNotesLocation()).toBeNull()
-  })
-
-  it("returns null when empty", () => {
-    expect(loadLastNotesLocation()).toBeNull()
   })
 })

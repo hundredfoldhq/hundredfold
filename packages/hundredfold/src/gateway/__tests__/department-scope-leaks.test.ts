@@ -177,6 +177,22 @@ describe("D's session list and searches", () => {
   });
 });
 
+describe("D's message search and a note", () => {
+  it("finds nothing in a chat of D that read a note the asker may not read", async () => {
+    const { createSession, insertMessage } = await import("../../sessions/registry.js");
+    const { clearNotes, makeNote, markNote } = await import("../../calendar/__tests__/note-marks-fixture.js");
+    const db = (await import("../../shared/db.js")).initDb();
+    const self = await sessionOf("side-dev");
+    const noted = createSession({ engine: "claude", source: "web", sourceRef: "web:loquat:noted", employee: "side-qa" });
+    const open = createSession({ engine: "claude", source: "web", sourceRef: "web:loquat:open", employee: "side-qa" });
+    for (const session of [noted, open]) insertMessage(session.id, "user", "the loquat inventory");
+    markNote(db, noted.id, makeNote(db, { owner: "user:usr_somebody_else" }));
+    const found = await as(self.id)("GET", "/api/search/messages?q=loquat");
+    clearNotes(db);
+    expect(found.body.results.map((hit: { sessionId: string }) => hit.sessionId)).toEqual([open.id]);
+  });
+});
+
 describe("the redaction leaves the department's own words alone", () => {
   it("returns a Note path that contains an outside Todo id as written, and still hides an outside id that stands alone", async () => {
     const theirs = workItems.createWorkItem({ title: "theirs" });

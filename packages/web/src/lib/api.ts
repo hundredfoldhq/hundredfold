@@ -6,6 +6,7 @@ import type { TodoStopCauseWire } from "@/lib/parked"
 import type { DecisionWire } from "@/lib/decision-wire"
 import type { TodoDispatchWire } from "@/lib/session-tree-api"
 import type {
+  HumanNote,
   CreateNoteInput,
   NoteDocumentResponse,
   NotesListResponse,
@@ -793,6 +794,8 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
+  listHumanNotes: () => get<{ notes: HumanNote[] }>("/api/human-notes"),
+  restoreHumanNote: (id: string) => post<unknown>(`/api/human-notes/${encodeURIComponent(id)}/restore`),
   getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; workGrantsEnabled?: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */

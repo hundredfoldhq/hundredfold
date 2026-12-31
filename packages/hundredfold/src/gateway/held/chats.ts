@@ -2,7 +2,7 @@ import { inheritNoteMarks, markedNotes, recordNoteMarks } from "../../calendar/p
 import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
 import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
 import { runOwner } from "../../calendar/privacy/run-sessions.js";
-import { mayReadNote } from "../../notes/human/access.js";
+import { mayReadMarked } from "../../notes/human/access.js";
 import { agentReadableContent } from "../../shared/full-message.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { getMessages, getSession, listChildSessions } from "../../sessions/registry.js";
@@ -57,7 +57,7 @@ function givenWords(held: HeldContext, sessionId: string): boolean {
   if (sessionId === held.session.id) return true;
   const notes = markedNotes(held.db, [sessionId]);
   const reader = { kind: "session" as const, sessionId: held.session.id, employee: held.session.employee ?? null };
-  if (!notes.every((note) => mayReadNote(held.db, reader, note))) return false;
+  if (!notes.every((note) => mayReadMarked(held.db, reader, note))) return false;
   recordNoteMarks(held.db, held.session.id, notes);
   return true;
 }

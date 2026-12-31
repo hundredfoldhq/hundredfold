@@ -82,17 +82,26 @@ function putHandoffCard(parentSessionId: string, input: DelegationAnnouncement):
   }
 }
 
+declare const BRIEFED: unique symbol;
+/**
+ * A delegate that has been given the note marks its brief carries. Only {@link handOnDelegation} makes one, and what stores a
+ * brief asks for one, so that leaving the hand-on out does not compile.
+ */
+export type Briefed = Session & { readonly [BRIEFED]: true };
+
 /**
  * The task is the calling chat's words, so every chat that gets them takes its note marks: the delegate, and the chat named as
  * parent, whose card quotes the title. The delegate takes its parent's as well. Written before the task is stored anywhere, or
  * in the same write.
  */
-export function handOnDelegation(caller: string | undefined, parentSessionId: string | undefined, delegate: string): void {
+export function handOnDelegation(caller: string | undefined, parentSessionId: string | undefined, delegate: Session): Briefed {
   const db = initDb();
-  if (parentSessionId) inheritNoteMarks(db, parentSessionId, delegate);
-  if (!caller) return;
-  inheritNoteMarks(db, caller, delegate);
-  if (parentSessionId) inheritNoteMarks(db, caller, parentSessionId);
+  if (parentSessionId) inheritNoteMarks(db, parentSessionId, delegate.id);
+  if (caller) {
+    inheritNoteMarks(db, caller, delegate.id);
+    if (parentSessionId) inheritNoteMarks(db, caller, parentSessionId);
+  }
+  return delegate as Briefed;
 }
 
 /** The card, the skip-level manager's visibility, and the Todo cache signal. */
@@ -142,7 +151,7 @@ export function claimHeldBy(workItemId: string, session: Session): RouteTodoClai
 
 export type LandInLiveSessionInput = {
   workItem: WorkItem;
-  session: Session;
+  session: Briefed;
   employeeName: string;
   delegateEmployee: Employee | undefined;
   claim: RouteTodoClaim;

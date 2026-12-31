@@ -67,6 +67,8 @@ function print(node: Node): string {
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 const COMPARES = new Set(["===", "!==", "==", "!="]);
 const TESTS = new Set(["startsWith", "endsWith", "includes", "indexOf", "match", "matchAll", "search", "localeCompare"]);
+/** Array methods whose callback is handed one of the array's own values. */
+const EACH = new Set(["some", "every", "find", "findIndex", "findLast", "filter", "map", "flatMap", "forEach", "reduce"]);
 
 /** The names a pattern binds. */
 function bound(pattern: Node | null | undefined): string[] {
@@ -77,6 +79,12 @@ function bound(pattern: Node | null | undefined): string[] {
   if (pattern.type === "ArrayPattern") return (pattern.elements as Node[]).flatMap(bound);
   if (pattern.type === "ObjectPattern") return (pattern.properties as Node[]).flatMap((property) => bound((property.value ?? property.argument) as Node));
   return [];
+}
+
+/** The names an object pattern takes a `pathname` under: `const { pathname: p } = url`. */
+function pathKeys(pattern: Node | null | undefined): string[] {
+  if (pattern?.type !== "ObjectPattern") return [];
+  return (pattern.properties as Node[]).flatMap((property) => (property.key && print(property.key as Node) === "pathname" ? bound(property.value as Node) : []));
 }
 
 /** Whether an expression is, or is cut from, the path of a request. */
@@ -107,12 +115,38 @@ function fromPath(node: Node | null | undefined, names: ReadonlySet<string>): bo
 }
 
 function scan(file: string, program: acorn.Program, into: Inventory): void {
-  /** A function's own names: a parameter is the path where it is called one, and hides an outer one where it is not. */
+  /** The callbacks that are handed a part of a path, one at a time. */
+  const handedParts = new Set<Node>();
+  /**
+   * A function's own names: a parameter is the path where it is called one, or is what a part of a path is handed to, and
+   * hides an outer one where it is not.
+   */
   const within = (node: Node, names: Set<string>): Set<string> => {
     if (!FUNCTIONS.has(node.type)) return names;
     const scope = new Set(names);
-    for (const name of (node.params as Node[]).flatMap(bound)) takes(scope, name, PATH_NAMES.has(name));
+    const params = node.params as Node[];
+    const taken = new Set([...params.flatMap(pathKeys), ...(handedParts.has(node) ? params.flatMap(bound) : [])]);
+    for (const name of params.flatMap(bound)) takes(scope, name, PATH_NAMES.has(name) || taken.has(name));
     return scope;
+  };
+  /** What a node does with the names that hold a path, before anything inside it is read. */
+  const follow = (node: Node, scope: Set<string>): void => {
+    // One with nothing given to it, a loop's variable among them, is left as whoever gives it something leaves it.
+    if (node.type === "VariableDeclarator" && node.init) {
+      const under = pathKeys(node.id as Node);
+      for (const name of bound(node.id as Node)) takes(scope, name, PATH_NAMES.has(name) || under.includes(name) || fromPath(node.init as Node, scope));
+    }
+    if (node.type === "AssignmentExpression" && fromPath(node.right as Node, scope)) for (const name of bound(node.left as Node)) scope.add(name);
+    if (node.type === "ForOfStatement" && fromPath(node.right as Node, scope)) {
+      const left = node.left as Node;
+      for (const one of left.type === "VariableDeclaration" ? (left.declarations as Node[]).map((each) => each.id as Node) : [left]) {
+        for (const name of bound(one)) scope.add(name);
+      }
+    }
+    const callee = node.type === "CallExpression" ? node.callee as Node : undefined;
+    if (callee?.type === "MemberExpression" && EACH.has(print(callee.property as Node)) && fromPath(callee.object as Node, scope)) {
+      for (const argument of node.arguments as Node[]) if (FUNCTIONS.has(argument.type)) handedParts.add(argument);
+    }
   };
   const takes = (scope: Set<string>, name: string, path: boolean): void => {
     if (path) scope.add(name);
@@ -121,14 +155,13 @@ function scan(file: string, program: acorn.Program, into: Inventory): void {
 
   const visit = (node: Node, names: Set<string>): void => {
     const scope = within(node, names);
+    // A loop's variable is named before its `of`: both are followed before either is read.
+    follow(node, scope);
     const text = stringOf(node);
     // A path has no space in it: what does is a sentence about one.
     if (text !== null && PATH.test(text) && !/\s/.test(text)) into.literals.push({ value: text, file });
     const regex = node.type === "Literal" ? (node.regex as { pattern: string; flags: string } | undefined) : undefined;
     if (regex && PATH_PATTERN.test(regex.pattern)) into.patterns.push({ value: regex.pattern, flags: regex.flags, file });
-    if (node.type === "VariableDeclarator") {
-      for (const name of bound(node.id as Node)) takes(scope, name, PATH_NAMES.has(name) || fromPath(node.init as Node, scope));
-    }
     decide(node, scope);
     for (const child of childrenOf(node)) if (child && typeof (child as Node).type === "string") visit(child as Node, scope);
   };
@@ -141,13 +174,18 @@ function scan(file: string, program: acorn.Program, into: Inventory): void {
       const regex = other.type === "Literal" ? (other.regex as { pattern: string } | undefined) : undefined;
       return (text !== null && PATH.test(text)) || (!!regex && PATH_PATTERN.test(regex.pattern));
     };
+    // What a function of the file's own makes of a path is compared as the path is: `tail(pathname) === "peek"`.
+    const madeOfIt = (value: Node): boolean => value.type === "CallExpression" && (value.callee as Node).type === "Identifier"
+      && (value.arguments as Node[]).some((argument) => fromPath(argument, names));
     if (node.type === "BinaryExpression" && COMPARES.has(node.operator as string)) {
       const [left, right] = [node.left as Node, node.right as Node];
       for (const [value, other] of [[left, right], [right, left]] as const) {
         const nothing = print(other) === "null" || print(other) === "undefined" || print(other) === '"undefined"';
-        if (fromPath(value, names) && !nothing && !spelled(other) && value.type !== "UnaryExpression") { note(); return; }
+        if ((fromPath(value, names) || madeOfIt(value)) && !nothing && !spelled(other) && value.type !== "UnaryExpression") { note(); return; }
       }
     }
+    // TABLE[part]: a handler picked out of a table by a piece of the path.
+    if (node.type === "MemberExpression" && node.computed && fromPath(node.property as Node, names) && !fromPath(node.object as Node, names)) note();
     if (node.type === "SwitchStatement" && fromPath(node.discriminant as Node, names)) {
       for (const one of node.cases as Node[]) if (one.test) into.decisions.push({ file, text: `case ${print(one.test as Node)} of ${print(node.discriminant as Node)}` });
     }
@@ -164,7 +202,6 @@ function scan(file: string, program: acorn.Program, into: Inventory): void {
     }
     // matchRoute(pattern, path), where the pattern is not written there.
     if (print(callee) === "matchRoute" && args[0] && !spelled(args[0])) note();
-    // TABLE[part]
   };
 
   visit(program as unknown as Node, new Set(PATH_NAMES));

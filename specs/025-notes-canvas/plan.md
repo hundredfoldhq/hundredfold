@@ -71,7 +71,7 @@ Lines verified against `origin/main` at `f993af87d`. `G/` = `packages/hundredfol
 | `G/accounts/member-sockets.ts:26` | `addGuarded`: a member's socket that closes when a permission goes | **reused** as it is |
 | `G/accounts/member-router.ts:32` | the only sockets a member may open | gains the note socket |
 | `G/accounts/member-calendar-routes.ts:234` | members are told Notes is off | answers with the real setting |
-| `G/sessions/file-registry.ts:66` | the shared file store, whose list is unfiltered | **rejected** for a note's pictures (FR-032) |
+| `G/sessions/file-registry.ts:66` | the shared file store | **rejected** for a note's pictures (FR-032) |
 | `G/backup/coverage.ts:23`, `:85` | what a backup saves; `registry.db` is in it | one new row, for pictures |
 | `G/accounts/users.ts:144` | removing an account | also settles its notes |
 | `W/routes/notes/note-editor.tsx:332` | today's editor | **unchanged**, for agent notes. Its reading view shows a human note while the editor loads |
@@ -139,14 +139,45 @@ is written from the names the editor asks for (about 200), and no value is copie
 
 ### P3. The editor's styles are held inside it
 
-The editor has bare rules such as `input`, which changed our own search box. At build time its CSS is wrapped in
-`@scope (.human-note)`, and the styles Lit adds at run time are wrapped as they are added. A shadow root was considered:
-selection inside one still differs between browsers. An iframe would cut off menus, shortcuts and dictation.
+The editor has bare rules such as `input`, which changed our own search box. Each rule's subject is narrowed to the
+editor's roots, `input:where(<roots>, <roots> *)`, which keeps its specificity. One function does it, in the build for the
+editor's style files and in the browser for the styles its packages add as they run, and those are on the page only while an
+editor is open. The roots are the editor's own element and the few places its packages put things elsewhere. CSS `@scope` was
+planned and is not used: research section 7 has why. A shadow root was considered: selection inside one still differs between
+browsers. An iframe would cut off menus, shortcuts and dictation.
 
 ### P4. One live document in the gateway
 
 Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
 within 250 ms. After a crash, an open page sends again whatever the gateway lacks.
+
+Every write goes through one place (`live.ts`):
+
+- **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
+  `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. The only shared
+  types are maps, lists and texts, none inside a text, and there are no bytes or big integers. Each type holds only what
+  it is written with, and every value can be written again, as a copy or an undo does. Nothing later work could not do is
+  taken: lists and objects, and shared types in one another, stop 64 deep, no writer's number or count passes 2^32, and a
+  note takes 20,000 writers, one for each time a page loads it and types. One update from a page is 8 MB at most, as much
+  as a note may be stored, so that bringing back all a note held is not refused for its size. It brings at most 32 new
+  writers for one connection, and no update brings more than 5,000 pieces of lists that each go on from the last. A log
+  row merges little, so that loading keeps to the same. A repair takes time in line with the size of the note. A note's
+  words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and an undo, a restore, a
+  repair and forwarded words pass. A refused update is taken out by loading the note afresh. Nothing more is taken from
+  its connection, as a later update can build on it or delete what it was to replace: the connection is closed and the
+  page reloads before it writes.
+- **A database that fails costs nothing.** A note is discarded only when its row is gone or purged. Otherwise what is not
+  written is kept and written when it can be. A note that cannot be loaded again is served to nobody, and is loaded as
+  soon as it can be; meanwhile a page is answered `busy` and keeps its document.
+- **One at a time.** An update that needs something the note does not have yet is not handed to Yjs, which would keep it
+  uncollected: it waits in memory, is never stored or sent, and is applied by itself, with its own mark, when it fits. Only
+  so much waits for one connection, and none that lacks what more than 256 writers wrote. What waits is dropped with its connection, or when its person may no longer edit.
+- **What the document made of it.** The log and every listener get what the document emitted, never the bytes that came in.
+  An update sent again can hold words that have been removed since, and that somebody given access since must not get.
+- **Code is committed before anybody hears it.** An agent's save, an undo, a restore, a repair and forwarded words are
+  committed first. A commit outlives the gateway being killed, not the machine losing power. Otherwise, after a crash, another page would send them back in under its person's name. For typing that
+  gap stays, up to 250 ms: a stated limit.
+- **One writer for code.** Code writes under one client id for as long as the note is loaded, and a new one at each load.
 
 A page keeps the updates the gateway has not confirmed, in memory only, and on return sends them one by one in the order they
 were made. The usual Yjs sync follows, for anything still missing. That sync alone would send a long offline run as one
@@ -160,16 +191,80 @@ gateway as separate updates and undoes exactly; the connection drops half way th
 - Who made a change is decided by the connection it came in on, never by what the page says. The gateway writes the name
   shown beside a cursor.
 - A viewer's connection can read only: anything it sends to the document is dropped, and the page is told.
+- Changes merged from several people can leave the tree broken: a block listed twice or nowhere, a loop, a child that is
+  gone. Only the gateway repairs it. After a change to the tree it looks (`findBreaks`), looks again 2 seconds later, and
+  repairs only the blocks broken both times in the same way (`stillBroken`, `repairTree`), because one person's action can
+  arrive in two halves. Nothing reads or keeps a half-done note: an agent's read, an agent's save, a version and a fold wait
+  until the tree is sound or repaired, 2 seconds at most. If it is still broken then, a read and a version take a mended
+  copy, a fold waits for another time, and a save is turned away as busy, because a save of a mended copy would carry the
+  mending as part of the agent's change. An agent asks `access.ts` again after the wait. Pages get every update at once. The
+  repair writes nothing on a sound tree, is its own transaction, and is not in the history.
 
 ### P5. One record of a change does undo, for people and agents
 
-Each change stores which characters it put in, what it took out and from where, and the old values of what it set. Undo
-removes the characters that are still there, puts back what was taken out, and restores a value only if it is still the one
-that change set. Others' later typing is untouched. Tested in 2,000 random rounds with somebody typing before and after: none
-wrong. That test covered text in one block. Adding, moving and deleting whole blocks is the first task of the live document,
-before anything is built on it.
+Each change stores which characters it put in, what it took out and from where, and the old values of what it set.
+`changes.ts` undoes one in either of two ways, the same one for the whole change.
+
+- **Put back.** Where everything the change altered is still as it left it (the same characters, not only the same words;
+  other people may have edited everything else, down to the next cell of a table or the next shape of the canvas), undo
+  writes what was there before, into the same text objects. It is exact, needs no mark, and so is the undo of that undo.
+  So one person alone on a note gets exactly the note back, as long as its block tree is sound and nothing they altered
+  holds a list of maps or texts. Undoing that undo has one exception on a canvas: the editor deletes a frame without the
+  connectors on the shapes in it, and such a shape then stays, reported (T040 has our page take the connectors too).
+- **By the rules.** Where somebody else has touched any of it, undo removes the characters that are still there, puts back
+  what was taken out, and restores a value only if it is still the one that change set. Others' later typing is untouched.
+  The rules are written at the top of `changes.ts`, and checked against a plain model, 2,000 random rounds for each kind.
+
+For the first, the record also holds what the change altered as it was, and a short print of how it left those same
+things. The recorder
+watches the whole document from a change's first transaction until the change is closed, so that it sees anybody else
+writing in the same block meanwhile: anywhere the change wrote, also in what it has since taken out again. Every sequence of up to four edits by one person, and 8,000 random rounds each with
+one person and with others editing beside, are exact.
+
+By either way, a thing the change added goes only if nothing of anybody else's hangs on it, and otherwise stays and is
+reported as `kept`: a table's row or column while a cell of it has words, a shape while a connector ends on it or a group
+or mind map lists it, a mind map's node while another hangs under it. What stays keeps the size and colour the change left
+it with. If the change took such a thing out again itself, others' words in it come back, and the thing with them. A colour or a width alone goes with its row. A
+frame takes in what lies inside it by itself, so it is no reason to keep anything: what goes is taken off its list.
 
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.
+A person's change closes only once the tree is sound, or after the repair.
+
+What follows about copies matters only for the second way.
+
+Text that a split, a join or a change of kind copies to another block is followed to where it was copied, so that others'
+typing in it is kept. A copy is looked for only in an update marked as one action, and only in the shapes the editor makes,
+character for character (`change-match.ts`); nothing is guessed from likeness. So an exact undo by this way relies on one
+marked update for each thing a person does, and keeping what others wrote does not: with no mark nothing is taken for a
+copy, which at worst brings deleted text back or leaves the change's own standing. Only a page sets the mark, for what one input event did
+(T031), and the gateway passes it on only for that update alone (T022). An agent's save and whatever else arrives are never
+marked. What the gateway writes itself states what it copied.
+
+The gateway takes a mark as given, since it cannot see what one input event did. A mark on an update that holds more than
+one action costs the text written in that update, with one exception: if the same update also moves another person's words
+onto a spot where they spell a copy of a third text, an undo of that third text takes them. Whoever can send such an update
+could delete those words outright. The undo that takes them can itself be undone, and a version kept since they were
+written holds them.
+
+So an undo is given `later`: everything recorded after the change, which is other changes, undos, restores, repairs and a
+change still being typed. It says what it could not take back: a block kept or moved because others used it, one that is
+gone, a setting somebody else has changed since, and text that is back although somebody has deleted it since from what may
+have been a copy. The rules are written at the top of `changes.ts`.
+
+Two limits, both of the second way:
+
+- What was taken out goes back after the character that stood before it. If that was copied elsewhere and erased there, the
+  words can come back inside a word, and the undo reports the block as `kept`.
+- Typing over a selection that spans blocks, and pasting several paragraphs over one, say nothing of where the rest of the
+  last block went. Undo brings that block back whole and others' words stay, but what they deleted from it since comes
+  back too. A page could state the copy itself if this turns out to matter.
+
+An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
+`live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most, then goes ahead either way. Whether the
+caller may still undo is asked after the wait, right before it writes.
+
+The record of a change still being typed is written in the same transaction as its updates, so that a gateway that stops
+keeps both or neither.
 
 ### P6. Agents: same tools, a different address
 

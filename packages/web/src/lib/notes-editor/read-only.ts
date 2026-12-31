@@ -4,6 +4,7 @@
  * the events that lead to an edit are refused before any part of the editor sees them.
  */
 import type { BlockStdScope } from '@blocksuite/affine/std'
+import { InteractivityIdentifier } from '@blocksuite/affine/std/gfx'
 
 /** What leads to an edit. Selecting, copying and scrolling do not pass this way, or are let through below. */
 const EDITS = new Set(['keyDown', 'beforeInput', 'paste', 'cut', 'drop'])
@@ -21,6 +22,10 @@ export function holdStill(std: BlockStdScope, host: HTMLElement): void {
     if (EDITS.has(name) && !harmless(context.get('defaultState').event)) return
     run.call(std.event, name, context, runners)
   }
+  // Dragging what is selected on a canvas moves it, and the canvas asks the note nothing before it does. A drag also
+  // selects, so it is the moving itself that is refused.
+  const canvas = std.getOptional(InteractivityIdentifier)
+  if (canvas) Object.assign(canvas, { handleElementMove: () => {}, handleElementResize: () => {}, handleElementRotate: () => {} })
   // Some parts listen on the page for themselves: a frame's title for the second click, the file blocks for a drop.
   host.addEventListener('dblclick', (event) => event.stopPropagation(), { capture: true })
   host.addEventListener('drop', (event) => {

@@ -112,6 +112,16 @@ const writersOn = (...ids: string[]): string[] => h.db.prepare(
      OR (kind = 'comment' AND ref IN (SELECT id FROM work_item_comments WHERE work_item_id IN (SELECT value FROM json_each(?)))) ORDER BY person`,
 ).pluck().all(JSON.stringify(ids), JSON.stringify(ids)) as string[];
 
+/** What each chat can do with an open note of the operator's. */
+async function withOpenNote(ids: string[]): Promise<Record<string, string>> {
+  const { noteAccess } = await import("../access.js");
+  const note = `lifecycle${String(Math.random()).slice(2, 9)}`;
+  h.db.prepare(`INSERT INTO human_notes (id, owner, title, folder, open_to_company, locked, created_at, updated_at, updated_by)
+    VALUES (?, '@operator', 't', '', 1, 0, 'x', 'x', 'test')`).run(note);
+  return Object.fromEntries(ids.map((id) => [id, noteAccess(h.db, { kind: "session", sessionId: id, employee: null }, note)]));
+}
+const every = (ids: string[], access: string): Record<string, string> => Object.fromEntries(ids.map((id) => [id, access]));
+
 const deliveryKinds = (ids: string[]): string[] => h.db.prepare(
   "SELECT DISTINCT delivery_kind FROM callback_deliveries WHERE target_session_id IN (SELECT value FROM json_each(?))",
 ).pluck().all(JSON.stringify(ids)) as string[];
@@ -125,6 +135,7 @@ describe("the ordinary life of a Todo", () => {
     expect(Object.fromEntries(made.map((id) => [id, behind(id)]))).toEqual(Object.fromEntries(made.map((id) => [id, ["@operator"]])));
     // And no sentence written on either Todo counts as anybody else's.
     expect(writersOn(todo, child).filter((writer) => writer !== "nobody")).toEqual(["@operator"]);
+    expect(await withOpenNote(made)).toEqual(every(made, "edit"));
   });
 
   it("has a member behind each chat that could have read their one comment", async () => {
@@ -132,6 +143,7 @@ describe("the ordinary life of a Todo", () => {
     expect(made.length).toBeGreaterThanOrEqual(2);
     expect(Object.fromEntries(made.map((id) => [id, behind(id)])))
       .toEqual(Object.fromEntries(made.map((id) => [id, ["@operator", memberSlot()].sort()])));
+    expect(await withOpenNote(made)).toEqual(every(made, "none"));
   });
 });
 

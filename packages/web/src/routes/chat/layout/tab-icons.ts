@@ -6,6 +6,7 @@ import { appRow } from '@/apps/directory'
 import { fileTypeHint } from '@/lib/file-type-hints'
 import { fileTypeIcon } from '@/lib/file-type-icon'
 import { fileTabTitle, parseFileTabId } from './file-tab'
+import { NOTE_ICONS } from '@/routes/notes/note-icon'
 import { parseViewTabId } from './view-tab'
 
 /** The glyph for each of the registry's icon names (components/shell/tabs/registry.ts): a page's is its rail entry's. */
@@ -13,6 +14,7 @@ const TAB_ICONS: Record<TabIconName, IconComponent> = {
   chat: MessageSquare, console: Terminal, 'new-chat': SquarePen, file: FileText, view: Image, todo: ListTodo,
   'todo-board': Layers, board: Layers, todos: ListChecks, calendar: Calendar, subagent: Bot, settings: Settings, org: Users, cron: Clock, limits: Gauge, statistics: ChartBar,
   notes: NotebookPen, 'auto-dispatch': Rocket, work: Layers3, hooks: Workflow, logs: Activity, skills: Zap, 'custom-app': Puzzle,
+  'note-page': NOTE_ICONS.page, 'note-canvas': NOTE_ICONS.canvas, 'note-markdown': NOTE_ICONS.markdown,
 }
 
 /**

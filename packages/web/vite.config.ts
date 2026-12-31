@@ -7,10 +7,11 @@ import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
 import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
 import { swapFunctions } from '../hundredfold/scripts/swap-functions.mjs'
+import { notesEditorStyles } from './vite.notes-editor-styles'
 
 /**
  * What it takes to compile the notes editor (`@blocksuite/*`), which is published as TypeScript source with its
- * styles in `.css.ts` files. Its classes are written for class fields that are assigned after a constructor's
+ * styles in `.css.ts` files. Its styles are held inside the editor on the way through. Its classes are written for class fields that are assigned after a constructor's
  * parameter properties, so its files, and only its files, are compiled that way; its decorators are lowered here
  * too, since Rollup cannot read them.
  */
@@ -43,7 +44,7 @@ export function notesEditorSources(): PluginOption[] {
     enforce: 'pre',
     resolveId: (source) => (source === 'shiki' ? path.resolve(__dirname, 'src/lib/notes-editor/shiki.ts') : null),
   }
-  return [swaps, blankAffineLogos(), lower, lodashGlobal, highlighter, vanillaExtractPlugin()]
+  return [swaps, blankAffineLogos(), notesEditorStyles(), lower, lodashGlobal, highlighter, vanillaExtractPlugin()]
 }
 
 /**

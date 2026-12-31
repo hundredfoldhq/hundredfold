@@ -14,6 +14,8 @@ export type Group = "checked" | "nothing" | "unasked";
 
 export interface RouteEntry { group: Group; why: string }
 
+const because = (why: string, routes: string): Array<[string, string]> => routes.trim().split(/\s+/).map((route) => [route, why]);
+
 const list = (group: Group, why: string, routes: string): Array<[string, RouteEntry]> =>
   routes.trim().split(/\s+/).map((route) => [route, { group, why }]);
 
@@ -155,7 +157,10 @@ export const canonical = (path: string): string => path.split("?")[0]!
  * it, and an id there hands over nothing of it (private-mark-recorder.ts). Its words and title are still searched for.
  */
 export const ID_IS_A_REFERENCE: ReadonlySet<string> = new Set([
-  "/api/work-items/:", "/api/cron",
+  "/api/work-items", "/api/work-items/:", "/api/work-items/:/sessions", "/api/cron", "/api/calendar/runs/:",
+  // What a chat waits on lists a child that is not the asker's to read by its id, state and times, with no title, agent or
+  // Todo (session-waits.ts).
+  "/api/sessions/:/waits",
   // Owners are told what a member's chats cost and which employee ran, each by its id, and never a title or a word (run-sessions.ts).
   "/api/people/:/employee-chats",
 ]);
@@ -177,6 +182,35 @@ export const NOT_WRITTEN: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Routes on which nothing sent here by somebody let in gets past the refusal, or finds anything there to answer: each
+ * with why. What is searched of such a route is its refusals alone.
+ */
+export const NOT_REACHED: Readonly<Record<string, string>> = Object.fromEntries([
+  ...because("it asks for a secret nobody here holds: a one-time grant or code, a password, or the word an engine or its hook is given", `
+    /api/auth/bootstrap /api/auth/login /api/auth/pair /api/internal/held/tools-served /api/internal/hook /mcp`),
+  ...because("it answers only a chat that proves which it is, in a turn, a run, a walk or a call of its own", `
+    /api/board-walk/turn/: /api/calendar/run-turn/context /api/calendar/run-turn/submit /api/compactions /api/decisions
+    /api/decisions/:/withdraw /api/heartbeats /api/heartbeats/: /api/voice/end /api/member/decisions/:/answer`),
+  ...because("the board member here may not: their role on that board does not allow it, or it is done on their own board only", `
+    /api/member/boards/:/employees /api/member/boards/:/employees/: /api/member/boards/:/invites
+    /api/member/boards/:/invites/: /api/member/boards/:/members /api/member/boards/:/members/: /api/member/boards/:/privacy
+    /api/member/boards/:/projects /api/member/todos/:/assign /api/member/todos/:/deadline-fixes /api/member/todos/:/start`),
+  ...because("it names a record the test does not make, so only its refusals are searched", `
+    /api/boards/:/invites/: /api/calendar/blocks/: /api/calendar/busy/: /api/calendar/changes/:/undo /api/calendar/events/:/:
+    /api/calendar/events/:/:/todo /api/calendar/occurrences/:/skip /api/calendar/series/: /api/connectors/:/qr
+    /api/connectors/:/send /api/hooks/:/enabled /api/member/employees/: /api/member/projects/:
+    /api/member/projects/:/archive /api/member/projects/:/unarchive /api/member/todos/:/attachments/:
+    /api/people/:/employee-chats/:/stop /api/people/:/employee-chats/stop /api/people/:/reset-link /api/people/invites/:
+    /api/personal-employees/: /api/projects/: /api/projects/:/archive /api/projects/:/unarchive /api/sprints/:
+    /api/sprints/:/start /api/work-items/:/attachments/:`),
+  ...because("starting a shell would be its one answer, so no write is sent to it", "/api/terminals"),
+  ...because("the start of the addresses under it, and nothing of its own", "/api/auto-dispatch"),
+]);
+
+/** Events a long or a slow run stays up long enough to hear, and a short one does not. */
+export const EVENTS_SENT_LATE: readonly string[] = ["config:reloaded", "cron:run-finished"];
+
+/**
  * The live events nothing here sets off, each with why. Every other one the shared contract names has to be heard by
  * somebody, and no frame heard by somebody who may not read the note may hold a planted word or a marked chat.
  */
@@ -186,5 +220,6 @@ export const EVENTS_NOT_DRIVEN: Readonly<Record<string, string>> = Object.fromEn
   ["chat:delta", "a turn of a board member's own chat sends it, to that member alone"],
   ...["hooks:run", "apps:changed", "app:notice", "work-grants:changed", "voice:install"]
     .map((event) => [event, "nothing that sends it is set up here: no hook, app, work host or speech install. It names no chat"]),
-  ...["config:reloaded", "cron:run-finished"].map((event) => [event, "sent later than the test waits. It names no chat"]),
+  ...EVENTS_SENT_LATE.map((event) => [event, "sent later than a short run waits. It names no chat"]),
+  ["human-notes:changed", "nothing in the gateway sends it yet. Whatever serves the live document has to have it heard here"],
 ]);

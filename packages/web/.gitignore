@@ -2,5 +2,6 @@
 out
 out-app-frame
 out-notes-editor
+out-notes-editor-overlay
 dist
 node_modules

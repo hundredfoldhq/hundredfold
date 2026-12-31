@@ -33,7 +33,8 @@ export const combinedDarkCssVariables: AffineCssVariables = allVariables(darkPal
 
 /**
  * The variables as a stylesheet. It names the app's tokens, which already differ between light and dark, so one
- * block serves both. On the root, because the editor puts its menus on the body.
+ * block serves both. It is written for the root, as the package's is, and on its way into the page that comes to mean
+ * the editor's element and whatever it puts elsewhere, such as its menus on the body (`../styles`).
  */
 export function themeStyleSheet(): string {
   const declarations = Object.entries(allVariables(stylePalette)).map(([name, value]) => `  ${name}: ${value};`)

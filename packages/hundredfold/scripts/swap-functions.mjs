@@ -5,6 +5,13 @@
  * The build fails when a function cannot be found, and when a copy of its file was bundled without the swap, so a new
  * version of a package cannot bring an original back unnoticed. Web workers are bundled by a build of their own,
  * which needs the plugin too.
+ *
+ * Three swaps are for another reason, holding the notes editor's styles inside the editor: its components put theirs on
+ * the page as they are defined, and are made to hand them to the code that holds them; the canvas's toolbar writes a
+ * `<style>` of its own, which is held on the way in; and the one element the editor puts on the page with nothing to
+ * know it by is given a class.
+ *
+ * The last ones mend faults of the packages' own, which nothing outside them reaches.
  */
 import fs from "node:fs";
 
@@ -258,6 +265,73 @@ export const SWAPS = [
     closing: "\n}\n",
     module: "letter-label.ts",
     ours: (from) => ({ import: `import { letterLabel as number2letter } from ${from};`, body: "" }),
+  },
+  // Where a component's styles would go on the page. In a shadow root they are put by other code, which stays.
+  {
+    package: "std",
+    file: "view/element/shadowless-element",
+    name: "finalizeStyles",
+    declaration: "    elementStyles.forEach((s: CSSResultOrNative) => {",
+    closing: "\n    });\n",
+    module: "held-lit-styles.ts",
+    ours: (from) => ({ import: `import { addLitStyle } from ${from};`, body: "    elementStyles.forEach(addLitStyle);\n" }),
+  },
+  // The tip a table puts on the body while rows or columns are dragged out, which its styles must reach.
+  {
+    package: "affine-block-table",
+    file: "add-button",
+    name: "popCellCountTips",
+    oneLine: true,
+    declaration: "    tip.classList.add(cellCountTipsStyle);",
+    closing: "\n",
+    module: "float-class.ts",
+    ours: (from) => ({ import: `import { FLOAT_CLASS } from ${from};`, body: "    tip.classList.add(cellCountTipsStyle, FLOAT_CLASS);\n" }),
+  },
+  // The `<style>` the canvas's toolbar gives the thing being dragged out of it.
+  {
+    package: "affine-widget-edgeless-toolbar",
+    file: "draggable/overlay-factory",
+    name: "createShapeDraggingOverlay",
+    oneLine: true,
+    declaration: "  mask.append(styleTag);",
+    closing: "\n",
+    module: "held-overlay-style.ts",
+    ours: (from) => ({ import: `import { heldInTemplate } from ${from};`, body: "  styleTag.textContent = heldInTemplate(styleTag.textContent);\n  mask.append(styleTag);\n" }),
+  },
+  // The toolbar laid over a picture. WebKit gives its buttons no height in a box as tall as `fit-content`, which left
+  // the toolbar 4px tall with nothing to press; `auto` is the same height elsewhere.
+  {
+    package: "affine-widget-toolbar",
+    file: "toolbar",
+    name: "innerToolbarHeight",
+    oneLine: true,
+    declaration: "      height: fit-content;",
+    closing: "\n",
+    module: "inner-toolbar.ts",
+    ours: (from) => ({ import: `import { INNER_TOOLBAR_HEIGHT } from ${from};`, body: "      height: ${INNER_TOOLBAR_HEIGHT};\n" }),
+  },
+  // Where the editor drops the browser's selection. WebKit hands out a copy of the selected range and then will not take
+  // that copy back, so it threw and the selection stayed. There is only the one range to drop.
+  ...[1, 2].map((place) => ({
+    package: "std",
+    file: "inline/range/range-binding",
+    name: "removeRange",
+    oneLine: true,
+    declaration: "      selection.removeRange(range);",
+    closing: "\n",
+    module: "drop-selection.ts",
+    ours: (from) => ({ import: `import { dropSelection as drop${place} } from ${from};`, body: `      drop${place}(selection);\n` }),
+  })),
+  // A code block loads its language as it goes. Taken away before it has, the highlighter is gone and it says so.
+  {
+    package: "affine-block-code",
+    file: "code-block",
+    name: "loadLanguage",
+    oneLine: true,
+    declaration: "          .catch(console.error);",
+    closing: "\n",
+    module: "error-while-shown.ts",
+    ours: (from) => ({ import: `import { errorWhileShown } from ${from};`, body: "          .catch(errorWhileShown(this));\n" }),
   },
   ...LEFT_OUT,
 ];

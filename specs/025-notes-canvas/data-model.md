@@ -30,9 +30,12 @@ who can edit it.
 
 ## Content
 
-**`human_note_docs`** (`note_id`, `state`): the Yjs document, with no deleted text in it.
+**`human_note_docs`** (`note_id`, `state`): the Yjs document, with no deleted text in it. No more than 8 MB from what pages
+and saves write (plan.md, P4). Deleting is never refused, and splits what is there, so deletions alone can take it past that,
+by about an item for each character or list entry it held.
 
-**`human_note_updates`** (`note_id`, `seq`, `data`): changes not yet folded into `state`. Read only when a note is loaded into
+**`human_note_updates`** (`note_id`, `seq`, `data`): changes not yet folded into `state`, as the document emitted them and not
+as they came in. A row holds what was written in one go, or, where that was much, a part of it. Read only when a note is loaded into
 memory. Never sent to anybody: they can hold deleted text.
 
 **`human_note_reads`** (`note_id`, `revision`, `blocks`, `at`): what an agent was given, so that its save can be compared with
@@ -46,10 +49,27 @@ the note is given only to somebody who may see a version that has it.
 ## History
 
 **`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `record`,
-`undone_by`): `by` is a person or an agent's name. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
-ranges put in, pieces taken out with their place, values replaced. A repair is the gateway mending a broken block tree by
-itself: its `by` is `nobody`, it is kept because later undos need its record, it is never shown in the history and it cannot
-be undone.
+`undone_by`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
+the same transaction as its updates. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
+ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
+and text that was taken out and came back. To put a change back exactly, it also holds `before`: what the change altered as it
+was (a character the note or the record still holds is named by its id only), a print of how it left the same things (the
+ids and formatting of their characters, a hash of the rest, and for a block it altered the keys that lead to each), and the
+children each list gained and lost, with their nearest siblings. `before` is absent once somebody else has written in what the change altered. `stated` marks a record whose copies
+were said by code, as an undo's, a restore's and a repair's are. For words that arrive late, `gone` lists for each text
+taken out its ids in order and which were erased already, without what they held; `carried` names copies made afterwards of
+words the change took out without its writer having seen them, which an undo follows but does not count as the change's own,
+and a record that names any keeps no `before`. Where the typing or erasing is what arrived late, what carries it over is
+part of the sender's change: it is in that record, its copies with the change's own, and is shown and undone with it.
+Where the replacement arrived late, the write that puts the words it took out unseen in place is kept out of the
+history, as a repair is, and cannot be undone; words the same change had itself put there are part of it. A record that holds only `gone` or `carried` is kept, not shown in the
+history, and cannot be undone. A repair is the gateway mending a broken block tree by itself: its `by` is `nobody`,
+it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
+shown in the history and it cannot be undone.
+
+A record keeps `undefined`, `NaN`, the infinities and `-0` as they were, which plain JSON would change: the editor
+writes `undefined`, and a number typed into a database can be an infinity. An undo compares exactly. Bytes and big
+integers are never in a note.
 
 **`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given,
 and at most every 10 minutes while the note is changing.
@@ -95,6 +115,15 @@ The remote connector's one lasting chat starts its list from its verified email,
 counts. Anybody else on that chat counts for one hour after `at`, the time its marks are handed on for
 (`calendar/privacy/marks.ts:15`): in every other chat the way back is a new chat, and this one has none. What it starts or
 messages in that hour gets them in full, and keeps them.
+
+**`session_note_copies`** (`session_id`, `source_id`): what a chat is a copy of, written in the copy's own transaction. A copy
+can what its source can (FR-031), and nothing else records the source. A chain of copies is followed to the first source. A
+copy whose source cannot be found (removed, or copied before this table, which its session key tells) reaches nothing through
+its person, and open notes are judged by its own record.
+
+**`session_note_starters`** (`session_id`, `starter_id`): the chat that started this one, kept where the chat is recorded under
+another (a spawn or a delegation may name the parent), in the transaction that makes the session. Such a chat can no more
+than either: it is judged through both, as far back as each goes.
 
 ## Marks
 

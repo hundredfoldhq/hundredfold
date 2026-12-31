@@ -4,6 +4,7 @@
  * when it is taken away, asks no other site for anything, and opens no tab.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { EDITOR_ROOTS } from '../../packages/web/src/lib/notes-editor/styles/roots'
 
 /** What the development page puts on `window.notesEditor`. */
 interface Harness {
@@ -29,11 +30,38 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 let errors: string[]
 let outside: string[]
 let tabs: string[]
+/** What the editor showed outside the places its styles reach, which `roots.ts` lists. */
+let stray: string[]
 
-test.beforeEach(async ({ page, baseURL }) => {
+const ROOTS = EDITOR_ROOTS.join(', ')
+
+/** Runs in the page, from before anything of it does: tells of each thing added that shows and is under no root. */
+function watchForStrays(roots: string) {
+  const describe = (element: Element) =>
+    element.tagName.toLowerCase() + [...element.classList].map((name) => `.${name}`).join('') + [...element.attributes].filter((one) => one.name.startsWith('data-')).map((one) => `[${one.name}]`).join('')
+  new MutationObserver((records) => {
+    for (const { target, addedNodes } of records) {
+      if (target instanceof Element && target.closest(roots)) continue
+      for (const node of addedNodes) {
+        // Gone again already: measured and thrown away without being drawn.
+        if (!(node instanceof HTMLElement || node instanceof SVGElement) || !node.isConnected || node.closest(roots)) continue
+        if (node.matches('html, head, body, script, link, meta, title, style, #editor')) continue
+        // Draws nothing of its own: an unseen helper, or the carrier a drag preview is put in.
+        if (!node.checkVisibility({ visibilityProperty: true }) || node.matches('[data-pdnd-honey-pot]')) continue
+        if (node.children.length > 0 && [...node.children].every((child) => child.matches(roots))) continue
+        void (window as unknown as { strayed(what: string): Promise<void> }).strayed(`${describe(node)} in ${target instanceof Element ? describe(target) : target.nodeName}`)
+      }
+    }
+  }).observe(document, { childList: true, subtree: true })
+}
+
+test.beforeEach(async ({ page, baseURL, browserName }) => {
   errors = []
   outside = []
   tabs = []
+  stray = []
+  await page.exposeFunction('strayed', (what: string) => stray.push(what))
+  await page.addInitScript(watchForStrays, ROOTS)
   page.on('popup', (popup) => tabs.push(popup.url()))
   page.on('pageerror', (error) => errors.push(error.message))
   // The editor catches much of what goes wrong inside it and only says so on the console.
@@ -47,12 +75,19 @@ test.beforeEach(async ({ page, baseURL }) => {
   await page.addInitScript(() => {
     delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker
   })
+  // Nor, in WebKit as it is driven here, what an input's `showPicker` opens: it is told of a `click` only.
+  if (browserName === 'webkit') {
+    await page.addInitScript(() => {
+      delete (HTMLInputElement.prototype as { showPicker?: unknown }).showPicker
+    })
+  }
 })
 
 test.afterEach(() => {
   expect(errors).toEqual([])
   expect(outside).toEqual([])
   expect(tabs).toEqual([])
+  expect(stray).toEqual([])
 })
 
 async function open(page: Page, query = ''): Promise<void> {
@@ -72,6 +107,16 @@ const drawn = (page: Page) =>
     const surface = [...window.notesEditor.doc.getMap('blocks').values()].find((block) => block.get('sys:flavour') === 'affine:surface')!
     const elements = surface.get('prop:elements') as { get(key: 'value'): Map<string, Map<string, unknown>> }
     return [...elements.get('value').values()].map((element) => String(element.get('type'))).sort()
+  })
+
+/**
+ * Waits until the caret is in some text. A click into text, or one that makes a card, puts it there a frame or more
+ * later, and what is typed or pasted before then is lost, or taken as the canvas's key for a tool.
+ */
+const caretInText = (page: Page) =>
+  page.waitForFunction(() => {
+    const at = document.getSelection()?.anchorNode
+    return !!(at instanceof Element ? at : at?.parentElement)?.closest('rich-text')
   })
 
 async function type(page: Page, text: string): Promise<void> {
@@ -102,7 +147,10 @@ const paste = (page: Page, data: Record<string, string>) =>
   page.evaluate((data) => {
     const clipboard = new DataTransfer()
     for (const [kind, value] of Object.entries(data)) clipboard.setData(kind, value)
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
+    const event = new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true })
+    // Firefox drops what a script hands the event, and would paste nothing.
+    Object.defineProperty(event, 'clipboardData', { value: clipboard })
+    document.activeElement!.dispatchEvent(event)
   }, data)
 
 test('the page and the canvas both open, light and dark', async ({ page }) => {
@@ -214,6 +262,9 @@ test('pasted content that holds a part left out keeps its words', async ({ page 
 test('a note that points elsewhere asks nobody, and offers to open no file', async ({ page }) => {
   await page.route(/\.example|workers\.dev/, (route) => route.abort())
   await open(page, '?held=1')
+  // Hidden by the rule its id is written into, which therefore still finds the block and does nothing besides.
+  await expect(page.getByText('A folded part')).toBeVisible()
+  await expect(page.getByText('folded away')).toBeHidden()
   const link = page.getByText('a page elsewhere')
   await link.hover()
   await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
@@ -264,6 +315,7 @@ test('each thing on a canvas can be made, one for each action', async ({ page })
 
   await tool('n')
   await page.mouse.click(150, 550)
+  await caretInText(page)
   await type(page, 'a card')
   await expect.poll(async () => (await blocks(page)).filter((block) => block === 'note')).toHaveLength(2)
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('a card')
@@ -460,6 +512,7 @@ test('a web address pasted on a canvas is kept, as a card holding a link', async
   await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
   await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2)
   await expect(page.locator('affine-note-mask .affine-note-mask').first()).toBeHidden()
+  await caretInText(page)
   await paste(page, { 'text/plain': 'https://elsewhere.example/b' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('https://elsewhere.example/b')
   expect((await blocks(page)).filter((block) => block === 'note')).toHaveLength(1)
@@ -509,7 +562,11 @@ const cardWords = (page: Page) =>
 /** Takes a block by the handle that shows beside it and lets it go at `to`. */
 async function dragByHandle(page: Page, block: Locator, to: { x: number; y: number }): Promise<void> {
   const at = (await block.boundingBox())!
-  await page.mouse.move(at.x + at.width / 3, at.y + at.height / 2, { steps: 5 })
+  const [x, y] = [at.x + at.width / 3, at.y + at.height / 2]
+  await page.mouse.move(x, y, { steps: 5 })
+  // The editor takes a pointer that moves across and down at once to be on its way elsewhere, and shows no handle.
+  // Whether the way here was such a move depends on where the pointer came from, so the last step goes one way.
+  await page.mouse.move(x + 2, y)
   const handle = page.locator('affine-drag-handle-widget .affine-drag-handle-container')
   await expect(handle).toBeVisible()
   const from = (await handle.boundingBox())!
@@ -520,6 +577,18 @@ async function dragByHandle(page: Page, block: Locator, to: { x: number; y: numb
   // Where it will land is drawn before it may be let go.
   await expect(page.locator('affine-drop-indicator').first()).toBeAttached()
   await page.mouse.up()
+}
+
+/**
+ * Goes into the text of the first card of the canvas the development page opens. The first click takes the card, and
+ * the next goes into it, which lifts the sheet that lies over a card that is only taken. Until then it offers no
+ * handle and takes no words.
+ */
+async function intoFirstCard(page: Page): Promise<void> {
+  await page.mouse.click(200, 135)
+  await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
+  await page.mouse.click(200, 135)
+  await expect(page.locator('affine-note-mask .affine-note-mask').first()).toBeHidden()
 }
 
 test('a block is moved by dragging its handle, on a page and out of a card', async ({ page }) => {
@@ -537,9 +606,7 @@ test('a block is moved by dragging its handle, on a page and out of a card', asy
   await expect.poll(() => order('This week', 'Measure twice, cut once.')).toEqual(['Measure twice, cut once.', 'This week'])
 
   await open(page, '?mode=canvas')
-  // The first click takes the card, the next goes into its text.
-  await page.mouse.click(200, 135)
-  await page.mouse.click(200, 135)
+  await intoFirstCard(page)
   await dragByHandle(page, block('This week'), { x: 1000, y: 700 })
   await expect.poll(async () => (await blocks(page)).filter((kind) => kind === 'note')).toHaveLength(2)
   expect(await cardWords(page)).not.toContain('This week')
@@ -801,4 +868,289 @@ test('a read-only note is changed by no key, pointer, paste or drop', async ({ p
   })
   await page.waitForTimeout(500)
   expect(await written()).toBe(0)
+})
+
+/** Opens each drop-down of the floating toolbar, one at a time. Returns how many there were. */
+async function openEveryDropDown(page: Page): Promise<number> {
+  const buttons = page.locator('affine-toolbar-widget editor-toolbar editor-menu-button').filter({ visible: true })
+  await expect(buttons.first()).toBeVisible()
+  const count = await buttons.count()
+  for (let index = 0; index < count; index++) {
+    await buttons.nth(index).click()
+    await expect(buttons.nth(index).locator('editor-menu-content[data-show]')).toBeVisible()
+    await buttons.nth(index).click()
+    await expect(buttons.nth(index).locator('editor-menu-content[data-show]')).toHaveCount(0)
+  }
+  return count
+}
+
+/** The theme's variables are set on each root, so whatever was put outside the editor has them too. */
+async function expectThemed(target: Locator): Promise<void> {
+  await expect.poll(() => target.evaluate((element) => getComputedStyle(element).getPropertyValue('--affine-primary-color').trim())).not.toBe('')
+}
+
+/** Drags `from` out to `to`, looks at what is on screen on the way, and lets go. */
+async function dragOut(page: Page, from: Locator, to: [number, number], meanwhile: () => Promise<void> = async () => {}): Promise<void> {
+  const box = (await from.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y - 40, { steps: 5 })
+  await page.mouse.move(...to, { steps: 10 })
+  await meanwhile()
+  await page.mouse.up()
+}
+
+// What each opens is checked after the test: nothing may show outside the roots.
+test('every menu, pop-up and tip of a page opens inside the places the styles reach', async ({ page }) => {
+  await page.route(/\.example|workers\.dev/, (route) => route.abort())
+  await open(page)
+
+  await page.getByText('What we want to finish').click({ clickCount: 3 })
+  expect(await openEveryDropDown(page)).toBeGreaterThanOrEqual(2)
+  await page.locator('affine-toolbar-widget editor-toolbar editor-icon-button[data-testid="bold"]').hover()
+  await expectThemed(page.locator('.blocksuite-portal').last())
+
+  // The link's own pop-up.
+  await open(page, '?held=1')
+  await page.getByText('a page elsewhere').hover()
+  await page.locator('affine-toolbar-widget editor-toolbar').getByTestId('edit').click()
+  await expect(page.locator('link-popup input').first()).toBeVisible()
+
+  // A code block's own toolbar, its list of languages and its menu.
+  await open(page, '?empty=1')
+  await lastLine(page).click()
+  await type(page, '``` ')
+  await page.locator('affine-code').hover()
+  await page.getByTestId('lang-button').click()
+  await expect(page.locator('affine-filterable-list')).toBeVisible()
+  await expectThemed(page.locator('.blocksuite-portal').filter({ has: page.locator('affine-filterable-list') }))
+  await page.keyboard.press('Escape')
+  await page.mouse.click(5, 5)
+  await page.locator('affine-code').hover()
+  await page.locator('affine-code editor-icon-button[data-testid="more"], editor-icon-button.code-toolbar-button.more').first().click()
+  await expect(page.locator('.more-popup-menu')).toBeVisible()
+
+  // A table: the menus of a column and of a row, and the tip shown while more are dragged out.
+  await open(page)
+  const cell = page.locator('affine-table-cell').nth(1)
+  for (const handle of ['drag-column-handle', 'drag-row-handle']) {
+    await cell.hover()
+    await page.getByTestId(handle).filter({ visible: true }).first().click()
+    await expect(page.locator('affine-menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('affine-menu')).toHaveCount(0)
+  }
+
+  // The tip the table puts on the body while rows are dragged out.
+  await open(page)
+  await page.locator('affine-table-cell').last().hover()
+  const addRow = (await page.getByTestId('add-row-button').boundingBox())!
+  await page.mouse.move(addRow.x + addRow.width / 2, addRow.y + addRow.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(addRow.x + addRow.width / 2, addRow.y + addRow.height / 2 + 5)
+  await expect(page.locator('.notes-editor-float')).toBeVisible()
+  await expectThemed(page.locator('.notes-editor-float'))
+  await page.mouse.up()
+
+  // A picture's toolbar, and the line its caption is written in.
+  await open(page)
+  await page.locator('affine-image img').click()
+  await openEveryDropDown(page)
+  await page.locator('affine-toolbar-widget editor-toolbar').getByTestId('caption').click()
+  await expect(page.locator('affine-image block-caption-editor textarea, affine-image block-caption-editor input').first()).toBeVisible()
+})
+
+test('every menu, toolbar and drag preview of a canvas opens inside the places the styles reach', async ({ page }) => {
+  await open(page, '?mode=canvas')
+  // A shape, a connector, a frame and a card, each with its toolbar's drop-downs.
+  for (const select of [() => page.mouse.click(770, 110), () => page.mouse.click(829, 230), () => page.locator('affine-frame-title').click(), () => page.mouse.click(200, 135)]) {
+    await open(page, '?mode=canvas')
+    await select()
+    await openEveryDropDown(page)
+  }
+
+  // The zoom bar's list.
+  // At this width it is a button that opens them.
+  await open(page, '?mode=canvas')
+  await page.locator('zoom-bar-toggle-button .toggle-button').click()
+  await expect(page.locator('.blocksuite-portal edgeless-zoom-toolbar')).toBeVisible()
+
+  // Each tool's menu, and what is dragged from one onto the canvas.
+  await open(page, '?empty=1&mode=canvas')
+  for (const tool of ['edgeless-default-tool-button', 'edgeless-pen-tool-button', 'edgeless-eraser-tool-button', 'edgeless-connector-tool-button', 'edgeless-frame-tool-button']) {
+    await page.locator(tool).click({ position: { x: 20, y: 10 } })
+    await page.keyboard.press('Escape')
+  }
+  await page.locator('edgeless-shape-tool-button').click({ position: { x: 20, y: 10 } })
+  await expect(page.locator('edgeless-slide-menu edgeless-tool-icon-button').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await dragOut(page, page.locator('edgeless-shape-tool-button'), [600, 400], async () => {
+    // What is dragged comes with a `<style>` of its own, which is held like the rest.
+    const itsStyle = () => page.evaluate(() => [...document.querySelectorAll('style')].map((style) => style.textContent!).find((text) => text.includes('transition-wrapper')))
+    await expect.poll(itsStyle).toContain(':where(.human-note')
+  })
+  await expect.poll(() => drawn(page)).toContain('shape')
+  await page.locator('edgeless-note-senior-button edgeless-toolbar-button').click()
+  await expect(page.locator('edgeless-note-menu')).toBeVisible()
+  // A card's words, taken by their handle and dragged over the canvas.
+  await open(page, '?mode=canvas')
+  await intoFirstCard(page)
+  await dragByHandle(page, page.locator('affine-list, affine-paragraph').filter({ hasText: 'This week' }).last(), { x: 1000, y: 700 })
+})
+
+/** Splits a selector list at its own commas, not at those inside brackets. */
+const SPLIT_SELECTORS = `(list) => {
+  const parts = []
+  let depth = 0, from = 0
+  for (let i = 0; i < list.length; i++) {
+    if ('(['.includes(list[i])) depth++
+    else if (')]'.includes(list[i])) depth--
+    else if (list[i] === ',' && depth === 0) { parts.push(list.slice(from, i)); from = i + 1 }
+  }
+  parts.push(list.slice(from))
+  return parts.map((part) => part.trim())
+}`
+
+/** Every selector of the page's stylesheets that are not the app's or the development page's own. */
+const editorSelectors = (page: Page) =>
+  page.evaluate((split) => {
+    const parts = (0, eval)(split) as (list: string) => string[]
+    const found: string[] = []
+    const walk = (rules: CSSRuleList) => {
+      for (const rule of rules) {
+        if (rule instanceof CSSKeyframesRule) continue
+        if (rule instanceof CSSStyleRule) found.push(...parts(rule.selectorText))
+        // Nested rules, and the rules of `@media` and its like.
+        const nested = (rule as { cssRules?: CSSRuleList }).cssRules
+        if (nested) walk(nested)
+      }
+    }
+    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+      const owner = sheet.ownerNode as HTMLElement | null
+      if (owner && owner.hasAttribute('data-page-style')) continue
+      walk(sheet.cssRules)
+    }
+    return found
+  }, SPLIT_SELECTORS)
+
+test('every rule the editor puts on the page is held inside it, and none stays when it goes', async ({ page }) => {
+  await open(page, '?manual=1')
+  // What is there before any editor: the app's stylesheet and the development page's own.
+  await page.evaluate(() => document.querySelectorAll('link[rel="stylesheet"], style').forEach((one) => one.setAttribute('data-page-style', '')))
+  expect(await editorSelectors(page)).toEqual([])
+
+  for (const mode of ['page', 'canvas'] as const) {
+    await page.evaluate((mode) => window.notesEditor.mount(mode), mode)
+    await expect(page.locator(mode === 'page' ? 'affine-table' : 'affine-frame-title')).toBeVisible()
+    const selectors = await editorSelectors(page)
+    expect(selectors.length).toBeGreaterThan(100)
+    expect(selectors.filter((selector) => !selector.includes(':where(.human-note') && !selector.startsWith(':host') && !selector.includes('::slotted'))).toEqual([])
+    // The table's are written by `@emotion/css`, which would leave them on the page.
+    if (mode === 'page') expect(selectors.some((selector) => selector.startsWith('.notes-editor-'))).toBe(true)
+  }
+
+  await page.evaluate(() => window.notesEditor.unmount())
+  expect(await editorSelectors(page)).toEqual([])
+  await expect(page.locator('style:not([data-page-style]), link[rel="stylesheet"]:not([data-page-style])')).toHaveCount(0)
+})
+
+/**
+ * Every element of the editor, those in shadow roots among them, with what the browser computes for it. Sizes and
+ * places are left out, which follow from the rest.
+ */
+const editorStyles = (page: Page) =>
+  page.evaluate(() => {
+    const found: { name: string; tag: string; style: Record<string, string> }[] = []
+    const walk = (element: Element) => {
+      // A change of style may have set off a transition, which would be read part of the way through.
+      for (const animation of element.getAnimations()) {
+        if (animation instanceof CSSTransition) animation.finish()
+        else {
+          animation.pause()
+          animation.currentTime = 0
+        }
+      }
+      if (!element.matches('style, script, svg *')) {
+        const style = getComputedStyle(element)
+        const follows = /^(width|height|inline-size|block-size|top|right|bottom|left|inset.*|perspective-origin|transform-origin|d|x|y)$/
+        found.push({
+          name: `${element.localName}.${element.classList[0] ?? ''}`,
+          tag: element.localName,
+          style: Object.fromEntries([...style].filter((name) => !name.startsWith('--') && !follows.test(name)).map((name) => [name, style.getPropertyValue(name)])),
+        })
+      }
+      for (const child of [...(element.shadowRoot?.children ?? []), ...element.children]) walk(child)
+    }
+    walk(document.querySelector('.human-note')!)
+    return found
+  })
+
+/**
+ * Takes the app's rules out of its stylesheet and leaves its variables: its colours and faces. Its light or dark and
+ * its scrollbars stay too, which are meant to reach the editor, and the scrollbars change the width it has.
+ */
+const leaveOnlyTheme = (page: Page) =>
+  page.evaluate(() => {
+    const bare = (rule: CSSRule) => {
+      if (!(rule instanceof CSSStyleRule) || rule.selectorText.includes('-scrollbar')) return
+      for (const name of [...rule.style].filter((name) => !/^(--|color-scheme$|scrollbar-)/.test(name))) rule.style.removeProperty(name)
+    }
+    const strip = (rules: CSSRuleList) => {
+      for (const rule of rules) {
+        bare(rule)
+        const nested = (rule as { cssRules?: CSSRuleList }).cssRules
+        if (nested && !(rule instanceof CSSKeyframesRule)) strip(nested)
+      }
+    }
+    for (const sheet of document.styleSheets) if (sheet.href) strip(sheet.cssRules)
+  })
+
+/**
+ * What the app's own global styles are meant to change inside the editor. Anything else they change is a difference
+ * between the editor in the app and the editor alone that nobody chose.
+ */
+function meant({ tag, style }: Read[number], property: string): boolean {
+  // The app's type, which a note is set in like the rest of the app.
+  if (/^(font-size|line-height|font-family|tab-size|text-rendering|-webkit-font-smoothing|-moz-osx-font-smoothing|-webkit-text-size-adjust|-moz-text-size-adjust|text-size-adjust|-webkit-tap-highlight-color)$/.test(property)) return true
+  // The app's reset gives every element a solid border of no width, so a border's style and colour change and nothing is drawn.
+  const side = property.match(/^border-(top|right|bottom|left|block-start|block-end|inline-start|inline-end)-(style|color)$/)
+  if (side && parseFloat(style[`border-${side[1]}-width`] ?? '0') === 0) return true
+  // And it resets these, as it does everywhere: a table's borders meet with no space in its cells, a picture is a
+  // block no wider than its place, and pictures and drawings sit on the middle of a line.
+  // Only a table draws by it, and everything inside one inherits it.
+  if (property === 'border-collapse') return true
+  if (['td', 'th'].includes(tag) && property.startsWith('padding-')) return true
+  if (tag === 'img' && ['display', 'max-width', 'max-inline-size'].includes(property)) return true
+  if (['img', 'svg', 'canvas', 'video'].includes(tag) && property === 'vertical-align') return true
+  // A divider's line takes the editor's colour. The app also resets the space and text colour around it, which the
+  // editor centres away and never draws with.
+  if (tag === 'hr') return /^(margin-|color$|caret-color|outline-color|column-rule-color|text-decoration-color|text-emphasis-color|-webkit-text-(fill|stroke)-color)/.test(property)
+  // The editor's own element is sized with its borders, like everything else.
+  return property === 'box-sizing'
+}
+
+type Read = Awaited<ReturnType<typeof editorStyles>>
+
+/** What differs between the editor in the app and alone that the app is not meant to change, each said once. */
+function unmeant(withApp: Read, alone: Read): string[] {
+  const lines = withApp.flatMap((one, index) =>
+    Object.entries(one.style)
+      .filter(([property, value]) => value !== alone[index].style[property] && !meant(one, property))
+      .map(([property, value]) => `${one.name} { ${property}: ${alone[index].style[property]} -> ${value} }`),
+  )
+  return [...new Set(lines)]
+}
+
+test('the app\u2019s global styles change the editor only as meant', async ({ page }) => {
+  for (const query of ['', '?dark=1', '?mode=canvas', '?mode=canvas&dark=1']) {
+    await open(page, query)
+    // The last of the sample to be drawn: the code, once it is highlighted, or the canvas's frame.
+    await expect(page.locator(query.includes('canvas') ? 'affine-frame-title' : 'affine-code [data-v-text="true"]').first()).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const withApp = await editorStyles(page)
+    await leaveOnlyTheme(page)
+    const alone = await editorStyles(page)
+    expect(alone.map((one) => one.name)).toEqual(withApp.map((one) => one.name))
+    expect(unmeant(withApp, alone)).toEqual([])
+  }
 })

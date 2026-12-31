@@ -15,6 +15,13 @@ const at = (why: string, file: string, ...decisions: string[]): Array<[string, s
 
 export const DECISIONS: ReadonlyMap<string, string> = new Map([
   ...at(TABLE, "accounts/member-calendar-routes.ts", "matchRoute(pattern, pathname)"),
+  ...at("a table of handlers by whole path, each path a key of it", "accounts/routes-public.ts", "ROUTES[ctx.route.pathname]"),
+  ...at("reads one value of a query by hand: no part of a path", "gateway/files.ts",
+    'decodeURIComponent(rawKey.replace(/\\+/g, " ")) === name', 'part.indexOf("=")', "rawKey === name"),
+  ...at("the two files a phone reads, a table by whole path", "gateway/app-links.ts", "FILES[pathname]"),
+  ...at("which of the account's devices in the path is the asker's own", "gateway/api.ts", "currentDevice === deviceId"),
+  ...at("refuses a path an app's search result links to, and serves none", "apps/search-results.ts",
+    "UNSAFE_CHARS.test(decoded)", 'step === "."', 'step === ".."'),
   ...at(TABLE, "accounts/member-routes.ts", "matchRoute(candidate.pattern, route.pathname)"),
   ...at(TABLE, "accounts/routes-table.ts", "matchRoute(route.pattern, ctx.route.pathname)"),
   ...at(TABLE, "calendar/routes.ts", "matchRoute(candidate.pattern, route.pathname)"),
@@ -57,4 +64,17 @@ export const DECISIONS: ReadonlyMap<string, string> = new Map([
   ...at("the voice socket's own address, written whole", "voice/paths.ts", "query !== void 0", 'requestUrl.split("?")[0].match(VOICE_PATH)'),
   ...at(OUTSIDE, "calendar/google/oauth.ts", "url.pathname === CALLBACK_PATH"),
   ...at(OUTSIDE, "connectors/telegram/auth-support.ts", 'URL(value).pathname === "/callback"', 'url.pathname !== "/callback"'),
+]);
+
+/**
+ * Every regular expression the gateway matches a path with, one by one: one with a choice in it could serve a route that
+ * no list names while matching one that a list does.
+ */
+export const PATTERNS: ReadonlyMap<string, string> = new Map([
+  ...at("an app's shared socket", "gateway/apps-shared-ws.ts", "/^\\/api\\/apps\\/([^/]+)\\/shared$/"),
+  ...at("one shared file, and what is known of it", "gateway/files.ts", "/^\\/api\\/files\\/([^/]+)\\/meta$/", "/^\\/api\\/files\\/([^/]+)$/"),
+  ...at("the two sockets of one chat, for the gate", "gateway/private-session-gate.ts", "/^\\/ws\\/(?:pty|voice)\\/([^/]+)$/"),
+  ...at("a chat's terminal socket", "gateway/server.ts", "/^\\/ws\\/pty\\/([^/]+)$/"),
+  ...at("a shared file a chat's record names, for its inspector", "gateway/session-inspector-api.ts", "/^\\/api\\/files\\/[A-Za-z0-9_-]{1,128}$/"),
+  ...at("a chat's voice socket", "voice/paths.ts", "/^\\/ws\\/voice\\/([^/]+)$/"),
 ]);

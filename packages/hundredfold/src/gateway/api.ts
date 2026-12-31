@@ -318,7 +318,7 @@ import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js"
 import type { DroppedSends } from "./stopped-sends.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
-import { behindSession, behindStart, joinNoteBehind, NOTE_UNRECORDED, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { behindSession, behindStart, joinNoteBehind, NOTE_UNRECORDED, recordNoteStarter, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
 import { noteBehindTodos, peopleBehindChat } from "../notes/human/chat-people.js";
 import { behindCaller, behindRequestOf, noteBehindCaller, noteBehindRequest, starterOfCaller, writersOfCaller, writersOfRequest } from "./starter.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
@@ -341,7 +341,7 @@ import {
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
 } from "./work-item-query.js";
-import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, handOnDelegation, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
+import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, handOnDelegation, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice, type Briefed } from "./delegation-handoff.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
@@ -4440,9 +4440,9 @@ export async function handleApiRequest(
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
-            handOnDelegation(taskWriter, delegatorSession?.id, reused.id); // Before the brief is stored there.
+            const briefed = handOnDelegation(taskWriter, delegatorSession?.id, reused); // Before the brief is stored there.
             landInLiveSession({
-              workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
+              workItem, session: briefed, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
               notListening: detachedFromDelegator,
               behind: behindCaller(initDb(), req, context, delegationWorkItemCaller),
@@ -4475,7 +4475,7 @@ export async function handleApiRequest(
       }
       // The delegate is told its delegator is not listening, and the row and the detachment land in one transaction.
       const spawnBrief = withNotListeningNotice(brief, DELEGATOR_NOT_LISTENING_NOTICE, detachedFromDelegator);
-      let session: Session;
+      let session: Briefed;
       try {
         const createDelegate = () => createSession({
           engine: engineName,
@@ -4514,8 +4514,8 @@ export async function handleApiRequest(
           const created = createDelegate();
           if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
           // The task, in its title and first message, is the caller's words: the row is written with their marks or not at all.
-          handOnDelegation(taskWriter, delegatorSession?.id, created.id);
-          return created;
+          if (taskWriter) recordNoteStarter(initDb(), created.id, taskWriter); // it may name another chat as the parent
+          return handOnDelegation(taskWriter, delegatorSession?.id, created);
         })();
         recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
@@ -4695,7 +4695,10 @@ export async function handleApiRequest(
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
-        onCreated: spawnCaller.kind === "session" ? (id) => inheritNoteMarks(initDb(), spawnCaller.callerId, id) : undefined,
+        onCreated: spawnCaller.kind === "session" ? (id) => {
+          inheritNoteMarks(initDb(), spawnCaller.callerId, id);
+          recordNoteStarter(initDb(), id, spawnCaller.callerId); // it may name another chat as the parent
+        } : undefined,
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);

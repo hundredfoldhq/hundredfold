@@ -59,7 +59,7 @@ function heldChat(employee: string = PLANNER, parent?: string): string {
   const grant = (standing.holdDecision(h.db, person, "held-chat") as { grant: { person: string; toolset: "held-chat"; tools: string[] } }).grant;
   const id = registry.createSession({
     engine: "claude", source: "web", sourceRef: `held:${Math.random()}`, sessionKey: `held:${Math.random()}`, employee,
-    held: grant, people: [person], ...(parent ? { parentSessionId: parent } : {}),
+    held: grant, people: [person], noteBehind: [person], ...(parent ? { parentSessionId: parent } : {}),
   } as never).id;
   h.db.prepare("INSERT INTO session_requesters (session_id, person, source, scope_board, created_at) VALUES (?, ?, 'started', NULL, ?)")
     .run(id, person, new Date().toISOString());
