@@ -6,6 +6,8 @@ import { tabIcon } from '@/components/shell/tabs/registry'
 import { TabRenameInput } from './tab-rename'
 import { PaneKindTabLabel } from './pane-kind-tab-label'
 import { tabIconComponent } from './tab-icons'
+import { NOTE_ICONS } from '@/routes/notes/note-icon'
+import type { NoteLook } from '@/routes/notes/note-address'
 import { QUIET_TAB_STATUS, type TabStatus } from './tab-status'
 import type { PaneTabItem } from './pane-tab-strip'
 
@@ -54,6 +56,8 @@ export interface TabLeadProps {
   focused?: boolean
   /** On a mouse, an idle chat's emoji takes no room until the tab is hovered or focused. */
   reveal?: boolean
+  /** A note's tab: what the note is, which its id alone does not say. */
+  noteLook?: NoteLook
 }
 
 /** On a mouse, an idle chat's emoji behind another tab takes no room until the tab is hovered or focused. A
@@ -72,11 +76,11 @@ function ChatLead({ employee, running, active, reveal }: { employee?: string; ru
 }
 
 /** The glyph before a tab's title, with the running ring around it while it works. */
-export function TabLead({ tabId, employee, running = false, active, focused = false, reveal = false }: TabLeadProps) {
+export function TabLead({ tabId, employee, running = false, active, focused = false, reveal = false, noteLook }: TabLeadProps) {
   if (tabIcon(tabId) === 'chat') return <ChatLead employee={employee} running={running} active={active} reveal={reveal} />
-  const Icon = tabIconComponent(tabId)
+  const Icon = noteLook ? NOTE_ICONS[noteLook] : tabIconComponent(tabId)
   return (
-    <span aria-hidden data-tab-lead={tabIcon(tabId)} className={`relative grid size-5 shrink-0 place-items-center rounded-full ${leadTone(active, focused)}`}>
+    <span aria-hidden data-tab-lead={noteLook ? `note-${noteLook}` : tabIcon(tabId)} className={`relative grid size-5 shrink-0 place-items-center rounded-full ${leadTone(active, focused)}`}>
       <Icon size={15} />
       {running ? <RunRing /> : null}
     </span>
@@ -210,7 +214,7 @@ export function PaneTabFace({ tab, active, focused = false, rename, compact = fa
   if (tab.kind) {
     return (
       <>
-        <PaneKindTabLabel kind={tab.kind} title={tab.title} active={active} focused={focused} tabId={tab.id} iconOnly={compact} preview={tab.preview} groupHead={tab.groupHead} titleId={titleId} nameSuffix={nameSuffix} />
+        <PaneKindTabLabel kind={tab.kind} title={tab.title} active={active} focused={focused} tabId={tab.id} iconOnly={compact} preview={tab.preview} noteLook={tab.noteLook} groupHead={tab.groupHead} titleId={titleId} nameSuffix={nameSuffix} />
         {tab.pinned && !compact ? <PinMark swaps={pinFades} /> : null}
       </>
     )

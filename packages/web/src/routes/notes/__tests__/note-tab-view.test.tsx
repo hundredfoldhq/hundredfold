@@ -1,0 +1,344 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter, useLocation } from "react-router-dom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { CHATS_SECTION, NOTES_SECTION, ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
+import { TabHostContext } from "@/components/shell/tabs/tab-state"
+import { ApiError } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
+import { formatEditedAt } from "../note-editor"
+import { noteDraftKey, persistNoteDraft } from "../note-content"
+import { noteAt, noteTabId } from "../note-address"
+import NoteTabView from "../note-tab-view"
+
+const mocks = vi.hoisted(() => ({
+  readNote: vi.fn(),
+  updateNote: vi.fn(),
+  listHumanNotes: vi.fn(),
+  restoreHumanNote: vi.fn(),
+  member: null as null | { user: { id: string }; boards: [] },
+  notesEnabled: true,
+}))
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      readNote: mocks.readNote,
+      updateNote: mocks.updateNote,
+      listHumanNotes: mocks.listHumanNotes,
+      restoreHumanNote: mocks.restoreHumanNote,
+    },
+  }
+})
+
+vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
+vi.mock("@/hooks/use-features", () => ({ useFeatures: () => ({ data: { notesEnabled: mocks.notesEnabled } }) }))
+
+vi.mock("@/hooks/use-stt", () => ({
+  useStt: () => ({
+    state: "idle", analyser: null, unavailableReason: null,
+    error: null,
+    handleMicClick: vi.fn(), startRecording: vi.fn(),
+    stopRecording: vi.fn(async () => null), cancelRecording: vi.fn(),
+    dismissUnavailable: vi.fn(), dismissError: vi.fn(),
+  }),
+}))
+
+const productDocument = {
+  path: "knowledge/product/principles.md",
+  title: "Product principles",
+  preview: "Quiet interfaces create room for thought.",
+  folder: "product",
+  updatedAt: "2026-07-14T08:42:00.000Z",
+  revision: "revision-1",
+  body: "Objects get cards. Voices get text.",
+}
+
+function setMobile(matches: boolean) {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn().mockImplementation(() => ({
+      matches,
+      media: "(max-width: 1023px)",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  })
+}
+
+const pick = vi.fn()
+const keep = vi.fn()
+
+/** The tab's view at the address it is opened from. */
+function Tab() {
+  const location = useLocation()
+  const ref = noteAt(location.pathname)
+  return (
+    <>
+      {ref ? <NoteTabView tabId={noteTabId(ref)} note={ref} /> : null}
+      <output data-testid="location">{location.pathname}</output>
+    </>
+  )
+}
+
+function renderNote(entry = "/notes/all/n/product/principles", { section = NOTES_SECTION, notesOpen = true }: { section?: string; notesOpen?: boolean } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const shell: ShellSection = { section, notesOpen, pick, addressOf: () => "/notes/f/product" }
+  const rendered = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[entry]}>
+        <ShellSectionProvider value={shell}>
+          <TabHostContext.Provider value={{ focusedTabId: null, setTabState: vi.fn(), keep }}>
+            <Tab />
+          </TabHostContext.Provider>
+        </ShellSectionProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return { ...rendered, client }
+}
+
+// The body renders as markdown at rest; the textarea only exists in edit mode.
+// Notes with a body open in reading mode, so save/draft tests reveal the
+// textarea first by clicking the Edit control.
+function enterEdit(): HTMLTextAreaElement {
+  fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+  return screen.getByLabelText("Note body") as HTMLTextAreaElement
+}
+
+const levelOne = () => screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)
+
+beforeEach(() => {
+  vi.useRealTimers()
+  pick.mockReset()
+  keep.mockReset()
+  localStorage.clear()
+  setMobile(false)
+  mocks.member = null
+  mocks.notesEnabled = true
+  mocks.listHumanNotes.mockReset().mockResolvedValue({ notes: [] })
+  mocks.restoreHumanNote.mockReset().mockResolvedValue({})
+  mocks.readNote.mockReset().mockResolvedValue({ note: productDocument })
+  mocks.updateNote.mockReset().mockImplementation(async (input: {
+    path: string; expectedRevision: string; title: string; body: string
+  }) => ({
+    note: {
+      ...productDocument,
+      title: input.title,
+      body: input.body,
+      revision: input.expectedRevision === "revision-1" ? "revision-2" : "revision-3",
+    },
+  }))
+})
+
+afterEach(() => vi.useRealTimers())
+
+describe("an agent's note in its tab", () => {
+  it("has one level-1 heading, with the note's own `#` below it", async () => {
+    mocks.readNote.mockResolvedValue({ note: { ...productDocument, body: "# Body" } })
+    renderNote()
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Body" })).toBeTruthy()
+    expect(levelOne()).toEqual(["Product principles"])
+  })
+
+  it("is the note alone beside the sidebar: no Back of its own", async () => {
+    renderNote()
+
+    expect(await screen.findByText("Objects get cards. Voices get text.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Show the note list" })).toBeNull()
+  })
+
+  it.each([
+    ["the sidebar shows another section", { section: CHATS_SECTION }],
+    ["the sidebar is folded", { notesOpen: false }],
+  ])("offers the note list when %s", async (_why, shown) => {
+    renderNote(undefined, shown)
+
+    await screen.findByText("Objects get cards. Voices get text.")
+    fireEvent.click(screen.getByRole("button", { name: "Show the note list" }))
+    expect(pick).toHaveBeenCalledWith(NOTES_SECTION)
+  })
+
+  it("goes back to the Notes tab as it was left, on a phone", async () => {
+    setMobile(true)
+    renderNote()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Back to Notes" }))
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/notes/f/product"))
+  })
+
+  it("is kept once it is typed in, and not for being read", async () => {
+    renderNote()
+    const title = await screen.findByDisplayValue("Product principles")
+    enterEdit()
+    expect(keep).not.toHaveBeenCalled()
+
+    fireEvent.change(title, { target: { value: "Product principles!" } })
+    expect(keep).toHaveBeenCalledWith("note:knowledge/product/principles.md")
+  })
+
+  it("says it is not available once the note is gone", async () => {
+    const { client } = renderNote()
+    await screen.findByDisplayValue("Product principles")
+
+    mocks.readNote.mockRejectedValue(new ApiError(404, "not found"))
+    await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.notes.document(productDocument.path) }) })
+
+    expect(await screen.findByText("This note is not available.")).toBeTruthy()
+    expect(screen.queryByDisplayValue("Product principles")).toBeNull()
+  })
+
+  it.each([
+    ["a board member, who gets no agents' notes", () => { mocks.member = { user: { id: "u1" }, boards: [] } }],
+    ["Notes switched off", () => { mocks.notesEnabled = false }],
+  ])("is not asked for by %s", async (_who, arrange) => {
+    arrange()
+    renderNote()
+
+    expect(await screen.findByText("This note is not available.")).toBeTruthy()
+    expect(mocks.readNote).not.toHaveBeenCalled()
+  })
+
+  it("debounces saves, then uses only the acknowledged revision for the next save", async () => {
+    renderNote()
+    const title = await screen.findByDisplayValue("Product principles")
+    const body = enterEdit()
+    vi.useFakeTimers()
+
+    fireEvent.change(title, { target: { value: "Product principles revised" } })
+    fireEvent.change(body, { target: { value: "First local edit" } })
+    await act(async () => vi.advanceTimersByTimeAsync(500))
+    expect(mocks.updateNote).toHaveBeenNthCalledWith(1, {
+      path: productDocument.path,
+      expectedRevision: "revision-1",
+      title: "Product principles revised",
+      body: "First local edit",
+    })
+
+    await act(async () => {})
+    fireEvent.change(body, { target: { value: "Second local edit" } })
+    await act(async () => vi.advanceTimersByTimeAsync(500))
+    expect(mocks.updateNote).toHaveBeenNthCalledWith(2, {
+      path: productDocument.path,
+      expectedRevision: "revision-2",
+      title: "Product principles revised",
+      body: "Second local edit",
+    })
+  })
+
+  it("keeps the local draft on conflict and overwrites only after re-reading the current revision", async () => {
+    const current = { ...productDocument, revision: "revision-9", body: "Remote body" }
+    mocks.readNote
+      .mockResolvedValueOnce({ note: productDocument })
+      .mockResolvedValueOnce({ note: current })
+    mocks.updateNote
+      .mockRejectedValueOnce(new ApiError(409, "conflict"))
+      .mockResolvedValueOnce({ note: { ...current, body: "Protected local draft", revision: "revision-10" } })
+
+    renderNote()
+    await screen.findByDisplayValue("Product principles")
+    const body = enterEdit()
+    vi.useFakeTimers()
+    fireEvent.change(body, { target: { value: "Protected local draft" } })
+    await act(async () => vi.advanceTimersByTimeAsync(500))
+    await act(async () => {})
+    vi.useRealTimers()
+
+    expect(await screen.findByRole("status", { name: "Note changed elsewhere" })).toBeTruthy()
+    expect(localStorage.getItem(noteDraftKey(productDocument.path))).toContain("Protected local draft")
+    expect(screen.getByRole("button", { name: "Reload remote note" })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Overwrite remote note" }))
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenLastCalledWith({
+      path: productDocument.path,
+      expectedRevision: "revision-9",
+      title: "Product principles",
+      body: "Protected local draft",
+    }))
+  })
+
+  it("autosaves a restored stale draft against its persisted base revision", async () => {
+    const remote = { ...productDocument, revision: "revision-9", body: "New remote body" }
+    mocks.readNote.mockResolvedValue({ note: remote })
+    persistNoteDraft(productDocument.path, {
+      title: "Product principles",
+      body: "Offline local draft",
+      baseRevision: "revision-1",
+      updatedAt: 42,
+    })
+    vi.useFakeTimers()
+
+    renderNote()
+    await act(async () => vi.advanceTimersByTimeAsync(10))
+    expect(enterEdit().value).toBe("Offline local draft")
+    await act(async () => vi.advanceTimersByTimeAsync(500))
+
+    expect(mocks.updateNote).toHaveBeenCalledWith({
+      path: productDocument.path,
+      expectedRevision: "revision-1",
+      title: "Product principles",
+      body: "Offline local draft",
+    })
+  })
+
+  it("refreshes a clean same-path editor when an external revision is refetched", async () => {
+    const { client } = renderNote()
+    expect(await screen.findByDisplayValue("Product principles")).toBeTruthy()
+    const body = enterEdit()
+
+    const external = {
+      ...productDocument,
+      title: "Principles from another session",
+      body: "Fresh remote body",
+      updatedAt: "2026-07-14T10:20:00.000Z",
+      revision: "revision-external",
+    }
+    mocks.readNote.mockResolvedValue({ note: external })
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: queryKeys.notes.document(productDocument.path),
+      })
+    })
+
+    expect(await screen.findByDisplayValue("Principles from another session")).toBeTruthy()
+    expect(body.value).toBe("Fresh remote body")
+    // Assert against the component's own formatter so this is timezone-agnostic
+    // (both render in the ambient TZ; CI runs UTC, dev machines do not).
+    expect(screen.getByText(formatEditedAt("2026-07-14T10:20:00.000Z"))).toBeTruthy()
+  })
+})
+
+describe("a person's note in its tab", () => {
+  const deleted = { id: "n1", title: "Launch budget", folder: "", updatedAt: "2026-07-14T08:42:00.000Z", preview: "", hasCanvas: false, role: "owner", deletedAt: "2026-07-15T08:00:00.000Z" }
+
+  it("has no page yet, and says it is not available", async () => {
+    renderNote("/notes/people/n1")
+
+    expect(await screen.findByText("This note is not available.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
+    expect(mocks.readNote).not.toHaveBeenCalled()
+  })
+
+  it("offers its owner a deleted one back", async () => {
+    mocks.listHumanNotes.mockResolvedValue({ notes: [deleted] })
+    renderNote("/notes/people/n1")
+
+    fireEvent.click(await screen.findByRole("button", { name: "Restore" }))
+    await waitFor(() => expect(mocks.restoreHumanNote).toHaveBeenCalledWith("n1"))
+    expect(screen.queryByText("Launch budget")).toBeNull()
+  })
+
+  it("offers nobody else a deleted one", async () => {
+    mocks.listHumanNotes.mockResolvedValue({ notes: [{ ...deleted, role: "editor" }] })
+    renderNote("/notes/people/n1")
+
+    await screen.findByText("This note is not available.")
+    await act(async () => {})
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
+  })
+})

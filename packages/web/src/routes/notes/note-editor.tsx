@@ -230,6 +230,7 @@ export function NoteEditor({
   backLabel = "Notes",
   onShowList,
   onSaved,
+  onEdit,
 }: {
   note: NoteDocument
   isDark: boolean
@@ -238,8 +239,14 @@ export function NoteEditor({
   /** Opens the sidebar's note list, when it is not on screen. */
   onShowList?: () => void
   onSaved?: (note: NoteDocument) => void
+  /** The reader changed something: typed, or dictated. */
+  onEdit?: () => void
 }) {
   const editor = useRevisionSafeNote(note, onSaved)
+  const change = (next: EditableNote) => {
+    onEdit?.()
+    editor.change(next)
+  }
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   // The body has two modes: rendered markdown at rest, and a plain textarea for
   // writing. A brand-new / empty note opens straight in writing mode. All save,
@@ -265,13 +272,13 @@ export function NoteEditor({
     const start = field?.selectionStart ?? editor.draft.body.length
     const end = field?.selectionEnd ?? start
     const inserted = insertTranscript(editor.draft.body, text, start, end)
-    editor.change({ ...editor.draft, body: inserted.value })
+    change({ ...editor.draft, body: inserted.value })
     requestAnimationFrame(() => {
       const el = bodyRef.current
       el?.focus()
       el?.setSelectionRange(inserted.selection, inserted.selection)
     })
-  }, [editor])
+  }, [editor, onEdit])
 
   const hasBody = editor.draft.body.trim().length > 0
 
@@ -324,7 +331,7 @@ export function NoteEditor({
           <input
             aria-label="Note title"
             value={editor.draft.title}
-            onChange={(event) => editor.change({ ...editor.draft, title: event.target.value })}
+            onChange={(event) => change({ ...editor.draft, title: event.target.value })}
             className="notes-title mt-5 w-full border-0 bg-transparent text-balance font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] @xl/note:mt-7"
             placeholder="Note title"
           />
@@ -333,7 +340,7 @@ export function NoteEditor({
               ref={bodyRef}
               aria-label="Note body"
               value={editor.draft.body}
-              onChange={(event) => editor.change({ ...editor.draft, body: event.target.value })}
+              onChange={(event) => change({ ...editor.draft, body: event.target.value })}
               onKeyDown={(event) => {
                 if (event.key === "Escape") { event.currentTarget.blur(); setEditing(false) }
               }}

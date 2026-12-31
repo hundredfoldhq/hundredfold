@@ -260,6 +260,7 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
       && isString(value.path)
       && isString(value.revision)
       && (value.action === "created" || value.action === "updated"),
+  "human-notes:changed": (value) => isRecord(value) && isString(value.id) && isString(value.action),
   "org:changed": isEmptyPayload,
   "config:reloaded": isEmptyPayload,
   "skills:changed": isEmptyPayload,

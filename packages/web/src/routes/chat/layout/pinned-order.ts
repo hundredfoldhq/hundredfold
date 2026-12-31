@@ -1,5 +1,6 @@
 import type { LayoutGroup } from './split-layout'
 import { isBoardTabId, isCalendarTabId, isNewChatTabId, isTodoBoardTabId, isTodosTabId } from './core-tab-ids'
+import { parseNoteTabId } from '@/routes/notes/note-address'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 
 /**
@@ -7,10 +8,10 @@ import { isAppTabId } from '@/components/shell/tabs/registry'
  * (pinned-tabs.ts) so split-layout.ts can use them without importing what imports it.
  */
 
-/** A tab that belongs to no chat: the Todos board, the calendar, a Todo's sub-board, a board of its own, an app page, or any pinned tab. None is a
+/** A tab that belongs to no chat: the Todos board, the calendar, a Todo's sub-board, a board of its own, an app page, a note, or any pinned tab. None is a
  * chat's to take along when the chat closes. */
 export function isStandaloneTab(pinned: readonly string[], tabId: string): boolean {
-  return isTodosTabId(tabId) || isCalendarTabId(tabId) || isTodoBoardTabId(tabId) || isBoardTabId(tabId) || isAppTabId(tabId) || pinned.includes(tabId)
+  return isTodosTabId(tabId) || isCalendarTabId(tabId) || isTodoBoardTabId(tabId) || isBoardTabId(tabId) || isAppTabId(tabId) || parseNoteTabId(tabId) !== null || pinned.includes(tabId)
 }
 
 /** `tabs` with the app pages first (plan D9), then the pinned ones, each run in its existing order.
@@ -23,16 +24,31 @@ export function pinnedFirst(tabs: string[], pinned: readonly string[]): string[]
   return ordered.every((id, index) => id === tabs[index]) ? tabs : ordered
 }
 
-/** A group after an edit: its pinned tabs first, its shown tab and preview mark still among its tabs.
+/** Whether `tabId` is a preview in its group: the chats' preview, or the notes'. */
+export function isPreviewIn(group: LayoutGroup, tabId: string): boolean {
+  return group.previewTab === tabId || group.previewNote === tabId
+}
+
+/** `group` with no preview mark on `tabId`, of either kind; `group` itself when it carries none. */
+export function withoutPreview(group: LayoutGroup, tabId: string): LayoutGroup {
+  if (!isPreviewIn(group, tabId)) return group
+  const next = { ...group }
+  if (next.previewTab === tabId) delete next.previewTab
+  if (next.previewNote === tabId) delete next.previewNote
+  return next
+}
+
+/** A group after an edit: its pinned tabs first, its shown tab and preview marks still among its tabs.
  * Null when it holds none. Returns `node` itself when nothing needed fixing. */
 export function normalizeGroup(node: LayoutGroup, pinned: readonly string[]): LayoutGroup | null {
   if (node.tabs.length === 0) return null
   const tabs = pinnedFirst(node.tabs, pinned)
   const activeTab = tabs.includes(node.activeTab) ? node.activeTab : tabs[0]
-  const { previewTab, ...rest } = node
-  const keptPreview = previewTab !== undefined && tabs.includes(previewTab)
-  if (tabs === node.tabs && activeTab === node.activeTab && keptPreview === (previewTab !== undefined)) return node
-  return keptPreview ? { ...rest, tabs, activeTab, previewTab } : { ...rest, tabs, activeTab }
+  let next: LayoutGroup = tabs === node.tabs && activeTab === node.activeTab ? node : { ...node, tabs, activeTab }
+  for (const marked of [node.previewTab, node.previewNote]) {
+    if (marked !== undefined && !tabs.includes(marked)) next = withoutPreview(next, marked)
+  }
+  return next
 }
 
 /**

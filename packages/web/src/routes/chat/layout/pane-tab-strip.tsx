@@ -4,6 +4,7 @@ import { handKeyboardOn } from '@/components/chat/strip-keyboard-focus'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
 import { focusAfterKeyboardEdit, useInlineRename } from './tab-rename'
 import { PaneTabFace } from './pane-tab-face'
+import type { NoteLook } from '@/routes/notes/note-address'
 import { PaneTabMenu, TAB_FACE_CLASS, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
 import { isAppTabId } from '@/components/shell/tabs/registry'
@@ -32,6 +33,8 @@ export interface PaneTabItem {
   kind?: Exclude<PaneTabKind, 'chat'>
   /** Set on a file preview tab: the path it shows, in full. */
   filePath?: string
+  /** Set on a note's tab: what the note is, which picks its icon (routes/notes/note-icon.ts). */
+  noteLook?: NoteLook
   /** False for a tab that cannot be closed: no close button, and middle-click and Delete do nothing. */
   closable?: boolean
   /** A pinned tab: full width like the rest, its pin mark at rest turning into the unpin X on hover or focus (the X
