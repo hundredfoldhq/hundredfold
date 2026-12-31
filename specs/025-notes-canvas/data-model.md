@@ -49,9 +49,9 @@ the note is given only to somebody who may see a version that has it.
 `undone_by`): `by` is a person or an agent's name. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
 ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
 and text that was taken out and came back. To put a change back exactly, it also holds `before`: what the change altered as it
-was (a character the note or the record still holds is named by its id only), a print of how each altered block was left (the
-ids and formatting of its characters, a hash of its settings), and the children each list gained and lost, with their nearest
-siblings. `before` is absent once somebody else has written in what the change altered. `stated` marks a record whose copies
+was (a character the note or the record still holds is named by its id only), a print of how it left the same things (the
+ids and formatting of their characters, a hash of the rest, and for a block it altered the keys that lead to each), and the
+children each list gained and lost, with their nearest siblings. `before` is absent once somebody else has written in what the change altered. `stated` marks a record whose copies
 were said by code, as an undo's, a restore's and a repair's are. A repair is the gateway mending a broken block tree by itself: its `by` is `nobody`,
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.

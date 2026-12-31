@@ -9,6 +9,7 @@ import type { Altered, Attributes, Before, ChangeRecord, IdRun, Listing, Print, 
 import type { Snap, Unlisted, UnitId } from "./change-types.js"
 import { piecesOf, printOf, refOf } from "./change-before.js"
 import { expand, followIn } from "./change-context.js"
+import { addedThings, hanging, takeAway, unframe, type Excused, type Thing } from "./change-hanging.js"
 import type { Stated } from "./change-record.js"
 import {
   addCopy,
@@ -65,7 +66,7 @@ function sameUnits(left: IdRun[], now: IdRun[], follow: Follow): boolean {
 }
 
 function samePrint(block: Y.Map<unknown>, left: Print, follow: Follow): boolean {
-  const now = printOf(snapshot(block, live) as MapSnap)
+  const now = printOf(snapshot(block, live) as MapSnap, left.parts)
   if (now.rest !== left.rest || now.sequences.length !== left.sequences.length) return false
   return left.sequences.every(([path, runs], i) => {
     return isDeepStrictEqual(path, now.sequences[i][0]) && sameUnits(runs, now.sequences[i][1], follow)
@@ -130,6 +131,31 @@ function wouldBreak(blocks: Blocks, { blocks: altered, lists }: Before): boolean
     const there = back.includes(id) || (blocks.has(id) && !goes.has(id))
     return there ? !placed(blocks, parents, id) : !!parents.get(id)?.length
   })
+}
+
+/** What a change added, whole blocks and things inside others. */
+const addedBy = (record: ChangeRecord, { blocks }: Before): Thing[] => [
+  ...addedThings(record),
+  ...blocks.flatMap(({ id, was }): Thing[] => (was ? [] : [{ kind: "block", block: id, id }])),
+]
+
+/** What this way of undoing takes out by itself: a block the change made, and each part it altered. */
+function goingBack({ blocks }: Before): Excused {
+  const altered = new Map(blocks.map((block) => [block.id, block]))
+  return ([id, ...path]) => {
+    const block = altered.get(id)
+    if (!block) return false
+    return !block.was || !!block.now?.parts?.some((part) => part.every((key, i) => path[i] === key))
+  }
+}
+
+/** Rows and columns go with whatever others have since put in them that is no reason to keep them. */
+function sweep(blocks: Blocks, added: Thing[]): void {
+  for (const thing of added) if (thing.kind === "line") takeAway(blocks, thing)
+  unframe(
+    blocks,
+    added.flatMap((thing) => (thing.kind === "block" || thing.kind === "element" ? [thing.id] : [])),
+  )
 }
 
 /** What a run that only says how many units held. */
@@ -350,8 +376,8 @@ export interface PutBack {
 }
 
 /**
- * How to put back what `record` altered, or null if somebody has touched any of it since, or if doing so would
- * break a tree that others have rearranged.
+ * How to put back what `record` altered, or null if somebody has touched any of it since, if doing so would
+ * break a tree that others have rearranged, or if something hangs on a thing it would take out.
  */
 export function planPutBack(doc: Y.Doc, record: ChangeRecord, later: readonly ChangeRecord[]): PutBack | null {
   const { before } = record
@@ -362,11 +388,14 @@ export function planPutBack(doc: Y.Doc, record: ChangeRecord, later: readonly Ch
   if (!before.blocks.every((block) => asLeft(blocks, block, follow))) return null
   if (!before.lists.every((list) => listedAsLeft(blocks, list, altered, follow))) return null
   if (wouldBreak(blocks, before)) return null
+  const added = addedBy(record, before)
+  if (hanging(blocks, added, goingBack(before)).size) return null
   return {
     replaced: record.replaced.map(([old, fresh]) => [fresh, old]),
     write: (stated) => {
       const to = { blocks, follow, pieces: piecesOf(record.steps), stated }
       write(before, to)
+      sweep(blocks, added)
       handBack(record, to, doc)
     },
   }

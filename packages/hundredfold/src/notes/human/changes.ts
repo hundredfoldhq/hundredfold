@@ -9,17 +9,18 @@
  *
  * Where everything the change altered is still as it left it, exactly what was there is put back
  * (`change-put-back.ts`): every block, text, format, setting and order, and undoing that undo gives the change
- * back just as exactly. Nothing is matched or guessed, so this needs no mark. Still as it left it means:
- * - each block whose content it altered holds the same characters, not merely the same words, formatted the
- *   same, with the same settings. A character an undo, a restore or a repair copied counts as itself;
- * - a block it removed is still gone, and one it made has no child but those it was given;
+ * back just as exactly. Nothing is matched or guessed, so this needs no mark. What it altered is judged one
+ * thing at a time: a text, a table cell, a shape's setting, a block's prop. What others do to anything else,
+ * in the same block too, is neither looked at nor touched. Still as it left it means:
+ * - each thing it wrote holds the same characters, not merely the same words, formatted the same, or the same
+ *   value. A character an undo, a restore or a repair copied counts as itself;
+ * - a block it removed is still gone, and one it made has nothing in it but what it was given;
  * - each child it listed is still listed where it put it. Others may add, move and remove other children: a list
- *   is undone entry by entry, and their settings of a block whose list alone it altered do not matter;
- * - nobody else wrote in such a block while the change was being made;
- * - putting it all back would leave the tree sound.
+ *   is undone entry by entry;
+ * - nobody else wrote in such a thing while the change was being made;
+ * - putting it all back would leave the tree sound, and nothing hanging on what goes (below).
  * Texts and lists are edited where they are, so what somebody is still typing there stays, unless the undo
- * removes their block. All the shapes of a canvas are in one block, so anybody moving one sends a change to
- * the canvas the other way.
+ * removes what holds it.
  *
  * Otherwise the change is undone by the rules below. Others' work is never lost or changed, and where the two
  * cannot both hold, the change stays:
@@ -81,6 +82,18 @@
  * - An empty block put exactly where the change takes away an empty block of another kind reads as a change of
  *   kind, because that is how the editor makes one.
  * - A removed block that others removed concurrently is brought back: the record cannot tell the two apart.
+ *
+ * What hangs on an added thing, whichever way it is undone. A thing the change added goes only if nothing of
+ * anybody else's hangs on it; otherwise it stays and is reported as `kept` (`change-hanging.ts`):
+ * - a table's row or column, while any cell of it has words in it. Empty cells, a colour and a width go with it;
+ * - a shape or other block on the canvas, while a connector ends on it or a group or mind map lists it;
+ * - a mind map's node, while another hangs under it;
+ * - what a later change of the same person hung on it counts too, so undoing last first always works.
+ * A frame is the exception: it takes in what lies inside it by itself, so what goes is taken off its list, and
+ * undoing that undo puts it back on.
+ * Words or a connector that arrive from somebody who had not seen the undo, for a row or shape already gone, are
+ * kept in the note and not seen. The gateway is to set those right. A value put back may also name a shape that
+ * somebody has removed since, as a connector's end can.
  *
  * Words that can come back out of place: what was taken out goes after the character that stood before it. If
  * that character was copied elsewhere and somebody has erased it there, what stood beside is used, which can be

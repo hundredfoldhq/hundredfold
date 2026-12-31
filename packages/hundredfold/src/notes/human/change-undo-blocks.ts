@@ -22,6 +22,7 @@ import {
   parentsOf,
   removeRefs,
 } from "./change-tree.js"
+import { hanging, takeAway, unframe, type Thing } from "./change-hanging.js"
 import { entryOf } from "./change-record.js"
 import { homeFor, mayStand } from "./repair.js"
 import { current } from "./change-undo-content.js"
@@ -388,15 +389,28 @@ export function removeAdded(context: UndoContext, swapped: Swapped): void {
   let waiting = added.filter((came) => !swapped.fresh.has(came.id) && there(came))
   // Only blocks with no children go, so no other block's place in this changes on the way.
   const parents = parentsOf(context.blocks)
-  for (let count = -1; count !== waiting.length; ) {
-    count = waiting.length
-    waiting = waiting.filter((came) => {
-      const id = context.block(came.id)
-      if (!untouched(context.blocks.get(id), expected(context, came))) return true
+  const left = () => waiting.length + context.going.size
+  // Again for as long as anything goes: what one hung on may then be free to go.
+  for (let count = -1; count !== left(); ) {
+    count = left()
+    const empty = waiting.filter((came) => untouched(context.blocks.get(context.block(came.id)), expected(context, came)))
+    const things: Thing[] = [...context.going]
+    const blocks = empty.map((came): Thing => ({ kind: "block", block: came.id, id: context.block(came.id) }))
+    const held = hanging(context.blocks, [...things, ...blocks])
+    const free = [...things, ...blocks].filter((thing) => !held.has(thing))
+    for (const thing of free) takeAway(context.blocks, thing)
+    for (const thing of context.going) if (!held.has(thing)) context.going.delete(thing)
+    for (const { kind, block, id } of free) {
+      if (kind !== "block") continue
       removeRefs(context.blocks, id, parents.get(id))
       context.blocks.delete(id)
-      return false
-    })
+      waiting = waiting.filter((came) => came.id !== block)
+    }
+    unframe(
+      context.blocks,
+      free.flatMap((thing) => (thing.kind === "block" || thing.kind === "element" ? [thing.id] : [])),
+    )
   }
+  for (const { block } of context.going) context.leave(block, "kept")
   for (const { id } of waiting) context.leave(id, "kept")
 }

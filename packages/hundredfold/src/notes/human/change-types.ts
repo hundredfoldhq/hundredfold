@@ -128,12 +128,17 @@ export type PriorRun = [client: number, clock: number, items: number | string | 
 export type IdRun = [client: number, clock: number, length: number, attributes?: Attributes]
 
 /**
- * A block's content, children apart, as a change left it: its text and lists by the ids and formatting of what
- * is in them, and everything else as one hash.
+ * What a change left in a block, children apart: its texts and lists by the ids and formatting of what is in
+ * them, and everything else as one hash.
  */
 export interface Print {
   rest: string
   sequences: [path: string[], runs: IdRun[]][]
+  /**
+   * The keys that led to each thing the change altered: a text, a table cell, a shape's setting. Only those are
+   * in the print. Absent for a block the change made, all of which is.
+   */
+  parts?: string[][]
 }
 
 /** A block whose content the change altered. */

@@ -21,6 +21,7 @@ import {
   untouched,
   type Sequence,
 } from "./change-values.js"
+import { thingAt } from "./change-hanging.js"
 import type { Found, UndoContext } from "./change-context.js"
 
 interface Spot {
@@ -413,9 +414,26 @@ function putOldWords(context: UndoContext, text: unknown, { path, before, after 
   return true
 }
 
+/**
+ * A part of something the change added inside a block, which goes at the end or not at all: an element or a mind
+ * map's node only if it is still as the change made it.
+ */
+function awaits(context: UndoContext, change: ValueChange): boolean {
+  const thing = thingAt(context.things, change)
+  if (!thing) return false
+  if (thing.kind === "line") context.going.add(thing)
+  else {
+    const map = context.resolve(change.path)
+    if (!(map instanceof Y.Map) || !map.has(change.key)) return true
+    if (asLeft(context, snapshot(map.get(change.key), live), change.after)) context.going.add(thing)
+    else context.leave(change.path[0], "kept")
+  }
+  return true
+}
+
 /** A setting goes back only if it still holds what the change set. */
 function revertValue(context: UndoContext, change: ValueChange): void {
-  if (staysAsMade(context, change)) return
+  if (staysAsMade(context, change) || awaits(context, change)) return
   const map = context.resolve(change.path)
   if (!(map instanceof Y.Map)) {
     // Its block is gone, and with it the place for the words that were replaced there.

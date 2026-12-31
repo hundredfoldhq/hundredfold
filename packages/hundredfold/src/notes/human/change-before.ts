@@ -27,26 +27,48 @@ import { blocksOf, SIBLINGS, type Blocks, type ChildRef } from "./change-tree.js
 type MapSnap = Extract<Snap, { kind: "map" }>
 type SequenceSnap = Extract<Snap, { kind: "text" | "list" }>
 
-/** Which halves of a block a transaction wrote in: its own content, and its list of children. */
+/** What a transaction wrote in a block: where in its content, and whether in its list of children. */
 interface Touch {
-  content: boolean
+  /** The keys that lead to each thing written, as far as the first sequence. None of them for the whole block. */
+  content: string[][]
   list: boolean
 }
 
 const CHILDREN = "sys:children"
 
-/** The block that `type` is in, and which half of it. */
+/** By block, places in its content, each once however often it is written: typing writes one over and over. */
+type Places = Map<string, Map<string, string[]>>
+
+function note(places: Places, id: string, paths: string[][]): void {
+  const held = places.get(id) ?? new Map<string, string[]>()
+  for (const path of paths) held.set(JSON.stringify(path), path)
+  places.set(id, held)
+}
+
+const placesIn = (places: Places, id: string): string[][] => [...(places.get(id)?.values() ?? [])]
+
+/** Whether one of the two places holds the other. */
+export const meets = (a: string[], b: string[]): boolean => a.every((key, i) => i >= b.length || key === b[i])
+
+/** The block that `type` is in, and what was written there. */
 function holder(blocks: Blocks, type: Y.AbstractType<unknown>, keys: Set<string | null>): [string, Touch] | null {
   let current = type
+  let path: string[] = []
+  // Inside a list or a text, what is written is written in that.
+  let inside = keys.has(null)
   while (current._item && current._item.parent !== (blocks as unknown)) {
+    const key = current._item.parentSub
+    if (key === null) {
+      path = []
+      inside = true
+    } else path.unshift(key)
     current = current._item.parent as Y.AbstractType<unknown>
   }
   const id = current._item?.parentSub
   if (!id) return null
-  if (current === type) return [id, { content: [...keys].some((key) => key !== CHILDREN), list: keys.has(CHILDREN) }]
-  const item = type._item
-  const list = !!item && item.parent === (current as unknown) && item.parentSub === CHILDREN
-  return [id, { content: !list, list }]
+  const written = inside ? [path] : [...(keys as Set<string>)].map((key) => [...path, key])
+  const content = written.filter((at) => at[0] !== CHILDREN)
+  return [id, { content, list: content.length < written.length }]
 }
 
 /** Read as the transaction closes, before Yjs drops what it deleted. */
@@ -55,11 +77,11 @@ function touchedBy(tr: Y.Transaction): Map<string, Touch> {
   const touched = new Map<string, Touch>()
   const add = (id: string, { content, list }: Touch): void => {
     const was = touched.get(id)
-    touched.set(id, { content: content || !!was?.content, list: list || !!was?.list })
+    touched.set(id, { content: [...(was?.content ?? []), ...content], list: list || !!was?.list })
   }
   for (const [type, keys] of tr.changed as Map<Y.AbstractType<unknown>, Set<string | null>>) {
     if (isBlocks(blocks, type)) {
-      for (const id of keys) add(id as string, { content: true, list: true })
+      for (const id of keys) add(id as string, { content: [[]], list: true })
       continue
     }
     const found = holder(blocks, type, keys)
@@ -123,10 +145,19 @@ function split(snap: Snap, path: string[], sequences: Print["sequences"]): unkno
   return ["map", byKey.map(([key, value]) => [key, split(value, [...path, key], sequences)])]
 }
 
-export function printOf(snap: MapSnap): Print {
+const valueAt = (snap: Snap, path: string[]): Snap | undefined =>
+  path.reduce<Snap | undefined>((at, key) => (at?.kind === "map" ? entryOf(at, key) : undefined), snap)
+
+/** `parts` are the places to look at, and left out, everything. */
+export function printOf(snap: MapSnap, parts?: string[][]): Print {
   const sequences: Print["sequences"] = []
-  const rest = JSON.stringify(split(contentOf(snap), [], sequences))
-  return { rest: createHash("sha1").update(rest).digest("base64"), sequences }
+  const content = contentOf(snap)
+  const at = (path: string[]): unknown => {
+    const value = valueAt(content, path)
+    return [path, value ? split(value, path, sequences) : null]
+  }
+  const rest = JSON.stringify(parts ? parts.map(at) : split(content, [], sequences))
+  return { rest: createHash("sha1").update(rest).digest("base64"), sequences, ...(parts && { parts }) }
 }
 
 /** A list or text of maps or texts, whose insides an id does not fix. */
@@ -136,18 +167,23 @@ const nests = (snap: Snap): boolean => {
   return snap.runs.some(([, , items]) => typeof items !== "string" && items.some((item) => item.kind !== "json"))
 }
 
+const nested = (block: MapSnap, part: string[]): boolean => {
+  const value = valueAt(block, part)
+  return !!value && nests(value)
+}
+
 /** By id, everything the steps of a record took out, replaced or removed. */
 export function piecesOf(steps: Step[]): Map<string, string | Snap> {
   const pieces = new Map<string, string | Snap>()
-  const note = (snap: Snap): void => {
-    if (snap.kind === "map") return snap.entries.forEach(([, value]) => note(value))
+  const take = (snap: Snap): void => {
+    if (snap.kind === "map") return snap.entries.forEach(([, value]) => take(value))
     if (snap.kind === "json") return
     for (const { id, value } of unitsIn(snap)) pieces.set(unitKey(id), value)
   }
   for (const step of steps) {
-    for (const { kind, runs } of step.cuts) note({ kind, runs })
-    for (const { snap } of step.removed) note(snap)
-    for (const { before } of step.values) if (before) note(before)
+    for (const { kind, runs } of step.cuts) take({ kind, runs })
+    for (const { snap } of step.removed) take(snap)
+    for (const { before } of step.values) if (before) take(before)
   }
   return pieces
 }
@@ -173,30 +209,70 @@ function priorRuns(was: SequenceSnap, held: (key: string) => boolean): PriorRun[
 function priorOf(was: Snap, now: Snap | undefined, pieces: Map<string, unknown>): Prior {
   if (was.kind === "json") return was
   if (was.kind === "map") {
-    return { kind: "map", entries: priorEntries(was, now?.kind === "map" ? now : null, pieces) }
+    const { entries } = priorEntries(was, now?.kind === "map" ? now : null, pieces)
+    return { kind: "map", entries }
   }
   const there = new Set(now?.kind === was.kind ? idsIn(now).map(unitKey) : [])
   return { kind: was.kind, runs: priorRuns(was, (key) => there.has(key) || pieces.has(key)) }
 }
 
-/** The keys that differ between the two, each as `was` had it. */
-function priorEntries(was: MapSnap, now: MapSnap | null, pieces: Map<string, unknown>): [string, Prior | null][] {
-  const keys = new Set([...was.entries, ...(now?.entries ?? [])].map(([key]) => key))
-  return [...keys].flatMap((key): [string, Prior | null][] => {
-    const [a, b] = [entryOf(was, key), entryOf(now, key)]
-    if (now && isDeepStrictEqual(a, b)) return []
-    return [[key, a ? priorOf(a, b, pieces) : null]]
-  })
+interface Priors {
+  entries: [string, Prior | null][]
+  /** The places the entries lead to. */
+  parts: string[][]
 }
 
+/** One key that differs, and with `wrote` given, only as far as the change wrote in it. */
+function priorEntry(
+  [a, b]: [Snap | undefined, Snap | undefined],
+  path: string[],
+  pieces: Map<string, unknown>,
+  wrote?: string[][],
+): { prior: Prior | null; parts: string[][] } | null {
+  if (wrote && a?.kind === "map" && b?.kind === "map") {
+    const { entries, parts } = priorEntries(a, b, pieces, wrote, path)
+    return entries.length ? { prior: { kind: "map", entries }, parts } : null
+  }
+  return { prior: a ? priorOf(a, b, pieces) : null, parts: [path] }
+}
+
+/**
+ * The keys that differ between the two, each as `was` had it. `wrote` leaves out what the change did not write,
+ * which somebody else did.
+ */
+function priorEntries(
+  was: MapSnap,
+  now: MapSnap | null,
+  pieces: Map<string, unknown>,
+  wrote?: string[][],
+  at: string[] = [],
+): Priors {
+  const out: Priors = { entries: [], parts: [] }
+  for (const key of new Set([...was.entries, ...(now?.entries ?? [])].map(([name]) => name))) {
+    const sides: [Snap | undefined, Snap | undefined] = [entryOf(was, key), entryOf(now, key)]
+    const path = [...at, key]
+    if ((now && isDeepStrictEqual(...sides)) || (wrote && !wrote.some((one) => meets(one, path)))) continue
+    const found = priorEntry(sides, path, pieces, wrote)
+    if (!found) continue
+    out.entries.push([key, found.prior])
+    out.parts.push(...found.parts)
+  }
+  return out
+}
+
+/** What to keep of a block whose content the change altered, or null if all that differs is somebody else's. */
 function alteredBlock(
   id: string,
   was: MapSnap | null,
   now: MapSnap | null,
   pieces: Map<string, unknown>,
-): Altered {
-  const prior = was && { kind: "map" as const, entries: priorEntries(contentOf(was), now && contentOf(now), pieces) }
-  return { id, ...(prior && { was: prior }), ...(now && { now: printOf(now) }) }
+  wrote: string[][],
+): { block: Altered; parts: string[][] } | null {
+  if (!was) return { block: { id, now: printOf(now as MapSnap) }, parts: [[]] }
+  const { entries, parts } = priorEntries(contentOf(was), now && contentOf(now), pieces, now ? wrote : undefined)
+  const prior = { kind: "map" as const, entries }
+  if (!now) return { block: { id, was: prior }, parts: [[]] }
+  return entries.length ? { block: { id, was: prior, now: printOf(now, parts) }, parts } : null
 }
 
 /** Which of `values` make its longest rising run, by index. */
@@ -279,8 +355,9 @@ export class BeforeWatch {
   /** By id, the references the change has made, and where. */
   private readonly made = new Map<string, { parent: string; child: string }>()
   private readonly unlisted = new Set<string>()
-  /** Touched blocks whose content somebody else has written in since. */
-  private readonly theirs = new Set<string>()
+  /** By touched block, where in its content the change has written, and where somebody else has since. */
+  private readonly wrote: Places = new Map()
+  private readonly theirs: Places = new Map()
   private readonly mine = new WeakSet<Y.Transaction>()
   /** Those this has been told of, and those that wrote before the change began. */
   private readonly heard = new WeakSet<Y.Transaction>()
@@ -312,6 +389,7 @@ export class BeforeWatch {
     const was = visibleBefore(tr)
     for (const [id, touch] of touchedBy(tr)) {
       if (!this.first.has(id)) this.first.set(id, blockBefore(tr, id, was))
+      note(this.wrote, id, touch.content)
       if (touch.list) this.relisted(tr, id, was)
     }
   }
@@ -325,34 +403,48 @@ export class BeforeWatch {
     for (const key of had) if (!has.has(key)) this.unlisted.add(key)
   }
 
-  /** The blocks the change has touched that `tr` wrote in the content of, where it is not the change's. */
-  private writtenBy({ tr, touched }: { tr: Y.Transaction; touched: Map<string, Touch> }): string[] {
+  /** Where `tr` wrote in blocks the change has touched, if it is not the change's. */
+  private writtenBy({ tr, touched }: { tr: Y.Transaction; touched: Map<string, Touch> }): [string, string[][]][] {
     if (this.mine.has(tr)) return []
-    return [...touched].flatMap(([id, touch]) => (touch.content && this.first.has(id) ? [id] : []))
+    return [...touched].flatMap(([id, { content }]): [string, string[][]][] => {
+      return content.length && this.first.has(id) ? [[id, content]] : []
+    })
   }
 
   private settle(): void {
     const { pending } = this
     this.pending = undefined
-    if (pending) for (const id of this.writtenBy(pending)) this.theirs.add(id)
+    if (!pending) return
+    for (const [id, paths] of this.writtenBy(pending)) note(this.theirs, id, paths)
   }
 
   /**
-   * Touched blocks whose content somebody else has written in by now. That takes in an edit still open or not yet
-   * told of, and leaves it unjudged: it may yet be handed over as the change's own.
+   * By touched block, where somebody else has written by now. That takes in an edit still open or not yet told
+   * of, and leaves it unjudged: it may yet be handed over as the change's own.
    */
-  private writtenOver(doc: Y.Doc): Set<string> {
+  private writtenOver(doc: Y.Doc): Places {
     const untold = doc._transactionCleanups.filter((tr) => !this.heard.has(tr))
     const unjudged = untold.map((tr) => ({ tr, touched: touchedBy(tr) }))
     if (this.pending) unjudged.push(this.pending)
-    return new Set([...this.theirs, ...unjudged.flatMap((one) => this.writtenBy(one))])
+    const over: Places = new Map([...this.theirs].map(([id, paths]) => [id, new Map(paths)]))
+    for (const [id, paths] of unjudged.flatMap((one) => this.writtenBy(one))) note(over, id, paths)
+    return over
   }
 
   stop(): void {
     this.doc?.off("beforeObserverCalls", this.listen)
   }
 
-  /** The blocks the change altered, or null if somebody else has written in one, or it cannot be put back. */
+  /**
+   * Whether somebody else has written in what the change altered, or what it altered holds things an id does not
+   * fix.
+   */
+  private unfit(theirs: string[][], parts: string[][], sides: (MapSnap | null)[]): boolean {
+    if (theirs.some((path) => parts.some((part) => meets(path, part)))) return true
+    return sides.some((one) => one && parts.some((part) => nested(one, part)))
+  }
+
+  /** The blocks the change altered, or null if it cannot be put back. */
   private alteredBlocks(blocks: Blocks, pieces: Map<string, unknown>): Altered[] | null {
     const theirs = this.writtenOver(this.doc as Y.Doc)
     const altered: Altered[] = []
@@ -360,8 +452,10 @@ export class BeforeWatch {
       const map = blocks.get(id)
       const now = map ? (snapshot(map, live) as MapSnap) : null
       if (isDeepStrictEqual(was && contentOf(was), now && contentOf(now))) continue
-      if (theirs.has(id) || [was, now].some((one) => one && nests(one))) return null
-      altered.push(alteredBlock(id, was, now, pieces))
+      const found = alteredBlock(id, was, now, pieces, placesIn(this.wrote, id))
+      if (!found) continue
+      if (this.unfit(placesIn(theirs, id), found.parts, [was, now])) return null
+      altered.push(found.block)
     }
     return altered
   }

@@ -521,7 +521,6 @@ describe("what counts as touched", () => {
 
   it.each([
     ["formats part of a block it wrote in", { kind: "bold", id: "a", at: 0, length: 2, on: true }],
-    ["sets something on a block it wrote in", { kind: "prop", id: "a", key: "type", value: "h1" }],
     ["puts a block in one it made", { kind: "move", id: "z", parent: "n", index: 0 }],
     ["moves a block it made", { kind: "move", id: "n", parent: "note", index: 2 }],
   ] as [string, Op][])("goes the careful way once somebody %s", (_, theirs) =>
@@ -530,6 +529,14 @@ describe("what counts as touched", () => {
       const later = did(world, ben, theirs)
       expect(undo(world, record, [later]).exact).toBe(false)
       expect(findBreaks(world.server)).toEqual([])
+    }))
+
+  it("is not put off by a setting somebody else makes on a block it only wrote words in", () =>
+    inCase(TWO, (world, person, ben) => {
+      const record = did(world, person, split("a", 4, "n"))
+      const later = did(world, ben, { kind: "prop", id: "a", key: "type", value: "h1" })
+      expect(undo(world, record, [later]).exact).toBe(true)
+      expect([words(world, "a"), blocksIn(world).get("a")!.get("prop:type")]).toEqual(["Plan for the party", "h1"])
     }))
 
   it("does not put a block back inside itself", () =>

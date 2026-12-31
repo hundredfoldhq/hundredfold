@@ -91,6 +91,9 @@ Nothing shows a note until this stage is reviewed.
       that were copied, the gateway puts that text beside their copies, under the name of whoever typed it. Before T022.
       It forwards words only along the links of the record. Words typed offline are not forwarded across a copy the record
       missed (P5, Limits): the page offers them back instead.
+      The same for what arrives from somebody who had not seen an undo, for something it took away: words in a table cell
+      whose row or column is gone, and a connector ending on, or a group or mind map listing, a shape that is gone. None of
+      it is lost from the note, but it is not seen, and `repair` mends only the block tree (T001).
       First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
       a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
