@@ -186,6 +186,19 @@ describe("words found again after their block was split or changed kind", () => 
     expect(read(server).markdown).toContain("please Ann to call the supplier today")
   })
 
+  it("does not take the same line written again beside one that was removed for a turn", () => {
+    const server = note("first\n\nplease call the supplier today")
+    const was = read(server)
+    const theirs = write(server, "please call the supplier today")
+    const { store, send } = editor(server)
+    const original = [...stored(server).values()].find((block) => block !== theirs && String(block.get("prop:text")) === "please call the supplier today")!
+    store.deleteBlock(model(store, idOf(original)))
+    send()
+    const saved = saveNote(server, was, "first\n\nplease call the bank today", options)
+    expect(String(textIn(theirs))).toBe("please call the supplier today")
+    expect(saved.broughtBack).toHaveLength(1)
+  })
+
   it("does not take a line written further down for a tail that was split off", () => {
     const server = note(`${sentence}\n\nlater`)
     const was = read(server)

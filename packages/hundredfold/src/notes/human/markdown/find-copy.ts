@@ -4,7 +4,7 @@
  * likeness and no best guess. Changes recorded as they are made can say where words went, and take this over.
  */
 import * as Y from "yjs"
-import { blocksOf, childIds, textOf } from "./note.js"
+import { blocksOf, childIds, flavourOf, textOf } from "./note.js"
 import type { NoteRead } from "./read.js"
 import type { Tree } from "./tree.js"
 import { type Entry, entries } from "./ytext.js"
@@ -40,9 +40,9 @@ export function madeSince(tree: Tree, read: NoteRead): Since {
 
 /**
  * Which way the words went: from a block that is there still, whose tail they were, or with a whole block that is
- * gone.
+ * gone, which was of the flavour given.
  */
-export type From = { split: string } | { gone: string }
+export type From = { split: string } | { gone: string; flavour: string }
 
 const holds = (entry: Entry | undefined, [client, clock]: [number, number]): boolean | null => {
   if (!entry || !("gone" in entry)) return null
@@ -59,7 +59,8 @@ function beside(list: Entry[], at: number, step: 1 | -1, mark: [number, number])
 
 /**
  * Whether the block is where the editor would have put it: a split's tail straight after what it was split from, or
- * first in it, and a turned block just where the one it replaces was listed.
+ * first in it, and a turned block just where the one it replaces was listed. A turn changes the flavour: the same
+ * one there is a line somebody wrote again.
  */
 function inPlace({ tree, listed }: Since, id: string, from: From): boolean {
   const parent = tree.parentOf(id)
@@ -71,6 +72,7 @@ function inPlace({ tree, listed }: Since, id: string, from: From): boolean {
     return before && "value" in before ? before.value === from.split : parent === from.split
   }
   const mark = listed[from.gone]
+  if (flavourOf(tree.block(id)!) === from.flavour) return false
   return mark !== undefined && (beside(list, at, -1, mark) || beside(list, at, 1, mark))
 }
 

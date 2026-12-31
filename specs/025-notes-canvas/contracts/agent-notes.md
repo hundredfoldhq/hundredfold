@@ -72,7 +72,7 @@ Each takes the one that loses nothing.
 | a block the agent removed that somebody has written in since | kept |
 | a block, table row or column, or card the agent reworded that somebody has removed | put back with the agent's words, and the save says so (`broughtBack`), for the answer to the agent and the page. One the agent only emptied stays removed |
 | a canvas text or an arrow's label reworded after it was removed, with nothing left to draw it on | its words as a card, and said the same way |
-| the words of a block that was split or has changed kind | changed where they are now only if they stand exactly so: 16 characters or more, the same in what was read once and in the note once, all the text of a block made since the read, listed straight after the block they were split from or where the replaced one was. Otherwise the block counts as removed, which at worst leaves words twice |
+| the words of a block that was split or has changed kind | changed where they are now only if they stand exactly so: 16 characters or more, the same in what was read once and in the note once, all the text of a block made since the read, listed straight after the block they were split from, or where the replaced one was and of another kind. Otherwise the block counts as removed, which at worst leaves words twice |
 | one of several blocks that say the same, rewritten | the one that stood there |
 | a block rewritten from end to end | the same block, when it is the only one of its kind that could be it |
 | words changed by the agent | replaced a whole word at a time, so that what somebody is still typing lands beside a new word and not inside it |

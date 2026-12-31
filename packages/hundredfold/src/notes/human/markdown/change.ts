@@ -133,7 +133,7 @@ function changeGone(context: MergeContext, id: string, before: Block, after: Blo
   const [was, is] = [deltaFor(before), deltaFor(after)]
   if (!was || !is) return "make"
   const read = context.read.texts[id]
-  const copy = read ? findCopy(context.since, read.text, { gone: id }) : null
+  const copy = read ? findCopy(context.since, read.text, { gone: id, flavour: FLAVOURS[before.kind] }) : null
   // Somebody has turned it into another kind. The words change where they are now.
   if (copy) words(target(copy, []), read!, before, after, () => copy)
   // Words that were only emptied or left as they were do not bring a block back.

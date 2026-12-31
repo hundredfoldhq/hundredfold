@@ -349,6 +349,7 @@ function play(seed: number, agents: number): void {
   const reads = Array.from({ length: agents }, () => read(server))
   const person = copy(server, 1 + dice.below(1 << 30))
   const atRead = wordsByBlock(server)
+  const listed = new Set([...stored(server)].filter(([, block]) => block.get("sys:flavour") === "affine:list").map(([id]) => id))
   const sends = reads.map((was, i) => agentEdit(round, was, i === 0))
   const gone = new Set(sends.flatMap((sent) => [...sent.gone]))
   // Two blocks saying the same are one like the other, so which of them went or moved cannot be told.
@@ -378,9 +379,11 @@ function play(seed: number, agents: number): void {
   const [mine, theirs] = [read(server).markdown, read(person).markdown]
   expect(theirs).toBe(mine)
   expect(sound(server)).toEqual([])
-  // What somebody wrote since the read is theirs, however like the agent's text it is. The one case let through: one
-  // agent has removed the line it copies, so another, rewording it, can take the copy for it.
-  if (written && (agents === 1 || !goneWords.has(written.words))) {
+  // What somebody wrote since the read is theirs, however like the agent's text it is. One case cannot be told: a
+  // list item's words written again as a paragraph where the item stood, and the item then removed by one agent, is
+  // to another, rewording it, the item turned into a paragraph.
+  const lookedTurned = agents > 1 && [...gone].some((id) => atRead.get(id) === written?.words && listed.has(id))
+  if (written && !lookedTurned) {
     const now = wordsByBlock(server).get(written.id)
     expect(now === undefined ? now : untyped(now), ["--- read", reads[0].markdown, "--- now", mine].join("\n")).toBe(written.words)
   }
