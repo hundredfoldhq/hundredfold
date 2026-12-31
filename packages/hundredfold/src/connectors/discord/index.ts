@@ -216,6 +216,10 @@ export class DiscordConnector implements Connector {
     }
   }
 
+  turnEnded(target: Target): void {
+    void this.setTypingStatus(target.channel, undefined, "");
+  }
+
   private async handleMessage(message: Message): Promise<void> {
     // Ignore bots (including self)
     if (message.author.bot) return;

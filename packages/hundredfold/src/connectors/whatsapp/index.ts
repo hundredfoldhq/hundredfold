@@ -319,6 +319,11 @@ export class WhatsAppConnector implements Connector {
     }
   }
 
+  turnEnded(target: Target): void {
+    // A turn that answered has already said it is no longer typing: say it only for one that did not.
+    if (this.typingIntervals.has(target.channel)) void this.setTypingStatus(target.channel, undefined, "");
+  }
+
   private async isAllowed(message: WAMessage, jid: string): Promise<boolean> {
     if (this.allowedJids.size === 0) return false;
     if (this.allowedJids.has(jid)) return true;

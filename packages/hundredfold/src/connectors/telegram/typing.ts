@@ -18,8 +18,7 @@ export class ChatTyping implements Typing {
   constructor(private readonly show: (chat: string) => Promise<unknown>) {}
 
   async set(chat: string, _turn: string, typing: boolean): Promise<void> {
-    clearInterval(this.timers.get(chat));
-    this.timers.delete(chat);
+    this.turnEnded(chat);
     if (!typing) return;
     try {
       await this.show(chat);
@@ -29,7 +28,10 @@ export class ChatTyping implements Typing {
     }
   }
 
-  turnEnded(): void {}
+  turnEnded(chat: string): void {
+    clearInterval(this.timers.get(chat));
+    this.timers.delete(chat);
+  }
 
   clear(): void {
     for (const timer of this.timers.values()) clearInterval(timer);
