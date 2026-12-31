@@ -191,10 +191,9 @@ function unmoved(context: MergeContext, old: Flat): Set<string> {
 function following(merge: Merge, j: number): string | undefined {
   const moving = merge.ids.get(j)!
   for (let k = j + 1; k < merge.next.length; k++) {
-    if (!merge.pairs.has(k) || merge.moved.has(k) || reparented(merge, k)) continue
+    if (!merge.pairs.has(k) || merge.moved.has(k) || reparented(merge, k) || !stillThere(merge, k)) continue
     const id = standing(merge, k, false)
-    if (id === undefined || merge.context.tree.holds(moving, id)) continue
-    if (stillThere(merge, k)) return id
+    if (id !== undefined && !merge.context.tree.holds(moving, id)) return id
   }
   return undefined
 }

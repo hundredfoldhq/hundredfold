@@ -405,6 +405,7 @@ function play(seed: number): Played | null {
   if (sent === read.markdown) return { wrong: [], allowed }
   const before = shot(doc)
   const files = filesIn(doc)
+  const atSave = [...stored(doc)].map(([id, block]) => ({ id, isList: flavour(block) === "affine:list", text: String(block.get("prop:text") ?? "") }))
   const had = { said: wordsIn(doc, SAID), text: wordsIn(doc, ["prop:text"]) }
   const context = () => `${JSON.stringify(read.markdown)}\n  did ${log.join("; ")}\n  sent ${JSON.stringify(sent)}\n  now ${JSON.stringify(readNote(doc, options).markdown)}`
   let saved: ReturnType<typeof saveNote>
@@ -566,12 +567,22 @@ function play(seed: number): Played | null {
   const listed = anchors.map((line) => line.id!)
   // Nothing is lost or doubled. What the save said it kept or put back may stand twice, as
   // may a file beside a link to it, and of two lines alike either may be the one that went.
+  /** Whether the agent only added words at the end of a line somebody turned, which is there to be found. */
+  const foundAgain = (old: Line): boolean => {
+    const at = lines.findIndex((other) => other.id === old.id)
+    const [line, next] = [lines[at], lines[at + 1]]
+    const runsOn = (one: Line | undefined): boolean => one !== undefined && one.tight && !one.marker
+    if (!line?.body.startsWith(`${old.body} `) || line.marker !== old.marker || runsOn(line) || runsOn(next)) return false
+    if (old.body.length < 16 || lines.filter((other) => other.body.includes(old.body)).length > 1) return false
+    const holding = atSave.filter((one) => one.text.includes(old.body))
+    return holding.length === 1 && holding[0].text === old.body && !read.blocks.includes(holding[0].id) && holding[0].isList !== (old.marker !== "")
+  }
   const checkWords = () => {
     const back = new Set(saved.broughtBack.flatMap(({ now }) => (stored(doc).has(now) ? [now, ...under(doc, now)] : [now])))
     const once = counts([...stored(doc)].filter(([id]) => !back.has(id)).map(([, block]) => String(block.get("prop:text") ?? "")))
     const [said, sends, wasRead] = [wordsIn(doc, SAID), counts([sent.replace(/\\n/g, "\n")]), counts([read.markdown.replace(/\\n/g, "\n")])]
-    // Split or joined by the agent while somebody turned it, a line may stand both ways.
-    const bothWays = counts(original.filter((line) => line.id && !before.has(line.id) && touched.has(line.id)).map((line) => line.body))
+    // Split or joined by the agent while somebody turned it, or not to be found again, a line may stand both ways.
+    const bothWays = counts(original.filter((line) => line.id && !before.has(line.id) && touched.has(line.id) && !foundAgain(line)).map((line) => line.body))
     for (const word of new Set([...had.said.keys(), ...sends.keys()])) {
       const due = sends.has(word) ? had.said.has(word) || !wasRead.has(word) : !wasRead.has(word)
       if (due && !said.has(word) && (wasRead.get(word) ?? 0) < 2) fail("a word was lost", word)
