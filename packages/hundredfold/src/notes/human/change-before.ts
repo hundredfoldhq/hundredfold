@@ -284,32 +284,35 @@ export class BeforeWatch {
     return found
   }
 
-  private takenFrom(before: ChildRef[]): Unlisted[] {
+  /** The entries of `before` the change took out. `swapped` are blocks another took the place of. */
+  private takenFrom(before: ChildRef[], swapped: Set<string>): Unlisted[] {
     const gone: Unlisted[] = []
-    // Those after that stayed listed, the nearest last.
-    const stayed: string[] = []
+    // Those after that an undo will have in the list by then: the ones that stayed, and the ones it swaps back
+    // first. The nearest is last.
+    const later: string[] = []
     for (let i = before.length - 1; i >= 0; i--) {
       const { child, ref } = before[i]
-      if (!this.unlisted.has(unitKey(ref))) stayed.push(child)
-      else gone.push({ child, ref, prev: this.earlier(before, i), next: stayed.slice(-LATER).reverse() })
+      const out = this.unlisted.has(unitKey(ref))
+      if (out) gone.push({ child, ref, prev: this.earlier(before, i), next: later.slice(-LATER).reverse() })
+      if (!out || swapped.has(child)) later.push(child)
     }
     return gone.reverse()
   }
 
-  private listing(blocks: Blocks, parent: string, was: MapSnap | null): Listing | null {
+  private listing(blocks: Blocks, parent: string, was: MapSnap | null, swapped: Set<string>): Listing | null {
     const now = listNow(blocks, parent)
     const made = now.filter(({ ref }) => this.made.has(unitKey(ref)))
     // Somebody else has put a child in a block the change made, which therefore cannot just go.
     if (!was && blocks.has(parent) && made.length !== now.length) return null
-    const gone = was ? this.takenFrom(childrenOf(was)) : []
+    const gone = was ? this.takenFrom(childrenOf(was), swapped) : []
     return { parent, made: made.map(({ child, ref }) => [child, ref[0], ref[1]]), gone }
   }
 
-  private listings(blocks: Blocks): Listing[] | null {
+  private listings(blocks: Blocks, swapped: Set<string>): Listing[] | null {
     const lists: Listing[] = []
     let found = 0
     for (const [parent, was] of this.first) {
-      const list = this.listing(blocks, parent, was)
+      const list = this.listing(blocks, parent, was, swapped)
       if (!list) return null
       found += list.made.length
       // A block the change made is listed even with no children, so that one put in it later is noticed.
@@ -321,12 +324,12 @@ export class BeforeWatch {
   }
 
   /** For the record, as the note now is. Undefined once it can no longer be vouched for. */
-  before(steps: Step[]): Before | undefined {
+  before(steps: Step[], replaced: [string, string][]): Before | undefined {
     this.settle()
     if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
     const blocks = blocksOf(this.doc)
     const altered = this.alteredBlocks(blocks, piecesOf(steps))
-    const lists = altered && this.listings(blocks)
+    const lists = altered && this.listings(blocks, new Set(replaced.map(([old]) => old)))
     return altered && lists ? { blocks: altered, lists } : undefined
   }
 }

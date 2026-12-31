@@ -43,6 +43,8 @@ interface Writing {
   stated: Stated
   /** The reference that took the place of one, where the change swapped one block for another there. */
   inPlace: Follow
+  /** Blocks another took the place of in a change of kind, where the new one has not been moved. */
+  swapped: Set<string>
 }
 
 /** By the copies that code said it made: one read off a text is a guess, and this way of undoing takes none. */
@@ -127,7 +129,8 @@ function wouldBreak(blocks: Blocks, { blocks: altered, lists }: Before): boolean
   const goes = new Set(altered.filter((block) => !block.was).map((block) => block.id))
   const back = altered.filter((block) => block.was && !block.now).map((block) => block.id)
   const listed = lists.flatMap(({ made, gone }) => [...made.map(([child]) => child), ...gone.map((one) => one.child)])
-  return [...back, ...listed].some((id) => {
+  // A block the change made may have been listed by others, and must then stay.
+  return [...back, ...goes, ...listed].some((id) => {
     const there = back.includes(id) || (blocks.has(id) && !goes.has(id))
     return there ? !placed(blocks, parents, id) : !!parents.get(id)?.length
   })
@@ -292,7 +295,7 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   }
   // First those whose replacement in a change of kind stands where they did: they go there, whatever is beside.
   const rest = gone.filter((entry) => {
-    const taken = unitKey(to.inPlace(entry.ref))
+    const taken = to.swapped.has(entry.child) ? unitKey(to.inPlace(entry.ref)) : ""
     const at = mine.has(taken) ? childRefs(list).findIndex((ref) => unitKey(ref.ref) === taken) : -1
     if (at >= 0) again(entry, at)
     return at < 0
@@ -301,6 +304,27 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   const refs = childRefs(list)
   const stay = new Set(refs.flatMap((entry, i) => (mine.has(unitKey(entry.ref)) ? [] : [i])))
   takeOut(list as unknown as Sequence, refs.length, stay)
+}
+
+const gone = (doc: Y.Doc, [client, clock]: UnitId): boolean => {
+  const item: unknown = Y.getItem(doc.store, Y.createID(client, clock))
+  return !(item instanceof Y.Item) || item.deleted
+}
+
+/**
+ * Where the change had copied a unit that is now back, and the copy has gone, says that what is back stands for
+ * the copy too, as the other way does. A later undo of this undo, by that way, has to know.
+ */
+function handBack(record: ChangeRecord, { stated, follow }: Writing, doc: Y.Doc): void {
+  const back = new Map<string, UnitId>()
+  expand(stated.copies, back)
+  const own = new Map<string, UnitId>()
+  expand(record.copies, own)
+  for (const [from, copy] of own) {
+    const fresh = back.get(from)
+    const now = follow(copy)
+    if (fresh && gone(doc, now)) addCopy(stated.copies, now, fresh)
+  }
 }
 
 /** Writes what a block still there held before. */
@@ -314,6 +338,21 @@ function write({ blocks, lists }: Before, to: Writing): void {
   for (const block of blocks) revert(block, to)
   for (const list of lists) relist(list, to)
   for (const { id, was } of blocks) if (!was) to.blocks.delete(id)
+}
+
+/** By the id each had first. */
+function swappedInPlace({ replaced, steps }: ChangeRecord): Set<string> {
+  const moved = new Set(steps.flatMap((step) => step.moves.map((move) => move.id)))
+  const successors = new Map(replaced)
+  const stayed = (first: string): boolean => {
+    const seen = new Set<string>()
+    for (let id: string | undefined = first; id && !seen.has(id); id = successors.get(id)) {
+      if (moved.has(id)) return false
+      seen.add(id)
+    }
+    return true
+  }
+  return new Set([...successors.keys()].filter(stayed))
 }
 
 export interface PutBack {
@@ -342,7 +381,9 @@ export function planPutBack(doc: Y.Doc, record: ChangeRecord, later: readonly Ch
       const own = new Map<string, UnitId>()
       expand(record.copies, own)
       const inPlace: Follow = (ref) => follow(followIn(own, ref))
-      write(before, { blocks, follow, pieces: piecesOf(record.steps), stated, inPlace })
+      const to = { blocks, follow, pieces: piecesOf(record.steps), stated, inPlace, swapped: swappedInPlace(record) }
+      write(before, to)
+      handBack(record, to, doc)
     },
   }
 }

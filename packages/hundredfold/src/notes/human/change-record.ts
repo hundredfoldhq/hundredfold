@@ -295,7 +295,7 @@ export class ChangeRecorder {
     const { steps, replaced } = this
     const copies = [...this.copies, ...(this.stated?.copies ?? [])]
     const record: ChangeRecord = { version: 1, steps, copies, replaced, returned: this.returned() }
-    const before = this.watch.before(steps)
+    const before = this.watch.before(steps, replaced)
     if (before) record.before = before
     if (this.stated) record.stated = true
     return structuredClone(record)
