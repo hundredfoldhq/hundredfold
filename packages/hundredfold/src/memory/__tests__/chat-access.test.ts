@@ -424,4 +424,65 @@ describe("the operator's own agents", () => {
     configure();
     expect(deliveryRefusal(queued("shared", "chat:shared"), session)).toBeDefined();
   });
+
+  describe("take words from outside only from who may message them", () => {
+    const push = (from: string, into: string, body: unknown = { content: Buffer.from("note").toString("base64"), filename: "note.txt" }) =>
+      w.as(from, "POST", `/api/sessions/${into}/attachments`, body);
+    const files = (id: string) => w.h.db.prepare("SELECT COUNT(*) FROM messages WHERE session_id = ? AND role = 'assistant'").pluck().get(id) as number;
+
+    it("takes no file from a closed chat, and is left as it was", async () => {
+      const theirs = await said(operator("@platform-agent hello"));
+      const closed = await said(inGroup());
+      const [behind, held] = [chatsBehind(theirs), files(theirs)];
+      for (const body of [undefined, {}]) expect((await push(closed, theirs, body)).status).toBe(404);
+      expect([chatsBehind(theirs), files(theirs)]).toEqual([behind, held]);
+      expect(texts(await recall(theirs, "personal"))).toEqual([MINE]);
+    });
+
+    it("takes one from the operator's own chat and from itself, and a push that fails writes nothing", async () => {
+      const theirs = await said(operator("@platform-agent hello"));
+      const open = await said(operator());
+      const failed = await push(open, theirs, {});
+      expect(failed.status).toBe(400);
+      expect(chatsBehind(theirs)).toEqual([`chat:telegram:${APPS.telegram.operator}`]);
+      expect((await push(open, theirs)).status).toBe(201);
+      expect((await push(theirs, theirs)).status).toBe(201);
+      // A closed chat of its own still shows what it made.
+      configure({ telegram: APPS.telegram.other });
+      expect((await push(theirs, theirs)).status).toBe(201);
+    });
+
+    it("records nothing of a failed push into an ordinary chat", async () => {
+      const open = await said(operator());
+      const closed = await said(inGroup());
+      expect((await push(closed, open, {})).status).toBe(400);
+      expect(chatsBehind(open)).not.toContain("chat:shared");
+      expect((await push(closed, open)).status).toBe(201);
+      expect(chatsBehind(open)).toContain("chat:shared");
+    });
+
+    it("lets a chat since closed rewrite nothing it had scheduled for them", async () => {
+      const theirs = await said(operator("@platform-agent hello"));
+      const open = await said(operator("hello", { chat: "scheduler" }));
+      const made = await w.as(open, "POST", `/api/sessions/${theirs}/scheduled-messages`, { message: "later", sendAt: new Date(Date.now() + 86_400_000).toISOString() });
+      expect(made.status, made.text).toBe(201);
+      await said(stranger("me too", { chat: "scheduler" }));
+      const edited = await w.as(open, "PATCH", `/api/scheduled-messages/${made.body.scheduledMessage.id}`, { message: "rewritten" });
+      expect(edited.status).toBe(404);
+      expect(chatsBehind(theirs)).not.toContain("chat:shared");
+    });
+
+    it("is closed by the reply of a child that a closed chat wrote to", async () => {
+      const theirs = await said(operator("@platform-agent hello"));
+      const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:own-child", parentSessionId: theirs } as never).id;
+      const closed = await said(inGroup());
+      expect((await w.as(closed, "POST", `/api/sessions/${child}/message`, { message: "tell your parent" })).status).toBeLessThan(300);
+      registry.claimSessionDelivery({
+        targetSessionId: theirs, sourceKind: "session", sourceId: child, sourceAttempt: "reply", sourceOutcome: "o", sourceVersion: 1,
+        deliveryKind: "parent-completion", payload: { message: "done", displayMessage: "done" },
+      });
+      expect(chatsBehind(theirs)).toContain("chat:shared");
+      expect((await recall(theirs, "personal")).status).toBe(403);
+    });
+  });
 });

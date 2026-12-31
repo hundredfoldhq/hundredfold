@@ -20,8 +20,7 @@ type Judged = Pick<SessionScope, "writeStore" | "recall" | "mayName" | "marked" 
 const storesHash = ({ writeStore, recall, mayName }: Judged): string =>
   createHash("sha256").update(JSON.stringify([writeStore, recall, mayName])).digest("hex").slice(0, 16);
 
-/** What a change is judged on: the stores, or that there are none. */
-/** Said only when it is closed, so that what every other conversation was told stays as it was recorded. */
+/** What is recorded of a scope. `closed:` is said only when it is, so that what every other conversation was told stays as it was. */
 const scopeHash = (scope: Judged): string => `${scope.marked ? MARKED : ""}${scope.closed ? "closed:" : ""}${storesHash(scope)}`;
 
 /** The stores' hash of a scope with no memory, which was told nothing of how to reach it. */

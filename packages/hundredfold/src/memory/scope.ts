@@ -35,7 +35,7 @@ interface ScopeRules {
   marked: boolean;
   /** It may not be told its write store's name: it writes there and is not a member (FR-005b). */
   writeHidden: boolean;
-  /** A chat behind it is not the operator's own, so it reads no private store (FR: chat apps). Its writes go where they did. */
+  /** A chat behind it is not the operator's own, so it reads no private store (FR-049). Its writes go where they did. */
   closed: boolean;
   /**
    * The private stores whose content it has been handed and may read, which a notice can say it received. A person's own

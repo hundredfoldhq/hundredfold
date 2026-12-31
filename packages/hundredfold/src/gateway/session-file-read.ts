@@ -280,10 +280,12 @@ export async function handleSessionFileRoutes(
   if (method === "POST" && attachment) {
     if (!getSession(attachment.id)) notFound(res);
     else {
-      // What is pushed into a chat is written into it: whoever pushed it is behind it from now on (call C85).
+      // What is pushed into a chat is written into it: whoever pushed it is behind it from now on (call C85). Only what
+      // was stored is written, so a push that failed leaves nothing behind. Whether the pusher may was the gate's to say.
       const by = caller();
-      recordWriters(initDb(), attachment.id, by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context));
+      const behind = by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context);
       await handleSessionAttachment(req, res, attachment.id, context);
+      if (res.statusCode < 300) recordWriters(initDb(), attachment.id, behind);
     }
     return true;
   }

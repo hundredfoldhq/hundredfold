@@ -28,6 +28,18 @@ const ECHOING_WRITES = ["/api/sessions/:id/duplicate", "/api/sessions/:id/archiv
 /** Sending a session something, now or later. */
 const MESSAGE_WRITES = ["/api/sessions/:id/message", "/api/sessions/:id/scheduled-messages"];
 
+/** The other way an agent's words get into a chat: a file pushed into it. */
+const PUSH = "/api/sessions/:id/attachments";
+
+/**
+ * Whether this request puts words into the chat from outside it, and so is judged as a message is: whoever writes is behind
+ * the chat from then on. A chat's own agent writing into it is no send.
+ */
+function writesInto(route: ParsedRoute, { reader }: Visibility, target: Session): boolean {
+  if (MESSAGE_WRITES.some((write) => isPost(route, write))) return true;
+  return isPost(route, PUSH) && !(reader.kind === "session" && reader.sessionId === target.id);
+}
+
 function answersWithContent({ method, pathname }: ParsedRoute): boolean {
   if (method === "GET" || method === "PUT" || method === "PATCH") return true;
   return method === "POST" && ECHOING_WRITES.some((route) => matchRoute(route, pathname) !== null);
@@ -77,14 +89,14 @@ export function closedToItsSender(seen: Visibility, target: Session): string | u
   return why ? `${why}. Start a new chat for it, which is free` : undefined;
 }
 
-/** The message routes, asked before the gate that would answer "not found": the reason, where the sender may be told it. */
+/** The routes that write into a chat, asked before the gate that would answer "not found": the reason, where the sender may be told it. */
 export function messageClosedToSender(route: ParsedRoute, seen: () => Visibility): string | undefined {
-  if (!MESSAGE_WRITES.some((write) => isPost(route, write))) return undefined;
-  const id = matchRoute("/api/sessions/:id/message", route.pathname)?.id ?? matchRoute("/api/sessions/:id/scheduled-messages", route.pathname)?.id;
+  const id = [...MESSAGE_WRITES, PUSH].map((pattern) => matchRoute(pattern, route.pathname)?.id).find(Boolean);
   const target = id ? getSession(id) : undefined;
   if (!target) return undefined;
   const visibility = seen();
-  return !isClosedRun(visibility, target.id) ? closedToItsSender(visibility, target) : undefined;
+  if (!writesInto(route, visibility, target) || isClosedRun(visibility, target.id)) return undefined;
+  return closedToItsSender(visibility, target);
 }
 
 /** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
@@ -110,7 +122,7 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDeliv
   if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
   if (isCopyOfAClosedChat(route, session)) return false;
-  if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
+  if (writesInto(route, seen, session)) return mayMessageSession(seen, session);
   // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
   // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
   if (seen.reader.kind === "person") return canReadSession(seen, session);

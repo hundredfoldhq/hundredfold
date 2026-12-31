@@ -321,7 +321,6 @@ export interface NormalizedConnector {
   config: Record<string, unknown>;
 }
 
-/** When a legacy top-level connector counts as configured. */
 /**
  * Flatten both config forms into one list: the legacy top-level connectors
  * (`connectors.slack`, …) become instances whose id defaults to their type,

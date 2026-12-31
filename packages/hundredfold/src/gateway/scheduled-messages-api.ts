@@ -1,3 +1,4 @@
+import { mayMessageSession } from "./private-session-gate.js";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
@@ -248,6 +249,9 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   const body = await readObjectBody(req, res);
   const changes = body && readEdit(res, body);
   if (!changes) return;
+  // New words are a new send: a session that may no longer message the chat rewrites nothing into it.
+  const target = getSession(row.targetSessionId);
+  if (changes.message !== undefined && actor.kind === "session" && target && !mayMessageSession(options.visibility(), target)) return notFound(res);
   const edited = updatePendingScheduledMessage(id, changes);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
   recordEditor(edited, changes.message !== undefined, options);

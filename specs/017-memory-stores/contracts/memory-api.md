@@ -16,7 +16,7 @@ A session with a chat behind it that is not the operator's own (FR-049) is answe
 of any private store: `private` is empty and `deposit` null in `GET /scope`; a private store it names, `personal` included,
 is `store_not_available` in the words used for one that is not there; an entry of one is `not_found`; and nothing is pinned
 from one. Its write store does not change. Where that store is private, its name is "a private store" and its id null,
-`because` is "this session's private memory is closed to a chat behind it", a write that names no store is a deposit, and a
+`because` is "this session's private memory is closed to a chat behind it" (a marked session's stays "this session works with private content"), a write that names no store is a deposit, and a
 write that names it is refused. No route or field is added.
 
 `403 identify_session`: "Memory needs to know which session is asking. Send

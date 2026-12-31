@@ -63,7 +63,7 @@ A session with a chat behind it that is not the operator's own (FR-049) is told 
 never by name, and the last line after the recall line is:
 
 ```text
-- Private memory is closed to this session, because a chat behind it is not the operator's own one-to-one chat. If it is the operator's own chat, the connector's `operatorId` setting opens it.
+- Private memory is closed to this session, because a chat behind it is not the operator's own one-to-one chat. If it is the operator's own chat, the connector's `operatorId` setting opens it; where that is already set, `/new` starts a chat that can use private memory.
 ```
 
 Its write line, where its store is private, is the one for a store it cannot read, followed by the sentence about store

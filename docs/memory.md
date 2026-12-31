@@ -276,7 +276,7 @@ works for. Being an instance owner does not by itself open one (on an instance w
 [say which is the operator](sign-in.md#say-which-account-is-the-operator)). Membership of the board is the only rule: switching off somebody's
 account does not close their personal store to agents that were added to their board.
 
-**In a chat app, private memory is yours alone, one to one.** This holds for Slack, Discord, Telegram and WhatsApp. A chat
+**In a chat app, only your own one-to-one chat reads private stores.** This holds for Slack, Discord, Telegram and WhatsApp. A chat
 there uses private stores only when it is your own direct message with the bot, from the account the connector's
 [`operatorId`](connectors.md#say-which-account-is-yours) names. In a group or a channel, and for anyone else
 [`allowFrom`](connectors.md#choose-who-can-use-it) lets in, an agent reads no private store, yours or a private board's, and
@@ -295,8 +295,10 @@ already open before you updated Hundredfold counts as closed too, so send `/new`
 
 Changing `operatorId` counts at once, for chats already open as well. WhatsApp's "Message yourself" chat is yours without it.
 
-Two things it does not do:
+Three things it does not do:
 
+- It closes the stores, not transcripts. A chat in a group can still open and search other chats as it could before, and
+  one that recalled a private entry may quote it. That includes chats with your own agents.
 - A chat that had already read something private, and then gets a message from a group, still has what it read in its
   conversation.
 - A Todo or a [cron job](cron.md) that an agent sets up in a group is started later by Hundredfold itself, and the chat it

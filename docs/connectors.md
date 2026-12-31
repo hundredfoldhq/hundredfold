@@ -60,7 +60,7 @@ You can fill in **Your account ID** in **Settings > Connectors** instead. It tak
 
 Only your **one-to-one chat** with the bot, from that account, can [use private memory](memory.md#private-memory-in-a-chat-app),
 and on Telegram reach [your own agents](private-boards.md#make-agents-of-your-own). Groups and channels never do, whoever
-writes. Without `operatorId`, or with one that is not an ID, no chat of that connector does. `operatorId` lets nobody in:
+writes (see [what this does not cover](memory.md#private-memory-in-a-chat-app)). Without `operatorId`, or with one that is not an ID, no chat of that connector does. `operatorId` lets nobody in:
 `allowFrom` still decides that.
 
 ## Send an app to one agent

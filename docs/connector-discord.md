@@ -36,7 +36,7 @@ You can fill in the same fields in **Settings > Connectors**.
 ## Your own direct message
 
 Set `operatorId` to your user ID, in quotes. Then your direct message with the bot can use private memory. A server channel,
-a thread and a group message never can. See [Say which account is yours](connectors.md#say-which-account-is-yours).
+a thread and a group message never read a private store. See [Say which account is yours](connectors.md#say-which-account-is-yours).
 
 ## Limit where it answers
 

@@ -82,7 +82,7 @@ What the permissions are for:
 ## Your own direct message
 
 Set `operatorId` to your member ID. Then your direct message with the app can use private memory. A channel, a group message
-and a reaction never can. See [Say which account is yours](connectors.md#say-which-account-is-yours).
+and a reaction never read a private store. See [Say which account is yours](connectors.md#say-which-account-is-yours).
 
 ## Use it in a channel
 

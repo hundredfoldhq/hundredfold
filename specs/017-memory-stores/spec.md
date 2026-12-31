@@ -505,7 +505,8 @@ default, replacing state files read by hand.
   comment.
 - **FR-052**: No chat token MUST reach a column an older release copies into the people behind a session.
 
-**Known limits.** A chat that had read something private and then gets a message from a shared chat still has it in its
+**Known limits.** Transcripts are not stores: a session closed by a chat still reads and searches other sessions by the
+rules it did, and those can quote private memory. A chat that had read something private and then gets a message from a shared chat still has it in its
 conversation. A Todo or cron job an agent sets up in a shared chat is started later by the gateway itself, and what it starts
 has no chat behind it.
 
