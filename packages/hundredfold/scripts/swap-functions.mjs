@@ -11,7 +11,7 @@
  * `<style>` of its own, which is held on the way in; and the one element the editor puts on the page with nothing to
  * know it by is given a class.
  *
- * The last ones mend faults of the packages' own in Safari's engine, which nothing outside them reaches.
+ * The last ones mend faults of the packages' own, which nothing outside them reaches.
  */
 import fs from "node:fs";
 
@@ -322,6 +322,17 @@ export const SWAPS = [
     module: "drop-selection.ts",
     ours: (from) => ({ import: `import { dropSelection as drop${place} } from ${from};`, body: `      drop${place}(selection);\n` }),
   })),
+  // A code block loads its language as it goes. Taken away before it has, the highlighter is gone and it says so.
+  {
+    package: "affine-block-code",
+    file: "code-block",
+    name: "loadLanguage",
+    oneLine: true,
+    declaration: "          .catch(console.error);",
+    closing: "\n",
+    module: "error-while-shown.ts",
+    ours: (from) => ({ import: `import { errorWhileShown } from ${from};`, body: "          .catch(errorWhileShown(this));\n" }),
+  },
   ...LEFT_OUT,
 ];
 

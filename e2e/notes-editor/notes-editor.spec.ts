@@ -109,6 +109,16 @@ const drawn = (page: Page) =>
     return [...elements.get('value').values()].map((element) => String(element.get('type'))).sort()
   })
 
+/**
+ * Waits until the caret is in some text. A click into text, or one that makes a card, puts it there a frame or more
+ * later, and what is typed or pasted before then is lost, or taken as the canvas's key for a tool.
+ */
+const caretInText = (page: Page) =>
+  page.waitForFunction(() => {
+    const at = document.getSelection()?.anchorNode
+    return !!(at instanceof Element ? at : at?.parentElement)?.closest('rich-text')
+  })
+
 async function type(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text, { delay: 10 })
 }
@@ -302,12 +312,7 @@ test('each thing on a canvas can be made, one for each action', async ({ page })
 
   await tool('n')
   await page.mouse.click(150, 550)
-  // The new card puts the caret in itself a frame or more after the click. A letter typed before then is not text but
-  // the canvas's key for a tool.
-  await page.waitForFunction(() => {
-    const at = document.getSelection()?.anchorNode
-    return !!(at instanceof Element ? at : at?.parentElement)?.closest('rich-text')
-  })
+  await caretInText(page)
   await type(page, 'a card')
   await expect.poll(async () => (await blocks(page)).filter((block) => block === 'note')).toHaveLength(2)
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('a card')
@@ -504,6 +509,7 @@ test('a web address pasted on a canvas is kept, as a card holding a link', async
   await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
   await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2)
   await expect(page.locator('affine-note-mask .affine-note-mask').first()).toBeHidden()
+  await caretInText(page)
   await paste(page, { 'text/plain': 'https://elsewhere.example/b' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('https://elsewhere.example/b')
   expect((await blocks(page)).filter((block) => block === 'note')).toHaveLength(1)
@@ -1076,12 +1082,15 @@ const editorStyles = (page: Page) =>
     return found
   })
 
-/** Takes everything but the variables out of the app's stylesheet: its colours and faces, and none of its rules. */
-const leaveOnlyVariables = (page: Page) =>
+/**
+ * Takes the app's rules out of its stylesheet and leaves its variables: its colours and faces. Its light or dark and
+ * its scrollbars stay too, which are meant to reach the editor, and the scrollbars change the width it has.
+ */
+const leaveOnlyTheme = (page: Page) =>
   page.evaluate(() => {
     const bare = (rule: CSSRule) => {
-      if (!(rule instanceof CSSStyleRule)) return
-      for (const name of [...rule.style].filter((name) => !name.startsWith('--'))) rule.style.removeProperty(name)
+      if (!(rule instanceof CSSStyleRule) || rule.selectorText.includes('-scrollbar')) return
+      for (const name of [...rule.style].filter((name) => !/^(--|color-scheme$|scrollbar-)/.test(name))) rule.style.removeProperty(name)
     }
     const strip = (rules: CSSRuleList) => {
       for (const rule of rules) {
@@ -1097,18 +1106,14 @@ const leaveOnlyVariables = (page: Page) =>
  * What the app's own global styles are meant to change inside the editor. Anything else they change is a difference
  * between the editor in the app and the editor alone that nobody chose.
  */
-function meant({ name, tag, style }: Read[number], property: string): boolean {
+function meant({ tag, style }: Read[number], property: string): boolean {
   // The app's type, which a note is set in like the rest of the app.
   if (/^(font-size|line-height|font-family|tab-size|text-rendering|-webkit-font-smoothing|-moz-osx-font-smoothing|-webkit-text-size-adjust|-moz-text-size-adjust|text-size-adjust|-webkit-tap-highlight-color)$/.test(property)) return true
-  // Light or dark, which the browser's own scrollbars and controls inside the editor follow. Only Firefox reports it.
-  if (property === 'color-scheme') return true
   // The app's reset gives every element a solid border of no width, so a border's style and colour change and nothing is drawn.
   const side = property.match(/^border-(top|right|bottom|left|block-start|block-end|inline-start|inline-end)-(style|color)$/)
   if (side && parseFloat(style[`border-${side[1]}-width`] ?? '0') === 0) return true
   // And it resets these, as it does everywhere: a table's borders meet with no space in its cells, a picture is a
   // block no wider than its place, and pictures and drawings sit on the middle of a line.
-  // The page is centred, so its side margins follow the width the app's thinner scrollbar leaves it.
-  if (name === 'div.affine-page-root-block-container' && /^margin-(left|right|inline-start|inline-end)$/.test(property)) return true
   // Only a table draws by it, and everything inside one inherits it.
   if (property === 'border-collapse') return true
   if (['td', 'th'].includes(tag) && property.startsWith('padding-')) return true
@@ -1140,7 +1145,7 @@ test('the app\u2019s global styles change the editor only as meant', async ({ pa
     await expect(page.locator(query.includes('canvas') ? 'affine-frame-title' : 'affine-code [data-v-text="true"]').first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
     const withApp = await editorStyles(page)
-    await leaveOnlyVariables(page)
+    await leaveOnlyTheme(page)
     const alone = await editorStyles(page)
     expect(alone.map((one) => one.name)).toEqual(withApp.map((one) => one.name))
     expect(unmeant(withApp, alone)).toEqual([])
