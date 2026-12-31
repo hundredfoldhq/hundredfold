@@ -58,26 +58,31 @@ const lists = (list: Y.Array<string>, child: string): boolean => {
 }
 
 /**
+ * The first block that lists `child`. A climb ends at the page, which nothing lists, so every block is looked at: by
+ * the map's own entries, since its `keys` makes a list of them all each time.
+ */
+function listing(blocks: Blocks, child: string): string | undefined {
+  for (const [id, item] of blocks._map) {
+    if (item.deleted) continue
+    const block: unknown = item.content.getContent()[item.length - 1]
+    const list: unknown = block instanceof Y.Map ? block.get("sys:children") : undefined
+    if (list instanceof Y.Array && lists(list as Y.Array<string>, child)) return id
+  }
+  return undefined
+}
+
+/**
  * Looks for a parent only when one is asked for. Reading the whole tree makes something for every block of it, and
  * a key press asks after one or two, so those are looked for without; whoever asks after many has it read once.
  */
 export function parentsRead(blocks: Blocks): Parents {
   const found = new Map<string, string | undefined>()
   let all: Map<string, string[]> | undefined
-  const look = (child: string): string | undefined => {
-    for (const id of blocks.keys()) {
-      const list = childList(blocks, id)
-      if (list && lists(list, child)) return id
-    }
-    return undefined
-  }
   return (child) => {
-    // A page is the root of a note and in no list, which only reading every block would show. Every climb ends at it.
-    if (flavourOf(blocks.get(child)) === "affine:page") return undefined
     if (found.has(child)) return found.get(child)
     if (!all && found.size >= LOOKED_FOR) all = parentsOf(blocks)
     if (all) return all.get(child)?.[0]
-    const parent = look(child)
+    const parent = listing(blocks, child)
     found.set(child, parent)
     return parent
   }
