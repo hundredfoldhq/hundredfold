@@ -1,0 +1,60 @@
+/**
+ * Every decision the gateway takes on a part of a path, where the path is not written whole at that place, and why no route
+ * can hide in it (access-inventory.ts). A route picked by a prefix and a variable, or by a piece cut from the path, shows
+ * up here as a new line, which fails the access test until the route it leads to is listed in access-routes.ts.
+ */
+
+const TABLE = "a pattern from a table, whose paths are read where the table writes them";
+const TARGET = "refuses a request target that is no path, whatever the route";
+const PUBLIC = "the list of public paths, each written whole";
+const BASE = "built from a base that is written whole, as is each route under it";
+const OUTSIDE = "an address of somebody else's server, not a path this gateway serves";
+const STATIC = "static files of the web app, served to anybody: no chat is in them";
+
+const at = (why: string, file: string, ...decisions: string[]): Array<[string, string]> => decisions.map((text) => [`${file} :: ${text}`, why]);
+
+export const DECISIONS: ReadonlyMap<string, string> = new Map([
+  ...at(TABLE, "accounts/member-calendar-routes.ts", "matchRoute(pattern, pathname)"),
+  ...at(TABLE, "accounts/member-routes.ts", "matchRoute(candidate.pattern, route.pathname)"),
+  ...at(TABLE, "accounts/routes-table.ts", "matchRoute(route.pattern, ctx.route.pathname)"),
+  ...at(TABLE, "calendar/routes.ts", "matchRoute(candidate.pattern, route.pathname)"),
+  ...at(TABLE, "gateway/apps-api.ts", "matchRoute(route, pathname)", 'matchRoute(head.join("/"), parts.slice(0, head.length).join("/"))'),
+  ...at(TABLE, "gateway/control-plane-routes.ts", "matchRoute(route, pathname)", "pathname.startsWith(route.slice(0, - 1))", "route === pathname"),
+  ...at(TABLE, "gateway/decision-api.ts", "matchRoute(pattern, route.pathname)"),
+  ...at(TABLE, "gateway/department-scope/rules.ts", "matchRoute(row.route, pathname)", "routePattern(route).test(pathname)"),
+  ...at(TABLE, "gateway/held-router.ts", "matchRoute(route.pattern, pathname)"),
+  ...at(TABLE, "gateway/private-mark-recorder.ts", "pathname.startsWith(prefix)"),
+  ...at(TABLE, "gateway/private-notice.ts", "route.pathname.startsWith(prefix)"),
+  ...at(TABLE, "gateway/private-read-filter.ts", "matchRoute(pattern, pathname)"),
+  ...at(TABLE, "gateway/private-session-gate.ts", "matchRoute(route, pathname)"),
+  ...at(TABLE, "gateway/private-todo-gate.ts", "matchRoute(candidate.route, route.pathname)", "matchRoute(named, route.pathname)"),
+  ...at(TABLE, "gateway/project-ref-request.ts", "LIST_ROUTES.has(route.pathname)", "matchRoute(pattern, route.pathname)"),
+  ...at(TABLE, "gateway/projects-api.ts", "matchRoute(route, pathname)"),
+  ...at(TABLE, "gateway/queue-routes.ts", "matchRoute(route.pattern, pathname)"),
+  ...at(TABLE, "gateway/remote-mcp/rules.ts", "matchRoute(route, pathname)"),
+  ...at(TABLE, "gateway/sprints-api.ts", "matchRoute(pattern, route.pathname)"),
+  ...at("compares one segment of a pattern with the same segment of a path", "gateway/route-helpers.ts", "patternParts[i] !== pathParts[i]"),
+  ...at(TARGET, "accounts/member-router.ts", "/[\\x00-\\x1f\\\\]/.test(rawTarget)", 'rawTarget.startsWith("/")', 'rawTarget.startsWith("//")'),
+  ...at(TARGET, "gateway/api.ts", "/[\\x00-\\x1f\\\\]/.test(rawTarget)", 'rawTarget.startsWith("/")', 'rawTarget.startsWith("//")'),
+  ...at(TARGET, "gateway/held-router.ts", "/[\\x00-\\x1f\\\\]/.test(raw)", 'raw.startsWith("/")', 'raw.startsWith("//")'),
+  ...at(TARGET, "gateway/request-authority.ts", 'parsed.pathname === "/"'),
+  ...at(PUBLIC, "accounts/public-paths.ts", "PUBLIC_ACCOUNT_POST_PATHS.includes(pathname)"),
+  ...at(PUBLIC, "gateway/api.ts", "PUBLIC_ACCOUNT_POST_PATHS.includes(pathname)"),
+  ...at(BASE, "gateway/apps-api.ts", "route.pathname === LIST_ROUTE", "route.pathname.startsWith(`:x/`)"),
+  ...at(BASE, "gateway/apps-shared-ws.ts", "APP_ID_PATTERN.test(id)", "SHARED_PATH.exec(pathname)"),
+  ...at(BASE, "gateway/board-walk-api.ts", "route.pathname.startsWith(TURN_TOOL_PREFIX)"),
+  ...at(BASE, "gateway/claude-dated-reset-api.ts", "matchRoute(`:x/:id`, pathname)", "pathname === BASE", "pathname === `:x/auto-use`"),
+  ...at("the caller's own session's route, built from its id", "gateway/department-scope/gate.ts",
+    "pathname === `:x/messages`", "pathname === `:x/transcript`", "pathname === own"),
+  ...at("splits /api/heartbeats by hand: both pieces are written here", "gateway/heartbeat-api.ts", 'parts[0] !== "api"', 'parts[1] !== "heartbeats"'),
+  ...at("tells a list of a chat's children from one chat, both listed", "gateway/held/chats.ts", 'held.route.pathname.endsWith("/children")'),
+  ...at("the methods a route takes, not a path", "gateway/personal-employees-api.ts", "wanted.includes(method)"),
+  ...at("written whole", "gateway/todo-done-archive-api.ts", "route.pathname !== ARCHIVE_DONE_SESSIONS_PATH"),
+  ...at("the connector's one path, written whole", "gateway/remote-mcp/http.ts", "PRM_PATHS.has(pathname)", "pathname !== REMOTE_MCP_PATH"),
+  ...at("the webhooks' prefix: what follows is a secret that names the hook", "gateway/request-handler.ts", "req.url.startsWith(HOOKS_PREFIX)"),
+  ...at(STATIC, "gateway/request-handler.ts", 'url === "/"', 'url === "/index.html"'),
+  ...at(STATIC, "gateway/server.ts", 'urlPath.startsWith("/assets/")'),
+  ...at("the voice socket's own address, written whole", "voice/paths.ts", "query !== void 0", 'requestUrl.split("?")[0].match(VOICE_PATH)'),
+  ...at(OUTSIDE, "calendar/google/oauth.ts", "url.pathname === CALLBACK_PATH"),
+  ...at(OUTSIDE, "connectors/telegram/auth-support.ts", 'URL(value).pathname === "/callback"', 'url.pathname !== "/callback"'),
+]);

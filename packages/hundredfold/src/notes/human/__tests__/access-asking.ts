@@ -1,0 +1,210 @@
+import path from "node:path";
+import { canonical, ID_IS_A_REFERENCE } from "./access-routes.js";
+import { FIND, MARKED, WORDS, type Reader, type Reply, type World } from "./access-world.js";
+
+/** How one path is asked, as one reader, and what in the answer they should not have been given (T070). */
+
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface Question {
+  route: string;
+  method: Method;
+  url: string;
+  body?: unknown;
+  /** The same question about a chat, and whatever else is named, that does not exist. Undefined where nothing is named. */
+  missing?: { url: string; body?: unknown };
+}
+
+const SECRETS = Object.values(WORDS);
+
+/** A made-up id of the same shape as a real one. */
+function absent(id: string): string {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(id)) return "00000000-0000-4000-8000-000000000000";
+  return /^[A-Z]{3}-\d+$/.test(id) ? `${id.slice(0, 3)}-999` : id.replace(/[0-9a-f]{6,}/g, (hex) => "0".repeat(hex.length)).replace(/_1$/, "_0");
+}
+
+/**
+ * Every id and address a request can name that belongs to the note or to a chat that holds its words, each with its made-up
+ * twin, longest first so that none cuts another. A Todo, a cron job, a person or a record of work is no chat: asking about
+ * one is not asking about a chat that does not exist.
+ */
+function twins(world: World): Array<[real: string, fake: string]> {
+  const { filePath, note, heartbeat, scheduled, decision, queueItem, message } = world.ids;
+  const all: Array<[string, string]> = [...Object.values(world.marked), note, heartbeat, scheduled, decision, queueItem, message]
+    .map((id) => [id, absent(id)]);
+  // A file that is not there, and in no chat's folder, whose name would hold an id that is swapped in its turn.
+  const nowhere = path.join(path.parse(filePath).root, "nowhere", "nothing.txt");
+  all.push([filePath, nowhere], [encodeURIComponent(filePath), encodeURIComponent(nowhere)]);
+  all.push([world.marked.read.slice(0, 8), "00000000"]);
+  return all.sort(([a], [b]) => b.length - a.length);
+}
+
+/**
+ * The routes asked about every chat that holds the words, by every reader: one that was not handed the mark is found here,
+ * and on the lists. The long run asks every route about every chat.
+ */
+const EVERY_CHAT: ReadonlySet<string> = new Set(["/api/sessions/:", "/api/sessions/:/messages", "/api/sessions/:/children"]);
+
+/** What stands in each `:` of a route. The first may be many: every chat that holds the words, where all are asked. */
+function fillers(world: World, route: string, everyChat: boolean): string[] {
+  const { ids, marked } = world;
+  const chats = everyChat ? Object.values(marked) : [marked.read];
+  const parts = route.split("/");
+  let filled = [""];
+  for (let at = 1; at < parts.length; at++) {
+    const part = parts[at]!;
+    const before = parts[at - 1]!;
+    const values = part === "*" ? ["x1"] : part !== ":" ? [part]
+      : before === "sessions" ? (at === 3 ? chats : [marked.read])
+      : before === "chats" ? [marked.memberChat, marked.sharedMemberChat]
+      : before === "work-items" ? [ids.todo, ids.delegationTodo]
+      : before === "files" && route.startsWith("/api/sessions/") ? ["read", "raw", "probe"]
+      : [({
+        queue: ids.queueItem, subagents: "agent-1", "tool-details": "tool_1", "employee-chats": marked.memberChat, people: ids.member,
+        decisions: ids.decision, heartbeats: ids.heartbeat, "scheduled-messages": ids.scheduled, cron: ids.cron,
+        "callback-deliveries": ids.delivery, runs: route.startsWith("/api/hooks/") ? ids.hookRun : "run_1", pty: marked.read, voice: marked.read,
+      } as Record<string, string>)[before] ?? "x1"];
+    filled = filled.flatMap((start) => values.map((value) => `${start}/${value}`));
+  }
+  return filled;
+}
+
+/** Asked besides the bare path, where a list or a search takes what it is asked about from the query. */
+const EXTRA_QUERIES: Readonly<Record<string, readonly string[]>> = {
+  "/api/sessions": ["pinned=1", "parentSessionId={chat}", "idPrefix={prefix}", "workItemId={todo}", "view=grouped", "employee=alice&limit=200"],
+  "/api/search/sessions": [`text=${FIND}`, "needsAttention=true", "parentSessionId={chat}"],
+  "/api/search/messages": [`query=${FIND}&sessionId={chat}`],
+  "/api/search/global": [`q=${FIND}`],
+};
+
+function withMissing(world: World, question: Question): Question {
+  const swap = (text: string): string => twins(world).reduce((out, [real, fake]) => out.split(real).join(fake), text);
+  const url = swap(question.url);
+  const body = question.body === undefined ? undefined : JSON.parse(swap(JSON.stringify(question.body))) as unknown;
+  if (url === question.url && JSON.stringify(body) === JSON.stringify(question.body)) return question;
+  return { ...question, missing: { url, ...(body === undefined ? {} : { body }) } };
+}
+
+/** Every read of one route: bare, and where nothing in the path says what is wanted, with a query that does. */
+export function reads(world: World, route: string, full: boolean): Question[] {
+  const { ids, marked } = world;
+  // A file's path only where a route reads one: elsewhere it comes back cut short in a refusal, and no twin of it would match.
+  const oneFile = route.startsWith("/api/sessions/:/files/") ? `&path=${encodeURIComponent(ids.filePath)}` : "";
+  const rich = `q=${FIND}&query=${FIND}&limit=200&radius=3&sessionId=${marked.read}&message=${ids.message}${oneFile}`;
+  const extras = (EXTRA_QUERIES[route] ?? []).map((query) =>
+    query.replace("{chat}", marked.read).replace("{prefix}", marked.read.slice(0, 8)).replace("{todo}", ids.todo));
+  const bare = !route.includes(":") || route.startsWith("/api/sessions/:/files/") || route === "/api/sessions/:/context" ? ["", rich] : [""];
+  return fillers(world, route, full || EVERY_CHAT.has(route)).flatMap((url) => [...bare, ...extras]
+    .map((query) => withMissing(world, { route, method: "GET", url: query ? `${url}?${query}` : url })));
+}
+
+/** What a write to a chat, or one naming a chat, carries, so that it is refused for who asks and not for what it says. */
+const BODIES: Readonly<Record<string, (chat: string) => unknown>> = {
+  "/api/sessions": (chat) => ({ prompt: "neutral words", employee: "alice", parentSessionId: chat }),
+  "/api/delegations": (chat) => ({ task: "neutral words", employee: "bob", parentSessionId: chat }),
+  "/api/sessions/bulk-delete": (chat) => ({ ids: [chat] }),
+  "/api/sessions/:": () => ({ title: "neutral title" }),
+  "/api/sessions/:/message": () => ({ message: "neutral words" }),
+  "/api/sessions/:/attachments": () => ({ content: Buffer.from("neutral").toString("base64"), filename: "neutral.txt" }),
+  "/api/sessions/:/scheduled-messages": () => ({ message: "neutral words", sendAt: new Date(Date.now() + 86_400_000).toISOString() }),
+  "/api/sessions/:/detach": (chat) => ({ childSessionId: chat }),
+  "/api/sessions/:/reattach": (chat) => ({ childSessionId: chat }),
+  "/api/sessions/:/queue/:": () => ({ prompt: "neutral words" }),
+  "/api/scheduled-messages/:": () => ({ message: "neutral words" }),
+  "/api/decisions/:/answer": () => ({ choice: 1 }),
+  "/api/heartbeats": () => ({ message: "neutral words", everySeconds: 3600 }),
+  "/api/pins": (chat) => ({ key: chat }),
+  "/api/member/chats": () => ({ employee: "minas-helper", prompt: "neutral words" }),
+  "/api/member/chats/:/message": () => ({ message: "neutral words" }),
+};
+
+export const bodyFor = (route: string, chat: string): unknown => BODIES[route]?.(chat) ?? {};
+
+export const WRITING: readonly Method[] = ["POST", "PUT", "PATCH", "DELETE"];
+
+/** Every write of one route: each method, as the source seldom says which ones a path takes. */
+export function writes(world: World, route: string, full: boolean): Question[] {
+  const body = bodyFor(route, world.marked.read);
+  return fillers(world, route, full).flatMap((url) => WRITING.map((method) =>
+    withMissing(world, { route, method, url, ...(method === "DELETE" && !(route in BODIES) ? {} : { body }) })));
+}
+
+/** An answer with what differs between any two requests taken out, and every id named replaced. */
+function comparable(world: World, reply: Reply): string {
+  const headers = Object.entries(reply.headers)
+    .filter(([name]) => !["date", "etag", "content-length", "connection", "keep-alive", "transfer-encoding", "last-modified"].includes(name))
+    .sort(([a], [b]) => a.localeCompare(b));
+  let out = `${reply.status} ${JSON.stringify(headers)} ${reply.text}`;
+  for (const [real, fake] of twins(world)) out = out.split(real).join("ID").split(fake).join("ID");
+  // What differs between two answers to one question: the ids of what a write has just made, times and counts, and whether
+  // the engines' limits happened to be being fetched.
+  return out.replace(/,"refreshing":true/g, "").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "ID")
+    .replace(/_[0-9a-f]{8,}/g, "_ID").replace(/\d+/g, "0");
+}
+
+/** What of the note or its chats is in this: the planted words, and the ids of the chats that hold them. */
+export function found(world: World, text: string, asked: string): { words: string[]; ids: string[] } {
+  const chats: Array<[string, string]> = [...MARKED.map((name) => [name, world.marked[name]] as [string, string]), ["the note", world.ids.note]];
+  // What the request itself named, a file's path among them, says nothing when it comes back.
+  const sent = decodeURIComponent(asked);
+  return {
+    words: SECRETS.filter((word) => text.includes(word) && !sent.includes(word)),
+    ids: chats.filter(([, id]) => text.includes(id) && !asked.includes(id)).map(([name]) => `the id of ${name}`),
+  };
+}
+
+export interface Answer { question: Question; reply: Reply; shown: string[]; differs: boolean }
+
+/**
+ * Stopping a run is a power over the company, which every owner holds, a board member's chat included (private-session-gate.ts,
+ * member-chats.ts): the answer says it stopped, where for no chat it says there is none. What it holds is still searched for.
+ */
+const ownersStop = (world: World, reader: Reader, { route, url }: Question): boolean => reader.name === "another owner"
+  && route === "/api/sessions/:/stop" && [world.marked.memberChat, world.marked.sharedMemberChat].some((id) => url.includes(id));
+
+/** Ask, and for somebody who may not read the note, say what they were given of it. */
+export async function ask(world: World, reader: Reader, question: Question): Promise<Answer> {
+  let reply: Reply;
+  try {
+    reply = await world.ask(question.method, question.url, reader.headers, question.body);
+  } catch (error) {
+    reply = { status: 0, text: error instanceof Error ? error.message : String(error), headers: {} };
+  }
+  const seen = found(world, `${reply.text} ${JSON.stringify(reply.headers)}`, `${question.url} ${JSON.stringify(question.body ?? "")}`);
+  const shown = [...seen.words, ...(ID_IS_A_REFERENCE.has(canonical(question.route)) ? [] : seen.ids)];
+  let differs = false;
+  if (!reader.may && question.missing && !ownersStop(world, reader, question)) {
+    const absentReply = await world.ask(question.method, question.missing.url, reader.headers, question.missing.body);
+    differs = comparable(world, reply) !== comparable(world, absentReply);
+  }
+  return { question, reply, shown, differs };
+}
+
+/** A line of a failure: the route and the reader, and what went wrong. */
+export function complaint(reader: Reader, answer: Answer): string | undefined {
+  const { question, shown, differs, reply } = answer;
+  const what = shown.length > 0 ? `was given ${shown.join(", ")}` : differs ? `is answered ${reply.status}, unlike for a chat that does not exist` : "";
+  return what ? `${question.method} ${question.route} (${question.url.slice(0, 120)}) as ${reader.name}: ${what}` : undefined;
+}
+
+export async function inTurns<T, R>(items: readonly T[], at: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let start = 0; start < items.length; start += at) out.push(...await Promise.all(items.slice(start, start + at).map(run)));
+  return out;
+}
+
+/** Everything about the chats that hold the words, as it stands: what a refused write must leave alone. */
+export function state(world: World): string {
+  const ids = JSON.stringify(Object.values(world.marked));
+  const rows = (sql: string): unknown[] => world.db.prepare(sql).all(ids);
+  return JSON.stringify({
+    chats: rows("SELECT id, title, engine, model, parent_session_id, work_item_id, user_id, archived_at FROM sessions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id"),
+    messages: rows("SELECT id, role, content FROM messages WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY id"),
+    queue: rows("SELECT id, status, prompt FROM queue_items WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY id"),
+    files: rows("SELECT m.id, m.content FROM messages m WHERE m.session_id IN (SELECT value FROM json_each(?)) AND m.media IS NOT NULL ORDER BY m.id"),
+    later: rows("SELECT id, status, message FROM scheduled_messages WHERE target_session_id IN (SELECT value FROM json_each(?)) ORDER BY id"),
+    heartbeats: rows("SELECT id, status FROM heartbeats WHERE owner_session_id IN (SELECT value FROM json_each(?)) ORDER BY id"),
+    people: rows("SELECT session_id, person FROM session_note_people WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY 1, 2"),
+    marks: rows("SELECT session_id, note_id FROM session_note_marks WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY 1, 2"),
+  });
+}
