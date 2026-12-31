@@ -389,4 +389,39 @@ describe("the operator's own agents", () => {
     }
     expect(chatsBehind(theirs)).not.toContain("chat:shared");
   });
+
+  it("write into no chat that is closed, though its people are the operator alone", async () => {
+    const theirs = await said(operator("@platform-agent hello"));
+    const closed = await said(inGroup());
+    const open = await said(operator());
+    const tell = (id: string) => w.as(theirs, "POST", `/api/sessions/${id}/message`, { message: "here it is" });
+    expect((await tell(closed)).status).toBeGreaterThanOrEqual(400);
+    expect((await tell(open)).status).toBeLessThan(300);
+  });
+
+  it("reach none of each other from a chat the config has since closed", async () => {
+    const theirs = await said(operator("@platform-agent hello"));
+    const spawn = () => w.as(theirs, "POST", "/api/sessions", { prompt: "go", parentSessionId: theirs, employee: "platform-agent" });
+    const before = await spawn();
+    expect(before.status, before.text).toBeLessThan(300);
+    configure({ telegram: APPS.telegram.other });
+    expect((await spawn()).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("are sent nothing queued from a chat that is not the operator's own when it is carried out", async () => {
+    const theirs = await said(operator("@platform-agent hello", { chat: "queued" }));
+    const { deliveryRefusal } = await import("../../gateway/own-delivery.js");
+    const queued = (attempt: string, chat: string) => registry.claimSessionDelivery({
+      targetSessionId: theirs, sourceKind: "work-item", sourceId: "SUP-999", sourceAttempt: attempt, sourceOutcome: "o", sourceVersion: 1,
+      deliveryKind: "todo-delegation", behind: ["@operator", chat], payload: { message: "m", displayMessage: "m" },
+    }).delivery;
+    const session = registry.getSession(theirs)!;
+    const own = queued("own", `chat:telegram:${APPS.telegram.operator}`);
+    expect(deliveryRefusal(own, session)).toBeUndefined();
+    // Judged when it is carried out: the config may have changed since it was queued.
+    configure({ telegram: APPS.telegram.other });
+    expect(deliveryRefusal(own, session)).toBeDefined();
+    configure();
+    expect(deliveryRefusal(queued("shared", "chat:shared"), session)).toBeDefined();
+  });
 });
