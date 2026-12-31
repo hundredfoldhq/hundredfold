@@ -30,9 +30,11 @@ who can edit it.
 
 ## Content
 
-**`human_note_docs`** (`note_id`, `state`): the Yjs document, with no deleted text in it.
+**`human_note_docs`** (`note_id`, `state`): the Yjs document, with no deleted text in it. No more than 8 MB from what pages
+and saves write (plan.md, P4).
 
-**`human_note_updates`** (`note_id`, `seq`, `data`): changes not yet folded into `state`. Read only when a note is loaded into
+**`human_note_updates`** (`note_id`, `seq`, `data`): changes not yet folded into `state`, as the document emitted them and not
+as they came in. A row holds what was written in one go. Read only when a note is loaded into
 memory. Never sent to anybody: they can hold deleted text.
 
 **`human_note_reads`** (`note_id`, `revision`, `blocks`, `at`): what an agent was given, so that its save can be compared with
@@ -46,7 +48,8 @@ the note is given only to somebody who may see a version that has it.
 ## History
 
 **`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `record`,
-`undone_by`): `by` is a person or an agent's name. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
+`undone_by`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
+the same transaction as its updates. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
 ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
 and text that was taken out and came back. To put a change back exactly, it also holds `before`: what the change altered as it
 was (a character the note or the record still holds is named by its id only), a print of how it left the same things (the

@@ -71,7 +71,10 @@ Nothing shows a note until this stage is reviewed.
       comparing state vectors, before adding a message of its own. The mark for one action (P5)
       reaches the recorder (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else.
       `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
-      (T020), so the socket passes the mark to `apply`. Test that. The recorder watches the document from a change's first transaction, to see whether anybody else
+      (T020), so the socket passes the mark to `apply`. Test that. With it go `from`, the connection's listener, and `may`,
+      which asks whether its person may still edit: it is asked right before an update that waited is applied. After a
+      refused update the connection is closed, since every later one of that page would wait for ever. Words that could not
+      be placed (T026) go to whoever typed them alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first transaction, to see whether anybody else
       writes where the change did: give it each transaction from `afterTransaction`, and `close` it when the change ends (T001).
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
@@ -143,6 +146,8 @@ Nothing shows a note until this stage is reviewed.
       note until the note goes. Measure a long-open page here.
       Also from T002: copying a page as plain text leaves out the words in table cells, which has to be mended here.
       Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
+      After a refused update (too large, a bad id) the page reloads before it writes again, since nothing later of the
+      old one can be applied. What the gateway never confirmed is offered to copy.
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
       The notice says when part of a change could not be undone, and when text is back that somebody may have deleted since.
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same

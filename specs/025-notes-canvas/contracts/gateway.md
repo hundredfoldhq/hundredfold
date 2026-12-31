@@ -48,7 +48,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 - **Viewers**: their changes to the document are dropped, and answered with a notice.
 - **Agents**: a save shows as an awareness entry with the agent's name and the blocks it touched, for 6 seconds. The marks in
   the note come from the change itself.
-- **Too large**: a change that takes the text past 2 MB is refused with a notice, and the page says so.
+- **Too large**: a change that makes a note bigger, past 2 MB of text or 8 MB stored, is refused with a notice, and the page
+  says so.
 
 | Close code | Meaning | The page |
 | --- | --- | --- |

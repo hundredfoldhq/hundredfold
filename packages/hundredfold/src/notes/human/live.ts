@@ -3,21 +3,29 @@
  * here: it is checked, held in memory, written to the database within a quarter of a second and told to whoever listens.
  *
  * THIS MODULE DOES NOT DECIDE WHO MAY REACH A NOTE. A caller asks `access.ts` before it opens one, and again before
- * each thing it does with it.
+ * each thing it does with it. Whatever waits here (`read`, `write`, an update held back) may be applied after access has
+ * gone, so the caller asks again inside `work`, or in `may`.
  *
  * The document never leaves this module: a caller is given its bytes, or a copy. That is what makes `admit` the one way
  * in, and what it refuses (`live-check.ts`) cannot be gone round. It keeps no deleted text, and it never holds an update
- * Yjs could not integrate, which it would keep uncollected. So what a page is sent never contains removed words.
+ * Yjs could not integrate, which it would keep uncollected. What is stored and what listeners are told is what the
+ * document made of an update, never the bytes that came in: an update sent again can hold words removed since. So what a
+ * page is sent never contains removed words.
+ *
+ * What code writes is committed before anybody hears of it, so that no page can send it back in as its own. What a person
+ * types is told at once: a gateway that stops within the quarter second can get it back from another page, under that
+ * page's name.
  */
 import type { Database } from "better-sqlite3"
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import { logger } from "../../shared/logger.js"
+import { ChangeRecorder } from "./change-record.js"
 import type { Span } from "./change-types.js"
-import { addedIsSound, documentIsSound, itemsBetween, needsMore } from "./live-check.js"
+import { addedIsSound, documentIsSound, fitOf, itemsBetween } from "./live-check.js"
 import { foldParts, searchText, storedParts, writeParts, type SearchText } from "./live-store.js"
 import type {
-  AfterUpdate, Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Refusal, Written,
+  Aftermath, AfterUpdate, Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Recorded, Refusal, Written,
 } from "./live-types.js"
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
 
@@ -32,10 +40,14 @@ const SOUND_WITHIN_MS = 2_000
 const KEEP_MS = 60_000
 /** A log this long is folded into the state while the note is still open. */
 const FOLD_AT_ROWS = 500
+/** What a note may grow to: its words, and the whole document as it is stored, settings and all. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
-/** Updates that wait for something are kept in memory alone, and only so many of them. */
+const MAX_STORED_BYTES = 8 * 1024 * 1024
+/** From here on the stored size is measured, not added up. */
+const MEASURE_STORED_FROM = MAX_STORED_BYTES * 0.9
+/** Updates that wait for something are kept in memory alone, and only so many of one connection's. */
 const MAX_WAITING = 256
-const MAX_WAITING_BYTES = 8 * 1024 * 1024
+const MAX_WAITING_BYTES = 4 * 1024 * 1024
 
 export interface LiveOptions {
   afterUpdate?: AfterUpdate
@@ -44,7 +56,13 @@ export interface LiveOptions {
 /** Why something is being written. A repair is the gateway's own and nobody's. */
 interface Source {
   by?: Author
-  from?: unknown
+  from?: Listener
+  /** Written by code: committed before anybody hears of it. */
+  code?: boolean
+  /** Not held to what a note may grow to: it mends, takes back or moves what is there already. */
+  unbounded?: boolean
+  /** A page's update, for the step for late words: the mark it came with. */
+  page?: { oneAction: boolean }
 }
 
 interface Held {
@@ -53,7 +71,14 @@ interface Held {
   how: Arrival
 }
 
-type Admitted = { seq: number; added: Span[] } | { waiting: true } | { refused: Refusal }
+interface Done {
+  seq: number
+  added: Span[]
+  /** For the step for late words: the part of the update that was new, and its record, still open. */
+  late?: { update: Uint8Array; recorder: ChangeRecorder }
+}
+
+type Admitted = Done | { waiting: true } | { refused: Refusal }
 
 const nameOf = (by: Author): string => ("person" in by ? by.person : (by.agent ?? ""))
 
@@ -111,13 +136,20 @@ interface Integrated {
   problem?: Refusal
 }
 
-/** Applies an update that needs nothing more, and says what became of it. */
-function integrate(doc: Y.Doc, update: Uint8Array): Integrated {
+/**
+ * Applies an update that needs nothing more, and says what became of it. `seen` is given each transaction whose
+ * additions are sound, before Yjs drops what it deleted.
+ */
+function integrate(doc: Y.Doc, update: Uint8Array, seen?: (tr: Y.Transaction) => void): Integrated {
   const applied: Integrated = { made: [], added: [], grown: 0, tree: false }
   // Yjs may follow an update with a transaction of its own, to tidy formatting: all of them count as this one.
   const check = (tr: Y.Transaction): void => {
     if (applied.problem) return
-    if (!addedIsSound(tr.doc, tr.beforeState, tr.afterState)) applied.problem = "id"
+    if (!addedIsSound(tr.doc, tr.beforeState, tr.afterState)) {
+      applied.problem = "id"
+      return
+    }
+    seen?.(tr)
     const measured = measure(tr)
     applied.added.push(...measured.added)
     applied.grown += measured.grown
@@ -139,7 +171,7 @@ function integrate(doc: Y.Doc, update: Uint8Array): Integrated {
 
 /** What no transaction tells of: an update Yjs has kept for later, and a root that is not the note's. */
 function leftOver(doc: Y.Doc): Refusal | undefined {
-  // A dependency `needsMore` cannot see, as two items that each need the other.
+  // A dependency `fitOf` cannot see, as two items that each need the other.
   if (doc.store.pendingStructs || doc.store.pendingDs) return "unreadable"
   return [...doc.share.keys()].some((name) => name !== "blocks") ? "id" : undefined
 }
@@ -147,12 +179,19 @@ function leftOver(doc: Y.Doc): Refusal | undefined {
 class Note {
   private doc!: Y.Doc
   private textSize = 0
-  /** The client id of what the gateway writes, so that each write does not add one more to the state vector. */
-  private readonly writer = new Y.Doc().clientID
+  /** Of the document as it would be stored: no less than the truth, and exact once it is near the limit. */
+  private storedSize = 0
+  /**
+   * The client id of what code writes. One for as long as the note is loaded, so that each write does not add one more to
+   * the state vector, and a new one at each load, so that no number is used twice.
+   */
+  private writer = 0
   private readonly listeners = new Map<Listener, Author | undefined>()
   /** Changes applied since the last write to the database. */
   private unwritten: Uint8Array[] = []
   private writtenBy?: string
+  /** A page was answered with a number for what is written already, and waits to hear that it is saved. */
+  private owed = false
   private seq = 0
   private rows = 0
   private indexed?: SearchText
@@ -187,8 +226,11 @@ class Note {
       throw new Error(`Note ${this.id} holds something a note may not`)
     }
     this.doc = doc
+    this.writer = new Y.Doc().clientID
     this.rows = stored.log.length
     this.textSize = textSize(doc)
+    this.storedSize = [...stored.state, ...stored.log, ...this.unwritten].reduce((sum, part) => sum + part.length, 0)
+    if (this.storedSize > MEASURE_STORED_FROM) this.storedSize = Y.encodeStateAsUpdate(doc).length
     this.lookAtTree()
   }
 
@@ -216,8 +258,15 @@ class Note {
     this.drop()
   }
 
+  /** The note is no longer to be served: its listeners are told, and nothing of it is written again. */
+  discard(): void {
+    if (this.gone) return
+    this.tell((listener) => listener.gone?.())
+    this.drop()
+  }
+
   /** Lets go without writing anything. */
-  drop(): void {
+  private drop(): void {
     this.gone = true
     clearTimeout(this.writeTimer)
     clearTimeout(this.repairTimer)
@@ -236,23 +285,19 @@ class Note {
     this.writeTimer ??= setTimeout(() => this.write(), after)
   }
 
-  /** False if it could not be written, in which case it is tried again. */
-  private write(): boolean {
+  /** False if it could not be written, in which case it is tried again. `tell` is false where the caller tells. */
+  private write(tell = true): boolean {
     clearTimeout(this.writeTimer)
     this.writeTimer = undefined
-    if (!this.unwritten.length) return true
+    if (!this.unwritten.length) {
+      if (this.owed && tell) this.tellSaved()
+      return true
+    }
     try {
-      const text = searchText(this.doc)
-      const written = writeParts(this.db, this.id, {
-        update: Y.mergeUpdates(this.unwritten),
-        by: this.writtenBy,
-        search: isDeepStrictEqual(text, this.indexed) ? undefined : text,
-      })
-      if (!written) {
-        this.drop()
+      if (!this.commitToDisk()) {
+        this.discard()
         return true
       }
-      this.indexed = text
     } catch (error) {
       logger.warn(`Note ${this.id} could not be written: ${String(error)}`)
       this.scheduleWrite(WRITE_AGAIN_MS)
@@ -261,10 +306,27 @@ class Note {
     this.unwritten = []
     this.writtenBy = undefined
     this.rows++
-    const stateVector = Y.encodeStateVector(this.doc)
-    this.tell((listener) => listener.saved?.(this.seq, stateVector))
+    if (tell) this.tellSaved()
     if (this.rows >= FOLD_AT_ROWS && findBreaks(this.doc).length === 0) this.fold()
     return true
+  }
+
+  /** What is waiting, in one transaction. False for a note purged meanwhile. */
+  private commitToDisk(): boolean {
+    const text = searchText(this.doc)
+    const written = writeParts(this.db, this.id, {
+      update: Y.mergeUpdates(this.unwritten),
+      by: this.writtenBy,
+      search: isDeepStrictEqual(text, this.indexed) ? undefined : text,
+    })
+    if (written) this.indexed = text
+    return written
+  }
+
+  private tellSaved(): void {
+    this.owed = false
+    const stateVector = Y.encodeStateVector(this.doc)
+    this.tell((listener) => listener.saved?.(this.seq, stateVector))
   }
 
   private fold(): void {
@@ -284,34 +346,94 @@ class Note {
    * before anybody has been told of it or any of it is written.
    */
   private admit(update: Uint8Array, source: Source): Admitted {
+    const fit = this.fit(update)
+    if (fit === "unreadable") return { refused: fit }
+    if (fit === "waits") return { waiting: true }
+    const late = this.watchFor(source, update)
+    // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
+    const applied = this.integrateRecorded(update, late?.recorder, fit === "new" && !!source.page?.oneAction)
+    const refused = this.settle(applied, source)
+    if (!refused) return { seq: this.seq, added: applied.added, late }
+    late?.recorder.close()
+    return { refused }
+  }
+
+  /** Keeps what was applied, or takes it out again and says why. */
+  private settle(applied: Integrated, source: Source): Refusal | undefined {
+    const tooLarge = this.grow(applied) && !source.unbounded
+    const problem = applied.problem ?? (tooLarge ? "large" : undefined)
+    // A write by code that could not be kept has been taken out already.
+    if (!problem) return this.keep(applied, source)
+    this.startAgain()
+    return problem
+  }
+
+  /** `integrate`, with each of its transactions given to the recorder, the first with the mark. */
+  private integrateRecorded(update: Uint8Array, recorder: ChangeRecorder | undefined, marked: boolean): Integrated {
+    if (!recorder) return integrate(this.doc, update)
+    let oneAction = marked
+    return integrate(this.doc, update, (tr) => {
+      recorder.add(tr, { oneAction })
+      oneAction = false
+    })
+  }
+
+  private fit(update: Uint8Array): ReturnType<typeof fitOf> | "unreadable" {
     try {
-      if (needsMore(this.doc, update)) return { waiting: true }
+      return fitOf(this.doc, update)
     } catch {
-      return { refused: "unreadable" }
+      return "unreadable"
     }
-    const applied = integrate(this.doc, update)
-    const problem = applied.problem ?? (this.isTooLarge(applied.grown) ? "large" : undefined)
-    if (problem) {
-      this.startAgain()
-      return { refused: problem }
-    }
-    if (applied.made.length) this.keep(applied, source)
-    return { seq: this.seq, added: applied.added }
   }
 
-  private isTooLarge(grown: number): boolean {
-    return grown > 0 && this.textSize + grown > MAX_TEXT_BYTES
+  /** For a page's update, when there is a step for late words: what it will be given. */
+  private watchFor(source: Source, update: Uint8Array): Done["late"] {
+    if (!source.page || !this.options.afterUpdate) return undefined
+    return { update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), recorder: new ChangeRecorder() }
   }
 
-  /** Holds what was applied until it is written, and tells of it. */
-  private keep({ made, grown, tree }: Integrated, source: Source): void {
+  /**
+   * Counts what an update added, and says whether it takes a note past what it may grow to. Only what makes it bigger
+   * does, so that a note that is past it can be made smaller.
+   */
+  private grow({ grown, added, made }: Integrated): boolean {
+    const words = grown > 0 && this.textSize + grown > MAX_TEXT_BYTES
     this.textSize += grown
+    const before = this.storedSize
+    this.storedSize += made.reduce((sum, part) => sum + part.length, 0)
+    if (this.storedSize > MEASURE_STORED_FROM) this.storedSize = Y.encodeStateAsUpdate(this.doc).length
+    // Past the limit, both are measured: `before` below it was no less than the truth, and above it was exact.
+    const stored = added.length > 0 && this.storedSize > MAX_STORED_BYTES && this.storedSize > before
+    return words || stored
+  }
+
+  /**
+   * Holds what was applied until it is written, and tells of it. What code wrote is written first. Answers with why it
+   * could not be kept, if it could not.
+   */
+  private keep({ made, tree }: Integrated, source: Source): Refusal | undefined {
+    if (!made.length) {
+      this.owed = true
+      this.scheduleWrite()
+      return undefined
+    }
+    const [waiting, writer] = [this.unwritten.length, this.writtenBy]
     this.unwritten.push(...made)
     if (source.by) this.writtenBy = nameOf(source.by)
     const seq = ++this.seq
-    this.scheduleWrite()
+    if (!source.code) this.scheduleWrite()
+    else if (!this.write(false)) {
+      this.unwritten.length = waiting
+      this.writtenBy = writer
+      this.seq--
+      this.startAgain()
+      return "busy"
+    }
+    if (this.gone) return "gone"
     for (const part of made) this.tell((listener) => listener.changed?.(part, source.from, seq))
+    if (source.code) this.tellSaved()
     if (tree && !this.gone) this.lookAtTree()
+    return undefined
   }
 
   /** From the database and what is waiting to be written, neither of which has the refused update. */
@@ -322,7 +444,7 @@ class Note {
     } catch (error) {
       // Purged or unreadable since: nothing of it can be served.
       logger.warn(`Note ${this.id} could not be loaded again: ${String(error)}`)
-      this.drop()
+      this.discard()
     }
   }
 
@@ -346,7 +468,9 @@ class Note {
     const made: Uint8Array[] = []
     copy.on("update", (part: Uint8Array) => made.push(part))
     const result = work(copy)
-    const admitted = made.length ? this.admit(Y.mergeUpdates(made), source) : { seq: this.seq, added: [] }
+    const admitted = made.length
+      ? this.admit(Y.mergeUpdates(made), { ...source, code: true })
+      : { seq: this.seq, added: [] }
     return { admitted, result }
   }
 
@@ -362,51 +486,84 @@ class Note {
 
   listen(listener: Listener, by?: Author): () => void {
     this.listeners.set(listener, by)
-    return () => void this.listeners.delete(listener)
+    return () => {
+      this.listeners.delete(listener)
+      this.forgetWaiting(listener)
+    }
   }
 
   apply(update: Uint8Array, by: Author, how: Arrival): Applied {
-    const admitted = this.admit(update, { by, from: how.from })
+    const admitted = this.admit(update, this.pageSource(by, how))
     if ("waiting" in admitted) {
       this.wait({ update, by, how })
       return admitted
     }
-    if ("refused" in admitted) return admitted
-    this.arrived(update, by, admitted.added)
+    if ("refused" in admitted) {
+      this.forgetWaiting(how.from)
+      return admitted
+    }
+    this.arrived(by, admitted)
     this.applyWaiting()
     return { seq: admitted.seq }
   }
 
+  private pageSource(by: Author, how: Arrival): Source {
+    return { by, from: how.from, page: { oneAction: how.oneAction ?? false } }
+  }
+
+  private forgetWaiting(from: Listener | undefined): void {
+    this.waiting = this.waiting.filter(({ how }) => how.from !== from)
+  }
+
   private wait(held: Held): void {
-    this.waiting.push(held)
-    let size = this.waiting.reduce((sum, { update }) => sum + update.length, 0)
-    while (this.waiting.length > MAX_WAITING || size > MAX_WAITING_BYTES) size -= this.waiting.shift()!.update.length
+    const theirs = this.waiting.filter(({ how }) => how.from === held.how.from)
+    const size = theirs.reduce((sum, { update }) => sum + update.length, held.update.length)
+    if (theirs.length >= MAX_WAITING || size > MAX_WAITING_BYTES) return
+    if (!theirs.some(({ update }) => Buffer.compare(update, held.update) === 0)) this.waiting.push(held)
   }
 
   /** Applies, each by itself, whatever now has what it needs. */
   private applyWaiting(): void {
     for (let i = 0; i < this.waiting.length && !this.gone; i++) {
-      const { update, by, how } = this.waiting[i]
-      const admitted = this.admit(update, { by, from: how.from })
-      if ("waiting" in admitted) continue
-      this.waiting.splice(i, 1)
-      if ("seq" in admitted) this.arrived(update, by, admitted.added)
-      this.guard("A caller told of a waiting update", () => how.applied?.("seq" in admitted ? { seq: admitted.seq } : admitted))
+      if (fitOf(this.doc, this.waiting[i].update) === "waits") continue
+      const [held] = this.waiting.splice(i, 1)
+      this.applyHeld(held)
       i = -1
     }
+  }
+
+  private applyHeld({ update, by, how }: Held): void {
+    let may = !how.may
+    this.guard("Asking whether an update that waited may be applied", () => void (may ||= how.may!()))
+    if (!may) return
+    const admitted = this.admit(update, this.pageSource(by, how))
+    if ("waiting" in admitted) return
+    if ("refused" in admitted) this.forgetWaiting(how.from)
+    else this.arrived(by, admitted)
+    const result = "seq" in admitted ? { seq: admitted.seq } : admitted
+    this.guard("A caller told of an update that waited", () => how.applied?.(result))
   }
 
   /**
    * The step for words that arrive late. Not run for an update that added nothing, so that nothing is moved twice. Its
    * failure never costs the update, which is in already.
    */
-  private arrived(update: Uint8Array, by: Author, added: Span[]): void {
-    const after = this.options.afterUpdate
-    if (!after || this.gone || !added.length) return
-    this.guard("Moving words that arrived late", () => {
-      const write = after({ noteId: this.id, doc: this.doc, update, added, by, records: () => [] })
-      if (write) this.commit({ by }, write)
-    })
+  private arrived(by: Author, { added, late }: Done): void {
+    if (!late) return
+    if (added.length && !this.gone) this.guard("Moving words that arrived late", () => this.moveLate(by, added, late))
+    late.recorder.close()
+  }
+
+  private moveLate(by: Author, added: Span[], { update, recorder }: NonNullable<Done["late"]>): void {
+    const records = (): Recorded[] => [{ by, record: recorder.record() }]
+    const aftermath: Aftermath | undefined = this.options.afterUpdate!(
+      { noteId: this.id, doc: this.doc, update, added, by, records })
+    if (!aftermath) return
+    for (const { by: writer, write } of aftermath.writes) {
+      const { admitted } = this.commit({ by: writer, unbounded: true }, write)
+      if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+    }
+    if (aftermath.unplaced.length) this.tell((listener) => listener.unplaced?.(aftermath.unplaced))
   }
 
   /* ── The tree ───────────────────────────────────────────────────────────── */
@@ -435,7 +592,7 @@ class Note {
   }
 
   private mend(breaks: Break[]): void {
-    this.commit({}, (copy) => void repairTree(copy, breaks))
+    this.commit({ unbounded: true }, (copy) => void repairTree(copy, breaks))
   }
 
   private releaseWaiters(): void {
@@ -462,7 +619,6 @@ class Note {
     this.hold()
     try {
       await this.sound()
-      if (this.gone) throw new Error(`Note ${this.id} has been let go`)
       return work()
     } finally {
       this.unhold()
@@ -473,6 +629,7 @@ class Note {
 
   read<T>(work: (copy: Y.Doc) => T): Promise<T> {
     return this.whenSettled(() => {
+      if (this.gone) throw new Error(`Note ${this.id} has been let go`)
       const copy = copyOf(this.doc)
       // Still broken after the wait: the copy is mended, and the note is left to mend itself.
       if (findBreaks(copy).length) repairTree(copy)
@@ -482,8 +639,9 @@ class Note {
 
   writeByCode<T>(by: Author, work: (copy: Y.Doc) => Written<T>): Promise<Applied & { result?: T }> {
     return this.whenSettled(() => {
-      const breaks = findBreaks(this.doc)
-      if (breaks.length) this.mend(breaks)
+      if (this.gone) return { refused: "gone" as const }
+      // A save of a mended copy would carry the mending as part of its change.
+      if (findBreaks(this.doc).length) return { refused: "busy" as const }
       const { admitted, result } = this.commit({ by }, work)
       if ("seq" in admitted) return { seq: admitted.seq, result: result.result }
       // What was forked from the note needs nothing the note lacks.
@@ -502,8 +660,13 @@ class Hold implements LiveNote {
   }
 
   private get note(): Note {
-    if (this.released || this.held.gone) throw new Error(`Note ${this.held.id} has been let go`)
+    this.check()
+    if (this.held.gone) throw new Error(`Note ${this.held.id} has been let go`)
     return this.held
+  }
+
+  private check(): void {
+    if (this.released) throw new Error(`This hold on note ${this.held.id} has been released`)
   }
 
   get id(): string {
@@ -519,12 +682,17 @@ class Hold implements LiveNote {
     return off
   }
 
-  apply = (update: Uint8Array, by: Author, how: Arrival = {}): Applied => this.note.apply(update, by, how)
+  apply = (update: Uint8Array, by: Author, how: Arrival = {}): Applied => {
+    this.check()
+    return this.held.gone ? { refused: "gone" } : this.held.apply(update, by, how)
+  }
 
   read = async <T>(work: (copy: Y.Doc) => T): Promise<T> => this.note.read(work)
 
-  write = async <T>(by: Author, work: (copy: Y.Doc) => Written<T>): Promise<Applied & { result?: T }> =>
-    this.note.writeByCode(by, work)
+  write = async <T>(by: Author, work: (copy: Y.Doc) => Written<T>): Promise<Applied & { result?: T }> => {
+    this.check()
+    return this.held.gone ? { refused: "gone" } : this.held.writeByCode(by, work)
+  }
 
   release(): void {
     if (this.released) return
@@ -546,7 +714,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       return new Hold(note)
     },
     discard(noteId) {
-      notes.get(noteId)?.drop()
+      notes.get(noteId)?.discard()
     },
     close() {
       for (const note of [...notes.values()]) note.end()

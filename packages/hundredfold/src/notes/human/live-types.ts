@@ -42,7 +42,7 @@ export interface LiveNote {
   diff(stateVector?: Uint8Array): Uint8Array
   /**
    * Told of every change from now on. `by` says whose connection this is, if it is a person's: when their last one goes,
-   * their change ends. Answers with what takes the listener off again.
+   * their change ends. Answers with what takes the listener off again, which also drops what is waiting from it.
    */
   listen(listener: Listener, by?: Author): () => void
   /** A page's update. */
@@ -50,12 +50,17 @@ export interface LiveNote {
 
   /* ── Code ───────────────────────────────────────────────────────────────── */
 
-  /** Waits for a sound tree, 2 seconds at most, and gives `work` a copy of the note. Writing to the copy does nothing. */
+  /**
+   * Waits for a sound tree, 2 seconds at most, and gives `work` a copy of the note, mended if it is still broken then.
+   * Writing to the copy does nothing. Access may have been taken away during the wait: `work` asks `access.ts` again.
+   */
   read<T>(work: (copy: Y.Doc) => T): Promise<T>
   /**
-   * A change by code, such as an agent's save. Waits as `read` does, then runs `work` on a copy, at once, so that what it
-   * reads is what it changes. What it writes is checked like a page's update and is one change. It may answer with the
-   * copies of text it made, for undo. If it throws, nothing has changed.
+   * A change by code, such as an agent's save. Waits as `read` does, and is turned away as `busy` if the tree is still
+   * broken then. Otherwise runs `work` on a copy, at once, so that what it reads is what it changes. What it writes is
+   * checked like a page's update, is one change, and is on the disk before any listener hears of it. It may answer with
+   * the copies of text it made, for undo. If it throws, nothing has changed. Access may have been taken away, or the note
+   * locked, during the wait: `work` asks `access.ts` again, and throws.
    */
   write<T>(by: Author, work: (copy: Y.Doc) => Written<T>, kind?: WriteKind): Promise<Applied & { result?: T }>
 
@@ -71,12 +76,14 @@ export interface Written<T> {
 export interface Arrival {
   /** The page's mark: the update holds what one thing a person did made, and nothing else (P5). */
   oneAction?: boolean
-  /** Handed back to the listeners with the change, so that a connection is not sent its own. */
-  from?: unknown
   /**
-   * For an update that had to wait: called once, when it is applied or refused. Not called if the note is let go first,
-   * or if so many are waiting that the oldest is dropped. The page still holds it as unconfirmed either way.
+   * The listener of the connection it came on. Handed back with the change, so that a connection is not sent its own,
+   * and what waits from a connection is dropped when its listener goes.
    */
+  from?: Listener
+  /** For an update that has to wait: asked right before it is applied. False drops it. */
+  may?: () => boolean
+  /** For an update that had to wait: called once, if it is applied or refused. */
   applied?: (result: { seq: number } | { refused: Refusal }) => void
 }
 
@@ -85,47 +92,88 @@ export type Applied =
   | { seq: number }
   /**
    * It needs something the note does not have yet. It is not in the document, is not stored and is sent to nobody. It is
-   * applied by itself, with its own mark, when what it needs arrives. Listeners then hear of it as of any other.
+   * applied by itself, with its own mark, when what it needs arrives; listeners then hear of it as of any other. Only so
+   * much is held for one connection, and the same update once. What is not held, or is dropped, the page still has, as it
+   * has not been told that it is saved.
    */
   | { waiting: true }
   | { refused: Refusal }
 
 /**
- * `id`: a block or canvas element with an id outside letters, digits, `-` and `_`, or a shape the document may not have.
- * `large`: it takes the note's text past 2 MB. `unreadable`: not an update. Nothing of a refused update is kept.
+ * Nothing of a refused update is kept. Every later update of the same page builds on it, and would wait for ever: the
+ * connection is closed, and the page reloads before it writes again.
+ *
+ * - `id`: a block or canvas element with an id outside letters, digits, `-` and `_`, or a shape the document may not have.
+ * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored.
+ * - `unreadable`: not an update.
+ * - `gone`: the note was discarded, or let go at shutdown.
+ * - `busy`: code's write only. The tree is broken, or the database would not take it. Try again shortly.
  */
-export type Refusal = "id" | "large" | "unreadable"
+export type Refusal = "id" | "large" | "unreadable" | "gone" | "busy"
 
 export interface Listener {
-  /** A change to the document, at once: a page's update, code's, a repair's, an undo's, forwarded words. */
-  changed?(update: Uint8Array, from: unknown, seq: number): void
+  /**
+   * A change to the document, at once: a page's update, code's, a repair's, an undo's, forwarded words. It is what the
+   * document made of it, never the bytes that came in.
+   */
+  changed?(update: Uint8Array, from: Listener | undefined, seq: number): void
   /**
    * Everything applied up to `seq` is committed to the database. `stateVector` is what that holds. A deletion does not
    * move a state vector, so it is `seq` that says whether an update is safe.
    */
   saved?(seq: number, stateVector: Uint8Array): void
+  /** Late words that could not be put anywhere. Each is given to whoever typed it, and to nobody else. */
+  unplaced?(items: readonly Unplaced[]): void
+  /** The note has been discarded. Nothing more will be heard. */
+  gone?(): void
 }
 
 /* ── Words that arrive late (T026) ────────────────────────────────────────── */
 
 /**
- * Run after each page update is applied, in the same turn, so that what it writes reaches the disk in the same
- * transaction as the update. It answers with what else to write, or nothing. That goes through the same check as any
- * write, and is recorded as the writer's, hidden from history, with the copies it states, so that an undo follows them.
+ * Run after each page update that added something, in the same turn, so that what it writes reaches the disk in the same
+ * transaction as the update. Its writes go through the same check as any other, are on the disk before listeners hear of
+ * them, and are hidden from history, with the copies they state, so that an undo follows them.
  */
-export type AfterUpdate = (arrived: Arrived) => ((copy: Y.Doc) => Stated) | undefined
+export type AfterUpdate = (arrived: Arrived) => Aftermath | undefined
+
+export interface Aftermath {
+  /** In order. Each is its writer's: not always whoever sent the update, as the late one can be the replacement. */
+  writes: { by: Author; write: (copy: Y.Doc) => Stated }[]
+  unplaced: Unplaced[]
+}
+
+export interface Unplaced {
+  by: Author
+  /** The block they were typed into, if that is known. */
+  block: string | null
+  text: string
+}
 
 export interface Arrived {
   noteId: string
   /** The note with the update applied. Read only. */
   doc: Y.Doc
-  /** The update as it came. Text put into something already removed is only here: the document has dropped it. */
+  /**
+   * The part of the update that was new to the note. Text put into something already removed is only here: the document
+   * has dropped it. Its deletions may name what was long gone.
+   */
   update: Uint8Array
-  /** The units it added that the document did not have. */
+  /** The units it added. Only these are words that may be moved. */
   added: Span[]
   by: Author
-  /** What has been done to the note and is still kept, oldest first, the changes still being made included. */
-  records(): readonly ChangeRecord[]
+  /**
+   * What has been done to the note and is still kept, oldest first, the changes still being made included, each with who
+   * made it. The last is the update that has just arrived, on its own, with what it took out. Until there is history it
+   * is the only one.
+   */
+  records(): readonly Recorded[]
+}
+
+export interface Recorded {
+  /** Nobody for the gateway's own mending. */
+  by: Author | undefined
+  record: ChangeRecord
 }
 
 /* ── History (the second pull request) ────────────────────────────────────── */
@@ -137,11 +185,15 @@ export interface Arrived {
 export interface LiveHistory {
   /** Newest last. Never a record: a record holds removed text. */
   changes(since?: string): ChangeEntry[]
-  /** Waits for a sound tree. Undefined for a change that is not there for this reader, or cannot be undone. */
-  undo(changeId: string, by: Author, since?: string): Promise<Undid | undefined>
+  /**
+   * Waits for a sound tree, 2 seconds at most, and goes ahead either way, leaving a break alone. `may` asks `access.ts`
+   * again, after the wait and right before writing. Undefined for a change that is not there for this reader, that cannot
+   * be undone, or if `may` says no.
+   */
+  undo(changeId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | undefined>
   versions(since?: string): VersionEntry[]
-  /** Keeps a version first. Undefined for a version that is not there for this reader. */
-  restore(versionId: string, by: Author, since?: string): Promise<Undid | undefined>
+  /** As `undo`. Keeps a version first. */
+  restore(versionId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | undefined>
   /**
    * Before somebody is given access: ends every change still being typed, keeps a version, and answers with the `since`
    * to store for them, which is later than the start of every change made so far. The caller writes it in the same turn.

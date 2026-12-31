@@ -3,7 +3,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { findBreaks } from "../repair.js"
-import { createLiveNotes, type AfterUpdate, type LiveNote, type LiveNotes } from "../live.js"
+import {
+  createLiveNotes, type Aftermath, type AfterUpdate, type Arrived, type Author, type Listener, type LiveNote, type LiveNotes,
+} from "../live.js"
 import {
   addBlock, addNoteRow, addParagraph, AGENT, blocks, children, loaded, onDisk, Page, PERSON, plain, textOf, writeStart,
 } from "./live-world.js"
@@ -103,6 +105,39 @@ describe("writing to the database", () => {
     expect(textOf(onDisk(db, id), "first").toString()).toBe("kept")
   })
 
+  it("has code's write on disk before anybody hears of it", async () => {
+    const { id, note } = await fresh()
+    const onDiskWhenTold: string[] = []
+    note.listen({ changed: () => onDiskWhenTold.push(textOf(onDisk(db, id), "first").toString()) })
+    await note.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, "saved") }))
+    expect(onDiskWhenTold).toEqual(["saved"])
+  })
+
+  it("has a repair on disk before anybody hears of it", async () => {
+    const { id, note, page } = await fresh()
+    page.send(note, (doc) => children(doc, "note").push(["first"]))
+    await pass(250)
+    const broken: number[] = []
+    note.listen({ changed: () => broken.push(findBreaks(onDisk(db, id)).length) })
+    await pass(2_100)
+    expect(broken).toEqual([0])
+  })
+
+  it("takes back a write by code that the database would not take, and tells nobody", async () => {
+    const { id, note, page } = await fresh()
+    page.send(note, type("typed "))
+    const heard: unknown[] = []
+    note.listen({ changed: (update) => heard.push(update) })
+    db.exec("CREATE TRIGGER full BEFORE INSERT ON human_note_updates BEGIN SELECT RAISE(ABORT, 'full'); END")
+    await expect(note.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, "agent ") })))
+      .resolves.toEqual({ refused: "busy" })
+    db.exec("DROP TRIGGER full")
+    expect(heard).toEqual([])
+    expect(textOf(loaded(note), "first").toString()).toBe("typed ")
+    await pass(1_100)
+    expect(textOf(onDisk(db, id), "first").toString()).toBe("typed ")
+  })
+
   it("writes what is waiting when it is closed", async () => {
     const { id, note, page } = await fresh()
     page.send(note, type("late"))
@@ -112,11 +147,27 @@ describe("writing to the database", () => {
     expect(() => note.stateVector()).toThrow(/let go/)
   })
 
+  it("says a discarded note is gone, to its listeners and to whoever holds it", async () => {
+    const { id, note, page } = await fresh()
+    let gone = 0
+    note.listen({ gone: () => gone++ })
+    const [update] = page.make(type("late"))
+    live.discard(id)
+    expect(gone).toBe(1)
+    expect(note.apply(update, PERSON)).toEqual({ refused: "gone" })
+    await expect(note.write(AGENT, () => ({ result: 1 }))).resolves.toEqual({ refused: "gone" })
+    await pass(250)
+    expect(textOf(onDisk(db, id), "first").toString()).toBe("")
+  })
+
   it("writes nothing more of a purged note", async () => {
     const { id, note, page } = await fresh()
+    let gone = 0
+    note.listen({ gone: () => gone++ })
     db.prepare("UPDATE human_notes SET purged_at = ? WHERE id = ?").run(new Date().toISOString(), id)
     page.send(note, type("gone"))
     await pass(250)
+    expect(gone).toBe(1)
     expect(textOf(onDisk(db, id), "first").toString()).toBe("")
     expect(() => live.open(id)).toThrow(/no note/)
   })
@@ -177,7 +228,7 @@ describe("what a page sends", () => {
       other.receive(update)
     } })
     page.send(note, type("shared"))
-    expect(heard).toEqual([page])
+    expect(heard).toEqual([page.connection])
     expect(plain(other.doc)).toEqual(plain(page.doc))
   })
 
@@ -186,57 +237,167 @@ describe("what a page sends", () => {
     const [first] = page.make(type("a"))
     const [second] = page.make(type("b", 1))
     const [third] = page.make(type("c", 2))
-    const heard: { from: unknown; update: Uint8Array }[] = []
+    const heard: { from: Listener | undefined; update: Uint8Array }[] = []
     note.listen({ changed: (update, from) => heard.push({ from, update }) })
     const results: unknown[] = []
-    for (const [update, name] of [[third, "third"], [second, "second"]] as const) {
-      expect(note.apply(update, PERSON, { from: name, applied: (result) => results.push([name, result]) }))
+    const names = new Map<Listener, string>([[{}, "first"], [{}, "second"], [{}, "third"]])
+    const [one, two, three] = names.keys()
+    for (const [update, from] of [[third, three], [second, two]] as const) {
+      expect(note.apply(update, PERSON, { from, applied: (result) => results.push([names.get(from), result]) }))
         .toEqual({ waiting: true })
     }
     await pass(250)
     expect(textOf(onDisk(db, id), "first").toString()).toBe("")
     expect(heard).toEqual([])
     expect(textOf(loaded(note), "first").toString()).toBe("")
-    note.apply(first, PERSON, { from: "first" })
+    note.apply(first, PERSON, { from: one })
     expect(textOf(loaded(note), "first").toString()).toBe("abc")
-    expect(heard.map((one) => one.from)).toEqual(["first", "second", "third"])
+    expect(heard.map(({ from }) => names.get(from!))).toEqual(["first", "second", "third"])
     expect(results.map((result) => (result as [string])[0])).toEqual(["second", "third"])
     // Each was told as one change of its own.
     expect(heard.map((one) => Y.decodeUpdate(one.update).structs.length)).toEqual([1, 1, 1])
   })
 
-  it("keeps only so much that waits, and drops the oldest", async () => {
+  it("never gives anybody words removed since, when their update is sent again", async () => {
+    const { note, page } = await fresh()
+    // A's words are applied, and the confirmation is lost.
+    const [words] = page.make(type("secretive"))
+    note.apply(words, PERSON)
+    const owner = new Page(note)
+    owner.send(note, (doc) => textOf(doc, "first").delete(0, textOf(doc, "first").length))
+    // B is given access, and A sends the same again.
+    const b = new Page(note)
+    const sentToB: Uint8Array[] = []
+    note.listen({ changed: (update) => sentToB.push(update) })
+    note.apply(words, PERSON)
+    note.apply(Y.mergeUpdates([words, ...page.make(type("!", 0))]), PERSON)
+    sentToB.push(note.diff(), note.diff(Y.encodeStateVector(b.doc)))
+    expect(sentToB.length).toBeGreaterThan(2)
+    for (const update of sentToB) expect(Buffer.from(update).includes("secretive")).toBe(false)
+  })
+
+  it("never gives anybody words put into a block that had been removed", async () => {
+    const { note, page } = await fresh()
+    page.send(note, (doc) => addParagraph(doc, "short", ""))
+    const late = new Page(note)
+    page.send(note, (doc) => doc.transact(() => {
+      children(doc, "note").delete(children(doc, "note").toArray().indexOf("short"), 1)
+      blocks(doc).delete("short")
+    }))
+    const sent: Uint8Array[] = []
+    note.listen({ changed: (update) => sent.push(update) })
+    late.send(note, (doc) => textOf(doc, "short").insert(0, "secretive"))
+    sent.push(note.diff())
+    for (const update of sent) expect(Buffer.from(update).includes("secretive")).toBe(false)
+  })
+
+  it("holds an update whose deletions name what is missing", async () => {
+    const { note, page } = await fresh()
+    const [types] = page.make(type("abc"))
+    const [erases] = page.make((doc) => textOf(doc, "first").delete(0, 1))
+    expect(note.apply(erases, PERSON)).toEqual({ waiting: true })
+    note.apply(types, PERSON)
+    expect(textOf(loaded(note), "first").toString()).toBe("bc")
+  })
+
+  it("drops what waits from a listener that goes, and what may no longer be applied", async () => {
+    const { note, page } = await fresh()
+    const [first] = page.make(type("a"))
+    const [second] = page.make(type("b", 1))
+    const leaving: Listener = {}
+    const off = note.listen(leaving)
+    note.apply(second, PERSON, { from: leaving })
+    off()
+    note.apply(first, PERSON)
+    expect(textOf(loaded(note), "first").toString()).toBe("a")
+
+    const [third] = page.make(type("c", 2))
+    let applied = 0
+    note.apply(third, PERSON, { may: () => false, applied: () => applied++ })
+    note.apply(second, PERSON)
+    expect(textOf(loaded(note), "first").toString()).toBe("ab")
+    expect(applied).toBe(0)
+  })
+
+  it("holds the same update once, and only so much of each connection", async () => {
     const { note, page } = await fresh()
     const [first] = page.make(type("a"))
     const later = Array.from({ length: 300 }, (_, i) => page.make(type("b", i + 1))[0])
-    const applied: number[] = []
-    later.forEach((update, i) => note.apply(update, PERSON, { applied: () => applied.push(i) }))
+    const [one, two]: Listener[] = [{}, {}]
+    const applied: Listener[] = []
+    for (const update of [later[0], later[0], ...later]) {
+      expect(note.apply(update, PERSON, { from: one, applied: () => applied.push(one) })).toEqual({ waiting: true })
+    }
+    const last = later.at(-1)!
+    // Another connection's is held however much the first has waiting.
+    note.apply(last, PERSON, { from: two, applied: () => applied.push(two) })
     note.apply(first, PERSON)
-    // The oldest are gone, so what needs them still waits for the page's sync.
-    expect(applied).toEqual([])
+    expect(applied.filter((from) => from === one)).toHaveLength(256)
+    // What was not held comes with the page's sync, and then the other connection's fits.
     note.apply(Y.encodeStateAsUpdate(page.doc, note.stateVector()), PERSON)
-    expect(applied).toHaveLength(256)
+    expect(applied.filter((from) => from === two)).toHaveLength(1)
     expect(textOf(loaded(note), "first").toString()).toBe(`a${"b".repeat(300)}`)
   })
 
-  it("takes an update sent again as applied", async () => {
+  it("takes an update sent again as applied, and says it is saved again", async () => {
     const { note, page } = await fresh()
     const [update] = page.make(type("once"))
     const first = note.apply(update, PERSON)
+    await pass(250)
+    // The confirmation was lost, and the page sends it again on a new connection.
+    const saved: number[] = []
+    note.listen({ saved: (seq) => saved.push(seq) })
     expect(note.apply(update, PERSON)).toEqual(first)
     expect(textOf(loaded(note), "first").toString()).toBe("once")
+    await pass(250)
+    expect(saved).toEqual([(first as { seq: number }).seq])
   })
 
-  it("is refused when it takes the words past 2 MB", async () => {
+  it("is refused when it takes the words past 2 MB, and taken when it makes them fewer", async () => {
     const { note, page } = await fresh()
     const big = "x".repeat(1024 * 1024)
     expect(page.send(note, type(big))[0]).toHaveProperty("seq")
     expect(page.send(note, type(big))[0]).toEqual({ refused: "large" })
     expect(textOf(loaded(note), "first").length).toBe(big.length)
-    // What makes it smaller is still taken, and then there is room.
     page.open(note)
     expect(page.send(note, (doc) => textOf(doc, "first").delete(0, 512 * 1024))[0]).toHaveProperty("seq")
     expect(page.send(note, type("more"))[0]).toHaveProperty("seq")
+    await expect(note.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, big + big) })))
+      .resolves.toEqual({ refused: "large" })
+  })
+
+  it("is refused when it takes the stored note past 8 MB with settings", async () => {
+    const { note, page } = await fresh()
+    const filled = (name: string) => (doc: Y.Doc) => void blocks(doc).get("first")!.set(name, "x".repeat(3 * 1024 * 1024))
+    expect(page.send(note, filled("prop:one"))[0]).toHaveProperty("seq")
+    expect(page.send(note, filled("prop:two"))[0]).toHaveProperty("seq")
+    expect(page.send(note, filled("prop:three"))[0]).toEqual({ refused: "large" })
+    page.open(note)
+    // A note that large still takes what makes it smaller, and what only removes.
+    expect(page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:one", ""))[0]).toHaveProperty("seq")
+    expect(page.send(note, (doc) => void blocks(doc).get("first")!.delete("prop:two"))[0]).toHaveProperty("seq")
+    expect(page.send(note, filled("prop:three"))[0]).toHaveProperty("seq")
+  })
+
+  it("lets a note past its size be mended and made smaller, and no bigger", async () => {
+    const { id, note } = await fresh()
+    note.release()
+    live.close()
+    // As an undo leaves one: more words than a page may send.
+    const doc = onDisk(db, id)
+    const vector = Y.encodeStateVector(doc)
+    textOf(doc, "first").insert(0, "x".repeat(3 * 1024 * 1024))
+    children(doc, "note").push(["first"])
+    db.prepare("INSERT INTO human_note_updates (note_id, seq, data) VALUES (?, 1000, ?)")
+      .run(id, Buffer.from(Y.encodeStateAsUpdate(doc, vector)))
+    live = createLiveNotes(db)
+    const again = live.open(id)
+    const page = new Page(again)
+    expect(page.send(again, type("more"))[0]).toEqual({ refused: "large" })
+    page.open(again)
+    await pass(2_100)
+    expect(findBreaks(loaded(again))).toEqual([])
+    expect(page.send(again, (copy) => textOf(copy, "first").delete(0, 1000))[0]).toHaveProperty("seq")
   })
 
   it("does not take a listener's failure for its own", async () => {
@@ -246,15 +407,21 @@ describe("what a page sends", () => {
   })
 })
 
+/** What a step for late words answers with when it has something to write. */
+const append = (words: string, by: Author = PERSON): Aftermath => ({
+  writes: [{ by, write: (doc) => {
+    textOf(doc, "first").insert(textOf(doc, "first").length, words)
+    return { copies: [], replaced: [] }
+  } }],
+  unplaced: [],
+})
+
 describe("the step for words that arrive late", () => {
   it("is told what arrived, and what it writes goes to disk with it", async () => {
     const seen: { added: number; by: unknown }[] = []
     const after: AfterUpdate = ({ added, by }) => {
       seen.push({ added: added.reduce((sum, [, , length]) => sum + length, 0), by })
-      return (doc) => {
-        textOf(doc, "first").insert(textOf(doc, "first").length, "!")
-        return { copies: [], replaced: [] }
-      }
+      return append("!")
     }
     live.close()
     live = createLiveNotes(db, { afterUpdate: after })
@@ -264,16 +431,56 @@ describe("the step for words that arrive late", () => {
     const rows = logRows(id)
     page.send(note, type("hey"))
     expect(seen).toEqual([{ added: 3, by: PERSON }])
-    expect(heard).toEqual([page, undefined])
+    expect(heard).toEqual([page.connection, undefined])
     await pass(200)
     // One write, so a gateway that stops has both or neither.
     expect(logRows(id)).toBe(rows + 1)
     expect(textOf(onDisk(db, id), "first").toString()).toBe("hey!")
   })
 
+  it("writes each thing under its own writer, and gives what it could not place with whose it was", async () => {
+    const unplaced = [{ by: PERSON, block: "gone", text: "lost words" }]
+    live.close()
+    live = createLiveNotes(db, { afterUpdate: () => ({ ...append(" beside", AGENT), unplaced }) })
+    const { id, note, page } = await fresh()
+    const heard: unknown[] = []
+    note.listen({ unplaced: (items) => heard.push(...items) })
+    page.send(note, type("typed"))
+    expect(heard).toEqual(unplaced)
+    // Code wrote it, so it was on the disk, with the typing, before anybody heard of it.
+    expect(textOf(onDisk(db, id), "first").toString()).toBe("typed beside")
+    await pass(250)
+    expect(row(id).updatedBy).toBe("scribe")
+  })
+
+  it("is given what was new and the record of it, with the text it took out", async () => {
+    const seen: { words: string[]; cut: unknown[] }[] = []
+    const after = ({ update, records, by }: Arrived): undefined => {
+      const all = records()
+      expect(all.map((one) => one.by)).toEqual([by])
+      const words = Y.decodeUpdate(update).structs
+        .flatMap((struct) => (struct instanceof Y.Item && struct.content instanceof Y.ContentString ? [struct.content.str] : []))
+      const cut = all[0].record.steps.flatMap((step) => step.cuts)
+        .flatMap((one) => one.runs.map((run) => run[2]))
+      seen.push({ words, cut })
+    }
+    live.close()
+    live = createLiveNotes(db, { afterUpdate: after })
+    const { note, page } = await fresh()
+    page.send(note, type("abcdef"))
+    page.send(note, (doc) => doc.transact(() => {
+      textOf(doc, "first").delete(1, 3)
+      textOf(doc, "first").insert(1, "Z")
+    }))
+    // A whole state sent again with one word more, of which only the word is new.
+    textOf(page.doc, "first").insert(0, "new ")
+    note.apply(Y.encodeStateAsUpdate(page.doc), PERSON)
+    expect(seen).toEqual([{ words: ["abcdef"], cut: [] }, { words: ["Z"], cut: ["bcd"] }, { words: ["new "], cut: [] }])
+  })
+
   it("does not lose the update when it fails", async () => {
     live.close()
-    live = createLiveNotes(db, { afterUpdate: () => () => { throw new Error("broken") } })
+    live = createLiveNotes(db, { afterUpdate: () => { throw new Error("broken") } })
     const { note, page } = await fresh()
     expect(page.send(note, type("safe"))[0]).toHaveProperty("seq")
     expect(textOf(loaded(note), "first").toString()).toBe("safe")
@@ -360,17 +567,23 @@ describe("a broken tree", () => {
     await expect(saving).resolves.toMatchObject({ result: ["first", "two", "one"] })
   })
 
-  it("gives nobody a half-done note after 2 seconds, however it goes on breaking", async () => {
+  it("gives a reader a mended copy and turns a save away, if it is still broken after 2 seconds", async () => {
     const { note, page } = await twoBlocks()
     page.send(note, listTwice("one"))
     await pass(1_000)
     const reading = note.read((copy) => findBreaks(copy).length)
-    const saving = note.write(AGENT, (doc) => ({ result: findBreaks(doc).length }))
+    let ran = false
+    const saving = note.write(AGENT, () => ({ result: (ran = true) }))
     await pass(900)
     page.send(note, listTwice("two"))
     await pass(1_200)
     await expect(reading).resolves.toBe(0)
-    await expect(saving).resolves.toMatchObject({ result: 0 })
+    await expect(saving).resolves.toEqual({ refused: "busy" })
+    expect(ran).toBe(false)
+    // The note is left to mend itself, a break at a time.
+    expect(count(note, "two")).toBe(2)
+    await pass(2_000)
+    expect(count(note, "two")).toBe(1)
   })
 
   it("is not let go of while something waits on it", async () => {
@@ -412,5 +625,15 @@ describe("code", () => {
     const { note } = await fresh()
     for (let i = 0; i < 5; i++) await note.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, "x") }))
     expect(Y.decodeStateVector(note.stateVector()).size).toBe(1)
+  })
+
+  it("writes under a new writer after the note is loaded again, so that no number is used twice", async () => {
+    const { id, note } = await fresh()
+    note.release()
+    live.close()
+    live = createLiveNotes(db)
+    const again = live.open(id)
+    await again.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, "x") }))
+    expect(Y.decodeStateVector(again.stateVector()).size).toBe(2)
   })
 })

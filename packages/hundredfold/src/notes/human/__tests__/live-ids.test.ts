@@ -91,6 +91,20 @@ describe("an update with an id that is not plain, or a shape a note may not have
     it(`is refused: ${name}`, () => unchanged(edit))
   }
 
+  it("is refused when the id is set after its block, or changed later", async () => {
+    const { note, page } = await fresh()
+    // A block with no id of its own, as one update, and its id in the next.
+    expect(page.send(note, (doc) => void blocks(doc).set("new", new Y.Map()))[0]).toHaveProperty("seq")
+    for (const id of [BAD, "other"]) {
+      expect(page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", id))[0]).toEqual({ refused: "id" })
+      page.open(note)
+    }
+    expect(page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", "new"))[0]).toHaveProperty("seq")
+    expect(page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", "other"))[0]).toEqual({ refused: "id" })
+    expect(blocks(loaded(note)).get("new")!.get("sys:id")).toBe("new")
+    note.release()
+  })
+
   it("is refused when code writes it", async () => {
     const { note } = await fresh()
     const before = plain(loaded(note))

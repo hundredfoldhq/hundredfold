@@ -1,7 +1,7 @@
 /** A database with notes in it, and pages that edit them as the editor's documents are shaped. */
 import type { Database } from "better-sqlite3"
 import * as Y from "yjs"
-import type { Author, LiveNote, Applied } from "../live.js"
+import type { Applied, Author, Listener, LiveNote } from "../live.js"
 
 export const PERSON: Author = { person: "user:1" }
 export const AGENT: Author = { agent: "scribe", sessionId: "session-1" }
@@ -60,6 +60,8 @@ export const elements = (doc: Y.Doc): Y.Map<Y.Map<unknown>> =>
 export class Page {
   doc = new Y.Doc()
   held: Uint8Array[] = []
+  /** Stands for its connection. */
+  readonly connection: Listener = {}
 
   constructor(note: LiveNote, readonly by: Author = PERSON) {
     this.open(note)
@@ -82,7 +84,7 @@ export class Page {
   }
 
   send(note: LiveNote, edit: (doc: Y.Doc) => void): Applied[] {
-    return this.make(edit).map((update) => note.apply(update, this.by, { oneAction: true, from: this }))
+    return this.make(edit).map((update) => note.apply(update, this.by, { oneAction: true, from: this.connection }))
   }
 
   receive(update: Uint8Array): void {

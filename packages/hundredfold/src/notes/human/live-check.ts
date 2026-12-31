@@ -139,20 +139,26 @@ function reach(doc: Y.Doc, structs: ReturnType<typeof Y.decodeUpdate>["structs"]
 }
 
 /**
- * Whether the update needs something that neither the document nor the update holds. Yjs would keep such an update,
- * uncollected, and apply it inside a later transaction. Throws for what is not an update.
+ * How an update fits the document. `waits`: it needs something that neither holds, so that Yjs would keep it,
+ * uncollected, and apply it inside a later transaction. `new`: all it adds is new. `partly`: the document has some of it
+ * already. Throws for what is not an update.
  */
-export function needsMore(doc: Y.Doc, update: Uint8Array): boolean {
+export function fitOf(doc: Y.Doc, update: Uint8Array): "waits" | "new" | "partly" {
   const { structs, ds } = Y.decodeUpdate(update)
   const end = reach(doc, structs)
   const has = (id: unknown): boolean => !(id instanceof Y.ID) || id.clock < end(id.client)
+  let fit: "new" | "partly" = "new"
+  // Whether all that a struct is linked to will be there.
+  const follows = (struct: Y.Item | Y.GC): boolean =>
+    struct.id.clock < end(struct.id.client) &&
+    (!(struct instanceof Y.Item) || (has(struct.origin) && has(struct.rightOrigin) && has(struct.parent)))
   for (const struct of structs) {
     if (struct instanceof Y.Skip) continue
-    if (struct.id.clock >= end(struct.id.client)) return true
-    if (struct instanceof Y.Item && !(has(struct.origin) && has(struct.rightOrigin) && has(struct.parent))) return true
+    if (!follows(struct)) return "waits"
+    if (struct.id.clock < Y.getState(doc.store, struct.id.client)) fit = "partly"
   }
   for (const [client, ranges] of ds.clients) {
-    if (ranges.some(({ clock, len }) => clock + len > end(client))) return true
+    if (ranges.some(({ clock, len }) => clock + len > end(client))) return "waits"
   }
-  return false
+  return fit
 }
