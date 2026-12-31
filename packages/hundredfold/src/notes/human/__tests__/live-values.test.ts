@@ -88,20 +88,20 @@ const PLACES: Place[] = [
   ["a block's flavour", (doc) => blocks(doc).get("first")!, "sys:flavour"],
   ["a map in a setting", (doc) => blocks(doc).get("first")!.get("prop:map") as Y.Map<unknown>, "in"],
   ["a list", (doc) => blocks(doc).get("first")!.get("prop:list") as Y.Array<unknown>, null],
+  ["a list in a map", (doc) => (blocks(doc).get("first")!.get("prop:map") as Y.Map<unknown>).get("list") as Y.Array<unknown>, null],
   ["a text", (doc) => textOf(doc, "first"), null],
   ["what is said of a text", (doc) => textOf(doc, "first"), "a"],
   ["a canvas element", (doc) => elements(doc).get("shape")!, "kind"],
   ["the list of children", (doc) => blocks(doc).get("note")!.get("sys:children") as Y.Array<string>, null],
 ]
 
-/** One item of a writer of its own, first in its type or under its key. */
-function update(writer: number, type: unknown, key: string | null, [, ref, content]: Content): Uint8Array {
+/** Items of a writer of its own, each first in its type or under its key. */
+function update(writer: number, type: unknown, key: string | null, [, ref, content]: Content, times: number): Uint8Array {
   const at = (type as { _item: { id: Y.ID } })._item.id
-  return new Uint8Array([
-    1, 1, ...uint(writer), 0,
-    ref | (key === null ? 0 : 32), 0, ...uint(at.client), ...uint(at.clock), ...(key === null ? [] : str(key)),
-    ...content, 0,
-  ])
+  const item = [
+    ref | (key === null ? 0 : 32), 0, ...uint(at.client), ...uint(at.clock), ...(key === null ? [] : str(key)), ...content,
+  ]
+  return new Uint8Array([1, times, ...uint(writer), 0, ...Array.from({ length: times }, () => item).flat(), 0])
 }
 
 const named = (keys: Iterable<[string, unknown]>): unknown[] =>
@@ -137,7 +137,7 @@ function held(value: unknown): unknown {
 const all = (doc: Y.Doc): unknown => held(doc.getMap("blocks"))
 
 /** What is wrong with a note that has taken this, or nothing. Undefined if it was refused. */
-async function trial(live: LiveNotes, place: Place, content: Content): Promise<string | undefined> {
+async function trial(live: LiveNotes, place: Place, content: Content, times: number): Promise<string | undefined> {
   const [, type, key] = place
   const id = addNoteRow(db)
   const note = live.open(id)
@@ -145,13 +145,13 @@ async function trial(live: LiveNotes, place: Place, content: Content): Promise<s
   const page = new Page(note)
   page.send(note, (doc) => {
     const first = blocks(doc).get("first")!
-    first.set("prop:map", new Y.Map())
+    first.set("prop:map", new Y.Map([["list", new Y.Array()]]))
     first.set("prop:list", new Y.Array())
     elements(doc).set("shape", new Y.Map([["id", "shape"]]))
     // So that a format put at the start has something to be said of.
     textOf(doc, "first").insert(0, "ab")
   })
-  const sent = update(77, type(page.doc), key, content)
+  const sent = update(77, type(page.doc), key, content, times)
   const answer = note.apply(sent, PERSON)
   if (!("seq" in answer)) return "waiting" in answer ? "waits" : undefined
   const source = loaded(note)
@@ -159,7 +159,7 @@ async function trial(live: LiveNotes, place: Place, content: Content): Promise<s
   // The page's copy with the same bytes applied holds what the gateway holds in memory.
   Y.applyUpdate(page.doc, sent)
   expect(before, "what is given out").toStrictEqual(all(page.doc))
-  searchText(source)
+  const words = searchText(source)
   const copy = live.open(addNoteRow(db))
   const copied = await copy.write(PERSON, (doc) => ({ result: copyContent(source, doc) }))
   if (!("seq" in copied)) return `the copy was refused: ${JSON.stringify(copied)}`
@@ -168,27 +168,34 @@ async function trial(live: LiveNotes, place: Place, content: Content): Promise<s
   for (const stored of [id, copy.id]) {
     const again = loaded(createLiveNotes(db).open(stored))
     expect(all(again), stored === id ? "loaded again" : "the copy loaded again").toStrictEqual(before)
-    searchText(again)
+    expect(searchText(again), "its words for search").toStrictEqual(words)
   }
   return ""
+}
+
+/** Every content at one place, once and twice in one update: how many were taken, and what was wrong with those. */
+async function trials(place: Place): Promise<{ taken: number; wrong: string[] }> {
+  const wrong: string[] = []
+  let taken = 0
+  const cases = CONTENTS.flatMap((content) => [1, 2].map((times) => [content, times] as const))
+  for (const [content, times] of cases) {
+    const live = createLiveNotes(db)
+    try {
+      const found = await trial(live, place, content, times)
+      if (found === "") taken++
+      else if (found) wrong.push(`${content[0]} x${times}: ${found}`)
+    } catch (error) {
+      wrong.push(`${content[0]} x${times}: ${String(error).split("\n")[0].slice(0, 120)}`)
+    }
+    live.close()
+  }
+  return { taken, wrong }
 }
 
 describe("whatever a note takes, at whatever place", () => {
   it.each(PLACES)("can be copied, stored, loaded and searched: %s", async (...place: Place) => {
     const warn = vi.spyOn(logger, "warn")
-    const wrong: string[] = []
-    let taken = 0
-    for (const content of CONTENTS) {
-      const live = createLiveNotes(db)
-      try {
-        const found = await trial(live, place, content)
-        if (found === "") taken++
-        else if (found) wrong.push(`${content[0]}: ${found}`)
-      } catch (error) {
-        wrong.push(`${content[0]}: ${String(error).split("\n")[0].slice(0, 120)}`)
-      }
-      live.close()
-    }
+    const { taken, wrong } = await trials(place)
     const unread = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("could not"))
     warn.mockRestore()
     expect(wrong).toEqual([])
