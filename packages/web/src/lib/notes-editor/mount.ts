@@ -119,41 +119,57 @@ function unplacedWords(doc: Y.Doc, tell: NoteEditorOptions['onUnplaced']): () =>
  * Ends a word still being composed, which puts it in the note, and leaves the caret and the keyboard where they are:
  * what a button changes is then changed under no composition. A phone's keyboard composes nearly all the time.
  */
-function compositions(host: HTMLElement): () => void {
+function compositions(host: HTMLElement) {
   let composing = false
-  host.addEventListener('compositionstart', () => (composing = true), { capture: true })
-  host.addEventListener('compositionend', () => (composing = false), { capture: true })
-  return () => {
-    const at = document.activeElement
-    if (!composing || !(at instanceof HTMLElement) || !host.contains(at)) return
-    at.blur()
-    at.focus()
+  // Whether it holds anything yet, which is something to undo before it is in the note.
+  let holds = false
+  const watchers = new Set<() => void>()
+  const heard = (event: CompositionEvent) => {
+    composing = event.type !== 'compositionend'
+    holds = composing && !!event.data
+    for (const watcher of watchers) watcher()
+  }
+  for (const type of ['compositionstart', 'compositionupdate', 'compositionend'] as const) host.addEventListener(type, heard, { capture: true })
+  return {
+    holds: () => holds,
+    watch(watcher: () => void) {
+      watchers.add(watcher)
+      return () => void watchers.delete(watcher)
+    },
+    finish() {
+      const at = document.activeElement
+      if (!composing || !(at instanceof HTMLElement) || !host.contains(at)) return
+      at.blur()
+      at.focus()
+    },
   }
 }
 
 /** What the screen needs to offer Undo and Redo. A read-only note has neither, nor has an editor taken away. */
 function historyOf(store: Store, host: HTMLElement, readOnly: boolean, mounted: () => boolean): Pick<NoteEditor, 'undo' | 'redo' | 'canUndo' | 'canRedo' | 'onHistory'> {
-  const finishComposing = compositions(host)
+  const composition = compositions(host)
   const open = () => mounted() && !readOnly
   const { undoManager } = store.history
   return {
     undo() {
       if (!open()) return
-      finishComposing()
+      composition.finish()
       store.undo()
     },
     redo() {
       if (!open()) return
-      finishComposing()
+      composition.finish()
       store.redo()
     },
     // Asked of the undo manager itself: what the store says of it lags behind.
-    canUndo: () => open() && undoManager.canUndo(),
+    canUndo: () => open() && (composition.holds() || undoManager.canUndo()),
     canRedo: () => open() && undoManager.canRedo(),
     onHistory(listener) {
       const events = ['stack-item-added', 'stack-item-popped', 'stack-cleared'] as const
       for (const event of events) undoManager.on(event, listener)
+      const unwatch = composition.watch(listener)
       return () => {
+        unwatch()
         for (const event of events) undoManager.off(event, listener)
       }
     },

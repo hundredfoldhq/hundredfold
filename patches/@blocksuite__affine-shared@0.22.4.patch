@@ -1,8 +1,8 @@
 diff --git a/src/adapters/mix-text.ts b/src/adapters/mix-text.ts
-index 393017fed9c94581fb536332cbae95879e08a9ba..e67a1d6adc86ed976dd05ec416c5274d8e08df93 100644
+index 393017fed9c94581fb536332cbae95879e08a9ba..b821a3e944d649cf05fe2e0daebf704ae34ba2a7 100644
 --- a/src/adapters/mix-text.ts
 +++ b/src/adapters/mix-text.ts
-@@ -27,6 +27,27 @@ import { AdapterFactoryIdentifier } from './types/adapter';
+@@ -27,6 +27,28 @@ import { AdapterFactoryIdentifier } from './types/adapter';
  
  export type MixText = string;
  
@@ -13,7 +13,8 @@ index 393017fed9c94581fb536332cbae95879e08a9ba..e67a1d6adc86ed976dd05ec416c5274d
 +function tableText(props: BlockSnapshot['props']): string {
 +  const inOrder = (items: unknown) =>
 +    Object.entries((items ?? {}) as Ordered)
-+      .sort(([, a], [, b]) => a.order.localeCompare(b.order))
++      // By code unit, as the table draws them: these keys mix capitals and small letters.
++      .sort(([, a], [, b]) => (a.order > b.order ? 1 : -1))
 +      .map(([id]) => id);
 +  const cells = (props.cells ?? {}) as Cells;
 +  const columns = inOrder(props.columns);
@@ -30,7 +31,7 @@ index 393017fed9c94581fb536332cbae95879e08a9ba..e67a1d6adc86ed976dd05ec416c5274d
  type MixTextToSliceSnapshotPayload = {
    file: MixText;
    assets?: AssetsManager;
-@@ -95,6 +116,10 @@ export class MixTextAdapter extends BaseAdapter<MixText> {
+@@ -95,6 +117,10 @@ export class MixTextAdapter extends BaseAdapter<MixText> {
            buffer += text.delta.map(delta => delta.insert).join('');
            break;
          }

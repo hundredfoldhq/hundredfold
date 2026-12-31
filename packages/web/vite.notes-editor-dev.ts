@@ -35,12 +35,15 @@ function find(dir: string, name: string): string | undefined {
 
 const forRequire = (pkg: Manifest) => pkg.type !== 'module' && !pkg.module && !JSON.stringify(pkg.exports ?? {}).includes('"import"')
 
-/** One that is only types has nothing to run, and naming it stops the server. */
-const runs = (dir: string, pkg: Manifest) => !!(pkg.main || pkg.exports) || fs.existsSync(path.join(dir, 'index.js'))
+/** One that is only types, or only data, has nothing to bundle, and naming it stops the server or draws a warning. */
+const runs = (dir: string, pkg: Manifest) => (pkg.main ? !pkg.main.endsWith('.json') : !!pkg.exports || fs.existsSync(path.join(dir, 'index.js')))
+
+// A test runner that one of the editor's packages lists as a dependency. Nothing of the editor imports it.
+const TOOLING = new Set(['vitest'])
 
 function dependencies({ dir, way }: Found): Found[] {
   return Object.keys(read(dir).dependencies ?? {}).flatMap((name) => {
-    const found = name.startsWith('@types/') ? undefined : find(dir, name)
+    const found = name.startsWith('@types/') || TOOLING.has(name) ? undefined : find(dir, name)
     return found ? [{ name, dir: found, way: `${way} > ${name}` }] : []
   })
 }

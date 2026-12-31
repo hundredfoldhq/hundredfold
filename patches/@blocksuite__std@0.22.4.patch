@@ -1,5 +1,5 @@
 diff --git a/src/inline/services/event.ts b/src/inline/services/event.ts
-index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7c82bb521 100644
+index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b68118051f51eec 100644
 --- a/src/inline/services/event.ts
 +++ b/src/inline/services/event.ts
 @@ -1,4 +1,5 @@
@@ -8,7 +8,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
  
  import type { InlineEditor } from '../inline-editor.js';
  import type { InlineRange } from '../types.js';
-@@ -12,10 +13,33 @@ import { transformInput } from '../utils/transform-input.js';
+@@ -12,10 +13,29 @@ import { transformInput } from '../utils/transform-input.js';
  import type { BeforeinputHookCtx, CompositionEndHookCtx } from './hook.js';
  
  export class EventService<TextAttributes extends BaseTextAttributes> {
@@ -34,16 +34,12 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
 +  // What the composition holds so far, which is all there is to go by when its end never comes.
 +  private _data = '';
 +
-+  private _line: {
-+    line: string;
-+    before: Y.RelativePosition[];
-+    after: Y.RelativePosition[];
-+  } | null = null;
++  private _line: { line: string; units: Y.ID[] } | null = null;
 +
    private readonly _isRangeCompletelyInRoot = (range: Range) => {
      if (range.commonAncestorContainer.ownerDocument !== document) return false;
  
-@@ -42,6 +66,33 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -42,6 +62,33 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
    };
  
    private readonly _onBeforeInput = (event: InputEvent) => {
@@ -77,21 +73,31 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
      const range = this.editor.rangeService.getNativeRange();
      if (
        this.editor.isReadonly ||
-@@ -141,51 +192,279 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -141,51 +188,289 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      }
    };
  
 -  private readonly _onCompositionEnd = async (event: CompositionEvent) => {
++  // Where each unit of the line came from, in one walk of what the line is made of: asking Yjs for each place in turn
++  // walks it from the start every time, which a long code block is too long for.
++  private _units(): Y.ID[] {
++    const units: Y.ID[] = [];
++    for (let item = this.editor.yText._start; item; item = item.right) {
++      if (item.deleted || !item.countable) continue;
++      for (let offset = 0; offset < item.length; offset++) units.push(Y.createID(item.id.client, item.id.clock + offset));
++    }
++    return units;
++  }
++
++  // The place before the unit at `index` (side 0), or after the one before it (side -1), as
++  // `Y.createRelativePositionFromTypeIndex` gives it.
++  private _place(units: Y.ID[], index: number, side: 0 | -1): Y.RelativePosition {
++    const item = units[index + side];
++    return item ? Y.createRelativePositionFromJSON({ item, assoc: side }) : Y.createRelativePositionFromTypeIndex(this.editor.yText, index, side);
++  }
++
 +  private _takeLine() {
-+    const { yText } = this.editor;
-+    const line = yText.toString();
-+    const at = (index: number, side: number) => Y.createRelativePositionFromTypeIndex(yText, index, side);
-+    this._line = {
-+      line,
-+      // One for each unit of the string, which some characters take two of.
-+      before: Array.from({ length: line.length }, (_, index) => at(index, 0)),
-+      after: Array.from({ length: line.length + 1 }, (_, index) => at(index, -1)),
-+    };
++    this._line = { line: this.editor.yText.toString(), units: this._units() };
 +  }
 +
 +  private _hold(range: InlineRange | null) {
@@ -99,14 +105,14 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
 +      this._held = null;
 +      return;
 +    }
-+    const { line, before, after } = this._line;
++    const { line, units } = this._line;
 +    const to = range.index + range.length;
 +    this._held = {
 +      text: line.slice(range.index, to),
 +      index: range.index,
 +      line,
-+      before: before.slice(range.index, to),
-+      after: after.slice(range.index, to + 1),
++      before: Array.from({ length: to - range.index }, (_, offset) => this._place(units, range.index + offset, 0)),
++      after: Array.from({ length: range.length + 1 }, (_, offset) => this._place(units, range.index + offset, -1)),
 +    };
 +  }
 +
@@ -129,13 +135,13 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
 +    if (/[\uDC00-\uDFFF]/.test(old[old.length - end] ?? '')) end--;
 +
 +    const now = (position: Y.RelativePosition) => Y.createAbsolutePositionFromRelativePosition(position, doc)?.index;
-+    const letter = ({ item }: Y.RelativePosition) => `${item?.client}:${item?.clock}`;
-+    const here = (from: number, to: number) =>
-+      Array.from({ length: Math.max(0, to - from) }, (_, offset) => letter(Y.createRelativePositionFromTypeIndex(this.editor.yText, from + offset)));
++    const letter = (id: Y.ID | null) => `${id?.client}:${id?.clock}`;
++    const units = this._units().map(letter);
++    const here = (from: number, to: number) => units.slice(from, Math.max(from, to));
 +    if (old && data !== old) {
 +      const first = now(held.before[0]);
 +      const last = now(held.after[old.length]);
-+      const taken = new Set(held.before.map(letter));
++      const taken = new Set(held.before.map(({ item }) => letter(item)));
 +      if (first !== undefined && last !== undefined && !here(first, last).some(one => taken.has(one))) {
 +        return { range: { index: last, length: 0 }, data, caret: last + data.length };
 +      }
@@ -146,7 +152,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
 +    if (from === undefined || to === undefined) return null;
 +    // Somebody else typed among the letters to be replaced: theirs stays, however few, and ours goes after it.
 +    // A letter is theirs by where it came from, not by what it is.
-+    const ours = new Set(held.before.slice(start, old.length - end).map(letter));
++    const ours = new Set(held.before.slice(start, old.length - end).map(({ item }) => letter(item)));
 +    const theirs = this.editor.yText.toString().slice(from, to) !== old.slice(start, old.length - end) && here(from, to).some(one => !ours.has(one));
 +    const range = theirs ? { index: to, length: 0 } : { index: from, length: Math.max(0, to - from) };
 +    const written = data.slice(start, data.length - end);
@@ -170,7 +176,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
 +  private _moved({ index, length }: InlineRange): InlineRange | null {
 +    const doc = this.editor.yText.doc;
 +    const now = (place: number) => {
-+      const position = this._line?.after[place];
++      const position = this._line && this._place(this._line.units, place, -1);
 +      return position && doc ? Y.createAbsolutePositionFromRelativePosition(position, doc)?.index : undefined;
 +    };
 +    const from = now(index);
@@ -290,10 +296,10 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
 +      if (stale) this.editor.rerenderWholeEditor();
 +      return;
 +    }
-+
+ 
 +    const native = this.editor.rangeService.getNativeRange();
 +    const inRoot = !!native && this._isRangeCompletelyInRoot(native);
- 
++
 +    // Nothing was composed: the caret only passed through a word. Drawing the line again would drop whatever has
 +    // been selected since, which also went unheard while the keyboard was composing. A line with an embed is drawn
 +    // again all the same, to make the embed what it was.
@@ -381,7 +387,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
      if (!this.editor.rootElement) return;
      // embeds is not editable and it will break IME
      const embeds = this.editor.rootElement.querySelectorAll(
-@@ -196,11 +475,10 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -196,11 +481,11 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      });
  
      const range = this.editor.rangeService.getNativeRange();
@@ -392,12 +398,13 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
 -    }
 +    const selected = range && this._isRangeCompletelyInRoot(range) ? this.editor.toInlineRange(range) : null;
 +    this._overSelection = !!selected && selected.length > 0;
-+    this._takeLine();
++    if (selected) this._takeLine();
++    else this._line = null;
 +    this._hold(selected);
  
      this.editor.slots.inputting.next(event.data ?? '');
    };
-@@ -218,6 +496,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -218,6 +503,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      )
        return;
  
@@ -405,7 +412,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..5131574f4cf3ef8cb18163897318cfe7
      this.editor.slots.inputting.next(event.data ?? '');
    };
  
-@@ -369,6 +648,9 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -369,6 +655,9 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
        'keydown',
        this._onKeyDown
      );

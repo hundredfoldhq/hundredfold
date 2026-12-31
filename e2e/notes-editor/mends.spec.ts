@@ -88,6 +88,34 @@ test('a page copied as plain text has the words of its tables, a row to a line',
   await expect.poll(() => page.evaluate(() => (window as { copied?: string }).copied)).toContain('Room\tWork\tDone by\nKitchen\tPaint the walls\tMay\nHall\tFit the shelves\tJune')
 })
 
+test('a table copied as plain text has its rows and columns in the order it shows them', async ({ page, browserName }) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.write = async ([item]) => {
+      Object.assign(window, { copied: await (await item.getType('text/plain')).text() })
+    }
+  })
+  await open(page, '')
+  await expect(page.locator('affine-table')).toContainText('Kitchen')
+  // The last row to the top and the last column to the left, which the table does by keys that sort before the others.
+  await page.locator('affine-table').evaluate((table) => {
+    const { dataManager } = table as unknown as { dataManager: { moveRow(from: number, after?: number): void; moveColumn(from: number, after?: number): void } }
+    dataManager.moveRow(2, undefined)
+    dataManager.moveColumn(2, undefined)
+  })
+  await page.locator('rich-text', { hasText: 'who is doing' }).click()
+  const selected = () =>
+    page.locator('editor-host').evaluate((host) => (host as unknown as { std: { selection: { value: { type: string }[] } } }).std.selection.value.map((one) => one.type))
+  await expect.poll(selected).toContain('text')
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.waitForTimeout(300)
+  }
+  await expect.poll(async () => (await selected()).filter((type) => type === 'block').length).toBeGreaterThan(5)
+  if (browserName === 'webkit') await page.evaluate(() => void document.activeElement!.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))
+  else await page.keyboard.press('ControlOrMeta+c')
+  await expect.poll(() => page.evaluate(() => (window as { copied?: string }).copied)).toContain('June\tHall\tFit the shelves\nDone by\tRoom\tWork\nMay\tKitchen\tPaint the walls')
+})
+
 const button = (page: Page, name: 'Undo' | 'Redo') => page.getByRole('button', { name, exact: true })
 
 test.describe('on a phone', () => {
@@ -136,6 +164,17 @@ test.describe('on a phone', () => {
     await expect.poll(() => outline(page)).toEqual(['paragraph:text first words '])
     await page.keyboard.type('qq', { delay: 10 })
     await expect.poll(() => outline(page)).toEqual(['paragraph:text first words qq'])
+  })
+
+  test('Undo is on while the first word of an empty note is still being composed', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Composition is driven through the Chrome debugging protocol')
+    await open(page, '?empty=1&try=1')
+    await page.locator('affine-paragraph rich-text').last().click()
+    const session = await page.context().newCDPSession(page)
+    await session.send('Input.imeSetComposition', { text: 'abc', selectionStart: 3, selectionEnd: 3 })
+    await button(page, 'Undo').click()
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text '])
+    await expect(button(page, 'Redo')).toBeEnabled()
   })
 
   test('a read-only note has both off', async ({ page }) => {
