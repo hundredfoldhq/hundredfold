@@ -14,6 +14,11 @@ const STATIC = "static files of the web app, served to anybody: no chat is in th
 const at = (why: string, file: string, ...decisions: string[]): Array<[string, string]> => decisions.map((text) => [`${file} :: ${text}`, why]);
 
 export const DECISIONS: ReadonlyMap<string, string> = new Map([
+  ...at("which reads of a stored file name it by its path, the two paths written whole", "calendar/privacy/file-access.ts",
+    "PATH_READS.includes(pathname)", "PATH_READS.includes(route.pathname)"),
+  ...at("which replies have department names taken out, each under a prefix written whole", "gateway/hidden-department-names.ts",
+    "route.pathname === prefix", "route.pathname.startsWith(`:x/`)"),
+  ...at("a message or file write, each written whole above", "gateway/private-session-gate.ts", "matchRoute(write, route.pathname)"),
   ...at(TABLE, "accounts/member-calendar-routes.ts", "matchRoute(pattern, pathname)"),
   ...at("a table of handlers by whole path, each path a key of it", "accounts/routes-public.ts", "ROUTES[ctx.route.pathname]"),
   ...at("reads one value of a query by hand: no part of a path", "gateway/files.ts",
