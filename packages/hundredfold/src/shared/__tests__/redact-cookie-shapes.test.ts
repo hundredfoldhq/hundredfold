@@ -334,6 +334,20 @@ describe("names and tokens after a colour code", () => {
     expect(redactText(`ok\\n${ESC}[32m--oauth2-bearer ${VALUE}\\nok`)).toBe(`ok\\n${ESC}[32m--oauth2-bearer [REDACTED]\\nok`);
   });
 
+  it("keep the lines after a header in a string that writes them", () => {
+    const files = Array.from({ length: 3_000 }, (_, i) => `src/file${i}.ts`);
+    for (const header of ["Authorization: Bearer", "x-api-key:"]) {
+      for (const before of ["$ run\n", "$ run\r\n", "$ run\n\t", "$ run\n> ", ""]) {
+        const log = (lines: string[]) => JSON.stringify({ out: `${before}${ESC}[32m${header} ${VALUE}${ESC}[0m\n${lines.join("\n")}\ndone ok\n` });
+        const short = redactText(log(files.slice(0, 3)));
+        expect(short, `${header} ${before}`).toBe(log(files.slice(0, 3)).replace(VALUE, "[REDACTED]"));
+        const long = redactLargeText(log(files));
+        expect(long).not.toContain(VALUE);
+        expect(long.match(/src\/file\d+\.ts/g)?.length, `${header} ${before}`).toBe(files.length);
+      }
+    }
+  });
+
   it("are read inside the strings open where their own part starts, not where a later part does", () => {
     const line = "step ok: compiled a module\n";
     // The last part starts inside a string. An escaped quote ends the value of the first where that is read inside one.

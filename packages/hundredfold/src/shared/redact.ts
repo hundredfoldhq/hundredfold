@@ -3769,7 +3769,10 @@ function colouredSpans(text: string): Span[] {
   if (NAMES_CREDENTIAL_HEADER.test(view)) append(spans, bareCredentialSpans(view, CREDENTIAL_HEADER, () => true));
   append(spans, namedPartSpans(view, codes));
   const uncut = text.replace(COLOUR_CODES, (code: string, at: number) => (isWithinWord(code, at) ? "_" : ""));
-  append(spans, ownPartSpans(view, uncut, codes));
+  // The headers read above are no longer headers here: the rules for a plain one would run its value on over a line
+  // break that a string writes, and hide the lines after it.
+  const unnamed = view.replace(CREDENTIAL_HEADER, (header) => `_${header.slice(1)}`);
+  append(spans, ownPartSpans(unnamed, uncut, codes));
   // A code can stand between a written line break and the first word of its line.
   append(spans, writtenLineSpans(view));
   // Over the whole text: the `curl` that an option is told by can be further back than a part reaches.
