@@ -147,6 +147,11 @@ Nothing shows a note until this stage is reviewed.
 
 - [ ] T070 The access test (SC-009): every route, socket, event and tool there is, as each kind of person and chat. It reads the
       routes from the tables the gateway uses. Prove it fails by opening one route on purpose.
+      Done so far (stage 2): `G/notes/human/__tests__/private-note-access.test.ts`, over every path the source names, the
+      sockets, events and agent tools, as each kind of person and chat. A chat's writes are
+      asked on the paths listed in `CHAT_WRITES`; a write not on the list is not asked as a chat. Left: each later stage puts
+      its paths in `access-routes.ts` and plants what they hand over; the expectations for open notes and closed departments once T013 is
+      in; custom apps, the remote connector's own door, and the other paths that file lists as not asked.
 - [ ] T071 A security review of its own, by somebody who built none of it: access, marks, the socket, pasted and stored HTML,
       `javascript:` links, SVG files, picture addresses, and what a hostile editor can put in a document. It judges the two
       limits of P7 on who is behind a chat: what a chat reads with its own tools, and a note in its prompt that an agent wrote.
