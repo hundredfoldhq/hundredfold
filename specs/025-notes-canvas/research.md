@@ -602,3 +602,67 @@ editor). These are the ones the editor adds; the rest were there already.
 | `minimatch` | moderate | Matches block names that the code defines |
 | `css-what` | moderate | Used by the build's style compiler, on our own styles |
 | `katex`, `remark-math`, `micromark-extension-math` | low | Needs a page that is already open to prototype pollution |
+
+## 10. On phones and in the desktop app (T007)
+
+Tried on the editor's development page (`?try=1` adds Undo, Redo, Page and Canvas, room for the keyboard, and a notice
+when a phone has closed the page). **No real phone, Mac or Windows machine has been used yet.**
+
+| Stand-in | What it is | What it does not show |
+| --- | --- | --- |
+| Android emulator | Android 14, its web view (Chrome 113, the oldest the app is tested on), the AOSP keyboard and an open-source Pinyin keyboard, typed by touching their keys | Gboard and other makers' keyboards, Chrome for Android, a real phone's speed and memory, dictation |
+| Emulated touch | Playwright: an iPhone in WebKit, a Pixel in Chromium | Any keyboard, the on-screen menus, Safari itself |
+| WebKitGTK 2.50 | The Linux app's web view under the app's content security policy, with real X keys and pointer | The app around it, which could not be built here, and input methods, none of which is installed |
+
+| Tried | Android emulator | Emulated iPhone and Pixel | WebKitGTK |
+| --- | --- | --- | --- |
+| Typing, autocorrect, suggestions | Fails without the fixes of rows A and B below | Typing works; no keyboard to correct or suggest | Typing works |
+| Chinese through Pinyin | Works | Not tried | Not tried |
+| Japanese, dictation | Not tried | Not tried | Not tried |
+| Select with handles | Fails without B; after typing, the first press may show the editor's bar without Android's menu, a second press shows it | Not tried | Double click selects |
+| Copy, cut, paste | Fixed (D) | Not tried | Works |
+| Undo, redo | The editor offers no control for them: fixed (C) | Works | Works, by keys |
+| Slash menu, a table from it | Fixed (E) | Works | Works |
+| Lists and tasks | Work, by typed shortcuts | Work | Work |
+| Typing in a table | Works; a wide table scrolls sideways | Scrolls sideways | Works |
+| Keyboard over the line typed | The web view shrinks and the line stays in view | No keyboard | None |
+| Scrolling | Works | Not tried by finger | Works |
+| Canvas | Cards were missing (F). Two fingers pan and pinch zooms; one finger draws a selection box and does not pan | Draws | Draws; wheel pans, Control and wheel zooms |
+| Page closed in the background | Kept after 2 minutes away; a page the system closed said so on return | Not tried | Not a phone |
+
+**How soon a phone closes a page** is not known. It depends on the phone's memory and what else is opened, so the help
+(T075) should say "a phone may close it as soon as you leave", and not give a time.
+
+### Faults
+
+| | Fault | Cause, and whose | Fix |
+| --- | --- | --- | --- |
+| A | A space at the end of a line was lost while a keyboard composed, and words ran together or doubled | The editor keeps spaces with `white-space-collapse`, unknown before Chrome 114 and Safari 17.4. Editor's | One rule in `editor.css` |
+| B | On Android, moving the caret into a word doubled it, typing into one doubled it, Backspace did not delete, and a long-press selection was lost | The keyboard composes over words already there. The editor inserts the composed word at the caret, redraws when nothing was typed, and hears no selection meanwhile (`std`, `inline/services/event.ts`). Editor's | **Not made.** A patch to that one file, about 30 lines, was tried and cleared every case above on the emulator. Recommended |
+| C | No way to undo on a phone | The editor has keys only. Editor's | `undo()` and `redo()` on the editor's handle; the screen (T031) needs buttons |
+| D | Cut and Copy did nothing in the Android app; over plain http a cut took the words and paste put nothing back | The web view refuses `navigator.clipboard.write`; over http there is none and the editor then handles no copy or paste; Android drops the selection before the editor deletes. Editor's | `copy-fallback.ts` |
+| E | The slash menu never opened on Android | It listens for the key, and the keyboard names none. Editor's | `phone-keys.ts` |
+| F | The canvas drew no cards before Chrome 119 | `Promise.withResolvers`. Editor's | The app's own stand-in for it |
+| G | Code was not coloured in the desktop and mobile apps | The highlighter is WebAssembly, which the apps' policy refuses. Editor's | The highlighter's JavaScript engine |
+
+Also seen, and left: the editor's formatting bar and Android's own Cut and Copy menu sit in the same place, Android's
+on top. A word the keyboard is still composing is not in the note until it is finished (a space, a stop, a tap
+elsewhere), so the warning before a page closes (FR-032) has to count it.
+
+### Long notes
+
+Time from a key to the frame after the letter, median of 20 keys, desktop engines on a fast machine shared with other work.
+
+| Blocks | Chromium | WebKit | Firefox |
+| --- | --- | --- | --- |
+| 100 | 20 ms | 33 ms | 46 ms |
+| 300 | 42 ms | 61 ms | 130 ms |
+| 1,000 | 88 ms | 168 ms | 444 ms |
+
+A person feels about 100 ms: from roughly **250 blocks in Firefox, 500 in WebKit and past 1,000 in Chromium**. No phone
+has been timed. In Firefox at 1,000 blocks, changing one letter by script, with no editor code running, took 310 ms in
+an editable page and 7 ms with nothing marked editable: most of the time is Firefox's own, on a large editable area.
+Removing every stylesheet, spell checking, or the drawing of blocks off screen changed little. The editor adds a
+`beforeinput` handler for each line of the note, all of which run on every key (about 30 ms of the 1,000-block time).
+No small fix was found. Recommendation: none for the first release; say in the help that very long notes are slow in
+Firefox.
