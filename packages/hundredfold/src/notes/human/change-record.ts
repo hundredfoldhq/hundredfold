@@ -248,6 +248,10 @@ export interface Stated {
  * Records one change: hand it every transaction of that change, from the document's `afterTransaction`
  * and no later, because Yjs drops deleted content straight after. It watches the document from the first of
  * them, to see whether anybody else writes where the change did, so `close` it when the change is over.
+ *
+ * `record` and `close` may be called from anywhere, a listener or an observer included: an edit nobody has
+ * been told of yet counts as somebody else's. What observers write while a transaction of the change closes is
+ * not the change's.
  */
 export class ChangeRecorder {
   private readonly steps: Step[] = []

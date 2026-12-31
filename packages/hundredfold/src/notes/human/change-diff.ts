@@ -11,13 +11,14 @@ import {
   entry,
   idsIn,
   itemValue,
-  live,
   runsOf,
   snapshot,
   unitKey,
   units,
   unitsIn,
+  visibleAfter,
   visibleBefore,
+  writtenSince,
   type Sequence,
   type Unit,
   type Visible,
@@ -46,6 +47,10 @@ export interface Reading {
 interface Context {
   tr: Y.Transaction
   was: Visible
+  /** As this transaction left it, which an observer may have written to since. */
+  is: Visible
+  /** The first transaction to do so, whose map entries are not this one's. */
+  next?: Y.Transaction
   /** Units the change put in with its earlier transactions. */
   own: Set<string>
   reading: Reading
@@ -98,14 +103,14 @@ function notePuts(step: Step, ids: UnitId[]): void {
 }
 
 function readBlockKeys(blocks: Blocks, keys: Set<string | null>, context: Context): void {
-  const { tr, was, reading } = context
+  const { tr, was, is, next, reading } = context
   for (const id of keys as Set<string>) {
     const old = entry(blocks as Y.Map<unknown>, id, was, tr)
-    const now = entry(blocks as Y.Map<unknown>, id, live)
+    const now = entry(blocks as Y.Map<unknown>, id, is, next)
     if (old === now) continue
     if (old) reading.step.removed.push({ id, snap: snapshot(itemValue(old), was), up: [] })
     if (!now) continue
-    const snap = snapshot(itemValue(now), live)
+    const snap = snapshot(itemValue(now), is)
     reading.step.added.push({ id, snap })
     notePuts(reading.step, contentIds(snap))
     noteElements(reading.step, snap)
@@ -113,13 +118,13 @@ function readBlockKeys(blocks: Blocks, keys: Set<string | null>, context: Contex
 }
 
 function readMapKeys(map: Y.Map<unknown>, path: Path, keys: Set<string | null>, context: Context): void {
-  const { tr, was, reading } = context
+  const { tr, was, is, next, reading } = context
   for (const key of keys as Set<string>) {
     const old = entry(map, key, was, tr)
-    const now = entry(map, key, live)
+    const now = entry(map, key, is, next)
     if (old === now) continue
     const before = old ? snapshot(itemValue(old), was) : undefined
-    const after = now ? snapshot(itemValue(now), live) : undefined
+    const after = now ? snapshot(itemValue(now), is) : undefined
     if (after && key !== "sys:children") {
       notePuts(reading.step, idsIn(after))
       noteElements(reading.step, after)
@@ -140,12 +145,12 @@ const through = (attributes: Record<string, unknown>, item: Y.Item, seen: boolea
   seen && item.content instanceof Y.ContentFormat ? formatted(attributes, item.content) : attributes
 
 /** Every countable unit, seen both ways, in document order. */
-function* bothViews(type: Sequence, was: Visible): Generator<{ old?: Unit; now?: Unit; item: Y.Item }> {
+function* bothViews(type: Sequence, was: Visible, is: Visible): Generator<{ old?: Unit; now?: Unit; item: Y.Item }> {
   let before: Record<string, unknown> = {}
   let after: Record<string, unknown> = {}
   for (let item = type._start; item; item = item.right) {
     const inOld = was(item)
-    const inNow = live(item)
+    const inNow = is(item)
     before = through(before, item, inOld)
     after = through(after, item, inNow)
     if (!item.countable || (!inOld && !inNow)) continue
@@ -172,13 +177,13 @@ interface SequenceDiff {
 }
 
 /** Anchors are what stood there before the change, so `own`, what it has typed so far, is not one. */
-function diffSequence(type: Sequence, was: Visible, own: Set<string>): SequenceDiff {
+function diffSequence(type: Sequence, { was, is, own }: Context): SequenceDiff {
   const diff: SequenceDiff = { cuts: [], tail: [], puts: [], kept: [] }
   let last: UnitId | undefined
   let open: SequenceDiff["cuts"][number] | undefined
   let unanchored: SequenceDiff["cuts"] = []
   let ending: SequenceDiff["cuts"] = []
-  for (const { old, now } of bothViews(type, was)) {
+  for (const { old, now } of bothViews(type, was, is)) {
     if (old && now) {
       open = undefined
       ending.forEach((cut) => (cut.atEnd = false))
@@ -254,11 +259,11 @@ function readCuts(cuts: SequenceDiff["cuts"], type: Sequence, path: Path, { was,
 }
 
 function readSequence(type: Sequence, path: Path, context: Context): void {
-  const { was, own, reading } = context
+  const { is, reading } = context
   const isText = type instanceof Y.Text
-  const diff = diffSequence(type, was, own)
+  const diff = diffSequence(type, context)
   readCuts(diff.cuts, type, path, context)
-  const put: Snap = { kind: isText ? "text" : "list", runs: runsOf(diff.puts, isText, live) }
+  const put: Snap = { kind: isText ? "text" : "list", runs: runsOf(diff.puts, isText, is) }
   notePuts(reading.step, idsIn(put))
   noteElements(reading.step, put)
   const tail = isBody(type, path) ? textRun(diff.tail, type) : null
@@ -271,9 +276,9 @@ function refsIn(list: Sequence, visible: Visible): ChildRef[] {
 }
 
 function readChildren(parent: string, list: Sequence, context: Context): void {
-  const { was, reading } = context
+  const { was, is, reading } = context
   const before = refsIn(list, was)
-  const after = refsIn(list, live)
+  const after = refsIn(list, is)
   reading.lists.set(parent, before)
   const key = (entry: ChildRef) => `${entry.ref[0]}:${entry.ref[1]}`
   const old = new Set(before.map(key))
@@ -307,7 +312,8 @@ export function readTransaction(blocks: Blocks, tr: Y.Transaction, own: Set<stri
     cuts: new Map(),
     tails: new Map(),
   }
-  const context: Context = { tr, was: visibleBefore(tr), own, reading }
+  const [next] = writtenSince(tr)
+  const context: Context = { tr, was: visibleBefore(tr), is: visibleAfter(tr), next, own, reading }
   for (const [type, keys] of tr.changed) {
     readType(blocks, type as Y.AbstractType<unknown>, keys, context)
   }

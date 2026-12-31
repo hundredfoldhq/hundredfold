@@ -2,13 +2,14 @@
  * Where nobody else has touched what a change altered, undoing it gives back exactly the note before, and undoing
  * the undo exactly the note after: every block, text, format, setting and order.
  *
- * HUNDREDFOLD_NOTES_UNDO_SEQUENCES sets how long the sequences are that are all tried (4 for the long run).
+ * HUNDREDFOLD_NOTES_UNDO_SEQUENCES sets how long the sequences are that are all tried (4 for the long run). Above 2,
+ * the sequences with a key by somebody else run at length 3, each with every kind of key at both moments.
  * HUNDREDFOLD_NOTES_UNDO_ROUNDS sets how many random rounds each of the two kinds gets (2000 for the long run).
  * HUNDREDFOLD_NOTES_UNDO_SEED replays one round, by the seed a failure printed.
  */
 import * as Y from "yjs"
 import { beforeAll, describe, expect, it } from "vitest"
-import { findBreaks, undoChange, type ChangeRecord, type Undone } from "../changes.js"
+import { ChangeRecorder, findBreaks, undoChange, type ChangeRecord, type Undone } from "../changes.js"
 import { live, plain, snapshot } from "../change-values.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
 import { applyOp, type Op } from "./note-model.js"
@@ -152,6 +153,110 @@ function sequenceRound(steps: Step[], how: How): void {
   }
 }
 
+type Key = "letter" | "bold" | "turn"
+const KEYS: Key[] = ["letter", "bold", "turn"]
+/** Which text it lands in, counted from the top, and whether at its start or its end. */
+type Spot = [at: number, end: boolean]
+const SPOTS: Spot[] = [[0, false], [0, true], [1, false], [1, true], [2, false], [2, true]]
+type When = "before the redo" | "before the next undo"
+const WHENS: When[] = ["before the redo", "before the next undo"]
+
+/** The one key, on what `ben` sees, or null where there is nothing to press it on. */
+function keyOp(world: World, ben: Person, key: Key, [at, end]: Spot): Op | null {
+  receive(world, ben)
+  const note = read(ben.store.spaceDoc)
+  const texts = note.blocks.get("note")!.children.filter((id) => note.blocks.get(id)!.text)
+  const id = texts[at % texts.length]
+  if (!id) return null
+  const { length } = note.blocks.get(id)!.text!
+  if (key === "letter") return { kind: "type", id, at: end ? length : 0, text: "!" }
+  if (key === "turn") return { kind: "turn", id, newId: "bens" }
+  return length ? { kind: "bold", id, at: end ? length - 1 : 0, length: 1, on: true } : null
+}
+
+/** Every character in the note, each as often as it is there. */
+const letters = (world: World): string[] => [...blocksIn(world).keys()].flatMap((id) => [...words(world, id)])
+
+function missing(want: string[], got: string[]): string[] {
+  const left = [...got]
+  return want.filter((char) => {
+    const at = left.indexOf(char)
+    if (at >= 0) left.splice(at, 1)
+    return at < 0
+  })
+}
+
+interface Press {
+  when: When
+  key: Key
+  spot: Spot
+}
+
+/**
+ * A change, its undo, the redo and both again, with one key by somebody else along the way. Whatever each of
+ * them can still do exactly, none may lose a character of what it goes back to, nor the key.
+ */
+function keyRound(steps: Step[], how: How, { when, key, spot }: Press): void {
+  const world = openWorld(library, [paragraph("a", "ABCD"), paragraph("b", "EFGH", 1)])
+  try {
+    const [person, ben] = world.people
+    const before = letters(world)
+    let possible = false
+    const record = change(world, person, how, () => (possible = perform(world, person, steps)))
+    if (!possible || findBreaks(world.server).length) return
+    const after = letters(world)
+    const log = [record]
+    const typed: string[] = []
+    const back = (of: ChangeRecord, want: string[]): ChangeRecord => {
+      const undone = undoChange(world.server, of, log.slice(log.indexOf(of) + 1), {})
+      expect(missing([...want, ...typed], letters(world)), "characters lost").toEqual([])
+      expect(findBreaks(world.server)).toEqual([])
+      const made = stored(undone.record)
+      log.push(made)
+      return made
+    }
+    const press = (now: When) => {
+      const op = now === when && keyOp(world, ben, key, spot)
+      if (!op) return
+      log.push(recording(world, ben, () => run(world, ben, op)))
+      if (key === "letter") typed.push("!")
+    }
+    const undone = back(record, before)
+    press("before the redo")
+    const redone = back(undone, after)
+    press("before the next undo")
+    back(back(redone, before), after)
+  } finally {
+    closeWorld(world)
+  }
+}
+
+/** Enter, Backspace and a change of kind, one of each in any order: each copies what the one before copied. */
+const copiedThrice = (): Step[][] => {
+  const family = ([name]: Step) => ["split", "join", "turn"].find((one) => name.startsWith(one))
+  const copying = STEPS.filter(family)
+  return copying.flatMap((a) =>
+    copying.flatMap((b) => copying.filter((c) => new Set([a, b, c].map(family)).size === 3).map((c) => [a, b, c])),
+  )
+}
+
+/** Each sequence with a key: every kind at both moments, or one of those, in turn. */
+function withKeys(sets: Step[][], all: boolean): void {
+  sets.forEach((steps, i) => {
+    const spot = SPOTS[(i >> 2) % SPOTS.length]
+    const presses = WHENS.flatMap((when) => KEYS.map((key): Press => ({ when, key, spot })))
+    for (const press of all ? presses : [presses[i % presses.length]]) {
+      const how = HOW[i % HOW.length]
+      try {
+        keyRound(steps, how, press)
+      } catch (error) {
+        const said = `${how}: ${steps.map((step) => step.join(" ")).join(", ")}; ${JSON.stringify(press)}`
+        throw new Error(`${said}: ${(error as Error).message}`, { cause: error })
+      }
+    }
+  })
+}
+
 /** Some edit of any kind, on what `person` sees. */
 function anyEdit(world: World, person: Person, rng: Random, kinds: Kind[]): void {
   receive(world, person)
@@ -258,6 +363,16 @@ describe("undoing what nobody else has touched", () => {
     TIMEOUT,
   )
 
+  it(
+    "loses no words when somebody else presses one key between an undo and its undo",
+    () => {
+      if (LENGTH > 2) return withKeys(sequences(3), true)
+      withKeys(sequences(LENGTH), false)
+      withKeys(copiedThrice(), true)
+    },
+    TIMEOUT,
+  )
+
   it("is exact after random edits of every kind, merged or one change each", () => void rounds(aloneRound, 90e6), TIMEOUT)
 
   // Blocks moved, converted and taken back by the editor's undo in one change, past each other.
@@ -291,6 +406,33 @@ const erase = (id: string, at: number, length: number): Op => ({ kind: "erase", 
 const split = (id: string, at: number, newId: string): Op => ({ kind: "split", id, at, newId })
 const undo = (world: World, record: ChangeRecord, later: ChangeRecord[] = []): Undone =>
   undoChange(world.server, record, later, {})
+
+/** Enter, then Backspace, then a change of kind: the text is copied three times over. */
+describe("undoing an undo after the text was copied again and again", () => {
+  const theirs: [string, Op, string][] = [
+    ["types at the end", { kind: "type", id: "a", at: 18, text: "!" }, "Plan for the party!"],
+    ["makes a word bold", { kind: "bold", id: "a", at: 0, length: 4, on: true }, "Plan for the party"],
+    ["makes it a heading", { kind: "prop", id: "a", key: "type", value: "h1" }, "Plan for the party"],
+  ]
+
+  describe.each([0, 9])("with Enter at %i", (at) => {
+    it.each(theirs)("keeps the words once somebody %s", (_, op, want) =>
+      inCase(TWO, (world, person, ben) => {
+        const record = did(world, person, split("a", at, "n"), { kind: "join", id: "n" }, {
+          kind: "turn",
+          id: "a",
+          newId: "l",
+        })
+        const undone = undo(world, record)
+        expect(undone.exact).toBe(true)
+        receive(world, ben)
+        const later = did(world, ben, op)
+        undo(world, stored(undone.record), [later])
+        const texts = read(world.server).blocks.get("note")!.children.map((id) => words(world, id))
+        expect(texts.join("")).toBe(`${want}end`)
+      }))
+  })
+})
 
 describe("what counts as touched", () => {
   it("keeps what somebody is still typing when the undo runs", () =>
@@ -409,5 +551,172 @@ describe("what counts as touched", () => {
       const later = did(world, ben, type("a", 0, "BEN "))
       expect(undo(world, record, [later]).exact).toBe(false)
       expect(words(world, "a")).toBe("BEN Plan for the party")
+    }))
+})
+
+/** One change being recorded on the gateway's own copy, and somebody else writing there, each by hand. */
+function watched(
+  then: (at: {
+    doc: Y.Doc
+    recorder: ChangeRecorder
+    write: (origin: "mine" | "theirs" | "observer", id: string, work: (text: Y.Text) => void) => void
+    text: (id: string) => Y.Text
+  }) => void,
+): void {
+  inCase(TWO, (world) => {
+    const doc = world.server
+    const recorder = new ChangeRecorder()
+    const text = (id: string) => blocksIn(world).get(id)!.get("prop:text") as Y.Text
+    const write = (origin: string, id: string, work: (of: Y.Text) => void) => doc.transact(() => work(text(id)), origin)
+    then({ doc, recorder, write, text })
+  })
+}
+
+/** Calls `add` for the change's own transactions, as the gateway does, from the moment it is called. */
+function listening(doc: Y.Doc, recorder: ChangeRecorder): void {
+  doc.on("afterTransaction", (tr) => {
+    if (tr.origin === "mine") recorder.add(tr)
+  })
+}
+
+const big = (text: Y.Text): void => text.insert(0, "Big ")
+const ben = (text: Y.Text): void => text.insert(0, "BEN ")
+
+describe("a change closed or read wherever the caller happens to be", () => {
+  /** Ann's change is made; Ben then writes in the same block, and the change is closed at that moment. */
+  type Moment = (at: Parameters<Parameters<typeof watched>[0]>[0], close: () => void) => () => void
+  const moments: [string, Moment][] = [
+    ["from a listener that hears the edit", ({ doc, write }, close) => {
+      doc.on("afterTransaction", (tr) => tr.origin === "theirs" && close())
+      return () => write("theirs", "a", ben)
+    }],
+    ["from inside the edit", ({ doc, write }, close) => () => doc.transact(() => {
+      write("theirs", "a", ben)
+      close()
+    }, "theirs")],
+    ["from an observer of the text", ({ write, text }, close) => {
+      text("a").observe(close)
+      return () => write("theirs", "a", ben)
+    }],
+    ["once an observer has written, before anybody is told", ({ write, text }, close) => {
+      text("z").observe(() => {
+        write("observer", "a", ben)
+        close()
+      })
+      return () => write("theirs", "z", ben)
+    }],
+    ["after record() was called from such a listener", ({ doc, recorder, write }, close) => {
+      doc.on("afterTransaction", (tr) => tr.origin === "theirs" && recorder.record())
+      return () => {
+        write("theirs", "a", ben)
+        close()
+      }
+    }],
+  ]
+
+  it.each(moments)("keeps the other's words, closed %s", (_, moment) =>
+    watched((at) => {
+      const { doc, recorder, write, text } = at
+      listening(doc, recorder)
+      write("mine", "a", big)
+      let record: ChangeRecord | undefined
+      moment(at, () => (record ??= stored(recorder.close())))()
+      expect(record?.before).toBeUndefined()
+      expect(undoChange(doc, record!, [], {}).exact).toBe(false)
+      expect(String(text("a"))).toBe("BEN Plan for the party")
+    }))
+
+  it("keeps the other's words, closed by a listener told before the recorder is", () =>
+    watched(({ doc, recorder, write, text }) => {
+      let record: ChangeRecord | undefined
+      doc.on("beforeObserverCalls", (tr) => {
+        if (tr.origin === "theirs") record = stored(recorder.close())
+      })
+      listening(doc, recorder)
+      write("mine", "a", big)
+      write("theirs", "a", ben)
+      undoChange(doc, record!, [], {})
+      expect(String(text("a"))).toBe("BEN Plan for the party")
+    }))
+
+  it("stays exact where record() is called before the change's own transaction is handed over", () =>
+    watched(({ doc, recorder, write, text }) => {
+      doc.on("afterTransaction", (tr) => tr.origin === "mine" && recorder.record())
+      listening(doc, recorder)
+      write("mine", "a", big)
+      write("mine", "a", big)
+      const undone = undoChange(doc, stored(recorder.close()), [], {})
+      expect([undone.exact, String(text("a"))]).toEqual([true, "Plan for the party"])
+    }))
+
+  it("is exact for a change an observer began, whatever was written just before", () =>
+    watched(({ doc, recorder, write, text }) => {
+      listening(doc, recorder)
+      text("z").observe((_, tr) => tr.origin === "theirs" && write("mine", "a", big))
+      write("theirs", "z", ben)
+      const undone = undoChange(doc, stored(recorder.close()), [], {})
+      expect([undone.exact, String(text("a"))]).toEqual([true, "Plan for the party"])
+    }))
+
+  const writing: [string, (text: Y.Text) => void, string][] = [
+    ["adds words", ben, "BEN Plan for the party"],
+    ["takes words out", (text) => text.delete(text.length - 5, 5), "Plan for the "],
+    ["formats words", (text) => text.format(0, 8, { bold: true }), "Plan for the party"],
+  ]
+
+  it.each(writing)("does not take for its own what an observer of the change %s", (_, work, want) =>
+    watched(({ doc, recorder, write, text }) => {
+      listening(doc, recorder)
+      text("a").observe((_, tr) => tr.origin === "mine" && write("observer", "a", work))
+      write("mine", "a", big)
+      undoChange(doc, stored(recorder.close()), [], {})
+      expect(String(text("a"))).toBe(want)
+    }))
+
+  it("does not take for its own a setting an observer of the change makes", () =>
+    watched(({ doc, recorder, text }) => {
+      const block = doc.getMap<Y.Map<unknown>>("blocks").get("a")!
+      listening(doc, recorder)
+      text("a").observe((_, tr) => tr.origin === "mine" && doc.transact(() => block.set("prop:type", "h1"), "observer"))
+      doc.transact(() => {
+        big(text("a"))
+        block.set("prop:type", "quote")
+      }, "mine")
+      undoChange(doc, stored(recorder.close()), [], {})
+      expect([String(text("a")), block.get("prop:type")]).toEqual(["Plan for the party", "h1"])
+    }))
+
+  it("does not take for its own a block an observer of the change adds", () =>
+    watched(({ doc, recorder, text }) => {
+      const blocks = doc.getMap<Y.Map<unknown>>("blocks")
+      const children = blocks.get("note")!.get("sys:children") as Y.Array<string>
+      const made = new Y.Map<unknown>([["sys:id", "q"], ["sys:flavour", "affine:paragraph"], ["sys:children", new Y.Array()]])
+      listening(doc, recorder)
+      text("a").observe((_, tr) => {
+        if (tr.origin !== "mine") return
+        doc.transact(() => {
+          blocks.set("q", made)
+          children.push(["q"])
+        }, "observer")
+      })
+      doc.transact(() => {
+        big(text("a"))
+        children.delete(1, 1)
+      }, "mine")
+      undoChange(doc, stored(recorder.close()), [], {})
+      expect([String(text("a")), children.toArray()]).toEqual(["Plan for the party", ["a", "z", "q"]])
+    }))
+
+  it("says that a change cannot be undone while an edit is still being told of", () =>
+    watched(({ doc, recorder, write }) => {
+      listening(doc, recorder)
+      write("mine", "a", big)
+      const record = stored(recorder.close())
+      doc.on("afterTransaction", (tr) => {
+        if (tr.origin !== "theirs") return
+        expect(() => undoChange(doc, record, [], {})).toThrow("cannot be undone")
+      })
+      write("theirs", "z", ben)
+      expect.assertions(1)
     }))
 })

@@ -192,7 +192,7 @@ function carefully(doc: Y.Doc, record: ChangeRecord, later: readonly ChangeRecor
  * Undoes `record` in one transaction with `origin`, then repairs the tree if it was sound before. `later` is
  * every record made to the document since, oldest first: changes, undos, restores, repairs and a change still
  * being made.
- * Must not be called from inside a transaction.
+ * Must not be called from inside a transaction, or from a listener or observer of one.
  */
 export function undoChange(
   doc: Y.Doc,
@@ -200,7 +200,10 @@ export function undoChange(
   later: readonly ChangeRecord[],
   origin: object,
 ): Undone {
-  if (doc._transaction) throw new Error("A change cannot be undone from inside a transaction")
+  // While one is being told of, the undo's own would be queued behind it, and its record left empty.
+  if (doc._transaction || doc._transactionCleanups.length) {
+    throw new Error("A change cannot be undone from inside a transaction, or from a listener to one")
+  }
   const plan = planPutBack(doc, record, later)
   return plan ? putBack(doc, plan, origin) : carefully(doc, record, later, origin)
 }

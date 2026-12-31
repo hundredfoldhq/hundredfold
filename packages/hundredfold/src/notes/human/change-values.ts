@@ -21,9 +21,34 @@ export function createdBefore(item: Y.Item, tr: Y.Transaction): boolean {
   return item.id.clock < (tr.beforeState.get(item.id.client) ?? 0)
 }
 
+/**
+ * The transactions that have written since `tr` did, as its observers may while it is closing. Yjs holds their
+ * events back until `tr` has had all of its own.
+ */
+export function writtenSince(tr: Y.Transaction): Y.Transaction[] {
+  const queued = tr.doc._transactionCleanups
+  const at = queued.indexOf(tr)
+  return at < 0 ? [] : queued.slice(at + 1)
+}
+
+/** Read off the ranges one by one: a transaction that is still open has not sorted them yet. */
+const deletedIn = ({ deleteSet }: Y.Transaction, { id: { client, clock } }: Y.Item): boolean =>
+  !!deleteSet.clients.get(client)?.some((range) => range.clock <= clock && clock < range.clock + range.len)
+
 /** What could be seen before `tr`. Only right while `tr` is closing, before Yjs drops what it deleted. */
 export function visibleBefore(tr: Y.Transaction): Visible {
-  return (item) => createdBefore(item, tr) && (!item.deleted || Y.isDeleted(tr.deleteSet, item.id))
+  const since = writtenSince(tr)
+  return (item) => {
+    if (!createdBefore(item, tr)) return false
+    return !item.deleted || Y.isDeleted(tr.deleteSet, item.id) || since.some((one) => deletedIn(one, item))
+  }
+}
+
+/** What could be seen when `tr` had written and nobody since. Right as long as `visibleBefore` is. */
+export function visibleAfter(tr: Y.Transaction): Visible {
+  const since = writtenSince(tr)
+  if (!since.length) return live
+  return (item) => createdBefore(item, since[0]) && (!item.deleted || since.some((one) => deletedIn(one, item)))
 }
 
 /** A map entry's value, which is the last one its item holds. */

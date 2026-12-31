@@ -310,18 +310,22 @@ const erased = (doc: Y.Doc, [client, clock]: UnitId): boolean => {
 }
 
 /**
- * Where the change had copied a unit that is now back, and the copy has gone, says that what is back stands for
- * the copy too, as the other way does. A later undo of this undo, by that way, has to know.
+ * Where the change had copied a unit that is now back, and a copy has gone, says that what is back stands for
+ * the copy too, as the other way does. A later undo of this undo, by that way, has to know. A split, a join and
+ * a change of kind in one change copy a copy, so every one is followed to the last.
  */
 function handBack(record: ChangeRecord, { stated, follow }: Writing, doc: Y.Doc): void {
   const back = new Map<string, UnitId>()
   expand(stated.copies, back)
   const own = new Map<string, UnitId>()
   expand(record.copies, own)
-  for (const [from, copy] of own) {
-    const fresh = back.get(from)
-    const now = follow(copy)
-    if (fresh && erased(doc, now)) addCopy(stated.copies, now, fresh)
+  for (const [from, fresh] of back) {
+    const seen = new Set<string>()
+    for (let copy = own.get(from); copy && !seen.has(unitKey(copy)); copy = own.get(unitKey(copy))) {
+      seen.add(unitKey(copy))
+      const now = follow(copy)
+      if (erased(doc, now)) addCopy(stated.copies, now, fresh)
+    }
   }
 }
 

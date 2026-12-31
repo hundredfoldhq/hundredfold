@@ -16,12 +16,13 @@ import {
   unitKey,
   units,
   unitsIn,
+  visibleAfter,
   visibleBefore,
   type Sequence,
   type Visible,
 } from "./change-values.js"
 import { isBlocks } from "./change-diff.js"
-import { blocksOf, childRefs, SIBLINGS, type Blocks, type ChildRef } from "./change-tree.js"
+import { blocksOf, SIBLINGS, type Blocks, type ChildRef } from "./change-tree.js"
 
 type MapSnap = Extract<Snap, { kind: "map" }>
 type SequenceSnap = Extract<Snap, { kind: "text" | "list" }>
@@ -83,9 +84,10 @@ function listBefore(tr: Y.Transaction, id: string, was: Visible): ChildRef[] {
   }))
 }
 
-function listNow(blocks: Blocks, id: string): ChildRef[] {
+function listNow(blocks: Blocks, id: string, visible: Visible = live): ChildRef[] {
   const list = blocks.get(id)?.get(CHILDREN)
-  return list instanceof Y.Array ? childRefs(list as Y.Array<string>) : []
+  if (!(list instanceof Y.Array)) return []
+  return [...units(list, visible)].map((unit) => ({ child: unit.value as string, ref: [unit.client, unit.clock] }))
 }
 
 const entryOf = (snap: MapSnap | null | undefined, key: string): Snap | undefined =>
@@ -280,12 +282,15 @@ export class BeforeWatch {
   /** Touched blocks whose content somebody else has written in since. */
   private readonly theirs = new Set<string>()
   private readonly mine = new WeakSet<Y.Transaction>()
+  /** Those this has been told of, and those that wrote before the change began. */
+  private readonly heard = new WeakSet<Y.Transaction>()
   /** The last transaction seen, which the next one shows to have been somebody else's if nobody claimed it. */
   private pending?: { tr: Y.Transaction; touched: Map<string, Touch> }
   private lost = false
 
   private readonly listen = (tr: Y.Transaction): void => {
     this.settle()
+    this.heard.add(tr)
     this.pending = { tr, touched: touchedBy(tr) }
   }
 
@@ -294,8 +299,13 @@ export class BeforeWatch {
     this.mine.add(tr)
     if (!this.doc) {
       this.doc = tr.doc
-      tr.doc.on("afterTransaction", this.listen)
+      // Those queued ahead of it wrote before it did.
+      const queued = tr.doc._transactionCleanups
+      for (const earlier of queued.slice(0, Math.max(queued.indexOf(tr), 0))) this.heard.add(earlier)
+      // Before any observer or `afterTransaction` listener, so that one that closes the change is not ahead.
+      tr.doc.on("beforeObserverCalls", this.listen)
     }
+    this.heard.add(tr)
     // A note loaded afresh in the middle of a change may have been written to unseen.
     if (tr.doc !== this.doc) this.lost = true
     this.settle()
@@ -308,33 +318,49 @@ export class BeforeWatch {
 
   private relisted(tr: Y.Transaction, parent: string, was: Visible): void {
     const before = listBefore(tr, parent, was)
-    const now = listNow(blocksOf(tr.doc), parent)
+    const now = listNow(blocksOf(tr.doc), parent, visibleAfter(tr))
     const had = new Set(before.map(({ ref }) => unitKey(ref)))
     const has = new Set(now.map(({ ref }) => unitKey(ref)))
     for (const { child, ref } of now) if (!had.has(unitKey(ref))) this.made.set(unitKey(ref), { parent, child })
     for (const key of had) if (!has.has(key)) this.unlisted.add(key)
   }
 
+  /** The blocks the change has touched that `tr` wrote in the content of, where it is not the change's. */
+  private writtenBy({ tr, touched }: { tr: Y.Transaction; touched: Map<string, Touch> }): string[] {
+    if (this.mine.has(tr)) return []
+    return [...touched].flatMap(([id, touch]) => (touch.content && this.first.has(id) ? [id] : []))
+  }
+
   private settle(): void {
     const { pending } = this
     this.pending = undefined
-    if (!pending || this.mine.has(pending.tr)) return
-    for (const [id, touch] of pending.touched) if (touch.content && this.first.has(id)) this.theirs.add(id)
+    if (pending) for (const id of this.writtenBy(pending)) this.theirs.add(id)
+  }
+
+  /**
+   * Touched blocks whose content somebody else has written in by now. That takes in an edit still open or not yet
+   * told of, and leaves it unjudged: it may yet be handed over as the change's own.
+   */
+  private writtenOver(doc: Y.Doc): Set<string> {
+    const untold = doc._transactionCleanups.filter((tr) => !this.heard.has(tr))
+    const unjudged = untold.map((tr) => ({ tr, touched: touchedBy(tr) }))
+    if (this.pending) unjudged.push(this.pending)
+    return new Set([...this.theirs, ...unjudged.flatMap((one) => this.writtenBy(one))])
   }
 
   stop(): void {
-    this.settle()
-    this.doc?.off("afterTransaction", this.listen)
+    this.doc?.off("beforeObserverCalls", this.listen)
   }
 
   /** The blocks the change altered, or null if somebody else has written in one, or it cannot be put back. */
   private alteredBlocks(blocks: Blocks, pieces: Map<string, unknown>): Altered[] | null {
+    const theirs = this.writtenOver(this.doc as Y.Doc)
     const altered: Altered[] = []
     for (const [id, was] of this.first) {
       const map = blocks.get(id)
       const now = map ? (snapshot(map, live) as MapSnap) : null
       if (isDeepStrictEqual(was && contentOf(was), now && contentOf(now))) continue
-      if (this.theirs.has(id) || [was, now].some((one) => one && nests(one))) return null
+      if (theirs.has(id) || [was, now].some((one) => one && nests(one))) return null
       altered.push(alteredBlock(id, was, now, pieces))
     }
     return altered
@@ -404,7 +430,6 @@ export class BeforeWatch {
 
   /** For the record, as the note now is. Undefined once it can no longer be vouched for. */
   before(steps: Step[], replaced: [string, string][], returned: Set<string>): Before | undefined {
-    this.settle()
     if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
     const blocks = blocksOf(this.doc)
     const altered = this.alteredBlocks(blocks, piecesOf(steps))
