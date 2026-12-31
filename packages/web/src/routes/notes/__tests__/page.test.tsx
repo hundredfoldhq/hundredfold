@@ -465,6 +465,15 @@ describe("the overview", () => {
     await waitFor(() => expect(address()).toBe(to))
   })
 
+  it("leaves a press with a modifier to the browser, on a row as on its title", async () => {
+    renderPage("/notes", { inTab: true })
+    await within(overview()).findByRole("table")
+
+    fireEvent.click(within(overview()).getByText("log/day-6.md"), { ctrlKey: true })
+    fireEvent.click(within(overview()).getByRole("link", { name: "Day 5" }), { metaKey: true })
+    expect(address()).toBe("/notes")
+  })
+
   it.each([
     ["the sidebar shows another section", { section: CHATS_SECTION }],
     ["the sidebar is folded", { notesOpen: false }],

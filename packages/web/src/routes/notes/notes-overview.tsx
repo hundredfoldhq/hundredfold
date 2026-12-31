@@ -57,7 +57,9 @@ function FileRow({ note }: { note: ShelfNote }) {
   const navigate = useNavigate()
   const Icon = NOTE_ICONS[note.look]
   const open = (event: MouseEvent) => {
-    if (!event.defaultPrevented) void navigate(noteHref(note.ref))
+    // The title's link answers for itself, and a modified press is the browser's.
+    if (event.ctrlKey || event.metaKey || event.shiftKey || (event.target as Element).closest("a")) return
+    void navigate(noteHref(note.ref))
   }
   return (
     <tr onClick={open} className="cursor-pointer border-t border-[var(--separator)] hover:bg-[var(--fill-quaternary)]">

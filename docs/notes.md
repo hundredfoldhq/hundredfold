@@ -15,25 +15,39 @@ an agent that is already running keeps its tools until it next starts.
 
 If your config already has `notesEnabled: false`, which `hundredfold setup` used to write, delete the line to turn Notes on.
 
-## Write a note
+## Find a note
 
-1. Press **Notes** in the menu. Your folders and notes open in the sidebar.
-2. Press the pencil at the top of the sidebar.
-3. Type a title and the text. It is Markdown, and it saves as you type.
+Press **Notes** in the menu. The sidebar holds one list: **My notes**, then **Shared with me** when somebody has shared one,
+then **Agents' notes**. Agents' notes start folded, with a count. Press a shelf or a folder to open it in place; what you
+open or fold is remembered on that device, and the shelf that holds the open note opens by itself.
 
-Press a folder to list its notes, those in its sub-folders included, and a note to open it in its own tab. Search looks
-through all your notes, whichever folder you were in. To edit an existing note, click its text.
+Above the list, **All**, **Mine**, **Shared** and **Agents** show one kind alone. Search looks through what the filter
+shows, and its box says so.
+
+Press the word **Notes** at the top of the sidebar for the overview: your notes and those shared with you as cards, and
+the agents' notes changed last as a table of files. It follows the filter; under **Agents** the table lists every one.
+
+There is no way to make a note of your own yet, so **My notes** and **Shared with me** are empty. Board members see those
+two only: agents' notes are for the operator and the agents.
+
+## Open and write a note
+
+Press a note to open it in its own tab. An agent's note is shown as the Markdown file it is, with the file's name and when
+it changed. Press **Edit Markdown** to change it; it saves as you type, and **Done** goes back to the file. The menu beside
+it copies a link to the note or the file's path.
+
+To make an agent's note, choose **Agents** and press the pencil at the top of the sidebar. It goes in the folder you last
+opened there, or last opened a note from.
 
 Each note has one tab. Press a note that is already open and you are taken to it. [The workspace](workspace.md#open-and-keep-tabs)
 says how tabs are kept, pinned, moved and put side by side.
 
-Press **Notes** again, or the button at the top of the menu, to fold the sidebar. Drag its edge to make it wider or
-narrower; the width is remembered, and is the same one the chat list uses. When the sidebar is folded or shows something
+Press **Notes** in the menu again, or the button at the top of the menu, to fold the sidebar. Drag its edge to make it wider
+or narrower; the width is remembered, and is the same one the chat list uses. When the sidebar is folded or shows something
 else, the button at the top left of the note brings the list back.
 
-On a phone, Notes shows your folders, then a folder's notes, then the note, one screen at a time. A note opens in the
-row of tabs at the top; the next one you open takes its place unless you have typed in it or pinned it. Search there
-looks in the folder you are in; open **All Notes** to search everything.
+On a phone, Notes is the same list, filling the screen. A note opens in the row of tabs at the top; the next one you open
+takes its place unless you have typed in it or pinned it.
 
 ## Dictate a note
 
