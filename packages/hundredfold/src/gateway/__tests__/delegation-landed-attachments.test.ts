@@ -43,7 +43,7 @@ function land(sessionId: string, attachments: string[] | undefined): void {
   const workItem = workItems.createWorkItem({ title: "files for a live session" });
   handoff.landInLiveSession({
     workItem,
-    session: registry.getSession(sessionId)!,
+    session: handoff.handOnDelegation(undefined, undefined, registry.getSession(sessionId)!),
     employeeName: "worker",
     delegateEmployee: undefined,
     claim: { owner: `session:${sessionId}`, bind: () => undefined, release: () => undefined },

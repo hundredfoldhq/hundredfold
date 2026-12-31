@@ -1328,28 +1328,6 @@ h1, h2, h3, h4, h5, h6 {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Notes — grouped inset list separators (the iOS Notes idiom). Faint hairlines
-   INSIDE a grouped inset collection, inset from the row edge and suppressed
-   around a highlighted row. This is the one place separators are drawn at rest;
-   list rows elsewhere lean on fills + spacing. Desktop note lists are
-   full-bleed and carry no separators at all. */
-.notes-inset-row {
-  position: relative;
-}
-.notes-inset-row + .notes-inset-row::before {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 0;
-  height: 1px;
-  background: var(--separator);
-}
-.notes-inset-row[aria-pressed="true"]::before,
-.notes-inset-row[aria-pressed="true"] + .notes-inset-row::before {
-  display: none;
-}
-
 /* Notes — keep the note title at display size even on mobile, where the global
    iOS zoom-guard pushes inputs up to the body step. The title is not a zoom risk
    (well over 16px), so it opts out with a higher-specificity !important. The

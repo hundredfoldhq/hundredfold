@@ -5,9 +5,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
-import { createLiveNotes, type LiveNote, type LiveNotes } from "../live.js"
+import { type LiveNote, type LiveNotes } from "../live.js"
+import { testNotes, writing } from "./in-process.js"
 import {
-  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, elements, onDisk, Page, PERSON, plain, loaded, textOf, writeStart,
+  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, elements, onDisk, Page, PERSON, plain, loaded, textOf, writeStart, yes, stateVector,
 } from "./live-world.js"
 import { random } from "./note-random.js"
 
@@ -16,18 +17,18 @@ let live: LiveNotes
 
 beforeAll(() => {
   db = initDb()
-  live = createLiveNotes(db)
+  live = testNotes(db)
 })
-afterAll(() => {
-  live.close()
+afterAll(async () => {
+  await live.close()
   __closeDbForTest()
 })
 
 async function fresh(): Promise<{ id: string; note: LiveNote; page: Page }> {
   const id = addNoteRow(db)
   const note = live.open(id)
-  await note.write(PERSON, (doc) => ({ result: writeStart(doc) }), "made")
-  return { id, note, page: new Page(note) }
+  await note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
+  return { id, note, page: await Page.open(note) }
 }
 
 const BAD = "not plain"
@@ -118,17 +119,17 @@ const HOSTILE: Record<string, (doc: Y.Doc) => void> = {
 
 async function unchanged(edit: (doc: Y.Doc) => void): Promise<void> {
   const { id, note, page } = await fresh()
-  const before = plain(loaded(note))
-  const vector = note.stateVector()
+  const before = plain(await loaded(note))
+  const vector = await stateVector(note)
   const told: unknown[] = []
   note.listen({ changed: (update) => told.push(update) })
-  const answers = page.send(note, (doc) => doc.transact(() => edit(doc)))
+  const answers = await page.send(note, (doc) => doc.transact(() => edit(doc)))
   expect(answers).toContainEqual({ refused: "id" })
-  expect(plain(loaded(note))).toEqual(before)
-  expect(note.stateVector()).toEqual(vector)
+  expect(plain(await loaded(note))).toEqual(before)
+  expect(await stateVector(note)).toEqual(vector)
   expect(told).toEqual([])
   note.release()
-  live.close()
+  await live.close()
   expect(plain(onDisk(db, id))).toEqual(before)
 }
 
@@ -140,14 +141,14 @@ describe("an update with an id that is not plain, or a shape a note may not have
   it("is refused when the id is set after its block, or changed later", async () => {
     const { note, page } = await fresh()
     // A block with no id of its own, as one update, and its id in the next.
-    expect(page.send(note, (doc) => void blocks(doc).set("new", new Y.Map()))[0]).toHaveProperty("seq")
+    expect((await page.send(note, (doc) => void blocks(doc).set("new", new Y.Map())))[0]).toHaveProperty("seq")
     for (const id of [BAD, "other"]) {
-      expect(page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", id))[0]).toEqual({ refused: "id" })
-      page.open(note)
+      expect((await page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", id)))[0]).toEqual({ refused: "id" })
+      await page.open(note)
     }
-    expect(page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", "new"))[0]).toHaveProperty("seq")
-    expect(page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", "other"))[0]).toEqual({ refused: "id" })
-    expect(blocks(loaded(note)).get("new")!.get("sys:id")).toBe("new")
+    expect((await page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", "new")))[0]).toHaveProperty("seq")
+    expect((await page.send(note, (doc) => void blocks(doc).get("new")!.set("sys:id", "other")))[0]).toEqual({ refused: "id" })
+    expect(blocks(await loaded(note)).get("new")!.get("sys:id")).toBe("new")
     note.release()
   })
 
@@ -165,10 +166,10 @@ describe("an update with an id that is not plain, or a shape a note may not have
       (doc: Y.Doc) => void addBlock(doc, "board", "affine:database", "note", { "prop:views": Y.Array.from([
         map({ groupProperties: Y.Array.from([map({ key: "a b", manuallyCardSort: Y.Array.from(["first"]) })]) })]) }),
     ]
-    for (const edit of good) expect(page.send(note, (doc) => doc.transact(() => edit(doc)))[0]).toHaveProperty("seq")
+    for (const edit of good) expect((await page.send(note, (doc) => doc.transact(() => edit(doc))))[0]).toHaveProperty("seq")
     note.release()
-    live.close()
-    live = createLiveNotes(db)
+    await live.close()
+    live = testNotes(db)
     const again = live.open(id)
     const holder = (doc: Y.Doc, key: string) => blocks(doc).get("holder")!.get(key) as Y.Map<unknown>
     const member = (doc: Y.Doc, key: string) => elements(doc).get(key)!.get("children") as Y.Map<unknown>
@@ -179,58 +180,61 @@ describe("an update with an id that is not plain, or a shape a note may not have
       (doc) => (blocks(doc).get("table")!.get("prop:cells") as Y.Map<unknown>).set(BAD, new Y.Map()),
       (doc) => blocks(doc).get("view")!.set("prop:reference", BAD),
     ]
-    const before = plain(loaded(again))
-    for (const edit of later) expect(new Page(again).send(again, edit)[0]).toEqual({ refused: "id" })
-    expect(plain(loaded(again))).toEqual(before)
+    const before = plain(await loaded(again))
+    for (const edit of later) expect((await (await Page.open(again)).send(again, edit))[0]).toEqual({ refused: "id" })
+    expect(plain(await loaded(again))).toEqual(before)
     again.release()
   })
 
   it("takes what the editor writes that plain JSON would change, and keeps it as it was", async () => {
     const { id, note, page } = await fresh()
     const value = { none: undefined, not: Number.NaN, past: [Infinity, -Infinity], under: -0 }
-    expect(page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:numbers", value))[0]).toHaveProperty("seq")
+    expect((await page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:numbers", value)))[0]).toHaveProperty("seq")
     note.release()
-    live.close()
-    live = createLiveNotes(db)
-    const kept = blocks(loaded(live.open(id))).get("first")!.get("prop:numbers")
+    await live.close()
+    live = testNotes(db)
+    const kept = blocks(await loaded(live.open(id))).get("first")!.get("prop:numbers")
     expect(kept).toStrictEqual(value)
   })
 
   it("is refused when code writes it", async () => {
     const { note } = await fresh()
-    const before = plain(loaded(note))
+    const before = plain(await loaded(note))
     for (const edit of Object.values(HOSTILE)) {
-      const answer = await note.write(AGENT, (doc) => ({ result: doc.transact(() => edit(doc)) }))
+      const answer = await note.write(AGENT, writing((doc) => ({ result: doc.transact(() => edit(doc)) })), yes)
       expect(answer).toEqual({ refused: "id" })
     }
-    expect(plain(loaded(note))).toEqual(before)
+    expect(plain(await loaded(note))).toEqual(before)
     note.release()
   })
 
   it("is refused when it waited for what it needs first", async () => {
     const { note, page } = await fresh()
-    const before = plain(loaded(note))
+    const before = plain(await loaded(note))
     const [makes] = page.make((doc) => void addBlock(doc, "new", "affine:paragraph"))
     const [lists] = page.make((doc) => blocks(doc).get("new")!.set("prop:elements", { bad: BAD }))
     const results: unknown[] = []
-    expect(note.apply(lists, PERSON, { applied: (result) => results.push(result) })).toEqual({ waiting: true })
-    expect(plain(loaded(note))).toEqual(before)
-    expect(note.apply(makes, PERSON)).toHaveProperty("seq")
+    expect(await note.apply(lists, PERSON, { applied: (result) => results.push(result) })).toEqual({ waiting: true })
+    expect(plain(await loaded(note))).toEqual(before)
+    expect(await note.apply(makes, PERSON)).toHaveProperty("seq")
     expect(results).toEqual([{ refused: "id" }])
-    expect(blocks(loaded(note)).get("new")!.get("prop:elements")).toBeUndefined()
+    expect(blocks(await loaded(note)).get("new")!.get("prop:elements")).toBeUndefined()
     note.release()
   })
 
   it("is refused when the stored note already has it", async () => {
     const { id, note } = await fresh()
     note.release()
-    live.close()
+    await live.close()
     const doc = onDisk(db, id)
     const vector = Y.encodeStateVector(doc)
     children(doc, "note").push([BAD])
     db.prepare("INSERT INTO human_note_updates (note_id, seq, data) VALUES (?, 1000, ?)")
       .run(id, Buffer.from(Y.encodeStateAsUpdate(doc, vector)))
-    expect(() => live.open(id)).toThrow(/may not/)
+    live = testNotes(db)
+    const again = live.open(id)
+    await expect(loaded(again)).rejects.toThrow("closed")
+    await expect(again.write(AGENT, writing(() => ({ result: 1 })), yes)).resolves.toEqual({ refused: "closed" })
   })
 })
 
@@ -263,8 +267,8 @@ describe("an update that says one thing and would integrate as another", () => {
 
   it("cannot reach a list through a neighbour of another one", async () => {
     const { note, page } = await fresh()
-    page.send(note, (doc) => (blocks(doc).get("first")!.get("prop:text") as Y.Text).insert(0, "words"))
-    const doc = loaded(note)
+    await page.send(note, (doc) => (blocks(doc).get("first")!.get("prop:text") as Y.Text).insert(0, "words"))
+    const doc = await loaded(note)
     const list = children(doc, "note")
     const text = blocks(doc).get("first")!.get("prop:text") as Y.Text
     const entries = list.toArray()
@@ -274,28 +278,28 @@ describe("an update that says one thing and would integrate as another", () => {
       forged({ origin: lastId(text), rightOrigin: list._start!.id }, BAD, 8),
     ]) {
       // Yjs may take it for part of the text, where it is no id, or of the list, where it is refused.
-      note.apply(update, PERSON)
-      expect(children(loaded(note), "note").toArray()).toEqual(entries)
-      expect(problems(loaded(note))).toEqual([])
+      await note.apply(update, PERSON)
+      expect(children(await loaded(note), "note").toArray()).toEqual(entries)
+      expect(problems(await loaded(note))).toEqual([])
     }
     note.release()
   })
 
   it("is read as Yjs reads it when it names one writer twice", async () => {
     const { note } = await fresh()
-    const list = children(loaded(note), "note")
+    const list = children(await loaded(note), "note")
     const harmless = forged({ origin: lastId(list) }, "fine")
     const bad = forged({ origin: lastId(list) }, BAD)
     // Two blocks for the same writer, of which Yjs keeps the second.
     const both = Uint8Array.from([2, ...harmless.slice(1, -1), ...bad.slice(1, -1), 0])
-    note.apply(both, PERSON)
-    expect(children(loaded(note), "note").toArray()).not.toContain(BAD)
+    await note.apply(both, PERSON)
+    expect(children(await loaded(note), "note").toArray()).not.toContain(BAD)
     note.release()
   })
 
   it("is refused when it is not an update at all", async () => {
     const { note } = await fresh()
-    expect(note.apply(Uint8Array.from([255, 255, 255, 3]), PERSON)).toEqual({ refused: "unreadable" })
+    expect(await note.apply(Uint8Array.from([255, 255, 255, 3]), PERSON)).toEqual({ refused: "unreadable" })
     note.release()
   })
 })
@@ -355,12 +359,12 @@ describe("random updates, sound and not, in and out of order", () => {
         if (rng.chance(0.4)) continue
         if (queue.length > 1 && rng.chance(0.3)) queue.reverse()
         if (queue.length > 1 && rng.chance(0.3)) queue = [Y.mergeUpdates(queue)]
-        const answers = queue.splice(0).map((update) => note.apply(update, PERSON))
-        expect(problems(loaded(note)), `seed ${seed}, round ${round}, step ${step}`).toEqual([])
-        if (answers.some((answer) => "refused" in answer)) page.open(note)
+        const answers = queue.splice(0).map(async (update) => await note.apply(update, PERSON))
+        expect(problems(await loaded(note)), `seed ${seed}, round ${round}, step ${step}`).toEqual([])
+        if (answers.some((answer) => "refused" in answer)) await page.open(note)
       }
       note.release()
-      live.close()
+      await live.close()
       expect(problems(onDisk(db, id)), `seed ${seed}, round ${round}, on disk`).toEqual([])
     }
   }, 60_000)

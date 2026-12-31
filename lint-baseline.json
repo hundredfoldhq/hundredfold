@@ -655,9 +655,6 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/routes/notes/page.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/routes/org/page.tsx": [
       "max-lines-per-function"
     ],
