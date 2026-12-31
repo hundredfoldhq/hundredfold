@@ -72,7 +72,8 @@ Nothing shows a note until this stage is reviewed.
       kept when its block is not touched. Random rounds as in SC-003, then with two agents.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds. A chat with no agent's name can be stopped too, which `human_note_stops` has no key for yet.
-      A list asks one reader for all its notes (`access.ts`): an answer for a chat on a long Todo takes tens of milliseconds.
+      A list needs a helper in `access.ts` that works out the chat once and then answers as `noteAccess` does: one answer for a
+      chat on a long Todo takes tens of milliseconds. Not `markedNoteReader`, which still answers for deleted and purged notes.
 - [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
