@@ -245,8 +245,9 @@ frame takes in what lies inside it by itself, so it is no reason to keep anythin
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. Somebody who types for hours never
 has 5 quiet minutes, and one undo would then take out all of it, so a change also ends after 30 minutes, at the next pause
 of 3 seconds, and at once when its records pass 8 MB, about 30,000 keys, which is undone in a second or so of processor
-time. An agent's save is always one change. A person's change closes only once the tree is sound, or after the repair; it
-is also closed before the gateway has the helper let the note go, after 2 seconds of waiting at most.
+time. An agent's save is always one change. A person's change closes only once the tree is sound, or after the repair.
+Giving access ends it too, after 2 seconds of waiting for a sound tree at most, and it ends before the gateway has the
+helper let the note go or stops, as the tree stands then.
 
 **What is kept, and when** (data-model.md "History"). The gateway decides when a change ends and writes its records; the
 helper makes them. Writing the whole record of an open change with every update would cost more with every key, so each
