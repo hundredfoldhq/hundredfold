@@ -7,6 +7,7 @@ import type { PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "../p
 import { listBusy, type WorkBlock } from "../placement-store.js";
 import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
+import { routeNotice } from "../privacy/notice.js";
 import type { Visibility } from "../privacy/readable.js";
 import { projectsNamed } from "../project-names.js";
 import { buildSnapshot } from "../snapshot.js";
@@ -14,7 +15,7 @@ import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
 import { titlesOf } from "../titles.js";
 import { ownerSettings } from "./config.js";
-import { earlierReasons, givenNotice } from "./earlier-words.js";
+import { earlierReasons } from "./earlier-words.js";
 import { recordRunTodos } from "./store.js";
 
 /**
@@ -161,5 +162,5 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   recordMarks(db, sessionId, privateBoardsCarried(db, { todos: [...readableIds, ...earlier], eventsOf: calendarsNamedIn(db, context) }));
   // What it writes may name any Todo it was just given: a later run's owner has to be able to read them all.
   recordRunTodos(db, runId, [...todosIn([...context.todos, ...context.blocks, ...Object.values(context.proposal).flat()]), ...earlier]);
-  return { ...givenNotice(db, sessionId, told), ...context };
+  return { ...routeNotice(db, { boards: told }, sessionId), ...context };
 }

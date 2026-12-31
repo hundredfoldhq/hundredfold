@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asSession, contextOf, emptyRuns, fireRun, sized, startRuns, stopRuns, submitAs, type RunsHarness } from "./runs-harness.js";
 import { at, call, emptyCalendar, expectStatus, MONDAY, planned, settle } from "./placement-harness.js";
-import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
+import { clearPrivacy, makePrivate, markSession } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 
@@ -139,5 +139,97 @@ describe("a later run given those words", () => {
     const record = await expectStatus(call("GET", `/api/calendar/runs/${run.runId}`, undefined, await asSession(sessionId)), 200);
     expect(record.summary).toBe("Moved one block.");
     expect(marksOf(sessionId)).toContain("ops");
+  });
+});
+
+const runList = async (sessionId: string) =>
+  expectStatus(call("GET", "/api/calendar/runs?owner=@operator", undefined, await asSession(sessionId)), 200);
+
+/** A run of a calendar nothing has changed on is skipped, so the last one's record of it is blanked. */
+async function freshRun() {
+  h.db.prepare("UPDATE calendar_runs SET fingerprint = ''").run();
+  return fireRun(h);
+}
+
+async function move(sessionId: string, todoId: string, from: string, to: string, why: string) {
+  return submitAs(sessionId, {
+    changes: [{ op: "move", todoId, blockId: blockOf(todoId), start: at(MONDAY, from), end: at(MONDAY, to), why }],
+    summary: why,
+  });
+}
+
+describe("the notice on a reply that gives a run's words", () => {
+  it("still names a private board the reply carries and the words do not", async () => {
+    const of = await ran();
+    await todo("Walrus", "finance");
+    makePrivate(h.db, "ops");
+    makePrivate(h.db, "finance");
+    const sessionId = await reader();
+    const reply = await READS[0]!.read(of, await asSession(sessionId));
+    expect(JSON.stringify(reply)).toContain("Walrus");
+    expect(reply).toMatchObject({ privateNotice: expect.stringMatching(/"finance", "ops"/) });
+  });
+});
+
+describe("a later run given words whose own session carried a private board", () => {
+  it("is told of it on its context and its submit", async () => {
+    const open = await todo("open", "platform");
+    const first = await fireRun(h);
+    await contextOf(first.sessionId);
+    await move(first.sessionId, open, "14:00", "15:00", "Better later");
+    // Carried by the first run's session alone: no Todo it was shown is on that board.
+    markSession(h.db, first.sessionId, "finance");
+    makePrivate(h.db, "finance");
+    const second = await freshRun();
+    const told = await contextOf(second.sessionId);
+    expect(JSON.stringify(told)).toContain("Better later");
+    expect(marksOf(second.sessionId)).toContain("finance");
+    expect(told).toMatchObject({ privateNotice: expect.stringContaining('"finance"') });
+    const done = await move(second.sessionId, open, "16:00", "17:00", "Later still");
+    expect(done.applied[0].before).toMatchObject({ reason: "Better later" });
+    expect(done).toMatchObject({ privateNotice: expect.stringContaining('"finance"') });
+  });
+});
+
+/**
+ * An older run that was shown one Todo, and a newer one shown a second on `ops` as well, whose session carries a board the
+ * operator is off. The newer one's words are kept from everyone acting for the operator, so what they can name marks nobody.
+ */
+async function newerKept() {
+  const first = await todo("first", "platform");
+  const older = await fireRun(h);
+  await contextOf(older.sessionId);
+  await move(older.sessionId, first, "15:00", "16:00", "Older words");
+  const second = await todo("second", "platform");
+  const secret = await todo(SECRET, "ops", { startAt: "2027-01-11T00:00:00.000Z" });
+  const newer = await freshRun();
+  await contextOf(newer.sessionId);
+  await move(newer.sessionId, second, "14:00", "14:30", "Newer words");
+  markSession(h.db, newer.sessionId, "vault");
+  makePrivate(h.db, "vault", { personalOwner: "user:someone", changedBy: "user:someone" });
+  makePrivate(h.db, "ops");
+  return { secret };
+}
+
+describe("words that are kept from a session", () => {
+  it("mark it with nothing they can name, where other words in the reply are given", async () => {
+    await newerKept();
+    const sessionId = await reader();
+    const reply = await runList(sessionId);
+    expect(JSON.stringify(reply)).toContain("Older words");
+    expect(JSON.stringify(reply)).not.toContain("Newer words");
+    expect(marksOf(sessionId)).not.toContain("ops");
+  });
+
+  it("mark a later run with nothing they can name either", async () => {
+    const { secret } = await newerKept();
+    await expectStatus(call("PUT", `/api/work-items/${secret}/status`, { status: "done" }), 200);
+    await settle();
+    h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(secret);
+    const later = await freshRun();
+    const told = await contextOf(later.sessionId);
+    expect(JSON.stringify(told)).toContain("Older words");
+    expect(JSON.stringify(told)).not.toContain("Newer words");
+    expect(marksOf(later.sessionId)).not.toContain("ops");
   });
 });

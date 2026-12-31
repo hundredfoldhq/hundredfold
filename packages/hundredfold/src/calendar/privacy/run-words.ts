@@ -54,6 +54,13 @@ export function readsAllNamedBy(db: DatabaseType, visibility: Visibility, named:
   });
 }
 
+const sessionBoards = (db: DatabaseType, sessionId: string | null | undefined): string[] =>
+  privateBoardsCarried(db, { sessions: sessionId ? [{ id: sessionId }] : [] });
+
+/** Whether the reader is on every private board a run's session carries. Nothing is marked by asking. */
+export const readsSessionBoards = (db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined): boolean =>
+  sessionBoards(db, sessionId).every((board) => visibility.canReadBoard(board));
+
 /**
  * The private boards a run's session carries: its words go to whoever is on every one of them. A session given them is
  * marked with those (FR-078), and `heard` collects the run's session for the reply's notice (FR-077). What the words
@@ -62,7 +69,7 @@ export function readsAllNamedBy(db: DatabaseType, visibility: Visibility, named:
 export function hearRunSession(
   db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined, heard: Set<string>,
 ): boolean {
-  const boards = privateBoardsCarried(db, { sessions: sessionId ? [{ id: sessionId }] : [] });
+  const boards = sessionBoards(db, sessionId);
   if (!boards.every((board) => visibility.canReadBoard(board))) return false;
   if (sessionId && visibility.reader.kind === "session") {
     recordMarks(db, visibility.reader.sessionId, boards);
@@ -85,7 +92,10 @@ export function runHearer(db: DatabaseType, visibility: Visibility, heard: Set<s
   let marked = 0;
   return memo((runId) => {
     if (!visibility.active) return true;
-    if (!readsAll(runId) || !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard)) return false;
+    const sessionId = readRun(db, runId)?.sessionId;
+    // The session's boards are asked first, so that `named` holds only the Todos of words that are given.
+    if (!readsSessionBoards(db, visibility, sessionId) || !readsAll(runId)) return false;
+    hearRunSession(db, visibility, sessionId, heard);
     if (visibility.reader.kind === "session" && named.size > marked) {
       marked = named.size;
       const boards = privateBoardsCarried(db, { todos: named });

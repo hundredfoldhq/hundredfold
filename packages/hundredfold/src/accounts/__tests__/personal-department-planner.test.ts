@@ -960,7 +960,8 @@ describe("why a block moved, asked of the calendar tool", () => {
       const ask = await toolOf(plannerChat);
       const record = await ask({ op: "changes", args: { runId: "run_shared" } });
       // The person is on both boards, and the chat is theirs: it is told, and told what the words are marked with.
-      expect(record).toMatch(/^PRIVATE BOARD "ops", "[^"]+": this carries content from a private board/);
+      expect(record).toMatch(/^PRIVATE BOARD "ops": this carries content from a private board/);
+      expect(record).toContain(`PRIVATE BOARD "${s.opBoard}": this is the personal board of the person you work for`);
       expect(record).toContain(`Summary:\nRearranged Monday.\n\nDecided against:\n- ${WORDS.kept}`);
       expect(record).toContain(`block blk_run_shared_m from 2027-01-04T09:00Z to 2027-01-04T10:00Z to 2027-01-04T14:00Z to 2027-01-04T15:00Z. Why: ${WORDS.moved}`);
       expect(record).toContain(`block blk_run_shared_r from 2027-01-04T11:00Z to 2027-01-04T12:00Z. Why: ${WORDS.removed}`);
