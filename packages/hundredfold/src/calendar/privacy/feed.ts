@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { onBoardGrantChanged, watchAccessWrites } from "../../accounts/board-members.js";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
+import { ownsBoard } from "./board-move.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { isPrivateBoard } from "./private-board.js";
 import { isMember, privateBoards, Visibility, type Reader } from "./readable.js";
@@ -119,17 +120,32 @@ export function isReadBy(reader: (() => Reader) | undefined, owner: string): boo
 const accessMessage = (): string =>
   JSON.stringify({ event: "company:changed", payload: { entity: "department", action: "changed", id: "" }, ts: Date.now() });
 
-/** The private boards a reader is on, as one string to compare. */
-function boardsReadBy(db: DatabaseType, reader: Reader): string {
-  return [...privateBoards(db).values()].filter((board) => isMember(db, reader, board))
-    .map((board) => board.department).sort().join("\n");
+/**
+ * As things stand now, the private boards a reader is on and which of them they own, as one string to compare. Owning one
+ * counts apart from reading it: the app offers its settings to its owner alone (`owned`, gateway/departments-api.ts).
+ * Every window of one person has the same answer, so it is worked out once for each set of person slots.
+ */
+function boardsHeldNow(db: DatabaseType): (reader: Reader) => string {
+  const boards = [...privateBoards(db).values()];
+  const answers = new Map<string, string>();
+  return (reader) => {
+    if (reader.kind !== "person") return "";
+    const who = reader.slots.join("\n");
+    let held = answers.get(who);
+    if (held === undefined) {
+      held = boards.filter((board) => isMember(db, reader, board))
+        .map((board) => `${board.department}${ownsBoard(db, reader.slots, board) ? " owned" : ""}`).sort().join("\n");
+      answers.set(who, held);
+    }
+    return held;
+  };
 }
 
 /**
  * Tells an owner's socket to read again when a grant names its person, and when a write of a grant, an account or who the
- * operator is changes which private boards it reads. A grant says only the first: whether the operator is on a member's
- * board follows from who else owns it (`operatorIsMember`), and which sockets are the operator's from the account
- * confirmed as theirs. So each socket's own boards are compared, before the write and after it.
+ * operator is changes which private boards it reads or owns. A grant says only the first: whether the operator is on a
+ * member's board follows from who else owns it (`operatorIsMember`), and which sockets are the operator's from the
+ * account confirmed as theirs. So what each socket holds is compared, before the write and after it.
  *
  * One change can reach a socket by several of these, so they are gathered and sent once, after the change has committed.
  */
@@ -151,10 +167,15 @@ export function tellOwnersOfAccess<Socket>(
     for (const socket of sockets()) if (isReadBy(readerOf(socket), `user:${userId}`)) tell(socket);
   });
   const stopWatch = watchAccessWrites((db) => {
-    const boardsOf = (socket: Socket): string => boardsReadBy(db, readerOf(socket)?.() ?? { kind: "nobody" });
-    const before = [...sockets()].map((socket) => ({ socket, boards: boardsOf(socket) }));
+    const holdings = (): ((socket: Socket) => string) => {
+      const held = boardsHeldNow(db);
+      return (socket) => held(readerOf(socket)?.() ?? { kind: "nobody" });
+    };
+    const heldBefore = holdings();
+    const before = [...sockets()].map((socket) => ({ socket, held: heldBefore(socket) }));
     return () => {
-      for (const { socket, boards } of before) if (boardsOf(socket) !== boards) tell(socket);
+      const heldAfter = holdings();
+      for (const { socket, held } of before) if (heldAfter(socket) !== held) tell(socket);
     };
   });
   return () => { stopGrants(); stopWatch(); };

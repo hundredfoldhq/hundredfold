@@ -11,7 +11,8 @@ process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfol
 /**
  * Which open apps are told to read again when who the operator is changes, for what a real gateway's sockets do not show
  * (gateway/__tests__/board-access-live-frames.test.ts): an owner whose boards stay as they were though the change wrote
- * them a grant, a browser with no account, and the way back in on the gateway's machine.
+ * them a grant, one who still reads a board and has stopped or started owning it, a browser with no account, and the way
+ * back in on the gateway's machine.
  */
 
 let h: BoardHarness;
@@ -19,8 +20,12 @@ let w: typeof import("./operator-world.js");
 let account: typeof import("../../calendar/operator-account.js");
 let recovery: typeof import("../../calendar/operator-recovery.js");
 let users: typeof import("../users.js");
+let grants: typeof import("../board-members.js");
 let ana: Owner;
 let ben: Owner;
+/** Two board members, who are no instance owners and hold no socket here. */
+let nia: string;
+let ove: string;
 let stop: () => void;
 let told: string[] = [];
 
@@ -36,6 +41,7 @@ async function toldBy(act: () => void): Promise<string[]> {
 
 const confirmed = (owner: Owner) => account.setOperatorAccount(h.db, owner.id, owner.slot, undefined, { confirm: true });
 const shared = () => account.setOperatorAccount(h.db, null, ana.slot);
+const grant = (userId: string, department: string, role: "viewer" | "owner") => { grants.upsertGrant(h.db, { userId, department, role, grantedBy: "test" }); };
 const privateBoard = (department: string, by: string) => h.db.prepare(
   "INSERT INTO board_privacy (department, private, personal_owner, changed_by, changed_at, created_by) VALUES (?, 1, NULL, ?, ?, ?)",
 ).run(department, by, new Date().toISOString(), by);
@@ -45,11 +51,13 @@ beforeAll(async () => {
   account = await import("../../calendar/operator-account.js");
   recovery = await import("../../calendar/operator-recovery.js");
   users = await import("../users.js");
+  grants = await import("../board-members.js");
   const feed = await import("../../calendar/privacy/feed.js");
   h = await w.startWorld();
   ana = await w.makeOwner(h, "ana@example.test");
   await w.confirm(h, ana);
   ben = await w.makeOwner(h, "ben@example.test");
+  [nia, ove] = ["nia", "ove"].map((name) => users.createUser(h.db, { email: `${name}@example.test`, displayName: name, passwordHash: null, createdBy: "test" }).id);
   const people: Record<string, PersonInput> = {
     ana: { kind: "account", userId: ana.id }, ben: { kind: "account", userId: ben.id }, "no account": { kind: "none" },
   };
@@ -66,7 +74,7 @@ beforeEach(async () => {
 });
 
 describe("who is told to read again when who the operator is changes", () => {
-  it("leaves out an owner given the role on a board they already read, and tells whoever is off it", async () => {
+  it("leaves out an owner given the role on a board that was theirs already, and tells whoever is off it", async () => {
     privateBoard("bens-plans", ben.slot);
 
     expect(await toldBy(() => confirmed(ana))).toEqual(["ana", "no account"]);
@@ -79,6 +87,34 @@ describe("who is told to read again when who the operator is changes", () => {
 
     expect(await toldBy(() => confirmed(ana))).toEqual(["ben", "no account"]);
     expect(await toldBy(shared)).toEqual(["ben", "no account"]);
+  });
+
+  it("tells an owner who reads the board either way and becomes its owner by a hand-over", async () => {
+    privateBoard("operators-own", "@operator");
+    await toldBy(() => { confirmed(ana); grant(ben.id, "operators-own", "viewer"); });
+
+    expect(await toldBy(() => confirmed(ben))).toEqual(["ana", "ben"]);
+  });
+
+  it("tells an owner who reads the board either way and stops being its owner by a confirmation", async () => {
+    privateBoard("operators-own", "@operator");
+    await toldBy(() => grant(ben.id, "operators-own", "viewer"));
+
+    expect(await toldBy(() => confirmed(ana))).toEqual(["ben", "no account"]);
+  });
+
+  it("tells whoever made a board when confirming again makes them its owner", async () => {
+    privateBoard("bens-plans", ben.slot);
+    await toldBy(() => { confirmed(ana); grant(ben.id, "bens-plans", "viewer"); });
+
+    expect(await toldBy(() => confirmed(ana))).toEqual(["ben"]);
+  });
+
+  it("tells an operator with a role of their own on a member's board when another member is made its owner", async () => {
+    privateBoard("nias-lease", `user:${nia}`);
+    await toldBy(() => { confirmed(ana); grant(ana.id, "nias-lease", "viewer"); });
+
+    expect(await toldBy(() => grant(ove, "nias-lease", "owner"))).toEqual(["ana"]);
   });
 
   it("tells nobody while no board is private", async () => {

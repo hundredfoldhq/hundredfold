@@ -53,7 +53,7 @@ export type CompanyChangedEvent =
    *  board is sent `action: "changed"` with an empty `id`, which names none. An owner's
    *  own sockets are sent the same when they are put on a board, given another role on
    *  it or taken off it, or when another person's grant or account, or a change of
-   *  which account is the operator's, puts them on a private board or takes them off it. */
+   *  which account is the operator's, changes which private boards they read or own. */
   | { entity: "department"; action: string; id: string }
   /** A department's project was created, renamed, archived or brought back. A listener refetches projects and Todo
    *  lists, which name them. It carries the project's id and department and never its name. */

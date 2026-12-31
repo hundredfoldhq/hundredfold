@@ -177,8 +177,8 @@ export interface ChoiceOptions {
 
 /**
  * Every private board an owner made private is theirs from the moment others stop being on it: the owner role, in the
- * same step as the confirmation, since the operator is no longer on a board another owner created (call C78). They read
- * the board before and after, so the grant itself is told to nobody.
+ * same step as the confirmation, since the operator is no longer on a board another owner created (call C78). The
+ * grant itself is told to nobody: the choice it is part of is watched whole, and tells them if what they hold changed.
  */
 function giveOwnersTheirBoards(db: DatabaseType, operatorAccount: string, at: string): void {
   const rows = db.prepare(
