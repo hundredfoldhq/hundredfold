@@ -581,6 +581,15 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 | [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links. Bookmark cards and footnotes run the same code, but are not registered yet |
 | [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page. Ours writes the id with `CSS.escape` | Block ids come from the shared document, which anybody who may edit can write |
 
+**Carried since, for typing on phones** (section 10, fault B)
+
+| Commit | What it fixes | What ours adds |
+| --- | --- | --- |
+| [`890c440d1`](https://github.com/toeverything/AFFiNE/commit/890c440d1) | A composition is written over the range its first step says it replaces, not at the caret | Nothing is written when nothing was composed; a selection made meanwhile is heard; the range follows what others type; only the letters that differ are written; the note is written before anything is waited for |
+
+Their later change to the same file (`6fbc24ec4` and the ones before it) rewrites it around the input bridge of their own
+Android app, and was not carried.
+
 **Left out**
 
 | Commit | What it is | Why |
@@ -610,16 +619,18 @@ when a phone has closed the page). **No real phone, Mac or Windows machine has b
 
 | Stand-in | What it is | What it does not show |
 | --- | --- | --- |
-| Android emulator | Android 14, its web view (Chrome 113, the oldest the app is tested on), the AOSP keyboard and an open-source Pinyin keyboard, typed by touching their keys | Gboard and other makers' keyboards, Chrome for Android, a real phone's speed and memory, dictation |
+| Android emulator | Android 14, its web view (Chrome 113, the oldest the app is tested on) and a current Chromium, the AOSP keyboard and an open-source Pinyin keyboard, typed by touching their keys | Gboard and other makers' keyboards, Chrome for Android, a real phone's speed and memory, dictation |
 | Emulated touch | Playwright: an iPhone in WebKit, a Pixel in Chromium | Any keyboard, the on-screen menus, Safari itself |
-| WebKitGTK 2.50 | The Linux app's web view under the app's content security policy, with real X keys and pointer | The app around it, which could not be built here, and input methods, none of which is installed |
+| WebKitGTK 2.50 and 2.52 | The Linux app's web view under the app's content security policy, with real X keys and pointer; input methods (Mozc, Pinyin) on 2.52 | The app around it, which could not be built here |
+| Desktop Chromium | Playwright's, with a window of its own, Mozc, Pinyin and dead keys through fcitx5 | Another system's input methods |
 
 | Tried | Android emulator | Emulated iPhone and Pixel | WebKitGTK |
 | --- | --- | --- | --- |
-| Typing, autocorrect, suggestions | Fails without the fixes of rows A and B below | Typing works; no keyboard to correct or suggest | Typing works |
-| Chinese through Pinyin | Works | Not tried | Not tried |
-| Japanese, dictation | Not tried | Not tried | Not tried |
-| Select with handles | Fails without B; after typing, the first press may show the editor's bar without Android's menu, a second press shows it | Not tried | Double click selects |
+| Typing, autocorrect, suggestions | Works, in both browsers, with the fixes of rows A and B | Typing works; no keyboard to correct or suggest | Typing works |
+| Chinese through Pinyin | Works | Not tried | Works |
+| Japanese | Not tried | Not tried | Works |
+| Dead keys, dictation | Not tried | Not tried | Neither could be tried |
+| Select with handles | Works with B; after typing, the first press may show the editor's bar without Android's menu, a second press shows it | Not tried | Double click selects |
 | Copy, cut, paste | Fixed (D) | Not tried | Works |
 | Undo, redo | The editor offers no control for them: fixed (C) | Works | Works, by keys |
 | Slash menu, a table from it | Fixed (E) | Works | Works |
@@ -633,12 +644,22 @@ when a phone has closed the page). **No real phone, Mac or Windows machine has b
 **How soon a phone closes a page** is not known. It depends on the phone's memory and what else is opened, so the help
 (T075) should say "a phone may close it as soon as you leave", and not give a time.
 
+### Input methods on a desktop
+
+Japanese (Mozc), Chinese (Pinyin) and `´` then `e`, on an empty line, inside a word, over selected words, in a list item,
+a heading, a table cell, a code block and a canvas card, inside a partly bold word and part of a link. In Chromium every
+one wrote the words once and kept bold and links, and a cancelled composition left the text as it was. In WebKitGTK the
+same held for Japanese and Chinese, except that cancelling over selected words deletes them: WebKit removes the selection
+itself before it composes, as it does in a plain editable box. The dead key could not be typed there, in a plain box
+either. Firefox was not tried with a real input method, as the one Playwright drives ignores it; the composition tests
+pass in it. macOS, Windows and dictation were not tried.
+
 ### Faults
 
 | | Fault | Cause, and whose | Fix |
 | --- | --- | --- | --- |
 | A | A space at the end of a line was lost while a keyboard composed, and words ran together or doubled | The editor keeps spaces with `white-space-collapse`, unknown before Chrome 114 and Safari 17.4. Editor's | One rule in `editor.css` |
-| B | On Android, moving the caret into a word doubled it, typing into one doubled it, Backspace did not delete, and a long-press selection was lost | The keyboard composes over words already there. The editor inserts the composed word at the caret, redraws when nothing was typed, and hears no selection meanwhile (`std`, `inline/services/event.ts`). Editor's | **Not made.** A patch to that one file, about 30 lines, was tried and cleared every case above on the emulator. Recommended |
+| B | On Android, moving the caret into a word doubled it, typing into one doubled it, Backspace did not delete, and a long-press selection was lost; in a current Chromium as in the old one | The keyboard composes over words already there. The editor inserts the composed word at the caret, redraws when nothing was typed, hears no selection meanwhile, and reads where to write only after a wait, by when the next composition has begun (`std`, `inline/services/event.ts`). Editor's | A patch to that one file, after AFFiNE's own (section 9). Tested by `composition.spec.ts` |
 | C | No way to undo on a phone | The editor has keys only. Editor's | `undo()` and `redo()` on the editor's handle; the screen (T031) needs buttons |
 | D | Cut and Copy did nothing in the Android app; over plain http a cut took the words and paste put nothing back | The web view refuses `navigator.clipboard.write`; over http there is none and the editor then handles no copy or paste; Android drops the selection before the editor deletes. Editor's | `copy-fallback.ts` |
 | E | The slash menu never opened on Android | It listens for the key, and the keyboard names none. Editor's | `phone-keys.ts` |

@@ -1,0 +1,230 @@
+/**
+ * Composing keyboards. The steps replayed here are the order of events, and the places, that the AOSP keyboard gave
+ * in an Android web view: it composes over words already there, and a composition may end with nothing composed.
+ * The last tests use Chromium's own composition calls, as a desktop input method does.
+ */
+import { expect, test, type Page } from '@playwright/test'
+
+type Delta = { insert: string; attributes?: Record<string, unknown> }
+
+declare global {
+  interface Window {
+    composer: { at(line: string, from: number, to?: number): void; start(): void; update(data: string, target: [number, number]): void; end(data: string): void }
+  }
+}
+
+const LINE = 'What we want to finish before the summer, and who is doing it.'
+
+/** What the keyboard does to the page, offsets counted from the start of the line. */
+function composer() {
+  let line = ''
+  const root = () => [...document.querySelectorAll('rich-text')].find((one) => one.textContent!.replaceAll('\u200b', '').includes(line))!
+  const point = (offset: number): [Text, number] => {
+    const walker = document.createTreeWalker(root().querySelector('v-line')!.parentElement!, NodeFilter.SHOW_TEXT, (node) =>
+      node.parentElement!.closest('[data-v-text]') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)
+    let left = offset
+    let last: Text | null = null
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      const length = node.data.replaceAll('\u200b', '').length
+      if (left <= length) return [node, left + (node.data.startsWith('\u200b') ? 1 : 0)]
+      left -= length
+      last = node
+    }
+    return [last!, last!.length]
+  }
+  const range = (from: number, to: number) => {
+    const made = document.createRange()
+    made.setStart(...point(from))
+    made.setEnd(...point(to))
+    return made
+  }
+  const target = () => document.getSelection()!.anchorNode!.parentElement!
+  window.composer = {
+    at(find, from, to = from) {
+      line = find
+      const made = range(from, to)
+      getSelection()!.setBaseAndExtent(made.startContainer, made.startOffset, made.endContainer, made.endOffset)
+    },
+    start: () => target().dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true, composed: true })),
+    update(data, [from, to]) {
+      const replaced = range(from, to)
+      const event = new InputEvent('beforeinput', { inputType: 'insertCompositionText', data, isComposing: true, bubbles: true, composed: true })
+      const { startContainer, startOffset, endContainer, endOffset } = replaced
+      Object.defineProperty(event, 'getTargetRanges', { value: () => [new StaticRange({ startContainer, startOffset, endContainer, endOffset })] })
+      target().dispatchEvent(event)
+      // Which the browser does itself: a composition is not the page's to stop.
+      // Over letters drawn apart, bold and plain, it is left as it is: the line is drawn again from the note.
+      if (startContainer !== endContainer) return
+      replaced.deleteContents()
+      const written = document.createTextNode(data)
+      replaced.insertNode(written)
+      getSelection()!.collapse(written, data.length)
+    },
+    end: (data) => target().dispatchEvent(new CompositionEvent('compositionend', { data, bubbles: true, composed: true })),
+  }
+}
+
+async function open(page: Page, query = ''): Promise<void> {
+  await page.addInitScript(composer)
+  await page.goto(`/dev/notes-editor.html${query}`)
+  await page.locator('editor-host').evaluate((host) => (host as unknown as { updateComplete: Promise<unknown> }).updateComplete)
+}
+
+/** Each step is followed by a wait, as there is between a person's keys: the editor hears of the caret late. */
+async function play(page: Page, ...steps: string[]): Promise<void> {
+  for (const step of steps) {
+    await page.evaluate(step)
+    await page.waitForTimeout(60)
+  }
+}
+
+const harness = 'window.notesEditor'
+const texts = (page: Page) => page.evaluate(`${harness}.texts()`) as Promise<Delta[][]>
+const line = async (page: Page, find: string) => (await texts(page)).find((deltas) => deltas.map((d) => d.insert).join('').includes(find))!
+const words = async (page: Page, find: string) => (await line(page, find)).map((d) => d.insert).join('')
+
+async function inTheWord(page: Page): Promise<void> {
+  await open(page)
+  await page.locator('rich-text', { hasText: 'who is doing' }).click()
+  await play(page, `composer.at('who is doing', 61)`, 'composer.start()')
+}
+
+const ADD_A_LETTER = [`composer.update('its', [59, 61])`, `composer.update('its', [59, 62])`]
+
+test('a letter added to a word the keyboard took up is added once', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_A_LETTER, `composer.end('its')`)
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('it.', 'its.'))
+})
+
+test('a composition that begins as the last one ends does not move it', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_A_LETTER)
+  // The keyboard takes up its next word in the same breath, before the line has been drawn again.
+  await play(page, `composer.end('its'); composer.start()`)
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('it.', 'its.'))
+})
+
+test('a suggestion takes the place of the word', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `composer.update('if', [59, 61])`, `composer.end('if')`)
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('it.', 'if.'))
+})
+
+test('a word deleted letter by letter is gone', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `composer.update('i', [59, 61])`, `composer.update('', [59, 60])`, `composer.end('')`)
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('it.', '.'))
+})
+
+test('a caret that only passes through a word changes nothing', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `composer.at('who is doing', 19)`, `composer.end('it')`, 'composer.start()')
+  expect(await words(page, 'who is')).toBe(LINE)
+})
+
+test('a word selected while the keyboard holds another stays selected', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `composer.at('who is doing', 5, 7)`, `composer.end('it')`)
+  expect(await words(page, 'who is')).toBe(LINE)
+  const selected = () => page.evaluate(() => {
+    const { std } = document.querySelector('editor-host') as unknown as { std: { selection: { value: { from?: { index: number; length: number } }[] } } }
+    return std.selection.value[0]?.from
+  })
+  await expect.poll(selected).toMatchObject({ index: 5, length: 2 })
+})
+
+test('words are kept when the caret has left the line before the keyboard finishes them', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_A_LETTER, `composer.at('Measure the hall', 0)`, `composer.end('its')`)
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('it.', 'its.'))
+  expect(await words(page, 'Measure the hall')).toBe('Measure the hall')
+})
+
+for (const [where, index, typed, result] of [
+  ['before the word in the same line', 0, 'So: ', `So: ${LINE.replace('it.', 'its.')}`],
+  ['right before the word', 59, 'all of ', LINE.replace('it.', 'all of its.')],
+  ['inside the word', 60, 'X', LINE.replace('it.', 'iXts.')],
+  ['right after the word', 61, '!', LINE.replace('it.', 'its!.')],
+] as const) {
+  test(`somebody else typing ${where} during a composition loses and doubles nothing`, async ({ page }) => {
+    await inTheWord(page)
+    await play(page, ...ADD_A_LETTER, `${harness}.typeElsewhere('who is doing', ${index}, '${typed}')`, `composer.end('its')`)
+    await expect.poll(() => words(page, 'who is')).toBe(result)
+  })
+}
+
+test('a word partly bold keeps its bold when a letter is added', async ({ page }) => {
+  await open(page)
+  await page.evaluate(`${harness}.format('doi', { bold: true })`)
+  await page.locator('rich-text', { hasText: 'who is doing' }).click()
+  await play(page, `composer.at('who is doing', 58)`, 'composer.start()', `composer.update('doings', [53, 58])`, `composer.end('doings')`)
+  await expect.poll(async () => (await line(page, 'who is')).find((d) => d.attributes?.bold)?.insert).toBe('doi')
+  expect(await words(page, 'who is')).toBe(LINE.replace('doing', 'doings'))
+})
+
+test.describe('a desktop input method', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Composition is driven through the Chrome debugging protocol')
+
+  async function ime(page: Page) {
+    const session = await page.context().newCDPSession(page)
+    return {
+      compose: async (value: string) => {
+        await session.send('Input.imeSetComposition', { text: value, selectionStart: value.length, selectionEnd: value.length })
+        await page.waitForTimeout(60)
+      },
+      commit: async (value: string) => {
+        await session.send('Input.insertText', { text: value })
+        await page.waitForTimeout(200)
+      },
+    }
+  }
+
+  const select = async (page: Page, find: string, from: number, length: number) => {
+    // On its first line: a code block holds two.
+    await page.locator('rich-text', { hasText: find }).first().click({ position: { x: 40, y: 8 } })
+    // A table cell takes the caret a moment after the click, and keys pressed before then are lost.
+    await page.waitForTimeout(400)
+    await page.keyboard.press('Home')
+    for (let i = 0; i < from; i++) await page.keyboard.press('ArrowRight')
+    for (let i = 0; i < length; i++) await page.keyboard.press('Shift+ArrowRight')
+    await page.waitForTimeout(200)
+  }
+
+  for (const [where, find, from, length] of [
+    ['inside a word', 'who is doing', 2, 0],
+    ['over selected words', 'Measure the hall', 8, 3],
+    ['in a list item', 'Keep the old', 4, 0],
+    ['in a heading', 'This week', 2, 0],
+    ['in a table cell', 'Kitchen', 3, 0],
+    ['in a code block', 'const area', 6, 0],
+  ] as const) {
+    test(`writes once ${where}, and a cancelled composition leaves the text`, async ({ page }) => {
+      await open(page)
+      const input = await ime(page)
+      await select(page, find, from, length)
+      const before = await words(page, find)
+      await input.compose('nih')
+      await input.compose('')
+      await page.waitForTimeout(200)
+      expect(await words(page, find)).toBe(before)
+
+      await select(page, find, from, length)
+      await input.compose('n')
+      await input.compose('に')
+      await input.commit('日本')
+      const all = async () => (await texts(page)).map((d) => d.map((one) => one.insert).join(''))
+      await expect.poll(all).toContain(before.slice(0, from) + '日本' + before.slice(from + length))
+    })
+  }
+
+  test('keeps the link of a word it changes part of', async ({ page }) => {
+    await open(page)
+    await page.evaluate(`${harness}.format('summer', { link: 'https://elsewhere.example/' })`)
+    const input = await ime(page)
+    await select(page, 'before the', 35, 3)
+    await input.compose('é')
+    await input.commit('é')
+    await expect.poll(async () => (await line(page, 'who is')).find((d) => d.attributes?.link)?.insert).toBe('séer')
+  })
+})

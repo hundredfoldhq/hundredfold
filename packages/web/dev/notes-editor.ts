@@ -48,6 +48,24 @@ const harness = {
   text(): string {
     return [...doc.getMap<Y.Map<unknown>>('blocks').values()].map((block) => String(block.get('prop:text') ?? '')).join('\n')
   },
+  /** Every piece of text in the note, table cells among them, with its formatting. */
+  texts: () => allTexts(doc).map((text) => text.toDelta() as { insert: string; attributes?: Record<string, unknown> }[]),
+  /** Somebody else's copy of the note puts words into the piece of text that holds `find`, at `index`. */
+  typeElsewhere(find: string, index: number, words: string): void {
+    const other = new Y.Doc()
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(doc))
+    allTexts(other).find((text) => text.toString().includes(find))!.insert(index, words)
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, Y.encodeStateVector(doc)))
+  },
+  /** Formats the letters of `word` where it first appears. */
+  format(word: string, attributes: Record<string, unknown>): void {
+    const text = allTexts(doc).find((one) => one.toString().includes(word))!
+    text.format(text.toString().indexOf(word), word.length, attributes)
+  },
+}
+
+function allTexts(note: Y.Doc): Y.Text[] {
+  return [...note.getMap<Y.Map<unknown>>('blocks').values()].flatMap((block) => [...block.values()].filter((value): value is Y.Text => value instanceof Y.Text))
 }
 
 export type NoteEditorHarness = typeof harness
