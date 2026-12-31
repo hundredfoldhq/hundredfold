@@ -15,6 +15,7 @@ import { inspectHome } from "../home-state.js";
 import { HOME_MOVE_PENDING, writePendingMove } from "../home-pending.js";
 import { settleInstanceEnv } from "../canonical-env.js";
 import { OLD } from "../../shared/legacy/names.js";
+import { startStandInGateway, startStandInOlderDaemon, startStranger, stopStandIns } from "../../gateway/__tests__/helpers/stand-in-gateway.js";
 
 /** A real-shaped host: an older build's home with a sessions database, an attachment, a department stage
  *  directory beside it, Claude conversations filed under both working directories, a registry entry and
@@ -70,7 +71,10 @@ beforeEach(() => {
   };
   saveInstances([{ id: "i1", name: `${OLD.codename}-john`, port: 8099, home: legacyHome(), createdAt: "2026-01-01T00:00:00.000Z" }], { registryPath });
 });
-afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+afterEach(async () => {
+  await stopStandIns();
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 describe("moving an older build's home", () => {
   it("moves a real-shaped home, leaves a link, and carries every conversation, the stage root, the registry and the snapshots with it", async () => {
@@ -180,6 +184,27 @@ describe("leaving a home where it is", () => {
     expect(outcome).toMatchObject({ kind: "kept", home: legacyHome(), reason: expect.stringContaining("is running") });
     expect(fs.lstatSync(legacyHome()).isDirectory()).toBe(true);
     expect(backups).toHaveLength(0);
+  });
+
+  it("reads whether one is running from the home's own pid files", async () => {
+    seedHome(legacyHome());
+    const pidFile = path.join(legacyHome(), "gateway.pid");
+    const { gatewayRunning: _injected, ...probing } = deps;
+
+    fs.writeFileSync(pidFile, String(await startStandInGateway(legacyHome())));
+    expect(await renameHomeIfNeeded(legacyHome(), probing)).toMatchObject({ kind: "kept", reason: expect.stringContaining("is running") });
+
+    // The record of an older build, whose daemon started from inside another instance's session.
+    fs.rmSync(pidFile);
+    const older = await startStandInOlderDaemon(legacyHome(), path.join(root, "session-home"));
+    fs.writeFileSync(path.join(legacyHome(), "gateway.json"), JSON.stringify({ port: 8099, secret: "s", pid: older }));
+    expect(await renameHomeIfNeeded(legacyHome(), probing)).toMatchObject({ kind: "kept", reason: expect.stringContaining("is running") });
+
+    // What a crash leaves, once another process holds the number.
+    const stranger = await startStranger();
+    fs.writeFileSync(pidFile, String(stranger));
+    fs.writeFileSync(path.join(legacyHome(), "gateway.json"), JSON.stringify({ port: 8099, secret: "s", pid: stranger, identities: { [stranger]: "an earlier boot:1" } }));
+    expect(await renameHomeIfNeeded(legacyHome(), probing)).toMatchObject({ kind: "moved" });
   });
 
   it("does not move a home it could not take a snapshot of", async () => {

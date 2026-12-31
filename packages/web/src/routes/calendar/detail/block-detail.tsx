@@ -9,9 +9,10 @@ import { WITHHELD } from "../labels"
 import { blockMinutes, blockToMark, isDone, isMovable } from "../model"
 import { todayIn, zoned } from "../time"
 import { ActionList, type BlockAction } from "./action-list"
-import { AutoSchedule, BlockFacts, useBlockSchedule } from "./block-facts"
+import { AutoSchedule, BlockFacts, DroppedFor, OutOfOrder, useBlockSchedule } from "./block-facts"
 import { MoveFields } from "./move-fields"
 import { QuickFixes } from "./quick-fixes"
+import { useMayOrder } from "../use-may-order"
 import { useOccurrences } from "../use-series"
 import { useBlockActions, type BlockActions } from "./use-block-actions"
 import { InlineMessage } from "@/components/ui/inline-message"
@@ -143,12 +144,15 @@ export function BlockDetail(props: BlockDetailProps) {
   const { block } = props
   const actions = useBlockActions(block, props.owner, useTimeZone())
   const late = block.deadlineState && block.deadlineState !== "on_track"
+  const mayOrder = useMayOrder(block.board)
   return (
     <div className="cal cal-pop" data-testid="block-detail">
       <Header block={block} data={props.data} onClose={props.onClose} />
+      <OutOfOrder block={block} data={props.data} />
+      {block.todoId && <DroppedFor todoId={block.todoId} owner={props.owner} />}
       <BlockFacts block={block} data={props.data} />
       <WhyHere block={block} />
-      {block.todoId && late && <QuickFixes todoId={block.todoId} />}
+      {block.todoId && late && <QuickFixes todoId={block.todoId} mayOrder={mayOrder} />}
       {block.todoId && <Actions {...props} actions={actions} />}
       {block.todoId && <AutoSchedule todoId={block.todoId} actions={actions} />}
     </div>

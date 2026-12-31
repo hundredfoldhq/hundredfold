@@ -26,6 +26,32 @@ agents](#a-persons-own-agents) take them. Its Todos carry `personalBoard`, by th
 root. The app offers an **Agent** field and **Dispatch** on them for the person's own agents only; Dispatch later, auto-dispatch and
 mention are still not offered on them, and a board member's Todo offers none. An agent a Todo had before it moved there can still be taken off it.
 
+## What somebody who is not on it is told
+
+Nothing that names it, instance owners included. `Visibility.canReadBoard`, judged on the account behind the request, decides it on
+every route but the two that answer the configuration as it is written, `GET /api/config` (`gateway.todoDepartments`) and
+`GET /api/hooks` (a hook's `match`), since an owner reads those to change them:
+
+- `GET /api/departments` leaves it out. `/api/departments/:slug`, its archive routes and everything under `/api/boards/:department`
+  answer `404`, as for a department that does not exist.
+- `GET /api/org` leaves out its directory. Its department's agents stay in the roster with an empty `department`, there and in
+  Statistics. Moving an agent onto a private board or off it is its owner's to decide: `409 private_board` to anybody else.
+- A sub-task moved off the board onto an open one keeps its own department, which reads as `null`, and so does the board in the log
+  of any Todo that was moved off it (`gateway/hidden-department-names.ts`).
+- A refusal says "a private department" where it would name it. The same module does this to every refusal, at the point where a
+  reply is sent. It replaces what the caller typed as well, so a slug guessed right is confirmed by the refusal that quotes it.
+- The roster in an agent's prompt leaves the department out as the org tools do (`sessions/context/private-departments.ts`).
+- `GET /api/people` and `/api/people/invites` leave out roles on it and invites to it, and so does the list of what confirming the
+  operator's account closes.
+
+An instance owner who is on the board without owning it reads who is on it and changes nothing: the `/api/boards/:department` routes
+that invite, remove or change a role, and those that change or archive the department, answer `403 not_board_owner`. The Dispatcher the gateway starts for a Todo there is told of the
+board (`Visibility.mayBeToldOf`), since it has to know whose department the work is.
+
+While no operator's account is confirmed, every owner stands for the operator and is told of the operator's boards. A new board whose
+name is taken still gets a numbered slug, which says that something goes by that name, and a Todo
+moved off the board keeps its id, whose prefix was made from the board's name.
+
 ## A person's own agents
 
 Only the person makes one: `POST /api/personal-employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
@@ -303,7 +329,9 @@ its target as it is written, since it may be sent after that hour. Who may read 
 does not change, and none of its writes is held back at any time.
 
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
-no Todo.
+no Todo. Someone put on a board, given another role on it or taken off it is told at once, on their own
+sockets and nobody else's, to read their boards and Todos again. The operator is told the same when a change to who owns a
+member's private board, or to an account, puts them on it or takes them off it. That message does not say which board.
 
 Turning a board private or open again takes effect on the next request. While no board is private,
 none of the above does anything.

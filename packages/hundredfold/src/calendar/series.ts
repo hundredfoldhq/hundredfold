@@ -13,6 +13,8 @@ import { isPlaced } from "./apply.js";
 import { noteSeriesCause } from "./causes.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { actorOfChange, SERIES_ACTOR } from "./hooks/actor.js";
+import { makeEarlierDays, stackedCount, type DayMaker } from "./orders/early.js";
+import { bringBackBefore, settlePairs, type PairMoves, type SettleScope } from "./orders/skips.js";
 import { ownerIsActive } from "./owner-active.js";
 import { deleteBlock, listBlocks, newId, type WorkBlock } from "./placement-store.js";
 import { armOccurrence, leaveOpen, occurrenceStart, rearmOccurrences, seriesArmer, startsEmployee, type OccurrenceStart, type Rearmed, type SeriesChange } from "./series-start.js";
@@ -193,9 +195,6 @@ export function occurrenceOfTodo(db: DatabaseType, todoId: string): Occurrence |
 const openOccurrences = (db: DatabaseType, seriesId: string): Occurrence[] =>
   db.prepare(`${OCCURRENCE_SELECT} WHERE series_id = ? AND closed_at IS NULL ORDER BY period_start`).all(seriesId) as Occurrence[];
 
-const countOpen = (db: DatabaseType, seriesId: string): number =>
-  db.prepare("SELECT COUNT(*) FROM calendar_occurrences WHERE series_id = ? AND closed_at IS NULL").pluck().get(seriesId) as number;
-
 /* ── Periods ────────────────────────────────────────────────────────────────── */
 
 /** When a period ends: the day before the next one starts, and that one's first moment in the owner's zone, never 24 hours on. */
@@ -304,8 +303,8 @@ function armStart(ctx: SweepContext, series: Series, todoId: string, start: Occu
   else armOccurrence(ctx.db, series.id, todoId, start.startAt, ctx.now);
 }
 
-/** One occurrence: its Todo, its scheduling fields and its row, in one change set. Returns the Todo's id. */
-function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed: Owed): string {
+/** One occurrence: its Todo, its scheduling fields and its row, in one change set. `madeFor` is the later Todo it is made early for. */
+function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed: Owed, madeFor?: string): string {
   const { db } = ctx;
   const { template } = series;
   const settings = ownerSettings(series.owner);
@@ -341,6 +340,7 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
     armStart(ctx, series, item.id, start);
     db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at, kind) VALUES (?, ?, ?, ?, ?)")
       .run(series.id, owed.date, item.id, new Date(owed.end).toISOString(), series.kind);
+    if (madeFor) db.prepare("INSERT INTO calendar_made_early (todo_id, made_for) VALUES (?, ?)").run(item.id, madeFor);
     set.record("todo_schedule", item.id, null, { seriesId: series.id, autoSchedule: fields.autoSchedule, fixedStart: fields.fixedStart });
     set.record("series", series.id, null, { occurrence: owed.date, todoId: item.id }, `Repeating Todo made for ${owed.date}`);
     return item.id;
@@ -356,7 +356,7 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
 export function materialise(ctx: SweepContext, series: Series): number {
   if (series.paused || series.endedAt !== null || seriesProblem(ctx.db, series)) return 0;
   const zone = ownerTimeZone(ctx.db, series.owner, ctx.config);
-  let open = countOpen(ctx.db, series.id);
+  let open = stackedCount(ctx.db, series, zone, ctx.now);
   let made = 0;
   for (const owed of owedPeriods(ctx.db, series, zone, ctx.now)) {
     if (series.kind === "must_do" && open >= series.stackLimit) break;
@@ -366,6 +366,15 @@ export function materialise(ctx: SweepContext, series: Series): number {
   }
   return made;
 }
+
+/** What the orders between repeats make Todos with. */
+const DAY_MAKER: DayMaker = {
+  materialise,
+  make(ctx, series, date, madeFor) {
+    const zone = ownerTimeZone(ctx.db, series.owner, ctx.config);
+    createOccurrence(ctx, series, zone, { date, ...periodEnd(series, zone, date) }, madeFor);
+  },
+};
 
 /* ── Closing ────────────────────────────────────────────────────────────────── */
 
@@ -408,14 +417,23 @@ function reopenRows(db: DatabaseType, now: number, seriesId: string | undefined)
  */
 export type ClosingMark = "skipped" | "closedWithSeries";
 
-interface Closing { mark: ClosingMark; outcome: OccurrenceOutcome; actor: string; reason?: string }
+interface Closing {
+  mark: ClosingMark;
+  outcome: OccurrenceOutcome;
+  actor: string;
+  reason?: string;
+  /** Skipped because this earlier one was (orders/skips.ts), with what its event says of who did that. */
+  skippedFor?: string;
+  detail?: Record<string, string>;
+}
 
 /** Close an open occurrence's Todo as cancelled, and record why. False when its Todo cannot be cancelled. */
 function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: Closing): boolean {
-  const { mark, outcome, actor, reason } = how;
+  const { mark, outcome, actor, reason, skippedFor } = how;
   try {
     transition(occurrence.todoId, "cancelled", actor, {
-      detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true, ...actorSession(set.sessionId) },
+      ...(skippedFor !== undefined ? { skippedFor } : {}),
+      detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true, ...actorSession(set.sessionId), ...how.detail },
     });
   } catch (error) {
     if (!(error instanceof TransitionError)) throw error;
@@ -430,6 +448,22 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
   const board = (item && boardOfTodo(item)) ?? readSeries(db, occurrence.seriesId)?.board;
   set.record("series", occurrence.seriesId, null, { board, [mark]: occurrence.todoId, outcome }, reason);
   return true;
+}
+
+/** How the orders between repeats skip a day, given to the rules in orders/skips.ts. */
+const PAIR_MOVES: PairMoves = {
+  reconcile: (db, now, seriesId) => void reconcileOccurrences(db, now, seriesId),
+  skip: (db, set, occurrence, how) => cancelOccurrence(db, set, occurrence, { mark: "skipped", ...how }),
+};
+
+/** Skip, or bring back, the later days of pairs (orders/skips.ts). A failure here leaves the sweep's own work standing. */
+function settlePairsQuietly(ctx: SweepContext, scope?: SettleScope): number {
+  try {
+    return settlePairs(ctx, PAIR_MOVES, scope).skipped;
+  } catch (error) {
+    logger.warn(`[calendar] the skipping of pairs failed: ${error instanceof Error ? error.message : String(error)}`);
+    return 0;
+  }
 }
 
 /**
@@ -557,6 +591,7 @@ export function sweepSeries(db: DatabaseType, config: CalendarConfigSource, now:
     result.skipped += swept.skipped;
     result.made += swept.made;
   }
+  result.skipped += settlePairsQuietly(ctx);
   return result;
 }
 
@@ -564,19 +599,46 @@ function sweepOne(ctx: SweepContext, series: Series): SweepResult {
   const { db, config } = ctx;
   if (!isPlaced(db, series.owner, config) || !ownerIsActive(db, series.owner)) return { made: 0, skipped: 0 };
   try {
-    return { skipped: skipSuperseded(ctx, series), made: materialise(ctx, series) };
+    const swept = { skipped: skipSuperseded(ctx, series), made: materialise(ctx, series) };
+    makeEarlierDays(ctx, series, DAY_MAKER);
+    return swept;
   } catch (error) {
     logger.warn(`[calendar] repeating Todo ${series.id} failed: ${error instanceof Error ? error.message : String(error)}`);
     return { made: 0, skipped: 0 };
   }
 }
 
+/** What asked for a look at one series: a Todo of it that was closed or opened again, or whoever saved a change to it. */
+export type AskedBy = Pick<SettleScope, "raisedBy" | "changedBy">;
+
 /** The same for one series, as a change to it is saved, so its next occurrence is on the board at once. */
-export function sweepOneSeries(ctx: SweepContext, seriesId: string): SweepResult {
+export function sweepOneSeries(ctx: SweepContext, seriesId: string, askedBy: AskedBy = {}): SweepResult {
   const series = calendarOn(ctx.config) ? readSeries(ctx.db, seriesId) : undefined;
   if (!series) return { made: 0, skipped: 0 };
   reconcileOccurrences(ctx.db, ctx.now, seriesId);
-  return sweepOne(ctx, series);
+  const swept = sweepOne(ctx, series);
+  return { made: swept.made, skipped: swept.skipped + settlePairsQuietly(ctx, { of: seriesId, ...askedBy }) };
+}
+
+/** Ahead of a change to a series or its orders, so that a day somebody else had released already is not taken for the change's. */
+export function settleBeforeChange(ctx: SweepContext): void {
+  if (!calendarOn(ctx.config)) return;
+  try {
+    bringBackBefore(ctx);
+  } catch (error) {
+    logger.warn(`[calendar] bringing skipped days back failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/**
+ * Make a change to a series, or to its orders, that leaves nothing of it to make: deleting it, or setting its orders aside. What
+ * that releases returns in the name of who did it.
+ */
+export function settleAround<T>(ctx: SweepContext, seriesId: string | undefined, changedBy: ChangeAuthor, change: () => T): T {
+  settleBeforeChange(ctx);
+  const done = change();
+  if (seriesId !== undefined && calendarOn(ctx.config)) settlePairsQuietly(ctx, { of: seriesId, changedBy });
+  return done;
 }
 
 /* ── Views ──────────────────────────────────────────────────────────────────── */
@@ -600,8 +662,8 @@ function recentOccurrences(db: DatabaseType, seriesId: string, now: number): Occ
 }
 
 /** The periods a must-do series owes and has no room for, which is what puts it at risk (FR-044). */
-function periodsWaiting(db: DatabaseType, series: Series, zone: string, now: number, open: number): number {
-  return series.kind === "must_do" && open >= series.stackLimit ? owedPeriods(db, series, zone, now).length : 0;
+function periodsWaiting(db: DatabaseType, series: Series, zone: string, now: number): number {
+  return series.kind === "must_do" && stackedCount(db, series, zone, now) >= series.stackLimit ? owedPeriods(db, series, zone, now).length : 0;
 }
 
 /** A series as its replies carry it. */
@@ -612,7 +674,7 @@ export function seriesView(db: DatabaseType, series: Series, config: CalendarCon
   const open = occurrences.filter((occurrence) => occurrence.closedAt === null);
   const overdue = open.filter((occurrence) => Date.parse(occurrence.dueAt) <= now).length;
   const problem = seriesProblem(db, series);
-  const waiting = problem || series.endedAt || series.paused ? 0 : periodsWaiting(db, series, zone, now, open.length);
+  const waiting = problem || series.endedAt || series.paused ? 0 : periodsWaiting(db, series, zone, now);
   const { createdBy: _by, createdAt: _at, owedFrom: _from, template: { projectId: _project, ...template }, ...fields } = series;
   return {
     ...fields,

@@ -22,6 +22,11 @@ To put each Todo under a larger one, such as "Weekly report" under "Quarterly re
 **Details**. If you close the larger Todo, the repeat pauses. Its Todos are then in the larger Todo's project, so the repeat has
 none of its own.
 
+## Put one after another
+
+A repeat can come after another repeat or a Todo, so that each day's Todo is planned after its partner, the days still to come
+included. Set it under **Order** in the editor. See [Put one Todo after another](calendar-planning.md#put-one-todo-after-another).
+
 ## When each Todo appears
 
 Each Todo is made up to 12 hours before its day starts. Until then the calendar shows it with a dashed edge, and keeps its time free.
@@ -47,11 +52,15 @@ Select its block and press **Skip this one**. The next one comes as usual.
 
 To bring it back, open the skipped Todo and reopen it.
 
+A repeat that **[must come after](calendar-planning.md#when-the-earlier-one-is-skipped-or-cancelled)** this one skips its Todo for
+that day too.
+
 ## Change, pause or end it
 
 Select it in the **Repeating** list, beside the grid.
 
-- **Change it:** the change applies to Todos made from then on. Ones that already exist stay as they are.
+- **Change it:** the change applies to Todos made from then on. Ones that already exist stay as they are. A change of **Order** is
+  different: it applies at once, to open Todos too.
 - **Paused:** nothing is made while this is on. When you turn it off, the days you missed are not made up.
 - **Ends:** the last day one may start.
 - **Delete:** ends it now, and asks whether to close the Todos that are still open. You can't bring a deleted repeat back.

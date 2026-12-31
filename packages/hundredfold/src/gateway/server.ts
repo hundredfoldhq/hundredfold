@@ -101,7 +101,7 @@ import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
-import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { isReadBy, operatorMessages, ownerAccessMessages, socketReader, watchOperatorBoards } from "../calendar/privacy/feed.js";
 import { memoryMessages, setMemoryEmitter } from "../memory/live.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
@@ -135,6 +135,8 @@ import { gatewayWatchCallbacks } from "./watch-callbacks.js";
 import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
+import { onBoardGrantChanged } from "../accounts/board-members.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
 import { retirePlugins } from "../shared/retired-plugins.js";
 import { stopAppRuntime } from "../apps/runtime.js";
@@ -887,12 +889,9 @@ export async function startGateway(
   const socketReaders = new WeakMap<import("ws").WebSocket, ReturnType<typeof socketReader>>();
   // What each socket was opened with, for what is asked of the sign-in behind it on every frame (memory/live.ts).
   const socketHeaders = new WeakMap<import("ws").WebSocket, import("node:http").IncomingHttpHeaders>();
-  const broadcast: GatewayEmit = (event, payload): void => {
-    publishToMembers(event, payload);
-    const memory = memoryMessages(initDb, HUNDREDFOLD_HOME, event, payload);
-    const messageFor = memory ? undefined : operatorMessages(initDb, event, payload);
+  const sendToSockets = (messageFor: (client: import("ws").WebSocket) => string | null): void => {
     for (const client of wsClients) {
-      const message = memory ? memory(socketHeaders.get(client)) : messageFor!(socketReaders.get(client));
+      const message = messageFor(client);
       if (message !== null && client.readyState === 1) {
         try {
           client.send(message);
@@ -902,6 +901,14 @@ export async function startGateway(
         }
       }
     }
+  };
+  const sendToOperatorSockets = (messageFor: ReturnType<typeof operatorMessages>): void =>
+    sendToSockets((client) => messageFor(socketReaders.get(client)));
+  const broadcast: GatewayEmit = (event, payload): void => {
+    publishToMembers(event, payload);
+    const memory = memoryMessages(initDb, HUNDREDFOLD_HOME, event, payload);
+    if (memory) sendToSockets((client) => memory(socketHeaders.get(client)));
+    else sendToOperatorSockets(operatorMessages(initDb, event, payload));
   };
   // Voice mode (specs/009-voice-mode): null, and nothing below changes, unless `voice.enabled` at boot.
   const voice = createVoiceRuntime({
@@ -997,6 +1004,9 @@ export async function startGateway(
     knownDepartment: (slug) => isKnownDepartmentSlug(slug, apiContext),
   });
   publishToMembers = (event, payload) => accounts.memberSockets.publish(event, payload);
+  // An owner listens on an operator socket, which the accounts runtime does not hold: it tells members' sockets alone.
+  const stopOwnerAccess = onBoardGrantChanged((userId) => sendToOperatorSockets(ownerAccessMessages(`user:${userId}`)));
+  const stopOperatorBoards = watchOperatorBoards(() => sendToOperatorSockets(ownerAccessMessages(OPERATOR_ASSIGNEE)));
 
   // API context
   const apiContext: ApiContext = {
@@ -1587,6 +1597,8 @@ export async function startGateway(
     stopMemberSocketSweep();
     voice?.shutdown();
     shutdownTts();
+    stopOwnerAccess();
+    stopOperatorBoards();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 
