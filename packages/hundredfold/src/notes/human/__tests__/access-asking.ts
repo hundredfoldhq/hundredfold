@@ -64,6 +64,8 @@ function fillers(world: World, route: string, everyChat: boolean, reading = fals
       : before === "chats" ? [marked.memberChat, marked.sharedMemberChat]
       : before === "work-items" ? [ids.todo, ids.delegationTodo, ...(reading ? [ids.belowTodo] : [])]
       : before === "files" && route.startsWith("/api/sessions/") ? ["read", "raw", "probe"]
+      : before === "files" && route.startsWith("/api/human-notes/") ? [ids.noteFile]
+      : before === "human-notes" ? [ids.note]
       : before === "runs" && route.startsWith("/api/calendar/") ? ["run_1", "run_3"]
       : [({
         queue: ids.queueItem, subagents: "agent-1", "tool-details": "tool_1", "employee-chats": marked.memberChat, people: ids.member,

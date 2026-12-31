@@ -27,7 +27,7 @@ export const FIND = "zqfindme";
  * nothing here is ever sent in a request by them.
  */
 export const WORDS: Readonly<Record<string, string>> = {
-  noteTitle: "zqnotetitle", noteBody: "zqnotebody",
+  noteTitle: "zqnotetitle", noteBody: "zqnotebody", noteFile: "zqnotefile", noteFileName: "zqnotefilename",
   prompt: "zqfirstprompt", reply: "zqreply", message: "zqqueued", sent: "zqsent", spawn: "zqspawned", delegation: "zqdelegated",
   fileName: "zqfilename", fileBody: "zqfilebody", heartbeat: "zqheartbeat", later: "zqlater", question: "zqquestion",
   compaction: "zqcompaction", runLog: "zqrunlog", toolInput: "zqtoolinput", toolOutput: "zqtooloutput",
@@ -121,7 +121,7 @@ export interface World {
     /** The account of the board member the note is shared with. */
     sharedMember: string;
     todo: string; delegationTodo: string; heartbeat: string; scheduled: string; decision: string; cron: string;
-    queueItem: string; note: string; message: string; hookRun: string; delivery: string; member: string; filePath: string;
+    queueItem: string; note: string; noteFile: string; message: string; hookRun: string; delivery: string; member: string; filePath: string;
     /** A Todo of the closed department that such a child works, and a file the child attached. */
     belowTodo: string; belowFile: string;
   };
@@ -217,8 +217,8 @@ export async function buildWorld(): Promise<World> {
   const ask: World["ask"] = async (method, url, headers, body) => {
     const res = await fetch(`${base}${url}`, {
       method, redirect: "manual", signal: AbortSignal.timeout(10_000),
-      headers: { origin: base, ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { origin: base, ...headers, ...(body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
     const text = res.headers.get("content-type")?.includes("text/event-stream") ? await opening(res) : await res.text();
     return { status: res.status, text, headers: Object.fromEntries(res.headers) };
@@ -271,6 +271,12 @@ export async function buildWorld(): Promise<World> {
   db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, ?)").run(num, `${WORDS.noteTitle} ${FIND}`, `${WORDS.noteBody} ${FIND}`);
   db.prepare("INSERT INTO human_note_docs (note_id, state) VALUES (?, ?)").run(note, Buffer.from(`${WORDS.noteBody} ${FIND}`));
   db.prepare("INSERT INTO human_note_versions (id, note_id, at, state) VALUES ('ver_1', ?, ?, ?)").run(note, new Date().toISOString(), Buffer.from(WORDS.noteBody));
+  // A file the note is stored with, whose words are in its bytes and in its name.
+  const { storeNoteFile, recordNoteFiles } = await import("../files.js");
+  const noteFile = storeNoteFile(db, home, {
+    noteId: note, bytes: Buffer.from(`${WORDS.noteFile} ${FIND}`), name: `${WORDS.noteFileName}.txt`, person: "@operator",
+  })!.source;
+  recordNoteFiles(db, note, [noteFile]);
   const purged = makeNote(db, { owner: "@operator", title: "purged", purged: true });
 
   // ── The chats that hold its words ─────────────────────────────────────────
@@ -611,7 +617,7 @@ export async function buildWorld(): Promise<World> {
     stoppedByAnyOwner: [marked.memberChat, marked.sharedMemberChat, marked.memberKept, marked.heldGiven, marked.heldStarted, marked.runTold],
     paused: (id) => queue!.isPaused(db.prepare("SELECT COALESCE(NULLIF(session_key, ''), source_ref) FROM sessions WHERE id = ?").pluck().get(id) as string),
     ids: {
-      todo, delegationTodo, heartbeat, scheduled, decision, cron, queueItem, note, message: String(message), hookRun, delivery, member: cleo.id, filePath, sharedMember: mina.id, belowTodo, belowFile,
+      todo, delegationTodo, heartbeat, scheduled, decision, cron, queueItem, note, noteFile, message: String(message), hookRun, delivery, member: cleo.id, filePath, sharedMember: mina.id, belowTodo, belowFile,
     },
     async close() {
       for (const socket of sockets) socket.close();

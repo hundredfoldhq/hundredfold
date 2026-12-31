@@ -53,7 +53,7 @@ The newest snapshot of each instance, and its newest complete one, are never del
 | `config.yaml` and `secrets` | Paired browsers, and the WhatsApp login |
 | Chats, Todos, calendars, people and boards (the database) | Engine sign-ins, and most engines' own copies of conversations |
 | Agents, skills, notes, `docs` and cron jobs | Logs and caches |
-| Files attached to chats and Todos, and uploads | Temporary files |
+| Files attached to chats and Todos, uploads, and the pictures and files in people's notes | Temporary files |
 | Custom apps (`apps`) and their files (`app-data`) | Downloaded speech models |
 | `CLAUDE.md`, and your Auto-Dispatch and scheduling rules | |
 | Plugins, scripts and connector files | |

@@ -790,6 +790,32 @@ export class Note {
     })
   }
 
+  /* ── Its files ──────────────────────────────────────────────────────────── */
+
+  /**
+   * For a task already in the note's turn, such as one about to give somebody access: stores the words of everything
+   * accepted, and with them which files the note has. Refused if that cannot be done now, and then the list may still
+   * name a file that has been taken out. A list that is up to date asks nothing of the helper.
+   */
+  protected async recordFilesNow(person: string): Promise<void> {
+    if (this.gone) throw new Refused("gone")
+    if (this.unwritten.behind) {
+      this.check(person)
+      this.seen(await this.send<"words">({ kind: "words" }, person), this.seq)
+    }
+    const written = this.flush()
+    // Writing finds out that a note has been purged.
+    if (this.gone) throw new Refused("gone")
+    if (!written || this.unwritten.behind) throw new Refused("busy")
+  }
+
+  recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }> {
+    return this.answering(async () => {
+      await this.recordFilesNow(nameOf(by))
+      return { recorded: true as const }
+    })
+  }
+
   /* ── Code ───────────────────────────────────────────────────────────────── */
 
   /** Holds the note while `task` waits for a sound tree and runs in its turn. */
