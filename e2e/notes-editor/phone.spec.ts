@@ -102,3 +102,17 @@ test('code is coloured under the apps\u2019 content security policy', async ({ p
   const colours = () => page.locator('affine-code [data-v-text]').evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size)
   await expect.poll(colours).toBeGreaterThan(1)
 })
+
+test('Cut and Paste work where there is no clipboard object, as over plain http', async ({ page, browserName }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
+  await open(page, '?empty=1')
+  await writeLine(page, 'keep this word')
+  for (let i = 0; i < 'word'.length; i++) await page.keyboard.press('Shift+ArrowLeft')
+  // The editor hears of a selection a moment after the browser has it.
+  await page.waitForTimeout(500)
+  await page.keyboard.press('ControlOrMeta+x')
+  await expect.poll(() => text(page)).not.toContain('word')
+  if (browserName === 'webkit') return
+  await page.keyboard.press('ControlOrMeta+v')
+  await expect.poll(() => text(page)).toContain('keep this word')
+})

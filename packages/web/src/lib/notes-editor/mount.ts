@@ -16,7 +16,7 @@ import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
 import { keepPastedAddresses } from './pasted-address'
 import { tellOfSlash } from './phone-keys'
-import { copyAndCut } from './copy-fallback'
+import { clipboardOverHttp, copyAndCut } from './copy-fallback'
 import { holdStill } from './read-only'
 import { useHeldStyles } from './styles/registry'
 import { openWorkspace } from './workspace'
@@ -98,6 +98,8 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
   installPdfPolyfills()
+  // Before the editor's widgets mount: each looks for it once.
+  clipboardOverHttp()
   const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
   const workspace = openWorkspace(options.doc, storeExtensions)
   const { store } = workspace
