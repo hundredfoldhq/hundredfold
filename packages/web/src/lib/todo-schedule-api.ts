@@ -1,5 +1,6 @@
 import { get, patch } from "./api"
 import type { BoardHueWire, SeriesRuleWire } from "./calendar-api"
+import type { OrderOp, OrdersWire } from "./orders"
 
 /* A Todo's scheduling fields (specs/013-todo-calendar/contracts/calendar-api.md, "Todo scheduling fields"). The
  * routes answer only while the calendar is enabled. */
@@ -20,7 +21,7 @@ export interface PlannedBlockWire {
 /** The reasons a Todo has no time on the calendar; the gateway has the words, and sends them with each. */
 export type NotScheduledWhy =
   | "auto_off" | "calendar_off" | "sprint_not_started" | "needs_estimate" | "no_free_time" | "beyond_horizon"
-  | "no_schedule" | "no_single_slot" | "waiting"
+  | "no_schedule" | "no_single_slot" | "waiting_for_order" | "waiting"
 
 /**
  * Whether and when the Todo is on the calendar (plan call C62). Null where there is nothing to say: a Todo that is closed,
@@ -87,6 +88,8 @@ export interface TodoScheduleWire {
   repeat?: RepeatWire | null
   /** Its board and that board's colour; absent from a gateway that does not send it. */
   board?: BoardHueWire | null
+  /** What it comes after and before; absent from a gateway that does not send it. */
+  orders?: OrdersWire
   /** On a write that turned Auto-schedule off: the change one Undo takes back, with the blocks that went with it. */
   changeId?: string
   version: number
@@ -97,6 +100,8 @@ export type SchedulePatchWire = Partial<Pick<TodoScheduleWire,
   "dailyCapMin" | "scheduleId" | "deadlineKind" | "fixedStart" | "fixedDurationMin" | "preferredTime" | "preferredFlexMin">> & {
   /** Take the Todo off the calendar: every block that has not started goes, pinned ones too, and Auto-schedule goes off. */
   removeFromCalendar?: true
+  /** Changes to what the Todo comes after (lib/orders.ts). */
+  orders?: OrderOp[]
 }
 
 export interface CalendarScheduleWire {

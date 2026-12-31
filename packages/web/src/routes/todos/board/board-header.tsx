@@ -156,6 +156,10 @@ function BoardShare({ department }: { department: DepartmentRowWire }) {
     : <ShareBoardButton {...shown} mode="operator" />
 }
 
+/** Archiving is for whoever runs the instance, and on a private board for its owner alone: the gateway refuses anybody else. */
+const isArchivable = (department: DepartmentRowWire | undefined): boolean =>
+  !!department && !department.personal && (!department.private || department.owned === true)
+
 /** "Copy link" and "Open in its own tab": in the menu of a department's board, which keeps Share, and buttons on
  *  every other. */
 function BoardLinkActions({ board, departments, links }: Pick<BoardHeaderProps, "board" | "departments"> & { links: BoardLinks }) {
@@ -168,7 +172,7 @@ function BoardLinkActions({ board, departments, links }: Pick<BoardHeaderProps, 
       title={departmentTitleOf(department, board.slug)}
       prefix={department?.prefix}
       archived={department?.archived === true}
-      archivable={!!department && !member && !department.personal}
+      archivable={!member && isArchivable(department)}
       links={links}
     />
   )

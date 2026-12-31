@@ -1,8 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { watchAccessWrites } from "../../accounts/board-members.js";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
-import { privateBoards, Visibility, type Reader } from "./readable.js";
+import { isPrivateBoard } from "./private-board.js";
+import { privateBoards, slotIsMember, Visibility, type Reader } from "./readable.js";
 import { slotsOfPerson, type PersonInput } from "./request-person.js";
 import { closedOwnerOf, opensClosed } from "./run-sessions.js";
 
@@ -29,17 +32,44 @@ function todosNamed(event: string, payload: Record<string, unknown>): string[] {
   return named(changed, payload.workItemId, block.todoId, block.workItemId, record(block.target).workItemId);
 }
 
+/** A project's or a department's frame names no Todo: the department it names decides who receives it. */
+function boardsNamed(event: string, payload: Record<string, unknown>): string[] {
+  if (event !== "company:changed") return [];
+  if (payload.entity === "project") return named(payload.department);
+  return payload.entity === "department" ? named(payload.id) : [];
+}
+
 function carriedBy(event: string, payload: Record<string, unknown>): CarriedContent {
   const session = typeof payload.sessionId === "string" ? getSession(payload.sessionId) : undefined;
-  // A project's frame names no Todo: its department decides who receives it.
-  const boards = event === "company:changed" && payload.entity === "project" ? named(payload.department) : [];
+  const boards = boardsNamed(event, payload);
   return { todos: todosNamed(event, payload), boards, ...(session ? { sessions: [session] } : {}) };
 }
 
-/** A Todo that has left the boards a socket reads is dropped from its view; the frame names only the id. */
-function departure(visibility: Visibility, event: string, payload: Record<string, unknown>): Frame | null {
-  const moved = event === "company:changed" && payload.entity === "todo" && payload.fromDepartment !== undefined;
-  if (!moved || !visibility.canReadBoard(payload.fromDepartment as string | null)) return null;
+const movedTodo = (event: string, payload: Record<string, unknown>): boolean =>
+  event === "company:changed" && payload.entity === "todo" && payload.fromDepartment !== undefined;
+
+/**
+ * The fields of a Todo's frame that name a private board, each group with the board it names. They are judged apart from
+ * the board the Todo is on: it may have left that board, or be a sub-task whose own department is another one.
+ */
+function privateNames(db: DatabaseType, event: string, payload: Record<string, unknown>): Array<{ board: string; fields: string[] }> {
+  if (event !== "company:changed" || payload.entity !== "todo") return [];
+  return [
+    { board: payload.fromDepartment, fields: ["fromDepartment", "fromRootId"] },
+    { board: record(payload.value).department, fields: ["value"] },
+  ].filter((name): name is { board: string; fields: string[] } => typeof name.board === "string" && isPrivateBoard(db, name.board));
+}
+
+/**
+ * What a socket is told in place of a frame about a board it is not on. A department's frame still arrives, naming no
+ * department, so that a list holding a board which has just been made private is read again and drops it. A Todo that
+ * has left the boards the socket reads is dropped from its view; that frame names only the id. Anything else is nothing.
+ */
+function standIn(visibility: Visibility, event: string, payload: Record<string, unknown>): Frame | null {
+  if (event === "company:changed" && payload.entity === "department") {
+    return { event, payload: { entity: "department", action: "changed", id: "" } };
+  }
+  if (!movedTodo(event, payload) || !visibility.canReadBoard(payload.fromDepartment as string | null)) return null;
   return { event, payload: { entity: "todo", action: "removed", id: payload.id } };
 }
 
@@ -54,13 +84,18 @@ export function privateFrameFilter(db: DatabaseType, event: string, data: unknow
     return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);
   }
   const owner = typeof payload.sessionId === "string" ? closedOwnerOf(db, payload.sessionId) : undefined;
-  const boards = privateBoards(db).size > 0 ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
-  if (boards.length === 0 && owner === undefined) return undefined;
+  const anyPrivate = privateBoards(db).size > 0;
+  const boards = anyPrivate ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
+  const names = anyPrivate ? privateNames(db, event, payload) : [];
+  if (boards.length === 0 && owner === undefined && names.length === 0) return undefined;
   return (reader) => {
     // A scheduler run's, or a member's chat's, frames are for who may open it (calls C38 and C97), and only then a matter of boards.
     if (owner !== undefined && !opensClosed(reader, owner)) return null;
     const visibility = new Visibility(db, reader);
-    return boards.every((board) => visibility.canReadBoard(board)) ? { event, payload: data } : departure(visibility, event, payload);
+    if (!boards.every((board) => visibility.canReadBoard(board))) return standIn(visibility, event, payload);
+    const untold = names.filter((name) => !visibility.canReadBoard(name.board)).flatMap((name) => name.fields);
+    if (untold.length === 0) return { event, payload: data };
+    return { event, payload: Object.fromEntries(Object.entries(payload).filter(([field]) => !untold.includes(field))) };
   };
 }
 
@@ -75,6 +110,35 @@ export function socketReader(db: () => DatabaseType, trusted: boolean, person: P
 export function isReadBy(reader: (() => Reader) | undefined, owner: string): boolean {
   const who = reader?.();
   return who?.kind === "person" && who.slots.includes(owner);
+}
+
+/**
+ * What the sockets holding one person slot are sent when the boards that slot is on, or its role on one, changed; every
+ * other socket is sent nothing. It is a department's frame with no department in it: the app reads its departments and
+ * Todos again, and nothing says which board it was. A member's sockets have their own (`accessChanged`,
+ * accounts/member-sockets.ts).
+ */
+export function ownerAccessMessages(slot: string): (reader: (() => Reader) | undefined) => string | null {
+  const text = JSON.stringify({ event: "company:changed", payload: { entity: "department", action: "changed", id: "" }, ts: Date.now() });
+  return (reader) => (isReadBy(reader, slot) ? text : null);
+}
+
+/** The private boards `@operator` is on, as one string to compare. */
+function operatorBoards(db: DatabaseType): string {
+  return [...privateBoards(db).values()].filter((board) => slotIsMember(db, OPERATOR_ASSIGNEE, board))
+    .map((board) => board.department).sort().join("\n");
+}
+
+/**
+ * The operator has no grant of their own to change: whether a member's private board is theirs follows from who else owns
+ * it (`operatorIsMember`). So a write of a grant or an account is compared before and after, and `changed` is called when
+ * the operator was put on a private board or taken off one.
+ */
+export function watchOperatorBoards(changed: () => void): () => void {
+  return watchAccessWrites((db) => {
+    const before = operatorBoards(db);
+    return () => { if (operatorBoards(db) !== before) changed(); };
+  });
 }
 
 /**

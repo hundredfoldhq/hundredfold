@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { CornerDownRight } from "@/components/ui/icon"
 import { api, type WorkItemCompactWire, type WorkItemDetailWire, type WorkItemTreeNodeWire } from "@/lib/api"
 import { PickerNote, PickerPopover, PickerRow, PickerSheet } from "../pickers/picker-shell"
 import { StatusCircle } from "../state-glyph"
 import { RailRow } from "./rail-rows"
+import { isClosed, useParentSearch } from "./parent-search"
 import { nodeOf } from "./task-tree"
 import { reparentErrorMessage, useReparentWorkItem } from "./use-reparent"
 import { useIsTaskMobile } from "./use-task-mobile"
@@ -20,7 +21,6 @@ import { InlineMessage } from "@/components/ui/inline-message"
  * Mount it with `key={todoId}`: a picker opened on one Todo must not outlive it. */
 
 const MONO = { fontFamily: "var(--font-code)", letterSpacing: ".04em" } as const
-const isClosed = (status: string): boolean => status === "done" || status === "cancelled"
 
 /** Every id below `node`: the Todos that cannot become this one's parent. */
 function idsBelow(node: WorkItemTreeNodeWire | undefined): Set<string> {
@@ -109,42 +109,15 @@ function ParentValue({ parentId, root }: { parentId: string | null; root: WorkIt
   )
 }
 
-type Search = { results: WorkItemCompactWire[]; failed: boolean }
-
-/** Recent Todos until two characters are typed, then a text search. A failed search is reported, not read as "no matches". */
-function useParentSearch(itemId: string, query: string): Search {
-  const [state, setState] = useState<Search>({ results: [], failed: false })
-  useEffect(() => {
-    const text = query.trim()
-    let cancelled = false
-    const timer = window.setTimeout(() => {
-      const searching = text.length >= 2
-      const page = searching ? api.searchWorkItems({ text, limit: 8 }) : api.listWorkItems({ limit: 8 })
-      void page
-        .then((found) => {
-          // A closed Todo cannot take a sub-task: the recent list leaves it out, a search shows it as unavailable.
-          const rows = found.workItems.filter((candidate) => candidate.id !== itemId && (searching || !isClosed(candidate.status)))
-          if (!cancelled) setState({ results: rows, failed: false })
-        })
-        .catch(() => { if (!cancelled) setState({ results: [], failed: true }) })
-    }, text ? 200 : 0)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [itemId, query])
-  return state
-}
-
 /** A refusal lands under the list, which in a popover short of room is out of sight: the popover scrolls to it. */
 const bringIntoView = (el: HTMLElement | null): void => { el?.scrollIntoView?.({ block: "nearest" }) }
 
 /**
  * The search and the list of Todos that can be a parent. The rail's Parent row and the repeating Todo editor's "Sub-Todo of" field
- * both use it: `itemId` is the Todo being moved ("" for none), `detachLabel` is what taking it off is called, and `depthCap`, when
- * given, disables a Todo too deep to take another level of sub-Todos.
+ * both use it: `itemId` is the Todo being moved ("" for none), `detachLabel` is what taking it off is called, `depthCap`, when
+ * given, disables a Todo too deep to take another level of sub-Todos, and `boards` are the ones a board member's Todos are read from.
  */
-export function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose, detachLabel = "Move to top level", depthCap }: {
+export function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose, detachLabel = "Move to top level", depthCap, boards }: {
   itemId: string
   parentId: string | null
   below: ReadonlySet<string>
@@ -154,9 +127,10 @@ export function ParentPicker({ itemId, parentId, below, pending, error, sheet, o
   onChoose: (parentId: string | null, candidate?: WorkItemCompactWire) => void
   detachLabel?: string
   depthCap?: number
+  boards?: readonly string[]
 }) {
   const [query, setQuery] = useState("")
-  const { results, failed } = useParentSearch(itemId, query)
+  const { results, failed } = useParentSearch(itemId, query, boards)
   return (
     <>
       <input

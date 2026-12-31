@@ -70,6 +70,18 @@ A run may call `calendar_run_submit` once, from the run's own session, while the
 another session).
 Estimates set by a run are always `suggested` (FR-013).
 
+A block's `reason` written by an earlier run (`blocks[].reason` in the context, `applied[].before.reason` in the submit reply)
+is given only where the calendar's owner may read, at that moment, every Todo the earlier run's words can name and every
+private board its session carries; otherwise it is empty, with `reasonWithheld: true`. Those Todos are every one the earlier run's
+context named, whether or not its words mention it (`calendar_run_todos`), and the same for each run whose words it was given
+(`calendar_run_words`), and so on back. One the owner may not read withholds the words however long ago it was finished.
+
+A run with no Todo recorded was shown nobody knows what, so its words, and those of any run given them, are withheld from an owner
+who is kept from anything: every board member, and any other owner while some board is private. That is every run from before this
+was recorded, so on nearly every such calendar the reasons already there are withheld until a later run or the placer rewrites the block.
+
+This covers what a run is told. A person reading a run's words is answered by the session's private boards, as before.
+
 ## Personal agents (proposed, calls C82 and C84)
 
 No tool, op or schema field is added. For a personal agent's session `owner` defaults to its person,

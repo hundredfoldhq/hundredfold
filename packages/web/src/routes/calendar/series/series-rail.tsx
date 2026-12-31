@@ -22,6 +22,7 @@ import { FieldRow } from "@/routes/todos/task-page/schedule/field-row"
 import { repeatFields, type ScheduleField } from "@/routes/todos/task-page/schedule/fields"
 import { useCalendarSchedules } from "@/routes/todos/task-page/schedule/use-todo-schedule"
 import { useTodoById } from "@/routes/todos/use-todos"
+import { SeriesOrderGroup } from "../orders/series-order-group"
 import { useToday } from "../use-calendar"
 import { DayEditor, FixedTimeOfDay, RuleEditor } from "./rule-editor"
 import { laterTime, onBoard, ruleOf, takeTyped, typedIn, type SeriesForm } from "./series-form"
@@ -55,6 +56,8 @@ export interface SeriesRailProps {
   onAnother: () => void
   /** Told whether a row's picker is open, as the editor's own Save is not the one to press while it is. */
   onPickerOpen?: (open: boolean) => void
+  /** Asks to delete it, as a held one may choose to; absent for one that does not exist yet. */
+  onEnd?: () => void
 }
 
 type Rows = (id: string) => RowState
@@ -273,8 +276,9 @@ function ScheduleRows(props: GroupProps) {
 const MONO = { fontFamily: "var(--font-code)", letterSpacing: ".04em" } as const
 
 /** "Sub-Todo of": the Todo each one is made under, from the same search as a Todo's Parent row. With one chosen it is on that Todo's board. */
-function ParentRow({ form, own, parentTitle, row, pick }: GroupProps) {
+function ParentRow({ form, own, parentTitle, boards, row, pick }: GroupProps) {
   const state = row("parent")
+  const member = useMember() !== null
   // What is said of the Todo it was opened under or was just given; one the repeat already had is read.
   const [given, setGiven] = useState(parentTitle)
   const title = useTodoById(form.parentId && given === undefined ? form.parentId : null).data?.workItem.title ?? given
@@ -284,6 +288,8 @@ function ParentRow({ form, own, parentTitle, row, pick }: GroupProps) {
       name={form.parentId ? `Sub-Todo of ${form.parentId}${title ? ` ${title}` : ""}` : "Sub-Todo of: none"}
       picker={(
         <ParentPicker
+          // A member has no search over every Todo: theirs reads the boards a repeat of theirs may be made on.
+          boards={member ? boards.map((option) => option.value) : undefined}
           itemId="" parentId={form.parentId || null} below={own} pending={false} error={null} sheet={state.mobile} detachLabel="None: make them on a board" depthCap={DEPTH_CAP}
           onChoose={(id, todo) => {
             setGiven(todo?.title)
@@ -347,6 +353,12 @@ export function SeriesRail(props: SeriesRailProps) {
       <PriorityRow {...group} />
       <AgentRow {...group} />
       <RepeatGroup {...group} />
+      {!props.series?.private && (
+        <SeriesOrderGroup
+          series={props.series} drafts={props.form.orders} change={(orders) => props.change({ orders })} owner={props.owner}
+          startsAgent={props.form.start} own={props.own} row={group.row} onEnd={props.onEnd}
+        />
+      )}
       <DispatchGroup {...group} />
       <ScheduleRows {...group} />
       <DetailsGroup {...group} />

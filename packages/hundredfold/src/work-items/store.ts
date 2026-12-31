@@ -31,7 +31,7 @@ import { unansweredOperatorTagSql } from './operator-tag.js';
 import { dependencyWaitSql } from './dependency-wait.js';
 import { DETACHED_SPEND_ROWS_SQL } from './todo-detachments-schema.js';
 import { applyDateOnly, dateOnlyChanges } from '../calendar/precision.js';
-import { deadlineAttentionSql } from '../calendar/attention.js';
+import { calendarAttentionSql } from '../calendar/attention.js';
 import { keepLinkMark } from "../calendar/privacy/marks.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 import { decisionsTableExists } from '../decisions/store.js';
@@ -682,7 +682,7 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
       ? ` OR (status = 'blocked' AND ${unansweredOperatorTagSql(initDb(), 'work_items')})`
       : '';
     conditions.push(
-      `((((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND ${openDecision}) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))${operatorTag}) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})${filter.needsAttentionOperator ? ` OR ${deadlineAttentionSql()}` : ''})`,
+      `((((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND ${openDecision}) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))${operatorTag}) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})${filter.needsAttentionOperator ? ` OR ${calendarAttentionSql()}` : ''})`,
     );
     const operatorQueue = filter.needsAttentionOperator ? 1 : 0;
     values.push(filter.needsAttentionFor, filter.needsAttentionOperator ? OPERATOR_ASSIGNEE : filter.needsAttentionFor, operatorQueue, operatorQueue, `${REVIEW_ADDRESSEE_REASON_PREFIX}%`, new Date().toISOString());

@@ -1,5 +1,7 @@
 import { employeeStanding, isMemberOwnedEmployee, isPersonalDepartment } from "../calendar/privacy/personal-employees.js";
 import { setMemberEmployeeHidden, setPersonaHidden } from "../shared/personal-persona.js";
+import { managesBoard } from "../calendar/privacy/board-move.js";
+import type { Reader } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import type { Employee } from "../shared/types.js";
 import { setPersonalEmployeeGuard } from "./org-yaml-files.js";
@@ -43,4 +45,14 @@ export function personalEmployeeUpdateRefusal(name: string, current: Employee, n
     return { error: "Nobody is moved into or out of a personal department here", code: "personal_department" };
   }
   return null;
+}
+
+/**
+ * Why an agent may not be moved between these departments, as the 409 body, or null. An agent is on its department's board,
+ * so a move puts it on that board or takes it off, which on a private board is its owner's to decide, as lending one is.
+ */
+export function privateBoardMoveRefusal(current: string, next: string | undefined, reader: Reader): Record<string, unknown> | null {
+  const db = initDb();
+  if (next === undefined || next === current || [current, next].every((department) => managesBoard(db, reader, department))) return null;
+  return { error: "Only a private board's owner can move an agent onto it or off it", code: "private_board" };
 }

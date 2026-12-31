@@ -26,6 +26,9 @@ export interface BlockImage {
 const imageOf = ({ start, end, source, pinned, reason, runId }: BlockImage): BlockImage =>
   ({ start, end, source, pinned, reason, runId });
 
+/** Whether an image is a block's, with what was written on it, and not an estimate's. */
+export const isBlockImage = (image: AppliedChange["before"]): image is BlockImage => image !== null && "source" in image;
+
 const instant = (value: string): string => toInstant(toMin(value));
 
 interface Write {

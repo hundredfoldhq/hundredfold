@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { calendarOn } from "../shared/calendar-config.js";
 import { isPlaced } from "./apply.js";
+import { waitsItsTurn } from "./orders/early.js";
 import { ownerIsActive } from "./owner-active.js";
 import { ownerSettings } from "./runs/config.js";
 import { seriesProblem } from "./series-access.js";
@@ -43,27 +44,33 @@ export interface SeriesPreview {
 interface Known {
   /** The period starts that already have a Todo, skipped and closed ones included. */
   periods: Map<string, Set<string>>;
-  /** Open occurrences by series. */
+  /** Open occurrences by series, those that count towards its stack. */
   open: Map<string, number>;
+  /** The open days made early whose own time has not come, by series: each takes its place in the line at its turn. */
+  early: Map<string, Set<string>>;
 }
 
-function knownOf(db: DatabaseType, owner: string): Known {
+function knownOf(db: DatabaseType, owner: string, zone: string, now: number): Known {
   const rows = db.prepare(
     // Open as its Todo is, which the row follows only once it is reconciled: a Todo just done leaves room at once.
     `SELECT o.series_id AS seriesId, o.period_start AS periodStart,
-            COALESCE(w.status NOT IN ('done', 'cancelled'), 0) AS open
+            COALESCE(w.status NOT IN ('done', 'cancelled'), 0) AS open,
+            e.todo_id IS NOT NULL AS early, s.lead_min AS leadMin
        FROM calendar_occurrences o JOIN calendar_series s ON s.id = o.series_id LEFT JOIN work_items w ON w.id = o.todo_id
+         LEFT JOIN calendar_made_early e ON e.todo_id = o.todo_id
       WHERE s.owner = ? AND s.ended_at IS NULL`,
-  ).all(owner) as Array<{ seriesId: string; periodStart: string; open: number }>;
+  ).all(owner) as Array<{ seriesId: string; periodStart: string; open: number; early: number; leadMin: number }>;
   const periods = new Map<string, Set<string>>();
   const open = new Map<string, number>();
+  const early = new Map<string, Set<string>>();
+  const add = (into: Map<string, Set<string>>, id: string, date: string) => into.set(id, (into.get(id) ?? new Set<string>()).add(date));
   for (const row of rows) {
-    const seen = periods.get(row.seriesId) ?? new Set<string>();
-    seen.add(row.periodStart);
-    periods.set(row.seriesId, seen);
-    if (row.open === 1) open.set(row.seriesId, (open.get(row.seriesId) ?? 0) + 1);
+    add(periods, row.seriesId, row.periodStart);
+    if (row.open !== 1) continue;
+    if (row.early === 1 && waitsItsTurn(row, zone, now, row.periodStart)) add(early, row.seriesId, row.periodStart);
+    else open.set(row.seriesId, (open.get(row.seriesId) ?? 0) + 1);
   }
-  return { periods, open };
+  return { periods, open, early };
 }
 
 interface Reading {
@@ -82,24 +89,35 @@ function firstOwed(series: Series, today: string): string {
   return first < series.owedFrom ? series.owedFrom : first;
 }
 
+/** How many more open occurrences a series has room for. */
+const roomOf = (series: Series, known: Known): number =>
+  series.kind === "must_do" ? series.stackLimit - (known.open.get(series.id) ?? 0) : Infinity;
+
+/** One period still to be made, or nothing for a skippable one that is over: it is skipped when its successor is due (FR-045). */
+function owedOn(series: Series, { today, zone, now }: Reading, date: string): { date: string; over: boolean } | undefined {
+  // A period that begins after today cannot be over.
+  const over = date <= today && periodEnd(series, zone, date).end <= now;
+  return over && series.kind === "skippable" ? undefined : { date, over };
+}
+
 /**
  * The periods of a series that are owed and have no Todo, oldest first, the end of each given for those that could be over.
  * A must-do's open occurrences are held to its stack limit (FR-044): the periods it will make fill the room it has,
  * oldest first, and one that is over takes its place in the line without being a day to show.
  */
 function unmade(series: Series, reading: Reading): Array<{ date: string; over: boolean }> {
-  const { known, today, zone, now } = reading;
+  const { known, today } = reading;
   const made = known.periods.get(series.id);
-  const dates = periodStarts(series.rule, series.startsOn, firstOwed(series, today), reading.lastDate, series.endsOn).filter((date) => !made?.has(date));
-  const room = series.kind === "must_do" ? series.stackLimit - (known.open.get(series.id) ?? 0) : Infinity;
+  const early = known.early.get(series.id);
+  let room = roomOf(series, known);
   const owed: Array<{ date: string; over: boolean }> = [];
-  for (const date of dates) {
+  for (const date of periodStarts(series.rule, series.startsOn, firstOwed(series, today), reading.lastDate, series.endsOn)) {
+    // A day made early takes its place in the line when its turn comes.
+    if (early?.has(date)) room--;
+    if (made?.has(date)) continue;
     if (owed.length >= room) break;
-    // A period that begins after today cannot be over.
-    const over = date <= today && periodEnd(series, zone, date).end <= now;
-    // A skippable one that is over is skipped when its successor is due: it is never made (FR-045).
-    if (over && series.kind === "skippable") continue;
-    owed.push({ date, over });
+    const day = owedOn(series, reading, date);
+    if (day) owed.push(day);
   }
   return owed;
 }
@@ -173,7 +191,7 @@ function targetsOf(query: PreviewQuery): { targets: Target[]; reading: Reading }
   if (series.length === 0) return undefined;
   const zone = ownerTimeZone(db, owner, config);
   const reading: Reading = {
-    db, zone, now, today: localDate(now, zone), lastDate, estimateMin: ownerSettings(owner).defaultEstimateMin, known: knownOf(db, owner),
+    db, zone, now, today: localDate(now, zone), lastDate, estimateMin: ownerSettings(owner).defaultEstimateMin, known: knownOf(db, owner, zone, now),
   };
   const targets = series.flatMap((one) => unmade(one, reading)
     .filter(({ date, over }) => !over && date >= reading.today).map(({ date }) => ({ series: one, date })));
