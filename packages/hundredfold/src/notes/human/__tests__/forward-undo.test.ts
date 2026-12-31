@@ -44,10 +44,14 @@ function arrives(s: Scene): number {
   return all.at(-1)!.own
 }
 
+/** Whether the last undo put back exactly what was there, by the record's account of it. */
+let exact = false
+
 function undo(s: Scene, index: number): number {
   const { history, world } = s.gateway
   const later = history.slice(index + 1).map((one) => one.record)
   const done = undoChange(world.server, history[index].record, later, {})
+  exact = done.exact
   history.push({ by: authorOf(s.cam), record: done.record })
   expect(findBreaks(world.server)).toEqual([])
   return history.length - 1
@@ -186,6 +190,8 @@ describe.each(sees)("what somebody types into a block without having seen %s of 
     const after = texts(s)
     const undone = undo(s, own)
     expect(texts(s)).toBe(before)
+    // The record still says how the note was: what was carried over is the change's own writing, not somebody else's.
+    expect(exact).toBe(true)
     const redone = undo(s, undone)
     expect(texts(s)).toBe(after)
     undo(s, redone)
