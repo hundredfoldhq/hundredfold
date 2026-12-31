@@ -1,9 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { watchAccessWrites } from "../../accounts/board-members.js";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { isPrivateBoard } from "./private-board.js";
-import { privateBoards, Visibility, type Reader } from "./readable.js";
+import { privateBoards, slotIsMember, Visibility, type Reader } from "./readable.js";
 import { slotsOfPerson, type PersonInput } from "./request-person.js";
 import { closedOwnerOf, opensClosed } from "./run-sessions.js";
 
@@ -111,13 +113,32 @@ export function isReadBy(reader: (() => Reader) | undefined, owner: string): boo
 }
 
 /**
- * What an owner's own sockets are sent when the boards they are on, or their role on one, changed; every other socket is
- * sent nothing. It is a department's frame with no department in it: the app reads its departments and Todos again, and
- * nothing says which board it was. A member's sockets have their own (`accessChanged`, accounts/member-sockets.ts).
+ * What the sockets holding one person slot are sent when the boards that slot is on, or its role on one, changed; every
+ * other socket is sent nothing. It is a department's frame with no department in it: the app reads its departments and
+ * Todos again, and nothing says which board it was. A member's sockets have their own (`accessChanged`,
+ * accounts/member-sockets.ts).
  */
-export function ownerAccessMessages(userId: string): (reader: (() => Reader) | undefined) => string | null {
+export function ownerAccessMessages(slot: string): (reader: (() => Reader) | undefined) => string | null {
   const text = JSON.stringify({ event: "company:changed", payload: { entity: "department", action: "changed", id: "" }, ts: Date.now() });
-  return (reader) => (isReadBy(reader, `user:${userId}`) ? text : null);
+  return (reader) => (isReadBy(reader, slot) ? text : null);
+}
+
+/** The private boards `@operator` is on, as one string to compare. */
+function operatorBoards(db: DatabaseType): string {
+  return [...privateBoards(db).values()].filter((board) => slotIsMember(db, OPERATOR_ASSIGNEE, board))
+    .map((board) => board.department).sort().join("\n");
+}
+
+/**
+ * The operator has no grant of their own to change: whether a member's private board is theirs follows from who else owns
+ * it (`operatorIsMember`). So a write of a grant or an account is compared before and after, and `changed` is called when
+ * the operator was put on a private board or taken off one.
+ */
+export function watchOperatorBoards(changed: () => void): () => void {
+  return watchAccessWrites((db) => {
+    const before = operatorBoards(db);
+    return () => { if (operatorBoards(db) !== before) changed(); };
+  });
 }
 
 /**

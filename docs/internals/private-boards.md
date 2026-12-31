@@ -327,7 +327,8 @@ does not change, and none of its writes is held back at any time.
 
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
 no Todo. Someone put on a board, given another role on it or taken off it is told at once, on their own
-sockets and nobody else's, to read their boards and Todos again. That message does not say which board.
+sockets and nobody else's, to read their boards and Todos again. The operator is told the same when a change to who owns a
+member's private board, or to an account, puts them on it or takes them off it. That message does not say which board.
 
 Turning a board private or open again takes effect on the next request. While no board is private,
 none of the above does anything.
