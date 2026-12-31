@@ -141,7 +141,7 @@ Nothing shows a note until this stage is reviewed.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
-- [ ] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
+- [x] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
       [screens.md](contracts/screens.md) (FR-037, FR-038, FR-039). Deleted, private and locked marks. It follows today's one
       setting (FR-026). A member sees no agent notes and no Agents filter (FR-018).
 - [ ] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
@@ -153,7 +153,9 @@ Nothing shows a note until this stage is reviewed.
       deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.
 - [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
       no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
-      a page with unsent words closes (FR-032). On Android a word still being typed at its end reaches the note only at the
+      a page with unsent words closes (FR-032). At phone width what it says about saving or a conflict has room of its own and
+      never covers the title, as today's editor does. **New** comes back under the filter All once a note can be made (T024).
+      On Android a word still being typed at its end reaches the note only at the
       space, so it counts as unsent too, and leaving the page or the note ends it first. On a phone the page has Undo and Redo
       buttons, since the editor has keys only. From T007, before two can share a note: a composition writes over what
       somebody else put there meanwhile, if they replaced several letters with fewer. That loses their words (FR-007), so it
