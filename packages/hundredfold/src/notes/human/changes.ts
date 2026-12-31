@@ -93,7 +93,9 @@
  * - a shape or other block on the canvas, while a connector ends on it or a group or mind map lists it;
  * - a mind map's node, while another hangs under it;
  * - if the change took such a thing out again itself, or a text in it, with others' words there, those words come
- *   back, and the thing with them as it was when it went, but for the change's own words;
+ *   back, and the thing with them as it was when it went, but for the change's own words. A row whose words sit
+ *   only in a column that has gone since stays out and is reported as `kept`, and so the other way round: nobody
+ *   would see them;
  * - a shape that stays keeps the size, colour and ends the whole change left it with, as a block does its
  *   settings: the editor adds a shape with no size and gives it one when the drag ends;
  * - what a later change of the same person hung on it counts too, so undoing last first always works.
