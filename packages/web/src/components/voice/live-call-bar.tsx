@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRunningCall } from '@/components/chat/use-voice'
-import { EndButton, isHeld, VoiceControl } from '@/components/chat/voice-control'
+import { isHeld, VoiceControl } from '@/components/chat/voice-control'
 import { sessionPath } from '@/components/chat/chat-route-helpers'
 import { Waveform } from '@/components/ui/icon'
 import { cleanPreview } from '@/lib/clean-preview'
@@ -29,7 +29,6 @@ function LiveCallBar({ call }: { call: LiveCall }) {
   const status = voice.state.needsTap ? 'Tap to resume' : PHASES[voice.phase]
   // Held to talk, or waiting for a tap: those need the composer's own control. Otherwise ending is all there is to do.
   const control = isHeld(voice) || voice.state.needsTap || voice.phase === 'user-paused'
-  const ownsEnd = isHeld(voice) || voice.phase === 'user-paused'
   return (
     <div
       role="region"
@@ -52,8 +51,17 @@ function LiveCallBar({ call }: { call: LiveCall }) {
             <span className="block truncate text-caption1 opacity-80" role="status">Voice call · {status}</span>
           </span>
         </button>
-        {control ? <VoiceControl voice={voice} /> : null}
-        {ownsEnd ? null : <EndButton onEnd={endLiveCall} />}
+        {control ? <VoiceControl voice={voice} withEnd={false} /> : null}
+        {/* Said in a word: a bare cross would read as putting the bar away. */}
+        <button
+          type="button"
+          data-voice-end
+          aria-label="End voice mode"
+          onClick={endLiveCall}
+          className="h-11 shrink-0 cursor-pointer rounded-full border-none bg-[var(--fill-secondary)] px-4 text-footnote font-[var(--weight-semibold)] text-[var(--system-red)] md:h-9"
+        >
+          End
+        </button>
       </div>
     </div>
   )

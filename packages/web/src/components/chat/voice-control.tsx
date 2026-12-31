@@ -99,7 +99,7 @@ function tone(view: VoiceControlView): string {
   }
 }
 
-export function EndButton({ onEnd }: { onEnd: () => void }) {
+function EndButton({ onEnd }: { onEnd: () => void }) {
   return (
     <button
       type="button"
@@ -160,7 +160,7 @@ function pressProps(voice: UseVoice, held: boolean) {
   }
 }
 
-export function VoiceControl({ voice }: { voice: UseVoice }) {
+export function VoiceControl({ voice, withEnd = true }: { voice: UseVoice; withEnd?: boolean }) {
   if (!voice.enabled) return null
   const view = voiceControlView(voice)
   const label = voiceControlLabel(voice)
@@ -182,7 +182,7 @@ export function VoiceControl({ voice }: { voice: UseVoice }) {
         <Icon view={view} />
         {view === 'unavailable' && <Slash />}
       </button>
-      {(held || voice.phase === 'user-paused') && <EndButton onEnd={() => voice.controller?.stop()} />}
+      {withEnd && (held || voice.phase === 'user-paused') && <EndButton onEnd={() => voice.controller?.stop()} />}
       <style>{KEYFRAMES}</style>
     </div>
   )
