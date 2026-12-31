@@ -102,9 +102,10 @@ function change(doc: Y.Doc, { read, before, after, blocks, addOnly }: Change, op
  */
 export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: WriteOptions): void {
   if (markdown === read.markdown) return
-  const sent = splitCanvas(markdown)
+  const before = splitCanvas(read.markdown)
+  const sent = splitCanvas(markdown, before.canvas !== null)
   const blocks = parse(sent.page, filesOf(doc, options).parsing)
-  change(doc, { read, before: splitCanvas(read.markdown), after: sent, blocks, addOnly: false }, options)
+  change(doc, { read, before, after: sent, blocks, addOnly: false }, options)
 }
 
 /** Adds at the end of the page, and to the canvas. Nothing is changed or removed. */

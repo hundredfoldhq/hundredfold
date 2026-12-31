@@ -405,3 +405,28 @@ describe("what a save must not take for its own", () => {
     expect(read(server).markdown).toMatch(/^card x[0-9a-f]{16}: Price it$/m)
   })
 })
+
+describe("a canvas block an agent has not written quite as given", () => {
+  const body = "Page\n\n```canvas\ncard a: Price\narrow page -> a\n```"
+
+  it("still reads it when a section was added after it", () => {
+    const server = note(body)
+    const markdown = edit(server, (md) => `${md}\n\n## More\n\nafter the block`)
+    expect(markdown).toMatch(/^Page\n\n## More\n\nafter the block\n\n```canvas\n/)
+    expect(markdown.match(/card /g)).toHaveLength(1)
+  })
+
+  it("allows spaces where they change nothing", () => {
+    const server = note(body)
+    const markdown = edit(server, (md) => md.replace(/arrow page -> (\S+)/, "  arrow page->$1 : if so").replace(": Price", " : Price"))
+    expect(markdown).toMatch(/^arrow page -> \S+: if so$/m)
+    expect(markdown.match(/^card /gm)).toHaveLength(1)
+  })
+
+  it("keeps a canvas block quoted inside other code as code", () => {
+    const server = note("Page")
+    const markdown = edit(server, (md) => `${md}\n\n\`\`\`\`md\n\`\`\`canvas\ncard z: example\n\`\`\`\n\`\`\`\`\n\ndone`)
+    expect(markdown).toContain("card z: example")
+    expect(markdown).toMatch(/done$/)
+  })
+})

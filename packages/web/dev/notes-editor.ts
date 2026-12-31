@@ -4,6 +4,8 @@
  *
  *   ?mode=page|canvas  &dark=1  &readonly=1  &empty=1  &held=1 (a note that points elsewhere)
  *   &manual=1 (mount nothing until asked)
+ *
+ * A test can also swap the note for one stored elsewhere (`open`), and send it changes (`receive`).
  */
 import * as Y from 'yjs'
 import '@/routes/app.css'
@@ -16,7 +18,7 @@ document.documentElement.dataset.theme = dark ? 'dark' : 'light'
 
 const [{ mountNoteEditor }, { seedNote }] = await Promise.all([loadNoteEditor(), import('@/lib/notes-editor/seed')])
 
-const doc = new Y.Doc()
+let doc = new Y.Doc()
 const sample = params.get('held') === '1' ? fillHeld : fillSample
 await seedNote(doc, params.get('empty') === '1' ? undefined : sample)
 
@@ -24,7 +26,22 @@ const element = document.getElementById('editor')!
 let editor: NoteEditor | null = null
 
 const harness = {
-  doc,
+  get doc() {
+    return doc
+  },
+  /** The note as it is stored. */
+  state: (): number[] => [...Y.encodeStateAsUpdate(doc)],
+  /** Puts a note stored elsewhere in this one's place. */
+  open(update: number[]) {
+    editor?.unmount()
+    doc = new Y.Doc()
+    Y.applyUpdate(doc, new Uint8Array(update))
+    harness.mount()
+  },
+  /** A change made elsewhere to the note that is open. */
+  receive(update: number[]) {
+    Y.applyUpdate(doc, new Uint8Array(update))
+  },
   mount(mode: 'page' | 'canvas' = params.get('mode') === 'canvas' ? 'canvas' : 'page', readOnly = params.get('readonly') === '1') {
     editor?.unmount()
     editor = mountNoteEditor(element, { doc, mode, readOnly, dark })

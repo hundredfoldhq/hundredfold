@@ -12,7 +12,8 @@ export interface Box {
 
 /** The editor's own width for a card. */
 export const CARD_WIDTH = 498
-const GAP = 80
+/** Room for an arrow and its label between two cards. */
+const GAP = 180
 
 const boxOf = (value: unknown): Box | null => {
   if (typeof value !== "string") return null

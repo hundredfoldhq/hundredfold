@@ -36,7 +36,10 @@ who can edit it.
 memory. Never sent to anybody: they can hold deleted text.
 
 **`human_note_reads`** (`note_id`, `revision`, `blocks`, `at`): what an agent was given, so that its save can be compared with
-it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `blocks` is each block's id and its Markdown.
+it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `blocks` is the record `readNote` makes
+(`notes/human/markdown/read.ts`), as JSON: the Markdown, which block starts on each of its lines, and for each text its words
+and the Yjs id of every character, so that a change lands on those very characters however much was typed round them. It is
+a few times the size of the Markdown.
 Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in

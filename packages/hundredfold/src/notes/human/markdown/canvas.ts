@@ -47,8 +47,8 @@ export class CanvasLineError extends Error {
 
 const NAME = "[A-Za-z0-9_-]+"
 const PLAIN_NAME = new RegExp(`^${NAME}$`)
-const WORDS = new RegExp(`^(card|text) (${NAME}):(?: (.*))?$`)
-const ARROW = new RegExp(`^arrow (${NAME}) -> (${NAME})(?::(?: (.*))?)?$`)
+const WORDS = new RegExp(`^\\s*(card|text)\\s+(${NAME})\\s*:(?: (.*))?$`)
+const ARROW = new RegExp(`^\\s*arrow\\s+(${NAME})\\s*->\\s*(${NAME})\\s*(?::(?: (.*?))?)?\\s*$`)
 
 const escapeLine = (text: string): string => text.replace(/\\/g, "\\\\").replace(/\n/g, "\\n")
 
@@ -84,32 +84,54 @@ function readLine(into: CanvasBlock, line: string, number: number): void {
   into.arrows.push({ from: arrow[1], to: arrow[2], label: unescapeLine(arrow[3] ?? ""), line: number })
 }
 
-const OPENING = /^(`{3,}|~{3,})canvas[ \t]*$/
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
-/** The line that opens the block that ends the text, or -1. */
-function opening(lines: string[]): number {
-  const fence = /^(`{3,}|~{3,})[ \t]*$/.exec(lines.at(-1) ?? "")?.[1]
-  if (!fence) return -1
-  for (let i = lines.length - 2; i >= 0; i--) {
-    const line = lines[i]
-    const found = OPENING.exec(line)?.[1]
-    if (found === fence) return i
-    // Its own closing fence further up: the block that ends here is another one.
-    if (line.trimEnd() === fence) return -1
-  }
-  return -1
+interface Fenced {
+  /** The lines of its opening and closing fences. */
+  from: number
+  to: number
+  info: string
+}
+
+/** The fenced blocks that are inside nothing else. */
+function fenced(lines: string[]): Fenced[] {
+  const out: Fenced[] = []
+  let open: { from: number; fence: string; info: string } | null = null
+  lines.forEach((line, i) => {
+    const found = FENCE.exec(line)
+    if (!found) return
+    const [, fence, rest] = found
+    if (!open) open = { from: i, fence, info: rest.trim() }
+    else if (fence[0] === open.fence[0] && fence.length >= open.fence.length && rest.trim() === "") {
+      out.push({ from: open.from, to: i, info: open.info })
+      open = null
+    }
+  })
+  return out
 }
 
 /**
- * The page's Markdown and the canvas block that ends it. Without one, `canvas` is null: the canvas is left as it
- * is. A line that cannot be read refuses the whole text.
+ * The canvas block is the one that ends the text. When the note had one, and the text holds just one but goes on
+ * after it, that is it too: a writer who added a section at the end has not asked for the cards to become code.
  */
-export function splitCanvas(markdown: string): { page: string; canvas: CanvasBlock | null } {
+function canvasFence(lines: string[], hadCanvas: boolean): Fenced | undefined {
+  const all = fenced(lines).filter((block) => block.info === "canvas")
+  const last = all.at(-1)
+  if (last && last.to === lines.length - 1) return last
+  return hadCanvas && all.length === 1 ? last : undefined
+}
+
+/**
+ * The page's Markdown and the canvas block. Without one, `canvas` is null: the canvas is left as it is. A line that
+ * cannot be read refuses the whole text.
+ */
+export function splitCanvas(markdown: string, hadCanvas = false): { page: string; canvas: CanvasBlock | null } {
   const all = markdown.replace(/\r\n?/g, "\n")
   const lines = all.replace(/\s+$/, "").split("\n")
-  const start = opening(lines)
-  if (start < 0) return { page: all, canvas: null }
+  const found = canvasFence(lines, hadCanvas)
+  if (!found) return { page: all, canvas: null }
   const canvas: CanvasBlock = { cards: [], texts: [], arrows: [] }
-  lines.slice(start + 1, -1).forEach((line, i) => readLine(canvas, line, start + i + 2))
-  return { page: lines.slice(0, start).join("\n").replace(/\n+$/, ""), canvas }
+  lines.slice(found.from + 1, found.to).forEach((line, i) => readLine(canvas, line, found.from + i + 2))
+  const page = [...lines.slice(0, found.from), ...lines.slice(found.to + 1)].join("\n")
+  return { page: page.replace(/\n+$/, ""), canvas }
 }

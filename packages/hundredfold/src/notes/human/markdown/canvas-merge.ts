@@ -188,6 +188,15 @@ function label(element: Y.Map<unknown>, text: string, at: [number, number]): voi
   element.set("labelXYWH", [at[0] - 40, at[1] - 12, 80, 24])
 }
 
+/** As the editor draws one. It refuses a connector that does not say how it is routed. */
+const CONNECTOR = {
+  mode: 2,
+  roughness: 1.4,
+  stroke: { dark: "#d4d4d7", light: "#a6a6a6" },
+  strokeStyle: "solid",
+  strokeWidth: 4,
+}
+
 function drawArrow(merge: CanvasMerge, line: ArrowLine, names: Map<string, string>): void {
   const { doc } = merge.context.tree
   ensureSurface(doc)
@@ -196,14 +205,9 @@ function drawArrow(merge: CanvasMerge, line: ArrowLine, names: Map<string, strin
     name === PAGE ? idOf(pageNotes(doc)[0] ?? ensurePageNote(doc)) : (names.get(name) ?? now.get(name) ?? name)
   const [from, to] = [resolve(line.from), resolve(line.to)]
   const id = newId()
-  const element = object({
-    type: "connector",
-    id,
-    index: "a0",
-    seed: randomSeed(),
-    source: { id: from },
-    target: { id: to },
-  })
+  const element = object({ type: "connector", id, index: "a0", seed: randomSeed(), ...CONNECTOR })
+  element.set("source", { id: from })
+  element.set("target", { id: to })
   elementsOf(doc)!.set(id, element)
   if (!line.label) return
   const [a, b] = [boxes(doc).get(from), boxes(doc).get(to)]

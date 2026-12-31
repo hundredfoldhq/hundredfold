@@ -55,6 +55,30 @@ Read back, every word is there and in the same order, but not always letter for 
 language's short name may differ, and a block with no rich form comes back inside a code fence. Sending back what `read_note`
 gave, unchanged, changes nothing in the note. The revision always stands for the text `read_note` gave, not for the text that was sent.
 
+## Where two readings were possible
+
+Each takes the one that loses nothing.
+
+| Case | What happens |
+| --- | --- |
+| a quote of several paragraphs | a quote for each, so that each has the bar. A list or code in a quote goes under the paragraph before it, where the editor draws it below the bar |
+| a quote or list item holding a table | kept whole as code. The editor holds tables in a card only; lists, code, quotes, headings, dividers, pictures and files it holds, so this is the only case |
+| a picture within a sentence | the characters, so that the sentence stays whole. A picture alone on its line is a picture |
+| a link with a title | the characters, so that the title's words stay |
+| a bare web or email address | a link, as other Markdown readers take it |
+| a line break within a paragraph | kept as a line break |
+| a numbered item that is also a task | a task |
+| a canvas block with more text after it | still the canvas block, when the note had one and the text holds just one |
+| a block the agent removed that somebody has written in since | kept |
+| a block the agent reworded that somebody has removed | put back, with the agent's words |
+| a block rewritten from end to end | the same block, when it is the only one of its kind that could be it |
+| words changed by the agent | replaced a whole word at a time, so that what somebody is still typing lands beside a new word and not inside it |
+| a caption or file name changed by both | both changes, as in running text |
+| an arrow to a card the agent removed | removed, unless somebody has written on it since |
+
+Words that are still on their way from a page when the agent's save removes their block, or makes it again as another kind,
+are not placed by the save. That is T026 and T031.
+
 ## The canvas block
 
 If the note has cards of its own, the body ends with one block. The page itself is the card `page`.

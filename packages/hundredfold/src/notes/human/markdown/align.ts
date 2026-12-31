@@ -57,9 +57,9 @@ const sides = (items: Item[]): Side[] => items.map((item, index) => ({ index, it
 
 /**
  * Past this many possible pairs, a note has been so largely rewritten that weighing them all would hold the gateway
- * up for seconds. What is left is then matched in order, one of a kind to the next of that kind.
+ * up for seconds (500 loose blocks against 500). What is left is then matched in order, one of a kind to the next of that kind.
  */
-const MOST_PAIRS = 1_500_000
+const MOST_PAIRS = 250_000
 
 function alikeInTurn(old: Side[], next: Side[]): [number, number][] {
   const waiting = new Map<string, number[]>()
