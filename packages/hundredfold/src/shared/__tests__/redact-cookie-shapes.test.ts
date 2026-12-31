@@ -302,8 +302,8 @@ describe("names and tokens after a colour code", () => {
         expect(out.match(/compiled a module/g)?.length).toBe(Math.ceil(at / 27) + Math.ceil(20_000 / 27));
       }
     }
-    // Longer than any part can be, with a code between it and its name.
-    expect(redactLargeText(`${ESC}[32mpassword${ESC}[0m: "${long.repeat(30)}"\nok`)).not.toContain("Zq9X");
+    // Further from its name than a part is long, with a code between them.
+    expect(redactLargeText(`${ESC}[32mpassword${ESC}[0m:${" ".repeat(40_000)}"${VALUE}"\nok`)).not.toContain(VALUE);
   });
 
   it("move on past a part that is shorter than the overlap", () => {
