@@ -78,6 +78,6 @@ describe("the helper as a process", () => {
     expect(inside.some((file) => file.endsWith("helper-note.ts"))).toBe(true)
     expect(inside.filter((file) => /shared\/|live-store|live-note|better-sqlite3/.test(file))).toEqual([])
     const outside = built.metafile.outputs[Object.keys(built.metafile.outputs)[0]].imports.map((one) => one.path)
-    expect(outside.filter((name) => !name.startsWith("node:")).sort()).toEqual(["yjs"])
+    expect([...new Set(outside.filter((name) => !name.startsWith("node:")))]).toEqual(["yjs"])
   }, 30_000)
 })

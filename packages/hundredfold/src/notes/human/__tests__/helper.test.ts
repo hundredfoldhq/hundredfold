@@ -213,9 +213,9 @@ async function loadedBy(note: LiveNote, by: Author): Promise<Y.Doc> {
 }
 
 describe("the time the helper gives one person, and one note", () => {
-  /** Every update to this note takes a quarter of the budget. */
+  /** Every update to this note takes a little under a quarter of the budget, so that the fifth goes past it. */
   const slow = (id: string): void => {
-    faults.takes = (message) => (message.kind === "apply" && message.note === id ? GUARD.budgetMs / 4 : 0)
+    faults.takes = (message) => (message.kind === "apply" && message.note === id ? GUARD.budgetMs / 4 - 100 : 0)
   }
 
   it("turns away whoever is past it, and nobody else", async () => {
