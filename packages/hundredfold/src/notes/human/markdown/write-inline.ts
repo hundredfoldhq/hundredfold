@@ -15,6 +15,8 @@ export interface InlineOptions {
   /** A heading and a table cell are one line. */
   oneLine?: boolean
   table?: boolean
+  /** Whether an address is one of the note's own files, which a link may have. */
+  isNoteFile?: (address: string) => boolean
 }
 
 type Escape = (text: string, all: string) => string
@@ -117,7 +119,7 @@ function attempt(delta: Delta, escape: Escape, options: InlineOptions): string {
 const loose = (text: string): string => text.split("\n").map((line) => line.trim()).join("\n").trim()
 
 /** Whether the written text, read on its own, is one paragraph with the same words. */
-function reads(markdown: string, delta: Delta, { oneLine }: InlineOptions): boolean {
+function reads(markdown: string, delta: Delta, { oneLine, isNoteFile }: InlineOptions): boolean {
   const root = fromMarkdown(markdown, {
     extensions: [gfm({ singleTilde: false }), math()],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
@@ -128,7 +130,7 @@ function reads(markdown: string, delta: Delta, { oneLine }: InlineOptions): bool
   const shown = (node: PhrasingContent): boolean =>
     node.type === "image" || node.type === "break" || (node.type === "text" && !node.value.trim())
   if (!oneLine && first.children.some((node) => node.type === "image") && first.children.every(shown)) return false
-  const source = { markdown, definitions: new Map(), consumed: new Set<never>(), quoted: new Set<never>() }
+  const source = { markdown, isNoteFile, definitions: new Map(), consumed: new Set<never>(), quoted: new Set<never>() }
   return loose(plain(inline(source, first.children))) === loose(plain(delta))
 }
 
@@ -146,4 +148,22 @@ export function writeInline(delta: Delta, options: InlineOptions = {}): string {
   if (check(first)) return first
   const second = attempt(inCode, heavy, options)
   return check(second) ? second : attempt([{ insert: text }], heavy, options)
+}
+
+/** What a reader takes for the words of a picture written with `alt` between its brackets. */
+function altOf(alt: string): string | null {
+  const root = fromMarkdown(`![${alt}](x)`, {
+    extensions: [gfm({ singleTilde: false }), math()],
+    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
+  })
+  const [first] = root.children
+  const image = first?.type === "paragraph" ? first.children[0] : undefined
+  return image?.type === "image" ? (image.alt ?? "") : null
+}
+
+/** A picture's caption or a file's name as the words of its line, escaped no more than it takes to read it back. */
+export function writeTitle(title: string): string {
+  const written = (text: string): string => text.replace(/\n/g, "&#10;").replace(/\r/g, "&#13;")
+  const light = written(title.replace(/[\\[\]]/g, "\\$&"))
+  return altOf(light) === title ? light : written(title.replace(/[!-/:-@[-`{-~]/g, "\\$&"))
 }

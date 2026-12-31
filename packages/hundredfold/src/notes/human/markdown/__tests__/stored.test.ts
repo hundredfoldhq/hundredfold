@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { findBreaks } from "../../repair.js"
 import { PAGE, splitCanvas } from "../canvas.js"
-import { judgeFiles } from "../files.js"
 import { appendToNote, BrokenNoteError, readNote, saveNote } from "../index.js"
 import { type NoteRead, noteFiles } from "../read.js"
 import { type Block, flatten } from "../types.js"
@@ -52,7 +51,7 @@ function sameShape(round: Round, was: NoteRead, part: string, markdown: string):
     isNoteFile: (address: string) => address in known,
     isAttachment: (address: string) => known[address]?.attachment === true,
   }
-  const read = flatten(parse(markdown, judgeFiles(was, [], [], parsing).before(part)))
+  const read = flatten(parse(markdown, parsing))
   const owners = part === PAGE ? was.page : was.cards[part]
   const owned = Object.entries(owners).map(([line, id]) => `${line} ${KIND[stored(doc).get(id)!.get("sys:flavour") as string]}`)
   const found = read.map(({ block: one }) => `${one.line} ${one.kind}`)
@@ -145,17 +144,24 @@ function play(seed: number): void {
   fail(changesNothingElse(round, (now) => reword(round, now)))
   fail(changesNothingElse(round, (now) => (now.markdown.includes("canvas") ? null : { markdown: `${now.markdown}\n\nat the end`, touched: [pageNoteId(doc)] })))
   let removed: string[] = []
+  let sent = ""
   fail(
     changesNothingElse(round, (now) => {
       const change = without(round, now)
       removed = change?.gone ?? []
+      sent = change?.markdown ?? ""
       return change && { markdown: change.markdown, touched: change.gone }
     }, true),
   )
   // One exception: a picture not yet given a source is not shown, and its caption is words, so it stays.
   const unshown = (id: string) => stored(doc).get(id)!.get("prop:sourceId") === "" && Boolean(stored(doc).get(id)!.get("prop:caption"))
-  // And it stays with what is in it.
-  const staying = new Set(removed.filter((id) => stored(doc).has(id) && unshown(id)).flatMap((id) => under(doc, id)))
+  // Another: a file whose address is still somewhere in what was sent.
+  const named = (id: string) => {
+    const source = String(stored(doc).get(id)!.get("prop:sourceId") ?? "")
+    return source !== "" && sent.includes(source.startsWith("https:") ? source : options.fileAddress(source))
+  }
+  // And each stays with what is in it.
+  const staying = new Set(removed.filter((id) => stored(doc).has(id) && (unshown(id) || named(id))).flatMap((id) => under(doc, id)))
   const left = removed.filter((id) => stored(doc).has(id) && !staying.has(id))
   fail(left.map((id) => `${id} was removed and is still there: ${JSON.stringify(plainly(stored(doc).get(id)))}`))
 }

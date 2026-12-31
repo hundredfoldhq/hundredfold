@@ -12,6 +12,8 @@ export interface Source {
   markdown: string
   /** In a table's cell a `\\|` is a pipe before anything else reads it. */
   cell?: boolean
+  /** Whether an address is one this note's own picture or file was given, which a link may then have. */
+  isNoteFile?: (address: string) => boolean
   /** Where each reference definition points, by its identifier. */
   definitions: Map<string, Definition>
   /** The definitions that live on in a link or a picture, and those something still points at in its characters. */
@@ -68,7 +70,8 @@ function unpiped(source: Source, node: PhrasingContent, delta: Delta): Delta {
 function link(source: Source, node: PhrasingContent, marks: Marks): Delta {
   if (node.type !== "link" && node.type !== "linkReference") return []
   const target = node.type === "link" ? node : source.definitions.get(node.identifier)
-  const address = target && !target.title ? linkAddress(target.url) : null
+  const own = (url: string): string | null => (source.isNoteFile?.(url) ? url : linkAddress(url))
+  const address = target && !target.title ? own(target.url) : null
   const linked = address === null ? [] : inline(source, node.children, { ...marks, link: address })
   if (linked.length) {
     if (node.type === "linkReference") source.consumed.add(target!)

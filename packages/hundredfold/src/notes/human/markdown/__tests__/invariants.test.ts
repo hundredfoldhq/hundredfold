@@ -197,7 +197,7 @@ function agent(round: Round, lines: Line[], log: string[]): { touched: Set<strin
       touch(...lines.splice(at, size))
     } else if (what === 1) {
       const subtree = lines.splice(at, size)
-      for (const one of subtree) if (one.id) moved.add(one.id)
+      subtree.flatMap((one) => one.id ?? []).forEach((id) => moved.add(id))
       const places = [...lines.keys(), lines.length].filter((i) => !lines[i]?.indent)
       const to = pick(dice, places)
       if (lines[to]) lines[to] = { ...lines[to], tight: false }
@@ -275,14 +275,17 @@ function play(seed: number): [string, string][] | null {
   const wrong: [string, string][] = []
   const fail = (name: string, detail = "") => wrong.push([name, `${detail}\n  ${context()}`])
 
-  const removed = new Set((saved.removed ?? []).map((one) => one.id))
+  const removed = new Set(saved.removed.map((one) => one.id))
+  /** A file stays while its address is sent, and one that goes is named. */
+  const file = (id: string, was: Before): void => {
+    const now = after.get(id)
+    if (!sent.includes(options.fileAddress(was.source))) {
+      if (!now && !removed.has(id)) fail("a file went unsaid", was.source)
+    } else if (now?.source !== was.source || now.flavour !== was.flavour) fail("a file went though its address was sent", was.source)
+  }
   for (const [id, was] of before) {
     const now = after.get(id)
-    if (was.source) {
-      if (sent.includes(options.fileAddress(was.source))) {
-        if (!now || now.source !== was.source || now.flavour !== was.flavour) fail("a file went though its address was sent", was.source)
-      } else if (!now && !removed.has(id)) fail("a file went unsaid", was.source)
-    }
+    if (was.source) file(id, was)
     if (now && now.flavour !== was.flavour && !touched.has(id)) fail("a block changed its kind", `${was.flavour} is ${now.flavour}`)
   }
 

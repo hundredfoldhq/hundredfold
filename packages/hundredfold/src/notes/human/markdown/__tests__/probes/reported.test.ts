@@ -227,7 +227,7 @@ describe("cases from a review", () => {
       first.delete(0, first.length)
       first.insert(0, label)
       const was = read(doc)
-      saveNote(doc, was, was.markdown.replace("L2", "L2 new").replace("Zed", "Zed2"), options)
+      saveNote(doc, was, was.markdown.replace(": L2", ": L2 new").replace("\nZed\n", "\nZed2\n"), options)
       expect(String(first)).toBe(label)
       expect(elements.size).toBe(2)
     },

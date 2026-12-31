@@ -8,11 +8,11 @@
  */
 import type * as Y from "yjs"
 import { ensurePageNote, ensureRoot, makeBlock, type Sources } from "./build.js"
-import { type CanvasBlock, PAGE, splitCanvas } from "./canvas.js"
+import { type CanvasBlock, splitCanvas } from "./canvas.js"
 import { type CanvasMerge, checkCanvas, mergeCanvas } from "./canvas-merge.js"
-import { type Judged, judgeFiles, type Part } from "./files.js"
 import { madeSince } from "./find-copy.js"
-import type { BroughtBack, MergeContext } from "./change.js"
+import type { BroughtBack, MergeContext, Removed } from "./change.js"
+import { mentions } from "./mentioned.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
 import { type FileAddresses, idOf, pageNotes } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
@@ -23,7 +23,7 @@ import { type Block, plain } from "./types.js"
 
 export { CanvasLineError } from "./canvas.js"
 export { BrokenNoteError } from "./sound.js"
-export { type BroughtBack } from "./change.js"
+export { type BroughtBack, type Removed } from "./change.js"
 export { type FileAddresses } from "./note.js"
 export { type NoteRead, readNote, revisionOf } from "./read.js"
 
@@ -59,7 +59,6 @@ const NOTHING_READ: NoteRead = {
   blocks: [],
   files: {},
   titles: {},
-  attached: [],
   listed: {},
   arrows: [],
 }
@@ -72,38 +71,42 @@ interface Change {
   addOnly: boolean
   /** The page's blocks, where they have been read already. */
   blocks?: Block[]
+  /** The whole text that was sent. */
+  markdown: string
 }
-
-/** The page's Markdown and each card's, as parts that are read by themselves. */
-const parts = ({ page, canvas }: Change["after"]): Part[] => [
-  { part: PAGE, text: page },
-  ...(canvas?.cards ?? []).map((card) => ({ part: card.name, text: card.text })),
-]
 
 export interface Saved {
   /** What had been taken out since the read and is back, with the words the writer changed. */
   broughtBack: BroughtBack[]
+  /** The files and pictures that went, for the answer to the writer. */
+  removed: Removed[]
 }
 
 /** Makes a change in one transaction, after making sure that all of it can be made. */
-function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given }: Change, options: WriteOptions): Saved {
-  // Files that are there now can be written for the first time, beside those there were.
-  const known = { ...read, files: { ...read.files, ...noteFiles(doc, options) } }
+function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markdown }: Change, options: WriteOptions): Saved {
   const { sources, parsing } = filesOf(doc, options, read.files)
-  const judged: Judged = judgeFiles(known, parts(before), parts(after), parsing)
   const tree = new Tree(doc)
-  const context: MergeContext = { tree, read, sources, since: madeSince(tree, read), broughtBack: [] }
+  const context: MergeContext = {
+    tree,
+    read,
+    sources,
+    since: madeSince(tree, read),
+    broughtBack: [],
+    removed: [],
+    files: options,
+    mentioned: mentions(markdown, [after.page, ...(after.canvas?.cards ?? []).map((card) => card.text)]),
+  }
   const canvas: CanvasMerge | null = after.canvas
-    ? { context, before: before.canvas, after: after.canvas, judged, addOnly }
+    ? { context, before: before.canvas, after: after.canvas, parsing, addOnly }
     : null
   if (canvas) checkCanvas(canvas)
-  const blocks = given ?? parse(after.page, judged.after(PAGE))
+  const blocks = given ?? parse(after.page, parsing)
   doc.transact(() => {
-    const old = claim(parse(before.page, judged.before(PAGE)), read.page)
+    const old = claim(parse(before.page, parsing), read.page)
     mergeBlocks(context, pageContainer(doc), old, blocks)
     if (canvas) mergeCanvas(canvas)
   }, options.origin)
-  return { broughtBack: context.broughtBack }
+  return { broughtBack: context.broughtBack, removed: context.removed }
 }
 
 /**
@@ -112,11 +115,11 @@ function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given }: Cha
  * when the note's blocks are no tree just now.
  */
 export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: WriteOptions): Saved {
-  if (markdown === read.markdown) return { broughtBack: [] }
+  if (markdown === read.markdown) return { broughtBack: [], removed: [] }
   assertSound(doc)
   const before = splitCanvas(read.markdown)
   const sent = splitCanvas(markdown, before.canvas !== null)
-  return change(doc, { read, before, after: sent, addOnly: false }, options)
+  return change(doc, { read, before, after: sent, addOnly: false, markdown }, options)
 }
 
 /** Adds at the end of the page, and to the canvas. Nothing is changed or removed. */
@@ -124,7 +127,7 @@ export function appendToNote(doc: Y.Doc, markdown: string, options: WriteOptions
   assertSound(doc)
   const sent = splitCanvas(markdown)
   const nothing = { page: "", canvas: null }
-  change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true }, options)
+  change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, markdown }, options)
 }
 
 /** A first heading that says what the title already says. */
@@ -140,14 +143,13 @@ export function writeNote(doc: Y.Doc, note: { title: string; markdown: string },
   if (sent.canvas) {
     const context = { tree: new Tree(doc), read: NOTHING_READ } as MergeContext
     const { parsing } = filesOf(doc, options)
-    const judged = judgeFiles(NOTHING_READ, [], [], parsing)
-    checkCanvas({ context, before: null, after: sent.canvas, judged, addOnly: true })
+    checkCanvas({ context, before: null, after: sent.canvas, parsing, addOnly: true })
   }
   doc.transact(() => {
     ensureRoot(doc, note.title)
     const card = ensurePageNote(doc)
     const nothing = { page: "", canvas: null }
-    change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, blocks }, options)
+    change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, blocks, markdown: note.markdown }, options)
     // The editor needs a line to type on.
     if (!blocks.length) {
       const line = { kind: "paragraph" as const, type: "text" as const, text: [], children: [] }

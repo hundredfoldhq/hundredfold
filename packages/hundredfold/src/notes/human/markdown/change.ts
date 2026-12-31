@@ -2,7 +2,7 @@
 import * as Y from "yjs"
 import { addBlock, FLAVOURS, type Sources } from "./build.js"
 import { findCopy, type Since } from "./find-copy.js"
-import { blocksOf, childIds, flavourOf, idOf, textOf, type YBlock } from "./note.js"
+import { blocksOf, childIds, type FileAddresses, flavourOf, idOf, textOf, type YBlock } from "./note.js"
 import type { NoteRead, ReadText } from "./read.js"
 import { mergeTable } from "./table-merge.js"
 import { mergeString, mergeText, type Target, target } from "./text-merge.js"
@@ -22,12 +22,24 @@ export interface BroughtBack {
   now: string
 }
 
+/** A file or picture that the save took out. */
+export interface Removed {
+  id: string
+  address: string
+  /** Its name, or its caption. */
+  title: string
+}
+
 export interface MergeContext {
   tree: Tree
   read: NoteRead
   sources: Sources
   since: Since
   broughtBack: BroughtBack[]
+  removed: Removed[]
+  files: FileAddresses
+  /** Whether what was sent has this address anywhere. */
+  mentioned: (address: string) => boolean
 }
 
 /** The words of a block that has them, as formatted text. */
@@ -95,23 +107,22 @@ const TITLES: Partial<Record<Block["kind"], [string, "caption" | "name"]>> = {
   file: ["prop:name", "name"],
 }
 
-function retitle(context: MergeContext, block: YBlock, before: Block, after: Block): void {
+function retitle(block: YBlock, before: Block, after: Block): void {
   const title = TITLES[before.kind]
   if (!title || !("address" in before) || !("address" in after)) return
   const [key, field] = title
   const [was, is] = [before, after].map((side) => String((side as unknown as Record<string, unknown>)[field]))
   if (was !== is) block.set(key, mergeString(was, String(block.get(key) ?? ""), is))
-  if (before.address !== after.address) block.set("prop:sourceId", context.sources.sourceOf(after.address))
 }
 
 /** Properties the writer changed, and only those: one that somebody else changed meanwhile stays. */
-function setProps(context: MergeContext, block: YBlock, before: Block, after: Block): void {
+function setProps(block: YBlock, before: Block, after: Block): void {
   const set: Put = (key, was, is) => {
     if (was !== is) block.set(key, is)
   }
   const props = PROPS[before.kind] as ((set: Put, before: Block, after: Block) => void) | undefined
   props?.(set, before, after)
-  retitle(context, block, before, after)
+  retitle(block, before, after)
 }
 
 function words(into: Target, read: ReadText, before: Block, after: Block, find: (words: string) => Y.Text | null): void {
@@ -147,7 +158,7 @@ function changeFound(context: MergeContext, found: YBlock, before: Block, after:
   const id = before.id!
   const turned = before.kind === after.kind ? null : turn(context, found, after)
   const block = turned?.block ?? found
-  if (!turned) setProps(context, block, before, after)
+  if (!turned) setProps(block, before, after)
   const text = textOf(block)
   const read = context.read.texts[id]
   if (text && read) {

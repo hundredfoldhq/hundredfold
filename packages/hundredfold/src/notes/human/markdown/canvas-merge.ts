@@ -6,10 +6,9 @@ import * as Y from "yjs"
 import { addNote, ensurePageNote, ensureSurface, makeBlock, newId, object, randomSeed } from "./build.js"
 import { type ArrowLine, type CanvasBlock, CanvasLineError, type CardLine, nameOf, PAGE } from "./canvas.js"
 import type { MergeContext } from "./change.js"
-import { claim, type Container, mergeBlocks, retitled, touched } from "./merge.js"
+import { claim, type Container, drop, mergeBlocks, named, retitled, touched } from "./merge.js"
 import { blocksOf, cardNotes, childrenOf, idOf, pageNotes, surfaceOf, type YBlock } from "./note.js"
-import type { Judged } from "./files.js"
-import { parse } from "./parse.js"
+import { parse, type ParseOptions } from "./parse.js"
 import { boxes, freeBox, heightFor, xywh } from "./place-card.js"
 import { namedArrows, type ReadArrow, wordsOf } from "./read.js"
 import { arrows, canvasWords, elementsOf } from "./surface.js"
@@ -20,8 +19,8 @@ export interface CanvasMerge {
   /** The canvas block that was read, or null when there was none. */
   before: CanvasBlock | null
   after: CanvasBlock
-  /** How each card's Markdown is read, as it was and as it is sent. */
-  judged: Judged
+  /** How each card's Markdown is read. */
+  parsing: ParseOptions
   /** Appended lines only add. */
   addOnly: boolean
 }
@@ -105,9 +104,9 @@ export function checkCanvas(merge: CanvasMerge): void {
 
 const cardContainer = (id: string): Container => ({ holders: () => [id], lastHolder: () => id })
 
-function fillCard(merge: CanvasMerge, note: YBlock, { name, text }: CardLine): void {
+function fillCard(merge: CanvasMerge, note: YBlock, { text }: CardLine): void {
   const { tree, sources } = merge.context
-  mergeBlocks(merge.context, cardContainer(idOf(note)), [], parse(text, merge.judged.after(name)))
+  mergeBlocks(merge.context, cardContainer(idOf(note)), [], parse(text, merge.parsing))
   // The editor needs a line to type on.
   if (childrenOf(tree.doc, note).length) return
   const line = { kind: "paragraph" as const, type: "text" as const, text: [], children: [] }
@@ -140,14 +139,14 @@ function changeCard(merge: CanvasMerge, card: CardLine, was: CardLine, names: Ma
     if (card.text) broughtBack(merge, card.name, addCard(merge, card, names))
     return
   }
-  const before = claim(parse(was.text, merge.judged.before(card.name)), merge.context.read.cards[card.name] ?? {})
-  mergeBlocks(merge.context, cardContainer(idOf(note)), before, parse(card.text, merge.judged.after(card.name)))
+  const before = claim(parse(was.text, merge.parsing), merge.context.read.cards[card.name] ?? {})
+  mergeBlocks(merge.context, cardContainer(idOf(note)), before, parse(card.text, merge.parsing))
 }
 
 /** Takes out everything a card holds, and the card. */
 function empty(merge: CanvasMerge, note: YBlock): void {
   for (const child of childrenOf(merge.context.tree.doc, note)) empty(merge, child)
-  merge.context.tree.remove(idOf(note))
+  drop(merge.context, note)
 }
 
 /** The arrows that joined a card taken out, but for those somebody has written on since. */
@@ -160,7 +159,11 @@ function dropArrows(merge: CanvasMerge, id: string): void {
   }
 }
 
-/** Takes out a card nobody has written in since. */
+/** Whether the card holds a file or picture whose address what was sent still has. */
+const holdsNamed = (merge: CanvasMerge, note: YBlock): boolean =>
+  named(merge.context, note) || childrenOf(merge.context.tree.doc, note).some((child) => holdsNamed(merge, child))
+
+/** Takes out a card nobody has written in since, and that holds no file still named. */
 function removeCard(merge: CanvasMerge, card: CardLine): void {
   const { tree, read } = merge.context
   const note = cardNamed(tree.doc, card.name)
@@ -169,7 +172,7 @@ function removeCard(merge: CanvasMerge, card: CardLine): void {
     const now = tree.block(id)
     return now !== undefined && retitled(now, read)
   })
-  if (captioned || touched(merge.context, note, true)) return broughtBack(merge, idOf(note), idOf(note))
+  if (captioned || holdsNamed(merge, note) || touched(merge.context, note, true)) return broughtBack(merge, idOf(note), idOf(note))
   const id = idOf(note)
   empty(merge, note)
   dropArrows(merge, id)

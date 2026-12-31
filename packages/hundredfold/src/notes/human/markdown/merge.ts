@@ -1,15 +1,18 @@
 /**
  * Merges what a writer changed in one container, the page or a card, into the note as it is now: blocks changed in
- * place, new ones put where they were written, moved ones moved, and removed ones removed unless somebody has
- * written in them since.
+ * place, new ones put where they were written, moved ones moved, and removed ones removed. What cannot be told
+ * loses nothing: a block with nowhere to go stays where it is, one somebody has written in since stays with all that
+ * is under it, and a file stays while what was sent has its address.
  */
 import type * as Y from "yjs"
 import { align, type Item } from "./align.js"
 import { changeBlock, type Changed, deltaFor, type MergeContext } from "./change.js"
-import { makeBlock } from "./build.js"
-import { type NoteRead, type ReadText, titleOf } from "./read.js"
-import { childIds, flavourOf, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
+import { FLAVOURS, makeBlock } from "./build.js"
+import { turnedInto } from "./find-copy.js"
+import { listings, type NoteRead, type ReadText, titleOf } from "./read.js"
+import { addressOf, childIds, flavourOf, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
 import { writtenSince } from "./text-merge.js"
+import type { Tree } from "./tree.js"
 import { type Block, flatten, plain } from "./types.js"
 import { entries } from "./ytext.js"
 
@@ -50,7 +53,8 @@ const wordsIn = (block: Block): string =>
 function item({ block, parent }: Flat[number]): Item {
   return {
     key: JSON.stringify([block.kind, ...says(block)]),
-    family: TEXT_KINDS.has(block.kind) ? "text" : block.kind,
+    // A file or picture is only ever the one at its address.
+    family: TEXT_KINDS.has(block.kind) ? "text" : "address" in block ? `${block.kind} ${block.address}` : block.kind,
     // A heading's level or a list's style is changed in place. Only a change of this makes a new block.
     kind: block.kind,
     style: block.kind === "paragraph" || block.kind === "list" ? block.type : "",
@@ -73,6 +77,10 @@ interface Merge {
   ids: Map<number, string>
   /** For each new item, the index of the one above it, or -1. */
   parents: number[]
+  /** New items that were to move and had nowhere to go. */
+  stayed: Set<number>
+  /** The blocks that nobody had moved before this merge began. */
+  settled: Set<string>
 }
 
 const present = (merge: Merge, id: string | undefined): id is string =>
@@ -103,23 +111,6 @@ function reparented(merge: Merge, j: number): boolean {
   return before === undefined || merge.old[before].block !== was
 }
 
-/** A block near `j` that stays where it is, to put it beside. */
-function stable(merge: Merge, j: number): string | undefined {
-  for (let k = j + 1; k < merge.next.length; k++) {
-    if (merge.parents[k] !== merge.parents[j] || !merge.pairs.has(k) || merge.moved.has(k)) continue
-    const id = merge.ids.get(k)
-    if (present(merge, id) && !reparented(merge, k)) return id
-  }
-  return undefined
-}
-
-function previous(merge: Merge, j: number): string | undefined {
-  for (let k = j - 1; k >= 0; k--) {
-    if (merge.parents[k] === merge.parents[j] && present(merge, merge.ids.get(k))) return merge.ids.get(k)
-  }
-  return undefined
-}
-
 /**
  * Up from a neighbour to the one that is directly under a wanted holder: a note can indent a block under another
  * where Markdown cannot say so. Nothing, if somebody has since moved the neighbour from under them all.
@@ -133,71 +124,144 @@ function climb(merge: Merge, from: string, holders: Set<string>): string | undef
   }
 }
 
-/** The nearest block written before `j` that still stands under a holder. */
-function earlier(merge: Merge, j: number, holders: Set<string>): string | undefined {
-  for (let k = j - 1; k >= 0; k--) {
-    const id = merge.ids.get(k)
-    const found = present(merge, id) ? climb(merge, id, holders) : undefined
-    if (found !== undefined) return found
-  }
-  return undefined
+/** The block that stands for the line `k`: its own, or what somebody has turned that into. */
+function standing(merge: Merge, k: number): string | undefined {
+  const id = merge.ids.get(k)
+  if (present(merge, id)) return id
+  const i = merge.pairs.get(k)
+  // What the writer moved is not where the block it was turned into still stands.
+  if (i === undefined || merge.moved.has(k) || reparented(merge, k)) return undefined
+  const { id: gone, kind } = merge.old[i].block
+  const { read, since } = merge.context
+  return turnedInto(since, read.texts[gone!]?.text ?? "", { gone: gone!, flavour: FLAVOURS[kind] })
 }
 
-/** Puts a block just after the one written before it, if that one is still under where it belongs. */
-function follow(merge: Merge, id: string, holders: Set<string>, before: string | undefined, after: string | undefined): boolean {
-  const { tree } = merge.context
-  const up = before === undefined ? undefined : climb(merge, before, holders)
-  if (up === undefined) return false
-  // Between two that stand together, however deep, it goes there.
-  const together = after !== undefined && tree.parentOf(after) === tree.parentOf(before!)
-  tree.beside(id, together ? before! : up, "after")
-  return true
-}
-
-/** The next block written after `j` that stays where it is, at whatever depth. */
-function following(merge: Merge, j: number): string | undefined {
-  for (let k = j + 1; k < merge.next.length; k++) {
-    const id = merge.pairs.has(k) && !merge.moved.has(k) ? merge.ids.get(k) : undefined
-    if (present(merge, id)) return id
+/** Whether it, and all it is under, are still listed where they were read. */
+function listedAsRead({ tree, read }: MergeContext, now: NoteRead["listed"], id: string): boolean {
+  for (let at = id; ; ) {
+    const [parent, was, is] = [tree.parentOf(at), read.listed[at], now[at]]
+    if (parent === undefined || was === undefined) return true
+    if (is[0] !== was[0] || is[1] !== was[1]) return false
+    at = parent
   }
-  return undefined
 }
 
 /**
- * A block whose holder somebody has taken out, or turned into another kind, goes just before what was written after
- * it, however deep that now stands, or else at the end: never above what took the holder's place.
+ * The blocks read that nobody has moved since, taken before this merge moves any: those listed where they were, and
+ * those lifted because their holder went.
  */
-function orphan(merge: Merge, j: number, holders: Set<string>, after: string | undefined): void {
-  const { tree } = merge.context
-  const later = after ?? following(merge, j)
-  if (later !== undefined && climb(merge, later, holders) !== undefined) tree.beside(merge.ids.get(j)!, later, "before")
-  else tree.push(merge.ids.get(j)!, merge.container.lastHolder())
+function unmoved(context: MergeContext, old: Flat): Set<string> {
+  const { tree } = context
+  const now = listings(tree.doc)
+  return new Set(
+    old.flatMap(({ block, parent }) => {
+      if (!tree.block(block.id!)) return []
+      const lifted = parent?.id !== undefined && !tree.block(parent.id)
+      return lifted || listedAsRead(context, now, block.id!) ? [block.id!] : []
+    }),
+  )
 }
 
-/** Puts a block beside a neighbour in what was written, or, with none, at the end of what it is under. */
-function beside(merge: Merge, j: number, before: string | undefined, after: string | undefined): void {
+/**
+ * The next line written after `j` that neither the writer nor anybody else has moved, at whatever depth, and not inside
+ * the block for `j`. One that somebody has moved would take what is put before it along.
+ */
+function following(merge: Merge, j: number): string | undefined {
+  const moving = merge.ids.get(j)!
+  for (let k = j + 1; k < merge.next.length; k++) {
+    if (!merge.pairs.has(k) || merge.moved.has(k) || reparented(merge, k)) continue
+    const id = standing(merge, k)
+    if (id === undefined || merge.context.tree.holds(moving, id)) continue
+    // What a line was turned into stands where the line did.
+    if (id !== merge.ids.get(k) || stillThere(merge, k)) return id
+  }
+  return undefined
+}
+
+/** Whether nobody had moved what line `k` was read from. This merge may since have turned it into a new block. */
+const stillThere = (merge: Merge, k: number): boolean => merge.settled.has(merge.old[merge.pairs.get(k)!].block.id!)
+
+/** Whether somebody has moved the line since it was read, and this merge has not put it where it was written. */
+const dragged = (merge: Merge, k: number, id: string): boolean =>
+  id === merge.ids.get(k) && merge.pairs.has(k) && !merge.moved.has(k) && !reparented(merge, k) && !stillThere(merge, k)
+
+/** A move to make once the block has left where it is. */
+type Move = () => unknown
+
+/** What a block that is being placed may go by. */
+interface Around {
+  /** The block it was written under, where that is there. */
+  above: string | undefined
+  /** What it is put directly under: that block, or the cards of its container. */
+  holders: Set<string>
+  /** The next line that stays where it is. */
+  next: string | undefined
+}
+
+/** The move that puts it after the line `k`, if that line can be gone by. */
+function behind(merge: Merge, j: number, k: number, isNew: boolean, { above, holders, next }: Around): Move | undefined {
   const { tree } = merge.context
   const id = merge.ids.get(j)!
-  const above = merge.ids.get(merge.parents[j])
+  const line = merge.stayed.has(k) ? undefined : standing(merge, k)
+  if (line === undefined || tree.holds(id, line)) return undefined
+  if (line === above) return () => tree.insert(id, above, 0)
+  // A block that is there already does not follow one somebody else has dragged away: that one is no landmark.
+  if (!isNew && above === undefined && dragged(merge, k, line)) return undefined
+  const beside = climb(merge, line, holders)
+  return beside === undefined ? undefined : between(tree, id, { line, beside, next })
+}
+
+/** Just after the line, or, between two that stand together, however deep, there. */
+function between(tree: Tree, id: string, { line, beside, next }: { line: string; beside: string; next?: string }): Move {
+  const holder = next === undefined ? undefined : tree.parentOf(next)
+  if (holder !== undefined && holder === tree.parentOf(line)) return () => tree.beside(id, line, "after")
+  if (next !== undefined && holder === line) return () => tree.beside(id, next, "before")
+  return () => tree.beside(id, beside, "after")
+}
+
+/**
+ * Where it goes when nothing written before it is there: before what comes after. With neither, what is new or written
+ * first goes first; where nothing at all was read, the text is only added, after what is there.
+ */
+function unled(merge: Merge, j: number, isNew: boolean, { above, holders, next }: Around): Move | null {
+  const { tree } = merge.context
+  const id = merge.ids.get(j)!
+  const later = next === undefined ? undefined : climb(merge, next, holders)
+  if (later !== undefined) return () => tree.beside(id, later, "before")
+  if (!isNew && j > 0) return null
+  const [first] = holders
+  if (first !== undefined && merge.old.length) return () => tree.insert(id, first, 0)
+  return () => tree.push(id, above ?? merge.container.lastHolder())
+}
+
+/** Where the block written as `j` goes, or nothing when it has nowhere to. */
+function spot(merge: Merge, j: number, isNew: boolean): Move | null {
+  const { tree } = merge.context
+  const id = merge.ids.get(j)!
+  const up = merge.parents[j]
+  const above = present(merge, merge.ids.get(up)) ? merge.ids.get(up) : undefined
+  // What a block that is there already was put under has gone, or is now inside it.
+  if (!isNew && up >= 0 && (above === undefined || tree.holds(id, above))) return null
   const holders = new Set(above === undefined ? merge.container.holders() : [above])
-  if (follow(merge, id, holders, before, after)) return
-  if (above === undefined && merge.parents[j] >= 0) return orphan(merge, j, holders, after)
-  const next = after === undefined ? undefined : climb(merge, after, holders)
-  if (next !== undefined) return tree.beside(id, next, "before")
-  // With nothing above it to go under, it follows whatever was written before it.
-  const last = above === undefined ? earlier(merge, j, holders) : undefined
-  if (last !== undefined) tree.beside(id, last, "after")
-  else tree.push(id, above ?? merge.container.lastHolder())
+  const around = { above, holders, next: following(merge, j) }
+  // From the line itself: one put back goes after what somebody turned it into.
+  for (let k = j; k >= 0; k--) {
+    const move = behind(merge, j, k, isNew, around)
+    if (move) return move
+  }
+  return unled(merge, j, isNew, around)
 }
 
-function place(merge: Merge, j: number): void {
-  const { tree } = merge.context
-  const id = merge.ids.get(j)!
-  const [before, after] = [previous(merge, j), stable(merge, j)]
-  // Never under itself, whatever the two trees make of each other.
-  if ([before ?? after, merge.ids.get(merge.parents[j])].some((other) => other !== undefined && tree.holds(id, other))) return
-  tree.detach(id)
-  beside(merge, j, before, after)
+/**
+ * Puts a block after the nearest earlier line still there, under what it was written under, and never at the end of
+ * the note unless that is where that line is. A new block always has somewhere to go. One that is there already and
+ * has not stays where it is.
+ */
+function place(merge: Merge, j: number, isNew: boolean): void {
+  const move = spot(merge, j, isNew)
+  if (!move) return void merge.stayed.add(j)
+  merge.context.tree.detach(merge.ids.get(j)!)
+  move()
 }
 
 /** Puts in what is new and moves what was moved, in the order it was written, so what is above is there first. */
@@ -210,8 +274,8 @@ function arrange(merge: Merge, gone: Set<number>): void {
       // One that was read and has no block now was taken out by somebody since.
       const read = merge.pairs.get(j)
       if (read !== undefined) merge.context.broughtBack.push({ was: merge.old[read].block.id!, now: made })
-      place(merge, j)
-    } else if (merge.moved.has(j) || reparented(merge, j)) place(merge, j)
+      place(merge, j, true)
+    } else if (merge.moved.has(j) || reparented(merge, j)) place(merge, j, false)
   })
 }
 
@@ -271,18 +335,44 @@ export function retitled(block: YBlock, read: NoteRead): boolean {
   return title !== null && title !== (read.titles[idOf(block)] ?? "")
 }
 
-/** Takes out what the writer removed, but for what somebody has written in since, which the writer is told of. */
+/** The address of a file or picture, or nothing for any other block and for one with no source. */
+const addressIn = (context: MergeContext, block: YBlock): string =>
+  titleOf(block) === null ? "" : addressOf(block, context.files)
+
+/** Whether it is a file or picture whose address what was sent still has. */
+export function named(context: MergeContext, block: YBlock): boolean {
+  const address = addressIn(context, block)
+  return address !== "" && context.mentioned(address)
+}
+
+/** Takes a block out, and says so where it was a file or a picture. */
+export function drop(context: MergeContext, block: YBlock): void {
+  const address = addressIn(context, block)
+  if (address) context.removed.push({ id: idOf(block), address, title: titleOf(block)! })
+  context.tree.remove(idOf(block))
+}
+
+/**
+ * Takes out what the writer removed. One somebody has written in since, or a file still named in what was sent, stays
+ * with everything under it, and the writer is told.
+ */
 function takeOut(merge: Merge): void {
   const { context } = merge
-  const kept = new Set(merge.pairs.values())
-  for (let i = merge.old.length - 1; i >= 0; i--) {
-    if (kept.has(i)) continue
-    const was = merge.old[i].block
-    const block = context.tree.block(was.id!)
-    if (!block) continue
-    clearEmpty(context, block)
-    if (retitled(block, context.read) || touched(context, block)) context.broughtBack.push({ was: was.id!, now: was.id! })
-    else context.tree.remove(was.id!)
+  const { tree, read } = context
+  const paired = new Set(merge.pairs.values())
+  const removed = merge.old.flatMap(({ block }, i) => (!paired.has(i) && tree.block(block.id!) ? [block.id!] : []))
+  // All decided before any is taken out, so that what is under a kept one is all still there.
+  const kept = removed.filter((id) => {
+    const block = tree.block(id)!
+    return named(context, block) || retitled(block, read) || touched(context, block)
+  })
+  const stays = new Set(removed.filter((id) => kept.some((other) => tree.holds(other, id))))
+  for (const id of removed.reverse()) {
+    if (stays.has(id)) context.broughtBack.push({ was: id, now: id })
+    else {
+      clearEmpty(context, tree.block(id)!)
+      drop(context, tree.block(id)!)
+    }
   }
 }
 
@@ -299,7 +389,8 @@ export function mergeBlocks(context: MergeContext, container: Container, before:
   const index = new Map(next.map(({ block }, j) => [block, j]))
   const { pairs, moved } = align(old.map(item), next.map(item))
   const parents = next.map(({ parent }) => (parent ? index.get(parent)! : -1))
-  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map() }
+  const settled = unmoved(context, old)
+  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map(), stayed: new Set(), settled }
   const gone = changeKept(merge)
   arrange(merge, gone)
   takeOut(merge)

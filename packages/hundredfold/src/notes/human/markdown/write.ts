@@ -1,5 +1,5 @@
 /** Note blocks as Markdown, with the block each line belongs to. */
-import { destination, writeInline } from "./write-inline.js"
+import { destination, type InlineOptions, writeInline, writeTitle } from "./write-inline.js"
 import { NOTHING } from "./parse.js"
 import { type Block, type Delta, plain } from "./types.js"
 
@@ -55,17 +55,16 @@ function sameList(before: Block, after: Block): boolean {
 }
 
 /** A first child that would be read as the holder's own words. */
-const readsAsWords = (block: Block | undefined): boolean =>
-  block?.kind === "file" || (block?.kind === "paragraph" && block.type === "text")
+const readsAsWords = (block: Block | undefined): boolean => block?.kind === "paragraph" && block.type === "text"
 
-function quote(block: Block & { kind: "paragraph" }): Line[] {
-  let own = writeInline(block.text)
+function quote(block: Block & { kind: "paragraph" }, files: InlineOptions): Line[] {
+  let own = writeInline(block.text, files)
   if (!own && readsAsWords(block.children[0])) own = PLACEHOLDER
   const head = owned(own.split("\n"), block.id)
   // A quote with no words of its own has one empty line before what it holds.
   const rest = numbered(block.children).flatMap(({ block: child, number }, i) => [
     ...(own || i > 0 ? [{ text: "" }] : []),
-    ...writeBlock(child, number),
+    ...writeBlock(child, files, number),
   ])
   return indent([...head, ...rest], "> ").map((line) => (line.text ? line : { ...line, text: ">" }))
 }
@@ -75,10 +74,10 @@ function marker(block: Block & { kind: "list" }, number: number): string {
   return block.type === "todo" ? `- [${block.checked ? "x" : " "}] ` : "- "
 }
 
-function item(block: Block & { kind: "list" }, number: number): Line[] {
+function item(block: Block & { kind: "list" }, files: InlineOptions, number: number): Line[] {
   const mark = marker(block, number)
   const width = block.type === "todo" ? 2 : mark.length
-  let own = writeInline(block.text)
+  let own = writeInline(block.text, files)
   // A box typed as words would make a task of an item that is none.
   if (block.type !== "todo") own = own.replace(/^\[(?=[ xX]\](\s|$))/, "\\[")
   // A task needs words to be one, and words under an empty item would be taken for its own.
@@ -89,9 +88,9 @@ function item(block: Block & { kind: "list" }, number: number): Line[] {
     // The line above is words, a picture or the like, unless it is an item with nothing under it.
     const before = block.children[i - 1]
     const afterWords = before ? !(before.kind === "list" && !before.children.length) : own !== ""
-    const tight = child.kind === "list" && (!afterWords || followsWords(child, number))
+    const tight = child.kind === "list" && (!afterWords || followsWords(child, files, number))
     const gap = tight || (!own && i === 0) ? [] : [{ text: "" }]
-    return [...gap, ...writeBlock(child, number)]
+    return [...gap, ...writeBlock(child, files, number)]
   })
   return [...head, ...indent(rest, " ".repeat(width))]
 }
@@ -100,8 +99,8 @@ function item(block: Block & { kind: "list" }, number: number): Line[] {
  * Whether a list that starts with this item can follow words with no blank line between. An empty item and a number
  * other than 1 cannot: a lone `-` would make a heading of the words, and the rest would be read as more of them.
  */
-const followsWords = (block: Block, number: number): boolean =>
-  block.kind === "list" && (block.type === "todo" || (writeInline(block.text) !== "" && (block.type !== "numbered" || number === 1)))
+const followsWords = (block: Block, files: InlineOptions, number: number): boolean =>
+  block.kind === "list" && (block.type === "todo" || (writeInline(block.text, files) !== "" && (block.type !== "numbered" || number === 1)))
 
 /** Each block with the number it shows, if it is a numbered item: its own, or one more than the item before. */
 function numbered(blocks: Block[]): { block: Block; number: number }[] {
@@ -121,49 +120,51 @@ function code(block: Block & { kind: "code" }): Line[] {
   return owned([fence + info, ...(block.code === "" ? [] : block.code.split(/\r\n|\r|\n/)), fence], block.id)
 }
 
-function row(cells: Delta[]): string {
-  return `| ${cells.map((cell) => writeInline(cell, { oneLine: true, table: true })).join(" | ")} |`
+function row(cells: Delta[], files: InlineOptions): string {
+  return `| ${cells.map((cell) => writeInline(cell, { ...files, oneLine: true, table: true })).join(" | ")} |`
 }
 
-function table(block: Block & { kind: "table" }): Line[] {
+function table(block: Block & { kind: "table" }, files: InlineOptions): Line[] {
   const [head, ...rest] = block.rows
-  return owned([row(head), `| ${head.map(() => "---").join(" | ")} |`, ...rest.map(row)], block.id)
+  const rows = rest.map((cells) => row(cells, files))
+  return owned([row(head, files), `| ${head.map(() => "---").join(" | ")} |`, ...rows], block.id)
 }
 
-function paragraph(block: Block & { kind: "paragraph" }): Line[] {
-  if (block.type === "quote") return quote(block)
-  if (block.type === "text") return owned(writeInline(block.text).split("\n"), block.id)
+function paragraph(block: Block & { kind: "paragraph" }, files: InlineOptions): Line[] {
+  if (block.type === "quote") return quote(block, files)
+  if (block.type === "text") return owned(writeInline(block.text, files).split("\n"), block.id)
   // A closing run of # would be taken as the heading's own.
-  const text = writeInline(block.text, { oneLine: true }).replace(/(^|\s)(#+)$/, "$1\\$2")
+  const text = writeInline(block.text, { ...files, oneLine: true }).replace(/(^|\s)(#+)$/, "$1\\$2")
   return owned([`${"#".repeat(Number(block.type[1]))} ${text}`.trimEnd()], block.id)
 }
 
-function writeBlock(block: Block, number = 0): Line[] {
+function writeBlock(block: Block, files: InlineOptions, number = 0): Line[] {
   switch (block.kind) {
     case "paragraph":
-      return paragraph(block)
+      return paragraph(block, files)
     case "list":
-      return item(block, number)
+      return item(block, files, number)
     case "code":
       return code(block)
     case "table":
-      return table(block)
+      return table(block, files)
     case "divider":
       return owned(["---"], block.id)
-    case "image": {
-      const caption = block.caption.replace(/[\\[\]]/g, "\\$&").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;")
-      return owned([`![${caption}](${destination(block.address)})`], block.id)
+    // A file is written as a picture is, so that a link is never taken for one: the address says which it is.
+    case "image":
+    case "file": {
+      const title = block.kind === "image" ? block.caption : block.name
+      return owned([`![${writeTitle(title)}](${destination(block.address)})`], block.id)
     }
-    case "file":
-      return owned([`[${writeInline([{ insert: block.name }], { oneLine: true })}](${destination(block.address)})`], block.id)
   }
 }
 
-export function write(blocks: Block[]): Written {
+/** `files` says which addresses are the note's own, so that links to them are written as links. */
+export function write(blocks: Block[], files: InlineOptions = {}): Written {
   const all: Line[] = []
   numbered(writable(blocks)).forEach(({ block, number }, i, list) => {
     if (i > 0 && !sameList(list[i - 1].block, block)) all.push({ text: "" })
-    all.push(...writeBlock(block, number))
+    all.push(...writeBlock(block, files, number))
   })
   const owners: Record<number, string> = {}
   all.forEach((line, i) => {

@@ -596,8 +596,8 @@ describe("what a review found", () => {
     const was = read(server)
     expect(saveNote(server, was, was.markdown.replace("report.pdf", "final.pdf"), options).broughtBack).toEqual([])
     expect(file.get("prop:name")).toBe("final.pdf")
-    edit(server, () => "Zed\n\n[final.pdf](/api/human-notes/n1/files/src1)")
-    expect(read(server).markdown).toBe("Zed\n\n[final.pdf](/api/human-notes/n1/files/src1)")
+    edit(server, () => "Zed\n\n![final.pdf](/api/human-notes/n1/files/src1)")
+    expect(read(server).markdown).toBe("Zed\n\n![final.pdf](/api/human-notes/n1/files/src1)")
     expect([...stored(server).values()].filter((block) => block.get("sys:flavour") === "affine:attachment")).toHaveLength(1)
   })
 

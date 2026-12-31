@@ -58,8 +58,6 @@ export interface NoteRead {
   files: Record<string, { source: string; attachment: boolean; name: string }>
   /** Each picture's caption and file's name, by block, as stored: Markdown does not give every character back. */
   titles: Record<string, string>
-  /** The blocks that were attached files: a line written from one is that file, and no other line is. */
-  attached: string[]
   /** The id of the entry that listed each block under its parent, which says where it was after it has gone. */
   listed: Record<string, [client: number, clock: number]>
   arrows: ReadArrow[]
@@ -108,7 +106,8 @@ export function titleOf(block: YBlock): string | null {
   return flavour === "affine:attachment" ? String(block.get("prop:name") ?? "") : null
 }
 
-function listings(doc: Y.Doc): NoteRead["listed"] {
+/** The id of the entry that lists each block under its parent now. */
+export function listings(doc: Y.Doc): NoteRead["listed"] {
   const found: NoteRead["listed"] = {}
   for (const block of blocksOf(doc).values()) {
     const children = childIds(block)
@@ -120,7 +119,7 @@ function listings(doc: Y.Doc): NoteRead["listed"] {
 /** One container's blocks as Markdown, with their texts noted. */
 function part(doc: Y.Doc, blocks: Block[], into: NoteRead): Written {
   for (const { block } of flatten(blocks)) blockTexts(doc, block, into)
-  return write(blocks)
+  return write(blocks, { isNoteFile: (address) => Object.hasOwn(into.files, address) })
 }
 
 /** Arrows with the names the canvas block uses: the page's cards all go by one. */
@@ -159,11 +158,10 @@ function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlo
 
 export function readNote(doc: Y.Doc, files: FileAddresses): NoteRead {
   assertSound(doc)
-  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], files: {}, titles: {}, attached: [], listed: {}, arrows: [] }
+  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], files: {}, titles: {}, listed: {}, arrows: [] }
   read.blocks = [...blocksOf(doc).keys()]
   read.listed = listings(doc)
   read.files = noteFiles(doc, files)
-  read.attached = [...blocksOf(doc)].flatMap(([id, block]) => (flavourOf(block) === "affine:attachment" ? [id] : []))
   read.titles = Object.fromEntries(
     [...blocksOf(doc)].flatMap(([id, block]) => {
       const title = titleOf(block)

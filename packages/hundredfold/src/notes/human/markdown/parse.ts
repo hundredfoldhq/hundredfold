@@ -18,18 +18,8 @@ export const NOTHING = "\u200B"
 export interface ParseOptions {
   /** Whether an address is one this note's own picture or file was given. */
   isNoteFile?: (address: string) => boolean
-  /** Whether it is one of the note's attached files. */
+  /** Whether it is one of the note's attached files, which is written as a picture is. */
   isAttachment?: (address: string) => boolean
-  /** Whether a line that is only a link to one is that file. Without this, such a line is words. */
-  isFileLine?: (link: FileLink) => boolean
-}
-
-export interface FileLink {
-  /** Where the link stands in the Markdown, both from 1. */
-  line: number
-  at: number
-  address: string
-  name: string
 }
 
 interface Context extends Source, ParseOptions {
@@ -57,38 +47,24 @@ function imageTarget(context: Context, node: PhrasingContent): Definition | null
   return node.type === "imageReference" ? (context.definitions.get(node.identifier) ?? null) : null
 }
 
-/** A picture the note can show: one on the internet, or one of its own. */
+const showable = (context: Context, url: string): boolean => isRemotePicture(url) || context.isNoteFile?.(url) === true
+
+/** A picture the note can show, one on the internet or one of its own, or one of its attached files. */
 function picture(context: Context, node: PhrasingContent): Block | null {
   const target = imageTarget(context, node)
-  if (!target || (target.title ?? "") !== "") return null
-  if (!isRemotePicture(target.url) && !context.isNoteFile?.(target.url)) return null
+  if (!target || (target.title ?? "") !== "" || !showable(context, target.url)) return null
   const caption = (node as { alt?: string | null }).alt ?? ""
   if (node.type === "imageReference") context.consumed.add(target)
-  return { kind: "image", address: target.url, caption, line: node.position!.start.line, children: [] }
-}
-
-/** A link to one of the note's own attached files, which may or may not stand for the file. */
-function fileLink(context: Context, node: PhrasingContent): FileLink | null {
-  if (node.type !== "link" || node.title || !context.isAttachment?.(node.url)) return null
-  const { line, column: at } = node.position!.start
-  return { line, at, address: node.url, name: plain(inline(context, node.children)) }
+  const at = { address: target.url, line: node.position!.start.line, children: [] }
+  return context.isAttachment?.(target.url) ? { kind: "file", name: caption, ...at } : { kind: "image", caption, ...at }
 }
 
 const blank = (child: PhrasingContent): boolean => (child.type === "text" && child.value.trim() === "") || child.type === "break"
 
-/**
- * A paragraph that is nothing but pictures and, where `files` may stand, files, one to a line or side by side, or
- * null.
- */
-function pictures(context: Context, node: Paragraph, files = true): Block[] | null {
-  const found = node.children
-    .filter((child) => !blank(child))
-    .map((child) => picture(context, child) ?? (files ? fileLink(context, child) : null))
-  // A line is asked about only when the whole paragraph could be read this way.
-  if (!found.length || !found.every((one) => one !== null && ("kind" in one || context.isFileLine?.(one)))) return null
-  return found.map((one) =>
-    "kind" in one! ? one : { kind: "file", address: one!.address, name: one!.name, line: one!.line, children: [] },
-  )
+/** A paragraph that is nothing but pictures and files, one to a line or side by side, or null. */
+function pictures(context: Context, node: Paragraph): Block[] | null {
+  const found = node.children.filter((child) => !blank(child)).map((child) => picture(context, child))
+  return found.length && found.every((one) => one !== null) ? (found as Block[]) : null
 }
 
 function paragraph(context: Context, node: Paragraph, type: "text" | "quote"): Block[] {
@@ -125,8 +101,7 @@ const listType = (list: List, node: ListItem): ListType => {
 function item(context: Context, list: List, node: ListItem, index: number): Block {
   if (holdsTable(node)) return kept(context, node)
   const [first, ...rest] = node.children
-  // An item's first line is never a file: one under an item with no words has a placeholder above it.
-  const own = first?.type === "paragraph" && !pictures(context, first, false) ? first : null
+  const own = first?.type === "paragraph" && !pictures(context, first) ? first : null
   const type = listType(list, node)
   return {
     kind: "list",

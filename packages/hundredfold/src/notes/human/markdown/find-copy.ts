@@ -78,6 +78,12 @@ function inPlace({ tree, listed }: Since, id: string, from: From): boolean {
 
 const once = (all: string, words: string): boolean => all.indexOf(words) === all.lastIndexOf(words)
 
+/** The block somebody has turned a gone one into: made since, of another kind, with its words, where it was. */
+export function turnedInto(since: Since, words: string, from: { gone: string; flavour: string }): string | undefined {
+  const found = words ? since.made.get(words) : undefined
+  return found && inPlace(since, found.id, from) ? found.id : undefined
+}
+
 /**
  * The block made since the read that `words` have gone to: all of its text and exactly these words, long enough not
  * to be chance, read once, standing once in the note, and put where the editor would have put them.
