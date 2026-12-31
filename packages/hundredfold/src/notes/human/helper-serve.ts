@@ -5,7 +5,7 @@
  */
 import { Worker } from "node:worker_threads"
 import { Engine, type EngineOptions } from "./helper-engine.js"
-import { CPU_ALLOWANCE_MS, type ToHelper } from "./helper-protocol.js"
+import { CPU_ALLOWANCE_MS, type FromHelper, type ToHelper } from "./helper-protocol.js"
 
 /** In the thread: kills the process once the main thread's message, begun at `begun[0]`, is past the allowance. */
 const WATCH = `
@@ -32,20 +32,36 @@ function watchdog(allowance: number): { begin(): void; end(): void } {
   }
 }
 
-/** Serves the gateway that started this process, until it lets go of it. */
+/**
+ * Serves the gateway that started this process, until it lets go of it. A message is begun only once the answer to the
+ * one before has gone: a long answer is sent in pieces, which work on the next would hold back, and the gateway would
+ * take the one it lacks for what the helper is at.
+ */
 export function serve(options: EngineOptions = {}): void {
   const watch = watchdog(Number(process.argv[2]) || CPU_ALLOWANCE_MS)
   const engine = new Engine((log) => void process.send!({ log }), options)
-  process.on("message", (message: ToHelper & { id: number }) => {
+  const taken: (ToHelper & { id: number })[] = []
+  let busy = true
+  const send = (from: FromHelper): void => void process.send!(from, undefined, undefined, () => next())
+  const next = (): void => {
+    const message = taken.shift()
+    busy = !!message
+    if (!message) return
     watch.begin()
     const answer = engine.answer(message.id, message)
     watch.end()
     try {
-      process.send!(answer)
+      send(answer)
     } catch (error) {
       // Work whose result cannot cross to the gateway: answered all the same, so that nothing waits for it.
-      process.send!({ id: answer.id, ms: answer.ms, heap: answer.heap, failed: String(error) })
+      send({ id: answer.id, ms: answer.ms, heap: answer.heap, failed: String(error) })
     }
+  }
+  process.on("message", (message: ToHelper & { id: number }) => {
+    taken.push(message)
+    if (!busy) next()
   })
   process.on("disconnect", () => process.exit(0))
+  // What ends the helper from here on is something it was asked to do.
+  send({ ready: true })
 }

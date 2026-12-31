@@ -14,6 +14,7 @@ serve({
         for (;;) kept.push(new Array(100_000).fill(kept.length))
       },
       environment: () => Object.keys(process.env).sort(),
+      long: () => new Uint8Array(8_000_000),
     },
     writes: WORKS.writes,
   },

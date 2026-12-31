@@ -3,8 +3,9 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
+import { logger } from "../../../shared/logger.js"
 import { forkHelper } from "../helper-host.js"
 import { createLiveNotes, type LiveNote, type LiveNotes, type NamedRead } from "../live.js"
 import { addNoteRow, PERSON, yes } from "./live-world.js"
@@ -59,6 +60,22 @@ describe("the helper as a process", () => {
       await expect(bad.read(PERSON, named(work), yes)).resolves.toEqual({ refused: "busy" })
       await expect(copy(good)).resolves.toHaveProperty("result")
     })
+  }, 60_000)
+
+  it("is not ended at one note while the long answer about the note before is still on its way", async () => {
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    let good = ""
+    await withHelper(async (_live, open) => {
+      const [sound, bad] = [open(), open()]
+      good = sound.id
+      await expect(copy(sound)).resolves.toHaveProperty("result")
+      await expect(copy(bad)).resolves.toHaveProperty("result")
+      const answers = [sound.read(PERSON, named("long"), yes), bad.read(PERSON, named("spin"), yes)]
+      await expect(answers[0]).resolves.toHaveProperty("result")
+      await expect(answers[1]).resolves.toEqual({ refused: "busy" })
+    })
+    expect(warn.mock.calls.filter(([line]) => String(line).includes(`ended at note ${good}`))).toEqual([])
   }, 60_000)
 
   it("is given none of the gateway's environment", async () => {

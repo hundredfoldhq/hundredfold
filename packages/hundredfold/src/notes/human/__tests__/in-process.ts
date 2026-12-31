@@ -88,6 +88,7 @@ function running(options: EngineOptions & Faults): Running {
     listen(message, gone) {
       hear = message
       ended = gone
+      queueMicrotask(() => void (over || hear({ ready: true })))
     },
     kill: () => end("killed"),
     end,

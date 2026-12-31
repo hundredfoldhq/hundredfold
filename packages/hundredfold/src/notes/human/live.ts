@@ -29,6 +29,8 @@ export type * from "./live-types.js"
 
 /** What the documents one person's connections hold open may take, as stored. */
 const MAX_OPEN_BYTES = 64 * 1024 * 1024
+/** A heap that is high stays so until it is collected: notes are not dropped again for that for this long. */
+const RELIEVE_EVERY_MS = 10_000
 /** How long the helper runs with no note open. */
 const IDLE_MS = 10_000
 
@@ -42,7 +44,7 @@ class Hold implements LiveNote {
   private released = false
   private readonly off = new Set<() => void>()
 
-  constructor(private readonly held: Note, private readonly openFor: (person: string) => number) {
+  constructor(private readonly held: Note) {
     held.hold()
   }
 
@@ -63,11 +65,8 @@ class Hold implements LiveNote {
   stateVector = async (by: Author): Promise<{ stateVector: Uint8Array } | { refused: Refusal }> => this.note.stateOf(by)
 
   diff = async (by: Author, may: () => boolean, stateVector?: Uint8Array):
-    Promise<{ update: Uint8Array; stateVector: Uint8Array } | { refused: Refusal }> => {
-    const person = nameOf(by)
-    if (!this.note.listensFor(person) && this.openFor(person) > MAX_OPEN_BYTES) return { refused: "spent" }
-    return this.note.diff(by, may, stateVector)
-  }
+    Promise<{ update: Uint8Array; stateVector: Uint8Array } | { refused: Refusal }> =>
+    this.note.diff(by, may, stateVector)
 
   listen(listener: Listener, by?: Author): () => void {
     const off = this.note.listen(listener, by)
@@ -96,11 +95,24 @@ class Hold implements LiveNote {
   }
 }
 
+/** The quietest quarter of those the helper holds. The newest is the one at hand. */
+function shedQuietest(notes: Note[]): void {
+  const held = notes.filter((note) => note.heldSize).sort((a, b) => a.used - b.used)
+  for (const note of held.slice(0, Math.max(1, held.length >> 2)).slice(0, held.length - 1)) note.shed()
+}
+
+/** Whether this note fits beside the others this person holds open. */
+function roomBeside(notes: Note[], person: string, asked: Note): boolean {
+  const beside = notes.reduce((sum, note) => sum + (note === asked ? 0 : note.openFor(person)), 0)
+  return beside + asked.heldSize <= MAX_OPEN_BYTES
+}
+
 export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
   const notes = new Map<string, Note>()
   const log = (message: string): void => void logger.warn(message)
   const host = new HelperHost(options.helper ?? forkHelper(), log)
   let idle: NodeJS.Timeout | undefined
+  let relieved = -Infinity
   const shared: Shared = {
     db,
     host,
@@ -109,10 +121,11 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       for (const note of notes.values()) note.stop((by) => by !== undefined && nameOf(by) === person, "spent")
     },
     relieve() {
-      const held = [...notes.values()].filter((note) => note.heldSize).sort((a, b) => a.used - b.used)
-      // The quietest quarter. The newest is the one at hand.
-      for (const note of held.slice(0, Math.max(1, held.length >> 2)).slice(0, held.length - 1)) note.shed()
+      if (Date.now() - relieved < RELIEVE_EVERY_MS) return
+      relieved = Date.now()
+      shedQuietest([...notes.values()])
     },
+    roomToOpen: (person, asked) => roomBeside([...notes.values()], person, asked),
     forget(noteId) {
       notes.delete(noteId)
       if (notes.size) return
@@ -121,8 +134,6 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       idle.unref()
     },
   }
-  const openFor = (person: string): number =>
-    [...notes.values()].reduce((sum, note) => sum + (note.listensFor(person) ? note.heldSize : 0), 0)
   return {
     open(noteId) {
       let note = notes.get(noteId)
@@ -132,7 +143,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
         note = new Note(shared, noteId)
         notes.set(noteId, note)
       }
-      return new Hold(note, openFor)
+      return new Hold(note)
     },
     discard(noteId) {
       notes.get(noteId)?.discard()

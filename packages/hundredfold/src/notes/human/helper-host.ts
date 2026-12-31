@@ -102,6 +102,8 @@ export class HelperHost {
   private heap = 0
   private wall?: NodeJS.Timeout
   private slow = false
+  /** It has said that it is up. One that ends before that was at nothing anybody asked. */
+  private up = false
 
   constructor(private readonly start: StartHelper, private readonly log: (message: string) => void) {}
 
@@ -118,6 +120,7 @@ export class HelperHost {
     this.link = link
     this.heap = 0
     this.slow = false
+    this.up = false
     link.listen(
       (from) => void (generation === this.generation && this.link && this.heard(from)),
       (how) => void (generation === this.generation && this.link && this.ended(how)),
@@ -132,7 +135,14 @@ export class HelperHost {
     return new Promise((resolve, reject) => {
       this.asked.set(id, { answer: resolve as (answer: Answer) => void, fail: reject })
       if (this.asked.size === 1) this.watch()
-      this.link!.send({ ...message, id })
+      try {
+        this.link!.send({ ...message, id })
+      } catch (error) {
+        // What could not be sent is not being asked, and the helper is not waited on for it.
+        this.asked.delete(id)
+        if (!this.asked.size) clearTimeout(this.wall)
+        reject(error)
+      }
     })
   }
 
@@ -165,6 +175,7 @@ export class HelperHost {
 
   private heard(from: FromHelper): void {
     if ("log" in from) return this.log(from.log)
+    if ("ready" in from) return void (this.up = true)
     const waiting = this.asked.get(from.id)
     if (!waiting) return
     this.asked.delete(from.id)
@@ -181,6 +192,6 @@ export class HelperHost {
     const why = this.slow ? "slow" : how
     if (waiting.length) this.log(`The notes helper ended (${why}) with ${waiting.length} message(s) unanswered`)
     const high = this.heap > HEAP_HIGH
-    waiting.forEach((one, at) => one.fail(new HelperDied(at === 0, why, high)))
+    waiting.forEach((one, at) => one.fail(new HelperDied(at === 0 && this.up, why, high)))
   }
 }

@@ -3,7 +3,10 @@
  * in ten. It only counts and answers; the live notes close and turn away.
  */
 export const GUARD = {
-  /** The window of the time budget, and what may be spent in it. */
+  /**
+   * The window of the time budget, and what one person may spend in it. A note may take that much for each person
+   * spending on it in the window, so that many writing together are not taken for one.
+   */
   windowMs: 60_000,
   budgetMs: 10_000,
   /** How long somebody, or a note, past it is turned away. */
@@ -41,7 +44,7 @@ const PERSON = "person:"
 const NOTE = "note:"
 
 export class Guard {
-  private readonly spent = new Map<string, { at: number; ms: number }[]>()
+  private readonly spent = new Map<string, { at: number; ms: number; person?: string }[]>()
   private readonly away = new Map<string, number>()
   private readonly shut = new Map<string, number>()
   private readonly writers = new Map<string, { at: number; count: number }[]>()
@@ -70,11 +73,12 @@ export class Guard {
     return spent ? "spent" : undefined
   }
 
-  private add(key: string, ms: number): boolean {
+  private add(key: string, ms: number, person?: string): boolean {
     const entries = this.since(this.spent.get(key), GUARD.windowMs)
-    entries.push({ at: Date.now(), ms })
+    entries.push({ at: Date.now(), ms, person })
     this.spent.set(key, entries)
-    if (entries.reduce((sum, entry) => sum + entry.ms, 0) <= GUARD.budgetMs) return false
+    const people = new Set(entries.flatMap((entry) => entry.person ?? [])).size
+    if (entries.reduce((sum, entry) => sum + entry.ms, 0) <= GUARD.budgetMs * Math.max(1, people)) return false
     this.spent.delete(key)
     this.away.set(key, Date.now() + GUARD.awayMs)
     return true
@@ -82,7 +86,7 @@ export class Guard {
 
   /** Counts the helper's time. Says who has just gone past the budget. */
   time(person: string | undefined, note: string, ms: number): { person: boolean; note: boolean } {
-    const past = { person: person !== undefined && this.add(PERSON + person, ms), note: this.add(NOTE + note, ms) }
+    const past = { person: person !== undefined && this.add(PERSON + person, ms), note: this.add(NOTE + note, ms, person) }
     if (past.person) this.log(`${person} is past the time the notes helper gives one person; note ${note}`)
     if (past.note) this.log(`Note ${note} is past the time the notes helper gives one note`)
     return past

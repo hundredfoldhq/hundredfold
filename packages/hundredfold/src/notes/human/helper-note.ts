@@ -65,7 +65,8 @@ interface Done {
   late?: Late
 }
 
-type Admitted = Done | { waiting: true } | { refused: Refusal }
+/** `dropped`: the update had been applied before it was refused, so the document holds what it may not. */
+type Admitted = Done | { waiting: true } | { refused: Refusal; dropped?: boolean }
 
 /** Bytes of one item's words, if it is a piece of a text. */
 const textBytes = (item: Y.Item | Y.GC): number =>
@@ -295,7 +296,7 @@ export class NoteDoc {
     const problem = this.problemWith(applied, source)
     if (problem) {
       if (late) this.closeRecord(late)
-      return { refused: problem }
+      return { refused: problem, dropped: true }
     }
     this.stale ||= applied.tree
     if (applied.made.length) this.warnIfWorn()
@@ -428,7 +429,7 @@ export class NoteDoc {
 
   /** A page's update, and the words that arrived late moved to where they belong. */
   apply(page: PageUpdate, afterUpdate: AfterUpdate | undefined):
-    Omit<AppliedUpdate, keyof Seen> | { waits: true; lacks: [number, number][] } | { refused: Refusal } {
+    Omit<AppliedUpdate, keyof Seen> | { waits: true; lacks: [number, number][] } | { refused: Refusal; dropped?: boolean } {
     const watch = afterUpdate && (() => this.watchFor(page.update))
     const admitted = this.admit(page.update, { room: page.room, heavy: page.heavy }, watch, page.oneAction)
     if ("waiting" in admitted) return { waits: true, lacks: unmet(this.doc, needsOf(decodeBounded(page.update))) }

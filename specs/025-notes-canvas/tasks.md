@@ -133,7 +133,8 @@ Nothing shows a note until this stage is reviewed.
       and a note whose index is behind is read again when it is next loaded. Taking everything out of a long
       note is an ordinary act, so the recorder has to be quick itself, and T022 waits for that too.
       **A time budget.** The time the helper spends on what a person's pages send and ask for, and each time it has to be started again for it, is counted
-      for each person over all their notes, and for each note. Whoever, or whichever note, is past it (start at 10 seconds in
+      for each person over all their notes, and for each note, which is allowed as much for each person spending on it, so
+      that many writing together are not taken for one. Whoever, or whichever note, is past it (start at 10 seconds in
       a minute, and measure) has their connections closed and is turned away for a while, with a close code of its own, so
       that the page keeps the unsent words and does not come straight back. Text already saved can still be read. New writers
       are counted for each person too, not only for each connection. The log says which account and which note. Tests: one

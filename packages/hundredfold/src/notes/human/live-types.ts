@@ -72,7 +72,9 @@ export interface LiveNote {
    * A change by code, such as an agent's save. Waits as `read` does, and is turned away as `busy` if the tree is still
    * broken then. Otherwise runs `work` on a copy, so that what it reads is what it changes. What it writes is checked
    * like a page's update, is one change, and is committed before any listener hears of it. It may answer with the copies
-   * of text it made, for undo. If it throws, nothing has changed, and the call rejects with what it threw.
+   * of text it made, for undo. If it throws, nothing has changed, and the call rejects with what it threw: as a plain
+   * `Error` with its message, since a class of its own, its name and its fields do not come back from the helper. Work
+   * that has more to say, such as that two saves met, answers it as its result.
    */
   write<T>(by: Author, work: NamedWrite<T>, may: () => boolean, kind?: WriteKind): Promise<Applied & { result?: T }>
 

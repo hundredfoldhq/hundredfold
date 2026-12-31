@@ -35,7 +35,7 @@ export type ToHelper = { note: string } & (
     heavy: boolean
     words: boolean
   }
-  | { kind: "save"; by: Author; work: Named; words: boolean }
+  | { kind: "save"; by: Author; work: Named; heavy: boolean; words: boolean }
   | { kind: "read"; work: Named }
   | { kind: "repair"; breaks: Break[]; words: boolean }
   /** The whole document, for folding into the database. */
@@ -77,8 +77,11 @@ export interface AppliedUpdate extends Seen {
 export interface Results {
   load: Seen | { unsound: string }
   sync: Seen & { update: Uint8Array }
-  /** `lacks`: what it waits for, as `[writer, how much of theirs]`. A refused update leaves the note to be loaded again. */
-  apply: AppliedUpdate | { waits: true; lacks: [number, number][] } | { refused: Refusal }
+  /**
+   * `lacks`: what it waits for, as `[writer, how much of theirs]`. `dropped`: what was refused had been applied, so the
+   * note is to be loaded again.
+   */
+  apply: AppliedUpdate | { waits: true; lacks: [number, number][] } | { refused: Refusal; dropped?: boolean }
   save: (Seen & { made: Uint8Array[]; result: unknown }) | { refused: Refusal } | { threw: unknown }
   read: (Seen & { result: unknown }) | { threw: unknown }
   repair: Seen & { made: Uint8Array[] }
@@ -97,4 +100,5 @@ export interface Measured {
 /** One for each message, in order. `failed` is a fault of the helper's own, after which it no longer holds the note. */
 export type Answer<K extends Kind = Kind> = Measured & { id: number } & ({ result: Results[K] } | { failed: string })
 
-export type FromHelper = Answer | { log: string }
+/** `ready` comes once, before anything is taken. */
+export type FromHelper = Answer | { log: string } | { ready: true }

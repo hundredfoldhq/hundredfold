@@ -82,15 +82,15 @@ export class Engine {
     }
   }
 
-  /** A refused update may be in the document, which is dropped: the gateway has it loaded again. */
+  /** A refused update that was applied is in the document, which is dropped: the gateway has it loaded again. */
   private apply(doc: NoteDoc, message: Of<"apply">): Results["apply"] {
     const applied = doc.apply(message, this.options.afterUpdate)
-    if ("refused" in applied) this.notes.delete(message.note)
+    if ("refused" in applied && applied.dropped) this.notes.delete(message.note)
     if ("refused" in applied || "waits" in applied) return applied
     return { ...applied, ...doc.seen(message.words) }
   }
 
-  private save(doc: NoteDoc, { work, words }: Of<"save">): Results["save"] {
+  private save(doc: NoteDoc, { work, heavy, words }: Of<"save">): Results["save"] {
     // A save of a mended copy would carry the mending as part of its change.
     if (doc.broken()) return { refused: "busy" }
     const write = this.works.writes[work.name]
@@ -99,7 +99,7 @@ export class Engine {
     let threw = false
     let done
     try {
-      done = doc.commit({}, (copy) => {
+      done = doc.commit({ heavy }, (copy) => {
         try {
           return write(copy, work.data)
         } catch (error) {
@@ -114,7 +114,7 @@ export class Engine {
     const { admitted, result } = done
     // What was forked from the note needs nothing the note lacks.
     if ("waiting" in admitted) return { refused: "unreadable" }
-    if ("refused" in admitted) return admitted
+    if ("refused" in admitted) return { refused: admitted.refused }
     return { made: admitted.made, result: result.result, ...doc.seen(words) }
   }
 
