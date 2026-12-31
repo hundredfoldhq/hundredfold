@@ -365,7 +365,7 @@ export class BeforeWatch {
       const at = stands.get(unitKey(ref))
       if (out) {
         const near = { prev: this.earlier(before, i), next: later.slice(-LATER).reverse() }
-        gone.push({ child, ref, ...(i > 0 && { after: before[i - 1].ref }), ...(at && { at }), ...near })
+        gone.push({ child, ref, ...(at && { at }), ...near })
       }
       if (!out || at) later.push(child)
     }

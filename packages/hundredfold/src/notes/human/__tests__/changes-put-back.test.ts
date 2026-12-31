@@ -260,6 +260,10 @@ describe("undoing what nobody else has touched", () => {
 
   it("is exact after random edits of every kind, merged or one change each", () => void rounds(aloneRound, 90e6), TIMEOUT)
 
+  // Blocks moved, converted and taken back by the editor's undo in one change, past each other.
+  it("is exact in rounds that once put blocks back out of order", () =>
+    [90000089, 90000121, 90000623, 90007213, 201001987, 202007884, 203000395, 204002222, 205005034].forEach(aloneRound))
+
   it(
     "is exact while others edit the blocks it did not alter",
     () => {
@@ -363,6 +367,14 @@ describe("what counts as touched", () => {
       expect(undo(world, record, [later]).exact).toBe(true)
       expect(read(world.server).blocks.get("note")!.children).toEqual(["y", "a", "q"])
       expect(blocksIn(world).get("note")!.get("prop:hidden")).toBe(true)
+    }))
+
+  it("turns a block back where the new one stands, whatever others have put beside it", () =>
+    inCase([paragraph("y", "why"), paragraph("x", "ex", 1)], (world, person, ben) => {
+      const record = did(world, person, { kind: "turn", id: "x", newId: "n" })
+      const later = did(world, ben, paragraph("q", "theirs", 1))
+      expect(undo(world, record, [later]).exact).toBe(true)
+      expect(read(world.server).blocks.get("note")!.children).toEqual(["y", "q", "x"])
     }))
 
   it.each([
