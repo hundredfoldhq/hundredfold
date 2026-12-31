@@ -6,10 +6,15 @@
  * name one, it says `unrecorded`, and `nobody` for the gateway's own words. Times are ISO text.
  */
 
-/** One row for each note, kept after deletion. A purged row still says who could read it, for the chats that did. */
+/**
+ * One row for each note, kept after deletion. A purged row still says who could read it, for the chats that did. `num` is what
+ * the search index goes by, in a column of its own because VACUUM may renumber a bare rowid. It never leaves the gateway:
+ * outside it, a note is its `id`.
+ */
 const HUMAN_NOTES_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_notes (
-  id              TEXT PRIMARY KEY CHECK (length(id) = 16),
+  num             INTEGER PRIMARY KEY,
+  id              TEXT NOT NULL UNIQUE CHECK (length(id) = 16),
   owner           TEXT,
   title           TEXT NOT NULL,
   folder          TEXT NOT NULL,
@@ -84,7 +89,10 @@ CREATE TABLE IF NOT EXISTS human_note_files (
   PRIMARY KEY (note_id, sha256)
 )`;
 
-/** `record` is what undo needs; `ended_at` is null while the change is still being typed. */
+/**
+ * What changed a note, and what undoing it needs. A `repair` is the gateway mending a broken block tree by itself, `by`
+ * `nobody`: later undos need its record, it is never shown in the history and it cannot be undone.
+ */
 const HUMAN_NOTE_CHANGES_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_changes (
   id         TEXT PRIMARY KEY,
@@ -93,7 +101,7 @@ CREATE TABLE IF NOT EXISTS human_note_changes (
   session_id TEXT,
   started_at TEXT NOT NULL,
   ended_at   TEXT,
-  kind       TEXT NOT NULL CHECK (kind IN ('edit', 'undo', 'restore', 'made')),
+  kind       TEXT NOT NULL CHECK (kind IN ('edit', 'undo', 'restore', 'made', 'repair')),
   blocks     TEXT NOT NULL CHECK (json_valid(blocks)),
   record     TEXT NOT NULL CHECK (json_valid(record)),
   undone_by  TEXT
@@ -142,9 +150,9 @@ CREATE TABLE IF NOT EXISTS session_note_marks (
   PRIMARY KEY (session_id, note_id)
 )`;
 
-/** Queried only for the notes a reader may already read. */
+/** A row's `rowid` is its note's `num`. Queried only for the notes a reader may already read. */
 const HUMAN_NOTES_FTS_TABLE_DDL = `
-CREATE VIRTUAL TABLE IF NOT EXISTS human_notes_fts USING fts5(note_id UNINDEXED, title, body, tokenize='unicode61')`;
+CREATE VIRTUAL TABLE IF NOT EXISTS human_notes_fts USING fts5(title, body, tokenize='unicode61')`;
 
 const table = (name: string, tableDdl: string, ...indexes: string[]) =>
   ({ name, tableDdl, ddl: [tableDdl, ...indexes].map((statement) => `${statement};`).join("\n") });

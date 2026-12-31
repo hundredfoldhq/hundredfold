@@ -708,7 +708,12 @@ export interface SeriesBoardWire { slug: string; displayName: string | null; per
 
 export const getSeries = (owner?: string, parentId?: string) =>
   get<{ owner: string; series: SeriesWire[]; boards?: SeriesBoardWire[] }>(`/api/calendar/series${query({ owner, parentId })}`)
-export const createSeries = (owner: string | undefined, input: SeriesInput) => post<{ series: SeriesWire }>("/api/calendar/series", owned(owner, input))
+/**
+ * `copyOf` is the repeat this one is made from, whose writers the gateway gives the new one. It is always sent, empty for
+ * none: a request without it is taken to come from a page that could not say. It is in the address, which an older gateway ignores.
+ */
+export const createSeries = (owner: string | undefined, input: SeriesInput, copyOf = "") =>
+  post<{ series: SeriesWire }>(`/api/calendar/series?copyOf=${enc(copyOf)}`, owned(owner, input))
 /** A change to a series. One that takes it off a private board is refused until `confirm` is sent with it. */
 export const patchSeries = (id: string, input: Partial<SeriesInput>, confirm = false) =>
   patch<{ series: SeriesWire }>(`/api/calendar/series/${enc(id)}`, confirm ? { ...input, confirm } : input)

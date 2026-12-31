@@ -1,4 +1,5 @@
 import { decisionOfComment, decisionsTableExists } from '../decisions/store.js';
+import { recordText, type TextWriters } from '../notes/human/authors.js';
 import { initDb } from '../shared/db.js';
 import { listCommentAttachments, type WorkItemAttachmentHandle } from './comment-attachments.js';
 import { parseTodoId } from './id.js';
@@ -60,6 +61,8 @@ export interface AddCommentInput {
   /** Stable machine-operation identity. When present, an exact retry returns
    *  the first committed comment and changed input fails closed. */
   idempotencyKey?: string;
+  /** Who wrote the words, for the record private notes are guarded by (notes/human/authors.ts); left out, nobody can be named. */
+  writers?: TextWriters;
 }
 
 /** Who is attempting an edit/tombstone: the derived author identity (string AND
@@ -215,7 +218,7 @@ function requireEditable(db: ReturnType<typeof initDb>, id: string, editor: Comm
 }
 
 /** Edit a comment's body. Author-or-operator; tombstones cannot be edited. */
-export function editComment(id: string, body: string, editor: CommentEditor): WorkItemComment {
+export function editComment(id: string, body: string, editor: CommentEditor, writers?: TextWriters): WorkItemComment {
   const db = initDb();
   if (!body || !body.trim()) throw new Error('comment body must not be empty');
   const txn = db.transaction((): WorkItemComment => {
@@ -226,6 +229,7 @@ export function editComment(id: string, body: string, editor: CommentEditor): Wo
     assertNotHeldByDecision(db, id, 'edit');
     const now = new Date().toISOString();
     db.prepare('UPDATE work_item_comments SET body = ?, edited_at = ? WHERE id = ?').run(body, now, id);
+    recordText(db, { kind: 'comment', ref: id }, [comment.body], [body], writers);
     const editedBy = editorRecordedFor(comment, editor);
     recordCommentEditor(db, id, editedBy);
     appendWorkItemEvent({
@@ -254,6 +258,8 @@ export function tombstoneComment(id: string, editor: CommentEditor, origin?: Wri
     if (comment.deletedAt) return comment;
     assertNotHeldByDecision(db, id, 'delete');
     const now = new Date().toISOString();
+    // Words written somewhere that kept no record still count for a chat that could have read them.
+    recordText(db, { kind: 'comment', ref: id }, [comment.body], [comment.body]);
     db.prepare("UPDATE work_item_comments SET body = '', deleted_at = ? WHERE id = ?").run(now, id);
     appendWorkItemEvent({
       workItemId: comment.workItemId,

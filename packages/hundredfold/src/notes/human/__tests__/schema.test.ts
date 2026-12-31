@@ -26,7 +26,7 @@ interface SchemaObject { type: string; name: string; tbl_name: string; sql: stri
 const objects = (db: import("better-sqlite3").Database) =>
   db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all() as SchemaObject[];
 
-/** The note tables, their indexes and the tables FTS5 keeps behind its own. */
+/** Everything in the file that is a note table's: the table, what hangs off it, and the tables FTS5 keeps behind its own. */
 const isNotes = (object: SchemaObject) =>
   schema.NOTES_TABLES.some((table) => object.tbl_name === table.name || object.tbl_name.startsWith(`${table.name}_`));
 
@@ -64,6 +64,29 @@ describe("the tables of human notes", () => {
     expect(added.filter((object) => !isNotes(object) || object.type === "trigger")).toEqual([]);
     for (const table of schema.NOTES_TABLES) expect(db.pragma(`foreign_key_list(${table.name})`), table.name).toEqual([]);
     expect(db.prepare("SELECT slug FROM departments WHERE slug = 'ops'").pluck().get()).toBe("ops");
+  });
+
+  it("are held to their shape, like the gateway's other tables", () => {
+    const file = shared.initDb().name;
+    shared.__closeDbForTest();
+    const db = new Database(file);
+    db.exec("ALTER TABLE text_authors ADD COLUMN extra TEXT");
+    expect(() => migrate.verifyCurrentWorkItemSchema(db)).toThrow();
+    db.exec("ALTER TABLE text_authors DROP COLUMN extra");
+    db.close();
+  });
+
+  it("index a note under its number, and keep the gateway's own repairs among its changes", () => {
+    const db = shared.initDb();
+    const num = db.prepare(
+      "INSERT INTO human_notes (id, title, folder, open_to_company, locked, created_at, updated_at, updated_by) VALUES ('abcdefghijklmnop', 't', '', 0, 0, 'x', 'x', 'x')",
+    ).run().lastInsertRowid;
+    db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, 'Harbour', 'tides')").run(num);
+    expect(db.prepare("SELECT n.id FROM human_notes_fts f JOIN human_notes n ON n.num = f.rowid WHERE human_notes_fts MATCH 'tides'").pluck().all())
+      .toEqual(["abcdefghijklmnop"]);
+    expect(() => db.prepare(
+      "INSERT INTO human_note_changes (id, note_id, \"by\", started_at, kind, blocks, record) VALUES ('c1', 'abcdefghijklmnop', 'nobody', 'x', 'repair', '[]', '{}')",
+    ).run()).not.toThrow();
   });
 
   it("keeps what is in them through a restart", () => {

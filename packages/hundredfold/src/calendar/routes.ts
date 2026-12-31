@@ -1,3 +1,4 @@
+import type { TextWriters } from "../notes/human/authors.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
@@ -78,6 +79,8 @@ export interface CalendarApiDeps {
   getConfig(): HundredfoldConfig;
   /** Who is asking; undefined once the refusal is written. */
   caller(): CalendarCaller | undefined;
+  /** Who wrote the words this caller hands in (notes/human/authors.ts). Left out, nobody can be named. */
+  writers?(): TextWriters;
   /** What private boards let this caller see. */
   visibility(): Visibility;
   /** The role rules of a caller that acts for a member, and only for one; absent for the person and for every other caller. */

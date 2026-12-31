@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { createSeries, deleteSeries, patchSeries, type SeriesWire } from "@/lib/calendar-api"
+import { createSeries, deleteSeries, patchSeries, type SeriesInput, type SeriesWire } from "@/lib/calendar-api"
 import { Button } from "@/components/ui/button"
 import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { Trash2 } from "@/components/ui/icon"
@@ -17,15 +17,20 @@ import { useSeriesBoards, type BoardOption } from "./use-series-boards"
 /* The editor of a repeating Todo, which reads as the page of a Todo does: its title and description, beside a rail of its properties
  * (series-rail.tsx). It is a form over the calendar and not a page: nothing is sent until Save. */
 
-function useSeriesSave(series: SeriesWire | undefined, owner: string | undefined, onClose: () => void) {
+function useSeriesSave(series: SeriesWire | undefined, owner: string | undefined, onClose: () => void, copyOf?: string) {
   const write = useCalendarWrite()
   const [invalid, setInvalid] = useState<string | null>(null)
-  /** `then` is what happens once it is saved: by default the editor closes. */
-  const save = (form: SeriesForm, then: () => void = onClose) => {
+  const make = (input: SeriesInput) => (copyOf ? createSeries(owner, input, copyOf) : createSeries(owner, input))
+  /** `then` is what happens once it is saved, told which repeat was: by default the editor closes. */
+  const save = (form: SeriesForm, then: (saved: string) => void = onClose) => {
     const input = seriesInput(form)
     if (typeof input === "string") return setInvalid(input)
     setInvalid(null)
-    write.run(() => (series ? confirmingPrivateMove((confirm) => (confirm ? patchSeries(series.id, input, true) : patchSeries(series.id, input))) : createSeries(owner, input)), then)
+    let saved = series?.id ?? ""
+    write.run(async () => {
+      if (series) await confirmingPrivateMove((confirm) => (confirm ? patchSeries(series.id, input, true) : patchSeries(series.id, input)))
+      else saved = (await make(input)).series.id
+    }, () => then(saved))
   }
   // Asked to close its open Todos too, and some could not be: that is said before the editor goes.
   const [left, setLeft] = useState(0)
@@ -106,11 +111,11 @@ interface EditorProps {
  */
 export function SeriesEditor(props: EditorProps) {
   const member = useMember() !== null
-  const [next, setNext] = useState<{ form: SeriesForm; count: number } | undefined>()
+  const [next, setNext] = useState<{ form: SeriesForm; count: number; copyOf: string } | undefined>()
   // The same settings again, as a new repeat: its own editor, and it can be followed by another.
-  const onAnother = (form: SeriesForm) => setNext({ form: { ...asNew(form, member), fixedTime: laterTime(form.fixedTime) ?? form.fixedTime }, count: (next?.count ?? 0) + 1 })
+  const onAnother = (form: SeriesForm, copyOf: string) => setNext({ form: { ...asNew(form, member), fixedTime: laterTime(form.fixedTime) ?? form.fixedTime }, count: (next?.count ?? 0) + 1, copyOf })
   if (!next) return <Editor {...props} onAnother={onAnother} />
-  return <Editor key={next.count} {...props} series={undefined} seed={next.form} onAnother={onAnother} />
+  return <Editor key={next.count} {...props} series={undefined} seed={next.form} copyOf={next.copyOf} onAnother={onAnother} />
 }
 
 /** The form, and whether it is as it was opened. One begun from another's settings has those to lose from the start. */
@@ -163,11 +168,11 @@ function Foot({ series, saving, pickerOpen, onClose, onSave }: { series: SeriesW
   )
 }
 
-function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
+function Editor({ series, parent, day, owner, sheet, onClose, seed, copyOf, onAnother }: EditorProps & { seed?: SeriesForm; copyOf?: string; onAnother: (form: SeriesForm, copyOf: string) => void }) {
   const boards = useSeriesBoards(owner)
   const isDark = useIsDark()
   const { form, change, changed } = useSeriesForm(series, day, seed, parent)
-  const saving = useSeriesSave(series, owner, onClose)
+  const saving = useSeriesSave(series, owner, onClose, copyOf)
   const [pickerOpen, setPickerOpen] = useState(false)
   if (saving.left > 0) return <LeftOpen left={saving.left} sheet={sheet} onClose={onClose} />
   const placed = { ...takeTyped(form), board: boardOf(form, boards) }
@@ -180,7 +185,7 @@ function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }:
       rail={(
         <SeriesRail
           form={form} change={change} series={series} board={placed.board} boards={boards} owner={owner} own={ownTodos(series)} sheet={sheet}
-          parentTitle={parent?.id === form.parentId ? parent?.title : undefined} onAnother={() => saving.save(placed, () => onAnother(placed))}
+          parentTitle={parent?.id === form.parentId ? parent?.title : undefined} onAnother={() => saving.save(placed, (saved) => onAnother(placed, saved))}
           onPickerOpen={setPickerOpen}
         />
       )}

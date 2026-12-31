@@ -122,6 +122,7 @@ import { shutdownTts } from "../tts/tts-stream.js";
 import { startWsHeartbeat, trackHeartbeat } from "./ws-heartbeat.js";
 import { ensureFilesDir, cleanupOldUploads } from "./files.js";
 import { setDictationConfig } from "../voice/dictation.js";
+import { noticeFileTexts } from "../notes/human/notice.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
@@ -1071,6 +1072,7 @@ export async function startGateway(
     try {
       const previousConfig = currentConfig;
       currentConfig = loadConfig();
+      noticeFileTexts({ hooks: currentConfig.hooks });
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       followWorkGrantsSwitch(previousConfig, currentConfig);
       void apiContext.workGrants?.configChanged();
@@ -1147,6 +1149,7 @@ export async function startGateway(
 
   removeRetiredExperimentCheckInJobs();
   const cronJobs = loadJobs();
+  noticeFileTexts({ jobs: cronJobs, hooks: currentConfig.hooks });
   startScheduler(cronJobs, { sessionManager, getConfig: () => currentConfig, connectors: connectorMap, emit });
   logger.info(`Loaded ${cronJobs.length} cron job(s)`);
 

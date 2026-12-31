@@ -9,6 +9,7 @@ New tables in `registry.db`, created beside the others. No existing table or fil
 
 | Column | Meaning |
 | --- | --- |
+| `num` | the row's number, which the search index goes by. It never leaves the gateway |
 | `id` | random, 16 characters. Never reused |
 | `owner` | a person, or null when a removed account left a shared note |
 | `title`, `folder` | `folder` is the owner's own |
@@ -45,8 +46,10 @@ the note is given only to somebody who may see a version that has it.
 ## History
 
 **`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `record`,
-`undone_by`): `by` is a person or an agent's name. `kind` is edit, undo, restore or made. `record` is what undo needs: ranges
-put in, pieces taken out with their place, values replaced.
+`undone_by`): `by` is a person or an agent's name. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
+ranges put in, pieces taken out with their place, values replaced. A repair is the gateway mending a broken block tree by
+itself: its `by` is `nobody`, it is kept because later undos need its record, it is never shown in the history and it cannot
+be undone.
 
 **`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given,
 and at most every 10 minutes while the note is changing.
@@ -100,8 +103,9 @@ added to. A remote connector hands it on for one hour after `last_at`.
 
 ## Search
 
-**`human_notes_fts`**: FTS5 over title and text, canvas text included, kept in the same transaction as the document. Only a
-query that already has the list of notes the reader may read is run against it.
+**`human_notes_fts`**: FTS5 over title and text, canvas text included, kept in the same transaction as the document. A row's
+`rowid` is the note's `num`, so that one note's row is found without reading the whole index. A table's own unnamed rowid
+would not do: VACUUM may renumber it. Only a query that already has the list of notes the reader may read is run against it.
 
 ## States of a note
 
