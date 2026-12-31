@@ -77,6 +77,8 @@ Nothing shows a note until this stage is reviewed.
       quotes and items often end up as code, bring it to the plan. Everything Markdown cannot say is
       kept when its block is not touched. Random rounds as in SC-003, then with two agents. An agent's save is never marked
       as one action: it states the copies it makes (`ChangeRecorder`), or has none.
+      An agent's save edits a block's text in place and never puts a new text object in a block, except in a block it
+      makes.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds.
 - [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
