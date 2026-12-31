@@ -83,6 +83,8 @@ interface Plan {
   found: (Place | null)[]
   /** Where each unit of `before` is in what was read. */
   stored: number[]
+  /** Every character's formatting in a text, read once: nothing is changed until every edit is known. */
+  attributes: (text: Y.Text) => Attributes[]
 }
 
 /** Where in what was read something put before unit `p` of `before` belongs. */
@@ -109,7 +111,7 @@ function hunkEdits(plan: Plan, hunk: Hunk, order: number): Edit[] {
   const edits: Edit[] = stretches(gone).map(({ length, ...place }) => ({ ...place, remove: length, order }))
   if (hunk.b1 > hunk.b0) {
     const at = gone[0] ?? anchor(plan, hunk.a0)
-    const units = attributesByUnit(at.text)
+    const units = plan.attributes(at.text)
     const like = beyondMarkdown(gone.length ? units[at.index] : (units[at.index - 1] ?? units[at.index]))
     const put = sliceDelta(plan.change.after, hunk.b0, hunk.b1)
     // What it was to replace is already gone, so it goes beside whatever took its place, not onto its end.
@@ -151,10 +153,19 @@ function apply(edit: Edit): void {
   }
 }
 
+function attributesOnce(): Plan["attributes"] {
+  const read = new Map<Y.Text, Attributes[]>()
+  return (text) => {
+    const units = read.get(text) ?? attributesByUnit(text)
+    read.set(text, units)
+    return units
+  }
+}
+
 /** Inside a transaction. */
 export function mergeText(change: TextChange): void {
   const [was, is] = [plain(change.before), plain(change.after)]
-  const plan: Plan = { change, found: locate(change), stored: positions(was, change.read.text) }
+  const plan: Plan = { change, found: locate(change), stored: positions(was, change.read.text), attributes: attributesOnce() }
   const hunks = textDiff(was, is)
   const edits = hunks.flatMap((hunk, order) => hunkEdits(plan, hunk, order))
   reformat(plan, hunks)

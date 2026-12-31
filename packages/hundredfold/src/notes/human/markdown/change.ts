@@ -8,6 +8,7 @@ import { mergeTable } from "./table-merge.js"
 import { mergeString, mergeText, type Target, target } from "./text-merge.js"
 import { type Block, type Delta, plain, sameMarks } from "./types.js"
 import type { Tree } from "./tree.js"
+import { writeInline } from "./write-inline.js"
 import { idRuns, unitKeys } from "./ytext.js"
 
 /**
@@ -153,8 +154,12 @@ function changeGone(context: MergeContext, id: string, before: Block, after: Blo
   if (!was || !is) return "make"
   const read = context.read.texts[id]
   const copy = read ? findCopy(context.since, read.text, { gone: id, flavour: FLAVOURS[before.kind] }) : null
-  // Somebody has turned it into another kind. The words change where they are now.
-  if (copy) words(target(copy, []), read!, before, after, () => copy)
+  // Somebody has turned it into another kind. The words change where they are now, and code has them as written.
+  if (copy) {
+    const isCode = flavourOf(copy.parent as YBlock) === FLAVOURS.code
+    const said = (delta: Delta): Delta => (isCode ? [{ insert: writeInline(delta) }] : delta)
+    if (!sameDelta(was, is)) mergeText({ before: said(was), after: said(is), read: read!, into: target(copy, []), find: () => copy })
+  }
   // Words that were only emptied or left as they were do not bring a block back.
   else if (!sameDelta(was, is) && plain(is)) return "make"
   return "gone"

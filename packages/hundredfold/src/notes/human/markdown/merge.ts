@@ -137,19 +137,24 @@ function climb(merge: Merge, from: string, holders: Set<string>): string | undef
   }
 }
 
-/** The block that stands for the line `k`: its own, or what somebody has turned that into, `anywhere` or only in its place. */
-function standing(merge: Merge, k: number, anywhere: boolean): string | undefined {
-  const id = merge.ids.get(k)
-  if (present(merge, id)) return id
+/** What somebody has turned the block of line `k` into, `anywhere` or only in its place. */
+function turnedFor(merge: Merge, k: number, anywhere: boolean): string | undefined {
   const i = merge.pairs.get(k)
-  // What the writer moved is not where the block it was turned into still stands.
-  if (i === undefined || merge.moved.has(k) || reparented(merge, k)) return undefined
+  if (i === undefined) return undefined
   const { block, parent } = merge.old[i]
   const { read, since, tree } = merge.context
   // With what held it gone, its list is too, and nothing says that it was moved.
   const lifted = parent?.id !== undefined && !tree.block(parent.id)
   const from = { gone: block.id!, flavour: FLAVOURS[block.kind] }
   return turnedInto(since, read.texts[block.id!]?.text ?? "", from, anywhere || lifted)
+}
+
+/** The block that a line may be placed by, for the line `k`: its own, or what somebody has turned that into. */
+function standing(merge: Merge, k: number, anywhere: boolean): string | undefined {
+  const id = merge.ids.get(k)
+  if (present(merge, id)) return id
+  // What the writer moved is not where the block it was turned into still stands.
+  return merge.moved.has(k) || (merge.pairs.has(k) && reparented(merge, k)) ? undefined : turnedFor(merge, k, anywhere)
 }
 
 /** Whether it, and all it is under, are still listed where they were read. */
@@ -218,7 +223,8 @@ interface Around {
 function behind(merge: Merge, j: number, k: number, isNew: boolean, { above, holders, next }: Around): Move | undefined {
   const { tree } = merge.context
   const id = merge.ids.get(j)!
-  const line = standing(merge, k, isNew)
+  // Other words written in a line's place do not follow what it was turned into: only where that has not been moved.
+  const line = standing(merge, k, isNew && !(k === j && merge.rewritten.has(j)))
   if (line === undefined || tree.holds(id, line)) return undefined
   if (line === above) return () => tree.insert(id, above, 0)
   // A block that is there already does not follow one somebody else has dragged away: that one is no landmark.
@@ -250,9 +256,10 @@ function unled(merge: Merge, j: number, isNew: boolean, { above, holders, next }
   return () => tree.push(id, above ?? merge.container.lastHolder())
 }
 
-/** The block for a line that can hold others, where there is one. */
+/** The block for a line that can hold others, where there is one. Wherever the writer moved it, what is under it is. */
 function holding(merge: Merge, k: number): string | undefined {
-  const id = standing(merge, k, true)
+  const own = merge.ids.get(k)
+  const id = present(merge, own) ? own : turnedFor(merge, k, true)
   const block = id === undefined ? undefined : merge.context.tree.block(id)
   return block && flavourOf(block) !== FLAVOURS.code ? id : undefined
 }

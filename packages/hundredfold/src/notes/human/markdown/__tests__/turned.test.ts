@@ -12,11 +12,12 @@ const holderOf = (doc: Y.Doc, id: string) => [...stored(doc).values()].find((blo
 const flavour = (block: Stored) => String(block.get("sys:flavour")).slice("affine:".length)
 
 /** A list item turned into a paragraph, as the editor does it: a new block beside it, and the old one gone. */
-function turn(doc: Y.Doc, words: string): void {
+function turn(doc: Y.Doc, words: string, kind: "affine:paragraph" | "affine:code" | "affine:list" = "affine:paragraph"): void {
   const block = blockWith(doc, words)
   const list = kids(holderOf(doc, idOf(block)))
   const at = list.toArray().indexOf(idOf(block))
-  const made = addBlock(doc, "affine:paragraph", { "prop:type": "text", "prop:text": textIn(block).clone() })
+  const props = { "affine:code": { "prop:language": null }, "affine:list": { "prop:type": "bulleted" }, "affine:paragraph": { "prop:type": "text" } }[kind]
+  const made = addBlock(doc, kind, { ...props, "prop:text": textIn(block).clone() })
   doc.transact(() => {
     kids(made).push(kids(block).toArray())
     list.insert(at, [idOf(made)])
@@ -174,6 +175,44 @@ describe("lines turned along with those they are under", () => {
     one.send()
     saveNote(doc, was, `- ${WORDS[0]}\n  - ${WORDS[1]}\n    - and then one more\n    - ${WORDS[2]}`, options)
     expect(holderWords(doc, "and then one more")).toBe(WORDS[0])
+  })
+
+  it.each([
+    ["further in", `- ${WORDS[0]}\n  - ${WORDS[1]}\n    - and then one more\n- ${WORDS[2]}`],
+    ["further down", `- ${WORDS[0]}\n- ${WORDS[2]}\n- ${WORDS[1]}\n  - and then one more`],
+    ["further up", `- ${WORDS[1]}\n  - and then one more\n- ${WORDS[0]}\n- ${WORDS[2]}`],
+  ])("puts a new line under a turned one that the writer has put %s", (_, sent) => {
+    const doc = note(LIST)
+    const was = read(doc)
+    turned(doc, [[1]])
+    saveNote(doc, was, sent, options)
+    expect(holderWords(doc, "and then one more")).toBe(WORDS[1])
+  })
+
+  it("leaves other words where they were written, though the short line they replace was turned and put elsewhere", () => {
+    const doc = note(["To buy", WORDS[1], WORDS[2]].join("\n\n"))
+    const was = read(doc)
+    const one = person(doc)
+    turn(one.doc, "To buy", "affine:list")
+    const id = idOf(blockWith(one.doc, "To buy"))
+    const list = kids(holderOf(one.doc, id))
+    one.doc.transact(() => {
+      list.delete(0, 1)
+      list.push([id])
+    })
+    one.send()
+    saveNote(doc, was, was.markdown.replace("To buy", "Something else entirely"), options)
+    expect(bare(doc)).toEqual(["Something else entirely", WORDS[1], WORDS[2], "To buy"])
+  })
+
+  it("keeps a link's address where the line it was added to has been turned into code", () => {
+    const doc = note(LIST)
+    const was = read(doc)
+    const one = person(doc)
+    turn(one.doc, WORDS[1], "affine:code")
+    one.send()
+    saveNote(doc, was, was.markdown.replace("front", "front [and back](https://example.com/plan)"), options)
+    expect(read(doc).markdown).toContain("clear the whole front [and back](https://example.com/plan) room")
   })
 
   it.each([[[0, 1]], [[1]]])("puts a first line before one that was turned, whatever became of its holder: %j", (lines) => {

@@ -3,6 +3,7 @@
  * then changed ones in their places, then ones that moved. What is left was taken out or put in.
  */
 import { diff } from "./diff.js"
+import { likeness, limitOrder, tooLong, type Words, wordReader } from "./likeness.js"
 
 export interface Item {
   /** Two items with the same key say the same thing. */
@@ -26,57 +27,6 @@ export interface Alignment {
   rewritten: Set<number>
 }
 
-const segmenter = new Intl.Segmenter(undefined, { granularity: "word" })
-
-interface Words {
-  /** In the order they stand, and how often each is there. */
-  list: string[]
-  bag: Map<string, number>
-}
-
-function wordsOf(text: string): Words {
-  const list: string[] = []
-  const bag = new Map<string, number>()
-  for (const { segment, isWordLike } of segmenter.segment(text.toLowerCase())) {
-    if (!isWordLike && !/\p{Extended_Pictographic}/u.test(segment)) continue
-    list.push(segment)
-    bag.set(segment, (bag.get(segment) ?? 0) + 1)
-  }
-  return { list, bag }
-}
-
-/** The most words the two have in the same order. */
-function inTurn(a: string[], b: string[]): number {
-  const row = new Array<number>(b.length + 1).fill(0)
-  for (const word of a) {
-    let above = 0
-    for (let j = 1; j <= b.length; j++) {
-      const was = row[j]
-      row[j] = word === b[j - 1] ? above + 1 : Math.max(row[j], row[j - 1])
-      above = was
-    }
-  }
-  return row[b.length]
-}
-
-/** Blocks longer than this are weighed by which words they share alone. */
-const MOST_COMPARED = 40_000
-
-/**
- * How much of two lots of words is shared, from 0 to 1: half for which words, half for their order, so that a line
- * with a word changed beats one that has the same words the other way round.
- */
-function likeness(a: Words, b: Words): number {
-  const total = a.list.length + b.list.length
-  if (!total) return 0
-  let shared = 0
-  for (const [word, count] of a.bag) shared += Math.min(count, b.bag.get(word) ?? 0)
-  const which = (2 * shared) / total
-  // Order can only lower it, and below this nothing is paired.
-  if (which < 0.3 || a.list.length * b.list.length > MOST_COMPARED) return which
-  return (which + (2 * inTurn(a.list, b.list)) / total) / 2
-}
-
 const END = (old: Item[], next: Item[]) => ({ a0: old.length, a1: old.length, b0: next.length, b1: next.length })
 
 interface Side {
@@ -85,13 +35,17 @@ interface Side {
   words: Words
 }
 
-const sides = (items: Item[]): Side[] => items.map((item, index) => ({ index, item, words: wordsOf(item.words) }))
+const sides = (items: Item[], wordsOf: (text: string) => Words): Side[] =>
+  items.map((item, index) => ({ index, item, words: wordsOf(item.words) }))
 
 /**
- * Past this many possible pairs, a note has been so largely rewritten that weighing them all would hold the gateway
- * up for seconds (500 loose blocks against 500). What is left is then matched in order, one of a kind to the next of that kind.
+ * Whether a note has been so largely rewritten that weighing every loose block against every other would hold the
+ * gateway up for seconds. What is left is then matched in order, one of a kind to the next of that kind.
  */
 const MOST_PAIRS = 250_000
+
+const tooMany = (old: Side[], next: Side[]): boolean =>
+  old.length * next.length > MOST_PAIRS || tooLong(old.map(({ words }) => words), next.map(({ words }) => words))
 
 function alikeInTurn(old: Side[], next: Side[]): [number, number][] {
   const waiting = new Map<string, number[]>()
@@ -113,7 +67,7 @@ function claim(old: Side[], next: Side[], pairs: Map<number, number>, worth: (wa
   const taken = new Set(pairs.values())
   const left = old.filter((side) => !taken.has(side.index))
   const right = next.filter((side) => !pairs.has(side.index))
-  if (left.length * right.length > MOST_PAIRS) return
+  if (tooMany(left, right)) return
   const candidates = right
     .flatMap((is) => left.map((was) => ({ was, is, score: worth(was, is) })))
     .filter((candidate) => candidate.score > 0)
@@ -134,7 +88,7 @@ const writtenSame = (was: Side, is: Side): number => (was.item.style === is.item
 function surely(was: Side, is: Side): number {
   if (was.item.kind !== is.item.kind) return 0
   if (was.item.key === is.item.key) return was.item.words === "" ? 0 : 2
-  const like = likeness(was.words, is.words)
+  const like = likeness(was.words, is.words, 0.8)
   return like >= 0.8 ? like : 0
 }
 
@@ -147,9 +101,10 @@ function probably(was: Side, is: Side, inPlace: boolean): number {
   // A divider or an empty line, moved.
   if (was.item.key === is.item.key && was.item.words === "") return 0.01
   const same = was.item.kind === is.item.kind
-  const like = likeness(was.words, is.words)
+  const least = same ? 0.4 : 0.6
+  const like = likeness(was.words, is.words, least)
   // Of two that say as much, the one that still has a neighbour of the old one's.
-  if (like < (same ? 0.4 : 0.6)) return 0
+  if (like < least) return 0
   return like + (same ? 1 + writtenSame(was, is) : 0) + underSame(was, is) + (inPlace ? 0.02 : 0)
 }
 
@@ -157,9 +112,10 @@ function probably(was: Side, is: Side, inPlace: boolean): number {
 function score(was: Side, is: Side, inPlace: number): number {
   if (was.item.family !== is.item.family) return 0
   const same = was.item.kind === is.item.kind
-  const like = likeness(was.words, is.words)
+  const least = same ? 0.3 : 0.6
+  const like = likeness(was.words, is.words, least)
   // A change of kind makes a new block in the editor, so one of the same kind is believed first.
-  if (like >= (same ? 0.3 : 0.6)) {
+  if (like >= least) {
     return like * like * (same ? 2 : 1) + (same ? 0.5 + writtenSame(was, is) : 0) + underSame(was, is)
   }
   if (!same) return 0
@@ -171,7 +127,7 @@ function score(was: Side, is: Side, inPlace: number): number {
 
 /** Whether the two have words and next to none in common. */
 const unlike = (was: Side, is: Side): boolean =>
-  was.item.key !== is.item.key && was.item.words !== "" && is.item.words !== "" && likeness(was.words, is.words) < 0.3
+  was.item.key !== is.item.key && was.item.words !== "" && is.item.words !== "" && likeness(was.words, is.words, 0.3) < 0.3
 
 /** For each place in a list, the nearest one before it that has a partner, as that partner, or -1. */
 function neighbours(length: number, partner: (index: number) => number | undefined, step: 1 | -1): number[] {
@@ -289,7 +245,8 @@ function movedOf(pairs: Map<number, number>, rewritten: Set<number>, length: num
 }
 
 export function align(old: Item[], next: Item[]): Alignment {
-  const [was, is] = [sides(old), sides(next)]
+  const wordsOf = wordReader()
+  const [was, is] = [sides(old, wordsOf), sides(next, wordsOf)]
   const pairs = new Map<number, number>()
   // First what is just as it was, in order; then what is surely or probably the same block, wherever it has gone.
   let [a, b] = [0, 0]
@@ -297,6 +254,11 @@ export function align(old: Item[], next: Item[]): Alignment {
     while (a < hunk.a0) pairs.set(b++, a++)
     ;[a, b] = [hunk.a1, hunk.b1]
   }
+  const kept = new Set(pairs.values())
+  limitOrder(
+    was.flatMap((side) => (kept.has(side.index) ? [] : [side.words])),
+    is.flatMap((side) => (pairs.has(side.index) ? [] : [side.words])),
+  )
   claim(was, is, pairs, surely)
   // Neighbours that have moved away say nothing about where a block stands.
   const standing = (): ((was: Side, is: Side) => number) => {
@@ -309,7 +271,7 @@ export function align(old: Item[], next: Item[]): Alignment {
   const taken = new Set(pairs.values())
   const left = was.filter((side) => !taken.has(side.index))
   const right = is.filter((side) => !pairs.has(side.index))
-  const found = left.length * right.length > MOST_PAIRS ? alikeInTurn(left, right) : inOrder(left, right, standing())
+  const found = tooMany(left, right) ? alikeInTurn(left, right) : inOrder(left, right, standing())
   for (const [i, j] of found) pairs.set(j, i)
   const rewritten = new Set([...pairs].flatMap(([j, i]) => (unlike(was[i], is[j]) ? [j] : [])))
   return { pairs, moved: movedOf(pairs, rewritten, next.length), rewritten }

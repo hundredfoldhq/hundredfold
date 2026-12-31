@@ -15,7 +15,7 @@
  *   two unless somebody moved that.
  * - A block that is kept against the agent's removal keeps everything under it.
  *
- * Three things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
+ * Two things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
  * the line concerned and counted. Every round is checked for words lost or doubled.
  */
 import { describe, expect, it } from "vitest"
@@ -274,6 +274,8 @@ function agent(round: Round, lines: Line[], held: string[], log: string[]): { to
       if (lines[to]) lines[to] = { ...lines[to], tight: false }
       const top = subtree.map((one, i) => ({ ...one, indent: one.indent - line.indent, tight: i > 0 && one.tight }))
       lines.splice(to, 0, ...top)
+    } else if (what === 2 && line.marker && dice.below(2)) {
+      lines.splice(at + 1, 0, { id: null, indent: line.indent + 2, marker: "- ", body: words(round), tight: true })
     } else if (what === 2 && !line.indent) {
       lines.splice(at, 0, { id: null, indent: 0, marker: "", body: words(round), tight: false })
       lines[at + 1] = { ...lines[at + 1], tight: false }
@@ -344,7 +346,6 @@ const filesIn = (doc: Y.Doc): Map<string, string> =>
 
 /** What may put a line out of order. */
 const TURNED = "a turned line that cannot be gone by"
-const UPROOTED = "a line moved once the one it hung under was gone, taken as never moved"
 const SWAPPED = "two lines that changed places, the other taken as moved"
 
 /** The length of the longest order both lists have. */
@@ -595,14 +596,12 @@ function play(seed: number): Played | null {
 
   const rankOf = (all: string[], id: string) => all.slice(0, all.indexOf(id)).filter((one) => ids.has(one)).length
   const sentRank = (line: Line) => lines.slice(0, lines.indexOf(line)).filter((one) => one.id && ids.has(one.id)).length
-  const uprooted = original.some((line, i) => line.id && was[i]?.id && shifted.has(line.id) && !before.has(was[i]!.id!))
   for (const line of lines) {
     if (followsAMoved(line)) continue
     if (line.id && moved.has(line.id) && !twin(line) && !touched.has(line.id) && !done.has(line.id) && after.has(line.id) && before.has(line.id)) {
       const rank = rankOf(order, line.id)
       if (rank === sentRank(line) || rank === rankOf([...before.keys()], line.id)) continue
-      if (uprooted) allowed.add(UPROOTED)
-      else fail("a moved block is neither where sent nor where it was", line.body)
+      fail("a moved block is neither where sent nor where it was", line.body)
     }
   }
 
