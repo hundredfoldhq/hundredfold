@@ -87,6 +87,38 @@ function* others<T>(alike: Alike<T>, spot: string, kind: string): Generator<T> {
   for (const [other, list] of alike.spots.get(spot) ?? []) if (other !== kind) yield* list
 }
 
+/** Whether a block was listed beside itself, as only a broken tree has it: where it stood then says nothing. */
+const unsound = ({ id, at }: Went): boolean => !!at && (at.prev.includes(id) || at.next.includes(id))
+
+/** Those that came, by their text. */
+function indexCames<C>(cames: C[], churned: Set<string>, ids: Set<string>, came: (one: C) => Came) {
+  const newer = new Map<string, Alike<C>>()
+  for (const one of cames) {
+    const { key, kind, place } = came(one)
+    if (!place) continue
+    const alike = alikeIn(newer, key)
+    alike.rest.push(one)
+    for (const id of reach(place.next, churned, ids)) listIn(alike.by, id).push(one)
+    atSpot(alike, spotOf(place, churned), kind, one)
+  }
+  return newer
+}
+
+/** Those that went, by each text they are looked for by. */
+function indexGones<G>(gones: G[], churned: Set<string>, went: (one: G) => Went) {
+  const older = new Map<string, Alike<G>>()
+  for (const one of gones) {
+    const gone = went(one)
+    for (const key of gone.keys) {
+      const alike = alikeIn(older, key)
+      listIn(alike.by, gone.id).push(one)
+      if (unsound(gone)) alike.rest.push(one)
+      else if (gone.at) atSpot(alike, spotOf(gone.at, churned), gone.kind, one)
+    }
+  }
+  return older
+}
+
 /**
  * Which blocks could have taken which others' places, as `tookPlace` reads it, without going through every pair:
  * a few thousand with the same words would be millions of them. What it answers with holds every block that did,
@@ -100,26 +132,8 @@ export function inPlace<G, C>(
   came: (one: C) => Came,
 ): { cames: (gone: G) => Iterable<C>; gones: (came: C) => Iterable<G> } {
   const ids = new Set(gones.map((one) => went(one).id))
-  const newer = new Map<string, Alike<C>>()
-  for (const one of cames) {
-    const { key, kind, place } = came(one)
-    if (!place) continue
-    const alike = alikeIn(newer, key)
-    alike.rest.push(one)
-    for (const id of reach(place.next, churned, ids)) listIn(alike.by, id).push(one)
-    atSpot(alike, spotOf(place, churned), kind, one)
-  }
-  const older = new Map<string, Alike<G>>()
-  const unsound = ({ id, at }: Went): boolean => !!at && (at.prev.includes(id) || at.next.includes(id))
-  for (const one of gones) {
-    const gone = went(one)
-    for (const key of gone.keys) {
-      const alike = alikeIn(older, key)
-      listIn(alike.by, gone.id).push(one)
-      if (unsound(gone)) alike.rest.push(one)
-      else if (gone.at) atSpot(alike, spotOf(gone.at, churned), gone.kind, one)
-    }
-  }
+  const newer = indexCames(cames, churned, ids, came)
+  const older = indexGones(gones, churned, went)
   function* taking(one: G): Generator<C> {
     const gone = went(one)
     for (const key of gone.keys) {
