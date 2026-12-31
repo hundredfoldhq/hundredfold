@@ -83,7 +83,7 @@ Nothing shows a note until this stage is reviewed.
       alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first
       transaction, to see whether anybody else writes where the change did: give it each transaction from
       `afterTransaction`, and `close` it when the change ends (T001).
-- [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
+- [x] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
       too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
       quotes and items often end up as code, bring it to the plan. Everything Markdown cannot say is
