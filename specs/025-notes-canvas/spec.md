@@ -403,6 +403,8 @@ same places.
 
   The middle column also needs nobody except that person to be behind the chat.
 
+  A person's own agent's row wins however its chat was started, by a Todo, a hook, a job or a repeating Todo included: "Dispatched on a Todo" is about the company's agents (a scheduler run keeps its own row).
+
   A remote connector has one chat for life, so its person cannot start a new one. On that chat only, somebody added by a
   reply or a message stops counting one hour after they were last added. Its person always counts. What the chat starts or
   messages within the hour carries them as usual.
@@ -435,6 +437,8 @@ same places.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
   to a department MUST be refused to every agent, on every route. They are accepted only from the owner's own signed-in
   app, or from the operator's app with sign-in off.
+
+  With sign-in on and no account yet confirmed as the operator's, a paired browser is the operator's app, and from the confirmation on it is not; a request with a chat's identity or the gateway's token is refused either way.
 - **FR-019**: The live connection MUST have the same sign-in and access checks as every other gateway route, checked again
   when access changes.
 - **FR-020**: Notes MUST NOT contact AFFiNE's servers or any other third party, except to load one remote picture or embed

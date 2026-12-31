@@ -109,6 +109,25 @@ function runChat(calendar: string, behind: string[] = ["nobody"]): string {
   return id;
 }
 
+/** A copy of a run's chat, as one made before the route refused to copy them: the registry's copy, and what the route adds. */
+function copyOfRun(source: string): string {
+  registry.updateSession(source, { engineSessionId: "thread" });
+  const id = registry.duplicateSession(source).session.id;
+  writes.recordCopy(w.h.db, source, id, [OPERATOR], behindOf(OPERATOR));
+  return id;
+}
+
+/** A chat working on this Todo. */
+function onTodo(todoId: string, opts: ChatOpts = { actsFor: OPERATOR }): string {
+  const id = chat(opts);
+  store.linkSession(todoId, id, "operator", "execute");
+  return id;
+}
+const todo = (department = "ops", writers = [OPERATOR]) =>
+  store.createWorkItem({ title: `Todo ${Math.random()}`, department } as never, { writers: writers as [string] }).id;
+const comment = (todoId: string, writer: string) =>
+  commentAdd.addComment({ workItemId: todoId, author: writer, authorKind: "operator", body: "A word", writers: [writer] }).id;
+
 describe("FR-031: a chat of each kind", () => {
   describe("started by a person in the app, its terminal or a connector", () => {
     it("started by a person | through its person", async () => {
@@ -182,25 +201,51 @@ describe("FR-031: a chat of each kind", () => {
 
     it("a copy | open notes", async () => {
       const open = note({ open: true });
-      expect(can(await copyOf(runChat(OPERATOR)), open)).toBe("edit");
-      expect(can(await copyOf(runChat(w.eve.slot)), open)).toBe("none");
+      expect(can(copyOfRun(runChat(OPERATOR)), open)).toBe("edit");
+      expect(can(copyOfRun(runChat(w.eve.slot)), open)).toBe("none");
       expect(can(await copyOf(chat({ source: "cron", behind: ["nobody"] })), open)).toBe("edit");
       expect(can(await copyOf(chat({ source: "cron", behind: ["nobody"] }), w.eve), open)).toBe("none");
       expect(can(await copyOf(chat({ source: "app", behind: ["nobody"] })), open)).toBe("none");
     });
 
-    it("a copy made before copies were recorded reaches nothing", async () => {
+    it("a copy made before copies were recorded reaches nothing through its person", async () => {
       const copy = await copyOf(await started());
       w.h.db.prepare("DELETE FROM session_note_copies WHERE session_id = ?").run(copy);
-      expect(can(copy, note({ open: true }))).toBe("none");
       expect(can(copy, note())).toBe("none");
+      expect(can(await spawned(copy), note())).toBe("none");
+      // Open notes still go by who is behind it.
+      expect(can(copy, note({ open: true }))).toBe("edit");
+      expect(can(copy, note({ open: true, owner: w.eve.slot }))).toBe("none");
     });
 
-    it("a copy whose source is gone reaches nothing", async () => {
+    it("a copy whose source is gone reaches nothing through its person", async () => {
       const source = await started();
       const copy = await copyOf(source);
+      const copyOfCopy = await copyOf(copy);
       expect(registry.deleteSession(source)).toBe(true);
-      expect(can(copy, note({ open: true }))).toBe("none");
+      for (const id of [copy, copyOfCopy]) {
+        expect([can(id, note()), can(id, note({ open: true }))]).toEqual(["none", "edit"]);
+      }
+      expect(registry.deleteSession(copy)).toBe(true);
+      expect([can(copyOfCopy, note()), can(copyOfCopy, note({ open: true }))]).toEqual(["none", "edit"]);
+    });
+
+    it("a copy whose source is gone is still of its source's kind, with its writers", async () => {
+      const open = note({ open: true });
+      const run = runChat(OPERATOR);
+      const app = chat({ source: "app", behind: ["nobody"] });
+      const theirs = chat({ behind: [w.moSlot], actsFor: OPERATOR });
+      for (const [source, copy] of [[run, copyOfRun(run)], [app, await copyOf(app)], [theirs, await copyOf(theirs)]] as const) {
+        registry.deleteSession(source);
+        expect(can(copy, open)).toBe("none");
+      }
+    });
+
+    it("a loop of copies reaches nothing", async () => {
+      const first = await started();
+      const second = await copyOf(first);
+      sessionPeople.recordNoteCopy(w.h.db, second, first);
+      for (const id of [first, second]) expect([can(id, note()), can(id, note({ open: true }))]).toEqual(["none", "none"]);
     });
   });
 
@@ -212,10 +257,42 @@ describe("FR-031: a chat of each kind", () => {
       expect(can(chat({ employee: "butler", behind: [w.moSlot] }), moNote)).toBe("edit");
       expect(can(chat({ employee: "butler", behind: [w.moSlot] }), closed)).toBe("none");
       expect(can(chat({ employee: "aide", behind: [OPERATOR, w.moSlot] }), closed)).toBe("none");
-      // Dispatched or woken on a Todo is also a row that reaches nothing through anybody.
-      expect(can(chat({ employee: "aide", behind: [OPERATOR], ref: "todo:ENG-1:aide:x" }), closed)).toBe("none");
-      expect(can(chat({ employee: "aide", behind: [OPERATOR], actsFor: OPERATOR, requester: "dispatch", board: "olive-desk" }), closed)).toBe("none");
-      expect(can(chat({ employee: "aide", behind: [OPERATOR], source: "hook" }), closed)).toBe("none");
+    });
+
+    /** As the gateway records one dispatched on a Todo: its key, and the Todo's person on that board only. */
+    const dispatched = (behind = [OPERATOR]): ChatOpts =>
+      ({ employee: "aide", behind, ref: `todo:aide:${Math.random()}`, actsFor: OPERATOR, requester: "dispatch", board: "olive-desk" });
+
+    it("own agent | its row wins however the chat was started", () => {
+      const closed = note();
+      expect(can(onTodo(todo("olive-desk"), dispatched()), closed)).toBe("edit");
+      expect(can(chat({ employee: "aide", behind: [OPERATOR], source: "cron" }), closed)).toBe("edit");
+      expect(can(chat({ employee: "aide", behind: [OPERATOR], source: "hook" }), closed)).toBe("edit");
+      expect(can(chat({ employee: "aide", behind: [OPERATOR], parent: chat({ source: "cron", behind: [OPERATOR] }) }), closed)).toBe("edit");
+    });
+
+    it("own agent | not once somebody else is behind the chat", () => {
+      const closed = note();
+      const todoId = todo("olive-desk");
+      const id = onTodo(todoId, dispatched());
+      comment(todoId, w.moSlot);
+      expect(can(id, closed)).toBe("none");
+      expect(can(onTodo(todo("olive-desk", [w.moSlot]), dispatched()), closed)).toBe("none");
+      // Who dispatched it, and who wrote or set off its hook or job, are on the chat's own list.
+      expect(can(onTodo(todo("olive-desk"), dispatched([OPERATOR, w.eve.slot])), closed)).toBe("none");
+      expect(can(chat({ employee: "aide", behind: [w.moSlot], source: "hook" }), closed)).toBe("none");
+      expect(can(chat({ employee: "aide", behind: [w.moSlot], source: "cron" }), closed)).toBe("none");
+      expect(can(onTodo(todo("olive-desk"), dispatched(["unrecorded"])), closed)).toBe("none");
+      expect(can(onTodo(todo("olive-desk", ["unrecorded"]), dispatched()), closed)).toBe("none");
+    });
+
+    it("own agent | nothing from a custom app, a scheduler run, or for what it starts outside its department", async () => {
+      const closed = note();
+      expect(can(chat({ employee: "aide", behind: [OPERATOR], source: "app" }), closed)).toBe("none");
+      expect(can(chat({ employee: "aide", behind: [OPERATOR], parent: chat({ source: "app", behind: [OPERATOR] }) }), closed)).toBe("none");
+      expect(can(chat({ employee: "aide", behind: [OPERATOR], parent: runChat(OPERATOR, [OPERATOR]) }), closed)).toBe("none");
+      const outside = await spawned(chat({ employee: "aide", behind: [OPERATOR] }));
+      expect(can(outside, closed)).toBe("none");
     });
 
     it("own agent | open notes", () => {
@@ -496,15 +573,6 @@ describe("a deleted and a purged note", () => {
 });
 
 describe("the Todo a chat works on is judged as it is now", () => {
-  const onTodo = (todoId: string): string => {
-    const id = chat({ actsFor: OPERATOR });
-    store.linkSession(todoId, id, "operator", "execute");
-    return id;
-  };
-  const todo = () => store.createWorkItem({ title: `Todo ${Math.random()}`, department: "ops" } as never, { writers: [OPERATOR] }).id;
-  const comment = (todoId: string, writer: string) =>
-    commentAdd.addComment({ workItemId: todoId, author: writer, authorKind: "operator", body: "A word", writers: [writer] }).id;
-
   it("closes when another person comments after the chat started", () => {
     const closed = note();
     const open = note({ open: true });
@@ -614,16 +682,22 @@ describe("FR-036: what only a person may do", () => {
     expect(ACTIONS.map((action) => access.mayActOnNote(w.h.db, from, moNote, action))).toEqual(ACTIONS.map((action) => action !== "open"));
   });
 
-  it("refuses a browser that is only paired while sign-in is on", async () => {
+  it("takes a paired browser for the operator's app until the operator's account is confirmed, and not after", async () => {
     const cookie = await owners.pairBrowser(w.h);
     const mine = note();
     expect(await may({ cookie }, mine)).toBe(false);
     owners.forgetChoice(w.h);
     try {
-      expect(await may({ cookie }, mine)).toBe(false);
+      expect(await may({ cookie }, mine)).toBe(true);
+      expect(await may({ cookie }, note({ owner: w.moSlot }))).toBe(false);
+      expect(await may({ ...asSession(chat({ actsFor: OPERATOR })), cookie }, mine)).toBe(false);
+      expect(await may({ authorization: `Bearer ${await TOKEN()}`, cookie }, mine)).toBe(false);
+      expect(await may({ authorization: `Bearer ${await TOKEN()}` }, mine)).toBe(false);
+      expect(await may({}, mine)).toBe(false);
     } finally {
       expect((await owners.confirm(w.h, w.op)).status).toBe(200);
     }
+    expect(await may({ cookie }, mine)).toBe(false);
   });
 
   it("with sign-in off is the operator's same-origin browser, until the operator is someone's account", async () => {

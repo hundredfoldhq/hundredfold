@@ -98,7 +98,7 @@ function isListedKind(source: string, run: string | undefined): boolean {
   return PERSON_SOURCES.has(source) || UNATTENDED_SOURCES.has(source);
 }
 
-/** A copy made before copies were recorded: it has the key a copy is given and keeps its source's ref. */
+/** A copy made before copies were recorded: it has the key a copy is given and keeps its source's ref. Nothing else does. */
 const isUnrecordedCopy = (link: Link): boolean =>
   link.copiedFrom === undefined && /^web:\d+$/.test(link.sessionKey ?? "") && link.sessionKey !== link.sourceRef;
 
@@ -109,15 +109,22 @@ function linkOf(db: DatabaseType, sessionId: string): Link | undefined {
   if (!row) return undefined;
   const link: Link = { ...row, id: sessionId, run: runOwner(db, sessionId), copiedFrom: noteCopySource(db, sessionId) };
   // A copy is of its source's kind, which is judged on the source: a copy of a run's chat plans no calendar itself.
-  const known = link.copiedFrom !== undefined || (isListedKind(link.source, link.run) && !isUnrecordedCopy(link));
+  const known = link.copiedFrom !== undefined || isListedKind(link.source, link.run);
   return known && sessionStanding(db, sessionId, link.employee).kind !== "stray" ? link : undefined;
 }
 
+/** A copy whose source cannot be found: removed since, or copied before copies were recorded. */
+const hasLostSource = (db: DatabaseType, link: Link): boolean => isUnrecordedCopy(link)
+  || (link.copiedFrom !== undefined && db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(link.copiedFrom) === undefined);
+
+interface Lineage { links: Link[]; sourceLost: boolean }
+
 /**
- * The chat, then what it is a copy of or was started under, and so on to where it began. Undefined when any of them is gone,
- * is of a kind not listed or is a stray: then nothing can be said of this one.
+ * The chat, then what it is a copy of or was started under, and so on to where it began. Undefined when a parent is gone, or
+ * any of them is of a kind not listed or is a stray: then nothing can be said of this one. It stops at a copy whose source
+ * cannot be found, which is then judged by its own record, for open notes alone.
  */
-function lineageOf(db: DatabaseType, sessionId: string): Link[] | undefined {
+function lineageOf(db: DatabaseType, sessionId: string): Lineage | undefined {
   const links: Link[] = [];
   const seen = new Set<string>();
   for (let id: string | null = sessionId; id !== null;) {
@@ -125,47 +132,39 @@ function lineageOf(db: DatabaseType, sessionId: string): Link[] | undefined {
     if (!link) return undefined;
     seen.add(id);
     links.push(link);
+    if (hasLostSource(db, link)) return isListedKind(link.source, link.run) ? { links, sourceLost: true } : undefined;
     id = link.copiedFrom ?? link.parentId;
   }
-  return links;
+  return { links, sourceLost: false };
 }
 
 /* ── Who it acts for ────────────────────────────────────────────────────────── */
 
-interface Acting { person: string; slots: string[] }
-
-/** The keys the gateway gives a chat it dispatched or woke on a Todo. */
-const TODO_CHAT_KEY = /^todo(-dispatcher)?:/;
-
-/**
- * A person's own agent reads as its person, as for a private board. One dispatched or woken on a Todo is also "dispatched
- * on a Todo", which reaches nothing through anybody: where two rows of FR-031 fit, the closed one holds.
- */
-function ownAgentActing(db: DatabaseType, link: Link, person: string): Acting | undefined {
-  const boardOnly = TODO_CHAT_KEY.test(link.sourceRef) || (requesterOf(db, link.id)?.scopeBoard ?? null) !== null;
-  return boardOnly ? undefined : { person, slots: personalSlots(db, person) };
-}
+interface Acting { person: string; slots: string[]; ownAgent?: boolean }
 
 /** The person one chat acts for with full access by today's rules, judged by itself. */
 function ownActing(db: DatabaseType, link: Link): Acting | undefined {
-  if (link.run !== undefined || UNATTENDED_SOURCES.has(link.source)) return undefined;
   const standing = sessionStanding(db, link.id, link.employee);
-  if (standing.kind === "personal") return ownAgentActing(db, link, standing.person);
+  // A person's own agent works for its person however its chat was started, as it reads a private board.
+  if (standing.kind === "personal") return { person: standing.person, slots: personalSlots(db, standing.person), ownAgent: true };
+  if (UNATTENDED_SOURCES.has(link.source)) return undefined;
   const requester = requesterOf(db, link.id);
   if (!requester || requester.scopeBoard !== null || requester.source === "calendar_run") return undefined;
   return { person: requester.person, slots: personSlots(db, memberIdOf(requester.person)) };
 }
 
 /**
- * From where the chat began down to it. A copy can what its source can. A spawned or delegated chat can no more than its
- * parent: its own record must name the same person as the one above it.
+ * From where the chat began down to it. A copy can what its source can. A spawned or delegated chat of a company agent can
+ * no more than its parent: its own record must name the same person as the one above it. A person's own agent has its own
+ * row, and it is the writers behind it that keep it to its person.
  */
 function actingThrough(db: DatabaseType, links: readonly Link[]): Acting | undefined {
   let above: Acting | undefined;
   for (const link of [...links].reverse()) {
     if (link.copiedFrom !== undefined) continue;
     const own = ownActing(db, link);
-    const bounded = link.parentId === null || (own !== undefined && above !== undefined && samePerson(db, above.person, own.person));
+    const bounded = link.parentId === null || own?.ownAgent === true
+      || (own !== undefined && above !== undefined && samePerson(db, above.person, own.person));
     above = bounded ? own : undefined;
   }
   return above;
@@ -184,12 +183,15 @@ interface Chat {
 }
 
 function chatOf(db: DatabaseType, sessionId: string): Chat | undefined {
-  const links = lineageOf(db, sessionId);
-  if (!links) return undefined;
+  const lineage = lineageOf(db, sessionId);
+  if (!lineage) return undefined;
+  const { links, sourceLost } = lineage;
+  const runs = links.flatMap((link) => link.run ?? []);
   return {
     people: peopleBehindChat(db, sessionId),
-    acting: actingThrough(db, links),
-    runs: links.flatMap((link) => link.run ?? []),
+    // A scheduler run, and whatever comes from one, reaches nothing through anybody, and nor does a copy of nobody knows what.
+    acting: sourceLost || runs.length > 0 ? undefined : actingThrough(db, links),
+    runs,
     departments: [...new Set(links.flatMap((link) => sessionScopeDepartment(link) ?? []))],
     employees: links.flatMap((link) => link.employee ?? []),
   };
@@ -294,7 +296,7 @@ function askedAbout(db: DatabaseType, slots: readonly string[], noteId: string |
   return owner === undefined ? undefined : { id: "", owner, openToCompany: true, locked: false, deleted: false, purged: false };
 }
 
-/** An agent on a Todo reaches only what is open, so there its writers are all that can be in the way. */
+/** A Todo is asked about for the company's agents, which reach only what is open, so its writers are all that can be in the way. */
 function todoClosedBy(db: DatabaseType, todoId: string, note: Note): ClosedBy | undefined {
   if (!note.openToCompany || !isInstanceOwner(db, note.owner)) return undefined;
   if (db.prepare("SELECT 1 FROM work_items WHERE id = ?").get(todoId) === undefined) return undefined;
@@ -305,7 +307,7 @@ function todoClosedBy(db: DatabaseType, todoId: string, note: Note): ClosedBy | 
  * Why a chat or a Todo's agents cannot reach a note because of who wrote what (FR-035), for the owner's own page. It is the
  * same judgement, not a second one. Anybody but the note's owner is told nothing, and so is the owner when writers are not
  * why. A chat that another account has written in no longer acts for its person at all (calendar/privacy/requesters.ts), so
- * for a closed note there is no way in left to explain.
+ * for a closed note only the chat of a person's own agent has a reason to give.
  */
 export function whyClosed(db: DatabaseType, asker: Reader, subject: NoteSubject, noteId?: string): ClosedBy | undefined {
   if (asker.kind !== "person") return undefined;
@@ -335,22 +337,32 @@ export interface ActionRequest {
 const AGENT_HEADERS: readonly string[] = [CALLER_SESSION_HEADER, CALLER_SESSION_CAPABILITY_HEADER, TOOL_CALL_HEADER, ACT_AS_HEADER, wireHeader("session-id")]
   .flatMap((header) => wireHeaderAliases(header.slice(wireHeader("").length)));
 
+/** Whether a request says it comes from a chat, or is made with the gateway's own token. */
+const isFromAgent = ({ req, gatewayAuthToken }: ActionRequest): boolean =>
+  AGENT_HEADERS.some((name) => req.headers[name] !== undefined) || hasGatewayBearerAuth(req.headers, gatewayAuthToken);
+
 /**
- * The person slots of whoever is at the signed-in app this request comes from, and none for anything else.
+ * The person slots of whoever is at the app this request comes from, and none for anything else.
  *
  * How the app is told from an agent: the app is a browser with a session cookie, and sends no other credential. An agent
  * calls with its session's headers or with the gateway's token as a bearer, so either one is refused, whatever cookie comes
- * with it. With sign-in off there is no cookie, and only a same-origin browser request on this machine is taken for the
- * operator's app. A browser that is only paired names no account, and is refused while sign-in is required.
+ * with it. A browser that is only paired names no account: it is taken for the operator's app until the operator's account
+ * is confirmed, and for nobody's after. With sign-in off there is no cookie, and until that confirmation a same-origin
+ * browser request on this machine is taken for the operator's app.
  *
  * It does not stop somebody with a shell on the machine, who can read the device store and forge either (spec, Assumptions).
  */
 function appSlots(db: DatabaseType, from: ActionRequest): string[] {
-  const { headers } = from.req;
-  if (AGENT_HEADERS.some((name) => headers[name] !== undefined) || hasGatewayBearerAuth(headers, from.gatewayAuthToken)) return [];
-  const account = authSessionUserId(from.home, verifiedAuthDeviceId(headers, from.home));
+  if (isFromAgent(from)) return [];
+  const device = verifiedAuthDeviceId(from.req.headers, from.home);
+  const account = authSessionUserId(from.home, device);
   if (account) return personSlots(db, account);
-  if (!from.signInRequired) return from.sameOriginBrowser && !operatorMode(db).closed ? [OPERATOR_ASSIGNEE] : [];
+  const operatorBrowser = from.signInRequired ? device !== undefined : from.sameOriginBrowser;
+  if (operatorBrowser && !operatorMode(db).closed) return [OPERATOR_ASSIGNEE];
+  return from.signInRequired ? memberSlots(db, from) : [];
+}
+
+function memberSlots(db: DatabaseType, from: ActionRequest): string[] {
   const principal = from.accounts?.resolvePrincipal(from.req);
   return principal?.kind === "member" ? personSlots(db, principal.userId) : [];
 }

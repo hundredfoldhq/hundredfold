@@ -32,6 +32,8 @@ interface Model {
   closedDepartment: boolean;
   calendar?: Who;
   from?: Model;
+  /** A copy whose source has been removed since. */
+  lost?: boolean;
 }
 
 interface Note { id: string; owner: Who; open: boolean; locked: boolean; read: Who[]; edit: Who[]; department: boolean }
@@ -40,17 +42,25 @@ type Answer = "none" | "read" | "edit";
 
 const isInstanceOwner = (who: Who): boolean => who !== "mo";
 
-const lineage = (chat: Model): Model[] => (chat.from ? [chat, ...lineage(chat.from)] : [chat]);
+/** The chat and what it comes from, as far as that can still be followed. */
+const lineage = (chat: Model): Model[] => (chat.from && !chat.lost ? [chat, ...lineage(chat.from)] : [chat]);
+
+/** The kind a copy's own record shows, which is its source's: a custom app's, and a run's with no run behind it, are of none. */
+const unlistedRecord = (chat: Model): boolean =>
+  chat.kind === "copy" ? unlistedRecord(chat.from!) : chat.kind === "unlisted" || chat.kind === "run";
 
 /** "Through its person": the middle column of the table, row by row. */
 function personOf(chat: Model): Who | undefined {
+  // "Scheduler run: nothing", and so is what comes of one; a copy of a source that is gone has nothing through its person.
+  if (lineage(chat).some((one) => one.kind === "run" || one.lost)) return undefined;
+  if (chat.kind === "copy") return personOf(chat.from!);          // "What its source can"
+  if (chat.ownAgentOf !== undefined) return chat.ownAgentOf;      // "What its person can", however it was started
   switch (chat.kind) {
     case "app":
     case "connector": return chat.startedBy;                      // "What that person can"
-    case "own": return chat.ownAgentOf;                           // "What its person can"
-    case "copy": return personOf(chat.from!);                     // "What its source can"
     case "spawned": return spawnedPerson(chat);
-    case "own-on-todo":
+    case "own":
+    case "own-on-todo":                                           // only ever an own agent's, answered above
     case "dispatched":                                            // "Nothing"
     case "unattended":
     case "run":
@@ -60,11 +70,8 @@ function personOf(chat: Model): Who | undefined {
 
 /** "What its parent can, and nothing if a person's own agent started it outside its department." */
 function spawnedPerson(chat: Model): Who | undefined {
-  const parent = personOf(chat.from!);
-  if (parent === undefined) return undefined;
-  const parentAgent = chat.from!.ownAgentOf;
-  if (parentAgent !== undefined && chat.ownAgentOf !== parentAgent) return undefined;
-  return chat.ownAgentOf === undefined || chat.ownAgentOf === parent ? parent : undefined;
+  // An own agent's child that is not an own agent was started outside its department.
+  return chat.from!.ownAgentOf === undefined ? personOf(chat.from!) : undefined;
 }
 
 const nobodyExcept = (chat: Model, who: Who): boolean => [...chat.behind].every((one) => one === who || one === "nobody");
@@ -76,7 +83,7 @@ function personCan(who: Who, note: Note): Answer {
 
 function answer(chat: Model, note: Note): Answer {
   const all = lineage(chat);
-  if (all.some((one) => one.kind === "unlisted")) return "none";
+  if (all.some((one) => one.kind === "unlisted" || (one.lost && unlistedRecord(one)))) return "none";
   if (all.some((one) => one.closedDepartment) && !(note.department && isInstanceOwner(note.owner))) return "none";
   const person = personOf(chat);
   let allowed: Answer = person !== undefined && nobodyExcept(chat, person) ? personCan(person, note) : "none";
@@ -225,7 +232,10 @@ function copy(source: Model): Model {
   writes.recordCopy(w.h.db, source.id, id, [slot(by)], listOf([by]));
   actsFor(id, by, "started");
   const employee = registry.getSession(source.id)!.employee!;
-  return model("copy", id, [by], employee, { from: source, closedDepartment: employee === "sealer" });
+  const made = model("copy", id, [by], employee, { from: source, closedDepartment: employee === "sealer" });
+  // The source is removed now and then: what was behind it stays with the copy.
+  if (chance(0.2)) made.lost = registry.deleteSession(source.id);
+  return made;
 }
 
 function randomChat(): Model {

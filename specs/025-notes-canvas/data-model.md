@@ -97,8 +97,9 @@ counts. Anybody else on that chat counts for one hour after `at`, the time its m
 messages in that hour gets them in full, and keeps them.
 
 **`session_note_copies`** (`session_id`, `source_id`): what a chat is a copy of, written in the copy's own transaction. A copy
-can what its source can (FR-031), and nothing else records the source. A copy made before this table is told by its session
-key, and reaches nothing.
+can what its source can (FR-031), and nothing else records the source. A chain of copies is followed to the first source. A
+copy whose source cannot be found (removed, or copied before this table, which its session key tells) reaches nothing through
+its person, and open notes are judged by its own record.
 
 ## Marks
 
