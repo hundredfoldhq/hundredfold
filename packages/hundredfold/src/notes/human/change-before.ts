@@ -5,7 +5,8 @@
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Altered, Before, IdRun, Listing, Print, Prior, PriorRun, Snap, Step, UnitId } from "./change-types.js"
+import type { Altered, Before, IdRun, Listing, Print, Prior, PriorRun, Snap, Step } from "./change-types.js"
+import type { Unlisted, UnitId } from "./change-types.js"
 import {
   entry,
   idsIn,
@@ -20,7 +21,7 @@ import {
   type Visible,
 } from "./change-values.js"
 import { isBlocks } from "./change-diff.js"
-import { blocksOf, childRefs, type Blocks, type ChildRef } from "./change-tree.js"
+import { blocksOf, childRefs, SIBLINGS, type Blocks, type ChildRef } from "./change-tree.js"
 
 type MapSnap = Extract<Snap, { kind: "map" }>
 type SequenceSnap = Extract<Snap, { kind: "text" | "list" }>
@@ -196,8 +197,8 @@ function alteredBlock(
   return { id, ...(prior && { was: prior }), ...(now && { now: printOf(now) }) }
 }
 
-/** How many siblings on each side an unlisted child remembers. */
-const NEAR = 4
+/** How many later siblings an unlisted child remembers, which matter only where no earlier one is left. */
+const LATER = 8
 
 /** Watches the document from the first transaction of a change until it is stopped. */
 export class BeforeWatch {
@@ -270,17 +271,37 @@ export class BeforeWatch {
     return altered
   }
 
+  /**
+   * What stood before the child at `at`, nearest first, as far as an undo could look: one the change took out is
+   * put back before those after it, so nothing beyond the first of those is ever asked for.
+   */
+  private earlier(before: ChildRef[], at: number): string[] {
+    const found: string[] = []
+    for (let i = at - 1; i >= 0 && found.length < SIBLINGS; i--) {
+      found.push(before[i].child)
+      if (this.unlisted.has(unitKey(before[i].ref))) break
+    }
+    return found
+  }
+
+  private takenFrom(before: ChildRef[]): Unlisted[] {
+    const gone: Unlisted[] = []
+    // Those after that stayed listed, the nearest last.
+    const stayed: string[] = []
+    for (let i = before.length - 1; i >= 0; i--) {
+      const { child, ref } = before[i]
+      if (!this.unlisted.has(unitKey(ref))) stayed.push(child)
+      else gone.push({ child, ref, prev: this.earlier(before, i), next: stayed.slice(-LATER).reverse() })
+    }
+    return gone.reverse()
+  }
+
   private listing(blocks: Blocks, parent: string, was: MapSnap | null): Listing | null {
     const now = listNow(blocks, parent)
     const made = now.filter(({ ref }) => this.made.has(unitKey(ref)))
     // Somebody else has put a child in a block the change made, which therefore cannot just go.
     if (!was && blocks.has(parent) && made.length !== now.length) return null
-    const before = was ? childrenOf(was) : []
-    const near = (side: ChildRef[]): string[] => side.slice(0, NEAR).map(({ child }) => child)
-    const gone = before.flatMap(({ child, ref }, i) => {
-      if (!this.unlisted.has(unitKey(ref))) return []
-      return [{ child, ref, prev: near(before.slice(0, i).reverse()), next: near(before.slice(i + 1)) }]
-    })
+    const gone = was ? this.takenFrom(childrenOf(was)) : []
     return { parent, made: made.map(({ child, ref }) => [child, ref[0], ref[1]]), gone }
   }
 

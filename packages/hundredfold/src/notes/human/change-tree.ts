@@ -6,7 +6,7 @@ import { live, units, type Sequence } from "./change-values.js"
 export type Blocks = Y.Map<Y.Map<unknown>>
 
 /** How many siblings on each side a place remembers. */
-const SIBLINGS = 32
+export const SIBLINGS = 32
 
 export const blocksOf = (doc: Y.Doc): Blocks => doc.getMap("blocks")
 
