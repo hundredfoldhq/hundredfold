@@ -8,7 +8,7 @@ import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
 import { recordMarks } from "./marks.js";
-import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
+import { routeNotice, type RouteNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
 import { runHearer, type HearRun } from "./run-words.js";
 import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
@@ -28,11 +28,11 @@ type CalendarView = ReturnType<typeof calendarView>;
 
 /**
  * What a reply that hands a session a run's words, or private words kept on a calendar, opens with: those carry private
- * content. `heard` holds the runs' sessions, and `hearWords` notes the boards of the words beside it.
+ * content. `heard` holds the runs' sessions, and beside it are noted the boards of those words and of the Todos a run's
+ * words can name.
  */
-export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIVATE_NOTICE_KEY]?: string } {
-  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
-  return notice ? { [PRIVATE_NOTICE_KEY]: notice } : {};
+export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): RouteNotice {
+  return routeNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
 }
 
 /** A field of a thing's private words as this reader may have it (C56.3), or undefined. */

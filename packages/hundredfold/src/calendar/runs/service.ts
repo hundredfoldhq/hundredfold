@@ -23,6 +23,7 @@ import { isPlaced } from "../apply.js";
 import { CauseLedger, forgetCauses, returnRunCauses, startRunCauses } from "../causes.js";
 import { ownerIsActive } from "../owner-active.js";
 import { runAtRisk } from "../privacy/calendar-replies.js";
+import { routeNotice } from "../privacy/notice.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { causeOfEvent, causeOfSet } from "../hooks/actor.js";
 import { listBlocks } from "../placement-store.js";
@@ -692,11 +693,14 @@ export class CalendarRuns {
       fingerprint: unchanged ? fingerprintOf(db, run.owner, config).fingerprint : run.fingerprint,
     });
     for (const change of changes) if (change.op === "estimate") this.options.announce(change.todoId);
-    const reasonOf = earlierReasons(db, reader, { runId: run.id, sessionId });
+    const told = new Set<string>();
+    const reasonOf = earlierReasons(db, reader, { runId: run.id, sessionId }, told);
+    // What a block said before is an earlier run's words; the run's record keeps them whole.
+    const applied = changes.map((change) => (isBlockImage(change.before)
+      ? { ...change, before: { ...change.before, ...reasonOf(change.before) } } : change));
     return {
-      // What a block said before is an earlier run's words; the run's record keeps them whole.
-      applied: changes.map((change) => (isBlockImage(change.before)
-        ? { ...change, before: { ...change.before, ...reasonOf(change.before) } } : change)),
+      ...routeNotice(db, { boards: told }, sessionId),
+      applied,
       rejected: checked.rejected,
       atRisk: runAtRisk(atRisk, (todoId) => reader.canReadTodo(todoId)),
     };

@@ -7,6 +7,7 @@ import type { PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "../p
 import { listBusy, type WorkBlock } from "../placement-store.js";
 import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
+import { routeNotice } from "../privacy/notice.js";
 import type { Visibility } from "../privacy/readable.js";
 import { projectsNamed } from "../project-names.js";
 import { buildSnapshot } from "../snapshot.js";
@@ -131,7 +132,8 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   // An earlier one is named by its Todo alone: a repeat, or a day of one still to come, is left out, as one the owner may not read is.
   const reads = (id: string) => isTodoId(id) && visibility.canReadTodo(id);
   const orders = ordersOf(snapshot, readable, reads);
-  const reasonOf = earlierReasons(db, visibility, { runId, sessionId });
+  const told = new Set<string>();
+  const reasonOf = earlierReasons(db, visibility, { runId, sessionId }, told);
   const context = {
     runId,
     owner,
@@ -160,5 +162,5 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   recordMarks(db, sessionId, privateBoardsCarried(db, { todos: [...readableIds, ...earlier], eventsOf: calendarsNamedIn(db, context) }));
   // What it writes may name any Todo it was just given: a later run's owner has to be able to read them all.
   recordRunTodos(db, runId, [...todosIn([...context.todos, ...context.blocks, ...Object.values(context.proposal).flat()]), ...earlier]);
-  return context;
+  return { ...routeNotice(db, { boards: told }, sessionId), ...context };
 }
