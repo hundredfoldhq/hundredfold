@@ -1335,7 +1335,7 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
  * the authority a forged parentless child would be reaching for.
  */
 function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string, seen: Visibility): string | undefined {
-  // A run's session the caller may not open is no parent of theirs: its children's replies would be messages to it.
+  // A chat the caller may not write into is no parent of theirs: its children's replies would be messages to it.
   const requestedId = typeof requested === "string" && mayNameSession(seen, requested) ? requested : undefined;
   if (caller.kind !== "session") return requestedId;
   if (requestedId && getSession(requestedId)) return requestedId;
