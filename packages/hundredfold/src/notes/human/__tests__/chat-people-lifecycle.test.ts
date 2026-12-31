@@ -231,6 +231,45 @@ describe("a chat a route starts", () => {
     expect(stored()).toBe(before);
   });
 
+  describe("that only a member was behind", () => {
+    const membersChat = () => {
+      const key = `members-chat:${Math.random()}`;
+      const id = registry.createSession({
+        engine: "claude", source: "web", sourceRef: key, sessionKey: key, employee: "alice",
+        people: [memberSlot()], noteBehind: sessionPeople.asNoteBehind([memberSlot()]),
+      }).id;
+      return { id, key };
+    };
+
+    it("has whoever edits a message waiting in its queue", async () => {
+      const { enqueueQueueItem } = await import("../../../sessions/queue-item-registry.js");
+      const { id, key } = membersChat();
+      const item = enqueueQueueItem(id, key, "first words");
+      expect(behind(id)).toEqual([memberSlot()]);
+      await operator("PATCH", `/api/sessions/${id}/queue/${item}`, { prompt: "other words" });
+      expect(behind(id)).toEqual(["@operator", memberSlot()].sort());
+    });
+
+    it("has whoever edits a message scheduled for it, before it is sent", async () => {
+      const { id } = membersChat();
+      const sendAt = new Date(Date.now() + 3_600_000).toISOString();
+      const set = await operator("POST", `/api/sessions/${id}/scheduled-messages`, { message: "later", sendAt });
+      expect(behind(id)).toEqual([memberSlot()]);
+      await operator("PATCH", `/api/scheduled-messages/${set.scheduledMessage.id}`, { message: "other words" });
+      expect(behind(id)).toEqual(["@operator", memberSlot()].sort());
+    });
+
+    it("is behind a comment it wrote, with whoever has come to be behind it since", async () => {
+      const { noteBehindOfComment } = await import("../../../gateway/starter.js");
+      const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
+      const { id } = membersChat();
+      const todo = (await operator("POST", "/api/work-items", { title: "Label the jars", department: "ops" })).workItem.id as string;
+      const comment = (await agent(id, "POST", `/api/work-items/${todo}/comments`, { body: "Done" })).comment;
+      recordWriters(h.db, id, ["user:usr_later"], sessionPeople.asNoteBehind(["user:usr_later"]));
+      expect([...noteBehindOfComment(h.db, comment)]).toEqual(expect.arrayContaining([memberSlot(), "user:usr_later"]));
+    });
+  });
+
   it("that another chat writes into has that chat's people from then on", async () => {
     const writer = await spawn();
     const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
