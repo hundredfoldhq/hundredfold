@@ -328,7 +328,10 @@ does not change, and none of its writes is held back at any time.
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
 no Todo. Someone put on a board, given another role on it or taken off it is told at once, on their own
 sockets and nobody else's, to read their boards and Todos again. The operator is told the same when a change to who owns a
-member's private board, or to an account, puts them on it or takes them off it. That message does not say which board.
+member's private board, or to an account, puts them on it or takes them off it. So is every owner whose private boards change
+when the operator's account is confirmed, handed over or unset in the app. That message does not say which board. The
+`hundredfold operator-account` command works on the database without the gateway, so an app that is open shows what it changed
+once it is reloaded; what each owner may read changes at once either way.
 
 Turning a board private or open again takes effect on the next request. While no board is private,
 none of the above does anything.

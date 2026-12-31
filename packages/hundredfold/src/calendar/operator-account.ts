@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
-import { getGrant, upsertGrant } from "../accounts/board-members.js";
+import { accessWrite, getGrant, writeGrant } from "../accounts/board-members.js";
 import { revokeOpenResets } from "../accounts/tokens.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { OPERATOR_SLOT_SQL, operatorDecisionPending } from "./operator-mode.js";
@@ -177,7 +177,8 @@ export interface ChoiceOptions {
 
 /**
  * Every private board an owner made private is theirs from the moment others stop being on it: the owner role, in the
- * same step as the confirmation, since the operator is no longer on a board another owner created (call C78).
+ * same step as the confirmation, since the operator is no longer on a board another owner created (call C78). They read
+ * the board before and after, so the grant itself is told to nobody.
  */
 function giveOwnersTheirBoards(db: DatabaseType, operatorAccount: string, at: string): void {
   const rows = db.prepare(
@@ -188,7 +189,7 @@ function giveOwnersTheirBoards(db: DatabaseType, operatorAccount: string, at: st
   ).all(operatorAccount) as Array<{ department: string; userId: string }>;
   for (const row of rows) {
     if (getGrant(db, row.userId, row.department)?.role === "owner") continue;
-    upsertGrant(db, { userId: row.userId, department: row.department, role: "owner", grantedBy: "gateway", now: Date.parse(at) });
+    writeGrant(db, { userId: row.userId, department: row.department, role: "owner", grantedBy: "gateway", now: Date.parse(at) });
   }
 }
 
@@ -196,18 +197,18 @@ function giveOwnersTheirBoards(db: DatabaseType, operatorAccount: string, at: st
  * Choose the account (an id), or none (null). `by` is who chose, for the record. The caller then runs `reconcile`.
  * With `confirm` it closes what is personal to the operator to every other owner account, in one transaction: the
  * boards they made private become theirs, and the reset links of the chosen account end, since another owner may be
- * holding one.
+ * holding one. It changes which private boards every owner reads, so it is a write the access watchers see.
  */
 export function setOperatorAccount(db: DatabaseType, userId: string | null, by: string, at = new Date().toISOString(), options: ChoiceOptions = {}): void {
   if (userId !== null && !activeOwners(db).some((owner) => owner.id === userId)) throw new NotAnOwnerError();
   if (userId === null && options.confirm) throw new Error("A choice of nobody has nothing to confirm");
-  db.transaction(() => {
+  accessWrite(db, () => db.transaction(() => {
     // Choosing the account a confirmation already holds, without confirming again, changes nothing: not who chose, not when.
     if (options.confirm !== true && isConfirmedFor(readRow(db), userId)) return;
     write(db, userId, by, at, options.confirm ? at : null);
     if (userId !== null && options.confirm) closeForOthers(db, userId, at);
     if (!options.silent) recordEvent(db, { kind: options.kind ?? plainKind(userId, options.confirm === true), by, accountId: userId, at, detail: options.detail });
-  }).immediate();
+  }).immediate());
 }
 
 const isConfirmedFor = (row: Row | undefined, userId: string | null): boolean => row !== undefined && row.userId === userId && row.confirmedAt !== null;

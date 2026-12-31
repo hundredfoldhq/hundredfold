@@ -98,7 +98,7 @@ import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
-import { isReadBy, operatorMessages, ownerAccessMessages, socketReader, watchOperatorBoards } from "../calendar/privacy/feed.js";
+import { isReadBy, operatorMessages, socketReader, tellOwnersOfAccess } from "../calendar/privacy/feed.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -131,8 +131,6 @@ import { gatewayWatchCallbacks } from "./watch-callbacks.js";
 import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
-import { onBoardGrantChanged } from "../accounts/board-members.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
 import { retirePlugins } from "../shared/retired-plugins.js";
 import { stopAppRuntime } from "../apps/runtime.js";
@@ -883,22 +881,22 @@ export async function startGateway(
   let publishToMembers: (event: string, payload: unknown) => void = () => {};
   // Who is behind each operator socket, so a frame carrying a private board reaches only those on it.
   const socketReaders = new WeakMap<import("ws").WebSocket, ReturnType<typeof socketReader>>();
-  const sendToOperatorSockets = (messageFor: ReturnType<typeof operatorMessages>): void => {
-    for (const client of wsClients) {
-      const message = messageFor(socketReaders.get(client));
-      if (message !== null && client.readyState === 1) {
-        try {
-          client.send(message);
-        } catch (err) {
-          logger.warn(`WebSocket send failed, removing dead client: ${err instanceof Error ? err.message : err}`);
-          wsClients.delete(client);
-        }
-      }
+  const sendToSocket = (client: import("ws").WebSocket, message: string): void => {
+    if (client.readyState !== 1) return;
+    try {
+      client.send(message);
+    } catch (err) {
+      logger.warn(`WebSocket send failed, removing dead client: ${err instanceof Error ? err.message : err}`);
+      wsClients.delete(client);
     }
   };
   const broadcast: GatewayEmit = (event, payload): void => {
     publishToMembers(event, payload);
-    sendToOperatorSockets(operatorMessages(initDb, event, payload));
+    const messageFor = operatorMessages(initDb, event, payload);
+    for (const client of wsClients) {
+      const message = messageFor(socketReaders.get(client));
+      if (message !== null) sendToSocket(client, message);
+    }
   };
   // Voice mode (specs/009-voice-mode): null, and nothing below changes, unless `voice.enabled` at boot.
   const voice = createVoiceRuntime({
@@ -994,8 +992,7 @@ export async function startGateway(
   });
   publishToMembers = (event, payload) => accounts.memberSockets.publish(event, payload);
   // An owner listens on an operator socket, which the accounts runtime does not hold: it tells members' sockets alone.
-  const stopOwnerAccess = onBoardGrantChanged((userId) => sendToOperatorSockets(ownerAccessMessages(`user:${userId}`)));
-  const stopOperatorBoards = watchOperatorBoards(() => sendToOperatorSockets(ownerAccessMessages(OPERATOR_ASSIGNEE)));
+  const stopOwnerAccess = tellOwnersOfAccess(() => wsClients, (client) => socketReaders.get(client), sendToSocket);
 
   // API context
   const apiContext: ApiContext = {
@@ -1581,7 +1578,6 @@ export async function startGateway(
     voice?.shutdown();
     shutdownTts();
     stopOwnerAccess();
-    stopOperatorBoards();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 

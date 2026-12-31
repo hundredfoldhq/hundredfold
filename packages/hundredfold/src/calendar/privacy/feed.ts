@@ -1,11 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { watchAccessWrites } from "../../accounts/board-members.js";
+import { onBoardGrantChanged, watchAccessWrites } from "../../accounts/board-members.js";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
-import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { isPrivateBoard } from "./private-board.js";
-import { privateBoards, slotIsMember, Visibility, type Reader } from "./readable.js";
+import { isMember, privateBoards, Visibility, type Reader } from "./readable.js";
 import { slotsOfPerson, type PersonInput } from "./request-person.js";
 import { closedOwnerOf, opensClosed } from "./run-sessions.js";
 
@@ -113,32 +112,52 @@ export function isReadBy(reader: (() => Reader) | undefined, owner: string): boo
 }
 
 /**
- * What the sockets holding one person slot are sent when the boards that slot is on, or its role on one, changed; every
- * other socket is sent nothing. It is a department's frame with no department in it: the app reads its departments and
- * Todos again, and nothing says which board it was. A member's sockets have their own (`accessChanged`,
- * accounts/member-sockets.ts).
+ * What an owner's socket is sent when the boards it reads, or its role on one, changed. It is a department's frame with
+ * no department in it: the app reads its departments and Todos again, and nothing says which board it was. A member's
+ * sockets have their own (`accessChanged`, accounts/member-sockets.ts).
  */
-export function ownerAccessMessages(slot: string): (reader: (() => Reader) | undefined) => string | null {
-  const text = JSON.stringify({ event: "company:changed", payload: { entity: "department", action: "changed", id: "" }, ts: Date.now() });
-  return (reader) => (isReadBy(reader, slot) ? text : null);
-}
+const accessMessage = (): string =>
+  JSON.stringify({ event: "company:changed", payload: { entity: "department", action: "changed", id: "" }, ts: Date.now() });
 
-/** The private boards `@operator` is on, as one string to compare. */
-function operatorBoards(db: DatabaseType): string {
-  return [...privateBoards(db).values()].filter((board) => slotIsMember(db, OPERATOR_ASSIGNEE, board))
+/** The private boards a reader is on, as one string to compare. */
+function boardsReadBy(db: DatabaseType, reader: Reader): string {
+  return [...privateBoards(db).values()].filter((board) => isMember(db, reader, board))
     .map((board) => board.department).sort().join("\n");
 }
 
 /**
- * The operator has no grant of their own to change: whether a member's private board is theirs follows from who else owns
- * it (`operatorIsMember`). So a write of a grant or an account is compared before and after, and `changed` is called when
- * the operator was put on a private board or taken off one.
+ * Tells an owner's socket to read again when a grant names its person, and when a write of a grant, an account or who the
+ * operator is changes which private boards it reads. A grant says only the first: whether the operator is on a member's
+ * board follows from who else owns it (`operatorIsMember`), and which sockets are the operator's from the account
+ * confirmed as theirs. So each socket's own boards are compared, before the write and after it.
+ *
+ * One change can reach a socket by several of these, so they are gathered and sent once, after the change has committed.
  */
-export function watchOperatorBoards(changed: () => void): () => void {
-  return watchAccessWrites((db) => {
-    const before = operatorBoards(db);
-    return () => { if (operatorBoards(db) !== before) changed(); };
+export function tellOwnersOfAccess<Socket>(
+  sockets: () => Iterable<Socket>, readerOf: (socket: Socket) => (() => Reader) | undefined, send: (socket: Socket, text: string) => void,
+): () => void {
+  const due = new Set<Socket>();
+  const flush = (): void => {
+    const told = [...due];
+    due.clear();
+    const text = accessMessage();
+    for (const socket of told) send(socket, text);
+  };
+  const tell = (socket: Socket): void => {
+    if (due.size === 0) setImmediate(flush);
+    due.add(socket);
+  };
+  const stopGrants = onBoardGrantChanged((userId) => {
+    for (const socket of sockets()) if (isReadBy(readerOf(socket), `user:${userId}`)) tell(socket);
   });
+  const stopWatch = watchAccessWrites((db) => {
+    const boardsOf = (socket: Socket): string => boardsReadBy(db, readerOf(socket)?.() ?? { kind: "nobody" });
+    const before = [...sockets()].map((socket) => ({ socket, boards: boardsOf(socket) }));
+    return () => {
+      for (const { socket, boards } of before) if (boardsOf(socket) !== boards) tell(socket);
+    };
+  });
+  return () => { stopGrants(); stopWatch(); };
 }
 
 /**
