@@ -23,6 +23,7 @@ import { useBoardTrees } from "./board/use-board"
 import { useCardCloseGate } from "./pickers/close-gate"
 import { useOpenDetails, useSetWorkItemStatus } from "./use-todos"
 import { NeedsYouDecisionEntry } from "./needs-you-decision"
+import { useHeldQuote } from "./needs-you-held"
 import { displayNameOf, formatRelativeTime, stopMoveOf } from "./util"
 import { dismissNotice, raiseNotice } from "@/lib/notices"
 
@@ -192,7 +193,9 @@ function NeedsYouCard({
   const kind = attentionKind(item)
   const tone = kind === "blocked" ? "var(--system-orange)" : "var(--accent)"
   const reason = reasonOf(item, detail)
-  const quote = stopCauseQuote(item) ?? reason ?? ATTENTION_COPY[kind].fallback
+  const heldSaid = useHeldQuote(item.id, kind === "held")
+  // A held one is not waiting on what it last said, but on the choice.
+  const quote = kind === "held" ? heldSaid ?? ATTENTION_COPY.held.fallback : stopCauseQuote(item) ?? reason ?? ATTENTION_COPY[kind].fallback
   const railColor = `color-mix(in srgb, ${tone} 38%, transparent)`
   const idLine = attentionIdLine(item, kind, detail)
 
@@ -243,7 +246,7 @@ function NeedsYouCard({
       </div>
 
       <div className="ml-[58px] mt-3.5 flex flex-wrap items-center gap-2.5">
-        {kind !== "deadline" && (
+        {kind !== "deadline" && kind !== "held" && (
           <RouteMenu
             label="Unblock…"
             item={item}

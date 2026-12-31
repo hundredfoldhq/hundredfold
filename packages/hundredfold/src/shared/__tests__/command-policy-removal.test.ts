@@ -44,6 +44,19 @@ describe("destructive removal", () => {
     expect(evaluateCommandPolicy(command).action).toBe("block");
   }, 30_000);
 
+  // The scanners overflow on a command this large, and a caller that got the throw might run it.
+  it("refuses a command too large to read", () => {
+    const command = `bash -c '${"r" + "m"} -rf /'; echo ${"''\\'".repeat(3_000_000)}`;
+    expect(evaluateCommandPolicy(command)).toEqual({ action: "block", reason: expect.stringContaining("could not read") });
+  }, 60_000);
+
+  it("reads very many `find` actions and substitutions quickly", () => {
+    const long = `find . ${"-exec true ".repeat(20_000)}\n${'echo "$(ls)" `ls`\n'.repeat(3_000)}`;
+    const started = performance.now();
+    expect(evaluateCommandPolicy(long).action).toBe("allow");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   // A throw in the hook would let the command run, so more here-strings than a call takes arguments must not cause one.
   it("answers a line of very many here-strings", () => {
     expect(evaluateCommandPolicy(`sh ${"<<<x ".repeat(150_000)}`).action).toBe("allow");

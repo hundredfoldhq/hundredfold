@@ -39,6 +39,7 @@ const DISK_DESTRUCTIVE = /^(?:mkfs|dd\s+if=.*\sof=\/dev\/|diskutil\s+erase)/i;
 const RM_REFUSAL = "Refusing destructive recursive removal of a home/root path";
 const SUDO_RM_REFUSAL = "Refusing sudo destructive removal";
 const DISK_REFUSAL = "Refusing disk-destructive command";
+const UNREADABLE_REFUSAL = "Refusing a command the policy could not read, such as one too large for it";
 
 /**
  * Top-level directories that a recursive remove must never take as a whole
@@ -188,6 +189,9 @@ function ansiCode(body: string): number {
   if (body.startsWith("x{")) return parseInt(body.replace(/[x{}]/g, "").slice(-2) || "0", 16);
   return /^[xuU]/.test(body) ? parseInt(body.slice(1), 16) : parseInt(body, 8) & 0xff;
 }
+
+/** A `$'`, or one that a script gets once its own quoting is removed (`eval "… \$'…'"`, `eval … \$\'…\'`). */
+const MAY_HOLD_ANSI_STRING = /\$["\\]*'/;
 
 /** What bash reads for one escape; one not read here stays as written. */
 function ansiCharacter(escape: string): string {
@@ -480,15 +484,17 @@ function withoutComment(segment: string): string {
  * refused, so a further reading can only refuse more. `commands` are the words
  * to judge; `segments` are the same commands as written, to find scripts in.
  */
-function destructiveReadings(text: string): { commands: string[][]; segments: Set<string> } {
+function destructiveReadings(text: string): { commands: string[][]; segments: Set<string>; substitutions: Set<string> } {
   const shell = joinContinuedLines(text);
   const texts = shell === text ? [text] : [text, shell];
   const quoted = shell.includes("\n") ? [...texts, withoutComments(shell), ...shell.split("\n")] : texts;
   const asText = texts.flatMap((read) => commandSegments(read));
   const asShell = quoted.flatMap((read) => quotedCommandSegments(read));
+  // A command repeated thousands of times gets the same answer every time, so each is judged once.
   return {
-    commands: [...asText.map((segment) => commandWords(segment, false)), ...asShell.map((segment) => commandWords(segment, true))],
+    commands: [...[...new Set(asText)].map((segment) => commandWords(segment, false)), ...[...new Set(asShell)].map((segment) => commandWords(segment, true))],
     segments: new Set([...asText, ...asShell]),
+    substitutions: new Set(quoted.flatMap(substitutedScripts)),
   };
 }
 
@@ -521,6 +527,11 @@ function hereStrings(words: readonly string[]): string[] {
   return parts.flatMap((part, i) => (/^\d*<<<$/.test(part) ? [unquoted(parts[i + 1] ?? "")] : []));
 }
 
+/** What `eval` runs: its arguments joined by spaces. */
+function evalScript(args: readonly string[]): string {
+  return (args[0] === "--" ? args.slice(1) : args).map(unquoted).join(" ");
+}
+
 /** What `su -c '…'` hands to the user's shell. */
 function suScript(args: readonly string[]): string | undefined {
   for (let i = 0; i < args.length; i++) {
@@ -530,22 +541,38 @@ function suScript(args: readonly string[]): string | undefined {
   return undefined;
 }
 
-/** The scripts one command hands to a shell as text, to be judged as if typed. */
-function handedScripts(commandLine: readonly string[]): { scripts: string[]; elevated: boolean } {
+/**
+ * The command lines a `find` runs for what it finds, if `words` are one: the words after `-exec` and its kin, up to
+ * `;` or `{} +`. One ends at the next such action too, so a `find` run by a `find` is read in one pass over the words.
+ */
+function findCommands(words: readonly string[]): string[][] {
+  if (!/^g?find$/.test(commandName(words[0] ?? ""))) return [];
+  const commands: string[][] = [];
+  let current: string[] | undefined;
+  for (let i = 1; i < words.length; i++) {
+    const word = unquoted(words[i]!);
+    if (FIND_EXEC.test(word)) commands.push((current = []));
+    else if (word === ";" || (word === "+" && unquoted(words[i - 1]!) === "{}")) current = undefined;
+    else current?.push(words[i]!);
+  }
+  return commands;
+}
+
+/** The scripts one command hands to a shell as text, to be judged as if typed, and the command lines it runs itself. */
+function handedScripts(commandLine: readonly string[]): { scripts: string[]; runs: string[][]; elevated: boolean } {
   const stripped = stripCommandPrefix(commandLine);
   const granted = pastGrants(stripped.words);
   const { words } = granted;
   let scripts = [...stripped.scripts, ...granted.scripts];
   const name = commandName(words[0] ?? "");
   const args = words.slice(1);
-  // `eval` runs its arguments joined by spaces.
-  if (name === "eval") scripts.push((args[0] === "--" ? args.slice(1) : args).map(unquoted).join(" "));
+  if (name === "eval") scripts.push(evalScript(args));
   else if (name === "su") scripts.push(suScript(args) ?? "");
   // Not spread into a call: a line can hold more here-strings than a call takes arguments.
   else if (SHELLS.has(name)) scripts = scripts.concat(commandString(args) ?? "", hereStrings(commandLine));
   // A `--shell` line reads the grant's own stdin, so a shell in it is given each here-string.
   if (granted.shellLine) scripts = scripts.concat(hereStrings(commandLine));
-  return { scripts: scripts.filter(Boolean), elevated: stripped.elevated || granted.elevated };
+  return { scripts: scripts.filter(Boolean), runs: findCommands(words), elevated: stripped.elevated || granted.elevated };
 }
 
 /** The reason one command (its words) is refused as destructive, if it is. */
@@ -555,14 +582,26 @@ function refusedCommandReason(commandLine: readonly string[], elevatedOutside: b
   if (words.length === 0) return undefined;
   if (grantRunIn(words)?.command.length) return GRANT_DEPTH_REFUSAL;
   const name = commandName(words[0]!);
-  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), stripped.elevated || elevated || elevatedOutside) : undefined;
+  const sudo = stripped.elevated || elevated || elevatedOutside;
+  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), sudo) : undefined;
   if (reason) return reason;
-  return DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" ")) ? DISK_REFUSAL : undefined;
+  if (DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" "))) return DISK_REFUSAL;
+  return refusedRunReason(findCommands(words), sudo);
+}
+
+/** The reason one of the command lines a `find` runs is refused, if one is. */
+function refusedRunReason(runs: readonly string[][], elevated: boolean): string | undefined {
+  for (const run of runs) {
+    const reason = refusedCommandReason(run, elevated);
+    if (reason) return reason;
+  }
+  return undefined;
 }
 
 /** The reason a command of this one script is refused; what the script hands on to a shell is added to `inner`. */
 function scriptReason(script: string, elevated: boolean, inner: Map<string, boolean>, ansi: boolean): string | undefined {
-  const { commands, segments } = destructiveReadings(script);
+  const { commands, segments, substitutions } = destructiveReadings(script);
+  for (const body of substitutions) handOn(inner, body, elevated);
   for (const command of commands) {
     const reason = refusedCommandReason(command, elevated);
     if (reason) return reason;
@@ -589,10 +628,50 @@ function segmentReason(segment: string, elevated: boolean, inner: Map<string, bo
   return undefined;
 }
 
-/** Adds the scripts one command hands to a shell to `inner`, each with whether it runs under `sudo`. */
+/** Adds `script` to those still to be judged, with whether it runs under `sudo`. */
+function handOn(inner: Map<string, boolean>, script: string, elevated: boolean): void {
+  inner.set(script, elevated || (inner.get(script) ?? false));
+}
+
+/** Adds the scripts one command hands to a shell, or one it runs does, to `inner`. */
 function addHandedScripts(words: readonly string[], elevatedOutside: boolean, inner: Map<string, boolean>): void {
-  const { scripts, elevated } = handedScripts(words);
-  for (const script of scripts) inner.set(script, elevatedOutside || elevated || (inner.get(script) ?? false));
+  const { scripts, runs, elevated } = handedScripts(words);
+  for (const script of scripts) handOn(inner, script, elevatedOutside || elevated);
+  for (const run of runs) addHandedScripts(run, elevatedOutside || elevated, inner);
+}
+
+/** The escapes bash removes from a backtick substitution, and those it removes from one inside double quotes. */
+const BACKTICK_ESCAPES = /\\([$`\\])/g;
+const QUOTED_BACKTICK_ESCAPES = /\\([$`\\"])/g;
+
+/** The backtick substitutions of `text` as bash pairs them: a single-quoted or escaped backtick opens none. */
+function backtickSubstitutions(text: string): string[] {
+  const found: string[] = [];
+  const open: string[] = [];
+  let start = -1;
+  let escapes = BACKTICK_ESCAPES;
+  const body = (end?: number) => text.slice(start, end).replace(escapes, "$1");
+  for (const { 0: token, index } of text.matchAll(/\\[\s\S]|\$\(|['"()`]/g)) {
+    if (start >= 0) {
+      if (token !== "`") continue;
+      found.push(body(index));
+      start = -1;
+    } else if (token === "`" && open[open.length - 1] !== "'") {
+      start = index + 1;
+      escapes = open[open.length - 1] === '"' ? QUOTED_BACKTICK_ESCAPES : BACKTICK_ESCAPES;
+    } else trackNesting(open, token);
+  }
+  return start < 0 ? found : [...found, body()];
+}
+
+/**
+ * The commands of each substitution a quoted string may hold, `"$( )"` or in backticks. Unquoted ones are split out as
+ * commands already, but that split cuts a quoted script inside one short, so each is also read as a script of its own.
+ * Backticks are paired twice, every unescaped one and as bash pairs them, since either can misread where the other does not.
+ */
+function substitutedScripts(text: string): string[] {
+  const paired = text.split(/(?<!\\)`/).filter((_part, i) => i % 2 === 1).map((part) => part.replace(BACKTICK_ESCAPES, "$1"));
+  return [...quotedSubstitutions(text).map(({ body }) => body), ...paired, ...backtickSubstitutions(text)];
 }
 
 /**
@@ -664,6 +743,8 @@ const STAGED_HOME = new RegExp(`^.*/(?:${STAGE_DIR_ALTERNATION})/sessions/[^/]+(
 const WRITE_COMMAND = /(?:^|[;&|(]\s*|\s)(?:[^\s;&|()]*\/)?(?:tee|cp|mv|install|mkdir|rmdir|touch|rsync|ln|dd|truncate|unlink|rm)\b/i;
 /** Tools that write no file of their own, whatever words they are given. */
 const READ_ONLY_TOOLS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "cat", "head", "tail", "ls", "wc", "stat", "du", "tree"]);
+/** `find` actions that run the words after them as a command. */
+const FIND_EXEC = /^-(?:exec|execdir|ok|okdir)$/;
 /** `find` actions that run a command or write a file. */
 const FIND_ACTION = /^-(?:exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
 /** Options by which a read-only tool runs a command or writes a file after all. */
@@ -909,6 +990,10 @@ interface DatabaseRoots {
   judged: Set<string>;
   /** How many characters may still be read in a further way (see {@link affords}). */
   further: { left: number };
+  /** Whether this is the exact pass over the scripts handed to a shell (see {@link shellScripts}). */
+  exact: boolean;
+  /** Set once the exact pass would read something this one does not. */
+  differs: { found: boolean };
 }
 
 function databaseRoots(mount: string, opts: CommandPolicyOptions, text: string, ansi = false): DatabaseRoots {
@@ -925,6 +1010,8 @@ function databaseRoots(mount: string, opts: CommandPolicyOptions, text: string, 
     ansi,
     judged: new Set(),
     further: { left: 4 * text.length + MIN_FURTHER },
+    exact: false,
+    differs: { found: false },
   };
 }
 
@@ -1371,20 +1458,52 @@ function rootsInside(segment: string, roots: DatabaseRoots): DatabaseRoots {
 
 /**
  * The script a `bash -c '…'` or `grant run --shell '…'` runs, which starts in
- * the directory the shell is in. A shell's is read with its outer quotes
- * stripped; with `ansi`, also as the shell unquotes it, which differs where it
- * has quotes of its own (`'\''`, `\"`).
+ * the directory the shell is in. A command is judged in two passes, never mixed,
+ * as either's misreading would refuse what neither does alone. The loose one
+ * strips a script's outer quotes. The exact one unquotes it as the shell does,
+ * which follows quotes of its own (`'\''`, `\"`), and also reaches what an `eval`
+ * runs and the shells a `find` starts.
  */
-function shellScripts(segment: string, ansi: boolean): string[] {
+function shellScripts(segment: string, roots: DatabaseRoots): string[] {
   const granted = grantRunOf(commandWords(segment, true))?.script;
   if (granted) return [granted];
-  const words = pastGrants(launchedWords(segment)).words;
-  if (!SHELLS.has(commandName(words[0] ?? ""))) return [];
-  const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
-  const script = option < 0 ? undefined : words[option + 1];
-  if (!script) return [];
+  const launched = pastGrants(launchedWords(segment)).words;
+  const found = findCommands(launched).map((run) => pastGrants(stripCommandPrefix(run).words).words);
+  if (found.length > 0) roots.differs.found = true;
+  return (roots.exact ? [launched, ...found] : [launched]).flatMap((words) => {
+    const name = commandName(words[0] ?? "");
+    if (name === "eval") {
+      roots.differs.found = true;
+      return roots.exact ? [evalScript(withoutRedirections(words.slice(1)))] : [];
+    }
+    if (!SHELLS.has(name)) return [];
+    const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
+    const script = option < 0 ? undefined : words[option + 1];
+    return script ? scriptReadings(script, roots) : [];
+  });
+}
+
+/**
+ * A shell's script as {@link shellScripts} reads it. With `ansi` the loose pass takes both readings: the stripped one
+ * may be all that refuses what a runner not followed here is given (`su -c '…'`, `echo '…' | bash`), or a script in
+ * backticks or a heredoc, where the shell removes one more level of escapes than either reading does.
+ */
+function scriptReadings(script: string, roots: DatabaseRoots): string[] {
+  const exact = unquoted(script);
+  if (roots.exact) return [exact];
   const stripped = script.replace(/^(['"])([\s\S]*)\1$/, "$2");
-  return ansi ? [...new Set([stripped, unquoted(script)])] : [stripped];
+  if (!roots.ansi) {
+    if (exact !== stripped) roots.differs.found = true;
+    return [stripped];
+  }
+  return quotesOnlySsh(exact) ? [exact] : [...new Set([stripped, exact])];
+}
+
+/** Whether `script` runs a {@link PLAIN_SSH} and has no quotes but in its words: stripped, that query looks like a local one. */
+function quotesOnlySsh(script: string): boolean {
+  if (/[$`]|<</.test(script) || !namesOnlyPlainSsh(script)) return false;
+  const segments = quotedCommandSegments(script);
+  return segments.some(runsOverSsh) && segments.every((segment) => !/['"\\]/.test(segment) || runsOverSsh(segment));
 }
 
 /** Whether this command is an `ssh`, whose paths name files on its target: the
@@ -1413,7 +1532,7 @@ const CLOSERS: Record<string, string> = { "(": ")", "{": "}", [HEREDOC]: "" };
 const NESTINGS: Record<string, string> = { "$(": "(", "${": "{" };
 
 /** Update `open`, the quotes and parentheses a shell reader is inside, for the next `token`. */
-function trackNesting(open: string[], token: string, inQuotes: ReadonlySet<string>): void {
+function trackNesting(open: string[], token: string, inQuotes = OPENS_IN_QUOTES): void {
   const inside = open[open.length - 1] ?? "";
   // A backslash is literal in single quotes, so `\'` closes them too.
   if (token === (CLOSERS[inside] ?? inside) || (inside === "'" && token.endsWith("'"))) open.pop();
@@ -1521,7 +1640,12 @@ function liveDatabaseReason(named: string): string {
 function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
   const mount = opts?.remoteMountRoot?.trim();
   if (!mount) return undefined;
-  return scriptDatabaseReason(text, databaseRoots(mount, opts!, text, ansi));
+  const roots = databaseRoots(mount, opts!, text, ansi);
+  const reason = scriptDatabaseReason(text, roots);
+  // With a `$'…'` not rewritten the scanners misread its quotes, so the exact pass is left to the call that rewrites it.
+  if (reason || !roots.differs.found || (!ansi && MAY_HOLD_ANSI_STRING.test(text))) return reason;
+  // A pass of its own: what the loose one has judged already is judged again.
+  return scriptDatabaseReason(text, { ...databaseRoots(mount, opts!, text, ansi), exact: true });
 }
 
 /** `text` without its comments and with its `\`-continued lines joined. Comments
@@ -1541,7 +1665,7 @@ function commandDatabaseReason(command: ScriptCommand, roots: DatabaseRoots, dep
   if (named) return liveDatabaseReason(named);
   if (depth === MAX_SCRIPT_DEPTH) return undefined;
   const inside = rootsInside(command.segment, roots);
-  for (const inner of new Set([...command.substitutions, ...(ssh ? ssh.scripts : shellScripts(command.segment, roots.ansi))])) {
+  for (const inner of new Set([...command.substitutions, ...(ssh ? ssh.scripts : shellScripts(command.segment, roots))])) {
     const reason = scriptDatabaseReason(inner, inside, depth + 1);
     if (reason) return reason;
   }
@@ -1647,7 +1771,7 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
 function refusalReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
   const destructive = destructiveCommandReason(text, ansi);
   if (destructive) return destructive;
-  if (SECRET_PATH.test(text) && EXFIL.test(text)) return "Refusing command that appears to exfiltrate secret files";
+  if (quotingReadings(text, ansi).some((read) => SECRET_PATH.test(read) && EXFIL.test(read))) return "Refusing command that appears to exfiltrate secret files";
   return remoteDatabaseReason(text, opts, ansi) ?? remoteContainmentReason(ansi ? withPlainStrings(text) : text, opts);
 }
 
@@ -1673,14 +1797,17 @@ function typedRefusalReason(text: string, opts: CommandPolicyOptions | undefined
   return undefined;
 }
 
-/** A `$'`, or one that a script gets once its own quoting is removed (`eval "… \$'…'"`, `eval … \$\'…\'`). */
-const MAY_HOLD_ANSI_STRING = /\$["\\]*'/;
-
 export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptions): CommandPolicyDecision {
   const text = String(command ?? "").trim();
   // As written first, grants included, and only then with `$'…'` rewritten: the rewritings are longer and more work,
   // and nothing they do, a throw on a huge command included, can then undo a refusal of the text as written.
-  const reason = typedRefusalReason(text, opts, false) ?? (MAY_HOLD_ANSI_STRING.test(text) ? typedRefusalReason(text, opts, true) : undefined);
+  let reason: string | undefined;
+  try {
+    reason = typedRefusalReason(text, opts, false) ?? (MAY_HOLD_ANSI_STRING.test(text) ? typedRefusalReason(text, opts, true) : undefined);
+  } catch {
+    // A scanner overflows on a huge enough command, and a caller that gets a throw may let the command run.
+    reason = UNREADABLE_REFUSAL;
+  }
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 

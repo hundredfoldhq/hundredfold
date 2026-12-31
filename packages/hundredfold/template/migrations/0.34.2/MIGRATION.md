@@ -6,6 +6,8 @@ One shipped skill changes, and it arrives by itself: on its next start the gatew
 The `calendar` skill now describes a preferred time (`preferredTime` with `preferredFlexMin`) on a Todo and on a repeat, and when to use it rather than a fixed time; the planned times a repeat with no fixed time now holds for each day ahead; a repeat that makes its Todos under a parent Todo (`parentId`) and why such a repeat pauses; and that titles, notes and reasons an agent writes on the calendar are shown as written, whatever it has read, since the gateway no longer limits writes after a private read. Who may read a private board is unchanged.
 
 It also says that a repeat's `board` may name a project (`platform:website`), which its Todos are then filed in.
+
+It describes the order between Todos on the calendar too: how to read, set, set aside and remove "Comes after" and "Must come after" (`orders`), and that "Blocked by" links now count when time is placed.
 <!-- END RELEASE RATIONALE -->
 
 This file is generated. The manifest is authoritative; each record below appears exactly once.

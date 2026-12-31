@@ -19,6 +19,9 @@ import { transition, TransitionError } from './transitions.js';
  * keeps that on its own event (`detail.closed`), so there is nothing to clean up
  * when nobody presses Undo.
  *
+ * A skip the calendar made for an earlier Todo is taken back the same way, when that one is opened again
+ * (`calendar/orders/skips.ts`, specs/024-calendar-order research R6).
+ *
  * The undo's event names the close it took back (`detail.undoneClose`). Readers
  * asking about the Todo's state see neither of the two (`standingEvents`). Blocks
  * the close took off a calendar are put back by the calendar, which follows that
@@ -27,7 +30,7 @@ import { transition, TransitionError } from './transitions.js';
  * The import of `transition` is circular by design, as in `cascade.ts`.
  */
 
-/** What a move into `done` took from the Todo besides its status. */
+/** What a move into `done`, or a skip for an earlier one, took from the Todo besides its status. */
 export interface CloseRecord {
   block?: StoredBlock;
   stopCause?: TodoStopCause;
@@ -47,6 +50,8 @@ export interface Close {
   record: CloseRecord;
   /** The Todo whose cascade made this close, when one did. */
   cascadeFrom?: string;
+  /** A skip for an earlier one: it is taken back long after it was made, so a start that has passed since stays off. */
+  bySkip?: true;
 }
 
 /** What closing `id` is about to clear. Read before the status write clears it. */
@@ -66,12 +71,16 @@ function parseDetail(raw: string | null): Record<string, unknown> {
   }
 }
 
-/** The move into `done` that `id` stands on, or undefined when its latest move is another. */
-function currentClose(db: DatabaseType, id: string): Close | undefined {
-  const row = db.prepare(
+function latestMove(db: DatabaseType, id: string): MoveRow | undefined {
+  return db.prepare(
     `SELECT id, from_status, to_status, detail FROM work_item_events
      WHERE work_item_id = ? AND to_status IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(id) as MoveRow | undefined;
+}
+
+/** The move into `done` that `id` stands on, or undefined when its latest move is another. */
+function currentClose(db: DatabaseType, id: string): Close | undefined {
+  const row = latestMove(db, id);
   if (row?.to_status !== 'done' || !row.from_status) return undefined;
   const detail = parseDetail(row.detail);
   return {
@@ -91,14 +100,24 @@ export function closeToUndo(db: DatabaseType, id: string, to: WorkItemStatus): C
     : `work item ${id} has moved since it was closed, so there is no close to undo`);
 }
 
+/** The skip for `earlier` that `id` stands on, taken back by a move to `to`. Throws when its latest move is another, or is from elsewhere. */
+export function skipToUndo(db: DatabaseType, id: string, to: WorkItemStatus, earlier: string): Close {
+  const row = latestMove(db, id);
+  const detail = parseDetail(row?.detail ?? null);
+  if (row?.to_status !== 'cancelled' || row.from_status !== to || detail.skippedFor !== earlier) {
+    throw new TransitionError('illegal-edge', `work item ${id} does not stand on a skip for ${earlier} from ${to}`);
+  }
+  return { eventId: row.id, from: row.from_status, record: (detail.closed ?? {}) as CloseRecord, bySkip: true };
+}
+
 /** Put back what the close cleared, in the undo's transaction. `reopened` is the decision that is open again;
  *  `wakeDropped` says the parent's owner had not yet been told of the close, and now will not be. */
-export function restoreClosed(db: DatabaseType, id: string, { eventId, from, record }: Close, actor: string, at: string): { reopened?: DecisionRow; wakeDropped: boolean } {
+export function restoreClosed(db: DatabaseType, id: string, { eventId, from, record, bySkip }: Close, actor: string, at: string): { reopened?: DecisionRow; wakeDropped: boolean } {
   if (record.block) restoreStoredBlock(db, id, record.block);
   // A close recorded before closes kept their block still has to land on a stop that has a kind.
   else if (from === 'blocked') recordBlock(db, id, { kind: DEFAULT_BLOCK_KIND, recurrences: 0 }, at);
   if (record.stopCause) writeStopCause(db, id, record.stopCause, at);
-  restoreOccurrence(db, id, record.dispatch, actor);
+  restoreOccurrence(db, id, record.dispatch, actor, bySkip ? at : undefined);
   const reopened = record.decision ? reopenDecisionOfTodo(db, record.decision) : undefined;
   return { ...(reopened ? { reopened } : {}), wakeDropped: dropPendingChildSettle(db, eventId) };
 }

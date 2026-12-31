@@ -167,15 +167,16 @@ interface Reading {
 
 /** Whether the thing happens every day, which a later day says in one line. */
 function isEveryday(item: CalendarItem, { left, recurring }: Reading): boolean {
-  if (item.kind === "block") return item.block.todoId !== undefined && left.todoIds.has(item.block.todoId)
+  // One whose order is not kept is said in full, on its own line.
+  if (item.kind === "block") return item.block.todoId !== undefined && !item.block.outOfOrder && left.todoIds.has(item.block.todoId)
   if (item.kind === "preview") return left.seriesIds.has(item.preview.seriesId)
   const key = repeatingKey(item)
   return key !== undefined && recurring.has(key)
 }
 
 function isEverydayAny(entry: AnyTimeEntry, { left }: Reading): boolean {
-  // What was done is told of its own day.
-  if (entry.kind === "todo" && entry.done) return false
+  // What was done, or dropped, is told of its own day.
+  if (entry.kind === "todo" && (entry.done || entry.dropped)) return false
   if (entry.kind === "todo" || entry.kind === "start") return left.todoIds.has(entry.todoId)
   return entry.kind === "preview" && left.seriesIds.has(entry.preview.seriesId)
 }

@@ -10,6 +10,7 @@ import {
 import { planUsageBuckets } from "../sessions/usage-analytics-buckets.js";
 import { UsageAnalyticsCancelled } from "../sessions/usage-analytics-pace.js";
 import { readUsageAnalytics } from "../sessions/usage-analytics-store.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import type { ApiContext } from "./api.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
 
@@ -67,14 +68,16 @@ function parseQuery(url: URL): Parsed {
   return { ok: true, from: named.from.value!, to: named.to.value!, timeZone: named.tz.value!, bucket, filters: parsed.filters };
 }
 
-async function getUsageAnalytics(res: ServerResponse, url: URL, context: ApiContext): Promise<void> {
+async function getUsageAnalytics(res: ServerResponse, url: URL, context: ApiContext, visibility: () => Visibility): Promise<void> {
   const parsed = parseQuery(url);
   if (!parsed.ok) return badRequest(res, parsed.error);
   const buckets = planUsageBuckets(parsed.from, parsed.to, parsed.timeZone, parsed.bucket);
   if ("error" in buckets) return badRequest(res, buckets.error);
   const { orgRegistry } = await import("./org-registry.js");
   const departments = new Map<string, string>();
-  for (const [name, employee] of orgRegistry(context.getConfig())) departments.set(name, employee.department ?? "");
+  // An agent of a private board the reader is not on counts as in no department: naming its own would name the board.
+  const boards = visibility();
+  for (const [name, employee] of orgRegistry(context.getConfig())) departments.set(name, boards.mayBeToldOf(employee.department) ? employee.department ?? "" : "");
   // Someone clicking through filters leaves requests behind: one whose client has gone is dropped, queued or running.
   let gone = res.destroyed;
   res.on("close", () => { gone = !res.writableFinished; });
@@ -88,8 +91,8 @@ async function getUsageAnalytics(res: ServerResponse, url: URL, context: ApiCont
 }
 
 /** `/api/usage/analytics`. See route-helpers.ts for the domain-module contract. */
-export async function handleUsageAnalyticsApi(res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
+export async function handleUsageAnalyticsApi(res: ServerResponse, route: ParsedRoute, context: ApiContext, visibility: () => Visibility): Promise<boolean> {
   if (route.method !== "GET" || route.pathname !== "/api/usage/analytics") return false;
-  await getUsageAnalytics(res, route.url, context);
+  await getUsageAnalytics(res, route.url, context, visibility);
   return true;
 }

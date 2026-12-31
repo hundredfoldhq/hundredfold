@@ -244,6 +244,26 @@ export class Visibility {
     return this.canReadBoard(department) && (this.holds?.(department) ?? true);
   }
 
+  /**
+   * Whether the reader may be told that this board exists and what it is called: who is on it, and the Dispatcher the gateway
+   * started for a Todo there, which has to know whose department the work is to hand it on (call C31).
+   */
+  mayBeToldOf(department: string | null | undefined): boolean {
+    return this.canReadBoard(department) || (!!department && this.dispatchesOn(department));
+  }
+
+  private dispatchesOn(department: string): boolean {
+    if (this.reader.kind !== "session" || this.boards.get(department)?.personalOwner !== null) return false;
+    const todo = getSession(this.reader.sessionId)?.workItemId;
+    const item = todo ? getWorkItem(todo) : undefined;
+    return !!item && boardOfTodo(item) === department && startedForTodo(this.reader.sessionId, item.id);
+  }
+
+  /** The private boards whose names are kept from the reader. */
+  untoldBoards(): Set<string> {
+    return new Set([...this.boards.keys()].filter((board) => !this.mayBeToldOf(board)));
+  }
+
   /** Whether everything private that this content carries is the reader's. */
   canReadContent(content: CarriedContent): boolean {
     return !this.active || privateBoardsCarried(this.db, content).every((board) => this.canReadBoard(board));

@@ -103,6 +103,11 @@ The board lists top-level Todos. To see the parts:
 - right-click a card and choose **View as board** to open its parts as a board. **Children** shows the first level and
   **All levels** shows everything below it.
 
+## Say what comes first
+
+With the [calendar](calendar.md) on, a Todo can come after another, and a **Blocked by** link counts when time is planned. See
+[Put one Todo after another](calendar-planning.md#put-one-todo-after-another).
+
 ## Work in sprints
 
 A sprint is a named group of Todos you plan to finish together. Sprints are optional, and one runs at a time.

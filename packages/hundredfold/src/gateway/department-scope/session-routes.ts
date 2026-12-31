@@ -174,7 +174,7 @@ function narrowEmployee(view: Record<string, unknown>, members: ReadonlySet<stri
 }
 
 async function serveOrg(g: GateRequest): Promise<boolean> {
-  const payload = await orgPayload(g.deps.context);
+  const payload = await orgPayload(g.deps.context, g.deps.visibility());
   const members = new Set(payload.employees.filter((employee) => isMember(employee.name, g.caller.department)).map((employee) => String(employee.name)));
   json(g.res, {
     departments: [g.caller.department],
@@ -191,9 +191,9 @@ async function serveOrg(g: GateRequest): Promise<boolean> {
 
 /** One member's row, narrowed as the list is; anyone else answers as unknown. */
 async function serveOrgEmployee(g: GateRequest): Promise<boolean> {
-  const payload = isMember(g.rule.params.name, g.caller.department) ? await employeePayload(g.rule.params.name, g.deps.context) : null;
+  const payload = isMember(g.rule.params.name, g.caller.department) ? await employeePayload(g.rule.params.name, g.deps.context, g.deps.visibility()) : null;
   if (!payload) return notFound(g.res), true;
-  const roster = (await orgPayload(g.deps.context)).employees.map((employee) => String(employee.name));
+  const roster = (await orgPayload(g.deps.context, g.deps.visibility())).employees.map((employee) => String(employee.name));
   json(g.res, narrowEmployee(payload, new Set(roster.filter((name) => isMember(name, g.caller.department)))));
   return true;
 }

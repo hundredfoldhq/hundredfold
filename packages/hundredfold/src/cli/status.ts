@@ -14,7 +14,7 @@ export async function runStatus(): Promise<void> {
   if (!status.running) {
     console.log("Gateway: stopped");
     if (status.pid) {
-      console.log(`  Stale PID file found (PID ${status.pid}). Process is not alive.`);
+      console.log(`  Stale PID file found (PID ${status.pid}). No gateway of this instance has that PID.`);
     }
     return;
   }
