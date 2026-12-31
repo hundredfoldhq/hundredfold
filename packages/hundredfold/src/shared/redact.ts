@@ -3697,15 +3697,18 @@ function partSpans(view: string, from: number, to: number, read: (part: string) 
   return read(mark + view.slice(from, to)).map(([a, b]): Span => [a - mark.length + from, b - mark.length + from]);
 }
 
-/** The parts of `view` that held one of the `codes`, each ending where `endOfPart` says and overlapping the one before. */
-function codedParts(view: string, codes: readonly { at: number }[], endOfPart: (from: number) => number): Span[] {
-  const parts: Span[] = [];
+/**
+ * The parts of `view` that held one of the `codes`, each ending where `endOfPart` says and overlapping the one before.
+ * One at a time: `endOfPart` may ask the strings open around a place, which reads forward only, and so may who reads
+ * the part. Where the next part ends is asked once this one has been read.
+ */
+function* codedParts(view: string, codes: readonly { at: number }[], endOfPart: (from: number) => number): Generator<Span> {
   let code = 0;
   for (let from = 0; ; ) {
     const to = endOfPart(from);
     while (code < codes.length && codes[code].at < from) code += 1;
-    if (code < codes.length && codes[code].at <= to) parts.push([from, to]);
-    if (to === view.length) return parts;
+    if (code < codes.length && codes[code].at <= to) yield [from, to];
+    if (to === view.length) return;
     // No overlap after a part too short for one: its cut is the last there was, and the next part must move on.
     from = to - 2 * REDACT_SEAM > from ? cutBefore(view, to - 2 * REDACT_SEAM, to - REDACT_SEAM) : to;
   }
@@ -3720,10 +3723,12 @@ function viewStrings(view: string): { openAt: OpenStrings; lenientAt: OpenString
 function namedPartSpans(view: string, codes: readonly { at: number }[]): Span[] {
   const { openAt, lenientAt } = viewStrings(view);
   const endOfPart = (from: number) => (view.length - from <= REDACT_CHUNK ? view.length : cutBefore(view, from + REDACT_CHUNK - REDACT_SEAM, from + REDACT_CHUNK));
-  return codedParts(view, codes, endOfPart).flatMap(([from, to]) => {
+  const spans: Span[] = [];
+  for (const [from, to] of codedParts(view, codes, endOfPart)) {
     const outer = [...openAt(from)];
-    return partSpans(view, from, to, (part) => namedSpans(part, outer, lenientAt ? [...lenientAt(from)] : outer));
-  });
+    append(spans, partSpans(view, from, to, (part) => namedSpans(part, outer, lenientAt ? [...lenientAt(from)] : outer)));
+  }
+  return spans;
 }
 
 /**
@@ -3765,6 +3770,8 @@ function colouredSpans(text: string): Span[] {
   append(spans, namedPartSpans(view, codes));
   const uncut = text.replace(COLOUR_CODES, (code: string, at: number) => (isWithinWord(code, at) ? "_" : ""));
   append(spans, ownPartSpans(view, uncut, codes));
+  // A code can stand between a written line break and the first word of its line.
+  append(spans, writtenLineSpans(view));
   // Over the whole text: the `curl` that an option is told by can be further back than a part reaches.
   append(spans, curlUserSpans(view, [], curlCommands(view)));
   append(spans, proxyUserSpans(view));

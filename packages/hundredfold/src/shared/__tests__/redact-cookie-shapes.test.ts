@@ -325,6 +325,28 @@ describe("names and tokens after a colour code", () => {
     expect(out.match(/Wv7K/g)?.length ?? 0).toBeLessThanOrEqual(312);
   });
 
+  it("are hidden where they start a line that a string writes", () => {
+    for (const code of [`${ESC}[32m`, "\\u001b[32m"]) {
+      for (const command of [`--oauth2-bearer ${VALUE}`, `--oauth2-bearer="${VALUE}"`, `curl -U me:${VALUE} h`]) {
+        expectHidden(`ok\\n${code}${command}\\nok`, "y\n".repeat(16_380));
+      }
+    }
+    expect(redactText(`ok\\n${ESC}[32m--oauth2-bearer ${VALUE}\\nok`)).toBe(`ok\\n${ESC}[32m--oauth2-bearer [REDACTED]\\nok`);
+  });
+
+  it("are read inside the strings open where their own part starts, not where a later part does", () => {
+    const line = "step ok: compiled a module\n";
+    // The last part starts inside a string. An escaped quote ends the value of the first where that is read inside one.
+    const last = `say "${"word ".repeat(1_200)}\n${ESC}[32m${line.repeat(300)}`;
+    for (const option of ["-u", "-U", "--proxy-user"]) {
+      for (let lines = 700; lines <= 1_000; lines += 12) {
+        const out = redactLargeText(`${ESC}[32mcurl ${ESC}[32m${option} ${ESC}[32m"me:a\\"${VALUE}"\n${line.repeat(lines)}${last}`);
+        expect(out, `${option} ${lines}`).not.toContain(VALUE);
+        expect(out.match(/compiled a module/g)?.length).toBe(lines + 300);
+      }
+    }
+  });
+
   it("move on past a part that is shorter than the overlap", () => {
     const text = `${ESC}[32mok\n${"a".repeat(100_000)}\n${ESC}[32mpassword: ${VALUE}`;
     expect(redactLargeText(text)).not.toContain(VALUE);
