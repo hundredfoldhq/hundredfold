@@ -1,3 +1,4 @@
+import { inheritNoteMarks } from "../calendar/privacy/marks.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import crypto from "node:crypto";
 import { initDb } from "../shared/db.js";
@@ -75,6 +76,19 @@ function putHandoffCard(parentSessionId: string, input: DelegationAnnouncement):
   } catch (blockErr) {
     logger.warn(`Delegation ${workItem.id} handoff block failed: ${blockErr instanceof Error ? blockErr.message : blockErr}`);
   }
+}
+
+/**
+ * The task is the calling chat's words, so every chat that gets them takes its note marks: the delegate, and the chat named as
+ * parent, whose card quotes the title. The delegate takes its parent's as well. Written before the task is stored anywhere, or
+ * in the same write.
+ */
+export function handOnDelegation(caller: string | undefined, parentSessionId: string | undefined, delegate: string): void {
+  const db = initDb();
+  if (parentSessionId) inheritNoteMarks(db, parentSessionId, delegate);
+  if (!caller) return;
+  inheritNoteMarks(db, caller, delegate);
+  if (parentSessionId) inheritNoteMarks(db, caller, parentSessionId);
 }
 
 /** The card, the skip-level manager's visibility, and the Todo cache signal. */

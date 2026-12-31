@@ -1,3 +1,5 @@
+import { cronRef, cronText, writersNow } from "../notes/human/authors.js";
+import { initDb } from "../shared/db.js";
 import { UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { cronJobTargetRefusal } from "./job-target.js";
 import type { CronJob, Connector, HundredfoldConfig, Session } from "../shared/types.js";
@@ -140,7 +142,7 @@ export async function runCronJob(
       workedByNonMember: true,
       // Slice-5 decision 7: cron-created items stamp the creating job.
       createdBy: `cron:${job.id}`,
-    });
+    }, { writers: writersNow(initDb(), cronRef(job.id), cronText(job)) });
     // The mint happens in-process (no route emit) — signal the web now,
     // so the item appears even if the spawn below fails and no reconcile runs.
     notifyTodoChanged(workItem, "created");

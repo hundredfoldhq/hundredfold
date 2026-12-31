@@ -1,6 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { wireHeader } from "../../shared/wire-names.js";
-import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { notesCarried, privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
@@ -10,7 +10,8 @@ import { employeeStanding, memberEmployeePerson } from "./personal-employees.js"
 
 /**
  * The private-board notice (FR-077): what a session is told whenever the gateway hands it private-board content, in its
- * instructions or in a tool result. What counts as private is the detector's to say (detect.ts).
+ * instructions or in a tool result, and the one for a person's note beside it. What counts as private is the detector's
+ * to say (detect.ts).
  */
 
 export const PRIVATE_NOTICE_KEY = "privateNotice";
@@ -29,12 +30,22 @@ const MEMBER_BOARD_NOTICE = (board: string): string =>
   + "What you read of it is theirs, and you may speak of it to them and to their other own agents only. "
   + "Do not write it onto a board or Todo that others read, into shared notes, skills, labels or any other place everyone reads, and never pass on what you read from a private board shared with others.";
 
+/** Never the note's title, nor anything else of it: the notice goes wherever the chat's words do. */
+const NOTE_NOTICE =
+  "PRIVATE NOTE: this carries content from a person's private note, which only the people it is shared with may read. "
+  + "Do not write it into shared notes or memory, onto boards, or into messages to anyone it is not shared with.";
+
 /**
  * The notice for this content, or undefined when it carries nothing private. `viewer` is the session that is told: a person's
  * own employee is told of its own board that it is its person's to speak of (call C84), and of any other private board as
  * everyone is.
  */
 export function privateNotice(db: DatabaseType, content: CarriedContent, viewer?: string): string | undefined {
+  const notices = [boardNotice(db, content, viewer), notesCarried(db, content).length > 0 ? NOTE_NOTICE : undefined];
+  return notices.filter((text): text is string => text !== undefined).join(" ") || undefined;
+}
+
+function boardNotice(db: DatabaseType, content: CarriedContent, viewer: string | undefined): string | undefined {
   const boards = privateBoardsCarried(db, content);
   if (boards.length === 0) return undefined;
   const own = viewer ? ownPersonalBoardOf(db, viewer) : undefined;

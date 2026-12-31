@@ -246,7 +246,8 @@ describe("the series editor", () => {
     expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("Stretch")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(2))
-    expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ fixedTime: "12:00" }))
+    // It says which repeat it was made from: the one just saved.
+    expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ fixedTime: "12:00" }), seriesFixture().id)
     await waitFor(() => expect(within(screen.getByRole("dialog", { name: "New repeating Todo" })).getByRole("button", { name: "Fixed time, 16:00" })).toBeTruthy())
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(3))

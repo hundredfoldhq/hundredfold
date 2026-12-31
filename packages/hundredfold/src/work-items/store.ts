@@ -35,6 +35,7 @@ import { deadlineAttentionSql } from '../calendar/attention.js';
 import { keepLinkMark } from "../calendar/privacy/marks.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 import { decisionsTableExists } from '../decisions/store.js';
+import { recordText, type TextWriters } from '../notes/human/authors.js';
 
 /**
  * Work-item store — the substrate of the Todos ledger (GRS-002, elevated by
@@ -388,7 +389,7 @@ export const MAX_SUBTASK_DEPTH = 3;
  * INSERT, the UNIQUE violation is caught and we re-select the winner's row.
  * Invalid enum values are rejected by the table's CHECK constraints.
  */
-export function createWorkItem(input: CreateWorkItemInput): WorkItem {
+export function createWorkItem(input: CreateWorkItemInput, { writers }: { writers?: TextWriters } = {}): WorkItem {
   const db = initDb();
   const now = new Date().toISOString();
   // Before the allocator: a refused create must not burn a Todo number.
@@ -487,6 +488,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
       }
       throw err;
     }
+    recordText(db, { kind: 'todo', ref: id }, null, [input.title, input.body], writers);
     if (startAt) writeWorkItemStartAt(db, id, startAt);
     applyDateOnly(db, id, input);
     // On a personal board the owner is the person from the start, before the `created` event that calendars react to.
@@ -867,6 +869,8 @@ export interface ConditionalWorkItemUpdateOptions {
   sessionId?: string;
   /** As `CreateWorkItemInput.dateZone`. */
   dateZone?: () => string;
+  /** Who wrote the new title or text (notes/human/authors.ts); left out, nobody can be named. */
+  writers?: TextWriters;
 }
 
 export interface ConditionalWorkItemUpdateResult {
@@ -959,6 +963,7 @@ export function updateWorkItemConditional(
         if (!latest) return undefined;
         throw new WorkItemVersionConflictError(latest.version);
       }
+      recordTodoText(db, current, input, opts.writers);
       const projectMoved = settleProjectAfterEdit(db, current, input, { before: projectBefore, actor: opts.actor ?? null, origin: opts.origin });
       const releasedSessions = releaseOnOwnerChange(db, current, owned.assignee);
       // The person is a label beside the agent: its own `person_changed` event, never `metadata_edited`, which a board hook reads.
@@ -1010,10 +1015,16 @@ export function updateWorkItemConditional(
   return txn.immediate();
 }
 
+/** Who wrote a Todo's words, after a write that named its title or body. */
+function recordTodoText(db: ReturnType<typeof initDb>, before: WorkItem, input: UpdateWorkItemInput, writers: TextWriters | undefined): void {
+  if (input.title === undefined && input.body === undefined) return;
+  recordText(db, { kind: 'todo', ref: before.id }, [before.title, before.body], [input.title ?? before.title, input.body === undefined ? before.body : input.body], writers);
+}
+
 /** Internal compatibility write for migration and trusted non-HTTP callers.
  * Public operator edits use updateWorkItemConditional. Status is deliberately
  * absent: lifecycle changes belong to the guarded transitions module. */
-export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: string | null, person?: string): WorkItem | undefined {
+export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: string | null, person?: string, writers?: TextWriters): WorkItem | undefined {
   const db = initDb();
   const fields: Array<{ column: string; name: keyof typeof UPDATE_FIELD_COLUMNS; value: unknown }> = [];
   if (input.title !== undefined) fields.push({ column: 'title', name: 'title', value: input.title });
@@ -1044,6 +1055,7 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
       .prepare(`UPDATE work_items SET ${[...changedFields.map((field) => `${field.column} = ?`), 'updated_at = ?'].join(', ')}, version = version + 1 WHERE id = ?`)
       .run(...changedFields.map((field) => field.value), now, id);
     if (result.changes === 0) return undefined;
+    recordTodoText(db, current, input, writers);
     settleProjectAfterEdit(db, current, input, { before: projectBefore, actor: actor ?? null });
     const releasedSessions = releaseOnOwnerChange(db, current, input.assignee !== undefined ? plan.assignee : undefined);
     writeOwnership(db, current, plan, { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });

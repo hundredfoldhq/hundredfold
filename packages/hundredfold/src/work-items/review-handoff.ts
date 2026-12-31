@@ -1,3 +1,4 @@
+import type { TextWriters } from '../notes/human/authors.js';
 import { addComment, type AddCommentInput, type WorkItemComment } from './comments.js';
 import { operationCommentId } from './comment-add.js';
 import { listWorkItemEvents } from './event-log.js';
@@ -12,6 +13,8 @@ export interface ReviewNoteAuthor {
   sessionId?: string;
   userId?: string;
   origin?: WriteOrigin;
+  /** Who wrote the note (notes/human/authors.ts). */
+  writers?: TextWriters;
 }
 
 /** The note the Todo's latest move carried, when that move was a review

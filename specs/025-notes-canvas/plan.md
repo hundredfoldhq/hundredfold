@@ -256,7 +256,9 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
 
 ### P8. Chats that read a note are marked by note
 
-A second table beside the board marks, written by the same module and handed on by the same three functions. A note mark always
+A second table beside the board marks, written and read by the same module. `inheritMarks`, `copyMarks` and `markDelivery` hand a
+note on, but they are not the only way a chat's words travel: the second table below has where else notes are asked or
+handed on. A note mark always
 counts, whatever happens to boards. A deleted note leaves a row with who could read it and nothing else, so the chat stays
 closed to everyone but them.
 
@@ -272,9 +274,34 @@ groups:
 | `G/gateway/private-read-filter.ts:60` | |
 | `G/calendar/recent-changes.ts:59`, `G/calendar/runs/routes.ts:234`, a run's words | |
 | `G/calendar/privacy/calendar-replies.ts:88`, `:212`, a run's words | |
+| `G/calendar/runs/routes.ts`, an earlier run's words left in a block's before-image | |
+| `G/calendar/runs/earlier-words.ts`, handing an earlier run's words to a later run | `G/calendar/runs/earlier-words.ts`, which Todos a run was shown |
+
+Where else a note is asked or handed on, where the words are:
+
+| Path | What holds there |
+| --- | --- |
+| `G/accounts/member-chat-access.ts`, `member-chat-routes.ts` | a board member's own chats: open, write, stop, archive, live frames, Todo links and the list close with the note, their own chat included (FR-032) |
+| `G/gateway/held/chats.ts` | a member's agent reads or is told of a chat only where it may read the note, and takes the mark; a chat it starts is marked before its first turn |
+| `G/gateway/held/todos.ts` | names the chat as the writer of the start, so the chat that takes the task is marked as it is made |
+| `G/gateway/todo-employee-session.ts` | a comment a chat wrote, or a task it delegated, marks the chat it wakes, answers or starts, in the write that claims the delivery or makes the chat |
+| `G/gateway/api.ts`, `delegation-handoff.ts` | a chat spawned or delegated to is marked in the write that makes it, a live one before the brief is stored there, and the delegate before its manager's notice, which quotes the title, leaves. Every chat that gets a delegation's words takes the calling chat's marks: another chat named as parent too, whose card quotes the title |
+| `G/gateway/todo-session-tags.ts` | a comment that tags a chat names the chat it was written from, so the tagged chat takes its marks. A delivery on a Todo cannot leave the writer unsaid |
+| `G/decisions/service.ts` | an answer told to a chat other than the asker quotes the question: that chat takes the asker's marks, in the Todo owner's live chat or a new one |
+| `G/gateway/private-mark-recorder.ts`, called from the three routes | a message, a file and a message for later are marked as the route takes the words, before they are stored or told of; a refused request marks nothing. Rewriting a queued message or a chat's name is the operator's alone |
+
+Where a chat's words go into another chat, the mark is written before them or in the same write: before they are stored,
+queued, shown in a live frame or given to a turn. If it can't be written they are not delivered.
+
+`G/calendar/privacy/__tests__/chat-words-paths.ts` lists every place that gives out or feeds a chat and how it holds, for the
+guard test and for the access test over every route (T070).
 
 So the question moves into `Visibility` and `detect.ts`: `active` stays "is any board private", for the second group, and a
-new question, "is anything marked", is asked by the first. `feed.ts` loses its own copy of the shortcut.
+new question, `anyMarked`, is asked by the first. `feed.ts` loses its own copy of the shortcut.
+
+Until T012 and T013, a chat reads a note only through the one person it acts for, with nobody else in its `session_people`
+(`G/notes/human/access.ts`). A list or search leaves a marked chat out of an agent's unless the request names it, as for a
+private board.
 
 ### P9. Text first, then the editor
 

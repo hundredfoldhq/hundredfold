@@ -56,7 +56,7 @@ function listed(image: CalendarChange["before"], todoId: string | undefined): Ca
 }
 
 function reasonFor(db: DatabaseType, visibility: Visibility, change: CalendarChange, heard: Set<string>): string | null {
-  if (!visibility.active || !change.reason || !change.actor.startsWith(RUN_ACTOR)) return change.reason;
+  if (!visibility.anyMarked || !change.reason || !change.actor.startsWith(RUN_ACTOR)) return change.reason;
   const run = readRun(db, change.actor.slice(RUN_ACTOR.length));
   return run && hearRunSession(db, visibility, run.sessionId, heard) ? change.reason : null;
 }

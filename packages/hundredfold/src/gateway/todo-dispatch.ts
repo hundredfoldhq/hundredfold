@@ -95,6 +95,8 @@ export interface StartTodoDispatcherOptions {
   actor?: string;
   /** The session behind the start, when `actor` is not its own name (a board member's employee starts as its member): kept beside the actor on every event the start writes. */
   actorSessionId?: string;
+  /** The chat whose words the brief carries (`promptSuffix`), for its note marks to go with them. Only a person's own employee is started with a chat's words. */
+  marksFrom?: string;
 }
 
 /** Everything a spawn needs, resolved and claimed, before a session exists. */
@@ -351,6 +353,7 @@ function personalWake(
   return {
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
     ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
+    from: null, ...(opts.marksFrom ? { marksFrom: opts.marksFrom } : {}),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
     message: personalPrompt(item, project, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };

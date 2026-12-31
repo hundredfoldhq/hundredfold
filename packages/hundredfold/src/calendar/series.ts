@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { recordText, writersNow, type TextWriters } from "../notes/human/authors.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { logger } from "../shared/logger.js";
 import { writeAutoStartRow } from "../work-items/auto-start.js";
@@ -146,8 +147,11 @@ const image = (series: Series) => ({
   paused: series.paused, ended: series.endedAt !== null,
 });
 
+/** What of a repeating Todo becomes the words of each Todo it makes. */
+export const seriesText = ({ template }: Series) => [template.title, template.body];
+
 /** Add a series, or write it over the one with its id; returns the new version. */
-export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series): number {
+export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series, writers?: TextWriters): number {
   const before = readSeries(db, series.id);
   db.prepare(
     `INSERT INTO calendar_series (id, owner, board, template, rule, fixed_time, kind, stack_limit, lead_min, starts_on, ends_on,
@@ -160,6 +164,7 @@ export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series): n
   ).run(series.id, series.owner, series.board, JSON.stringify(series.template), JSON.stringify(series.rule), series.fixedTime,
     series.kind, series.stackLimit, series.leadMin, series.startsOn, series.endsOn, series.owedFrom, Number(series.paused), series.endedAt,
     series.createdBy, series.createdAt, set.at);
+  recordText(db, { kind: "series", ref: series.id }, before ? seriesText(before) : null, seriesText(series), writers);
   if (series.parentId === null) db.prepare("DELETE FROM calendar_series_parents WHERE series_id = ?").run(series.id);
   else db.prepare("INSERT OR REPLACE INTO calendar_series_parents (series_id, parent_id) VALUES (?, ?)").run(series.id, series.parentId);
   noteSeriesCause(db, series.id, series.owner, actorOfChange(set.actor, { sessionId: set.sessionId, owner: series.owner }));
@@ -331,7 +336,7 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
       source: "connector",
       sourceRef: `calendar-series:${series.id}:${owed.date}`,
       sprint: null,
-    });
+    }, { writers: writersNow(db, { kind: "series", ref: series.id }, seriesText(series)) });
     // Never started by the board walk: an occurrence is work for its owner's calendar.
     writeAutoStartRow(db, item.id, false, item.createdAt);
     fileOccurrence({ id: item.id, projectId: template.projectId, actor: SERIES_ACTOR });

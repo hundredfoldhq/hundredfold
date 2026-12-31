@@ -60,6 +60,7 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     // The gateway hands members its whole configuration; their router only declares the part it reads itself.
     getConfig: () => ctx.deps.getConfig() as HundredfoldConfig,
     caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
+    writers: () => [identity],
     visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
     mayClose: (todoId) => writable(ctx, todoId),

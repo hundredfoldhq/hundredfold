@@ -1,3 +1,4 @@
+import type { TextWriters } from "../notes/human/authors.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { DepartmentArchivedError } from "../work-items/department-archive.js";
 import { archiveProject, createProject, getProject, unarchiveProject, updateProject } from "../work-items/projects.js";
@@ -43,18 +44,18 @@ function written(emit: GatewayEmit | undefined, action: string, status: number, 
   }
 }
 
-export function createFromBody(emit: GatewayEmit | undefined, department: string, body: Body, createdBy: string): ProjectAnswer {
+export function createFromBody(emit: GatewayEmit | undefined, department: string, body: Body, createdBy: string, writers: TextWriters): ProjectAnswer {
   const problem = bodyRefusal(body, ["name", "description"]);
   if (problem) return problem;
   const { name = "", description } = body as { name?: string; description?: string | null };
-  return written(emit, "created", 201, () => createProject({ department, name, description, createdBy }).id);
+  return written(emit, "created", 201, () => createProject({ department, name, description, createdBy, writers }).id);
 }
 
-export function updateFromBody(emit: GatewayEmit | undefined, id: string, body: Body): ProjectAnswer {
+export function updateFromBody(emit: GatewayEmit | undefined, id: string, body: Body, writers: TextWriters): ProjectAnswer {
   const problem = bodyRefusal(body, ["name", "description"]);
   if (problem) return problem;
   const patch = body as { name?: string; description?: string | null };
-  return written(emit, "updated", 200, () => updateProject(id, patch).id);
+  return written(emit, "updated", 200, () => updateProject(id, patch, writers).id);
 }
 
 export function archiveFromBody(emit: GatewayEmit | undefined, id: string, body: Body): ProjectAnswer {

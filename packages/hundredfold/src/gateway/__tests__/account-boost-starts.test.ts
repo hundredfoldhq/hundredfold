@@ -81,7 +81,7 @@ const STARTS: Array<[string, (employee: string) => Promise<string>]> = [
     const { orgRegistry } = await import("../org-registry.js");
     const woken = wakeEmployeeOnTodo(context, {
       workItemId: item.id, title: item.title, message: "Look.", displayMessage: "Look.", deliveryKind: "todo-mention", sourceId: item.id, sourceAttempt: "wake-1",
-      role: "consult", actor: "operator", employee: orgRegistry(config()).get(employee) as Employee,
+      role: "consult", actor: "operator", from: null, employee: orgRegistry(config()).get(employee) as Employee,
     } as Parameters<typeof wakeEmployeeOnTodo>[1]);
     return (woken as unknown as { session: { id: string } }).session.id;
   }],

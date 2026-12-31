@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
+import { recordText, type TextWriters } from "../notes/human/authors.js";
 import { initDb } from "../shared/db.js";
 import { assertDepartmentTakesNewTodos } from "./department-archive.js";
 import { findProject, ProjectError, rowToProject, type Project } from "./project-model.js";
@@ -62,7 +63,7 @@ function freeSlug(db: DatabaseType, department: string, name: string): string {
   return slug;
 }
 
-export function createProject(input: { department: string; name: string; description?: string | null; createdBy: string }): Project {
+export function createProject(input: { department: string; name: string; description?: string | null; createdBy: string; writers?: TextWriters }): Project {
   const db = initDb();
   const name = readName(input.name);
   const description = readDescription(input.description);
@@ -77,6 +78,7 @@ export function createProject(input: { department: string; name: string; descrip
       `INSERT INTO projects (id, department, slug, name, name_key, description, created_by, created_at, updated_at, archived_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     ).run(id, department, freeSlug(db, department, name.name), name.name, name.key, description, createdBy, now, now);
+    recordText(db, { kind: "project", ref: id }, null, [name.name, description], input.writers);
     return findProject(db, id)!;
   }).immediate();
 }
@@ -88,12 +90,13 @@ function requireProject(db: DatabaseType, id: string): Project {
 }
 
 /** Rename or describe. The slug stays, so a ref and a link keep working. */
-export function updateProject(id: string, patch: { name?: string; description?: string | null }): Project {
+export function updateProject(id: string, patch: { name?: string; description?: string | null }, writers?: TextWriters): Project {
   const db = initDb();
   return db.transaction((): Project => {
     const current = requireProject(db, id);
     const name = readName(patch.name ?? current.name);
     const description = patch.description === undefined ? current.description : readDescription(patch.description);
+    recordText(db, { kind: "project", ref: id }, [current.name, current.description], [name.name, description], writers);
     if (name.name === current.name && description === current.description) return current;
     assertNameFree(db, current.department, name, id);
     db.prepare("UPDATE projects SET name = ?, name_key = ?, description = ?, updated_at = ? WHERE id = ?")
