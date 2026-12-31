@@ -146,12 +146,27 @@ editor is open. The roots are the editor's own element and the few places its pa
 planned and is not used: research section 7 has why. A shadow root was considered: selection inside one still differs between
 browsers. An iframe would cut off menus, shortcuts and dictation.
 
-### P4. One live document in the gateway
+### P4. One live document, in a helper process
 
-Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
-within 250 ms. After a crash, an open page sends again whatever the gateway lacks.
+A note's document is open in one place: a helper process beside the gateway, with a limit on its heap and on the
+processor time one message may take. The check, the repair, the recorder, late words and undo run there. The gateway keeps
+who may do what, the connections, the database and each note's stored bytes, which it hands over and never reads itself.
 
-Every write goes through one place (`live.ts`):
+The first thing asked of an open note loads it; the last page to close it, and a quiet minute, let it go. One thing is done
+to a note at a time, in one queue. The helper answers with what to store and send on, the state vector, what is broken in
+the tree and, when asked, the words for search; words are asked for at most once a second for a note and once it goes
+quiet, and the note's row says while the index is behind. The gateway asks `may` again after the answer, then stores and
+tells. Changes are written within 250 ms. After a crash, an open page sends again whatever the gateway lacks.
+
+- **A helper that ends costs no accepted word.** The next one is given each note, when it is next needed, from what is
+  stored and what was accepted and not yet written. What the helper was at is refused or tried once more, and what was
+  only waiting goes on. Each helper has a number, and nothing from an earlier one counts.
+- **A time budget.** The helper's time, and each time it has to be started again, is counted for each person over all their
+  notes and for each note: past 10 seconds in a minute, connections are closed and turned away for a while. A note that
+  ends the helper again and again, or cannot be loaded within its limits, is closed for a while; its saved words can still
+  be read by search.
+
+Every write goes through one place (the helper's `helper-note.ts`):
 
 - **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
   `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. The only shared
@@ -163,13 +178,13 @@ Every write goes through one place (`live.ts`):
   writers for one connection, and no update brings more than 5,000 pieces of lists that each go on from the last. A log
   row merges little, so that loading keeps to the same. A repair takes time in line with the size of the note. A note's
   words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and an undo, a restore, a
-  repair and forwarded words pass. A refused update is taken out by loading the note afresh. Nothing more is taken from
+  repair and forwarded words pass. A refused update is taken out by dropping the document and loading it afresh. Nothing more is taken from
   its connection, as a later update can build on it or delete what it was to replace: the connection is closed and the
   page reloads before it writes.
 - **A database that fails costs nothing.** A note is discarded only when its row is gone or purged. Otherwise what is not
-  written is kept and written when it can be. A note that cannot be loaded again is served to nobody, and is loaded as
-  soon as it can be; meanwhile a page is answered `busy` and keeps its document.
-- **One at a time.** An update that needs something the note does not have yet is not handed to Yjs, which would keep it
+  written is kept and written when it can be. While a note cannot be read from it, a page is answered `busy` and keeps its
+  document.
+- **What waits.** An update that needs something the note does not have yet is not handed to Yjs, which would keep it
   uncollected: it waits in memory, is never stored or sent, and is applied by itself, with its own mark, when it fits. Only
   so much waits for one connection, and none that lacks what more than 256 writers wrote. What waits is dropped with its connection, or when its person may no longer edit.
 - **What the document made of it.** The log and every listener get what the document emitted, never the bytes that came in.
@@ -260,7 +275,7 @@ Two limits, both of the second way:
   back too. A page could state the copy itself if this turns out to matter.
 
 An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
-`live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most, then goes ahead either way. Whether the
+The gateway holds the undo until the tree is sound or repaired, 2 seconds at most, then goes ahead either way. Whether the
 caller may still undo is asked after the wait, right before it writes.
 
 The record of a change still being typed is written in the same transaction as its updates, so that a gateway that stops
@@ -462,7 +477,8 @@ packages/hundredfold/src/notes/human/   # new: everything for human notes
 ├── schema.ts      # tables
 ├── access.ts      # P7, the only judge
 ├── authors.ts     # who wrote a Todo, a cron prompt, a hook prompt
-├── live.ts        # documents in memory, writing, letting go
+├── live*.ts       # the gateway's side of an open note: its queue, writing, what waits, the time budget
+├── helper-*.ts    # the helper process: the documents, and how the gateway speaks to it
 ├── changes.ts     # P5: record, undo, versions
 ├── markdown/      # to Markdown, from Markdown, merge, canvas block
 ├── socket.ts      # the live connection

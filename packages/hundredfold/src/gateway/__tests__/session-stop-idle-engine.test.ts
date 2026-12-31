@@ -86,6 +86,22 @@ describe("stopping an idle Claude session that holds background tasks", () => {
     expect(process.killed).toBe(false);
   });
 
+  it("tells a parent that may not read a note its child read which tasks ended, and not what they ran", async () => {
+    const { clearNotes, makeNote, markNote } = await import("../../calendar/__tests__/note-marks-fixture.js");
+    const db = (await import("../../shared/db.js")).initDb();
+    const parent = h.newSession("claude");
+    const { session } = parkedSession();
+    db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(parent.id, session.id);
+    markNote(db, session.id, makeNote(db, { owner: "user:usr_somebody_else" }));
+
+    const { status, body } = await h.request("POST", `/api/sessions/${session.id}/stop`, { headers: h.asSession(parent.id) });
+    clearNotes(db);
+
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(body.endingBackgroundTasks.map((task: { id: string }) => task.id)).toEqual(["bash1", "mon1"]);
+    expect(JSON.stringify(body)).not.toMatch(/npm test|run\.log|suite/);
+  });
+
   it("starts no turn to report the loss, and tells the turn its owner starts next", async () => {
     const { session } = parkedSession();
     await stop(session.id);

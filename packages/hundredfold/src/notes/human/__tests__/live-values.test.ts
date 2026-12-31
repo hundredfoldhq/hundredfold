@@ -7,9 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { logger } from "../../../shared/logger.js"
-import { searchText } from "../live-store.js"
-import { copyContent, createLiveNotes, type LiveNotes } from "../live.js"
-import { addNoteRow, blocks, elements, loaded, Page, PERSON, textOf, writeStart } from "./live-world.js"
+import { searchText } from "../live-words.js"
+import { copyContent, type LiveNotes } from "../live.js"
+import { testNotes, writing } from "./in-process.js"
+import { addNoteRow, blocks, elements, loaded, Page, PERSON, textOf, writeStart, yes } from "./live-world.js"
 
 let db: ReturnType<typeof initDb>
 
@@ -141,9 +142,9 @@ async function trial(live: LiveNotes, place: Place, content: Content, times: num
   const [, type, key] = place
   const id = addNoteRow(db)
   const note = live.open(id)
-  await note.write(PERSON, (doc) => ({ result: writeStart(doc) }), "made")
-  const page = new Page(note)
-  page.send(note, (doc) => {
+  await note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
+  const page = await Page.open(note)
+  await page.send(note, (doc) => {
     const first = blocks(doc).get("first")!
     first.set("prop:map", new Y.Map([["list", new Y.Array()]]))
     first.set("prop:list", new Y.Array())
@@ -152,21 +153,21 @@ async function trial(live: LiveNotes, place: Place, content: Content, times: num
     textOf(doc, "first").insert(0, "ab")
   })
   const sent = update(77, type(page.doc), key, content, times)
-  const answer = note.apply(sent, PERSON)
+  const answer = await note.apply(sent, PERSON)
   if (!("seq" in answer)) return "waiting" in answer ? "waits" : undefined
-  const source = loaded(note)
+  const source = await loaded(note)
   const before = all(source)
   // The page's copy with the same bytes applied holds what the gateway holds in memory.
   Y.applyUpdate(page.doc, sent)
   expect(before, "what is given out").toStrictEqual(all(page.doc))
   const words = searchText(source)
   const copy = live.open(addNoteRow(db))
-  const copied = await copy.write(PERSON, (doc) => ({ result: copyContent(source, doc) }))
+  const copied = await copy.write(PERSON, writing((doc) => ({ result: copyContent(source, doc) })), yes)
   if (!("seq" in copied)) return `the copy was refused: ${JSON.stringify(copied)}`
-  expect(all(loaded(copy)), "the copy").toStrictEqual(before)
-  live.close()
+  expect(all(await loaded(copy)), "the copy").toStrictEqual(before)
+  await live.close()
   for (const stored of [id, copy.id]) {
-    const again = loaded(createLiveNotes(db).open(stored))
+    const again = await loaded(testNotes(db).open(stored))
     expect(all(again), stored === id ? "loaded again" : "the copy loaded again").toStrictEqual(before)
     expect(searchText(again), "its words for search").toStrictEqual(words)
   }
@@ -179,7 +180,7 @@ async function trials(place: Place): Promise<{ taken: number; wrong: string[] }>
   let taken = 0
   const cases = CONTENTS.flatMap((content) => [1, 2].map((times) => [content, times] as const))
   for (const [content, times] of cases) {
-    const live = createLiveNotes(db)
+    const live = testNotes(db)
     try {
       const found = await trial(live, place, content, times)
       if (found === "") taken++
@@ -187,7 +188,7 @@ async function trials(place: Place): Promise<{ taken: number; wrong: string[] }>
     } catch (error) {
       wrong.push(`${content[0]} x${times}: ${String(error).split("\n")[0].slice(0, 120)}`)
     }
-    live.close()
+    await live.close()
   }
   return { taken, wrong }
 }

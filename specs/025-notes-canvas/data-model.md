@@ -19,6 +19,7 @@ New tables in `registry.db`, created beside the others. No existing table or fil
 | `created_at`, `updated_at`, `updated_by` | `updated_by` is shown as a name |
 | `deleted_at` | set when moved to Deleted; restorable for 30 days |
 | `purged_at` | set when its content is gone. The row and its people stay, to answer for chats that read it (FR-032) |
+| `words_behind` | 1 while the search index may lack something stored; the words are read when the note is next open |
 
 **`human_note_people`** (`note_id`, `person`, `role` read or edit, `since`): who it is shared with. Taking access back removes
 the row. Giving it again sets a new `since`, which is what history is cut at.
@@ -39,7 +40,22 @@ as they came in. A row holds what was written in one go, or, where that was much
 memory. Never sent to anybody: they can hold deleted text.
 
 **`human_note_reads`** (`note_id`, `revision`, `blocks`, `at`): what an agent was given, so that its save can be compared with
-it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `blocks` is each block's id and its Markdown.
+it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `blocks` is the record `readNote` makes
+(`notes/human/markdown/read.ts`), as JSON:
+
+| Key | What it holds | 1,000-block note |
+| --- | --- | --- |
+| `revision`, `markdown` | what the agent was given | 74 kB |
+| `page`, `cards` | which block starts on each line of the page, and of each card's text | 21 kB |
+| `texts` | by block, table cell or canvas element: the words and the Yjs ids of their characters, as runs, so that a change lands on those very characters however much was typed round them | 160 kB |
+| `tables` | a table's row and column ids, in order | by its tables |
+| `blocks` | the id of every block there was, which tells what somebody has added since | 15 kB |
+| `files` | each picture's and file's address, source and name, so that one removed since can be put back | by its pictures and files |
+| `titles` | each caption and file name exactly as stored | by its pictures and files |
+| `listed` | the Yjs id of the entry that listed each block under its parent, which says where a block that is gone had stood | 34 kB |
+| `arrows` | each arrow's id, ends and label | by its arrows |
+
+In all about 305 kB for a note of 1,000 blocks, a little over four times its Markdown.
 Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in

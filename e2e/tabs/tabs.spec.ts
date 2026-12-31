@@ -316,12 +316,12 @@ test('a note behind the focused chat shows what is written to it, leaving the ad
   const { note } = await created.json() as { note: { path: string; revision: string } }
   const { context, page, chats: [a] } = await openTwoPanes(browser, { second: () => [`note:${note.path}`], share: 0.65, viewport: { width: 1920, height: 1080 } })
   const notePane = page.locator(`[data-note-tab="${note.path}"]`)
-  await expect(notePane.getByLabel('Edit note body')).toContainText('First words.')
+  await expect(notePane.locator('[data-note-file]')).toContainText('First words.')
 
   const updated = await request.put('/api/notes', { headers, data: { path: note.path, expectedRevision: note.revision, body: 'Written while another pane is in front.' } })
   expect(updated.ok()).toBe(true)
 
-  await expect(notePane.getByLabel('Edit note body')).toContainText('Written while another pane is in front.', { timeout: 15_000 })
+  await expect(notePane.locator('[data-note-file]')).toContainText('Written while another pane is in front.', { timeout: 15_000 })
   expect(await address(page)).toBe(`/?session=${a}`)
   expect((await storedLayout(page)).focusedGroupId).toBe('g1')
   await page.screenshot({ path: artifactPath('06-note-behind.png') })
@@ -343,9 +343,10 @@ test('the Notes section lists notes in the sidebar, which resizes and keeps its 
   const sidebar = page.getByRole('complementary', { name: 'Notes' })
   // A note opens in the focused pane, so the narrow one is focused first.
   await notesPane.click()
+  await sidebar.getByRole('radio', { name: 'Agents' }).click()
   await sidebar.getByRole('link', { name: new RegExp(title) }).click()
   const note = page.locator('[data-note-tab]')
-  await expect(note.getByLabel('Edit note body')).toContainText(body)
+  await expect(note.locator('[data-note-file]')).toContainText(body)
   expect((await note.boundingBox())!.width).toBeLessThan(DESKTOP.width / 2)
   expect(focused(await storedLayout(page)).id).toBe('g2')
   await page.screenshot({ path: artifactPath('07-notes-sidebar.png') })

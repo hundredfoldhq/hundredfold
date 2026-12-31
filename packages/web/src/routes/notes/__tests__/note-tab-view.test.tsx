@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useLocation } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { CHATS_SECTION, NOTES_SECTION, ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
+import { preloadMenuPopup } from "@/components/ui/menu-root"
 import { ApiError } from "@/lib/api"
 import { queryClient as appQueryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   updateNote: vi.fn(),
   listHumanNotes: vi.fn(),
   restoreHumanNote: vi.fn(),
+  copyText: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
   notesEnabled: true,
 }))
@@ -34,6 +36,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   }
 })
+
+vi.mock("@/platform", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/platform")>(),
+  copyText: mocks.copyText,
+}))
 
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
 vi.mock("@/hooks/use-features", () => ({ useFeatures: () => ({ data: { notesEnabled: mocks.notesEnabled } }) }))
@@ -111,11 +118,11 @@ function renderNote(
   return { ...rendered, client }
 }
 
-// The body renders as markdown at rest; the textarea only exists in edit mode.
-// Notes with a body open in reading mode, so save/draft tests reveal the
-// textarea first by clicking the Edit control.
+// A note opens as the file it is; the fields only exist in the editor behind Edit Markdown.
+const theFile = () => screen.findByRole("button", { name: "Edit Markdown" })
+
 function enterEdit(): HTMLTextAreaElement {
-  fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+  fireEvent.click(screen.getByRole("button", { name: "Edit Markdown" }))
   return screen.getByLabelText("Note body") as HTMLTextAreaElement
 }
 
@@ -184,8 +191,9 @@ describe("an agent's note in its tab", () => {
 
   it("is kept once it is typed in, and not for being read", async () => {
     renderNote()
-    const title = await screen.findByDisplayValue("Product principles")
+    await theFile()
     enterEdit()
+    const title = screen.getByDisplayValue("Product principles")
     expect(keep).not.toHaveBeenCalled()
 
     fireEvent.change(title, { target: { value: "Product principles!" } })
@@ -194,13 +202,13 @@ describe("an agent's note in its tab", () => {
 
   it("says it is not available once the note is gone", async () => {
     const { client } = renderNote()
-    await screen.findByDisplayValue("Product principles")
+    await theFile()
 
     mocks.readNote.mockRejectedValue(new ApiError(404, "not found"))
     await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.notes.document(productDocument.path) }) })
 
     expect(await screen.findByText("This note is not available.")).toBeTruthy()
-    expect(screen.queryByDisplayValue("Product principles")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Edit Markdown" })).toBeNull()
   })
 
   it.each([
@@ -216,8 +224,9 @@ describe("an agent's note in its tab", () => {
 
   it("debounces saves, then uses only the acknowledged revision for the next save", async () => {
     renderNote()
-    const title = await screen.findByDisplayValue("Product principles")
+    await theFile()
     const body = enterEdit()
+    const title = screen.getByDisplayValue("Product principles")
     vi.useFakeTimers()
 
     fireEvent.change(title, { target: { value: "Product principles revised" } })
@@ -251,7 +260,7 @@ describe("an agent's note in its tab", () => {
       .mockResolvedValueOnce({ note: { ...current, body: "Protected local draft", revision: "revision-10" } })
 
     renderNote()
-    await screen.findByDisplayValue("Product principles")
+    await theFile()
     const body = enterEdit()
     vi.useFakeTimers()
     fireEvent.change(body, { target: { value: "Protected local draft" } })
@@ -298,7 +307,7 @@ describe("an agent's note in its tab", () => {
 
   it("refreshes a clean same-path editor when an external revision is refetched", async () => {
     const { client } = renderNote()
-    expect(await screen.findByDisplayValue("Product principles")).toBeTruthy()
+    await theFile()
     const body = enterEdit()
 
     const external = {
@@ -323,13 +332,83 @@ describe("an agent's note in its tab", () => {
   })
 })
 
+describe("an agent note's frame", () => {
+  // The menu under More is fetched when it is first needed.
+  beforeAll(async () => { await preloadMenuPopup() })
+
+  it("names the file, says where it is and when it changed, and offers nothing to share or copy to", async () => {
+    renderNote()
+    await theFile()
+
+    const file = screen.getByRole("article", { name: "product/principles.md" })
+    expect(file.textContent).toContain("product/principles.md")
+    expect(file.textContent).toContain("Changed ")
+    expect(screen.getByRole("navigation", { name: "Where this note is" }).textContent).toBe("Agents’ notes / product")
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Share|Copy to my notes/ })).toBeNull()
+    expect(screen.getByRole("button", { name: "More" })).toBeTruthy()
+  })
+
+  it("says nothing of saving or dictation while it is only read, and both in the editor", async () => {
+    renderNote()
+    await theFile()
+    expect(screen.queryByText("Saved")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Voice input" })).toBeNull()
+
+    enterEdit()
+    expect(screen.getByText("Saved")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Voice input" })).toBeTruthy()
+  })
+
+  it.each([
+    ["Copy link", new URL("/notes/all/n/product/principles", window.location.origin).href],
+    ["Copy file path", "knowledge/product/principles.md"],
+  ])("offers %s under More", async (item, copied) => {
+    mocks.copyText.mockReset().mockResolvedValue({ status: "performed" })
+    renderNote()
+    await theFile()
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" })
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }))
+
+    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith(copied))
+  })
+
+  it("opens a new, empty note straight in the editor", async () => {
+    mocks.readNote.mockResolvedValue({ note: { ...productDocument, body: "" } })
+    renderNote()
+
+    expect(await screen.findByLabelText("Note body")).toBeTruthy()
+  })
+
+  it("shows the words typed once the editor is done with, and sends them", async () => {
+    let land = () => {}
+    mocks.updateNote.mockImplementation(() => new Promise((resolve) => {
+      land = () => resolve({ note: { ...productDocument, body: "Written in the editor.", revision: "revision-2" } })
+    }))
+    renderNote()
+    await theFile()
+    fireEvent.change(enterEdit(), { target: { value: "Written in the editor." } })
+    fireEvent.click(screen.getByRole("button", { name: "Done" }))
+
+    expect(screen.queryByLabelText("Note body")).toBeNull()
+    expect(screen.getByText("Written in the editor.")).toBeTruthy()
+    await waitFor(() => expect(mocks.updateNote).toHaveBeenCalledWith(expect.objectContaining({ body: "Written in the editor." })))
+    // What is still on its way is said over the file too, until it has landed.
+    expect(screen.getByText("Saving…")).toBeTruthy()
+    await act(async () => land())
+    expect(screen.queryByText("Saving…")).toBeNull()
+    expect(screen.queryByText("Saved")).toBeNull()
+  })
+})
+
 // A tab behind another is not drawn: leaving it takes its view away, and coming back makes a new one.
 describe("a note's tab left and come back to", () => {
   const path = productDocument.path
   const external = { ...productDocument, body: "An agent's new words", revision: "revision-external" }
 
   async function typeInto(words: string) {
-    await screen.findByDisplayValue("Product principles")
+    await theFile()
     const body = enterEdit()
     vi.useFakeTimers()
     fireEvent.change(body, { target: { value: words } })
@@ -350,6 +429,8 @@ describe("a note's tab left and come back to", () => {
   }
 
   const sent = () => mocks.updateNote.mock.calls.map(([input]) => [input.expectedRevision, input.body])
+  /** Back on the file with nothing on its way and nothing wrong, the header says nothing of saving. */
+  const settled = () => expect(screen.queryByText(/Saving…|Not saved|Changed elsewhere|Save paused/)).toBeNull()
 
   it.each([
     ["announced", true],
@@ -394,7 +475,7 @@ describe("a note's tab left and come back to", () => {
     await tick(1000)
 
     expect(sent()).toEqual([["revision-1", "Slow to save"]])
-    expect(screen.getByText("Saved")).toBeTruthy()
+    settled()
     expect(localStorage.getItem(noteDraftKey(path))).toBeNull()
   })
 
@@ -414,7 +495,7 @@ describe("a note's tab left and come back to", () => {
     await tick(1000)
 
     expect(sent()).toEqual([["revision-1", "First words"], ["revision-1+", "First words and more"]])
-    expect(screen.getByText("Saved")).toBeTruthy()
+    settled()
     expect(localStorage.getItem(noteDraftKey(path))).toBeNull()
   })
 
@@ -428,7 +509,7 @@ describe("a note's tab left and come back to", () => {
 
     renderNote(undefined, { client })
     await tick(0)
-    fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit Markdown" }))
     fireEvent.change(screen.getByLabelText("Note body"), { target: { value: "After coming back" } })
     await tick(1000)
     await answer()
@@ -448,7 +529,7 @@ describe("a note's tab left and come back to", () => {
 
     const second = renderNote(undefined, { client })
     await tick(0)
-    fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit Markdown" }))
     fireEvent.change(screen.getByLabelText("Note body"), { target: { value: "First words and more" } })
     second.unmount()
     renderNote(undefined, { client })
@@ -458,7 +539,7 @@ describe("a note's tab left and come back to", () => {
     await tick(1000)
 
     expect(sent()).toEqual([["revision-1", "First words"], ["revision-1+", "First words and more"]])
-    expect(screen.getByText("Saved")).toBeTruthy()
+    settled()
   })
 
   describe("where the browser will not keep a draft", () => {
@@ -483,14 +564,14 @@ describe("a note's tab left and come back to", () => {
       const answer = await leaveDuringASave()
       await answer()
 
-      fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+      fireEvent.click(screen.getByRole("button", { name: "Edit Markdown" }))
       expect((screen.getByLabelText("Note body") as HTMLTextAreaElement).value).toBe("Saved as I left")
       expect(mocks.updateNote).toHaveBeenCalledTimes(1)
     })
 
     it("does not send words typed over the old text as if they followed the saved ones", async () => {
       const answer = await leaveDuringASave()
-      fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+      fireEvent.click(screen.getByRole("button", { name: "Edit Markdown" }))
       fireEvent.change(screen.getByLabelText("Note body"), { target: { value: "Typed over the old text" } })
       await answer()
       await tick(1000)

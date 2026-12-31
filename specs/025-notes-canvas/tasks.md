@@ -72,14 +72,18 @@ Nothing shows a note until this stage is reviewed.
       reaches the recorder (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else.
       `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
       (T020), so the socket passes the mark to `apply`. Test that. With it go `from`, the connection's listener, and `may`,
-      which asks whether its person may still edit: it is asked right before an update that waited is applied. After a
-      refused update nothing more is taken from that connection, which is closed, with 4429 if the refusal is `worn`. After
-      `busy` the page keeps its document and connects again. A connection's largest message is set to what `live.ts` takes
+      which asks whether its person may still edit: it is asked once the helper has applied an update, right before it is
+      stored or told, and also before one that waited. A waiting update past 4 MB of one connection's is answered
+      `waiting` and not kept: the page has it still, and its sync brings it. Ask for the document only after `listen`, so
+      nothing is missed, and ask access again when the answer comes. After a refused update nothing more is taken from
+      that connection, which is closed, with 4429 if the refusal is `worn`, 4420 for `spent`, 4422 for `closed` and 4403
+      for `denied`. `stopped` on the listener closes it too. After `busy` the page keeps its document and connects
+      again. A connection's largest message is set to what `live.ts` takes
       of one update (8 MB), with room for what frames it. Words that could not be placed (T026) go to whoever typed them
       alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first
       transaction, to see whether anybody else writes where the change did: give it each transaction from
       `afterTransaction`, and `close` it when the change ends (T001).
-- [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
+- [x] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
       too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
       quotes and items often end up as code, bring it to the plan. Everything Markdown cannot say is
@@ -105,7 +109,7 @@ Nothing shows a note until this stage is reviewed.
       First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
       a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
-- [ ] T022a The notes helper, and a time budget. Its own pull request after T020 and T026, before T021. T022 is not merged
+- [x] T022a The notes helper, and a time budget. Its own pull request after T020 and T026, before T021. T022 is not merged
       without it.
       **The helper** is one process beside the gateway, with limits on memory and on the time one thing may take, and the only
       place where a note's document is ever open. `live.ts` moves into it, with the check, the repair, the recorder, late
@@ -129,19 +133,22 @@ Nothing shows a note until this stage is reviewed.
       and a note whose index is behind is read again when it is next loaded. Taking everything out of a long
       note is an ordinary act, so the recorder has to be quick itself, and T022 waits for that too.
       **A time budget.** The time the helper spends on what a person's pages send and ask for, and each time it has to be started again for it, is counted
-      for each person over all their notes, and for each note. Whoever, or whichever note, is past it (start at 10 seconds in
+      for each person over all their notes, and for each note, which is allowed as much for each person spending on it, so
+      that many writing together are not taken for one. Whoever, or whichever note, is past it (start at 10 seconds in
       a minute, and measure) has their connections closed and is turned away for a while, with a close code of its own, so
       that the page keeps the unsent words and does not come straight back. Text already saved can still be read. New writers
       are counted for each person too, not only for each connection. The log says which account and which note. Tests: one
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
 - [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
-      10,000 blocks), with the same records to the byte. Before T022. Then two cases an undo gets wrong without saying so:
+      10,000 blocks), with the same records to the byte. Before T022. Then a limit on the recorder's own work: a change past it
+      is kept without a record, history says it cannot be undone by itself, and a version from just before it is kept (T021).
+      Also before T022. Then two cases an undo gets wrong without saying so:
       put right, or reported.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
-- [ ] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
+- [x] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
       [screens.md](contracts/screens.md) (FR-037, FR-038, FR-039). Deleted, private and locked marks. It follows today's one
       setting (FR-026). A member sees no agent notes and no Agents filter (FR-018).
 - [ ] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
@@ -153,12 +160,15 @@ Nothing shows a note until this stage is reviewed.
       deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.
 - [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
       no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
-      a page with unsent words closes (FR-032). On Android a word still being typed at its end reaches the note only at the
+      a page with unsent words closes (FR-032). At phone width what it says about saving or a conflict has room of its own and
+      never covers the title, as today's editor does. **New** comes back under the filter All once a note can be made (T024).
+      On Android a word still being typed at its end reaches the note only at the
       space, so it counts as unsent too, and leaving the page or the note ends it first. On a phone the page has Undo and Redo
       buttons, since the editor has keys only. From T007, before two can share a note: a composition writes over what
       somebody else put there meanwhile, if they replaced several letters with fewer. That loses their words (FR-007), so it
       is mended here, in the patch to the editor, with a browser test of an agent's save in the word being composed;
-      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
+      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture somebody else has just put in may be refused for a second or so, until the gateway has it on
+      the note's list: the page tries again. A picture from the internet loads when clicked, and
       directly (FR-020). The page marks as one action what one input event did (a key, a paste, a drop, a menu choice), and
       not what two events left in one bundle, and sends it as one update (`Y.mergeUpdates`), because many actions are several
       writes. An exact undo relies on this, keeping others' words does not (P5). The offline queue keeps each update with its
@@ -238,6 +248,14 @@ Nothing shows a note until this stage is reviewed.
 
 - [ ] T070 The access test (SC-009): every route, socket, event and tool there is, as each kind of person and chat. It reads the
       routes from the tables the gateway uses. Prove it fails by opening one route on purpose.
+      Done so far (stage 2): `G/notes/human/__tests__/private-note-access.test.ts`, over every path the source names, the
+      sockets, events and agent tools, as each kind of person and chat, for a private note, an open one and one opened to a
+      closed department, and through the calls that hand a note mark on, which the compiler finds (`access-calls.ts`), each
+      listed with what would show it missing; `G/calendar/__tests__/note-marks-calendar.test.ts` asks the calendar's replies
+      for what a run that read a note wrote. A chat's writes are
+      asked on the paths listed in `CHAT_WRITES`; a write not on the list is not asked as a chat. Left: each later stage puts its paths in
+      `access-routes.ts` and plants what they hand over; custom apps' own routes, the remote connector's own door, and the
+      other paths that file lists as not asked.
 - [ ] T071 A security review of its own, by somebody who built none of it: access, marks, the socket, pasted and stored HTML,
       `javascript:` links, SVG files, picture addresses, what a hostile editor can put in a document, and what a false mark for
       one action can do (P5), and the known way an undo after others' edits can put words back inside a word (P5: words erased, a
