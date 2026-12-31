@@ -10,6 +10,8 @@
  * the page as they are defined, and are made to hand them to the code that holds them; the canvas's toolbar writes a
  * `<style>` of its own, which is held on the way in; and the one element the editor puts on the page with nothing to
  * know it by is given a class.
+ *
+ * The last ones mend faults of the packages' own in Safari's engine, which nothing outside them reaches.
  */
 import fs from "node:fs";
 
@@ -296,6 +298,30 @@ export const SWAPS = [
     module: "held-overlay-style.ts",
     ours: (from) => ({ import: `import { heldInTemplate } from ${from};`, body: "  styleTag.textContent = heldInTemplate(styleTag.textContent);\n  mask.append(styleTag);\n" }),
   },
+  // The toolbar laid over a picture. WebKit gives its buttons no height in a box as tall as `fit-content`, which left
+  // the toolbar 4px tall with nothing to press; `auto` is the same height elsewhere.
+  {
+    package: "affine-widget-toolbar",
+    file: "toolbar",
+    name: "innerToolbarHeight",
+    oneLine: true,
+    declaration: "      height: fit-content;",
+    closing: "\n",
+    module: "inner-toolbar.ts",
+    ours: (from) => ({ import: `import { INNER_TOOLBAR_HEIGHT } from ${from};`, body: "      height: ${INNER_TOOLBAR_HEIGHT};\n" }),
+  },
+  // Where the editor drops the browser's selection. WebKit hands out a copy of the selected range and then will not take
+  // that copy back, so it threw and the selection stayed. There is only the one range to drop.
+  ...[1, 2].map((place) => ({
+    package: "std",
+    file: "inline/range/range-binding",
+    name: "removeRange",
+    oneLine: true,
+    declaration: "      selection.removeRange(range);",
+    closing: "\n",
+    module: "drop-selection.ts",
+    ours: (from) => ({ import: `import { dropSelection as drop${place} } from ${from};`, body: `      drop${place}(selection);\n` }),
+  })),
   ...LEFT_OUT,
 ];
 

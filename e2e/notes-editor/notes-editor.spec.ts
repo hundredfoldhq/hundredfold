@@ -55,7 +55,7 @@ function watchForStrays(roots: string) {
   }).observe(document, { childList: true, subtree: true })
 }
 
-test.beforeEach(async ({ page, baseURL }) => {
+test.beforeEach(async ({ page, baseURL, browserName }) => {
   errors = []
   outside = []
   tabs = []
@@ -75,6 +75,12 @@ test.beforeEach(async ({ page, baseURL }) => {
   await page.addInitScript(() => {
     delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker
   })
+  // Nor, in WebKit as it is driven here, what an input's `showPicker` opens: it is told of a `click` only.
+  if (browserName === 'webkit') {
+    await page.addInitScript(() => {
+      delete (HTMLInputElement.prototype as { showPicker?: unknown }).showPicker
+    })
+  }
 })
 
 test.afterEach(() => {
@@ -1091,14 +1097,18 @@ const leaveOnlyVariables = (page: Page) =>
  * What the app's own global styles are meant to change inside the editor. Anything else they change is a difference
  * between the editor in the app and the editor alone that nobody chose.
  */
-function meant(property: string, tag: string, style: Record<string, string>): boolean {
+function meant({ name, tag, style }: Read[number], property: string): boolean {
   // The app's type, which a note is set in like the rest of the app.
   if (/^(font-size|line-height|font-family|tab-size|text-rendering|-webkit-font-smoothing|-moz-osx-font-smoothing|-webkit-text-size-adjust|-moz-text-size-adjust|text-size-adjust|-webkit-tap-highlight-color)$/.test(property)) return true
+  // Light or dark, which the browser's own scrollbars and controls inside the editor follow. Only Firefox reports it.
+  if (property === 'color-scheme') return true
   // The app's reset gives every element a solid border of no width, so a border's style and colour change and nothing is drawn.
   const side = property.match(/^border-(top|right|bottom|left|block-start|block-end|inline-start|inline-end)-(style|color)$/)
   if (side && parseFloat(style[`border-${side[1]}-width`] ?? '0') === 0) return true
   // And it resets these, as it does everywhere: a table's borders meet with no space in its cells, a picture is a
   // block no wider than its place, and pictures and drawings sit on the middle of a line.
+  // The page is centred, so its side margins follow the width the app's thinner scrollbar leaves it.
+  if (name === 'div.affine-page-root-block-container' && /^margin-(left|right|inline-start|inline-end)$/.test(property)) return true
   // Only a table draws by it, and everything inside one inherits it.
   if (property === 'border-collapse') return true
   if (['td', 'th'].includes(tag) && property.startsWith('padding-')) return true
@@ -1115,10 +1125,10 @@ type Read = Awaited<ReturnType<typeof editorStyles>>
 
 /** What differs between the editor in the app and alone that the app is not meant to change, each said once. */
 function unmeant(withApp: Read, alone: Read): string[] {
-  const lines = withApp.flatMap(({ name, tag, style }, index) =>
-    Object.entries(style)
-      .filter(([property, value]) => value !== alone[index].style[property] && !meant(property, tag, style))
-      .map(([property, value]) => `${name} { ${property}: ${alone[index].style[property]} -> ${value} }`),
+  const lines = withApp.flatMap((one, index) =>
+    Object.entries(one.style)
+      .filter(([property, value]) => value !== alone[index].style[property] && !meant(one, property))
+      .map(([property, value]) => `${one.name} { ${property}: ${alone[index].style[property]} -> ${value} }`),
   )
   return [...new Set(lines)]
 }
