@@ -345,15 +345,16 @@ describe("the time the helper gives one person, and one note", () => {
     const { note } = await fresh()
     const people = Array.from({ length: 10 }, (_, i) => person(String(i)))
     const connections = await Promise.all(people.map((by) => connect(note, by)))
-    // About what a key press costs in a note of a thousand paragraphs: nearly forty seconds of the minute in all.
-    faults.takes = (message) => (message.kind === "apply" ? 8 : 0)
-    for (let key = 0; key < 8 * 60; key++) {
+    // Each message stands for a second of typing, eight key presses at about what one costs in a note of a thousand
+    // paragraphs: nearly forty seconds of the minute in all.
+    faults.takes = (message) => (message.kind === "apply" ? 8 * 8 : 0)
+    for (let second = 0; second < 60; second++) {
       const answers = await Promise.all(connections.map(({ page }) => page.send(note, type("a"))))
       expect(answers.every(([answer]) => "seq" in answer)).toBe(true)
-      await pass(125)
+      await pass(1_000)
     }
     expect(connections.flatMap(({ stopped }) => stopped)).toEqual([])
-  }, 120_000)
+  }, 60_000)
 })
 
 describe("shutting down", () => {
@@ -416,8 +417,9 @@ describe("what may refuse", () => {
   })
 
   it("loads a large note again once it is quiet, to see how long that takes", async () => {
-    // What it costs to take that much in is not what is looked at here.
-    faults.takes = () => 0
+    // What it costs to take that much in, and to record it, is not what is looked at here.
+    await live.close()
+    live = testNotes(db, { afterUpdate: undefined, takes: () => 0, sees: (message) => faults.sees?.(message) }, started)
     const { note } = await fresh()
     const { page } = await connect(note)
     await page.send(note, (doc) => addParagraph(doc, "long", "w".repeat(1_100_000)))
