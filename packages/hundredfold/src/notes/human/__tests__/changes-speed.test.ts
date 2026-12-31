@@ -205,7 +205,7 @@ describe("recording a very large change", () => {
     expect(ms).toBeLessThan(5_000)
   })
 
-  it("makes code blocks of 1,000 fenced paragraphs that stand between others", () => {
+  it("makes code blocks of 1,000 fenced paragraphs", () => {
     const doc = note(2_000, (i) => (i % 2 ? "```js rest" : numbered(i)))
     const gone = ids(2_000).filter((_, i) => i % 2)
     const { record: made, ms } = record(doc, () => {
