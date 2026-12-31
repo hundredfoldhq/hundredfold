@@ -3,7 +3,7 @@ import { createUser } from "../../../accounts/users.js";
 import { initDb } from "../../../shared/db.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
 import { createSession, deleteSession } from "../../registry.js";
-import { peopleOf, NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
+import { peopleOf, NOBODY_BEHIND, NOTE_NOBODY } from "../../../calendar/privacy/session-people.js";
 import { getHold } from "../held-sessions.js";
 
 /**
@@ -26,7 +26,7 @@ const count = (sql: string): number => db().prepare(sql).pluck().get() as number
 const made: string[] = [];
 const grant = () => ({ person: memberIdentity(createUser(db(), { email: `transaction-${Math.random()}@example.test`, displayName: "m", passwordHash: null, createdBy: "test" }).id), toolset: "held-chat" as const, tools: ["held_check"] });
 const make = (sourceRef: string) => {
-  const created = createSession({ engine: "claude", source: "web", sourceRef, held: grant(), people: NOBODY_BEHIND });
+  const created = createSession({ engine: "claude", source: "web", sourceRef, held: grant(), people: NOBODY_BEHIND, noteBehind: NOTE_NOBODY });
   made.push(created.id);
   return created;
 };

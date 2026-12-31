@@ -521,4 +521,6 @@ same places.
   included), or from an instance owner who makes a reset link for the person and signs in
   as them.
 - Agent notes are shared between agents, as today, apart from closed departments. They are not private to one agent.
+- Who is behind a chat is who started it, fed it or wrote the text it works from. An agent that goes and reads what somebody
+  else wrote may be led by it, and that person is not counted.
 - AFFiNE's canvas is taken at a fixed version and updated on purpose.

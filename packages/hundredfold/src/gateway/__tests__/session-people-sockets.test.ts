@@ -58,10 +58,10 @@ const behind = async (id: string): Promise<string[]> =>
 describe("the terminal view's socket", () => {
   it("records the person behind it when something is typed, once for the socket", async () => {
     const registry = await import("../../sessions/registry.js");
-    const { startPeople } = await import("../../calendar/privacy/session-people.js");
+    const { NOTE_NOBODY, startPeople } = await import("../../calendar/privacy/session-people.js");
     const { initDb } = await import("../../shared/db.js");
     const id = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:typed", sessionKey: "web:typed", employee: "alice" } as never).id;
-    startPeople(initDb(), id, ["nobody"]);
+    startPeople(initDb(), id, ["nobody"], NOTE_NOBODY);
     expect(token, "the gateway wrote its token").toBeTruthy();
     const opened = await new Promise<WebSocket>((resolve, reject) => {
       const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/pty/${id}`, { headers: { authorization: `Bearer ${token}` }, origin: `http://127.0.0.1:${port}` });

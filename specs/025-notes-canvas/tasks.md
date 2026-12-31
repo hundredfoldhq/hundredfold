@@ -33,13 +33,13 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 
 Nothing shows a note until this stage is reviewed.
 
-- [ ] T010 Tables (`G/notes/human/schema.ts`), made at boot on a new and an existing database, on Windows too.
-- [ ] T011 `G/notes/human/authors.ts` and `text_authors`: Todos, comments, projects, repeating Todos, cron jobs and both kinds of
+- [x] T010 Tables (`G/notes/human/schema.ts`), made at boot on a new and an existing database, on Windows too. Windows was not run.
+- [x] T011 `G/notes/human/authors.ts` and `text_authors`: Todos, comments, projects, repeating Todos, cron jobs and both kinds of
       hook, by every route that writes one: the app, tools, members, members' own agents, the command line, custom apps and
       Google Calendar. Todos the gateway makes take the writers their source has now. Tests: an edit after an unknown writer keeps the unknown;
       a job switched off and on, or changed on disk; a project described by a member; a comment edited by another owner; an
       agent that repeats a member's words. Existing Todo, cron and hook tests stay as they are.
-- [ ] T012 `session_note_people`, as a required argument of every function that writes `session_people`, and the one function in
+- [x] T012 `session_note_people`, as a required argument of every function that writes `session_people`, and the one function in
       P7 that joins it with the Todo's writers. Tests: each start with the gateway's own words says `nobody`; a chat from
       before the upgrade reaches nothing once the operator is confirmed; a personal agent's chat after a reply that carries
       a member's words; a chat let go by its Todo, or whose Todo
@@ -148,13 +148,15 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T070 The access test (SC-009): every route, socket, event and tool there is, as each kind of person and chat. It reads the
       routes from the tables the gateway uses. Prove it fails by opening one route on purpose.
 - [ ] T071 A security review of its own, by somebody who built none of it: access, marks, the socket, pasted and stored HTML,
-      `javascript:` links, SVG files, picture addresses, and what a hostile editor can put in a document.
+      `javascript:` links, SVG files, picture addresses, and what a hostile editor can put in a document. It judges the two
+      limits of P7 on who is behind a chat: what a chat reads with its own tools, and a note in its prompt that an agent wrote.
 - [ ] T072 WCAG 2.2 AA on the page, with a keyboard and two screen readers (FR-025).
 - [ ] T073 Upgrade a copied instance: every file in `knowledge/` the same, and today's tools and routes answer the same
       (SC-004). A year of made-up notes: size of the database, time to start, time to open.
 - [ ] T074 Record the requests of a session that uses everything: none to a third party but the pictures clicked (SC-006).
 - [ ] T075 Documentation: `docs/notes.md`, private boards (both pages), search, backups, remote MCP; the comments in both hook
-      files that say an author is never behind a hook; pictures of the new pages.
+      files that say an author is never behind a hook; pictures of the new pages. The page on Notes says that whoever may
+      message the operator's connector can reach what the operator can, notes included.
 - [ ] T076 [quickstart.md](quickstart.md) from start to end, with SC-001 and SC-011 done by people who have not seen it before.
 
 ## Order

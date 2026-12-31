@@ -167,3 +167,90 @@ export const BOARD_QUESTION_USES: Readonly<Record<string, { uses: number; why: s
   "gateway/project-events.ts": { uses: 1, why: "a project's board" },
   "gateway/projects-api.ts": { uses: 2, why: "projects by board" },
 };
+
+/**
+ * Who is behind a chat (T012, plan.md P7, `session_note_people`): written before the words reach the chat, or with them.
+ * The types hold the writers of `session_people` to it: a call that names its people there without naming them for notes
+ * does not compile. The lists below are for what the types let through: a call that names nobody at all, a message, a card
+ * or a queued turn written by a new hand, and a row written past the two modules.
+ */
+
+/** The calls that start a chat, put somebody else's words into one, or copy one. Each names `noteBehind`, or is listed. */
+export const BEHIND_CALLS = [
+  "createSession", "claimSessionDelivery", "claimSessionDeliveryWithinSourceLimit", "spawnSession", "startTodoDispatcher",
+  "startPuttingInProgress", "wakeEmployeeOnTodo", "wakeRootOnTodo", "deliverIntoSession", "deliverIntoSessionOutcome",
+  "runCronJob", "route",
+];
+
+const CHAT_SOURCE = "the source is a chat, whose people go with the delivery (noteBehindOfDelivery)";
+const HANDED = "hands on the input it was given, which names them";
+
+/** Calls that do not say `noteBehind`, as `file function`, and why that is right. */
+export const BEHIND_UNNAMED: Record<string, [count: number, why: string]> = {
+  "apps/host/context-gateway.ts spawnSession": [1, "hands an app's input on; both of the host's callers name nobody it can (unrecorded)"],
+  "calendar/runs/session.ts spawnSession": [1, "spawnInput, in the same file, names the owner"],
+  "engines/opencode-server-turn.ts createSession": [2, "the engine's own thread, not a chat of ours"],
+  "engines/opencode-v2-turn.ts createSession": [2, "the engine's own thread, not a chat of ours"],
+  "gateway/connector-route.ts route": [1, "its options, above, name the operator"],
+  "gateway/remote-mcp/principal.ts createSession": [1, "an empty chat: the list is started on the next line"],
+  "gateway/spawn-session.ts createSession": [1, "spawnPeople, above it, names both lists"],
+  "gateway/member-start.ts startTodoDispatcher": [1, HANDED],
+  "gateway/todo-comment-routing.ts deliverIntoSessionOutcome": [1, "the input made in wakeTarget names them"],
+  "gateway/todo-comment-routing.ts wakeEmployeeOnTodo": [1, "the input made in wakeTarget names them"],
+  "gateway/todo-comment-routing.ts wakeRootOnTodo": [1, "the input made in wakeTarget names them"],
+  "gateway/todo-dispatch.ts wakeEmployeeOnTodo": [1, "personalWake carries the start's own"],
+  "gateway/todo-employee-session.ts claimSessionDelivery": [1, "the identity above it names them"],
+  "gateway/todo-employee-session.ts claimSessionDeliveryWithinSourceLimit": [1, "the identity above it names them"],
+  "gateway/todo-employee-session.ts deliverIntoSessionOutcome": [2, HANDED],
+  "decisions/service.ts wakeEmployeeOnTodo": [1, "the input above it names them"],
+  "decisions/service.ts wakeRootOnTodo": [1, "the input above it names them"],
+  "sessions/callbacks.ts claimSessionDelivery": [4, CHAT_SOURCE],
+  "sessions/lost-background-tasks.ts claimSessionDelivery": [1, CHAT_SOURCE],
+  "sessions/registry.ts claimSessionDelivery": [1, HANDED],
+  "sessions/restart-resume.ts claimSessionDelivery": [2, CHAT_SOURCE],
+  "gateway/self-compaction-api.ts claimSessionDelivery": [2, CHAT_SOURCE],
+  "gateway/stopped-sends.ts claimSessionDelivery": [1, CHAT_SOURCE],
+  "gateway/lateral-send-watch.ts claimSessionDelivery": [1, CHAT_SOURCE],
+};
+
+/** Every file that writes a message or a queued turn into a chat, how often, and where its people are recorded. */
+export const BEHIND_WORDS: Record<string, [calls: number, why: string]> = {
+  "accounts/member-chat-live.ts": [1, "the chat's own half-written reply, kept when it is cut off"],
+  "decisions/cards.ts": [1, "the card in the asker's chat: its own question, and the answerer is written first (decisions/service.ts)"],
+  "gateway/api.ts": [7, "a delegation's brief (named as the chat is made), a sent message and the notice sent with it (written with the message), an old transcript copied in for display, and the cards of a chat's own acts"],
+  "gateway/delegation-handoff.ts": [1, "the card in the parent's chat: whose words the task is are written first, where the parent is not the caller"],
+  "gateway/external-turns.ts": [2, "the engine's own turns in its own terminal"],
+  "gateway/files.ts": [1, "a file pushed into a chat: session-file-read.ts records the pusher first"],
+  "gateway/member-chats.ts": [1, "a member's message into a chat of their own agent: they are behind every chat of it"],
+  "gateway/spawn-session.ts": [2, "the first message of a chat made with its people"],
+  "gateway/todo-dispatch.ts": [2, "a Dispatcher's brief, into a chat made with its people"],
+  "gateway/todo-employee-session.ts": [2, "a first turn, into a chat made with its people"],
+  "gateway/web-turn-surface.ts": [1, "the gateway's own notice in the chat"],
+  "sessions/held/failure.ts": [1, "the gateway's own notice in the chat"],
+  "sessions/incoming-turn.ts": [1, "a turn's own row: whoever sent it was recorded where it was sent"],
+  "sessions/login-stops.ts": [1, "the chat's own stopped turn, queued again"],
+  "sessions/manager.ts": [1, "a connector's message: recorded as the chat is made or written"],
+  "sessions/partial-stream.ts": [1, "a card of the chat's own running turn"],
+  "sessions/switch-notice.ts": [1, "the gateway's own notice in the chat"],
+  "sessions/turn/engine-run.ts": [1, "the chat's own reply"],
+  "sessions/turn/rate-limit-turn.ts": [1, "the chat's own reply"],
+  "sessions/turn/settle.ts": [1, "the chat's own reply"],
+  "voice/deliver.ts": [1, "the speaker's words: recordWriters, above it"],
+};
+
+/** The writers of the two lists take the people as an argument they must be given. Where each is called from. */
+export const BEHIND_WRITERS: Record<string, number> = {
+  "calendar/privacy/people-writes.ts": 3,
+  "calendar/privacy/session-people.ts": 4,
+  "decisions/service.ts": 1,
+  "gateway/api.ts": 2,
+  "gateway/delegation-handoff.ts": 1,
+  "gateway/pty-ws.ts": 1,
+  "gateway/queue-routes.ts": 1,
+  "gateway/remote-mcp/principal.ts": 1,
+  "gateway/scheduled-messages-api.ts": 1,
+  "gateway/session-file-read.ts": 1,
+  "sessions/manager.ts": 1,
+  "sessions/registry.ts": 3,
+  "voice/deliver.ts": 1,
+};

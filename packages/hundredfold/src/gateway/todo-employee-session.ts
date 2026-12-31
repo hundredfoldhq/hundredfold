@@ -18,7 +18,8 @@ import { NOBODY, personalSenderRefusal, type Starter } from "../calendar/privacy
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
-import type { Behind } from "../calendar/privacy/session-people.js";
+import { joinNoteBehind, NOTE_UNRECORDED, type BehindBoth } from "../calendar/privacy/session-people.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
@@ -38,7 +39,7 @@ import type { ApiContext } from "./api.js";
  * holds it under {@link ROOT_SESSION_SLOT}.
  */
 
-export interface TodoSessionDelivery {
+export type TodoSessionDelivery = {
   workItemId: string;
   /** What makes this delivery once-only per target: the comment, the
    *  delegation's idempotency key, or a fresh id when nothing repeats it. */
@@ -51,14 +52,14 @@ export interface TodoSessionDelivery {
    *  anything queued earlier; the turn is never cut off. Only a delivery into a session that
    *  is already running can use it; a new session has no turn to reach. */
   reachRunningTurn?: true;
-  /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
-  behind?: Behind;
   /** The session that wrote what is delivered, or null where none did: a person's own employee writes into no chat with somebody else
    *  behind it, and the chat delivered into takes the writer's note marks. Required, so that no caller leaves it out unsaid. */
   from: string | null;
   /** The chat whose words are delivered where `from` does not name it: its note marks go with them, and nothing else is judged by it. */
   marksFrom?: string;
-}
+} &
+  /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
+  BehindBoth;
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
  *  session is detached from the Todo or the Todo's private board is closed to it. Only the first reached the session. */
@@ -98,7 +99,7 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
     sourceOutcome: delivery.deliveryKind,
     sourceVersion: 1,
     deliveryKind: delivery.deliveryKind,
-    behind: delivery.behind,
+    ...(delivery.behind ? { behind: delivery.behind, noteBehind: delivery.noteBehind } : { noteBehind: delivery.noteBehind }),
     payload: {
       message: notice + delivery.message,
       displayMessage: delivery.displayMessage,
@@ -118,7 +119,7 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
   return "delivered";
 }
 
-export interface WakeOnTodoInput extends TodoSessionDelivery {
+export type WakeOnTodoInput = TodoSessionDelivery & {
   /** Why a new session is linked to the Todo. */
   role: WorkItemLinkRole;
   /** The actor the link event records. */
@@ -132,11 +133,11 @@ export interface WakeOnTodoInput extends TodoSessionDelivery {
   by?: Starter;
   /** Whether the live session found must not be told: it detached from whoever sent this, so nothing is delivered and nothing is started. A new session is never judged, since it has detached from no one. */
   silencedFor?: (session: Session) => boolean;
-}
+};
 
-export interface WakeEmployeeInput extends WakeOnTodoInput {
+export type WakeEmployeeInput = WakeOnTodoInput & {
   employee: Employee;
-}
+};
 
 export type WakeEmployeeResult =
   | { ok: true; session: Session; started: boolean; silenced?: true }
@@ -198,7 +199,10 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
       replyContext: { source: "web" },
       userId: input.userId,
       employee: employee?.name,
-      ...(input.behind ? { people: input.behind } : {}),
+      // The first message quotes the Todo, so its writers are behind the session, linked to it or not.
+      ...(input.behind
+        ? { people: input.behind, noteBehind: joinNoteBehind(input.noteBehind, noteBehindTodos(initDb(), [input.workItemId])) }
+        : { noteBehind: joinNoteBehind(input.noteBehind ?? NOTE_UNRECORDED, noteBehindTodos(initDb(), [input.workItemId])) }),
       model: spawn.model,
       effortLevel: spawn.effortLevel,
       ...(spawn.pin.claudeConfigDir ? { claudeConfigDir: spawn.pin.claudeConfigDir } : {}),

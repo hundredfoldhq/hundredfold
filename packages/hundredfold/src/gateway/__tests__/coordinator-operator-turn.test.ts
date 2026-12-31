@@ -38,7 +38,7 @@ const refusedAsNotTheOperator = /asOperator is reserved for the operator's coord
 
 /** The operator's coordinator chat: parentless, employee-less, opened on the web console. */
 const coordinatorChat = (overrides: Partial<Parameters<typeof reg.createSession>[0]> = {}) =>
-  reg.createSession({ engine: "claude", source: "web", sourceRef: `web:coordinator:${Math.random()}`, ...overrides });
+  reg.createSession({ engine: "claude", source: "web", sourceRef: `web:coordinator:${Math.random()}`, ...overrides } as Parameters<typeof reg.createSession>[0]);
 
 /** The operator types into the chat: the turn that message starts is theirs. */
 async function operatorSays(chat: { id: string }, message = "Close it, it is finished.") {

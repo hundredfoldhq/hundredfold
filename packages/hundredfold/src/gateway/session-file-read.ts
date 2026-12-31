@@ -22,7 +22,8 @@ import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
-import { behindRequestOf } from "./starter.js";
+import { behindRequestOf, noteBehindRequest } from "./starter.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 
 /**
  * GET /api/sessions/:id/files/read?path=  — preview one file a session named.
@@ -282,7 +283,11 @@ export async function handleSessionFileRoutes(
     else {
       // What is pushed into a chat is written into it: whoever pushed it is behind it from now on (call C85).
       const by = caller();
-      recordWriters(initDb(), attachment.id, by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context));
+      recordWriters(
+        initDb(), attachment.id,
+        by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context),
+        by.kind === "session" ? peopleBehindChat(initDb(), by.callerId) : noteBehindRequest(req, context),
+      );
       await handleSessionAttachment(req, res, attachment.id, context);
     }
     return true;

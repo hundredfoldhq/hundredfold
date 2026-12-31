@@ -15,7 +15,7 @@ import { getHold } from "../held-sessions.js";
 const made: string[] = [];
 afterEach(() => { for (const id of made.splice(0)) deleteSession(id); });
 const session = (extra: Parameters<typeof createSession>[0] extends infer T ? Partial<T> : never) => {
-  const created = createSession({ engine: "claude", source: "web", sourceRef: `c-${Math.random()}`, ...extra });
+  const created = createSession({ engine: "claude", source: "web", sourceRef: `c-${Math.random()}`, ...extra } as Parameters<typeof createSession>[0]);
   made.push(created.id);
   return created;
 };

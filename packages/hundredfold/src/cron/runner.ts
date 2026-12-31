@@ -1,6 +1,6 @@
 import { cronRef, cronText, writersNow } from "../notes/human/authors.js";
 import { initDb } from "../shared/db.js";
-import { UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { joinNoteBehind, NOTE_UNRECORDED, UNKNOWN_BEHIND, asNoteBehind, type BehindBoth } from "../calendar/privacy/session-people.js";
 import { cronJobTargetRefusal } from "./job-target.js";
 import type { CronJob, Connector, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
@@ -18,7 +18,7 @@ import { runActionJob, type CronActionTrigger } from "./actions.js";
 import { cronKeepsTodo, cronTodoProblem } from "./job-todo.js";
 import { cronEngineError } from "./validation.js";
 
-export interface RunCronJobOptions {
+export type RunCronJobOptions = {
   /**
    * Deterministic identity of *this logical fire*, owned by the caller (the
    * scheduler captures it once at fire time). Drives `sessionKey`/`sourceRef` as
@@ -36,12 +36,12 @@ export interface RunCronJobOptions {
   /** What fired the job. The scheduler passes `schedule`; every other caller is
    *  a person's run-now. Only an `action` job reads it. */
   trigger?: CronActionTrigger;
+} &
   /**
    * Who is behind the run (call C85): nobody when the schedule fires it, the person who pressed Run now. A caller that says
    * nothing is `unknown`, so a way of firing a job that forgets to name its person fails shut.
    */
-  behind?: Behind;
-}
+  BehindBoth;
 
 /**
  * How a settled session failed, or null if it did not. `attemptOutcome` is the
@@ -223,6 +223,8 @@ export async function runCronJob(
         effortLevel: job.effortLevel,
         title: job.name,
         behind: opts?.behind ?? UNKNOWN_BEHIND,
+        // Whoever wrote the job's words is behind its run, with whoever fired it.
+        noteBehind: joinNoteBehind(opts?.noteBehind ?? NOTE_UNRECORDED, asNoteBehind(writersNow(initDb(), cronRef(job.id), cronText(job)))),
         // `route()` resolves only after the whole turn, so the link and claim cannot
         // wait for it: until they exist the item reads as unstarted, and the board
         // walk would start a second session on the same brief. Claim first, so a

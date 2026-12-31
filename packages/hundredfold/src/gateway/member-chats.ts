@@ -1,4 +1,5 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { asNoteBehind } from "../calendar/privacy/session-people.js";
 import { clearChatStop, recordChatStop } from "../sessions/held/member-chat-stops.js";
 import { chatPersonOf } from "../sessions/held/member-chats.js";
 import { clearDelegationCompletionContract } from "../sessions/delegation-completion-contract.js";
@@ -62,7 +63,7 @@ export const memberChats = (context: ApiContext): MemberChatHands => ({
     const unable = ownEmployeeRefusal(db, context.getConfig(), person, employee);
     if (unable) return { ok: false, status: unable.status, error: unable.body.error, ...(unable.body.code ? { code: unable.body.code } : {}) };
     const spawned = await spawnSession(context, {
-      prompt, employee, starter, behind: [person], userId,
+      prompt, employee, starter, behind: [person], noteBehind: asNoteBehind([person]), userId,
       requester: { person, source: "started", scopeBoard: null },
     });
     if (!spawned.ok) return { ok: false, status: spawned.status ?? 400, error: spawned.error };

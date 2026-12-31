@@ -458,6 +458,28 @@ describe("when the session or the restart is gone", () => {
     expect(parentComments(broken.parent.id)).toEqual([expect.stringContaining("dispatcher spawn failed")]);
   });
 
+  it.each([
+    ["the gateway's own words", () => ({ unavailable: "it is held", gatewayWords: true }), ["user:usr_ana"]],
+    ["words nobody calls the gateway's", () => ({ unavailable: "could not link: disk full" }), ["unrecorded", "user:usr_ana"]],
+    ["an error thrown", () => { throw new Error("spawn failed"); }, ["unrecorded", "user:usr_ana"]],
+  ])("records who the parent's comment is by where the reason nothing started is %s", (_what, refusal, writers) => {
+    const parent = executingTodo(OWNER);
+    const ownerSession = sessionOn(OWNER, parent.id);
+    const child = store.createWorkItem({ title: "written by Ana", source: "session", assignee: WORKER, parentId: parent.id }, { writers: ["user:usr_ana"] });
+    transitions.transition(child.id, "executing", "board-walk");
+    sessionOn(WORKER, child.id);
+    db.prepare("UPDATE sessions SET status = 'error' WHERE id = ?").run(ownerSession);
+    deps.redispatch.mockImplementationOnce(refusal as never);
+    at(16);
+    sweep();
+    at(40);
+    sweep();
+    expect(db.prepare(
+      `SELECT a.person FROM work_item_comments c JOIN text_authors a ON a.kind = 'comment' AND a.ref = c.id
+        WHERE c.work_item_id = ? ORDER BY a.person`,
+    ).pluck().all(parent.id)).toEqual(writers);
+  });
+
   it("leaves nothing more when a Dispatcher is already running for the parent", () => {
     const busy = tree();
     db.prepare("UPDATE sessions SET status = 'error' WHERE id = ?").run(busy.ownerSession);

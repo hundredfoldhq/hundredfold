@@ -6,6 +6,9 @@ import { readBlockRecord } from "../work-items/blocks.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { transition } from "../work-items/transitions.js";
 import { addComment } from "../work-items/comment-add.js";
+import { NOTE_UNRECORDED, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { writersQuoting } from "../notes/human/authors.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import type { StartTodoDispatcherResult } from "../gateway/todo-dispatch.js";
 import type { BoardWalkSettings } from "./settings.js";
 import type { Gate, StartDecision, TodoDecision } from "./decisions.js";
@@ -39,7 +42,9 @@ export const BOARD_WALK_ACTOR = "board-walk";
 export interface ApplyDeps {
   settings: BoardWalkSettings;
   state: BoardWalkState;
-  dispatch: (item: WorkItem, decision: StartDecision) => StartTodoDispatcherResult;
+  dispatch: (item: WorkItem, decision: StartDecision, noteBehind: NoteBehind) => StartTodoDispatcherResult;
+  /** Everybody behind the walk's chat, for notes: its reasons go into what it writes and starts. Absent is not recorded. */
+  people?: () => NoteBehind;
   now: () => number;
   /** Re-checks a cited pull request or issue at release time. */
   resolveLink: LinkResolver;
@@ -55,10 +60,14 @@ export function stuckEpisode(item: WorkItem): string {
   return `${item.status}@${statusSince(item)}`;
 }
 
-function comment(settings: BoardWalkSettings, item: WorkItem, body: string): WorkItemComment | undefined {
+const walkPeople = ({ people }: Pick<ApplyDeps, "people">): NoteBehind => people?.() ?? NOTE_UNRECORDED;
+
+function comment({ settings, people }: ApplyDeps, item: WorkItem, body: string): WorkItemComment | undefined {
   if (!settings.actions.comment) return undefined;
   try {
-    return addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system" });
+    // The walk's reason sums up the Todo's words: by everybody behind the walk's chat, and by whoever wrote those.
+    const writers = writersQuoting(walkPeople({ people }), noteBehindTodos(initDb(), [item.id]));
+    return addComment({ workItemId: item.id, body: `Board walk: ${body}`, author: BOARD_WALK_ACTOR, authorKind: "system", writers });
   } catch (error) {
     logger.warn(`Board walk: comment on ${item.id} failed: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
@@ -166,7 +175,7 @@ async function release(deps: ApplyDeps, item: WorkItem, decision: TodoDecision):
   } catch (error) {
     return { ...entry, kind: "refused", outcome: `could not move it: ${errorText(error)}` };
   }
-  comment(deps.settings, item, `released to the queue. ${decision.reason}`);
+  comment(deps, item, `released to the queue. ${decision.reason}`);
   return { ...entry, outcome: "moved to backlog" };
 }
 
@@ -210,7 +219,7 @@ function park(deps: ApplyDeps, item: WorkItem, decision: TodoDecision): TickEntr
   const hint = item.status === "blocked" ? readStopCause(initDb(), item.id)?.unblockHint : undefined;
   // The reason is the comment, posted before the move so the stop rests on it like any other block; with comments
   // switched off there is none, and the reason rides on the move as a note instead.
-  const reason = comment(deps.settings, item, `parked until ${parkedUntil}; it returns to the queue by itself then. ${decision.reason}`);
+  const reason = comment(deps, item, `parked until ${parkedUntil}; it returns to the queue by itself then. ${decision.reason}`);
   try {
     transition(item.id, "blocked", BOARD_WALK_ACTOR, {
       blockKind: "transient",
@@ -231,7 +240,7 @@ function flag(deps: ApplyDeps, item: WorkItem, decision: TodoDecision): TickEntr
   const episode = stuckEpisode(item);
   if (deps.state.stuckFlags[item.id] === episode) return { ...entry, outcome: "already flagged; not raised again" };
   deps.state.stuckFlags[item.id] = episode;
-  comment(deps.settings, item, `this looks stuck. ${decision.reason}`);
+  comment(deps, item, `this looks stuck. ${decision.reason}`);
   return { ...entry, outcome: deps.settings.actions.comment ? "flagged with a comment" : "flagged (comments are switched off)" };
 }
 
@@ -274,13 +283,13 @@ export function startTodo(deps: ApplyDeps, decision: StartDecision): TickEntry {
   if (limited) return { ...entry, kind: "refused", outcome: limited };
   let result: StartTodoDispatcherResult;
   try {
-    result = deps.dispatch(item, decision);
+    result = deps.dispatch(item, decision, walkPeople(deps));
   } catch (error) {
     return { ...entry, kind: "refused", outcome: `the Dispatcher could not start: ${errorText(error)}` };
   }
   if (!result.ok) return { ...entry, kind: "refused", outcome: `the Dispatcher refused: ${result.body.error}` };
   if (result.body.reused) return { ...entry, kind: "refused", outcome: "a Dispatcher already holds it", sessionId: result.body.sessionId };
-  comment(deps.settings, item, `started the Todo Dispatcher (session ${result.body.sessionId}). ${decision.reason}`);
+  comment(deps, item, `started the Todo Dispatcher (session ${result.body.sessionId}). ${decision.reason}`);
   return { ...entry, outcome: "started the Todo Dispatcher", sessionId: result.body.sessionId };
 }
 

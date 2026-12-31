@@ -22,7 +22,7 @@ import { readJsonlTail } from "./jsonl-tail.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
-import { behindRequestOf, writersOfRequest } from "./starter.js";
+import { behindRequestOf, noteBehindRequest, writersOfRequest } from "./starter.js";
 
 function cronJobSummary(job: Record<string, unknown>, lastRun: unknown): Record<string, unknown> {
   return {
@@ -234,7 +234,7 @@ function triggerJob(req: HttpRequest, res: ServerResponse, id: string, context: 
   logger.info(`Manual trigger for cron job "${job.name}" (${job.id})`);
 
   // Fire and forget — respond immediately, run in background.
-  runCronJob(job, context.sessionManager, context.getConfig(), context.connectors, { emit: context.emit, trigger: "manual", behind: behindRequestOf(req, context) }).catch(
+  runCronJob(job, context.sessionManager, context.getConfig(), context.connectors, { emit: context.emit, trigger: "manual", behind: behindRequestOf(req, context), noteBehind: noteBehindRequest(req, context) }).catch(
     (err) => logger.error(`Manual cron trigger failed for "${job.name}": ${err}`)
   );
 

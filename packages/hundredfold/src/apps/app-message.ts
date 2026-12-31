@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { UNKNOWN_BEHIND } from "../calendar/privacy/session-people.js";
+import { NOTE_UNRECORDED, UNKNOWN_BEHIND } from "../calendar/privacy/session-people.js";
 import { CALLBACK_REPLY_MAX_CHARS, deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { claimSessionDelivery, getSession, getSessionDelivery } from "../sessions/registry.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
@@ -40,6 +40,7 @@ export async function messageSession(app: AppSender, sessionId: unknown, text: u
     deliveryKind: "app-message",
     // An app is nobody the gateway can name, so it is judged as anybody.
     behind: UNKNOWN_BEHIND,
+    noteBehind: NOTE_UNRECORDED,
     payload: frameAppMessage(app, message),
   });
   await deliverClaimedSessionDelivery(delivery.id);

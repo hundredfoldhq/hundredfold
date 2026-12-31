@@ -208,6 +208,41 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
   the chat is linked to it.
 - When a chat lets go of a Todo, or its Todo moves to another project, the writers it had are copied into its list first.
 - The remote connector's one chat lasts for life, so whoever a reply adds to it counts for an hour, as its marks do.
+- Who is behind a chat is written before the words reach it, or in the same write, as its marks are. A card counts as words:
+  the one in the chat named as a delegation's parent takes the caller and the Todo's writers, and an answered question's card
+  takes the answerer into the asking chat, wherever the answer itself is delivered.
+- A person's own agent: its person is behind every chat it has, whoever started it.
+- What the board walk writes about a Todo, as a comment or in a Dispatcher's brief, sums up that Todo's words, so it takes the
+  Todo's writers too.
+
+*A person in the app.* The events of a hook, and of a move of a Todo, call a signed-in owner "the operator", whichever owner it
+was. So it is `@operator` only while there is at most one enabled owner account, and `unrecorded` once there are more. Where the
+event carries an account (a board member, or `user:<id>` as the writer), that account is used. A change made in an owner's
+Google account is judged the same way. Keeping the account on the event would lift this.
+
+A calendar run and a repeating Todo stand for whoever caused them (`calendar/causes.ts`), and are looked up as that. A run nobody
+caused counts its own chat's people. A repeating Todo whose setter was not kept is `unrecorded`.
+
+*An actor that names no chat and no person* is `nobody` only if it is one of the gateway's own, listed in `chat-people.ts`: any
+other is `unrecorded`, so one nobody thought of closes a note and does not open it. A new Todo's actor is its source (a job, a
+connector, a delegation), so the Todo's writers are looked up, and it is `unrecorded` where the Todo is not known. The same way
+round for why a start did not happen: it is the gateway's own words only where the code says so.
+
+*Instructions in files* are judged by who can write them. A member can write none that a company agent's chat works from.
+
+| File | Who can write it | Counts as |
+| --- | --- | --- |
+| `board-walk.md`, `CLAUDE.md` | somebody with a shell | nobody |
+| `config.yaml`, a company agent's persona, a skill | an owner, or somebody with a shell; a chat is refused these routes | nobody |
+| a calendar's rules (`calendar/<owner>.md`) | that calendar's person, and no chat | that person, behind the run (`@operator` for the operator's) |
+| a note that goes into prompts (`context.alwaysInclude`, a department's `INSTRUCTIONS.md`) | an owner, somebody with a shell, **and a company agent with the note tools** (a chat scoped to a department cannot write `INSTRUCTIONS.md`) | nobody |
+| the persona of a member's own agent | its member | that member, behind each of its chats |
+
+The fourth row is a limit: an agent can write such a note and nobody is kept as its writer, so what a member led that agent to
+write there is not counted. Cron jobs and hooks are not judged this way: their writers are kept (below).
+
+*What a chat reads with its own tools* is not counted (`walk_todo`, a Todo, an attachment, a search, another chat). The walk's
+own chat is nobody's for this reason: its first message quotes no Todo.
 
 *Writers of text* are kept with a fingerprint of the text: Todos, comments, projects, repeating Todos, cron jobs and hooks.
 

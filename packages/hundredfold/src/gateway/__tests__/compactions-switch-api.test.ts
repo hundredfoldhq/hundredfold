@@ -142,7 +142,7 @@ const asSession = (id: string) => ({ "x-hundredfold-tool-call": "hundredfold-mcp
 let counter = 0;
 function newSession(over: Partial<Parameters<typeof registry.createSession>[0]> = {}): string {
   counter += 1;
-  const s = registry.createSession({ engine: "claude", source: "web", sourceRef: `switch-${counter}`, model: "opus", employee: "plain-dev", ...over });
+  const s = registry.createSession({ engine: "claude", source: "web", sourceRef: `switch-${counter}`, model: "opus", employee: "plain-dev", ...over } as Parameters<typeof registry.createSession>[0]);
   registry.updateSession(s.id, { status: "running", attemptToken: `attempt-${counter}` } as never);
   return s.id;
 }

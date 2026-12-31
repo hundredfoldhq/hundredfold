@@ -68,6 +68,8 @@ export interface IncomingTurn {
    *  back in the same transaction that accepts this one. Only meaningful beside
    *  a lateral `dedupeKey`, which is what names the sender. */
   supersedes?: { callerSessionId: string; queueItemId: string };
+  /** Writes who the words are from, in the same transaction and before them. Not called for a duplicate. */
+  written?: (sessionId: string) => void;
 }
 
 /**
@@ -187,6 +189,8 @@ export function claimIncomingTurn(turn: IncomingTurn): IncomingTurnClaim {
         return duplicateClaim(db, turn, winner.id);
       }
     }
+    // Who the words are from is written with them: if it cannot be, they are not stored (specs/025-notes-canvas, T012).
+    turn.written?.(turn.sessionId);
     const messageId = insertMessage(turn.sessionId, turn.role, turn.content, turn.media, undefined, undefined, turn.meta);
     return acceptedClaim(db, turn, queueItemId, messageId);
   });
