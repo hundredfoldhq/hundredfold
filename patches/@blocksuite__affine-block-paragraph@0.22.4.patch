@@ -17,7 +17,7 @@ index 4f8edd2a017bc773ce7746c7d14ad10ec35df605..9c409ffcbc3bb7a0ea62dd0272076305
 +      const collapsedSiblingStyles = collapsedSiblings
 +        .map(
 +          sibling => `
-+            [data-block-id="${sibling.id}"] {
++            [data-block-id="${CSS.escape(sibling.id)}"] {
 +              display: none !important;
 +            }
 +          `

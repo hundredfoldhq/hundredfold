@@ -101,6 +101,15 @@ counts. Anybody else on that chat counts for one hour after `at`, the time its m
 (`calendar/privacy/marks.ts:15`): in every other chat the way back is a new chat, and this one has none. What it starts or
 messages in that hour gets them in full, and keeps them.
 
+**`session_note_copies`** (`session_id`, `source_id`): what a chat is a copy of, written in the copy's own transaction. A copy
+can what its source can (FR-031), and nothing else records the source. A chain of copies is followed to the first source. A
+copy whose source cannot be found (removed, or copied before this table, which its session key tells) reaches nothing through
+its person, and open notes are judged by its own record.
+
+**`session_note_starters`** (`session_id`, `starter_id`): the chat that started this one, kept where the chat is recorded under
+another (a spawn or a delegation may name the parent), in the transaction that makes the session. Such a chat can no more
+than either: it is judged through both, as far back as each goes.
+
 ## Marks
 
 **`session_note_marks`** (`session_id`, `note_id`, `first_at`, `last_at`): the chat received something of this note. Only

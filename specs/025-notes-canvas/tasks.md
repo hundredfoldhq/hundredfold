@@ -16,7 +16,7 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [x] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
       in P1. Record the size of its chunks and that the start-up download is the same (FR-022, SC-005).
 - [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
-- [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
+- [x] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
       Chromium, Firefox and Safari (FR-023). After T002. The editor's browser tests pass every time in all three: two could fail
       by chance when T002 landed (moving a block by its handle, typing in a canvas card).
 - [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
@@ -45,7 +45,7 @@ Nothing shows a note until this stage is reviewed.
       a member's words; a chat let go by its Todo, or whose Todo
       changes project; a hook whose link to its Todo was refused; a wake that quotes a child.
       Personal agents are judged exactly as before.
-- [ ] T013 `G/notes/human/access.ts` (P7): people, then each row of the FR-031 table, then closed departments. One test for each
+- [x] T013 `G/notes/human/access.ts` (P7): people, then each row of the FR-031 table, then closed departments. One test for each
       cell, and for: another person commenting on the Todo after the chat started; a deleted comment; an unrecorded author
       before and after the operator is confirmed; a disabled account; an owner made a board member.
 - [x] T014 `session_note_marks` in `G/calendar/privacy/marks.ts`, and "is anything marked" in `readable.ts` and `detect.ts`, asked
@@ -82,7 +82,9 @@ Nothing shows a note until this stage is reviewed.
       An agent's save edits a block's text in place and never puts a new text object in a block, except in a block it
       makes.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
-      `human-notes:changed` in the feeds.
+      `human-notes:changed` in the feeds. A chat with no agent's name can be stopped too, which `human_note_stops` has no key for yet.
+      A list needs a helper in `access.ts` that works out the chat once and then answers as `noteAccess` does: one answer for a
+      chat on a long Todo takes tens of milliseconds. Not `markedNoteReader`, which still answers for deleted and purged notes.
 - [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.

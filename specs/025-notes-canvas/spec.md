@@ -407,6 +407,8 @@ same places.
 
   The middle column also needs nobody except that person to be behind the chat.
 
+  A person's own agent's row wins however its chat was started, by a Todo, a hook, a job or a repeating Todo included: "Dispatched on a Todo" is about the company's agents (a scheduler run keeps its own row).
+
   A remote connector has one chat for life, so its person cannot start a new one. On that chat only, somebody added by a
   reply or a message stops counting one hour after they were last added. Its person always counts. What the chat starts or
   messages within the hour carries them as usual.
@@ -433,12 +435,15 @@ same places.
   say what is not stopped: an agent can repeat a note elsewhere, and something
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
   instructions, skills and agent notes, which another instance owner can edit. So can somebody's words that a remote
-  connector's own app still holds after the hour in FR-031. On a Todo that somebody else wrote on, or
+  connector's own app still holds after the hour in FR-031. A custom app that is turned on can do
+  what the person using it can. On a Todo that somebody else wrote on, or
   whose project they described, the app MUST say that its agents cannot reach the operator's notes. Where the writer was
   only not recorded, it MUST say that instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
   to a department MUST be refused to every agent, on every route. They are accepted only from the owner's own signed-in
-  app, or from the operator's app with sign-in off.
+  app, or from the operator's app with sign-in off until an account is confirmed as the operator's.
+
+  With sign-in on and no account yet confirmed as the operator's, a paired browser is the operator's app, and from the confirmation on it is not; a request with a chat's identity or the gateway's token is refused either way.
 - **FR-019**: The live connection MUST have the same sign-in and access checks as every other gateway route, checked again
   when access changes.
 - **FR-020**: Notes MUST NOT contact AFFiNE's servers or any other third party, except to load one remote picture or embed
@@ -524,6 +529,8 @@ same places.
   machine, from an agent with a shell on it (which can also use the gateway's own token to act as the operator, FR-036
   included), or from an instance owner who makes a reset link for the person and signs in
   as them.
+- A custom app that somebody turned on has full authority, as its documentation says: its page can do what the person
+  looking at it can, and its server code what the gateway can, FR-036 included. A chat it starts still reaches no note.
 - Agent notes are shared between agents, as today, apart from closed departments. They are not private to one agent.
 - Who is behind a chat is who started it, fed it or wrote the text it works from. An agent that goes and reads what somebody
   else wrote may be led by it, and that person is not counted.

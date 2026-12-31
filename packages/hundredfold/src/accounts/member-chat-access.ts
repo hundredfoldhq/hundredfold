@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { runAndNotes } from "../calendar/privacy/marks.js";
 import { isOwnEmployeeOf } from "../calendar/privacy/personal-employees.js";
 import { personSlots, type Reader } from "../calendar/privacy/readable.js";
-import { mayReadNote } from "../notes/human/access.js";
+import { mayReadMarked } from "../notes/human/access.js";
 import { getHold } from "../sessions/held/held-sessions.js";
 import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
@@ -39,7 +39,7 @@ export function heldChatOf(db: DatabaseType, userId: string, sessionId: string):
 function readsNotes(db: DatabaseType, userId: string, notes: readonly string[]): boolean {
   if (notes.length === 0) return true;
   const reader: Reader = { kind: "person", slots: personSlots(db, userId) };
-  return notes.every((note) => mayReadNote(db, reader, note));
+  return notes.every((note) => mayReadMarked(db, reader, note));
 }
 
 /**
