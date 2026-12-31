@@ -19,6 +19,7 @@ New tables in `registry.db`, created beside the others. No existing table or fil
 | `created_at`, `updated_at`, `updated_by` | `updated_by` is shown as a name |
 | `deleted_at` | set when moved to Deleted; restorable for 30 days |
 | `purged_at` | set when its content is gone. The row and its people stay, to answer for chats that read it (FR-032) |
+| `words_behind` | 1 while the search index may lack something stored; the words are read when the note is next open |
 
 **`human_note_people`** (`note_id`, `person`, `role` read or edit, `since`): who it is shared with. Taking access back removes
 the row. Giving it again sets a new `since`, which is what history is cut at.

@@ -9,10 +9,11 @@ import { findBreaks } from "../repair.js"
 import {
   MAX_DEPTH, MAX_JOINED_PIECES, MAX_NEW_WRITERS, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN,
 } from "../live-bounds.js"
-import { copyContent, createLiveNotes, type LiveNote, type LiveNotes } from "../live.js"
+import { copyContent, type LiveNote, type LiveNotes } from "../live.js"
 import { logger } from "../../../shared/logger.js"
+import { testNotes, writing } from "./in-process.js"
 import {
-  addBlock, addNoteRow, AGENT, blocks, children, loaded, onDisk, Page, PERSON, plain, textOf, writeStart,
+  addBlock, addNoteRow, AGENT, blocks, children, loaded, onDisk, Page, PERSON, plain, textOf, writeStart, yes, read, diff, stateVector,
 } from "./live-world.js"
 
 let db: ReturnType<typeof initDb>
@@ -23,10 +24,10 @@ beforeAll(() => {
 })
 beforeEach(() => {
   vi.useFakeTimers()
-  live = createLiveNotes(db)
+  live = testNotes(db)
 })
-afterEach(() => {
-  live.close()
+afterEach(async () => {
+  await live.close()
   vi.useRealTimers()
 })
 afterAll(() => __closeDbForTest())
@@ -34,26 +35,26 @@ afterAll(() => __closeDbForTest())
 async function fresh(): Promise<{ id: string; note: LiveNote; page: Page }> {
   const id = addNoteRow(db)
   const note = live.open(id)
-  await note.write(PERSON, (doc) => ({ result: writeStart(doc) }), "made")
-  return { id, note, page: new Page(note) }
+  await note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
+  return { id, note, page: await Page.open(note) }
 }
 
 /** Everything a page does in `edit`, as one update. */
 const atOnce = (page: Page, edit: (doc: Y.Doc) => void): Uint8Array => Y.mergeUpdates(page.make(edit))
 
 /** What the note is, to whoever opens it after the gateway has stopped. */
-function reopened(id: string): Y.Doc {
-  live.close()
-  live = createLiveNotes(db)
-  const doc = loaded(live.open(id))
+async function reopened(id: string): Promise<Y.Doc> {
+  await live.close()
+  live = testNotes(db)
+  const doc = await loaded(live.open(id))
   Y.encodeStateAsUpdate(doc)
   return doc
 }
 
-/** CPU time of this thread, in seconds: not what other work on the machine makes it wait. */
-function seconds(work: () => void): number {
+/** CPU time of this thread, in seconds: not what other work on the machine makes it wait. The helper is run in it. */
+async function seconds(work: () => unknown): Promise<number> {
   const from = process.threadCpuUsage()
-  work()
+  await work()
   const spent = process.threadCpuUsage(from)
   return (spent.user + spent.system) / 1e6
 }
@@ -72,9 +73,9 @@ const filler = (writers: number, structs: number, length: number, first = 1000):
   ])
 
 /** Gives the note `writers` more, each load of a page bringing as many as it may. */
-function crowd(note: LiveNote, writers: number, first = 1000): void {
+async function crowd(note: LiveNote, writers: number, first = 1000): Promise<void> {
   for (let from = 0; from < writers; from += MAX_NEW_WRITERS) {
-    const answer = note.apply(filler(Math.min(MAX_NEW_WRITERS, writers - from), 1, 1, first + from), PERSON)
+    const answer = await note.apply(filler(Math.min(MAX_NEW_WRITERS, writers - from), 1, 1, first + from), PERSON)
     expect(answer).toHaveProperty("seq")
   }
 }
@@ -96,9 +97,9 @@ describe("an update past what a note may be made of", () => {
   it("is refused when its numbers are too large to be written again", async () => {
     const { id, note } = await fresh()
     for (const length of [2 ** 52, 2 ** 32]) {
-      expect(note.apply(filler(1, 24, length), PERSON)).toEqual({ refused: "unreadable" })
+      expect(await note.apply(filler(1, 24, length), PERSON)).toEqual({ refused: "unreadable" })
     }
-    expect(textOf(reopened(id), "first").length).toBe(0)
+    expect(textOf((await reopened(id)), "first").length).toBe(0)
   })
 
   it.each([
@@ -110,42 +111,43 @@ describe("an update past what a note may be made of", () => {
     // The embed is an object round the value, which is one level of its own.
     // Not much deeper: the test's own page could no longer encode it.
     for (const depth of [MAX_DEPTH + 1, 1_000]) {
-      expect(note.apply(atOnce(page, (doc) => put(doc, nested(depth))), PERSON)).toEqual({ refused: "unreadable" })
-      page.open(note)
+      expect(await note.apply(atOnce(page, (doc) => put(doc, nested(depth))), PERSON)).toEqual({ refused: "unreadable" })
+      await page.open(note)
     }
-    expect(page.send(note, (doc) => put(doc, nested(MAX_DEPTH - 1)))[0]).toHaveProperty("seq")
-    expect(blocks(reopened(id)).has("first")).toBe(true)
+    expect((await page.send(note, (doc) => put(doc, nested(MAX_DEPTH - 1))))[0]).toHaveProperty("seq")
+    expect(blocks((await reopened(id))).has("first")).toBe(true)
   })
 
   it("is refused when shared types go too deep in one another", async () => {
     const { id, note, page } = await fresh()
     for (const depth of [MAX_DEPTH, 2_000]) {
-      expect(note.apply(mapsInMaps(page, depth), PERSON)).toEqual({ refused: "id" })
-      page.open(note)
+      expect(await note.apply(mapsInMaps(page, depth), PERSON)).toEqual({ refused: "id" })
+      await page.open(note)
     }
-    expect(page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:deep", new Y.Map()))[0])
+    expect((await page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:deep", new Y.Map())))[0])
       .toHaveProperty("seq")
-    expect(note.apply(mapsInMaps(page, MAX_DEPTH - 2), PERSON)).toHaveProperty("seq")
-    expect(blocks(reopened(id)).has("first")).toBe(true)
+    expect(await note.apply(mapsInMaps(page, MAX_DEPTH - 2), PERSON)).toHaveProperty("seq")
+    expect(blocks((await reopened(id))).has("first")).toBe(true)
   }, 60_000)
 
   it("counts what splitting text by deletions will add to the stored size", async () => {
     const { note, page } = await fresh()
     const words = 100_000
-    page.send(note, (doc) => textOf(doc, "first").insert(0, "w".repeat(words)))
-    const stored = (): number => note.diff().length
+    await page.send(note, (doc) => textOf(doc, "first").insert(0, "w".repeat(words)))
+    const stored = async (): Promise<number> => (await diff(note)).length
     for (const name of ["one", "two"]) {
-      page.send(note, (doc) => void blocks(doc).get("first")!.set(`prop:${name}`, "x".repeat(3 * 1024 * 1024)))
+      await page.send(note, (doc) => void blocks(doc).get("first")!.set(`prop:${name}`, "x".repeat(3 * 1024 * 1024)))
     }
+    const before = await stored()
     const room = 8 * 1024 * 1024 - 400_000
-    page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:three", "x".repeat(room - stored())))
+    await page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:three", "x".repeat(room - before)))
     // Every other character goes and one is added: far fewer bytes in the update than in what it makes of the note.
     const update = atOnce(page, (doc) => doc.transact(() => {
       for (let i = words - 1; i > 0; i -= 2) textOf(doc, "first").delete(i, 1)
       textOf(doc, "first").insert(0, "n")
     }))
     expect(update.length).toBeLessThan(300_000)
-    expect(note.apply(update, PERSON)).toEqual({ refused: "large" })
+    expect(await note.apply(update, PERSON)).toEqual({ refused: "large" })
     expect(stored()).toBeLessThanOrEqual(8 * 1024 * 1024)
   }, 120_000)
 })
@@ -163,44 +165,44 @@ describe("a note with all the writers it may have", () => {
     const warn = vi.spyOn(logger, "warn")
     onTestFinished(() => warn.mockRestore())
     const { note, page } = await fresh()
-    const had = Y.decodeStateVector(note.stateVector()).size
+    const had = Y.decodeStateVector(await stateVector(note)).size
     const said = (): number => warn.mock.calls.filter(([line]) => String(line).includes("writers")).length
     crowd(note, NEARLY_WORN - had - 1)
     expect(said()).toBe(0)
     crowd(note, 1, 9_000_000)
-    page.send(note, (doc) => textOf(doc, "first").insert(0, "more"))
+    await page.send(note, (doc) => textOf(doc, "first").insert(0, "more"))
     expect(said()).toBe(1)
   }, 60_000)
 
   it("takes no new one, still reads and is written by the gateway, and can be copied into one that does", async () => {
     const { note, page } = await fresh()
-    page.send(note, (doc) => {
+    await page.send(note, (doc) => {
       textOf(doc, "first").insert(0, "bold and plain, a line\n")
       textOf(doc, "first").format(0, 4, { bold: true })
       addBlock(doc, "frame", "affine:frame", "note", { "prop:childElementIds": new Y.Map([["first", true]]) })
     })
-    const had = Y.decodeStateVector(note.stateVector()).size
+    const had = Y.decodeStateVector(await stateVector(note)).size
     crowd(note, MAX_WRITERS - had)
-    const late = new Page(note)
-    expect(late.send(note, (doc) => textOf(doc, "first").insert(0, "new"))[0]).toEqual({ refused: "worn" })
+    const late = await Page.open(note)
+    expect((await late.send(note, (doc) => textOf(doc, "first").insert(0, "new")))[0]).toEqual({ refused: "worn" })
     // Who has written already still does, and so does the gateway's own side, after being loaded afresh.
-    expect(page.send(note, (doc) => textOf(doc, "first").insert(0, "still "))[0]).toHaveProperty("seq")
+    expect((await page.send(note, (doc) => textOf(doc, "first").insert(0, "still ")))[0]).toHaveProperty("seq")
     note.release()
-    live.close()
-    live = createLiveNotes(db)
+    await live.close()
+    live = testNotes(db)
     const again = live.open(note.id)
-    await expect(again.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, "agent ") })))
+    await expect(again.write(AGENT, writing((doc) => ({ result: textOf(doc, "first").insert(0, "agent ") })), yes))
       .resolves.toHaveProperty("seq")
-    const source = await again.read((doc) => doc)
+    const source = await loaded(again)
 
     const copy = live.open(addNoteRow(db))
-    await expect(copy.write(PERSON, (doc) => ({ result: copyContent(source, doc) }))).resolves.toHaveProperty("seq")
-    const made = reopened(copy.id)
+    await expect(copy.write(PERSON, writing((doc) => ({ result: copyContent(source, doc) })), yes)).resolves.toHaveProperty("seq")
+    const made = await reopened(copy.id)
     expect(plain(made)).toEqual(plain(source))
     expect(formatted(made)).toEqual(formatted(source))
     const opened = live.open(copy.id)
-    expect(Y.decodeStateVector(opened.stateVector()).size).toBe(1)
-    expect(new Page(opened).send(opened, (doc) => textOf(doc, "first").insert(0, "mine "))[0]).toHaveProperty("seq")
+    expect(Y.decodeStateVector(await stateVector(opened)).size).toBe(1)
+    expect((await (await Page.open(opened)).send(opened, (doc) => textOf(doc, "first").insert(0, "mine ")))[0]).toHaveProperty("seq")
   }, 120_000)
 })
 
@@ -230,21 +232,21 @@ describe("whatever is taken can be written again", () => {
   it.each(places)("copies every kind of value the editor can put as %s", async (_, put) => {
     for (const [name, value] of values) {
       const { note, page } = await fresh()
-      expect(page.send(note, (doc) => void put(doc, value as never))[0], name).toHaveProperty("seq")
+      expect((await page.send(note, (doc) => void put(doc, value as never)))[0], name).toHaveProperty("seq")
       await copiesAlike(note, name)
     }
   }, 120_000)
 
   async function copiesAlike(note: LiveNote, name: string): Promise<void> {
-    const source = await note.read((doc) => doc)
+    const source = await read(note, (doc) => doc)
     const copy = live.open(addNoteRow(db))
-    await expect(copy.write(PERSON, (doc) => ({ result: copyContent(source, doc) })), name).resolves.toHaveProperty("seq")
-    expect(plain(loaded(copy)), name).toStrictEqual(plain(source))
+    await expect(copy.write(PERSON, writing((doc) => ({ result: copyContent(source, doc) })), yes), name).resolves.toHaveProperty("seq")
+    expect(plain(await loaded(copy)), name).toStrictEqual(plain(source))
   }
 
   it("copies a list longer than one call takes", async () => {
     const { note, page } = await fresh()
-    page.send(note, (doc) => {
+    await page.send(note, (doc) => {
       const list = new Y.Array<number>()
       first(doc).set("prop:long", list)
       for (let i = 0; i < 4; i++) list.push(Array.from({ length: 50_000 }, () => i))
@@ -263,7 +265,7 @@ describe("whatever is taken can be written again", () => {
   ])("is refused: %s", async (_, put, placeholder, bytes) => {
     const { note, page } = await fresh()
     const [update] = page.make(put)
-    expect(note.apply(sentAs(update, placeholder, bytes), PERSON)).toEqual({ refused: "id" })
+    expect(await note.apply(sentAs(update, placeholder, bytes), PERSON)).toEqual({ refused: "id" })
   })
 
   it.each([
@@ -274,7 +276,7 @@ describe("whatever is taken can be written again", () => {
     }],
   ])("is refused: %s", async (_, put) => {
     const { note, page } = await fresh()
-    expect(page.send(note, put)[0]).toEqual({ refused: "id" })
+    expect((await page.send(note, put))[0]).toEqual({ refused: "id" })
   })
 })
 
@@ -285,9 +287,9 @@ describe("a tree broken on a large scale", () => {
 
   async function mended(broken: (doc: Y.Doc) => void): Promise<{ spent: number; doc: Y.Doc }> {
     const { note, page } = await fresh()
-    expect(note.apply(atOnce(page, (doc) => doc.transact(() => broken(doc))), PERSON)).toHaveProperty("seq")
-    const spent = seconds(() => vi.advanceTimersByTime(2_100))
-    const doc = loaded(note)
+    expect(await note.apply(atOnce(page, (doc) => doc.transact(() => broken(doc))), PERSON)).toHaveProperty("seq")
+    const spent = await seconds(() => vi.advanceTimersByTimeAsync(2_100))
+    const doc = await loaded(note)
     expect(findBreaks(doc)).toEqual([])
     return { spent, doc }
   }
@@ -323,7 +325,7 @@ describe("every other entry of a very long list taken out by a page", () => {
   it("is applied quickly, and loaded quickly again", async () => {
     const { id, note, page } = await fresh()
     const length = 100_000
-    page.send(note, (doc) => void children(doc, "note").push(Array.from({ length }, () => "first")))
+    await page.send(note, (doc) => void children(doc, "note").push(Array.from({ length }, () => "first")))
     // Built by hand, which is quicker than having the page's copy delete them one by one.
     const writer = page.doc.clientID
     const from = Y.decodeStateVector(Y.encodeStateVector(page.doc)).get(writer)! - length
@@ -332,10 +334,10 @@ describe("every other entry of a very long list taken out by a page", () => {
       ...Array.from({ length: length / 2 }, (_, i) => [...uint(from + 2 * i), 1]).flat(),
     ])
     let answer: unknown
-    expect(seconds(() => (answer = note.apply(update, PERSON)))).toBeLessThan(8)
+    expect(await seconds(async () => (answer = await note.apply(update, PERSON)))).toBeLessThan(8)
     expect(answer).toHaveProperty("seq")
     let left = 0
-    expect(seconds(() => (left = children(reopened(id), "note").length))).toBeLessThan(8)
+    expect(await seconds(async () => (left = children(await reopened(id), "note").length))).toBeLessThan(8)
     expect(left).toBeLessThanOrEqual(length / 2 + 1)
   }, 120_000)
 })
@@ -343,14 +345,14 @@ describe("every other entry of a very long list taken out by a page", () => {
 describe("a reference written many times over in one update", () => {
   it("is read once", async () => {
     const { note, page } = await fresh()
-    page.send(note, (doc) => void addBlock(doc, "frame", "affine:frame", "note"))
+    await page.send(note, (doc) => void addBlock(doc, "frame", "affine:frame", "note"))
     const ids = Object.fromEntries(Array.from({ length: 16_000 }, (_, i) => [`e${i}`, true]))
     const update = atOnce(page, (doc) => {
       for (let i = 0; i < 4_000; i++) blocks(doc).get("frame")!.set("prop:childElementIds", null)
       blocks(doc).get("frame")!.set("prop:childElementIds", ids)
     })
     let answer: unknown
-    expect(seconds(() => (answer = note.apply(update, PERSON)))).toBeLessThan(8)
+    expect(await seconds(async () => (answer = await note.apply(update, PERSON)))).toBeLessThan(8)
     expect(answer).toHaveProperty("seq")
     expect(onDisk(db, note.id)).toBeDefined()
   }, 120_000)
@@ -384,16 +386,16 @@ describe("the bounds on one update", () => {
     ["a writer just past 32 bits", struct(2 ** 32 + 1, {})],
   ])("is refused: a number too large to be written again, as %s", async (_, update) => {
     const { id, note } = await fresh()
-    expect(note.apply(update, PERSON)).toEqual({ refused: "unreadable" })
-    expect(blocks(reopened(id)).has("first")).toBe(true)
+    expect(await note.apply(update, PERSON)).toEqual({ refused: "unreadable" })
+    expect(blocks((await reopened(id))).has("first")).toBe(true)
   })
 
   it("is refused: more pieces of lists than one may bring", async () => {
     const { id, note, page } = await fresh()
-    expect(note.apply(appends(page, MAX_JOINED_PIECES + 2), PERSON)).toEqual({ refused: "unreadable" })
-    page.open(note)
-    expect(note.apply(appends(page, MAX_JOINED_PIECES), PERSON)).toHaveProperty("seq")
-    expect(blocks(reopened(id)).has("first")).toBe(true)
+    expect(await note.apply(appends(page, MAX_JOINED_PIECES + 2), PERSON)).toEqual({ refused: "unreadable" })
+    await page.open(note)
+    expect(await note.apply(appends(page, MAX_JOINED_PIECES), PERSON)).toHaveProperty("seq")
+    expect(blocks((await reopened(id))).has("first")).toBe(true)
   }, 60_000)
 
   // Its appends to one list have the rest of each block written between them, and so are never joined.
@@ -402,15 +404,15 @@ describe("the bounds on one update", () => {
     const update = atOnce(page, (doc) => doc.transact(() => {
       for (let i = 0; i < 2 * MAX_JOINED_PIECES; i++) addBlock(doc, `b${i}`, "affine:paragraph", "note")
     }))
-    expect(note.apply(update, PERSON)).toHaveProperty("seq")
-    expect(blocks(reopened(id)).size).toBeGreaterThan(2 * MAX_JOINED_PIECES)
+    expect(await note.apply(update, PERSON)).toHaveProperty("seq")
+    expect(blocks((await reopened(id))).size).toBeGreaterThan(2 * MAX_JOINED_PIECES)
   }, 120_000)
 
   // Each entry goes back beside what it stood beside before, not beside the one put back before it.
   it("takes the undo of moving a list far longer than that", async () => {
     const { note, page } = await fresh()
     const ids = Array.from({ length: MAX_JOINED_PIECES + 1_000 }, (_, i) => `b${i}`)
-    expect(note.apply(atOnce(page, (doc) => {
+    expect(await note.apply(atOnce(page, (doc) => {
       for (const id of ids) addBlock(doc, id, "affine:paragraph", "note")
       addBlock(doc, "other", "affine:note", "page")
     }), PERSON)).toHaveProperty("seq")
@@ -419,10 +421,10 @@ describe("the bounds on one update", () => {
       children(doc, "note").delete(1, ids.length)
       children(doc, "other").push(ids)
     }))
-    expect(note.apply(move, PERSON)).toHaveProperty("seq")
+    expect(await note.apply(move, PERSON)).toHaveProperty("seq")
     history.stopCapturing()
-    expect(note.apply(atOnce(page, () => void history.undo()), PERSON)).toHaveProperty("seq")
-    expect(children(loaded(note), "note").toArray()).toEqual(["first", ...ids])
+    expect(await note.apply(atOnce(page, () => void history.undo()), PERSON)).toHaveProperty("seq")
+    expect(children(await loaded(note), "note").toArray()).toEqual(["first", ...ids])
   }, 120_000)
 
   it("counts no entry of a map that is set again as a piece of a list", async () => {
@@ -431,18 +433,18 @@ describe("the bounds on one update", () => {
       const first = blocks(doc).get("first")!
       for (let i = 0; i <= MAX_JOINED_PIECES; i++) first.set(`prop:n${i}`, value)
     })
-    page.send(note, (doc) => each(doc, 1))
-    expect(page.send(note, (doc) => each(doc, 2))[0]).toHaveProperty("seq")
+    await page.send(note, (doc) => each(doc, 1))
+    expect((await page.send(note, (doc) => each(doc, 2)))[0]).toHaveProperty("seq")
   }, 60_000)
 
   it("stores what came piece by piece in rows that each keep to the bound", async () => {
     const { id, note, page } = await fresh()
-    vi.advanceTimersByTime(1_000)
+    await vi.advanceTimersByTimeAsync(1_000)
     db.prepare("DELETE FROM human_note_updates WHERE note_id = ? AND seq < 0").run(id)
     const before = rowsOf(id).length
     // All within the time one write waits.
-    for (let i = 0; i < 6; i++) expect(note.apply(appends(page, 4_000), PERSON)).toHaveProperty("seq")
-    vi.advanceTimersByTime(300)
+    for (let i = 0; i < 6; i++) expect(await note.apply(appends(page, 4_000), PERSON)).toHaveProperty("seq")
+    await vi.advanceTimersByTimeAsync(300)
     const written = rowsOf(id).slice(before)
     expect(written.length).toBe(6)
     for (const row of written) expect(Y.decodeUpdate(row).structs.length).toBeLessThanOrEqual(MAX_JOINED_PIECES)
@@ -451,23 +453,23 @@ describe("the bounds on one update", () => {
   it("takes only so many new writers from one connection", async () => {
     const { note } = await fresh()
     const [one, other] = [{}, {}]
-    const had = (): number => Y.decodeStateVector(note.stateVector()).size
-    const from = had()
-    expect(note.apply(filler(MAX_NEW_WRITERS - 1, 1, 1), PERSON, { from: one })).toHaveProperty("seq")
-    expect(note.apply(filler(1, 1, 1, 5_000), PERSON, { from: one })).toHaveProperty("seq")
-    expect(note.apply(filler(1, 1, 1, 6_000), PERSON, { from: one })).toEqual({ refused: "unreadable" })
-    expect(note.apply(filler(MAX_NEW_WRITERS + 1, 1, 1, 7_000), PERSON, { from: other })).toEqual({ refused: "unreadable" })
-    expect(had() - from).toBe(MAX_NEW_WRITERS)
-    expect(note.apply(filler(1, 1, 1, 8_000), PERSON, { from: {} })).toHaveProperty("seq")
+    const had = async (): Promise<number> => Y.decodeStateVector(await stateVector(note)).size
+    const from = await had()
+    expect(await note.apply(filler(MAX_NEW_WRITERS - 1, 1, 1), PERSON, { from: one })).toHaveProperty("seq")
+    expect(await note.apply(filler(1, 1, 1, 5_000), PERSON, { from: one })).toHaveProperty("seq")
+    expect(await note.apply(filler(1, 1, 1, 6_000), PERSON, { from: one })).toEqual({ refused: "unreadable" })
+    expect(await note.apply(filler(MAX_NEW_WRITERS + 1, 1, 1, 7_000), PERSON, { from: other })).toEqual({ refused: "unreadable" })
+    expect(await had() - from).toBe(MAX_NEW_WRITERS)
+    expect(await note.apply(filler(1, 1, 1, 8_000), PERSON, { from: {} })).toHaveProperty("seq")
   })
 
   it("takes an update as large as a note may be, and none larger", async () => {
     const { note, page } = await fresh()
     const set = (size: number): Uint8Array =>
       atOnce(page, (doc) => void blocks(doc).get("first")!.set("prop:big", "x".repeat(size)))
-    expect(note.apply(set(MAX_UPDATE_BYTES), PERSON)).toEqual({ refused: "large" })
-    page.open(note)
-    expect(note.apply(set(MAX_UPDATE_BYTES - 64 * 1024), PERSON)).toHaveProperty("seq")
+    expect(await note.apply(set(MAX_UPDATE_BYTES), PERSON)).toEqual({ refused: "large" })
+    await page.open(note)
+    expect(await note.apply(set(MAX_UPDATE_BYTES - 64 * 1024), PERSON)).toHaveProperty("seq")
   }, 60_000)
 
   it("is refused: a map in a plain value with a prototype of its own", async () => {
@@ -476,19 +478,19 @@ describe("the bounds on one update", () => {
     const update = atOnce(page, (doc) => void blocks(doc).get("first")!.set("prop:odd", { ["_Zproto__"]: { a: 1 } }))
     const sent = Buffer.from(update)
     sent.write("__proto__", sent.indexOf("_Zproto__"))
-    expect(note.apply(sent, PERSON)).toEqual({ refused: "id" })
+    expect(await note.apply(sent, PERSON)).toEqual({ refused: "id" })
   })
 
   // The deletions are applied after the structs, so where they begin has to be known from their bytes.
   it("is refused: a list of deletions not written as Yjs writes one", async () => {
     const { id, note, page } = await fresh()
-    page.send(note, (doc) => textOf(doc, "first").insert(0, "kept"))
+    await page.send(note, (doc) => textOf(doc, "first").insert(0, "kept"))
     // The first character of one writer is deleted, with where it starts padded out by bytes that add nothing: just
     // so many that what is left of the update, cut where the padding makes it seem to end, still reads.
     const writer = uint(page.doc.clientID)
     const nothing = [...Array.from({ length: writer.length + 1 }, () => 128), 0]
-    expect(note.apply(new Uint8Array([0, 1, ...writer, 1, ...nothing, 1]), PERSON)).toEqual({ refused: "unreadable" })
-    expect(textOf(reopened(id), "first").toString()).toBe("kept")
+    expect(await note.apply(new Uint8Array([0, 1, ...writer, 1, ...nothing, 1]), PERSON)).toEqual({ refused: "unreadable" })
+    expect(textOf((await reopened(id)), "first").toString()).toBe("kept")
   })
 
   it("holds no update that lacks what very many writers wrote", async () => {
@@ -499,7 +501,7 @@ describe("the bounds on one update", () => {
     ])
     let applied = 0
     const how = { applied: () => applied++ }
-    expect(note.apply(lacking(300), PERSON, how)).toEqual({ waiting: true })
+    expect(await note.apply(lacking(300), PERSON, how)).toEqual({ waiting: true })
     crowd(note, 300, 2_000)
     expect(applied).toBe(0)
   })

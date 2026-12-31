@@ -1,0 +1,469 @@
+/**
+ * One note's document, which is open here, in the notes helper, and nowhere else. It is what `admit` lets in and
+ * nothing more, and what it refuses (`live-check.ts`) cannot be gone round: every write, a page's, code's, a repair's or
+ * forwarded words, goes through it. It keeps no deleted text, and it never holds an update Yjs could not integrate,
+ * which it would keep uncollected. What is stored and told is what the document made of an update, never the bytes that
+ * came in: an update sent again can hold words removed since.
+ */
+import * as Y from "yjs"
+import type { AppliedUpdate, Part, Seen } from "./helper-protocol.js"
+import { ChangeRecorder } from "./change-record.js"
+import type { Span } from "./change-types.js"
+import { applyUpdate } from "./live-apply.js"
+import {
+  decodeBounded, isPiecemeal, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters, type Decoded,
+} from "./live-bounds.js"
+import { addedIsSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } from "./live-check.js"
+import type { AfterUpdate, Aftermath, Author, Recorded, Refusal, Unplaced, Written } from "./live-types.js"
+import { searchText, type SearchText } from "./live-words.js"
+import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
+import { takenOut, type Taken } from "./taken-out.js"
+
+/** What a note's words may grow to. The whole document as it is stored, settings and all, has its own bound. */
+const MAX_TEXT_BYTES = 2 * 1024 * 1024
+/**
+ * What an item can add to the stored document beside the bytes it came in: its place in the list of deletions, or what
+ * says where it stands once it is split off another.
+ */
+const BYTES_BESIDE_EACH = 20
+
+export type Log = (message: string) => void
+
+/** Why something is being written. */
+interface Source {
+  /** Written by code. */
+  code?: boolean
+  /** Not held to what a note may grow to: it mends, takes back or moves what is there already. */
+  unbounded?: boolean
+  /** How many writers a page's update may add. */
+  room?: number
+  /** Nothing that adds to the note is taken. */
+  heavy?: boolean
+}
+
+/**
+ * What the step for late words will be given: the part of the update that was new, what it took out unseen, and its
+ * record, still open. `failed` once any of that could not be had.
+ */
+interface Late {
+  update: Uint8Array
+  taken: Taken
+  recorder: ChangeRecorder
+  failed?: boolean
+}
+
+/** The recorder takes `unseen` once the module for late words is here. */
+type RecordOptions = NonNullable<Parameters<ChangeRecorder["add"]>[1]> & { unseen?: ReadonlySet<string> }
+
+interface Done {
+  made: Uint8Array[]
+  added: Span[]
+  /** How many writers it added. */
+  writers: number
+  late?: Late
+}
+
+type Admitted = Done | { waiting: true } | { refused: Refusal }
+
+/** Bytes of one item's words, if it is a piece of a text. */
+const textBytes = (item: Y.Item | Y.GC): number =>
+  item instanceof Y.Item && item.content instanceof Y.ContentString && item.parent instanceof Y.Text
+    ? Buffer.byteLength(item.content.str)
+    : 0
+
+function textSize(doc: Y.Doc): number {
+  let size = 0
+  for (const structs of doc.store.clients.values()) {
+    for (const item of structs) if (!item.deleted) size += textBytes(item)
+  }
+  return size
+}
+
+/** Each thing deleted can split an item twice. */
+const sizeOf = ({ structs, ds }: Decoded): number =>
+  structs.length + 2 * [...ds.clients.values()].reduce((sum, ranges) => sum + ranges.length, 0)
+
+const itemsIn = (doc: Y.Doc): number => [...doc.store.clients.values()].reduce((sum, items) => sum + items.length, 0)
+
+const lengthOf = (parts: readonly Uint8Array[]): number => parts.reduce((sum, part) => sum + part.length, 0)
+
+/** What a transaction added, and by how many bytes of text the note grew. */
+function measure(tr: Y.Transaction): { added: Span[]; grown: number } {
+  const added: Span[] = []
+  let grown = 0
+  for (const [client, end] of tr.afterState) {
+    const start = tr.beforeState.get(client) ?? 0
+    if (end > start) added.push([client, start, end - start])
+  }
+  for (const item of itemsBetween(tr.doc, tr.beforeState, tr.afterState)) if (!item.deleted) grown += textBytes(item)
+  Y.iterateDeletedStructs(tr, tr.deleteSet, (item) => {
+    if (item.id.clock < (tr.beforeState.get(item.id.client) ?? 0)) grown -= textBytes(item)
+  })
+  return { added, grown }
+}
+
+/** Whether a transaction could have changed which block is listed where. */
+function touchesTree(tr: Y.Transaction): boolean {
+  const blocks = tr.doc.getMap("blocks") as unknown
+  return [...tr.changed].some(([type, keys]) =>
+    type === blocks || type._item?.parentSub === "sys:children" || keys.has("sys:children") || keys.has("sys:flavour"))
+}
+
+function docOf(parts: readonly Uint8Array[]): Y.Doc {
+  const doc = new Y.Doc()
+  for (const part of parts) applyUpdate(doc, part)
+  doc.getMap("blocks")
+  return doc
+}
+
+interface Integrated {
+  /** The document's own account of what changed, which is what is stored and told. */
+  made: Uint8Array[]
+  added: Span[]
+  grown: number
+  /** How many items the update can have added to the document. */
+  items: number
+  /** Whether it could have changed which block is listed where. */
+  tree: boolean
+  problem?: Refusal
+}
+
+/**
+ * Applies an update that needs nothing more, and says what became of it. `seen` is given each transaction whose
+ * additions are sound, before Yjs drops what it deleted.
+ */
+function integrate(doc: Y.Doc, update: Uint8Array, decoded: Decoded, seen?: (tr: Y.Transaction) => void): Integrated {
+  const items = sizeOf(decoded)
+  const applied: Integrated = { made: [], added: [], grown: 0, items, tree: false }
+  // Yjs may follow an update with a transaction of its own, to tidy formatting: all of them count as this one.
+  const check = (tr: Y.Transaction): void => {
+    if (applied.problem) return
+    if (!addedIsSound(tr.doc, tr.beforeState, tr.afterState)) {
+      applied.problem = "id"
+      return
+    }
+    seen?.(tr)
+    const measured = measure(tr)
+    applied.added.push(...measured.added)
+    applied.grown += measured.grown
+    applied.tree ||= touchesTree(tr)
+  }
+  const keep = (part: Uint8Array): void => void applied.made.push(part)
+  doc.on("afterTransaction", check)
+  doc.on("update", keep)
+  try {
+    applyUpdate(doc, update, decoded)
+  } catch {
+    applied.problem ??= "unreadable"
+  }
+  doc.off("afterTransaction", check)
+  doc.off("update", keep)
+  applied.problem ??= leftOver(doc)
+  return applied
+}
+
+/** What no transaction tells of: an update Yjs has kept for later, and a root that is not the note's. */
+function leftOver(doc: Y.Doc): Refusal | undefined {
+  // A dependency `fitOf` cannot see, as two items that each need the other.
+  if (doc.store.pendingStructs || doc.store.pendingDs) return "unreadable"
+  return [...doc.share.keys()].some((name) => name !== "blocks") ? "id" : undefined
+}
+
+/** Nothing for what is not an update, or is past the bounds. */
+function decode(update: Uint8Array): Decoded | undefined {
+  try {
+    return decodeBounded(update)
+  } catch {
+    return undefined
+  }
+}
+
+export interface PageUpdate {
+  update: Uint8Array
+  by: Author
+  oneAction: boolean
+  room: number
+  heavy: boolean
+}
+
+export class NoteDoc {
+  private doc: Y.Doc
+  private textSize = 0
+  /** Of the document as it would be stored: no less than the truth, and exact where it would be past the limit. */
+  private storedSize = 0
+  /**
+   * The client id of what code writes. One for as long as the note is loaded, so that each write does not add one more to
+   * the state vector, and a new one at each load, so that no number is used twice.
+   */
+  private writer = new Y.Doc().clientID
+  /** It has been said in the log that the note is nearly out of writers. */
+  private warned = false
+  private breaks: Break[] = []
+  /** The tree may have changed since `breaks` was found. */
+  private stale = true
+
+  /** Throws for stored parts that hold something a note may not. */
+  constructor(private readonly id: string, parts: readonly Uint8Array[], private readonly log: Log) {
+    this.doc = docOf(parts)
+    if (!documentIsSound(this.doc)) throw new Error(`Note ${id} holds something a note may not`)
+    this.measureDoc(lengthOf(parts))
+  }
+
+  private measureDoc(bytes: number): void {
+    this.textSize = textSize(this.doc)
+    this.storedSize = bytes
+    this.sizeUp(BYTES_BESIDE_EACH * itemsIn(this.doc))
+  }
+
+  /** How the document stands. The words are read only if asked for: they cost the most. */
+  seen(words = false): Seen {
+    if (this.stale) this.look()
+    return {
+      stateVector: Y.encodeStateVector(this.doc),
+      breaks: this.breaks,
+      size: this.storedSize,
+      words: words ? this.words() : undefined,
+    }
+  }
+
+  private look(): void {
+    this.guard("Looking at the tree", () => {
+      this.breaks = findBreaks(this.doc)
+      this.stale = false
+    })
+  }
+
+  /** Nothing if they cannot be read. That never stops the note being written or opened. */
+  private words(): SearchText | undefined {
+    try {
+      return searchText(this.doc)
+    } catch (error) {
+      this.log(`The words of note ${this.id} could not be read for search: ${String(error)}`)
+      return undefined
+    }
+  }
+
+  diff(stateVector?: Uint8Array): Uint8Array {
+    return Y.encodeStateAsUpdate(this.doc, stateVector)
+  }
+
+  /** The whole document for folding, if its tree is sound. */
+  version(): Uint8Array | undefined {
+    if (this.stale) this.look()
+    return this.stale || this.breaks.length ? undefined : Y.encodeStateAsUpdate(this.doc)
+  }
+
+  /** A copy that shares nothing with the document, mended if the tree is broken. */
+  copy(): Y.Doc {
+    const copy = docOf([Y.encodeStateAsUpdate(this.doc)])
+    if (findBreaks(copy).length) repairTree(copy)
+    return copy
+  }
+
+  broken(): boolean {
+    return findBreaks(this.doc).length > 0
+  }
+
+  /* ── The one way in ─────────────────────────────────────────────────────── */
+
+  /**
+   * Applies an update and looks at what it added. A refused update may have been applied in part or whole: the caller
+   * puts the document back. `watch` makes what the step for late words will be given, asked right before applying.
+   */
+  private admit(update: Uint8Array, source: Source, watch?: () => Late, marked = false): Admitted {
+    if (!source.code && update.length > MAX_UPDATE_BYTES) return { refused: "large" }
+    const decoded = decode(update)
+    if (!decoded) return { refused: "unreadable" }
+    const fit = fitOf(this.doc, decoded)
+    if (fit === "waits") return { waiting: true }
+    const writers = newWriters(this.doc, decoded)
+    const over = this.overBounds(decoded, source, writers)
+    if (over) return { refused: over }
+    const late = watch?.()
+    // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
+    const applied = this.integrateRecorded(update, decoded, late, fit === "new" && marked)
+    return this.settle(applied, source, writers, late)
+  }
+
+  private settle(applied: Integrated, source: Source, writers: number, late: Late | undefined): Admitted {
+    const problem = this.problemWith(applied, source)
+    if (problem) {
+      if (late) this.closeRecord(late)
+      return { refused: problem }
+    }
+    this.stale ||= applied.tree
+    if (applied.made.length) this.warnIfWorn()
+    return { made: applied.made, added: applied.added, writers, late }
+  }
+
+  private problemWith(applied: Integrated, source: Source): Refusal | undefined {
+    const tooLarge = this.grow(applied) && !source.unbounded
+    const adds = source.heavy && applied.added.length > 0
+    return applied.problem ?? (tooLarge || adds ? "large" : undefined)
+  }
+
+  /** Why an update that fits is not to be applied at all, if it is not. */
+  private overBounds(decoded: Decoded, { code, room = 0 }: Source, writers: number): Refusal | undefined {
+    if (isPiecemeal(decoded)) return "unreadable"
+    // A page brings a writer of its own. Code has one for each load, and is not refused for what others have done.
+    if (code || !writers) return undefined
+    if (this.doc.store.clients.size + writers > MAX_WRITERS) return "worn"
+    return writers > room ? "unreadable" : undefined
+  }
+
+  /**
+   * `integrate`, with each of its transactions given to the recorder. The first is the update itself: only it carries
+   * the page's mark, and what it took out unseen is asked before the recorder has it. A fault in either gives up the
+   * step for late words, never the update.
+   */
+  private integrateRecorded(update: Uint8Array, decoded: Decoded, late: Late | undefined, marked: boolean): Integrated {
+    if (!late) return integrate(this.doc, update, decoded)
+    let first = true
+    return integrate(this.doc, update, decoded, (tr) => {
+      const own = first
+      first = false
+      if (late.failed) return
+      late.failed = true
+      this.guard("Recording an update for words that arrive late", () => {
+        if (own) late.taken = takenOut(tr, update)
+        const options: RecordOptions = { oneAction: own && marked, unseen: own ? late.taken.unseen : undefined }
+        late.recorder.add(tr, options)
+        late.failed = false
+      })
+    })
+  }
+
+  /**
+   * The sum is never under the truth, so only one that is past the limit needs the document measured. Deleting is never
+   * refused, though it splits items: a note can be taken past the limit that way, by about an item for each thing in it.
+   */
+  private sizeUp(bytes: number): void {
+    this.storedSize += bytes
+    if (this.storedSize > MAX_STORED_BYTES) this.storedSize = Y.encodeStateAsUpdate(this.doc).length
+  }
+
+  /**
+   * Counts what an update added, and says whether it takes a note past what it may grow to. Only what makes it bigger
+   * does, so that a note that is past it can be made smaller.
+   */
+  private grow({ grown, added, made, items }: Integrated): boolean {
+    const words = grown > 0 && this.textSize + grown > MAX_TEXT_BYTES
+    this.textSize += grown
+    const before = this.storedSize
+    this.sizeUp(made.reduce((sum, part) => sum + part.length, BYTES_BESIDE_EACH * items))
+    // Past the limit, both are measured: `before` below it was no less than the truth, and above it was exact.
+    const stored = added.length > 0 && this.storedSize > MAX_STORED_BYTES && this.storedSize > before
+    return words || stored
+  }
+
+  private warnIfWorn(): void {
+    const writers = this.doc.store.clients.size
+    if (this.warned || writers < NEARLY_WORN) return
+    this.warned = true
+    this.log(`Note ${this.id} has had ${writers} of the ${MAX_WRITERS} writers it may have; a copy of it starts afresh`)
+  }
+
+  /* ── Code ───────────────────────────────────────────────────────────────── */
+
+  /**
+   * Runs `work` on a copy and lets what it wrote in through `admit`. A refused write leaves the document as it was. If
+   * `work` throws, nothing has changed.
+   */
+  commit<T>(source: Source, work: (copy: Y.Doc) => T): { admitted: Admitted; result: T } {
+    const before = Y.encodeStateAsUpdate(this.doc)
+    const copy = docOf([before])
+    copy.clientID = this.writer
+    const made: Uint8Array[] = []
+    copy.on("update", (part: Uint8Array) => made.push(part))
+    // In one transaction, so that what it wrote comes as one compact update.
+    const result = copy.transact(() => work(copy))
+    const admitted = made.length
+      ? this.admit(Y.mergeUpdates(made), { ...source, code: true })
+      : { made: [], added: [], writers: 0 }
+    if ("refused" in admitted) this.restore(before)
+    return { admitted, result }
+  }
+
+  private restore(before: Uint8Array): void {
+    this.doc = docOf([before])
+    this.writer = new Y.Doc().clientID
+    this.measureDoc(before.length)
+    this.stale = true
+  }
+
+  /** What is still broken as it was, mended. */
+  mend(earlier: Break[]): Uint8Array[] {
+    const still = stillBroken(earlier, findBreaks(this.doc))
+    if (!still.length) return []
+    const { admitted } = this.commit({ unbounded: true }, (copy) => void repairTree(copy, still))
+    this.stale = true
+    return "made" in admitted ? admitted.made : []
+  }
+
+  /* ── Pages ──────────────────────────────────────────────────────────────── */
+
+  /** A page's update, and the words that arrived late moved to where they belong. */
+  apply(page: PageUpdate, afterUpdate: AfterUpdate | undefined):
+    Omit<AppliedUpdate, keyof Seen> | { waits: true; lacks: [number, number][] } | { refused: Refusal } {
+    const watch = afterUpdate && (() => this.watchFor(page.update))
+    const admitted = this.admit(page.update, { room: page.room, heavy: page.heavy }, watch, page.oneAction)
+    if ("waiting" in admitted) return { waits: true, lacks: unmet(this.doc, needsOf(decodeBounded(page.update))) }
+    if ("refused" in admitted) return admitted
+    const moved = { late: [] as Part[], unplaced: [] as Unplaced[] }
+    if (afterUpdate && admitted.late) this.arrived(page.by, admitted, admitted.late, afterUpdate, moved)
+    return { made: admitted.made, writers: admitted.writers, ...moved }
+  }
+
+  private watchFor(update: Uint8Array): Late {
+    const taken: Taken = { late: [], unseen: new Set() }
+    // Trimmed to what is new with its list of deletions left whole: that list is what the sender removed, and what tells
+    // apart what it took out unseen. Never the document's own emitted update, which lists all that was deleted.
+    return { update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), taken, recorder: new ChangeRecorder() }
+  }
+
+  private closeRecord({ recorder }: Late): void {
+    this.guard("Closing the record of an update", () => void recorder.close())
+  }
+
+  /**
+   * The step for words that arrive late. Not run for an update that changed nothing, so that nothing is moved twice.
+   * Its failure never costs the update, which is in already.
+   */
+  private arrived(
+    by: Author, { added, made }: Done, late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
+  ): void {
+    if (made.length && !late.failed) {
+      this.guard("Moving words that arrived late", () => this.moveLate(by, added, late, afterUpdate, into))
+    }
+    this.closeRecord(late)
+  }
+
+  private moveLate(
+    by: Author, added: Span[], { update, taken, recorder }: Late, afterUpdate: AfterUpdate,
+    into: { late: Part[]; unplaced: Unplaced[] },
+  ): void {
+    const records = (): Recorded[] => [{ by, record: recorder.record() }]
+    const aftermath: Aftermath | undefined = afterUpdate(
+      { noteId: this.id, doc: this.doc, update, added, taken, by, records })
+    if (!aftermath) return
+    for (const { by: writer, write } of aftermath.writes) {
+      this.guard("Writing words that arrived late", () => {
+        const { admitted } = this.commit({ unbounded: true }, write)
+        if ("made" in admitted) into.late.push({ by: writer, made: admitted.made })
+        if ("refused" in admitted) this.log(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+      })
+    }
+    into.unplaced.push(...aftermath.unplaced)
+  }
+
+  /** Runs what is not the document's own, whose failure is not the note's. */
+  private guard(what: string, work: () => void): void {
+    try {
+      work()
+    } catch (error) {
+      this.log(`${what} of note ${this.id} failed: ${String(error)}`)
+    }
+  }
+}
+
+export type CodeWrite = (copy: Y.Doc) => Written<unknown>

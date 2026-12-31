@@ -12,8 +12,10 @@ import { build } from "esbuild"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
-import { createLiveNotes } from "../live.js"
-import { addNoteRow, addParagraph, blocks, children, PERSON, plain, textOf, writeStart } from "./live-world.js"
+import { testNotes, writing } from "./in-process.js"
+import {
+  addNoteRow, addParagraph, blocks, children, PERSON, plain, textOf, writeStart, diff, loaded, yes,
+} from "./live-world.js"
 import { random, type Random } from "./note-random.js"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -21,20 +23,19 @@ const ROOT = path.resolve(HERE, "../../../..")
 
 let folder: string
 let script: string
+/** The notes helper, built beside it. */
+let helper: string
 
 beforeAll(async () => {
   // Inside the package, so that the bundle finds what it leaves outside.
   folder = path.join(ROOT, "node_modules/.cache", `notes-kill-${process.pid}-${Date.now()}`)
   script = path.join(folder, "gateway.mjs")
-  await build({
-    entryPoints: [path.join(HERE, "live-kill-gateway.ts")],
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    outfile: script,
-    packages: "external",
-    logLevel: "error",
+  helper = path.join(folder, "helper.mjs")
+  const bundle = (entry: string, outfile: string) => build({
+    entryPoints: [entry], outfile, bundle: true, format: "esm", platform: "node", packages: "external", logLevel: "error",
   })
+  await bundle(path.join(HERE, "live-kill-gateway.ts"), script)
+  await bundle(path.join(HERE, "../helper-entry.ts"), helper)
 }, 60_000)
 
 afterAll(() => {
@@ -112,7 +113,7 @@ interface Gateway {
 
 /** Starts the process and passes what it says to the pages. */
 function start(file: string, noteId: string, pages: Page[]): Promise<Gateway> {
-  const child = fork(script, [file, noteId], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
+  const child = fork(script, [file, noteId, helper], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
   let errors = ""
   child.stderr!.on("data", (chunk) => (errors += chunk))
   const stopped = new Promise<void>((resolve) => child.on("exit", () => resolve()))
@@ -146,11 +147,11 @@ describe("a gateway killed while two people type", () => {
     const rng = random(seed)
     const db = initDb()
     const noteId = addNoteRow(db)
-    const setup = createLiveNotes(db)
+    const setup = testNotes(db)
     const note = setup.open(noteId)
-    await note.write(PERSON, (doc) => ({ result: writeStart(doc) }), "made")
-    const pages = [openPage(note.diff()), openPage(note.diff())]
-    setup.close()
+    await note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
+    const pages = [openPage(await diff(note)), openPage(await diff(note))]
+    await setup.close()
     /** What was called saved while the last process lived. */
     let confirmed: Uint8Array[] = []
     let called = 0
@@ -211,11 +212,9 @@ describe("a gateway killed while two people type", () => {
       called += confirmed.length
     }
 
-    const last = createLiveNotes(db)
-    const after = new Y.Doc()
-    Y.applyUpdate(after, last.open(noteId).diff())
-    blocks(after)
-    last.close()
+    const last = testNotes(db)
+    const after = await loaded(last.open(noteId))
+    await last.close()
     // Both pages' words are all there: the note is what the pages hold.
     for (const page of pages) expect(plain(after), `seed ${seed}`).toEqual(plain(page.doc))
     expect(called, `seed ${seed}: nothing was ever called saved`).toBeGreaterThan(0)

@@ -3,12 +3,13 @@
  * the live connection. Bundled and run by `live-kill.test.ts`.
  */
 import Database from "better-sqlite3"
+import { forkHelper } from "../helper-host.js"
 import { createLiveNotes, type Applied, type Listener } from "../live.js"
 
-const [file, noteId] = process.argv.slice(2)
+const [file, noteId, helper] = process.argv.slice(2)
 const db = new Database(file)
 db.pragma("busy_timeout = 10000")
-const note = createLiveNotes(db).open(noteId)
+const note = createLiveNotes(db, { helper: forkHelper(helper) }).open(noteId)
 
 const send = (message: object): void => void process.send!(message)
 const text = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64")
@@ -23,7 +24,11 @@ note.listen({
 
 process.on("message", ({ page, number, update }: { page: number; number: number; update: string }) => {
   const answer = (result: Applied): void => send({ type: "applied", page, number, result })
-  answer(note.apply(Buffer.from(update, "base64"), { person: `user:${page}` }, { from: connections[page], applied: answer }))
+  void note.apply(Buffer.from(update, "base64"), { person: `user:${page}` }, { from: connections[page], applied: answer })
+    .then(answer)
 })
 
-send({ type: "ready", state: text(note.diff()) })
+void note.diff({ person: "user:0" }, () => true).then((state) => {
+  if ("refused" in state) throw new Error(`Refused: ${state.refused}`)
+  send({ type: "ready", state: text(state.update) })
+})

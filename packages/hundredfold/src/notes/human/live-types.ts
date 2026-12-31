@@ -2,10 +2,14 @@
  * The interface of a human note's live document (specs/025-notes-canvas: FR-007, 008, 012, 014, 017, 021, plan.md P4
  * and P5). The live connection, the routes, the agents' tools and the forwarding of late words are built on it.
  *
- * Nothing here decides who may reach a note. `access.ts` does, and a caller asks it first, every time.
+ * Nothing here decides who may reach a note. `access.ts` does, and a caller asks it first, every time. The document is
+ * open in a process of its own, so whatever touches it takes a moment, and access can be taken away meanwhile: each call
+ * that answers with something of the note, or changes it, is given `may`, which asks `access.ts` again and is asked
+ * after the helper has answered, right before anything is handed on or written.
  */
 import type * as Y from "yjs"
 import type { Span, ChangeRecord, Left } from "./change-types.js"
+import type { NamedRead, NamedWrite } from "./helper-works.js"
 import type { Stated } from "./change-record.js"
 import type { Taken } from "./taken-out.js"
 
@@ -25,14 +29,14 @@ export type WriteKind = "edit" | "made"
  */
 export interface LiveNotes {
   /**
-   * The note's one live document, loaded now if it is not. It stays loaded until everybody who opened it has released
-   * it and a quiet minute has passed. Throws for a note with no row, for a purged one, and if it cannot be read.
+   * The note's one live document, loaded when something is first asked of it. It stays loaded until everybody who opened
+   * it has released it and a quiet minute has passed. Throws for a note with no row and for a purged one.
    */
   open(noteId: string): LiveNote
   /** A purged note: dropped from memory, and nothing of it is written again. */
   discard(noteId: string): void
-  /** Writes what is waiting and lets every note go. For shutdown. */
-  close(): void
+  /** Writes what is waiting, at once, then folds, lets every note go and stops the helper. For shutdown. */
+  close(): Promise<void>
 }
 
 export interface LiveNote {
@@ -40,33 +44,37 @@ export interface LiveNote {
 
   /* ── A page ─────────────────────────────────────────────────────────────── */
 
-  /** As `diff` and `read`, throws while the database keeps the note from being loaded. */
-  stateVector(): Uint8Array
-  /** What a page with this state vector lacks, or all of it: the document, which holds no deleted text. Never the log. */
-  diff(stateVector?: Uint8Array): Uint8Array
+  /** What the note has of each writer. */
+  stateVector(by: Author): Promise<{ stateVector: Uint8Array } | { refused: Refusal }>
+  /**
+   * What a page with this state vector lacks, or all of it: the document, which holds no deleted text. Never the log.
+   * Listen before asking, so that nothing that happens meanwhile is missed.
+   */
+  diff(by: Author, may: () => boolean, stateVector?: Uint8Array):
+    Promise<{ update: Uint8Array; stateVector: Uint8Array } | { refused: Refusal }>
   /**
    * Told of every change from now on. `by` says whose connection this is, if it is a person's: late words of theirs that
-   * could not be placed are told to it, and when their last one goes, their change ends. Answers with what takes the listener off again, which also drops what is waiting from it.
+   * could not be placed are told to it, and when their last one goes, their change ends. Answers with what takes the
+   * listener off again, which also drops what is waiting from it.
    */
   listen(listener: Listener, by?: Author): () => void
-  /** A page's update. */
-  apply(update: Uint8Array, by: Author, how?: Arrival): Applied
+  /** A page's update. Updates are taken in the order they are given. */
+  apply(update: Uint8Array, by: Author, how?: Arrival): Promise<Applied>
 
   /* ── Code ───────────────────────────────────────────────────────────────── */
 
   /**
    * Waits for a sound tree, 2 seconds at most, and gives `work` a copy of the note, mended if it is still broken then.
-   * Writing to the copy does nothing. Access may have been taken away during the wait: `work` asks `access.ts` again.
+   * Writing to the copy does nothing. Rejects with what `work` threw.
    */
-  read<T>(work: (copy: Y.Doc) => T): Promise<T>
+  read<T>(by: Author, work: NamedRead<T>, may: () => boolean): Promise<{ result: T } | { refused: Refusal }>
   /**
    * A change by code, such as an agent's save. Waits as `read` does, and is turned away as `busy` if the tree is still
-   * broken then. Otherwise runs `work` on a copy, at once, so that what it reads is what it changes. What it writes is
-   * checked like a page's update, is one change, and is committed before any listener hears of it. It may answer with
-   * the copies of text it made, for undo. If it throws, nothing has changed. Access may have been taken away, or the note
-   * locked, during the wait: `work` asks `access.ts` again, and throws.
+   * broken then. Otherwise runs `work` on a copy, so that what it reads is what it changes. What it writes is checked
+   * like a page's update, is one change, and is committed before any listener hears of it. It may answer with the copies
+   * of text it made, for undo. If it throws, nothing has changed, and the call rejects with what it threw.
    */
-  write<T>(by: Author, work: (copy: Y.Doc) => Written<T>, kind?: WriteKind): Promise<Applied & { result?: T }>
+  write<T>(by: Author, work: NamedWrite<T>, may: () => boolean, kind?: WriteKind): Promise<Applied & { result?: T }>
 
   /** Lets go of this hold. The handle is not used after it. */
   release(): void
@@ -85,7 +93,10 @@ export interface Arrival {
    * and what waits from a connection is dropped when its listener goes.
    */
   from?: Listener
-  /** For an update that has to wait: asked right before it is applied. False drops it. */
+  /**
+   * Asked after the helper has applied the update and right before it is stored or told, and before an update that waited
+   * is applied. False refuses it as `denied`.
+   */
   may?: () => boolean
   /** For an update that had to wait: called once, if it is applied or refused. */
   applied?: (result: { seq: number } | { refused: Refusal }) => void
@@ -116,10 +127,15 @@ export type Applied =
  *   that have written to it already still write.
  * - `unreadable`: not an update, or one past what an update or a note may be made of (`live-bounds.ts`).
  * - `gone`: the note was discarded, or let go at shutdown.
- * - `busy`: the database failed, or, for code's write, the tree is broken. Nothing is lost: try again shortly. A page keeps
- *   its document, and what the note lacks of it is sent when it connects again.
+ * - `busy`: the database or the helper failed, or, for code's write, the tree is broken. Nothing is lost: try again
+ *   shortly. A page keeps its document, and what the note lacks of it is sent when it connects again.
+ * - `denied`: `may` said no.
+ * - `spent`: what this person, or this note, has asked of the helper is past what one may in a minute. For a while
+ *   nothing is taken or given. A page keeps its unsent words.
+ * - `closed`: the note cannot be opened within the helper's limits. Its saved words can still be read by search, and an
+ *   earlier version restored.
  */
-export type Refusal = "id" | "large" | "worn" | "unreadable" | "gone" | "busy"
+export type Refusal = "id" | "large" | "worn" | "unreadable" | "gone" | "busy" | "denied" | "spent" | "closed"
 
 export interface Listener {
   /**
@@ -140,12 +156,17 @@ export interface Listener {
   unplaced?(items: readonly Unplaced[]): void
   /** The note has been discarded. Nothing more will be heard. */
   gone?(): void
+  /**
+   * The person of this connection, or the note, is past what it may ask of the helper, or the note is closed. Nothing
+   * more is taken from this connection, which is to be closed.
+   */
+  stopped?(why: "spent" | "closed"): void
 }
 
 /* ── Words that arrive late (T026) ────────────────────────────────────────── */
 
 /**
- * Run after each page update that changed something, in the same turn, so that what it writes reaches the database in the same
+ * Run in the helper after each page update that changed something, so that what it writes reaches the database in the same
  * transaction as the update. Its writes go through the same check as any other, are committed before listeners hear of
  * them, and are hidden from history, with the copies they state, so that an undo follows them.
  */
