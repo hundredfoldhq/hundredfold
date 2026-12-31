@@ -51,7 +51,10 @@ export function* units(type: Sequence, visible: Visible): Generator<Unit> {
 
 function extendsRun(run: Run, unit: Unit, asText: boolean): boolean {
   if (run[0] !== unit.client || run[1] + run[2].length !== unit.clock) return false
-  return (typeof run[2] === "string") === asText && isDeepStrictEqual(run[3] ?? {}, unit.attributes)
+  if ((typeof run[2] === "string") !== asText) return false
+  // Neighbours mostly share one object, and comparing two for every character of a long text adds up.
+  if (run[3] === unit.attributes) return true
+  return isDeepStrictEqual(run[3] ?? {}, unit.attributes)
 }
 
 export function runsOf(list: Iterable<Unit>, isText: boolean, visible: Visible): Run[] {
