@@ -186,6 +186,62 @@ test('after an undo, and a redo, typing goes where the change was', async ({ pag
   await expect.poll(() => outline(page)).toEqual(['paragraph:text Waterqq! the plants'])
 })
 
+const copy = <T>(page: Page, call: 'state' | 'receive' | 'open', update?: number[]) =>
+  page.evaluate(([call, update]) => (window as unknown as { notesEditor: Record<string, (update?: number[]) => unknown> }).notesEditor[call as string]!(update as number[]), [call, update] as const) as Promise<T>
+
+test('with two copies of a note open, the undo keys take back only what was typed in that copy', async ({ page, context }) => {
+  await open(page, '?empty=1')
+  const other = await context.newPage()
+  await open(other, '?empty=1')
+  await copy(other, 'open', await copy<number[]>(page, 'state'))
+  const exchange = async () => {
+    await copy(other, 'receive', await copy<number[]>(page, 'state'))
+    await copy(page, 'receive', await copy<number[]>(other, 'state'))
+  }
+  const type = async (where: Page, words: string) => {
+    await where.bringToFront()
+    await where.locator('affine-paragraph rich-text').last().click()
+    await where.keyboard.press('End')
+    await where.keyboard.type(words, { delay: 10 })
+    await where.waitForTimeout(900)
+    await exchange()
+    await expect.poll(() => outline(where)).toEqual(await outline(where === page ? other : page))
+  }
+  await type(page, 'mine ')
+  await type(other, 'theirs ')
+  await type(page, 'again ')
+  await type(other, 'last')
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text mine theirs again last'])
+
+  await page.bringToFront()
+  for (const left of ['mine theirs last', 'theirs last', 'theirs last']) {
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => outline(page)).toEqual([`paragraph:text ${left}`])
+  }
+  await exchange()
+  await expect.poll(() => outline(other)).toEqual(['paragraph:text theirs last'])
+  await page.keyboard.press('ControlOrMeta+Shift+Z')
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text mine theirs last'])
+})
+
+test.describe('on a Mac', () => {
+  test.beforeEach(async ({ page }) => {
+    // The editor picks its keys by what the browser says it runs on.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }))
+  })
+
+  test('Cmd with Z takes back, and with Shift does it again', async ({ page }) => {
+    await open(page, '?empty=1')
+    await page.locator('affine-paragraph rich-text').last().click()
+    await page.keyboard.type('one', { delay: 10 })
+    await page.waitForTimeout(900)
+    await page.keyboard.press('Meta+z')
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text '])
+    await page.keyboard.press('Meta+Shift+Z')
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text one'])
+  })
+})
+
 const button = (page: Page, name: 'Undo' | 'Redo') => page.getByRole('button', { name, exact: true })
 
 test.describe('on a phone', () => {
