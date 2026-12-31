@@ -124,30 +124,48 @@ describe("destructive removal", () => {
     expect(evaluateCommandPolicy(command)).toEqual({ action: "allow" });
   });
 
-  it("reads a find with very many starts and actions quickly", () => {
-    const starts = Array.from({ length: 5_000 }, (_, i) => `/usr/d${i}`).join(" ");
-    const long = `find ${starts} ${"-name x -exec echo {} \\; ".repeat(5_000)}`;
-    const started = performance.now();
-    expect(evaluateCommandPolicy(long).action).toBe("allow");
-    expect(performance.now() - started).toBeLessThan(5_000);
+  // An escape stands for the character itself, and a brace in a class may be what the class leaves out.
+  it.each([
+    "find ~ -name '\\.*' -exec rm -rf {} +",
+    "find ~ -name '[!{]*' -exec rm -rf {} +",
+    "find ~ -name '*[!}{]' -exec rm -rf {} +",
+    "find /dev -exec dd if=/dev/zero of={} \\;",
+    "find ~ -exec bash -c \"$'\\\\162m' -rf {}\" \\;",
+  ])("refuses %j", (command) => {
+    expect(evaluateCommandPolicy(command).action).toBe("block");
   });
 
-  it("reads very many actions on what it finds from a home quickly", () => {
-    const long = `find ~ ${"-exec echo {} \\; ".repeat(20_000)}`;
-    const started = performance.now();
-    expect(evaluateCommandPolicy(long).action).toBe("allow");
-    expect(performance.now() - started).toBeLessThan(5_000);
+  it.each(["find ~ -name '\\*' -exec rm -rf {} +", "find ~ -name '{*' -exec rm -rf {} +"])("allows %j, which picks odd names", (command) => {
+    expect(evaluateCommandPolicy(command)).toEqual({ action: "allow" });
   });
 
-  // Tried against every kind of thing below every start, such tests would stall the hook handler.
-  it("does not try very long `find` tests, and takes their actions as reached", () => {
-    const tests = `-name '${"*?".repeat(3_000)}x'`;
-    const starts = Array.from({ length: 8 }, (_, i) => `/usr/d${i}`).join(" ");
+  const EIGHT_STARTS = Array.from({ length: 8 }, (_, i) => `/usr/d${i}`).join(" ");
+  const finds = (count: number, find: (i: number) => string) => Array.from({ length: count }, (_, i) => find(i)).join("; ");
+
+  // Each of these would stall the hook handler were its tests tried, or its commands judged, without a bound. A plain
+  // `rm` of what is found is not refused, so nothing cuts the reading short.
+  it.each([
+    ["many starts and actions", "allow", `find ${Array.from({ length: 5_000 }, (_, i) => `/usr/d${i}`).join(" ")} ${"-name x -exec rm {} \\; ".repeat(5_000)}`],
+    ["many actions from a home", "allow", `find ~ ${"-exec rm {} \\; ".repeat(20_000)}`],
+    ["unclosed home variables", "allow", `find ~ -name '${"${HOME:".repeat(100_000)}' -exec rm {} +`],
+    ["a long start", "allow", `find /usr${"/.".repeat(100_000)} ${"-path '*a*b' ".repeat(55)}-exec rm {} +`],
+    ["a start of many slashes", "allow", `find /usr${"/".repeat(200_000)}x -exec rm {} +`],
+    ["a long test on many starts", "allow", `find ${EIGHT_STARTS} -name '${"*?".repeat(3_000)}x' -exec rm {} +`],
+    ["many finds with long tests", "allow", finds(200, (i) => `find ${EIGHT_STARTS} -name '${"*?".repeat(1_600)}${i}' -exec rm {} +`)],
+    ["a long command on many starts", "block", `find ${EIGHT_STARTS} -exec rm ${"a ".repeat(200_000)}{} \\;`],
+    ["a long command that destroys nothing", "allow", `find ${EIGHT_STARTS} -exec echo ${"a ".repeat(100_000)}{} \\;`],
+  ])("reads a find with %s quickly", (_name, action, command) => {
     const started = performance.now();
-    expect(evaluateCommandPolicy(`find ${starts} ${tests} -exec echo {} \\;`).action).toBe("allow");
-    expect(evaluateCommandPolicy(`find ~ ${tests} -exec rm -rf {} \\;`).action).toBe("block");
+    expect(evaluateCommandPolicy(command).action).toBe(action);
     expect(performance.now() - started).toBeLessThan(5_000);
   }, 30_000);
+
+  it("takes the actions of finds whose tests are too much to try as reached", () => {
+    const long = (count: number) => finds(count, (i) => `find ~ -name '${"*?".repeat(1_600)}${i}' -exec rm -rf {} +`);
+    expect(evaluateCommandPolicy(long(1)).action).toBe("allow");
+    expect(evaluateCommandPolicy(long(100)).action).toBe("block");
+    expect(evaluateCommandPolicy(finds(100, (i) => `find ~ -name dir${i} -prune -exec rm -rf {} +`)).action).toBe("allow");
+  });
 
   // A throw in the hook would let the command run, so more here-strings than a call takes arguments must not cause one.
   it("answers a line of very many here-strings", () => {
