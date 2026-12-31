@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, home, startRouteHarness, stopRouteHarness } from "./todo-route-harness.js";
 import { grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
+import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
 
 /**
  * A reply repeats what its caller wrote, the id of a Todo on a private board among it. The private-board notice
@@ -68,6 +69,15 @@ describe("the notice on a reply that repeats a private Todo's id", () => {
     const holder = session("route-worker");
     markSession(db, holder, "household");
     expect((await comment(holder)).body.privateNotice).toMatch(NOTICE);
+  });
+
+  it("still tells a connector reading itself after its mark has lapsed", async () => {
+    const anchor = registry.createSession({ engine: "codex", source: REMOTE_MCP_SESSION_SOURCE, sourceRef: "connector:lapsed" } as never).id;
+    // The fixture's mark is long past the window a connector hands its marks on for.
+    markSession(db, anchor, "household");
+    const reply = await call("GET", `/api/sessions/${anchor}`, undefined, as(anchor));
+    expect(reply.status).toBe(200);
+    expect(reply.body.privateNotice).toMatch(NOTICE);
   });
 
   it("still tells the Dispatcher the gateway started for that Todo", async () => {

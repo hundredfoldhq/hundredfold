@@ -5,7 +5,7 @@ import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { operatorMode } from "../operator-mode.js";
-import { boardsOfSession, ownPersonalBoardOf, recordMarks } from "./marks.js";
+import { boardsOfSession, markedBoards, ownPersonalBoardOf, recordMarks } from "./marks.js";
 import { employeeStanding, memberEmployeePerson } from "./personal-employees.js";
 import { personSlots, Visibility, type Reader } from "./readable.js";
 import { runOwner } from "./run-sessions.js";
@@ -49,8 +49,9 @@ const MEMBER_BOARD_NOTICE = (board: string): string =>
 /**
  * The boards a viewer may be told of (FR-073). A reply repeats what its caller wrote, the id of a Todo on any board among
  * it, so a session is told only of a board it is on, or one it already holds something of (its marks and its Todo's
- * board, a Dispatcher's among them). A scheduler run is handed only what its calendar's owner reads, so it is told of no
- * board that owner is off. With no viewer the content is what the gateway itself hands over, and all of it is named.
+ * board, a Dispatcher's among them). A connector's lapsed marks count: it no longer hands them on, but still holds what it
+ * read. A scheduler run is handed only what its calendar's owner reads, so it is told of no board that owner is off. With
+ * no viewer nothing is left out, so a caller that passes none must have checked who reads what it names.
  */
 function toldBoards(db: DatabaseType, boards: string[], viewer: string | undefined): string[] {
   if (viewer === undefined || boards.length === 0) return boards;
@@ -60,7 +61,7 @@ function toldBoards(db: DatabaseType, boards: string[], viewer: string | undefin
   const reader: Reader = owner === undefined ? { kind: "session", sessionId: viewer, employee: employeeOf(db, viewer) }
     : { kind: "person", slots: personSlots(db, memberIdOf(owner)) };
   const visibility = new Visibility(db, reader);
-  const held = new Set(owner === undefined ? boardsOfSession(db, viewer) : []);
+  const held = new Set(owner === undefined ? [...boardsOfSession(db, viewer), ...markedBoards(db, [viewer])] : []);
   return boards.filter((board) => held.has(board) || visibility.canReadBoard(board));
 }
 
