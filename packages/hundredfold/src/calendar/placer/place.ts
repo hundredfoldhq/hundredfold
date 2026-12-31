@@ -109,11 +109,12 @@ const heldTimes = (blocks: readonly PlanBlock[]): string =>
  * be, so the work ends where those repairs would have left it. The dry run is that of the calendar as it ends.
  */
 function settle(calendar: Calendar, mode: PlaceMode, openBefore: OpenTime | undefined): { dry: Pass; pass: Pass } {
-  // What another calendar holds, and what the snapshot says to add as it is, is put in every pass and is not carried between them.
+  // What another calendar holds is put in every pass, and is not this one's to start from.
   const elsewhere = new Set<string | null>(calendar.snapshot.elsewhere?.map((block) => block.id))
-  // The next repair would find what a pass placed as rows with ids of their own, and orders name blocks by id.
+  // The next repair would find what a pass placed, or added as the snapshot said, as rows like any other: each with an id of its
+  // own, which orders name blocks by, and free to move.
   const placed = new Set<string>()
-  const carried = (block: PlanBlock): PlanBlock => {
+  const carried = ({ stands: _stands, ...block }: PlanBlock): PlanBlock => {
     if (block.id !== null) return block
     const id = `pass:${placed.size}`
     placed.add(id)
@@ -122,7 +123,7 @@ function settle(calendar: Calendar, mode: PlaceMode, openBefore: OpenTime | unde
   const once = (open: OpenTime | undefined, from?: readonly PlanBlock[]) => {
     const dry = dryRun(calendar, from)
     const pass = runPass(calendar, { mode, urgent: dry.urgent, until: () => calendar.horizonEnd, openBefore: open, from })
-    const left = pass.blocks.filter((block) => !elsewhere.has(block.id) && !block.stands).map(carried)
+    const left = pass.blocks.filter((block) => !elsewhere.has(block.id)).map(carried)
     return { dry: dry.pass, pass, left, changed: heldTimes(left) !== heldTimes(from ?? calendar.snapshot.blocks.map(toPlanBlock)) }
   }
   let last = once(openBefore)

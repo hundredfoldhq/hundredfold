@@ -235,3 +235,19 @@ it("moves an earlier one up into freed time, and a later one aimed at a time of 
   }
   expect(seen).toEqual(Array.from({ length: 3 }, () => ["4 09:00-10:00", "4 10:00-11:00"]))
 })
+
+// The time a snapshot reserves is added as it is by the first pass. The next repair would find it as rows like any other, and move it.
+it("leaves nothing for a second repair where reserved time holds work aimed at a time of day", () => {
+  const input = snapshot({
+    todos: [
+      todo("t1", { estimateMin: 190, noChunks: true, preferred: { time: "08:30", flexMin: 60 } }),
+      todo("t2", { deadline: { due: { at: at(1, "12:00") }, kind: "soft" } }),
+    ],
+    standing: [{ todoId: "t1", start: at(4, "10:00"), end: at(4, "13:10"), reason: "Reserved" }],
+    buffers: { beforeMeetingMin: 0, afterMeetingMin: 0, betweenBlocksMin: 0, breakAfterMin: 90, breakMin: 15 },
+  })
+  const first = placeSince(input, MONDAY_8AM, "repair", undefined)
+  const plan = applied({ ...input, standing: undefined }, first)
+  const second = placeSince(plan, MONDAY_8AM, "repair", first.open)
+  expect([...second.adds, ...second.moves, ...second.removes]).toEqual([])
+})

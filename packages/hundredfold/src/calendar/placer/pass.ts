@@ -69,7 +69,7 @@ export interface PassOptions {
   until: (job: Job) => number
   /** A repair's: what was open once the calendar was last placed. Work slides forward into what has opened since; without it none does. */
   openBefore?: OpenTime
-  /** What an earlier pass over this calendar left. Absent on the first, which takes the snapshot's blocks. */
+  /** What an earlier pass over this calendar left. Absent on the first, which takes the snapshot's blocks and adds its standing ones. */
   from?: readonly PlanBlock[]
   /** A plan made afresh, which adds none of the snapshot's standing blocks: what deadline states are read from. */
   fresh?: true
@@ -753,7 +753,7 @@ function takeStock(calendar: Calendar, options: PassOptions): { state: State; jo
   const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map(), moves: new Set(), jobs, after }
   const byId = new Map(jobs.map((job) => [job.todo.id, job]))
   const existing = options.from?.map((block) => ({ ...block })) ?? snapshot.blocks.map(toPlanBlock)
-  if (!options.fresh) addStanding(state)
+  if (!options.fresh && !options.from) addStanding(state)
   // Held by another calendar, and no more to this one than time that is taken and work that is planned.
   snapshot.elsewhere?.forEach((block) => keep(state, toPlanBlock(block)))
   // Time order, so each job's movable blocks are judged and trimmed earliest first.
