@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   updateNote: vi.fn(),
   listHumanNotes: vi.fn(),
   restoreHumanNote: vi.fn(),
+  copyText: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
   notesEnabled: true,
 }))
@@ -34,6 +35,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   }
 })
+
+vi.mock("@/platform", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/platform")>(),
+  copyText: mocks.copyText,
+}))
 
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
 vi.mock("@/hooks/use-features", () => ({ useFeatures: () => ({ data: { notesEnabled: mocks.notesEnabled } }) }))
@@ -337,6 +343,21 @@ describe("an agent note's frame", () => {
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(screen.queryByRole("button", { name: /Share|Copy to my notes/ })).toBeNull()
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy()
+  })
+
+  it.each([
+    ["Copy link", new URL("/notes/all/n/product/principles", window.location.origin).href],
+    ["Copy file path", "knowledge/product/principles.md"],
+  ])("offers %s under More", async (item, copied) => {
+    mocks.copyText.mockReset().mockResolvedValue({ status: "performed" })
+    renderNote()
+    await theFile()
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" })
+    // The menu is fetched when it is first opened.
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }, { timeout: 5000 }))
+
+    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith(copied))
   })
 
   it("opens a new, empty note straight in the editor", async () => {
