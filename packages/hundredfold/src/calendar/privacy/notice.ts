@@ -58,9 +58,9 @@ function toldBoards(db: DatabaseType, boards: string[], viewer: string | undefin
 }
 
 /**
- * The notice for this content, or undefined when it carries nothing private. `viewer` is the session that is told: a person's
- * own employee is told of its own board that it is its person's to speak of (call C84), and of any other private board as
- * everyone is.
+ * The notice for this content, or undefined when there is no private board to tell of. `viewer` is the session that is told:
+ * a scheduler run is told only of its owner's boards (`toldBoards`), a person's own employee is told of its own board that
+ * it is its person's to speak of (call C84), and of any other private board as everyone is.
  */
 export function privateNotice(db: DatabaseType, content: CarriedContent, viewer?: string): string | undefined {
   const boards = toldBoards(db, privateBoardsCarried(db, content), viewer);
