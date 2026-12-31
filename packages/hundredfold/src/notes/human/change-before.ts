@@ -248,8 +248,10 @@ function priorEntries(
   at: string[] = [],
 ): Priors {
   const out: Priors = { entries: [], parts: [] }
-  for (const key of new Set([...was.entries, ...(now?.entries ?? [])].map(([name]) => name))) {
-    const sides: [Snap | undefined, Snap | undefined] = [entryOf(was, key), entryOf(now, key)]
+  // By name: a table's block holds a key for each cell, and looking each one up in turn would take their square.
+  const [old, fresh] = [new Map(was.entries), new Map(now?.entries)]
+  for (const key of new Set([...old.keys(), ...fresh.keys()])) {
+    const sides: [Snap | undefined, Snap | undefined] = [old.get(key), fresh.get(key)]
     const path = [...at, key]
     if ((now && isDeepStrictEqual(...sides)) || (wrote && !wrote.some((one) => meets(one, path)))) continue
     const found = priorEntry(sides, path, pieces, wrote)

@@ -151,7 +151,10 @@ function goingBack({ blocks }: Before): Excused {
 
 /** Rows and columns go with whatever others have since put in them that is no reason to keep them. */
 function sweep(blocks: Blocks, added: Thing[]): void {
-  for (const thing of added) if (thing.kind === "line") takeAway(blocks, thing)
+  takeAway(
+    blocks,
+    added.filter((thing) => thing.kind === "line"),
+  )
   unframe(
     blocks,
     added.flatMap((thing) => (thing.kind === "block" || thing.kind === "element" ? [thing.id] : [])),

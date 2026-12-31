@@ -22,10 +22,18 @@ export type Added = Exclude<Thing, { kind: "block" }> & { made: ValueChange }
 /** Where the canvas keeps its elements, inside its one block. */
 const ELEMENTS = ["prop:elements", "value"]
 const LINE = /^prop:(rows|columns)\.([^.]+)\.(?:rowId|columnId)$/
+const OF_LINE = /^prop:(rows|columns)\.([^.]+)\./
 const CELL = /^prop:cells\.([^.:]+):([^.]+)\./
 
-const inLine = ({ axis, id }: { axis: Axis; id: string }, key: string): boolean =>
-  key.startsWith(`prop:${axis}.${id}.`) || CELL.exec(key)?.[axis === "rows" ? 1 : 2] === id
+const lineName = ({ axis, id }: { axis: Axis; id: string }): string => `${axis} ${id}`
+
+/** The rows and columns that a key of a table's block is part of. */
+function linesOf(key: string): string[] {
+  const own = OF_LINE.exec(key)
+  if (own) return [`${own[1]} ${own[2]}`]
+  const cell = CELL.exec(key)
+  return cell ? [`rows ${cell[1]}`, `columns ${cell[2]}`] : []
+}
 
 function thingMade({ path, key, before, after }: ValueChange): Thing | null {
   if (before || !after) return null
@@ -53,14 +61,20 @@ export function addedThings(record: ChangeRecord): Added[] {
 }
 
 /**
- * The added thing whose making `change` is, which for a row or column is any change to it. A change that has
- * been net of several of its own keeps the path of the first.
+ * Answers for a change with the added thing whose making it is, which for a row or column is any change to it. A
+ * change that has been net of several of its own keeps the path of the first.
  */
-export function thingAt(things: Added[], { path, key }: ValueChange): Added | undefined {
-  return things.find((thing) => {
-    if (thing.kind === "line") return path.length === 1 && path[0] === thing.block && inLine(thing, key)
-    return thing.made.path === path && thing.made.key === key
-  })
+export function thingFinder(things: Added[]): (change: ValueChange) => Added | undefined {
+  const lines = new Map<string, Added>()
+  const made = new Map<Path, Map<string, Added>>()
+  for (const thing of things) {
+    if (thing.kind === "line") lines.set(`${thing.block} ${lineName(thing)}`, thing)
+    else made.set(thing.made.path, (made.get(thing.made.path) ?? new Map()).set(thing.made.key, thing))
+  }
+  return ({ path, key }) => {
+    const inside = path.length === 1 ? linesOf(key).flatMap((line) => lines.get(`${path[0]} ${line}`) ?? []) : []
+    return inside[0] ?? made.get(path)?.get(key)
+  }
 }
 
 const elementsOf = (blocks: Blocks, surface: string): Y.Map<Y.Map<unknown>> | null => {
@@ -110,12 +124,12 @@ function namings(blocks: Blocks): Map<unknown, Naming[]> {
 /** Whether what `at` names is one to overlook: it goes with what is being undone. */
 export type Excused = (at: Path) => boolean
 
-/** A cell with words in it, in a row or column that is to go. */
-function filled(blocks: Blocks, line: Thing & { kind: "line" }, excused: Excused): boolean {
-  return [...(blocks.get(line.block)?.entries() ?? [])].some(([key, value]) => {
-    const words = value instanceof Y.Text && value.length > 0
-    return words && inLine(line, key) && !excused([line.block, key])
+/** The rows and columns of a table that have words in a cell. */
+function filled(blocks: Blocks, table: string, excused: Excused): Set<string> {
+  const words = [...(blocks.get(table)?.entries() ?? [])].filter(([key, value]) => {
+    return value instanceof Y.Text && value.length > 0 && !excused([table, key])
   })
+  return new Set(words.flatMap(([key]) => linesOf(key)))
 }
 
 const membersOf = (blocks: Blocks, { block, mindmap }: Thing & { kind: "node" }): Y.Map<unknown> | null => {
@@ -140,9 +154,17 @@ function named(blocks: Blocks, names: Map<unknown, Naming[]>, thing: Thing, excu
 export function hanging<T extends Thing>(blocks: Blocks, things: T[], excused: Excused = () => false): Set<T> {
   if (!things.length) return new Set()
   const names = namings(blocks)
+  // Each table is read once, however many of its rows are asked about.
+  const tables = new Map<string, Set<string>>()
+  const words = (table: string): Set<string> => {
+    const found = tables.get(table) ?? filled(blocks, table, excused)
+    tables.set(table, found)
+    return found
+  }
   return new Set(
     things.filter((thing) => {
-      return thing.kind === "line" ? filled(blocks, thing, excused) : named(blocks, names, thing, excused)
+      if (thing.kind === "line") return words(thing.block).has(lineName(thing))
+      return named(blocks, names, thing, excused)
     }),
   )
 }
@@ -160,14 +182,24 @@ export function unframe(blocks: Blocks, ids: string[]): void {
   }
 }
 
-function takeLine(blocks: Blocks, line: Thing & { kind: "line" }): void {
-  const table = blocks.get(line.block)
-  for (const key of [...(table?.keys() ?? [])]) if (inLine(line, key)) table?.delete(key)
+/** Takes every row and column among `things` out in one reading of each table. */
+function takeLines(blocks: Blocks, things: Thing[]): void {
+  const going = new Map<string, Set<string>>()
+  for (const thing of things) {
+    if (thing.kind === "line") going.set(thing.block, (going.get(thing.block) ?? new Set()).add(lineName(thing)))
+  }
+  for (const [id, lines] of going) {
+    const table = blocks.get(id)
+    const keys = [...(table?.keys() ?? [])].filter((key) => linesOf(key).some((line) => lines.has(line)))
+    for (const key of keys) table?.delete(key)
+  }
 }
 
-/** Takes `thing` out, with everything that is only its own. A block is taken out by whoever keeps the tree. */
-export function takeAway(blocks: Blocks, thing: Thing): void {
-  if (thing.kind === "line") takeLine(blocks, thing)
-  else if (thing.kind === "element") elementsOf(blocks, thing.block)?.delete(thing.id)
-  else if (thing.kind === "node") membersOf(blocks, thing)?.delete(thing.id)
+/** Takes `things` out, each with everything that is only its own. A block is taken out by whoever keeps the tree. */
+export function takeAway(blocks: Blocks, things: Thing[]): void {
+  takeLines(blocks, things)
+  for (const thing of things) {
+    if (thing.kind === "element") elementsOf(blocks, thing.block)?.delete(thing.id)
+    if (thing.kind === "node") membersOf(blocks, thing)?.delete(thing.id)
+  }
 }

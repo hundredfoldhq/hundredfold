@@ -398,7 +398,7 @@ export function removeAdded(context: UndoContext, swapped: Swapped): void {
     const blocks = empty.map((came): Thing => ({ kind: "block", block: came.id, id: context.block(came.id) }))
     const held = hanging(context.blocks, [...things, ...blocks])
     const free = [...things, ...blocks].filter((thing) => !held.has(thing))
-    for (const thing of free) takeAway(context.blocks, thing)
+    takeAway(context.blocks, free)
     for (const thing of context.going) if (!held.has(thing)) context.going.delete(thing)
     for (const { kind, block, id } of free) {
       if (kind !== "block") continue

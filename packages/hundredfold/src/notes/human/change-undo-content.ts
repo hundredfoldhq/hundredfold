@@ -21,7 +21,6 @@ import {
   untouched,
   type Sequence,
 } from "./change-values.js"
-import { thingAt } from "./change-hanging.js"
 import type { Found, UndoContext } from "./change-context.js"
 
 interface Spot {
@@ -419,7 +418,7 @@ function putOldWords(context: UndoContext, text: unknown, { path, before, after 
  * map's node only if it is still as the change made it.
  */
 function awaits(context: UndoContext, change: ValueChange): boolean {
-  const thing = thingAt(context.things, change)
+  const thing = context.thingAt(change)
   if (!thing) return false
   if (thing.kind === "line") context.going.add(thing)
   else {

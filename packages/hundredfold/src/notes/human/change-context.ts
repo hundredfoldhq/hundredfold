@@ -1,9 +1,9 @@
 /** What one undo knows as it goes: where things are now, and what it has put back under new ids. */
 import * as Y from "yjs"
-import type { ChangeRecord, Copy, Left, Path, Snap, UnitId } from "./change-types.js"
+import type { ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
 import { addCopy, append, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
-import { addedThings, type Added } from "./change-hanging.js"
+import { addedThings, thingFinder, type Added } from "./change-hanging.js"
 
 export interface Found {
   seq: Sequence
@@ -38,7 +38,7 @@ export class UndoContext {
   /** Ids this undo gave to content it put back, for later undos to follow. */
   readonly made: Copy[] = []
   /** What the change added inside blocks that were there, and of those the ones to take out at the end. */
-  readonly things: Added[]
+  readonly thingAt: (change: ValueChange) => Added | undefined
   readonly going = new Set<Added>()
   /** Blocks this undo put in place of others: old id, new id. */
   readonly swapped: [string, string][] = []
@@ -87,7 +87,7 @@ export class UndoContext {
     later: readonly ChangeRecord[],
   ) {
     this.blocks = blocksOf(doc)
-    this.things = addedThings(record)
+    this.thingAt = thingFinder(addedThings(record))
     this.stayed = new Set(spanIds(record.returned.ids).map(unitKey))
     this.passed = new Set(spanIds(record.returned.was).map(unitKey))
     this.added = new Set(record.steps.flatMap((step) => step.added.map((block) => block.id)))
