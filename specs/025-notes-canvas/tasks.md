@@ -141,7 +141,9 @@ Nothing shows a note until this stage is reviewed.
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
 - [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
-      10,000 blocks), with the same records to the byte. Before T022. Then two cases an undo gets wrong without saying so:
+      10,000 blocks), with the same records to the byte. Before T022. Then a limit on the recorder's own work: a change past it
+      is kept without a record, history says it cannot be undone by itself, and a version from just before it is kept (T021).
+      Also before T022. Then two cases an undo gets wrong without saying so:
       put right, or reported.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
@@ -163,7 +165,8 @@ Nothing shows a note until this stage is reviewed.
       On Android a word still being typed at its end reaches the note only at the
       space, so it counts as unsent too, and leaving the page or the note ends it first. On a phone the page places the Undo and Redo
       buttons (`W/routes/notes/undo-redo.tsx`), since the editor has keys only.
-      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
+      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture somebody else has just put in may be refused for a second or so, until the gateway has it on
+      the note's list: the page tries again. A picture from the internet loads when clicked, and
       directly (FR-020). The page marks as one action what one input event did (a key, a paste, a drop, a menu choice), and
       not what two events left in one bundle, and sends it as one update (`Y.mergeUpdates`), because many actions are several
       writes. An exact undo relies on this, keeping others' words does not (P5). The offline queue keeps each update with its
