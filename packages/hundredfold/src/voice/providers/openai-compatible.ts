@@ -215,9 +215,14 @@ export class OpenAiCompatibleTtsProvider implements TtsProvider {
     yield* this.audioFrom(await this.openSpeech(text, options));
   }
 
+  /** What this server takes beyond OpenAI's own fields. */
+  protected extras(_options: TtsSynthesisOptions): Record<string, string> {
+    return {};
+  }
+
   /** Ask for raw `pcm`; a server that does not know it says so with a client error, so ask for `wav` instead. */
   private async openSpeech(text: string, options: TtsSynthesisOptions): Promise<Response> {
-    const base = { model: this.side.model, input: text, voice: options.voice ?? this.side.voice, speed: options.speed ?? this.side.speed };
+    const base = { model: this.side.model, input: text, voice: options.voice ?? this.side.voice, speed: options.speed ?? this.side.speed, ...this.extras(options) };
     const request = (format: string): SpeechRequest => ({
       url: endpoint(this.side, "speech"), key: this.#key, body: { ...base, response_format: format }, signal: options.signal, who: this.who,
     });

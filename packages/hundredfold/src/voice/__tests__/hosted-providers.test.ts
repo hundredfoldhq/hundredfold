@@ -752,6 +752,9 @@ describe("registry", () => {
     expect((await drain(synth(ming))).equals(audio)).toBe(true);
     expect(server.seen[0]!.url).toBe("/v1/audio/speech");
     expect(JSON.parse(server.seen[0]!.body.toString())).toMatchObject({ voice: "UK_George", response_format: "pcm" });
+    expect(JSON.parse(server.seen[0]!.body.toString())).not.toHaveProperty("emotion");
+    await drain(ming.synthesize("x", { language: "en", tone: "sad", signal: new AbortController().signal }));
+    expect(JSON.parse(server.seen[1]!.body.toString())).toMatchObject({ input: "x", emotion: "sad" });
     const broken = await httpServer((_request, res) => { res.writeHead(500); res.end(JSON.stringify({ error: { message: "Ming failed: FloatingPointError" } })); });
     const failing = createTtsProvider(resolve({ tts: { provider: "ming" }, ming: { baseUrl: broken.url } }));
     await expect(drain(synth(failing))).rejects.toThrow("the Ming server failed (HTTP 500): Ming failed: FloatingPointError");

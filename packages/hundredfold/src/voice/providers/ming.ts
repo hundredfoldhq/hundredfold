@@ -7,6 +7,10 @@ export class MingTtsProvider extends OpenAiCompatibleTtsProvider {
   protected override readonly who = "the Ming server";
   private lastTurn: Promise<void> = Promise.resolve();
 
+  protected override extras({ tone }: TtsSynthesisOptions): Record<string, string> {
+    return tone ? { emotion: tone } : {};
+  }
+
   /**
    * One sentence at a time, in the order they were asked for. The server makes one at a time too, and takes whichever
    * reaches it first: when a whole reply arrives at once, its first two sentences are asked for together, and the first

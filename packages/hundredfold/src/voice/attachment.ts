@@ -452,6 +452,7 @@ export class VoiceAttachment {
     switch (payload.type) {
       case "text": return this.voice.onText(content, false);
       case "text_snapshot": return this.voice.onText(content, true);
+      case "tone": return this.voice.onTone(content);
       case "tool_use": return this.onToolUse(payload);
       case "tool_update": return this.voice.onToolInput(stringOf(payload.toolId), stringOf(payload.toolName), toolSummary(payload.toolName, payload.toolDetail));
       case "tool_result": return this.voice.onToolResult(stringOf(payload.toolId));

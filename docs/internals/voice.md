@@ -202,6 +202,8 @@ voice:
 - `ming_engine.py` runs the model. The released code makes about a quarter of a second of speech a second on a Quadro RTX 5000; this makes about two. Its docstring says how.
 - `ming_text.py` repairs the text first: it keeps "No." from being read as "number", and the tokenizer's own markers out of the prompt.
 - Each voice is a short clip the server makes once with Ming's built-in speaker and then clones for every sentence, so that all sentences sound like one person. Ming can also design a voice from a description, but it did not follow English ones reliably: the same request for a man gave a voice of anything from 125 to 276 Hz.
+- **Tones.** With Ming speaking, the first turn's voice instructions say that `[tone:happy]` (or `sad`, `angry`, `surprised`, `fearful`, `disgusted`) in front of a sentence has that one sentence spoken that way. `shared/tone-tags.ts` takes every tag out of what an engine writes, on every engine run and every transcript sync, whichever provider speaks: the instructions stay in the conversation, so a typed turn later on can carry tags too. In its place the stream gets a `tone` delta, which only the voice pipeline reads; it reaches the server as `emotion`. A tag in code is left alone. An engine that streams nothing and answers all at once is spoken plainly.
+- For a tone, Ming gets the voice's speaker embedding and not its clip: with the clip it copies the clip's manner and ignores the tone. It then speaks up to 12 dB quieter, so the engine levels that sentence to the clip's loudness as it is made.
 - Ming sometimes ends a fragment at once, in silence. The engine draws it again.
 
 ### Voice activity detection with a hosted provider

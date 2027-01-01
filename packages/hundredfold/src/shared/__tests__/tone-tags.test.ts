@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import type { EngineRunOpts, StreamDelta } from "../types.js";
+import { hidingToneTags, withoutToneTags } from "../tone-tags.js";
+
+/** What a view and the voice pipeline get from a reply written in chunks of `size`. */
+function stream(text: string, size: number): { shown: string; order: string[] } {
+  const got: StreamDelta[] = [];
+  const { opts, finish } = hidingToneTags({ prompt: "", cwd: "", onStream: (delta) => got.push(delta) } as EngineRunOpts);
+  for (let i = 0; i < text.length; i += size) opts.onStream!({ type: "text", content: text.slice(i, i + size) });
+  finish();
+  const order: string[] = [];
+  for (const { type, content } of got) {
+    if (type === "tone") order.push(`<${content}>`);
+    else if (order.length > 0 && !order.at(-1)!.startsWith("<")) order[order.length - 1] += content;
+    else order.push(content);
+  }
+  return { shown: got.filter((delta) => delta.type === "text").map((delta) => delta.content).join(""), order };
+}
+
+describe("tone tags", () => {
+  const CASES: Array<[written: string, shown: string]> = [
+    ["[tone:happy] It worked! The rest is plain.", "It worked! The rest is plain."],
+    ["It broke. [tone:sad] I'm sorry.", "It broke. I'm sorry."],
+    ["It broke.[tone:sad] I'm sorry.", "It broke. I'm sorry."],
+    ["[tone:happy]\n\nIt worked.", "It worked."],
+    ["One.\n\n[Tone: Angry] Two.\n- [tone:sad] three", "One.\n\nTwo.\n- three"],
+    ["**[tone:happy] Done**", "**Done**"],
+    ["[tone:happy][tone:sad] Both.", "Both."],
+    ["An invented one: [tone:excited] wow.", "An invented one: wow."],
+  ];
+
+  it("come out of the text wherever they stand, however it is streamed", () => {
+    for (const [written, shown] of CASES) {
+      expect(withoutToneTags(written)).toBe(shown);
+      for (const size of [1, 2, 3, 7, written.length]) expect(stream(written, size).shown).toBe(shown);
+    }
+  });
+
+  it("leave alone what is not a tag, a tag being written about, and one never finished", () => {
+    for (const text of ["a [tone] b", "[to do] list", "x[t", "see [this](url)", "Write `[tone:happy]` first.", "```\n[tone:sad] x\n```\nEnd", "cut off [tone:hap"]) {
+      expect(withoutToneTags(text)).toBe(text);
+      for (const size of [1, 4]) expect(stream(text, size).shown).toBe(text);
+    }
+  });
+
+  it("are passed on in their place, for the voice", () => {
+    for (const size of [1, 5, 100]) expect(stream("Well. [tone:sad] It broke. [tone:happy] Fixed!", size).order).toEqual(["Well. ", "<sad>", "It broke. ", "<happy>", "Fixed!"]);
+  });
+
+  it("come out of a snapshot and a late answer too, and a tool call lets go of text held back", () => {
+    const got: StreamDelta[] = [];
+    const late: string[] = [];
+    const { opts } = hidingToneTags({ prompt: "", cwd: "", onStream: (d) => got.push(d), onLateRecovery: (l) => late.push(l.result) } as EngineRunOpts);
+    opts.onStream!({ type: "text_snapshot", content: "[tone:happy] Hi. [ton" });
+    opts.onStream!({ type: "text_snapshot", content: "[tone:happy] Hi. [tone:sad] Bye." });
+    opts.onStream!({ type: "text", content: " See [" });
+    opts.onStream!({ type: "tool_use", content: "", toolName: "Bash" });
+    opts.onLateRecovery!({ result: "[tone:sad] Late.", sessionId: "s" });
+    expect(got.map((d) => `${d.type}:${d.content}`)).toEqual(["text_snapshot:Hi. ", "text_snapshot:Hi. Bye.", "text: See ", "text:[", "tool_use:"]);
+    expect(late).toEqual(["Late."]);
+  });
+});

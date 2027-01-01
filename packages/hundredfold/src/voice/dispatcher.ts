@@ -264,7 +264,8 @@ export class Dispatcher {
     const style = (this.options.deps.config() ?? this.options.config).stylePrompt;
     // Set before and empty now: the earlier directions sit in the engine's history and must be told to go.
     const styleCleared = !full && style === "" && this.styleSent !== "";
-    const envelope = buildVoiceEnvelope({ text, prompt: this.options.config.prompt, style, styleCleared, full, notes });
+    const tones = this.options.config.tts.provider === "ming";
+    const envelope = buildVoiceEnvelope({ text, prompt: this.options.config.prompt, style, styleCleared, full, notes, tones });
     if (envelope) {
       this.promptSent = true;
       this.promptEngine = engineName;

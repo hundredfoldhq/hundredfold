@@ -18,6 +18,7 @@ const deltaTypes = new Set<GatewayEventMap["session:delta"]["type"]>([
   "error",
   "context",
   "block",
+  "tone",
 ])
 
 export function isRecord(value: unknown): value is WireRecord {

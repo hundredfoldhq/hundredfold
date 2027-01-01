@@ -16,6 +16,7 @@ import { withoutBoardReminder } from "../sessions/turn/board-reminder.js";
 import { withoutPauseNotice } from "../sessions/pause-notice.js";
 import { withoutLeftBackgroundNote } from "../sessions/left-background-tasks.js";
 import { withoutVoiceEnvelope } from "../voice/envelope.js";
+import { withoutToneTags } from "../shared/tone-tags.js";
 import { isCatchUpFraming } from "../sessions/turn/catch-up-framing.js";
 import { isRelayedMessage } from "../sessions/turn/sync-transcript.js";
 
@@ -149,7 +150,7 @@ function readTranscriptEntry(obj: any): TranscriptRead | null {
     // behind the left-background note: all of it is the gateway's.
     if (isCatchUpFraming(bare)) return "framed";
     content = withoutVoiceEnvelope(withoutInterruptedPrompts(bare));
-  }
+  } else content = withoutToneTags(content);
   if (!content.trim()) return null;
   // An app's message sits behind the same wrappers as any prompt, so it is looked for once they are off.
   if (obj.type === "user" && isAppMessagePrompt(content.trim())) return "framed";
@@ -376,7 +377,7 @@ function upgradeTruncatedRows(persisted: SessionMessage[], entries: TranscriptTa
  * yet flushed belongs to the turn being synced.
  */
 function withUnflushedStopText(entries: TranscriptTailEntry[], payload?: HookPayload): TranscriptTailEntry[] {
-  const hookText = String(payload?.last_assistant_message ?? "").trim();
+  const hookText = withoutToneTags(String(payload?.last_assistant_message ?? "")).trim();
   if (!hookText) return entries;
   if (entries.some((e) => e.role === "assistant" && contentCompatible(e.content, hookText))) return entries;
   const now = new Date();
@@ -459,7 +460,7 @@ export function syncExternalTurn(
     // Transcript missing/unreadable. Better than dropping the turn: persist the
     // assistant text straight from the hook payload (no user prompt available)
     // and advance the anchor to now so a redelivered Stop can't duplicate it.
-    const hookText = String(payload?.last_assistant_message ?? "").trim();
+    const hookText = withoutToneTags(String(payload?.last_assistant_message ?? "")).trim();
     if (!hookText) return 0;
     // Anchor can't dedup this path (no transcript timestamps) — guard against a
     // redelivered Stop by comparing against the newest persisted message.

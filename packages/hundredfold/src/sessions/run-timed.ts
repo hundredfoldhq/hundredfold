@@ -1,6 +1,7 @@
 import type { Engine, EngineResult, EngineRunOpts } from "../shared/types.js";
 import { runAccountOf } from "./run-account.js";
 import { runIfHeld } from "./held/central.js";
+import { hidingToneTags, withoutToneTags } from "../shared/tone-tags.js";
 
 /** An engine to call, with its name when it has one: the name is what the login the run is on is worked out from. */
 type TimedEngine = Pick<Engine, "run"> & Partial<Pick<Engine, "name">>;
@@ -13,12 +14,17 @@ type TimedEngine = Pick<Engine, "run"> & Partial<Pick<Engine, "name">>;
  * It puts the login the run is on there too (`login`), worked out from the options the engine is called with: what the
  * usage ledger keeps as the turn's account. It is read here, not from the session when the turn is recorded, because a
  * usage limit moves a session to another login in between.
+ *
+ * The tags a spoken reply carries for the speech provider come off here as well, before anything stores or shows it.
  */
 export async function runTimed(engine: TimedEngine, opts: EngineRunOpts): Promise<EngineResult> {
   const login = engine.name ? runAccountOf(engine.name, opts) : undefined;
   const startedAt = Date.now();
   // A held session's turn is held to the gateway's own tools however it is reached (sessions/held/central.ts).
-  const result = (await runIfHeld(engine.name, opts, (held) => engine.run(held))) ?? (await engine.run(opts));
+  const shown = hidingToneTags(opts);
+  const result = (await runIfHeld(engine.name, shown.opts, (held) => engine.run(held))) ?? (await engine.run(shown.opts));
+  shown.finish();
+  if (result.result) result.result = withoutToneTags(result.result);
   result.runMs = Math.max(0, Date.now() - startedAt);
   if (login) result.login = login;
   return result;

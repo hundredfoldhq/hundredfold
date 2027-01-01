@@ -83,6 +83,35 @@ class StreamResampler:
         return out
 
 
+class Leveller:
+    """Brings speech to one loudness as it is made. Ming speaks with an emotion up to 12 dB quieter than without one, which
+    next to plain sentences sounds like someone stepping away from the microphone."""
+
+    # Until there is enough speech to measure, take it to be as much quieter as it is on average, with this much weight.
+    FRAME, PRIOR_FRAMES, PRIOR_GAIN, MAX_GAIN, PEAK = 882, 10, 1.5, 4.0, 0.95
+
+    def __init__(self, target: float) -> None:
+        self.target, self.gain = target, None
+        self.energy, self.frames, self.loudest = (target / self.PRIOR_GAIN) ** 2 * self.PRIOR_FRAMES, self.PRIOR_FRAMES, 0.0
+
+    @classmethod
+    def voiced(cls, audio: torch.Tensor, loudest: float = 0.0) -> torch.Tensor:
+        """The power of each 20 ms that has speech in it."""
+        power = audio[: audio.numel() // cls.FRAME * cls.FRAME].view(-1, cls.FRAME).pow(2).mean(1)
+        return power[power > max(loudest, power.max().item() if power.numel() else 0.0) * 0.01]
+
+    def push(self, audio: torch.Tensor) -> torch.Tensor:
+        power = self.voiced(audio, self.loudest)
+        if power.numel():
+            self.loudest = max(self.loudest, power.max().item())
+            self.energy, self.frames = self.energy + power.sum().item(), self.frames + power.numel()
+        ceiling = self.PEAK / max(audio.abs().max().item(), 1e-4)
+        gain = min(max(self.target / (self.energy / self.frames) ** 0.5, 1.0), self.MAX_GAIN, ceiling)
+        start = gain if self.gain is None else min(self.gain, ceiling)
+        self.gain = gain
+        return audio * torch.linspace(start, gain, audio.numel())
+
+
 def pcm16(audio: torch.Tensor) -> bytes:
     return (audio.clamp(-1, 1) * 32767).round().to(torch.int16).numpy().tobytes()
 
@@ -105,6 +134,7 @@ class MingEngine:
         cfm.get_epss_timesteps = lambda n, device, dtype: table
         self.tts = MingTTS(model_dir, text_normalization=_has_pynini())
         self.model, self.device, self.voice_dir = self.tts.model, self.tts.device, voice_dir
+        self.loudness: dict[str, float] = {}
         self.markers = self.model.tokenizer.get_added_vocab()
         normalize = self.tts._normalize_fragment  # called once Markdown is gone
         self.tts._normalize_fragment = lambda text, language=None: normalize(keep_no(without_markers(text, self.markers)), language)
@@ -319,15 +349,27 @@ class MingEngine:
         os.replace(partial, path)
         return path
 
+    def _loudness(self, reference: str) -> float:
+        if reference not in self.loudness:
+            self.loudness[reference] = Leveller.voiced(torchaudio.load(reference)[0][0]).mean().sqrt().item()
+        return self.loudness[reference]
+
     @torch.inference_mode()
-    def speak(self, text: str, voice: str) -> Iterator[bytes]:
-        """PCM16LE mono at SAMPLE_RATE, as it is made. `voice` is one of the server's VOICES."""
+    def speak(self, text: str, voice: str, emotion: str | None = None) -> Iterator[bytes]:
+        """PCM16LE mono at SAMPLE_RATE, as it is made. `voice` is one of the server's VOICES, `emotion` a value of its EMOTIONS."""
         reference = self._reference(voice)
-        request = self.request("TTS", text=text, prompt_wav_path=reference, prompt_text=REFERENCE_TEXT, use_spk_emb=True)
         prompt_latent, speaker = self.tts.prepare_prompt(reference, True)
+        level = None
+        if emotion:
+            # With the clip in front of it Ming copies the clip's manner and ignores the emotion, so the voice comes from its
+            # speaker embedding alone.
+            request = {**self.request("EMOTION", text=text, controls={"emotion": emotion}, prompt_wav_path=reference, use_spk_emb=True), "prompt_text": None}
+            prompt_latent, level = None, Leveller(self._loudness(reference))
+        else:
+            request = self.request("TTS", text=text, prompt_wav_path=reference, prompt_text=REFERENCE_TEXT, use_spk_emb=True)
         resampler = StreamResampler()
         for wave in self._speak(request, prompt_latent, speaker):
-            out = resampler.push(wave)
+            out = resampler.push(level.push(wave) if level else wave)
             if out.numel():
                 yield pcm16(out)
         out = resampler.push(torch.empty(0), last=True)

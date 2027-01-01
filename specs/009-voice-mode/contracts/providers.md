@@ -28,7 +28,7 @@ export interface SttProvider {
   close?(): void;
 }
 
-export interface TtsSynthesisOptions { voice?: string; speed?: number; language: string; signal: AbortSignal }
+export interface TtsSynthesisOptions { voice?: string; speed?: number; language: string; tone?: Tone; signal: AbortSignal }
 
 export interface TtsProvider {
   readonly id: string;

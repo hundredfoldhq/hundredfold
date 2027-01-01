@@ -6,6 +6,7 @@
  * What is never spoken: fenced code, table rows, paths, links, ids, markdown
  * marks (the last three by `toSpeakable`). It stays in the chat as text.
  */
+import { TONES, type Tone } from "../shared/tone-tags.js";
 import { toSpeakable } from "./speakable.js";
 
 /** A sentence ends at a terminator followed by space, or at a line break (as `splitTtsSentences`). */
@@ -16,6 +17,17 @@ const MAX_UNBROKEN = 280;
 const TABLE_ROW = /^\s*\|.*\|\s*$|^[\s|:+-]{3,}$/;
 const LIST_MARKER = /^[ \t]*(?:[-*•]|\d+[.)])\s+/;
 const PATH_TOKEN = /(?<![\w])(?:~|\.{0,2})(?:\/[\w.@+~-]+){2,}\/?|(?<![\w/])[\w.-]+(?:\/[\w.@+-]+)+\.[A-Za-z0-9]{1,8}\b/g;
+
+/** A tone travels in the text as one private-use character, so it stays with its sentence however the text is cut. */
+const TONE_MARK_BASE = 0xe000;
+const TONE_MARK = new RegExp(`[\\u{${TONE_MARK_BASE.toString(16)}}-\\u{${(TONE_MARK_BASE + TONES.length - 1).toString(16)}}]`, "gu");
+
+/** A sentence from the splitter as its words and the tone they were given: the first, when there are several. */
+export function takeTone(sentence: string): { text: string; tone?: Tone } {
+  const [mark] = sentence.match(TONE_MARK) ?? [];
+  if (!mark) return { text: sentence };
+  return { text: sentence.replace(TONE_MARK, "").trim(), tone: TONES[mark.charCodeAt(0) - TONE_MARK_BASE] };
+}
 
 /** A fence opener or closer. */
 function isFence(line: string): boolean {
@@ -55,6 +67,11 @@ export class SpeakableSplitter {
     return this.cut(false);
   }
 
+  /** What is pushed next is said in this tone, up to the end of its sentence, which {@link takeTone} reads it from. */
+  tone(tone: Tone): void {
+    this.tail += String.fromCharCode(TONE_MARK_BASE + TONES.indexOf(tone));
+  }
+
   /** The reply ended: what is left is spoken as it is. */
   flush(): string[] {
     if (this.tail) this.takeLine(this.tail);
@@ -67,7 +84,7 @@ export class SpeakableSplitter {
 
   /** Whether text is held that has not yet made a sentence. */
   hasPending(): boolean {
-    return this.pending.trim() !== "" || this.tail.trim() !== "";
+    return takeTone(this.pending + this.tail).text.trim() !== "";
   }
 
   /** Forget everything held, as a barge-in does to a reply nobody will hear the rest of. */

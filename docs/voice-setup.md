@@ -125,6 +125,10 @@ On that machine you need:
 
 To go back, choose the other one. Each keeps its own settings. Listening is set up separately, as before.
 
+With Ming, the agent can say a sentence happily, sadly, angrily, or as if surprised, afraid or disgusted, where that fits. You do
+not have to set anything. The agent writes a tag such as `[tone:happy]` in front of the sentence, and Hundredfold takes it out
+before the reply is shown or saved. To hear more or less of it, say so in **Voice style**.
+
 Ming speaks English and Chinese, at its own pace: **Speaking speed** does not apply to it. It makes one sentence at a time, so
 several people talking at once wait for each other.
 

@@ -21,13 +21,14 @@ def body(**fields) -> bytes:
 
 class ParseSpeech(unittest.TestCase):
     def test_takes_what_the_gateway_sends(self):
-        self.assertEqual(ms.parse_speech(body(input=" Hello. ", model="ming-3.0-tts-0.5b", speed=1)), ("Hello.", "US_Emma"))
+        self.assertEqual(ms.parse_speech(body(input=" Hello. ", model="ming-3.0-tts-0.5b", speed=1)), ("Hello.", "US_Emma", None))
+        self.assertEqual(ms.parse_speech(body(emotion="sad")), ("Hello.", "US_Emma", "sad"))
 
     def test_says_what_is_wrong(self):
         for bad, message in (
             (b"{", "not JSON"), (b"[]", "JSON object"), (body(input="  "), "input must be"), (body(input=3), "input must be"),
             (body(input="x" * 5000), "at most 4096"), (body(voice="../../etc"), "voice must be"), (body(voice=["US_Emma"]), "voice must be"),
-            (body(response_format="mp3"), "response_format"),
+            (body(response_format="mp3"), "response_format"), (body(emotion="bored"), "emotion must be"), (body(emotion=["sad"]), "emotion must be"),
         ):
             with self.subTest(message=message), self.assertRaisesRegex(ms.BadRequest, message):
                 ms.parse_speech(bad)
@@ -50,7 +51,7 @@ class Serving(unittest.TestCase):
     def test_sends_sound_before_the_rest_is_made(self):
         heard = threading.Event()
 
-        def speak(text, voice):
+        def speak(text, voice, emotion):
             yield b"\x01\x02"
             self.assertTrue(heard.wait(10))
             yield b"\x03\x04"
@@ -62,16 +63,16 @@ class Serving(unittest.TestCase):
         self.assertEqual(reply.read(), b"\x03\x04")
 
     def test_a_failure_before_any_sound_is_an_error(self):
-        def fails(text, voice):
+        def fails(text, voice, emotion):
             raise FloatingPointError("secret detail")
             yield b""
 
-        for speak, message in ((fails, "Ming failed: FloatingPointError"), (lambda text, voice: iter(()), "Ming made no sound for this text")):
+        for speak, message in ((fails, "Ming failed: FloatingPointError"), (lambda text, voice, emotion: iter(()), "Ming made no sound for this text")):
             reply = self.post(self.serve(speak))
             self.assertEqual((reply.status, json.loads(reply.read())["error"]["message"]), (500, message))
 
     def test_a_failure_part_way_does_not_look_like_the_end(self):
-        def speak(text, voice):
+        def speak(text, voice, emotion):
             yield b"\x01\x02"
             raise FloatingPointError
 
@@ -81,7 +82,7 @@ class Serving(unittest.TestCase):
     def test_stops_making_speech_when_the_caller_hangs_up_and_serves_the_next(self):
         stopped = threading.Event()
 
-        def speak(text, voice):
+        def speak(text, voice, emotion):
             if text == "Short.":
                 yield b"\x05\x06"
                 return
@@ -101,7 +102,7 @@ class Serving(unittest.TestCase):
         self.assertEqual(self.post(port, body(input="Short.")).read(), b"\x05\x06")
 
     def test_refuses_a_body_that_is_too_large(self):
-        port = self.serve(lambda text, voice: iter(()))
+        port = self.serve(lambda text, voice, emotion: iter(()))
         caller = socket.create_connection(("127.0.0.1", port), timeout=10)
         self.addCleanup(caller.close)
         caller.sendall(b"POST /v1/audio/speech HTTP/1.1\r\nHost: x\r\nContent-Length: 99999999\r\n\r\n")

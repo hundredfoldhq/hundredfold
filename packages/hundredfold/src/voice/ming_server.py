@@ -32,6 +32,8 @@ from typing import Any, Callable, Iterator
 
 DEFAULT_PORT = 8791
 VOICES = ("US_Emma", "UK_George", "UK_Charlotte")
+# What a request may ask for in `emotion`, and the words Ming was trained on for each.
+EMOTIONS = {"happy": "高兴", "sad": "悲伤", "angry": "愤怒", "surprised": "惊讶", "fearful": "恐惧", "disgusted": "厌恶"}
 MAX_BODY_BYTES = 64 * 1024
 MAX_INPUT_CHARS = 4096
 
@@ -52,8 +54,8 @@ class BadRequest(Exception):
     """What is wrong with the request, in words the caller can show."""
 
 
-def parse_speech(body: bytes) -> tuple[str, str]:
-    """The text and the voice of a speech request."""
+def parse_speech(body: bytes) -> tuple[str, str, str | None]:
+    """The text, the voice and the emotion, if any, of a speech request."""
     try:
         request = json.loads(body)
     except ValueError:
@@ -67,15 +69,18 @@ def parse_speech(body: bytes) -> tuple[str, str]:
         raise BadRequest(f"input must be at most {MAX_INPUT_CHARS} characters")
     if voice not in VOICES:
         raise BadRequest(f"voice must be one of {', '.join(VOICES)}")
+    emotion = request.get("emotion")
+    if emotion is not None and emotion not in tuple(EMOTIONS):
+        raise BadRequest(f"emotion must be one of {', '.join(EMOTIONS)}")
     if request.get("response_format") != "pcm":
         raise BadRequest("response_format must be pcm")
-    return text.strip(), voice
+    return text.strip(), voice, emotion
 
 
 class SpeechServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], speak: Callable[[str, str], Iterator[bytes]]) -> None:
+    def __init__(self, address: tuple[str, int], speak: Callable[[str, str, str | None], Iterator[bytes]]) -> None:
         super().__init__(address, Handler)
         self.speak = speak
         self.turn = threading.Lock()
@@ -88,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/health":
-            self._json(200, {"status": "ok", "voices": VOICES})
+            self._json(200, {"status": "ok", "voices": VOICES, "emotions": tuple(EMOTIONS)})
         else:
             self._json(404, {"error": {"message": "not found"}})
 
@@ -104,12 +109,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/v1/audio/speech":
             return self._json(404, {"error": {"message": "not found"}})
         try:
-            text, voice = parse_speech(body)
+            request = parse_speech(body)
         except BadRequest as error:
             return self._json(400, {"error": {"message": str(error)}})
         with self.server.turn:
             if not self._caller_gone():
-                self._stream(self.server.speak(text, voice))
+                self._stream(self.server.speak(*request))
 
     def _stream(self, audio: Iterator[bytes]) -> None:
         """Nothing is promised until there is sound, so a failure before then is still a 500."""
@@ -234,7 +239,11 @@ def main() -> None:
     for voice in VOICES:  # makes each voice's clip on the first run, and warms the model on every run
         for _ in engine.speak("Ready when you are.", voice):
             pass
-    server = SpeechServer((options.host, options.port), engine.speak)
+
+    def speak(text: str, voice: str, emotion: str | None) -> Iterator[bytes]:
+        return engine.speak(text, voice, EMOTIONS[emotion] if emotion else None)
+
+    server = SpeechServer((options.host, options.port), speak)
     print(f"Ming is ready on http://{options.host}:{options.port}", flush=True)
     try:
         server.serve_forever()
