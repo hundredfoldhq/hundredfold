@@ -11,6 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
+import { memoryOn } from "../shared/memory-config.js";
+import { copyPinnedTodo } from "../memory/pin.js";
+import { memoryAfterCompaction } from "../memory/told.js";
+import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.js";
 import { notesOn } from "../shared/notes-config.js";
 import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
 import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
@@ -178,12 +182,14 @@ import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { refuseNoteCreate, refuseNoteUpdate } from "./department-scope/open-note-writes.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
-import { handOnNoteMarks, recordReceived } from "./private-mark-recorder.js";
-import { copyMarks, inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
+import { recordReceived } from "./private-mark-recorder.js";
+import { handOver } from "./hand-over.js";
+import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { FileAccess } from "../calendar/privacy/file-access.js";
 import { recordFilesGiven } from "../sessions/file-chats.js";
@@ -326,6 +332,7 @@ import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js"
 import { behindSession, behindStart, joinNoteBehind, NOTE_UNRECORDED, recordNoteStarter, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
 import { noteBehindTodos, peopleBehindChat } from "../notes/human/chat-people.js";
 import { behindCaller, behindRequestOf, noteBehindCaller, noteBehindRequest, starterOfCaller, writersOfCaller, writersOfRequest } from "./starter.js";
+import { namedSessionOf, withNamedSession } from "./named-session.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -739,7 +746,8 @@ function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: Api
     return { kind: "person", slot: memberIdentity(person.userId), operator: accountStandsForOperator(db, person.userId), owner: true, actor };
   }
   if (standsForNobody(db, person)) return undefined;
-  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, owner: true, actor, ...(person.kind === "gateway" ? { gateway: true } : {}) };
+  const namedSession = namedSessionOf(req.headers, context.gatewayAuthToken);
+  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, owner: true, actor, ...(person.kind === "gateway" ? { gateway: true } : {}), ...(namedSession ? { namedSession } : {}) };
 }
 
 /** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */
@@ -923,14 +931,14 @@ function scopedGateDeps(req: HttpRequest, context: ApiContext): ScopedGateDeps {
 function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRequest["headers"], context: ApiContext) {
   const request = scopedCallerRequest(requestOrHeaders);
   const headers = scopedCallerHeaders(requestOrHeaders);
-  return resolveCallerIdentity(headers, {
+  return withNamedSession(resolveCallerIdentity(headers, {
     sessionExists: (sessionId) => !!getSession(sessionId),
     verifySessionCapability,
     requireCapability: true,
     operatorAuthenticated:
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
-  });
+  }), headers, context.gatewayAuthToken);
 }
 
 /** `behindOfWrite` for notes. */
@@ -1675,6 +1683,9 @@ export async function handleApiRequest(
     const hundredfoldHome = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
 
     const identifiedCaller = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
+    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome };
+    // A memory route says how a session identifies itself where the gateway's own refusal would not (memory/routes.ts).
+    if (identifiedCaller && refuseUnverifiedMemoryCaller(req, res, { method, pathname }, memoryDeps)) return;
     if (identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) {
       return;
     }
@@ -1692,8 +1703,8 @@ export async function handleApiRequest(
     hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context), (id) => hasGatewayBearerAuth(req.headers, context.gatewayAuthToken) && claimedDeliveryInto(req.headers, id));
     filterPrivateReplies(res, { method, pathname: url.pathname, url }, () => requestVisibility(req, context));
     pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
-    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
-    if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
+    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts), one the gateway's token only names included.
+    if (identifiedCaller || namedSessionOf(req.headers, context.gatewayAuthToken)) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
     if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
     pathname = url.pathname;
@@ -1739,11 +1750,14 @@ export async function handleApiRequest(
       || matchRoute("/api/work-items/:id/deadline-fixes", pathname))
       && await handleCalendarApi(req, res, { method, pathname, url }, calendarDeps(req, res, context))) return;
 
+    if (await handleMemoryApi(req, res, { method, pathname }, memoryDeps)) return;
+
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();
       return json(res, {
         notesEnabled: notesOn(config),
         calendarEnabled: calendarOn(config),
+        memoryEnabled: memoryOn(config),
         workGrantsEnabled: workGrantsOn(config),
       });
     }
@@ -2234,8 +2248,10 @@ export async function handleApiRequest(
       if (typeof body.title !== "string") return badRequest(res, "title is required and must be a string");
       if (body.body !== undefined && typeof body.body !== "string") return badRequest(res, "body must be a string");
       if (body.folder !== undefined && typeof body.folder !== "string") return badRequest(res, "folder must be a string");
-      const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
+      const caller = resolveScopedWriteCallerIdentity(req, context);
+      const chat = agentNotesFor(context, caller);
       if (chat && meansPeople(body.folder)) return await createForAgent(res, chat, { title: body.title, body: body.body ?? "", folder: body.folder as string });
+      if (refuseNoteCreate(res, context.getConfig(), caller, { title: body.title, folder: typeof body.folder === "string" ? body.folder : "" })) return;
       const result = createNote({
         title: body.title,
         ...(typeof body.body === "string" ? { body: body.body } : {}),
@@ -2261,11 +2277,13 @@ export async function handleApiRequest(
       if (body.title === undefined && body.body === undefined && body.append === undefined) {
         return badRequest(res, "at least one of title, body, or append is required");
       }
-      const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
+      const caller = resolveScopedWriteCallerIdentity(req, context);
+      const chat = agentNotesFor(context, caller);
       if (chat && isPeoplePath(body.path)) {
         const { path, expectedRevision, title, body: text, append } = body as Record<string, string>;
         return await updateForAgent(res, chat, { path: path!, expectedRevision: expectedRevision!, title, body: text, append });
       }
+      if (refuseNoteUpdate(res, context.getConfig(), caller, body.path)) return;
       const result = updateNote({
         path: body.path,
         expectedRevision: body.expectedRevision,
@@ -2464,6 +2482,8 @@ export async function handleApiRequest(
         if (!trimmed) return badRequest(res, "title must not be empty");
         updates.title = trimmed.slice(0, 200);
       }
+      // A title is words in the chat: it takes the marks of the session that gives it, where the token names one.
+      const write = () => handOver(resolveScopedWriteCallerIdentity(req, context), () => updateSession(session.id, updates), (written) => [updates.title === undefined ? undefined : written?.id]);
       const fallbackPatch = parseFallbackModePatch(body.fallbackMode);
       if (!fallbackPatch.ok) return badRequest(res, fallbackPatch.error);
       if (fallbackPatch.mode !== undefined) updates.fallbackMode = fallbackPatch.mode;
@@ -2505,7 +2525,7 @@ export async function handleApiRequest(
       // A session balanced onto its own login, sent to it unbalanced: the pick goes with whatever else the request changes.
       if (moved.kind === "none" && moved.transportMeta) updates.transportMeta = moved.transportMeta;
       if (moved.kind === "switched") {
-        const switched = Object.keys(updates).length > 0 ? updateSession(params.id, updates) ?? moved.session : moved.session;
+        const switched = Object.keys(updates).length > 0 ? write() ?? moved.session : moved.session;
         context.emit("session:updated", { sessionId: params.id });
         return json(res, withFallbackView(serializeSessionResponse(switched, context), switched, context));
       }
@@ -2530,7 +2550,7 @@ export async function handleApiRequest(
         if (patch.updates?.effortLevel !== undefined) updates.effortLevel = patch.updates.effortLevel;
       }
       if (Object.keys(updates).length === 0) return badRequest(res, "no valid fields to update");
-      const updated = updateSession(params.id, updates);
+      const updated = write();
       if (!updated) return notFound(res);
       context.emit("session:updated", { sessionId: params.id });
       const cascade = cascadePlan.run?.();
@@ -2687,6 +2707,7 @@ export async function handleApiRequest(
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
         copyMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, all its marks, though not its Todo link
+        copyPinnedTodo(initDb(), params.id, newSession.id); // and so follows the same Todo's rules for memory
         // The copy has everybody behind its source, and whoever copied it (call C85).
         recordCopy(initDb(), params.id, newSession.id, behindOfWrite(req, context), noteBehindOfWrite(req, context));
         recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), source.employee));
@@ -2732,7 +2753,7 @@ export async function handleApiRequest(
       }
     }
 
-    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, { behind: () => behindOfWrite(req, context), noteBehind: () => noteBehindOfWrite(req, context) })) return;
+    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, { behind: () => behindOfWrite(req, context), noteBehind: () => noteBehindOfWrite(req, context), caller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
 
     // POST /api/sessions/bulk-delete
     if (method === "POST" && pathname === "/api/sessions/bulk-delete") {
@@ -4458,16 +4479,21 @@ export async function handleApiRequest(
       const project = projectBrief(workItem.id);
       const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
       const taskWriter = delegationCaller.kind === "session" ? delegationCaller.callerId : undefined;
-      const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, taskWriter, told: () => noteBehindCaller(initDb(), req, context, delegationWorkItemCaller), workItem, employeeName, engineName, delegateEmployee, roster, title };
+      const announcement = {
+        context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title,
+        taskWriter, told: () => noteBehindCaller(initDb(), req, context, delegationWorkItemCaller),
+        caller: delegationCaller,
+        mayTell: (manager: Session) => delegationCaller.kind !== "session" || mayMessageSession(requestVisibility(req, context), manager),
+      };
       if (reused && employeeName) {
         try {
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
           const landingClaim = claim;
-          initDb().transaction(() => {
+          handOver(delegationCaller, () => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
             // What the delegator wrote and attached marks that session before the brief is stored there.
-            const briefed = handOnDelegation(taskWriter, delegatorSession?.id, reused);
+            const briefed = handOnDelegation(delegatorSession?.id, reused);
             new FileAccess(requestVisibility(req, context)).markGiven(attachments, reused.id);
             landInLiveSession({
               workItem, session: briefed, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
@@ -4476,7 +4502,7 @@ export async function handleApiRequest(
               behind: behindCaller(initDb(), req, context, delegationWorkItemCaller),
               noteBehind: noteBehindCaller(initDb(), req, context, delegationWorkItemCaller),
             });
-          })();
+          }, () => [reused.id]);
         } catch (linkErr) {
           claim.release();
           return json(res, { error: `delegation into session ${reused.id} failed: ${linkErr instanceof Error ? linkErr.message : linkErr}`, workItemId: workItem.id }, 500);
@@ -4538,15 +4564,15 @@ export async function handleApiRequest(
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
           }, { ...selection, ...(primary?.ownLogin ? { ownLogin: true } : {}) })),
         });
-        session = initDb().transaction(() => {
+        session = handOver(delegationCaller, () => {
           const created = createDelegate();
           if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
           // The task, in its title and first message, is the caller's words: the row is written with their marks or not at all.
           if (taskWriter) recordNoteStarter(initDb(), created.id, taskWriter); // it may name another chat as the parent
-          const briefedDelegate = handOnDelegation(taskWriter, delegatorSession?.id, created);
+          const briefedDelegate = handOnDelegation(delegatorSession?.id, created);
           new FileAccess(requestVisibility(req, context)).markGiven(attachments, created.id);
           return briefedDelegate;
-        })();
+        }, (created) => [created.id]);
         recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
@@ -4727,12 +4753,10 @@ export async function handleApiRequest(
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
-        onCreated: (id) => {
+        onCreated: (id) => handOver(spawnCaller, () => {
           access.markGiven(attachments, id);
-          if (spawnCaller.kind !== "session") return;
-          inheritNoteMarks(initDb(), spawnCaller.callerId, id);
-          recordNoteStarter(initDb(), id, spawnCaller.callerId); // it may name another chat as the parent
-        },
+          if (spawnCaller.kind === "session") recordNoteStarter(initDb(), id, spawnCaller.callerId); // it may name another chat as the parent
+        }, () => [id]),
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);
@@ -5128,7 +5152,6 @@ export async function handleApiRequest(
         queuePaused: () => context.sessionManager.getQueue().isPaused(pausableKey),
       });
       const boundaryEngine = boundaryInterrupt && isBoundaryInterruptibleEngine(engine) ? engine : undefined;
-      handOnNoteMarks(res); // Nothing below refuses the words.
       if (shouldInterruptRunningTurn) supersedeRunningTurn(session);
 
       // Persist the message immediately. For notifications, store the clean
@@ -5187,8 +5210,8 @@ export async function handleApiRequest(
         // taken back, and the lane hands over to the head row. Nothing is cut off.
         if (runningAction === "promote" || runningAction === "steer") movePendingQueueItemToHead(sessionKey, queueItemId);
       } else {
-        const claim = claimIncomingTurn({
-          sessionId: session.id, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey, dedupeWindowMs: lateralDedupeWindowMs,
+        const claim = handOver(msgCaller, () => claimIncomingTurn({
+          sessionId: targetSessionId, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey, dedupeWindowMs: lateralDedupeWindowMs,
           content: isNotification ? displayMessage : prompt, media: userMedia, meta: notificationMeta, supersedes,
           // Whoever wrote it is behind the session from now on: the sender's own people, or the person in the app (call C85).
           written: (to) => recordWriters(
@@ -5196,7 +5219,7 @@ export async function handleApiRequest(
             msgCaller.kind === "session" ? behindSession(initDb(), msgCaller.callerId) : behindRequestOf(req, context),
             msgCaller.kind === "session" ? peopleBehindChat(initDb(), msgCaller.callerId) : noteBehindRequest(req, context),
           ),
-        });
+        }), (claimed) => [claimed.deduplicated ? undefined : targetSessionId]);
         supersededSend = claim.superseded;
         if (supersededSend?.outcome === "withdrawn" && supersededSend.messageId) {
           context.emit("queue:updated", { sessionId: session.id, sessionKey, withdrawnMessageId: supersededSend.messageId });
@@ -5821,7 +5844,7 @@ export async function handleApiRequest(
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from
       // the reply goes back into the conversation (sessions/turn/compaction-reminder.ts).
       // A tool call the policy let through is rewritten to run through a grant where the host wraps heavy commands.
-      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook);
+      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook, () => memoryAfterCompaction(context.getConfig(), hundredfoldSessionId));
       const reply = hookOutput ? { hookOutput } : sessionHookReply(hook, hookEmployee, { id: hundredfoldSessionId, held: isHeldSession(hundredfoldSessionId), engine: context.interactiveClaudeEngine });
       return json(res, { message: "ok", ...reply });
     }

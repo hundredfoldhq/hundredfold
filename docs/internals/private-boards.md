@@ -280,13 +280,21 @@ which lets an agent stop only what it spawned or delegated to.
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
-sends: a reply to its parent, a message, a spawn or a delegation. The mark decides who may read the session and what it
+sends: a reply to its parent, a message, a spawn, a delegation or a file pushed into another chat. The mark decides who may read the session and what it
 handed on, and nothing else:
 
 - the session, its transcript, files, queue and sockets are read by the board's members alone;
-- every session it messages, spawns or delegates to carries the board too, so is read by the same people;
+- every session it messages, spawns, delegates to or pushes a file into carries the board too, so is read by the same people.
+  A session told of a delegation (the delegate's manager, or a parent named to have the delegation card) takes the marks the
+  delegator or delegate had when it was told;
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
-  except the session it reports to and its own children.
+  except the session it reports to and its own children. Nor is a delegate's manager told in a chat the delegator may not
+  message; the Todo records the delegation instead.
+
+The mark is written with what is handed over, in one transaction (`gateway/hand-over.ts`), and before any live frame of it
+is sent. If the mark cannot be written, nothing is handed over; a request that is refused, or that hands nothing over,
+leaves no mark. A route that stores a session's words for another goes through `handOver`; what the gateway delivers by
+itself (a child's reply, a notice) is marked in the write that claims the delivery.
 
 **A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private
 board it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made
@@ -325,10 +333,15 @@ answers as for a file that was never there. That holds for a person and for a ca
 - A file is in the chat whose upload folder holds it (uploaded there, pushed there, or a picture a tool call returned), and in
   every chat it was given to since: on a message, a spawn or a delegation, or with a copy of the chat. The second kind is the
   `file_chats` table, written by a trigger on `messages`, so that no path that stores a message can forget it.
+- A file a session stores through `/api/files` is one of that session's own chat too, where that chat is closed to anybody:
+  it holds a private board, or is a scheduler run's or a member's. Naming another chat to store it in marks that chat as a
+  pushed file would, so the session must be able to push into it; a folder that names no chat is refused, and so is a custom
+  path for a second copy. Both are written before the file is (`gateway/stored-file-marks.ts`).
 - A file in several chats is open to whoever may read any one of them, and any of those owners may delete it.
-- A file in no chat is every owner's, as before. That is one uploaded and not yet sent, one stored without a chat, and one from
-  before the table that no message shows and no chat's folder holds: nothing says whose it is, and closing it would take it
-  from everybody.
+- A file in no chat is every owner's, as before. That is one a person uploaded and has not yet sent, one stored without a chat
+  by a person or by a session whose chat is open to everybody, and one from before the table that no message shows and no
+  chat's folder holds: nothing says whose it is, and closing it would take it from everybody. What counts as
+  stored by a session is said below, under calls from a session's shell.
 - Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
 - An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
   gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
@@ -339,6 +352,16 @@ answers as for a file that was never there. That holds for a person and for a ca
 - Upgrading fills the table once from the messages already there. An older gateway opens the database and ignores the table,
   and the trigger goes on recording under it. What only the newer code records (an agent's send, a copy's tool pictures) is missing
   for that time, which can keep such a file from the readers of the second chat and opens nothing.
+
+**Calls from a session's shell.** A session's instructions have every call it makes send the gateway's token with its
+caller-session header and capability, as its tools do, and every rule here then judges it as that session. A call with the token
+and `X-Hundredfold-Session-Id` only is the operator's in what it reads and may do, since nothing proves the name
+(`gateway/named-session.ts`). The name still closes. The session takes the marks of what the call is given, and of what a refused
+order on a calendar names. A chat takes the session's marks when the call stores or pushes a file into it, messages it now or for
+later, rewrites a message waiting in it, answers its question, gives it a title, delegates to it or starts it, and everybody
+behind the session is then behind a chat it writes a message, a file or an answer in. Two things keep the operator alone behind
+them, as the call is the operator's: a dispatch set for later, and whoever a new chat acts for. An answer on a Todo whose asker is
+gone is the Todo's, as a comment is, so a new chat its owner's agent is woken in takes no mark from it. A call with the token alone is the operator's.
 
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,
@@ -371,7 +394,10 @@ does not change, and none of its writes is held back at any time.
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
 no Todo. Someone put on a board, given another role on it or taken off it is told at once, on their own
 sockets and nobody else's, to read their boards and Todos again. The operator is told the same when a change to who owns a
-member's private board, or to an account, puts them on it or takes them off it. That message does not say which board.
+member's private board, or to an account, puts them on it or takes them off it. So is every owner who gains or loses a
+private board, or the ownership of one, when the operator's account is confirmed, handed over or unset in the app. That
+message does not say which board. The `hundredfold operator-account` command works on the database without the gateway, so
+an app that is open shows what it changed once it is reloaded; what each owner may read changes at once either way.
 
 Turning a board private or open again takes effect on the next request. While no board is private,
 none of the above does anything.

@@ -89,6 +89,8 @@ export type StartTodoDispatcherOptions = {
    * start that says nothing (the board walk, a sweep) reaches none.
    */
   by?: Starter;
+  /** The session whose words the brief of a person's own employee carries: its private marks go with them (FR-078). */
+  wordsOf?: string;
   /** Who asked for the start (`operator`, `session:<id>`, `board-walk`), recorded
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
    *  a hook session made. */
@@ -357,7 +359,7 @@ function personalWake(
   return {
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
     ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind, noteBehind: opts.noteBehind } : { noteBehind: opts.noteBehind }),
-    from: null, ...(opts.marksFrom ? { marksFrom: opts.marksFrom } : {}),
+    from: null, ...(opts.marksFrom ? { marksFrom: opts.marksFrom } : {}), ...(opts.wordsOf ? { wordsOf: opts.wordsOf } : {}),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
     message: personalPrompt(item, project, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };
@@ -386,7 +388,14 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
   if (claimed.state === "reused") return { ok: true, status: 200, body: claimed.body };
   if (claimed.state === "refused") return { ok: false, status: claimed.status, body: claimed.body, gatewayWords: true };
   const project = projectBrief(item.id);
-  const woke = wakeEmployeeOnTodo(context, personalWake(item, employee, project.paragraphs, opts));
+  let woke: ReturnType<typeof wakeEmployeeOnTodo>;
+  try {
+    woke = wakeEmployeeOnTodo(context, personalWake(item, employee, project.paragraphs, opts));
+  } catch (error) {
+    // A wake that could not be written started nothing: the next try is not refused for this one's claim.
+    claimed.claim.release();
+    throw error;
+  }
   if (!woke.ok) {
     claimed.claim.release();
     return { ok: false, status: 409, body: { error: woke.error, workItemId: item.id } };

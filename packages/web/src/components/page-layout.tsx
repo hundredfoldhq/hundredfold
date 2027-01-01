@@ -12,6 +12,7 @@ import { onOpenLiveStream } from "@/lib/live-stream-event"
 import { SearchOverlayProvider, useSearchOverlay, type SearchOverlayRequest } from "./search-overlay-context"
 import { CommandDispatcher } from "./command-dispatcher"
 import { AppCommands } from "./app-commands"
+import { usePaletteTypeAhead } from "./palette-type-ahead"
 import { useMember } from "@/hooks/use-principal"
 import { useInTab } from "./shell/in-tab"
 /** A lazy part of the shell whose chunk may not arrive (a stale tab after a deploy, or offline): `standIn` takes
@@ -60,48 +61,20 @@ const OnboardingWizard = lazyOr(() => loadOnboardingWizard().then(m => m.Onboard
 // Coarse-pointer only, so a mouse never downloads the gesture or its saved views.
 const EdgeBackLayer = lazy(() => import("./edge-back/edge-back-layer").then(m => ({ default: m.EdgeBackLayer })))
 
-/**
- * What stands in for the palette while its chunk loads, when its keys are already coming. The page's own
- * single keys are held for as long as the palette is open (the command dispatcher), so what is typed here
- * would be lost: it is kept instead, as the text the palette opens with. Backspace takes the last of it back,
- * and Escape closes the palette that has not shown yet, as it will once it has.
- */
-function PaletteTypeAhead({ onType, onCancel }: { onType: (update: (typed: string) => string) => void; onCancel: () => void }) {
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing) return
-      if (e.key === "Escape") {
-        onCancel()
-        return
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.key === "Backspace") onType(typed => typed.slice(0, -1))
-      else if (e.key.length === 1) onType(typed => typed + e.key)
-      else return
-      // Meant for the palette, not for a field the page happens to have focused.
-      e.preventDefault()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onType, onCancel])
-  return null
-}
-
-/** One opening of the palette: remounted by every `openSearch` call, so each starts from its own request. If its
- *  chunk (or one it imports) cannot be fetched, the person is told and the request is dropped, so the page keeps
- *  its keys. */
+/** One opening of the palette: remounted by every `openSearch` call, so each starts from its own request. Keys typed
+ *  before its field can take them are held for it (`usePaletteTypeAhead`). If its chunk (or one it imports) cannot be
+ *  fetched, the person is told and the request is dropped, so the page keeps its keys. */
 function PaletteHost({ request, onClosed, onCancel }: { request: SearchOverlayRequest; onClosed: () => void; onCancel: () => void }) {
-  const [typed, setTyped] = useState("")
-  // Once open the palette owns its own state, so the text typed while it loaded seeds it once, as it mounts.
-  const initialQuery = typed === "" ? request.query : (request.query ?? "") + typed
+  const takeTypedAhead = usePaletteTypeAhead(onCancel)
   return (
     <LoadBoundary what="The command palette" onFailed={onCancel}>
-      <Suspense fallback={<PaletteTypeAhead onType={setTyped} onCancel={onCancel} />}>
+      <Suspense fallback={null}>
         <GlobalSearch
           initialOpen
           initialMode={request.mode}
           initialScope={request.scope}
-          initialQuery={initialQuery}
+          initialQuery={request.query}
+          takeTypedAhead={takeTypedAhead}
           onClosed={onClosed}
         />
       </Suspense>

@@ -260,7 +260,7 @@ describe("the sync intro after an account swap", () => {
     swap(s.id, { original: "claude", substitute: FRIEND_ACCOUNT, substituteConfigDir: friend.dir }, new Date(Date.now() - 60_000).toISOString());
     expire(s.id);
     const after = maybeRevertEngineOverride(reg.getSession(s.id)!);
-    expect(syncPromptFor(after as never, "hello")).toMatch(/^We temporarily ran this session on another Claude account due to a usage limit\./);
+    expect(syncPromptFor(after as never, "hello")).toMatch(/^We temporarily ran this session on another Claude account\./);
   });
 });
 

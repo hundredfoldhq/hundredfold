@@ -284,7 +284,34 @@ writes it as explicit links.
 | opencode provider refuses: spent allowance (402), dead key (401), model not enabled (403), model unroutable (`provider.no-route`) | any target | yes: the provider, or for a 403 or a no-route the model alone (see [opencode failure classes](engines-opencode.md#failure-classes)) |
 | engine gave up its own provider retries | any target | yes |
 | model not served | a fallback link only | no |
-| profile signed out | a fallback link only | the auth outage record, as today |
+| Claude login refused (signed out, `authentication_failed`) | any target | the auth outage record |
+
+A Claude login refused on the target the session is on, by the engine's answer or
+before a launch (`signed-out-fallback.ts`), records no limit. The turn moves only
+when a link would be launched (not the same login under another model, not a
+signed-out profile), and otherwise fails as it did without a chain; it never
+waits. In that walk a link of any engine that refuses its own login is passed to
+the next one. The stand-in holds for an hour, when the login is tried again,
+unless an earlier swap's window already stands, and the own target's catch-up
+starts at the message that moved, which it may never have read. A turn a link
+takes is not kept for a sign-in; one nothing takes is. `auto-resume` sessions,
+held sessions, board walk turns and engine commands do not move.
+
+A stand-in for a refused login that hits a limit waits out that limit. The hour
+does not hand the turn back: it proves nothing about the login, and a turn
+handed back to one still refused fails. Only a positive clear of the login's
+health record, newer than the refusal (`engineOverride.signedOutAt`), or a live
+credential pair on disk other than the one that was refused
+(`engineOverride.signedOutPair`) does, and either also ends the stand-in at the
+next turn inside the hour. The record is cleared by a served turn that began
+after the refusal (one already running held its token, and proves nothing), a
+retry from the Engines page and `hundredfold limits --clear`. A named profile
+with no credentials is refused before it has a record or an outage, so only the
+pair speaks for it. The wait looks at the disk once a minute, since nothing
+launches on the login meanwhile. A remote login, and a macOS one kept in the
+Keychain, cannot be read that way, and a remote one has no record either, so its
+wait runs to the stand-in's reset. The wait's notice carries no hop and names no own target, because the
+session is not waiting for one to reset.
 
 Other failures (network, terminal errors) end the turn as before. A turn on
 the session's own target that hits a limit with no usable link waits for its

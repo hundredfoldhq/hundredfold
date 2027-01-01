@@ -74,16 +74,16 @@ export function chatsOfPath(db: DatabaseType, target: string): string[] {
   return [...new Set([...(folder === undefined ? [] : [folder]), ...files.flatMap((file) => chatsOfFile(db, file))])];
 }
 
+/** The chat of the session that stores a file, written before the file is. A row for a file that was never stored names nothing. */
+export function recordFileStoredBy(db: DatabaseType, fileId: string, sessionId: string): void {
+  db.prepare("INSERT OR IGNORE INTO file_chats (file_id, session_id) VALUES (?, ?)").run(fileId, sessionId);
+}
+
 /** Files given to a chat with no message that shows them: an agent's send carries their paths and stores no media. */
 export function recordFilesGiven(db: DatabaseType, fileIds: unknown, sessionId: string): void {
   if (!Array.isArray(fileIds)) return;
   const record = db.prepare("INSERT OR IGNORE INTO file_chats (file_id, session_id) SELECT id, ? FROM files WHERE id = ?");
   for (const id of fileIds) if (typeof id === "string") record.run(sessionId, id);
-}
-
-/** A file a chat is storing, named as its own before the file has a row: nothing is ever in the store and in no chat. */
-export function recordFileStored(db: DatabaseType, fileId: string, sessionId: string): void {
-  db.prepare("INSERT OR IGNORE INTO file_chats (file_id, session_id) VALUES (?, ?)").run(fileId, sessionId);
 }
 
 /** A copy of a chat has the chat's files, the pictures its tool calls returned included, which no message's media names. */

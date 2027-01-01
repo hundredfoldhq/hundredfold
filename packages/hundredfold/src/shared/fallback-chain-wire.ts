@@ -101,7 +101,7 @@ export type FallbackHopReason =
   | "billing" // a prepaid balance ran dry; no clock refills it
   | "retry-exhausted" // the engine gave up on its own provider retries
   | "invalid-model" // a model the target does not serve: on a fallback link, or an opencode model the account is not enabled for (also on the session's own target)
-  | "auth"; // a Claude fallback link's profile is signed out, or an opencode provider's key is expired or invalid
+  | "auth"; // a Claude login is refused (a link's profile or the session's own), an opencode provider's key is expired or invalid, or any link's login refused a turn moving off a refused one
 
 /** Limit state of one target, from engine health and the latest limits reading. */
 export interface FallbackLinkHealth {

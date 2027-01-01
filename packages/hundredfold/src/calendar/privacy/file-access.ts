@@ -1,15 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getFile, type FileMeta } from "../../sessions/file-registry.js";
-import { chatsOfFile, chatsOfFiles, chatsOfPath, recordFileStored } from "../../sessions/file-chats.js";
+import { chatsOfFile, chatsOfFiles, chatsOfPath } from "../../sessions/file-chats.js";
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
-import type { Visibility } from "./readable.js";
+import { markedReader, type Visibility } from "./readable.js";
 import { closedOwnerOf, closedRunSessions } from "./run-sessions.js";
 import { canReadSession, hiddenSessionIds } from "./session-access.js";
 import { notesCarried, privateBoardsCarried } from "./detect.js";
-import { inheritMarks, inheritNoteMarks, notesHandedOn, recordMarks, recordNoteMarks } from "./marks.js";
-import { mayPutFileInto } from "../../gateway/private-session-gate.js";
+import { inheritMarks, recordMarks, recordNoteMarks } from "./marks.js";
 import { matchRoute, type ParsedRoute } from "../../gateway/route-helpers.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 
@@ -77,40 +76,16 @@ export class FileAccess {
    * answers. A person who gives a file away means to, and marks nothing.
    */
   markGiven(fileIds: unknown, to: string): void {
-    const { reader } = this.visibility;
-    if (reader.kind !== "session" || !Array.isArray(fileIds) || !this.visibility.anyMarked) return;
+    const by = markedReader(this.visibility.reader);
+    if (by === undefined || !Array.isArray(fileIds) || !this.visibility.anyMarked) return;
     const carried = fileIds.flatMap((id) => (typeof id === "string" ? this.find(id) ?? [] : []))
       .map((file) => carriedBy(chatsOfFile(initDb(), file)));
     const boards = [...new Set(carried.flatMap((one) => one.boards))].filter((board) => this.visibility.canReadBoard(board));
     const notes = [...new Set(carried.flatMap((one) => one.notes))].filter((note) => this.visibility.canReadNote(note));
     if (boards.length + notes.length === 0) return;
-    recordMarks(initDb(), reader.sessionId, boards);
-    recordNoteMarks(initDb(), reader.sessionId, notes);
-    inheritMarks(initDb(), reader.sessionId, to);
-  }
-
-  /** Whether the reader is a session that has read a note, so that what it stores may be the note's words (FR-032). */
-  get storesNoteWords(): boolean {
-    const { reader } = this.visibility;
-    return reader.kind === "session" && this.visibility.noteMarked && notesHandedOn(initDb(), reader.sessionId).length > 0;
-  }
-
-  /**
-   * The reader is about to store a new file, in the folder of the chat `into` where one is named. A session that has read a
-   * note stores only where it could put a file: in its own chat, or one it may message, named by that chat's exact id. That
-   * chat takes its note marks, and the file is one of the session's own chat, so that it is closed as that is even where no
-   * other chat ever holds it. False, with nothing marked, where it may not store there: the caller then writes nothing.
-   */
-  storing(fileId: string, into: string | null): boolean {
-    const { reader } = this.visibility;
-    if (reader.kind !== "session" || !this.storesNoteWords) return true;
-    if (into) {
-      const target = getSession(into);
-      if (!target || !mayPutFileInto(this.visibility, target)) return false;
-      inheritNoteMarks(initDb(), reader.sessionId, into);
-    }
-    recordFileStored(initDb(), fileId, reader.sessionId);
-    return true;
+    recordMarks(initDb(), by, boards);
+    recordNoteMarks(initDb(), by, notes);
+    inheritMarks(initDb(), by, to);
   }
 
   /** Whether a path on this machine may be read, by its name and by where it leads. One outside the store is not judged here. */

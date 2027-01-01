@@ -17,8 +17,8 @@
 #   HUNDREDFOLD_CAPTURE_MESSAGES pad the chat to this many messages (perf.mjs wants a long transcript).
 set -euo pipefail
 
-unset HUNDREDFOLD_HOME HUNDREDFOLD_PORT HUNDREDFOLD_HOST HUNDREDFOLD_INSTANCE HUNDREDFOLD_GATEWAY_URL HUNDREDFOLD_GATEWAY_TOKEN HUNDREDFOLD_SESSION_ID
-eval "$(node "$(dirname "${BASH_SOURCE[0]}")/legacy-names.mjs" unset HOME PORT HOST INSTANCE GATEWAY_URL GATEWAY_TOKEN SESSION_ID)" # an older build's shell exports the old names, and a new build adopts them
+unset HUNDREDFOLD_HOME HUNDREDFOLD_PORT HUNDREDFOLD_HOST HUNDREDFOLD_INSTANCE HUNDREDFOLD_GATEWAY_URL HUNDREDFOLD_GATEWAY_TOKEN HUNDREDFOLD_SESSION_ID HUNDREDFOLD_SESSION_CAPABILITY
+eval "$(node "$(dirname "${BASH_SOURCE[0]}")/legacy-names.mjs" unset HOME PORT HOST INSTANCE GATEWAY_URL GATEWAY_TOKEN SESSION_ID SESSION_CAPABILITY)" # an older build's shell exports the old names, and a new build adopts them
 
 SCRIPT_REPO="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "${HUNDREDFOLD_CAPTURE_REPO:-$SCRIPT_REPO}" && pwd)"

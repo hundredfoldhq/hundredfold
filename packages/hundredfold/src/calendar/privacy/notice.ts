@@ -5,8 +5,10 @@ import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { operatorMode } from "../operator-mode.js";
-import { ownPersonalBoardOf, recordMarks } from "./marks.js";
+import { boardsOfSession, markedBoards, markedNotes, ownPersonalBoardOf, recordMarks } from "./marks.js";
 import { employeeStanding, memberEmployeePerson } from "./personal-employees.js";
+import { personSlots, Visibility, type Reader } from "./readable.js";
+import { runOwner } from "./run-sessions.js";
 
 /**
  * The private-board notice (FR-077): what a session is told whenever the gateway hands it private-board content, in its
@@ -58,17 +60,53 @@ const NOTE_NOTICE =
   + "Do not write it into shared notes or memory, onto boards, or into messages to anyone it is not shared with.";
 
 /**
- * The notice for this content, or undefined when it carries nothing private. `viewer` is the session that is told: a person's
- * own employee is told of its own board that it is its person's to speak of (call C84), and of any other private board as
- * everyone is.
+ * The boards a viewer may be told of (FR-073). A reply repeats what its caller wrote, the id of a Todo on any board among
+ * it, so a session is told only of a board it is on, or one it already holds something of (its marks and its Todo's
+ * board, a Dispatcher's among them). A connector's lapsed marks count: it no longer hands them on, but still holds what it
+ * read. A scheduler run is handed only what its calendar's owner reads, so it is told of no board that owner is off. With
+ * no viewer nothing is left out, so a caller that passes none must have checked who reads what it names.
+ */
+function toldBoards(db: DatabaseType, boards: string[], viewer: string | undefined): string[] {
+  if (viewer === undefined || boards.length === 0) return boards;
+  const { visibility, run } = asTold(db, viewer);
+  const held = new Set(run ? [] : [...boardsOfSession(db, viewer), ...markedBoards(db, [viewer])]);
+  return boards.filter((board) => held.has(board) || visibility.canReadBoard(board));
+}
+
+/** The notes a viewer may be told are carried (specs/025-notes-canvas, FR-032), by the same rule as the boards. */
+function toldNotes(db: DatabaseType, notes: string[], viewer: string | undefined): string[] {
+  if (viewer === undefined || notes.length === 0) return notes;
+  const { visibility, run } = asTold(db, viewer);
+  const held = new Set(run ? [] : markedNotes(db, [viewer]));
+  return notes.filter((note) => held.has(note) || visibility.canReadNote(note));
+}
+
+/** Who is told when a session is: the session itself, or for a scheduler run its calendar's owner. */
+function asTold(db: DatabaseType, viewer: string): { visibility: Visibility; run: boolean } {
+  const owner = runOwner(db, viewer);
+  // A plain `Visibility` serves a member too: member-visibility.ts answers the same about boards, and its subclass cannot
+  // be loaded from here, since the modules `Visibility` loads import this one back.
+  const reader: Reader = owner === undefined ? { kind: "session", sessionId: viewer, employee: employeeOf(db, viewer) }
+    : { kind: "person", slots: personSlots(db, memberIdOf(owner)) };
+  return { visibility: new Visibility(db, reader), run: owner !== undefined };
+}
+
+function employeeOf(db: DatabaseType, sessionId: string): string | null {
+  return (db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined) ?? null;
+}
+
+/**
+ * The notice for this content, or undefined when there is nothing private to tell of. `viewer` is the session that is told:
+ * it is told only of the boards and notes it may be told of (`toldBoards`, `toldNotes`), a person's own employee is told of its own board that
+ * it is its person's to speak of (call C84), and of any other private board as everyone is.
  */
 export function privateNotice(db: DatabaseType, content: CarriedContent, viewer?: string): string | undefined {
-  const notices = [boardNotice(db, content, viewer), notesCarried(db, content).length > 0 ? NOTE_NOTICE : undefined];
+  const notices = [boardNotice(db, content, viewer), toldNotes(db, notesCarried(db, content), viewer).length > 0 ? NOTE_NOTICE : undefined];
   return notices.filter((text): text is string => text !== undefined).join(" ") || undefined;
 }
 
 function boardNotice(db: DatabaseType, content: CarriedContent, viewer: string | undefined): string | undefined {
-  const boards = privateBoardsCarried(db, content);
+  const boards = toldBoards(db, privateBoardsCarried(db, content), viewer);
   if (boards.length === 0) return undefined;
   const own = viewer ? ownPersonalBoardOf(db, viewer) : undefined;
   const others = boards.filter((board) => board !== own);
@@ -83,8 +121,7 @@ function boardNotice(db: DatabaseType, content: CarriedContent, viewer: string |
 
 /** Whether this session is a board member's own employee's: the one told it may speak of its board to nobody outside (call C94). */
 function memberOwnBoard(db: DatabaseType, sessionId: string): boolean {
-  const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined;
-  return memberEmployeePerson(db, employee) !== undefined;
+  return memberEmployeePerson(db, employeeOf(db, sessionId)) !== undefined;
 }
 
 /** What a board member's own employee is told when it starts: whose it is, what it has, and that it reaches its member and their own employees alone. */

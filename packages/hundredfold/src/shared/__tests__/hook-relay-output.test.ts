@@ -93,12 +93,16 @@ describe("hook relay output", () => {
   });
 
   // The gateway takes no body over its limit, so nothing judged what was in it.
-  it("refuses a shell command too large for the gateway to take, and no other hook", async () => {
+  it.each(["Bash", "Write", "Edit", "MultiEdit"])("refuses a %s call too large for the gateway to take", async (tool_name) => {
     reply = { status: 413, body: { error: "Payload too large" } };
-    const refused = await runRelay({ hook_event_name: "PreToolUse", tool_name: "Bash" });
+    const refused = await runRelay({ hook_event_name: "PreToolUse", tool_name });
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain("too large to be judged");
-    for (const hook of [{ hook_event_name: "PostToolUse", tool_name: "Bash" }, { hook_event_name: "PreToolUse", tool_name: "Read" }]) {
+  });
+
+  it("lets through a hook too large to take that the policy would not have judged", async () => {
+    reply = { status: 413, body: { error: "Payload too large" } };
+    for (const hook of [{ hook_event_name: "PostToolUse", tool_name: "Write" }, { hook_event_name: "PreToolUse", tool_name: "Read" }]) {
       expect(await runRelay(hook)).toEqual({ code: 0, stdout: "", stderr: "" });
     }
   });

@@ -14,14 +14,15 @@ import { loadConfig } from "../shared/config.js";
 import { gatewayBaseUrl, readGatewayInfo, recordedByAnotherHome } from "./gateway-info.js";
 import { ensureGatewayAuthToken } from "./auth.js";
 import { buildRestartEntryArgv } from "./restart-entry-options.js";
-import { describePortHolder, formatPortHeldError, formatPortUncheckedError } from "./port-holder.js";
+import { describePortHolder, formatOwnHomeHeldError, formatPortHeldError, formatPortUncheckedError } from "./port-holder.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
 import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 import { parseNetstatListeners, readNetstatTable } from "./netstat.js";
 import { launchUnderway, recordLaunch } from "./launch-record.js";
-import { homeServedByDaemon, isGatewayPidOfHome, isShownGatewayOfHome, readPidFile } from "./home-gateway.js";
+import { homeServedByDaemon, isGatewayPidOfHome, isShownGatewayOfHome, readPidFile, shownGatewaysOf } from "./home-gateway.js";
+import { readProcessIdentity } from "./recorded-process.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { parseNetstatAddress } from "./netstat.js";
@@ -287,35 +288,28 @@ function homeOfProcess(pid: number): ProcessHundredfoldHomeLookup {
   return { status: "found", hundredfoldHome: served, identity: resolveHomeIdentity(served) };
 }
 
+/**
+ * Only what is shown to be this home's gateway is signalled, or sent its token, without --take-port. An
+ * environment naming this home is not enough: everything its agents start inherits it.
+ */
 function assertPidBelongsToThisInstance(
   pid: number,
   port: number,
   options: LifecycleKillOptions,
 ): void {
   if (options.takePort) return;
+  if (isShownGatewayOfHome(HUNDREDFOLD_HOME, pid)) return;
+  if (!pidIsAlive(pid)) return;
 
   const owner = homeOfProcess(pid);
-  if (owner.status === "found" && owner.identity === HUNDREDFOLD_HOME_IDENTITY) return;
-  // A foreground gateway keeps its shell's environment, which may name another home.
-  if (isShownGatewayOfHome(HUNDREDFOLD_HOME, pid)) return;
-
-  // A foreground gateway (`hundredfold start` without --daemon) IS the CLI process, so
-  // it inherits the user's shell env and carries no HUNDREDFOLD_HOME — only a spawned
-  // daemon gets one injected. The env lookup therefore reports "unknown" and we
-  // would refuse to stop/restart our own gateway.
-  //
-  // gateway.json lives inside THIS home and records the running gateway's own
-  // pid, so a match is the established foreground ownership fallback. It is
-  // consulted only when the process environment did not name a different home;
-  // port ownership was already verified by the caller.
   // A gateway.json copied from a running instance's home records THAT gateway's pid
   // and port; it vouches for nothing here, but it does say whose gateway it is.
   const info = owner.status === "found" ? null : readGatewayInfo(GATEWAY_INFO_FILE);
-  const recordsThisPid = info?.pid === pid && info.port === port;
-  if (recordsThisPid && !recordedByAnotherHome(info, HUNDREDFOLD_HOME_IDENTITY)) return;
-
-  if (!pidIsAlive(pid)) return;
-  const holder = describePortHolder({ pid, port, env: owner, copiedFrom: recordsThisPid ? info?.home : undefined });
+  const copied = info?.pid === pid && info.port === port && recordedByAnotherHome(info, HUNDREDFOLD_HOME_IDENTITY);
+  const holder = describePortHolder({ pid, port, env: owner, copiedFrom: copied ? info.home : undefined });
+  if (holder.kind === "instance" && resolveHomeIdentity(holder.home) === HUNDREDFOLD_HOME_IDENTITY) {
+    throw new PortOwnershipError(formatOwnHomeHeldError(port, pid, CONFIG_PATH));
+  }
   throw new PortOwnershipError(formatPortHeldError(port, holder, CONFIG_PATH));
 }
 
@@ -344,10 +338,56 @@ function pidIsAlive(pid: number): boolean {
   }
 }
 
-function signalGateway(port?: number, options: LifecycleKillOptions = {}): number | null {
+/** A process sent SIGTERM, as it was just before. */
+interface Signalled {
+  pid: number;
+  identity: string | undefined;
+  /** Shown to be this home's gateway, rather than stopped for --take-port. */
+  shown: boolean;
+}
+
+function identify(pid: number): Signalled {
+  return { pid, identity: readProcessIdentity(pid), shown: isShownGatewayOfHome(HUNDREDFOLD_HOME, pid) };
+}
+
+/** SIGTERM; a process that has already gone is as good as stopped. */
+function terminate(pid: number): void {
+  try {
+    process.kill(pid, "SIGTERM");
+    logger.info(`Sent SIGTERM to gateway process ${pid}`);
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+    logger.warn(`Process ${pid} already gone.`);
+  }
+}
+
+/**
+ * Signals this home's gateway wherever it listens, as `start --port` puts it off the configured port. What
+ * else holds `port` is signalled only with --take-port. Returns what was signalled.
+ */
+function signalGateway(port?: number, options: LifecycleKillOptions = {}): Signalled[] {
   assertContainerTakeoverSafe(options);
   const targetPort = port ?? resolvePort();
 
+  const own = shownGatewaysOf(HUNDREDFOLD_HOME);
+  if (own.length === 0) {
+    const found = signalUnshown(targetPort, options);
+    return found ? [found] : [];
+  }
+
+  // A daemon that has withdrawn its PID file and record is named by the port alone.
+  const holder = lookupPidOnPort(targetPort);
+  const alsoHolding = holder.status === "found" && !own.includes(holder.pid)
+    && (options.takePort || isShownGatewayOfHome(HUNDREDFOLD_HOME, holder.pid));
+  return (alsoHolding ? [...own, holder.pid] : own).map((pid) => {
+    const found = identify(pid);
+    terminate(pid);
+    return found;
+  });
+}
+
+/** With no gateway shown to be this home's: what the PID file names, else what holds `targetPort`. */
+function signalUnshown(targetPort: number, options: LifecycleKillOptions): Signalled | null {
   // Try PID file first
   const pid = readPidFile(HUNDREDFOLD_HOME);
   if (pid !== undefined) {
@@ -371,10 +411,11 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
       removePidFileOf(pid);
     } else {
       assertPidBelongsToThisInstance(pid, targetPort, options);
+      const found = identify(pid);
       try {
         process.kill(pid, "SIGTERM");
         logger.info(`Sent SIGTERM to gateway process ${pid}`);
-        return pid;
+        return found;
       } catch (err: unknown) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code === "ESRCH") {
@@ -394,15 +435,16 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
   if (portOwner.status === "found") {
     const pid = portOwner.pid;
     assertPidBelongsToThisInstance(pid, targetPort, options);
+    const found = identify(pid);
     try {
       process.kill(pid, "SIGTERM");
       logger.info(`Killed process ${pid} on port ${targetPort}`);
-      return pid;
+      return found;
     } catch (err: unknown) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "ESRCH") {
         logger.warn(`Process ${pid} already gone.`);
-        return pid;
+        return found;
       }
       throw err;
     }
@@ -417,7 +459,7 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
 }
 
 export function stop(port?: number, options: LifecycleKillOptions = {}): boolean {
-  return signalGateway(port, options) !== null;
+  return signalGateway(port, options).length > 0;
 }
 
 /**
@@ -434,18 +476,34 @@ export async function stopAndWait(
   options: LifecycleKillOptions = {},
 ): Promise<boolean> {
   const targetPort = port ?? resolvePort();
-  const pid = signalGateway(targetPort, options);
-  if (pid === null) return false;
+  // The port is taken next, so refuse before anything is stopped when it cannot be.
+  const holder = lookupPidOnPort(targetPort);
+  if (holder.status === "found") assertPidBelongsToThisInstance(holder.pid, targetPort, options);
 
+  const signalled = signalGateway(targetPort, options);
+  await Promise.all(signalled.map((each) => waitOrKill(each, targetPort, timeoutMs, options)));
+  return signalled.length > 0;
+}
+
+async function waitOrKill(
+  { pid, identity, shown }: Signalled,
+  targetPort: number,
+  timeoutMs: number,
+  options: LifecycleKillOptions,
+): Promise<void> {
   const exited = await waitForPidExit(pid, timeoutMs);
-  if (!exited) {
-    const portOwner = lookupPidOnPort(targetPort);
-    if (!shouldSignalPidFileProcess(pid, portOwner, pidLooksLikeGateway(pid))) {
-      logger.warn(`Process ${pid} no longer verifies as the gateway for port ${targetPort} after SIGTERM — not force-killing it`);
-      removePidFileOf(pid);
-      return true;
+  if (!exited && (identity === undefined || readProcessIdentity(pid) === identity)) {
+    // One shown to be the gateway when signalled is still it, though it may since have withdrawn its
+    // record and closed its port. Where that cannot be told, it has to verify again.
+    if (!shown || identity === undefined) {
+      const portOwner = lookupPidOnPort(targetPort);
+      if (!shouldSignalPidFileProcess(pid, portOwner, pidLooksLikeGateway(pid))) {
+        logger.warn(`Process ${pid} no longer verifies as the gateway for port ${targetPort} after SIGTERM — not force-killing it`);
+        removePidFileOf(pid);
+        return;
+      }
+      assertPidBelongsToThisInstance(pid, targetPort, options);
     }
-    assertPidBelongsToThisInstance(pid, targetPort, options);
     logger.warn(`Process ${pid} still alive after ${timeoutMs}ms — forcing exit`);
     try {
       process.kill(pid, "SIGKILL");
@@ -456,14 +514,13 @@ export async function stopAndWait(
     const killed = await waitForPidExit(pid, 3_000);
     if (!killed) {
       logger.warn(`Process ${pid} still alive after SIGKILL — leaving PID file in place`);
-      return true;
+      return;
     }
   }
 
   // Only remove the PID file if it still refers to the process we stopped —
   // a fresh daemon may have overwritten it already.
   removePidFileOf(pid);
-  return true;
 }
 
 /** Poll kill(pid, 0) until the process is gone, or `timeoutMs` elapses. */
@@ -681,12 +738,22 @@ export interface GatewayStatus {
   pid: number | null;
 }
 
+/** The pid gateway.json records, when it is shown to be this home's gateway: on whatever port it listens. */
+export function recordedGatewayPid(): number | undefined {
+  const pid = readGatewayInfo(GATEWAY_INFO_FILE)?.pid;
+  return isShownGatewayOfHome(HUNDREDFOLD_HOME, pid) ? pid : undefined;
+}
+
 /** `port` is the one the caller is about to act on (start --port); config otherwise. */
 export function getStatus(port?: number): GatewayStatus {
   const targetPort = port ?? resolvePort();
 
   const pid = readPidFile(HUNDREDFOLD_HOME);
   if (pid !== undefined && isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
+
+  // A foreground gateway writes no PID file and may be off the port asked about; its record names it.
+  const recorded = recordedGatewayPid();
+  if (recorded !== undefined) return { running: true, pid: recorded };
 
   // No PID file, or a stale one: what holds the port is this home's gateway only when shown to be.
   const portPid = findPidOnPort(targetPort);

@@ -13,9 +13,11 @@ import type { HookPayload } from "./hook-registry.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { Employee, Session } from "../shared/types.js";
 import { withoutBoardReminder } from "../sessions/turn/board-reminder.js";
-import { withoutPauseNotice } from "../sessions/pause-notice.js";
+import { withoutPauseNotice, withoutTrailingNotice } from "../sessions/pause-notice.js";
+import { MEMORY_NOTICE_LABEL } from "../memory/instructions.js";
 import { withoutLeftBackgroundNote } from "../sessions/left-background-tasks.js";
 import { withoutVoiceEnvelope } from "../voice/envelope.js";
+import { withoutToneTags } from "../shared/tone-tags.js";
 import { isCatchUpFraming } from "../sessions/turn/catch-up-framing.js";
 import { isRelayedMessage } from "../sessions/turn/sync-transcript.js";
 
@@ -110,6 +112,8 @@ function isInternalNotificationPrompt(content: string): boolean {
   );
 }
 
+const withoutMemoryNotice = (text: string): string => withoutTrailingNotice(text, MEMORY_NOTICE_LABEL);
+
 export function isPersistableClaudeTranscriptEntry(obj: any): boolean {
   if (!obj || typeof obj !== "object") return false;
   const type = obj?.type;
@@ -139,17 +143,17 @@ function readTranscriptEntry(obj: any): TranscriptRead | null {
   }
   if (typeof content !== "string" || !content.trim()) return null;
   if (isControlText(content)) return null;
-  // The gateway appends the board reminder and a pause notice to the prompt it sends; the session's message is what the sender wrote.
+  // The gateway appends the board reminder, a memory notice and a pause notice to the prompt it sends; the session's message is what the sender wrote.
   // The voice envelope sits behind the left-background note, so it comes off second.
   // On a resumed session the platform context refresh stands in front of all of it (spawnPrompt), so it comes off first.
   // The messages an interrupt kept from the engine wrap the prompt inside the left-background note, around the voice envelope.
   if (obj.type === "user") {
-    const bare = withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content)))));
+    const bare = withoutLeftBackgroundNote(withoutPauseNotice(withoutMemoryNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content))))));
     // A fallback hop, engine switch or lost conversation frames the prompt in a catch-up for the engine (catch-up-framing.ts),
     // behind the left-background note: all of it is the gateway's.
     if (isCatchUpFraming(bare)) return "framed";
     content = withoutVoiceEnvelope(withoutInterruptedPrompts(bare));
-  }
+  } else content = withoutToneTags(content);
   if (!content.trim()) return null;
   // An app's message sits behind the same wrappers as any prompt, so it is looked for once they are off.
   if (obj.type === "user" && isAppMessagePrompt(content.trim())) return "framed";
@@ -376,7 +380,7 @@ function upgradeTruncatedRows(persisted: SessionMessage[], entries: TranscriptTa
  * yet flushed belongs to the turn being synced.
  */
 function withUnflushedStopText(entries: TranscriptTailEntry[], payload?: HookPayload): TranscriptTailEntry[] {
-  const hookText = String(payload?.last_assistant_message ?? "").trim();
+  const hookText = withoutToneTags(String(payload?.last_assistant_message ?? "")).trim();
   if (!hookText) return entries;
   if (entries.some((e) => e.role === "assistant" && contentCompatible(e.content, hookText))) return entries;
   const now = new Date();
@@ -459,7 +463,7 @@ export function syncExternalTurn(
     // Transcript missing/unreadable. Better than dropping the turn: persist the
     // assistant text straight from the hook payload (no user prompt available)
     // and advance the anchor to now so a redelivered Stop can't duplicate it.
-    const hookText = String(payload?.last_assistant_message ?? "").trim();
+    const hookText = withoutToneTags(String(payload?.last_assistant_message ?? "")).trim();
     if (!hookText) return 0;
     // Anchor can't dedup this path (no transcript timestamps) — guard against a
     // redelivered Stop by comparing against the newest persisted message.

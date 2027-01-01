@@ -18,6 +18,7 @@ import type { MusecodeEngineConfig } from "./musecode-config.js";
 import type { TalkConfig } from "./voice.js";
 import type { VoiceConfig } from "./voice-config.js";
 import type { CalendarConfig } from "./calendar-config.js";
+import type { MemoryConfig } from "./memory-config.js";
 import type { WorkGrantsConfig } from "../work-grants/config.js";
 import type {
   ConnectorInstance,
@@ -73,6 +74,8 @@ export interface SessionTitlesConfig {
 export interface HundredfoldConfig {
   /** The Todo calendar. Off unless `enabled` is true. */
   calendar?: CalendarConfig;
+  /** Memory stores. Off unless `enabled` is true and the backend is configured. */
+  memory?: MemoryConfig;
   /** Heavy work takes turns on each host's CPUs (specs/021-work-grants). Off unless `workGrants.enabled: true`. */
   workGrants?: WorkGrantsConfig;
   /** The instance's own record, keyed by the codename in either spelling: version, and the built-in MCP server's name. */
