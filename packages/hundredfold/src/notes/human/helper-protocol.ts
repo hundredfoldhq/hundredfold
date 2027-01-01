@@ -135,8 +135,11 @@ export interface Results {
   repair: Seen & { made: Uint8Array[]; history?: Kept }
   /** By the id of each change that could be read. */
   close: { records: [string, Kept][] }
-  /** `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be; `gap`: one made since could not. */
   clean: { state: Uint8Array }
+  /**
+   * `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be;
+   * `gap`: one made since could not.
+   */
   undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
   restore: (Seen & { made: Uint8Array[]; history?: Kept }) | { refused: Refusal }
   tidy: Seen & { made: Uint8Array[] }
