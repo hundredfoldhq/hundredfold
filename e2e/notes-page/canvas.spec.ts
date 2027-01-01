@@ -92,7 +92,8 @@ for (const theme of ['dark', 'light']) {
     await listed('frame')
     await page.mouse.click(1200, 700)
     await entries(page, theme)
-    await onAPhone(browser, page, theme)
+    // Firefox cannot be made to stand in for a phone.
+    if (browser.browserType().name() !== 'firefox') await onAPhone(browser, page, theme)
     await first.context.close()
   })
 }
