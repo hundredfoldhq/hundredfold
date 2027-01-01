@@ -12,6 +12,10 @@ const idOf = (id: Y.ID | null): UnitId | null => (id ? [id.client, id.clock] : n
 const same = (a: UnitId | null | undefined, b: UnitId | null | undefined): boolean =>
   a && b ? a[0] === b[0] && a[1] === b[1] : !a && !b
 
+/** Those of the lists that hold something. */
+const some = <T extends Record<string, unknown[]>>(lists: T): Partial<T> =>
+  Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length)) as Partial<T>
+
 /** Adds the `length` places from `at` on to `stretches`, which are in order. */
 function addStretch(stretches: [at: number, length: number][], at: number, length: number): void {
   const last = stretches.at(-1)
@@ -19,16 +23,18 @@ function addStretch(stretches: [at: number, length: number][], at: number, lengt
   else stretches.push([at, length])
 }
 
-/** The ids of `type` in their order, which of them `gone` says had been erased, and what each was typed between. */
-export function orderOf(type: Y.Text, gone: (item: Y.Item) => boolean): Pick<GoneText, "order" | "erased" | "typed"> {
+/** The ids of `type` in their order, which of them `gone` says had been erased, which are marks, and what each was typed between. */
+export function orderOf(type: Y.Text, gone: (item: Y.Item) => boolean): Pick<GoneText, "order" | "erased" | "marks" | "typed"> {
   const order: Span[] = []
   const erased: [number, number][] = []
+  const marks: [number, number][] = []
   const items: { item: Y.Item; at: number; span: number }[] = []
   let at = 0
   for (let item: Y.Item | null = type._start; item; item = item.right) {
     addSpan(order, [item.id.client, item.id.clock], item.length)
     items.push({ item, at, span: order.length - 1 })
     if (gone(item)) addStretch(erased, at, item.length)
+    if (item.content instanceof Y.ContentFormat) addStretch(marks, at, item.length)
     at += item.length
   }
   let before: UnitId | null = null
@@ -39,7 +45,7 @@ export function orderOf(type: Y.Text, gone: (item: Y.Item) => boolean): Pick<Gon
     if (!same(origin, before) || !same(right, next && [next[0], next[1]])) typed.push([start, item.length, origin, right])
     before = [item.id.client, item.id.clock + item.length - 1]
   }
-  return { order, ...(erased.length && { erased }), ...(typed.length && { typed }) }
+  return { order, ...some({ erased, marks, typed }) }
 }
 
 /** What one was typed between: nothing at the start or the end of the text. */

@@ -319,7 +319,7 @@ export interface Completion {
   /** Copies made of words the change took out unseen. */
   copies?: Copy[]
   gone?: GoneText[]
-  moved?: Copy[]
+  moved?: Copy[][]
   same?: Copy[]
   forwarded?: Span[]
 }
@@ -426,7 +426,7 @@ export class ChangeRecorder {
   private closed?: ChangeRecord
   private readonly gone: GoneText[] = []
   private readonly carried: Copy[] = []
-  private readonly moved: Copy[] = []
+  private readonly moved: Copy[][] = []
   private readonly same: Copy[] = []
   private readonly forwarded: Span[] = []
   private readonly saw: Saw = new WeakMap()

@@ -235,7 +235,7 @@ export class NoteDoc {
    * The client id of what code writes. One for as long as the note is loaded, so that each write does not add one more to
    * the state vector, and a new one at each load, so that no number is used twice.
    */
-  private writer = new Y.Doc().clientID
+  private writer: number
   /** It has been said in the log that the note is nearly out of writers. */
   private warned = false
   private breaks: Break[] = []
@@ -243,7 +243,11 @@ export class NoteDoc {
   private stale = true
 
   /** Throws for stored parts that hold something a note may not. */
-  constructor(private readonly id: string, parts: readonly Uint8Array[], private readonly log: Log) {
+  constructor(
+    private readonly id: string, parts: readonly Uint8Array[], private readonly log: Log,
+    private readonly newWriter = (): number => new Y.Doc().clientID,
+  ) {
+    this.writer = this.newWriter()
     this.doc = docOf(parts)
     if (!documentIsSound(this.doc)) throw new Error(`Note ${id} holds something a note may not`)
     this.measureDoc(lengthOf(parts))
@@ -466,7 +470,7 @@ export class NoteDoc {
 
   private restore(before: Uint8Array): void {
     this.doc = docOf([before])
-    this.writer = new Y.Doc().clientID
+    this.writer = this.newWriter()
     this.measureDoc(before.length)
     this.stale = true
   }

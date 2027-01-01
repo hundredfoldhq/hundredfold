@@ -24,9 +24,10 @@
  *
  * A word is written once. A split, a join or a change of kind takes characters out and writes them again under new ids,
  * and either half may meet a text that has gone. The halves are put together (`forward-moves.ts`), so that what was moved
- * is known to be what the note has already, is not written again, and is not erased where it went for having been taken
- * from where it was. Where the gateway had written late words again before their typist's own move of them came, its copy
- * goes. It takes away no copy a page wrote.
+ * is known to be what the note has already and is not written again. What an action took out is erased from its other copies
+ * too, as any erasure is, if what it wrote can be seen in the note; if not, the copy that is there stands for it. Where the
+ * gateway had written late words again before their typist's own move of them came, its copy goes. What is in the note is what
+ * somebody looking at it can see: not what only hangs in a block that nothing lists, or in a cell of no row.
  *
  * What it cannot do (the figures are from random rounds with three people, short texts and many erasures):
  * - Where somebody undoes or redoes after another has split, joined or moved that text, nothing they wrote may show that
@@ -49,8 +50,10 @@
  *   that it may be.
  * - Characters are the same only where both can be read and are equal. Where several changes cross, what was taken out may
  *   be gone by then wherever it was: its copy is then a new word, and may stand beside another of it, or a report of it
- *   stays. In random rounds with two people, lost connections and restarts, about one word in 9,000 stands twice by this,
- *   and one in 2,000 is still reported. With both connected and nothing stopped, none in 185,000.
+ *   stays. The same goes for what nothing ties to what it was: letters an undo puts back that somebody had erased, and all that
+ *   a page did whose updates were lost with it, which comes as one answer to a sync. In random rounds with two people, lost
+ *   connections and restarts, about one word in 4,000 stands twice by this. With both connected and nothing stopped, none in
+ *   95,000.
  */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
@@ -341,6 +344,8 @@ interface Plan {
   moved: Copy[]
   /** Words not written again, each with the id under which the note has it. */
   same: Copy[]
+  /** The late marks that are on such words: those the note has are formatted as they have been since. */
+  spare: ReadonlySet<string>
 }
 
 /** An ordinary key, seen where it was typed: nothing is looked up, the records least of all. */
@@ -414,6 +419,7 @@ function planRun(plan: Plan, run: Unit[]): void {
   const [first] = run
   if (first.erased) return void places.extend(run, plan.gone)
   if (untouched(places, first) || places.copiesOf(first.id).length) return
+  if (plan.spare.has(unitKey(first.id))) return void places.extend(run, plan.gone)
   if (first.format) return placeRun(plan, run)
   for (const { part, seen } of bySight(places, run)) {
     if (seen.length) keepLink(plan, part, seen)
@@ -546,7 +552,7 @@ function standIns(places: Places, added: Span[]): UnitId[] {
   if (forwarded.none) return []
   const found: UnitId[] = []
   for (const id of spanIds(added)) {
-    if (!places.shown(id)) continue
+    if (!places.inView(id)) continue
     places.other(id, (other) => {
       if (forwarded.has(other) && !within(added, other) && places.shown(other)) found.push(other)
       return false
@@ -561,20 +567,32 @@ type Erasing = Pick<Arrived, "added" | "sent" | "oneAction" | "taken"> & { delet
 const mayMove = ({ oneAction, added, deletes, taken: { brought } }: Omit<Erasing, "sent">): boolean =>
   !!oneAction && added.length > 0 && (deletes.size > 0 || !!brought?.length)
 
+/** Whether all that an action took out is among the ids named, as it is for whoever has seen that action. */
+const sawMove = (named: IdRanges, move: readonly Copy[]): boolean =>
+  move.every(([client, clock, , , length]) => !named.without([client, clock], length).length)
+
 /**
- * What the update names as deleted and did erase. What an action took out to write elsewhere is not erased, however often that
- * is named: when the page sends the action again, when it answers a sync, which lists all that was ever deleted. Somebody
- * else's one action, which names only what it took out itself, does erase it.
+ * What the update names as deleted and did erase, with the other copies of it that its sender had not seen. What an action
+ * took out to write elsewhere is not erased where what it wrote cannot be seen: the copy the note has stands for it. Where
+ * it can, the sender has the words there, and took them from wherever else they are.
+ *
+ * That is settled when the action comes. After that its deletion erases nothing, however often it is named: when the page
+ * sends the action again, and when a page that has seen it answers a sync, which lists all that was ever deleted. Somebody who
+ * names only some of what it took out, or did it by an action of their own, had not seen it and erased them.
  */
 function namedErased(places: Places, { deletes, sent, oneAction }: Erasing, moved: readonly Copy[]): IdRanges {
   const named = new IdRanges()
   for (const [client, ranges] of deletes) for (const { clock, len } of ranges) named.add([client, clock], len)
   const earlier = places.movedAway()
   const own = oneAction && earlier.length ? writtenIn(sent) : undefined
-  for (const [client, clock, toClient, toClock, length] of earlier) {
-    if (!own || own.has([toClient, toClock])) named.remove([client, clock], length)
+  const settled = earlier.flatMap((move) =>
+    (own ? move.filter(([, , client, clock]) => own.has([client, clock])) : sawMove(named, move) ? move : []))
+  for (const [client, clock, , , length] of settled) named.remove([client, clock], length)
+  for (const [client, clock, toClient, toClock, length] of moved) {
+    for (let i = 0; i < length; i++) {
+      if (!places.inView([toClient, toClock + i])) named.remove([client, clock + i])
+    }
   }
-  for (const [client, clock, , , length] of moved) named.remove([client, clock], length)
   return named
 }
 
@@ -594,7 +612,7 @@ function erasedCopies(places: Places, given: Erasing, moved: readonly Copy[]): U
     if (within(added, move.to)) continue
     for (const id of erasedUnseen(places, deletes, named, move)) {
       const to: UnitId = [move.to[0], move.to[1] + id[1] - move.from[1]]
-      for (const copy of standing(places, { ...move, to })) found.set(unitKey(copy), copy)
+      for (const copy of standing(places, { ...move, to }).filter((one) => !within(added, one))) found.set(unitKey(copy), copy)
     }
   }
   return [...found.values()]
@@ -679,6 +697,29 @@ function writtenBy(records: () => readonly Recorded[]): Plan["wrote"] {
   return (id) => puts().has(id)
 }
 
+/** Of late marks, those beside words that were moved and that the note has already. */
+function spareMarks({ places, moved }: Plan, units: Map<string, Unit>): Set<string> {
+  const spare = new Set<string>()
+  const kept = new IdRanges()
+  for (const [, , client, clock, length] of moved) kept.add([client, clock], length)
+  const after = new Map<string, Unit>()
+  for (const unit of moved.length ? units.values() : []) if (unit.origin) after.set(unitKey(unit.origin), unit)
+  /** The first on one side that is no mark. */
+  const word = (from: Unit, next: (unit: Unit) => Unit | undefined): Unit | undefined => {
+    let unit = next(from)
+    for (let left = units.size; unit?.format && left > 0; left--) unit = next(unit)
+    return unit
+  }
+  for (const unit of moved.length ? units.values() : []) {
+    if (!unit.format) continue
+    const beside = [
+      word(unit, ({ origin }) => (origin ? units.get(unitKey(origin)) : undefined)), word(unit, ({ id }) => after.get(unitKey(id))),
+    ]
+    if (beside.some((one) => one && kept.has(one.id) && places.inSight(one.id))) spare.add(unitKey(unit.id))
+  }
+  return spare
+}
+
 function planAll(plan: Plan, units: Unit[]): void {
   for (const run of runsIn(units)) {
     try {
@@ -704,7 +745,7 @@ function foundIn(places: Places, watch: readonly Watched[], made: Made): Span[] 
   const found: Span[] = []
   const shown = (other: UnitId): boolean => {
     const id = real(made, other)
-    return !!id && !!places.shown(id)
+    return !!id && !!places.inView(id)
   }
   for (const { units } of watch) for (const id of spanIds(units)) if (places.other(id, shown)) addSpan(found, id)
   return found
@@ -757,9 +798,11 @@ export function forwardLate({ doc, update, sent, added, taken, by, watch, oneAct
   const marks = marksSeen(places, units)
   const plan: Plan = {
     places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by, added), writes: [], unplaced: [], gone: [], moved: [], same: [],
+    spare: new Set(),
   }
   // An ordinary key takes nothing out and brings no block, and looks nothing up.
   if (mayMove({ oneAction, added, deletes, taken })) plan.moved = putTogether(plan, units, { update, added, deletes, taken, watch }, recorded)
+  plan.spare = spareMarks(plan, units)
   // What the update took out unseen is in the order it stood in.
   planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
   const erased = erasedIfRead(places, { deletes, added, sent, oneAction, taken }, plan.moved)
@@ -776,7 +819,7 @@ export function forwardLate({ doc, update, sent, added, taken, by, watch, oneAct
     writes,
     unplaced: plan.unplaced,
     complete: (note) => ({
-      copies: carried(note, plan.writes, made, taken.unseen), gone: plan.gone, moved: plan.moved, same: plan.same,
+      copies: carried(note, plan.writes, made, taken.unseen), gone: plan.gone, moved: plan.moved.length ? [plan.moved] : [], same: plan.same,
       forwarded: forwardedIn(note, made),
     }),
     found: (watch) => foundIn(places, watch, made),

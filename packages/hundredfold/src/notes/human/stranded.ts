@@ -54,8 +54,8 @@ function cellUnseen(table: Y.Map<unknown>, key: string): boolean {
   })
 }
 
-/** The table and key of `type`, if it is the text of a cell nobody can see. */
-function unseenCell(blocks: Blocks, type: unknown): { block: string } | null {
+/** The table of `type`, if it is the text of a cell nobody can see. */
+export function unseenCell(blocks: Blocks, type: unknown): { block: string } | null {
   if (!(type instanceof Y.Text) || !type._item) return null
   const table = type._item.parent as Y.Map<unknown>
   if (table._item?.parent !== (blocks as unknown)) return null

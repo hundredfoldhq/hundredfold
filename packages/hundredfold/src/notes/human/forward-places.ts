@@ -6,12 +6,13 @@
 import * as Y from "yjs"
 import type { ChangeRecord, Copy, GoneText, Snap, Step, UnitId } from "./change-types.js"
 import { addSpan, unitKey } from "./change-values.js"
-import { blocksOf } from "./change-tree.js"
+import { blocksOf, flavourOf, parentsRead, type Parents } from "./change-tree.js"
 import { idsAt, IdRanges, type Range } from "./id-ranges.js"
 import { Sequenced } from "./kept-order.js"
 import type { Seen } from "./forward-seen.js"
 import type { Recorded } from "./live-types.js"
 import { OutOfWork, spend } from "./change-work.js"
+import { unseenCell } from "./stranded.js"
 import { charIn, type Unit } from "./taken-out.js"
 
 /** Where to put something: in `text`, before or after the character `id`; without one, at that end of it. */
@@ -55,7 +56,7 @@ function takenIn(steps: Step[], found: (id: UnitId, length: number) => void): vo
 }
 
 /** What was found out of a change, that it moved or that the note had already. */
-const sameBy = ({ moved = [], same = [] }: ChangeRecord): Copy[] => [...moved, ...same]
+const sameBy = ({ moved = [], same = [] }: ChangeRecord): Copy[] => [...moved.flat(), ...same]
 
 /** What a change took out for good: what it removed and made no copy of. */
 function addErased(record: ChangeRecord, erased: IdRanges): void {
@@ -164,12 +165,13 @@ interface Search {
 
 /** A stretch of typing as it is kept with the order of the text that has gone. */
 function typedAt(run: Unit[]): Omit<GoneText, "block" | "path" | "text"> {
-  const [{ erased, origin, right }] = run
+  const [{ erased, format, origin, right }] = run
   const order: GoneText["order"] = []
   for (const { id } of run) addSpan(order, id, 1)
   return {
     order,
     ...(erased && { erased: [[0, run.length]] }),
+    ...(format && { marks: [[0, run.length]] }),
     ...(origin && { after: origin }),
     ...(right && { before: right }),
     ...(!origin && !right && { alone: true }),
@@ -182,8 +184,9 @@ export class Places {
   /** The same by where they went. */
   private sources?: Ranges<Move>
   private readonly moves: Move[] = []
-  /** What had been erased before its text went. */
+  /** What had been erased before its text went, and the format marks there. */
   readonly erasedFirst = new IdRanges()
+  readonly marksGone = new IdRanges()
   private readonly held = new IdRanges()
   private orders?: Ranges<Sequenced>
   private byText?: Map<string, Sequenced>
@@ -228,6 +231,37 @@ export class Places {
     if (!item || item.deleted) return null
     this.lastShown = item
     return this.leaving.size && this.leaving.has(unitKey(id)) ? null : item
+  }
+
+  /** Whether what is in `text` can be seen: its block can be reached from the page, and a cell's row and column are there. */
+  private onShow(text: Y.Text): boolean {
+    let on = this.texts.get(text)
+    if (on === undefined) this.texts.set(text, (on = this.reached(text) && !unseenCell(blocksOf(this.doc), text)))
+    return on
+  }
+  private readonly texts = new Map<Y.Text, boolean>()
+  private parents?: Parents
+
+  private reached(text: Y.Text): boolean {
+    const blocks = blocksOf(this.doc)
+    let item = text._item
+    while (item && (item.parent as unknown) !== blocks) item = (item.parent as Y.AbstractType<unknown>)._item
+    this.parents ??= parentsRead(blocks)
+    const seen = new Set<string>()
+    for (let block = item?.parentSub ?? undefined; block !== undefined && !seen.has(block); block = this.parents(block)) {
+      if (flavourOf(blocks.get(block)) === "affine:page") return true
+      seen.add(block)
+    }
+    return false
+  }
+
+  /**
+   * The item of `id`, if somebody looking at the note can see it. What only hangs in the document, in a block that nothing
+   * lists or a cell of no row, is not in the note to anybody: no word is left out for it, and none is put there.
+   */
+  inView(id: UnitId): Y.Item | null {
+    const item = this.shown(id)
+    return item && this.onShow(item.parent as Y.Text) ? item : null
   }
 
   /** A format mark in a text of the note: it takes no room, and nothing is copied from it. */
@@ -309,8 +343,8 @@ export class Places {
     for (const copy of copies) this.addLink(copy)
   }
 
-  /** What an action took out to write it elsewhere, by the records: its deletion has been answered. */
-  movedAway(): Copy[] {
+  /** What each action took out to write it elsewhere, by the records: its deletion has been answered. */
+  movedAway(): Copy[][] {
     return this.records().flatMap(({ record }) => record.moved ?? [])
   }
 
@@ -328,6 +362,16 @@ export class Places {
     for (const { value: { from }, offset } of this.sources!.find(id)) near.push([from[0], from[1] + offset])
     this.look(1 + near.length)
     return near
+  }
+
+  private out?: IdRanges
+  /** Whether an action has taken `id` out to write it elsewhere. */
+  away(id: UnitId): boolean {
+    if (!this.out) {
+      this.out = new IdRanges()
+      for (const [client, clock, , , length] of this.movedAway().flat()) this.out.add([client, clock], length)
+    }
+    return this.out.has(id)
   }
 
   /** Every other id the character has, or had: the nearest first. */
@@ -361,7 +405,7 @@ export class Places {
 
   /** The character `id` as it can be seen, or is about to be, under another id. */
   inSight(id: UnitId): UnitId | undefined {
-    return this.other(id, (other) => isPlanned(other) || !!this.shown(other))
+    return this.other(id, (other) => isPlanned(other) || !!this.inView(other))
   }
 
   /** What the character `id` is, if it or any of its copies can be seen, or is among what `taken` can still read. */
@@ -466,6 +510,7 @@ export class Places {
       this.held.add([client, clock], length)
     }
     for (const [client, clock, length] of idsAt(entry.order, entry.erased ?? [])) this.erasedFirst.add([client, clock], length)
+    for (const [client, clock, length] of idsAt(entry.order, entry.marks ?? [])) this.marksGone.add([client, clock], length)
     return text
   }
 
@@ -513,7 +558,7 @@ export class Places {
     const stand = isPlanned(id) ? this.planned.get(unitKey(id)) : undefined
     if (stand) return { text: stand.text, id, side }
     const item = itemAt(this.doc, id)
-    return item ? { text: item.parent as Y.Text, id, side } : null
+    return item && this.onShow(item.parent as Y.Text) ? { text: item.parent as Y.Text, id, side } : null
   }
 
   /** A copy in a text that has gone since has its neighbours there to go by. */
@@ -524,7 +569,7 @@ export class Places {
   /** Where a character that is, or was, `id` can be seen, or where a copy of it stands. */
   private spotOf(id: UnitId, search: Search, exact: boolean, copied = false): Spot | null {
     const here = this.own(id, search.side)
-    if (isPlanned(id) || this.shown(id)) return here
+    if (isPlanned(id) || this.inView(id)) return here
     const through = this.throughCopies(id, search, exact)
     if (through && !through.approximate) return through
     // A copy that was erased since still says where it stood.
@@ -619,7 +664,7 @@ export class Places {
     }
     if (!seen.size || gone.path.length !== 1) return null
     const text = blocksOf(this.doc).get(block)?.get(gone.path[0])
-    return text instanceof Y.Text ? { text, side: "after" } : null
+    return text instanceof Y.Text && this.onShow(text) ? { text, side: "after" } : null
   }
 
   /** The same for a text whose words all went elsewhere first and were erased there: of the text they were in last. */

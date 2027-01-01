@@ -17,6 +17,8 @@ export interface EngineOptions {
   /** The step for words that arrive late: `forwardLate` unless another is given. */
   afterUpdate?: AfterUpdate
   works?: Works
+  /** A client id for what code writes, asked for at each load: a random one unless it is given. */
+  writer?: () => number
 }
 
 type Of<K extends Kind> = ToHelper & { kind: K }
@@ -69,7 +71,7 @@ export class Engine {
     this.notes.delete(note)
     let doc: NoteDoc
     try {
-      doc = new NoteDoc(note, parts, this.log)
+      doc = new NoteDoc(note, parts, this.log, this.options.writer)
     } catch (error) {
       return { unsound: String(error) }
     }

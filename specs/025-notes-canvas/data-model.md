@@ -139,11 +139,11 @@ was (a character the note or the record still holds is named by its id only), a 
 ids and formatting of their characters, a hash of the rest, and for a block it altered the keys that lead to each), and the
 children each list gained and lost, with their nearest siblings. `before` is absent once somebody else has written in what the change altered. `stated` marks a record whose copies
 were said by code, as an undo's, a restore's and a repair's are. For words that arrive late, `gone` lists for each text
-taken out its ids in order and which were erased already, without what they held, and where two people typed at one spot what
+taken out its ids in order, which were erased already and which are format marks, without what they held, and where two people typed at one spot what
 each was typed between, so that the order is the one every page has; `carried` names copies made afterwards of
 words the change took out without its writer having seen them, which an undo follows but does not count as the change's own,
 and a record that names any keeps no `before`. Three more are read by late words alone, and an undo does not follow them:
-`moved`, what an action took out and wrote again where somebody else had replaced the one or the other meanwhile; `same`, late
+`moved`, for each action what it took out and wrote again, where the record itself has no copy; `same`, late
 characters that were not written because the note had them under the id named; and `forwarded`, the ids the gateway wrote
 for late words. Where the typing or erasing is what arrived late, what carries it over is
 part of the sender's change: it is in that record, its copies with the change's own, and is shown and undone with it.
@@ -162,7 +162,10 @@ shows it, as when somebody undoes after another has split, joined or moved the s
 characters out and writes them again. The two halves are put together from what the update itself names as deleted and the order
 kept of the text, the end of one against the end of the other, and only characters that can be read on both sides and are
 equal are taken for the same. What the note has already is not written again, and a copy the gateway wrote goes once its
-typist's own is in the note; a copy a page wrote is never taken away. Whatever cannot be told for certain is written or
+typist's own is in the note. What the action took out is erased from its other copies only if what it wrote can be seen; that
+is settled when it comes, and a page that has seen the action and names it again in its answer to a sync erases nothing more.
+In the note is what somebody looking at it can see, not what only hangs in a block that nothing lists or a cell of no row.
+Whatever cannot be told for certain is written or
 reported: a word may then show twice, and none is left out for a likeness. A page that says falsely what it moved can do
 no more than it could by editing. What is looked up for this is counted, and past a limit every late word is a new one.
 

@@ -190,6 +190,8 @@ export interface GoneText {
   order: Span[]
   /** Those of them that had been erased before the text went: where each stretch starts in `order`, and its length. */
   erased?: [at: number, length: number][]
+  /** Those of them that are format marks and no characters, in the same way. */
+  marks?: [at: number, length: number][]
   /**
    * What each stretch was typed between, null for an end of the text, where that is not the one before it in `order` and
    * the one after its ids in a row. By it others typed at the same spot are put in the order every page has them in.
@@ -222,11 +224,11 @@ export interface ChangeRecord {
    */
   carried?: Copy[]
   /**
-   * Known only once the change was in, and read only by what places late words. `moved`: what an action of it took out
-   * and wrote again where somebody else had replaced the one or the other meanwhile. `same`: what it wrote or took out
+   * Known only once the change was in, and read only by what places late words. `moved`: what each action of it took out
+   * and wrote again, where its own record has no copy, one list for each. `same`: what it wrote or took out
    * and was not written again, because the note had the character under that other id.
    */
-  moved?: Copy[]
+  moved?: Copy[][]
   same?: Copy[]
   /** The characters the gateway wrote for late words that came with the change, whoever's they are. */
   forwarded?: Span[]
