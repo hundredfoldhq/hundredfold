@@ -69,7 +69,7 @@ Each takes the one that loses nothing.
 | a bare web or email address | a link, as other Markdown readers take it |
 | a line break within a paragraph | kept as a line break |
 | a numbered item that is also a task | a task |
-| a canvas block with more text after it | still the canvas block, when the note had one and the text holds just one |
+| a canvas block with more text after it | still the canvas block, when the note had one and the text holds just one, in a body or in appended text |
 | a block the agent removed that somebody has written in since, captioned, or put something new under | kept with everything under it, empty lines and what the agent removed with it, and the save says so (`broughtBack`) |
 | a block the agent removed that somebody has since moved something else under | removed. What was moved there takes its place |
 | empty blocks, which Markdown does not show, under one the agent removed | removed with it |
@@ -148,7 +148,13 @@ arrow a7 -> b2: if they say yes
 - Changing a card's text changes the card. Removing a line removes that card, app or arrow.
 - A body with no `canvas` block at all leaves the canvas as it is.
 - A line it cannot read refuses the whole save with that line's number, and nothing changes.
-- Shapes, frames and pen strokes that hold text are listed as `text <name>: ...`, and can be reworded.
+- Shapes, frames and pen strokes that hold text are listed as `text <name>: ...`, and can be reworded. So is the label of an
+  arrow with a loose end.
+- Cards and texts come in the order a reader sees them, row by row from the top and along a row from the left, then the
+  arrows. So moving one can change the text, and its revision, with no word changed.
+- A note has one canvas block. A second one with a card, text or arrow line in it refuses the save, whether or not its other
+  lines can be read. A `canvas` code sample the page already held stays code, as does one inside a list item or a quote, and
+  so does one followed by an empty block. Anywhere else, a longer fence around it keeps it as code.
 
 ## Changing
 
