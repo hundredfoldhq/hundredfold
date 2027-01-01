@@ -59,7 +59,7 @@ const onDisk = (): string[] => ["uploads", "files"].flatMap((root) => {
 
 /** Whether an owner gets the file by its id, its description, its path and the list: all four, or none. */
 async function reaches(who: Owner, file: Stored): Promise<boolean> {
-  const at = path.relative(h.home, file.path ?? path.join(h.home, "files", file.id, file.filename));
+  const at = path.relative(h.home, file.path ?? path.join(h.home, "files", file.id, file.filename)).split(path.sep).join("/");
   const get = async (url: string) => (await asOwner(h, who, "GET", url)).status;
   const statuses = [await get(`/api/files/${file.id}`), await get(`/api/files/${file.id}/meta`), await get(`/api/files/read?path=${at}`)];
   const listed = (await asOwner(h, who, "GET", "/api/files")).body.some((one: Stored) => one.id === file.id);
@@ -128,6 +128,14 @@ describe.each<Shape>(["json", "multipart"])("a file stored (%s) by a session tha
     const before = lastAt();
     expect(await readers(await stored(by, shape, { sessionId: by }))).toEqual([true, false]);
     expect(lastAt()).toBe(before);
+  });
+});
+
+describe("a file that cannot be stored under its name", () => {
+  it("leaves the chat it was for unmarked", async () => {
+    const [by, into] = [await chat([w.opBoard]), await chat()];
+    expect((await store(by, "json", { sessionId: into, filename: `${"n".repeat(300)}.txt` })).status).toBe(500);
+    expect(marksOf(into)).toEqual([]);
   });
 });
 

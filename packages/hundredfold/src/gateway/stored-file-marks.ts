@@ -20,7 +20,7 @@ interface StoredFile {
  * as a run's or a member's, the file is one of that chat, and a chat it is stored into takes what the session hands on,
  * as for a pushed file: so it must be one the session may push into. Returns why the file may not be stored, if it may not.
  *
- * Called before anything is written, so the file is never there unmarked. A write that then fails leaves the marks, which
+ * Called before the file's bytes are written, so it is never there unmarked. A write that then fails leaves the marks, which
  * errs closed. A mark that cannot be written throws, and nothing is stored.
  */
 export function markStoredFile(seen: Visibility, file: StoredFile): { status: 400 | 404; error: string } | undefined {

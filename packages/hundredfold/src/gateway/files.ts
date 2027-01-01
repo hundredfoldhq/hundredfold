@@ -658,9 +658,6 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || (result.seen && !new FileAccess(result.seen).canReadPath(customPath)))) {
     throw new FileRequestError("custom upload paths are disabled or outside managed storage");
   }
-  const into = result.sessionId ? sanitizeSessionId(result.sessionId) : undefined;
-  const refused = result.seen && markStoredFile(result.seen, { id: result.id, into, copied: !!customPath });
-  if (refused) throw new FileRequestError(refused.error, refused.status);
 
   // Session-scoped uploads land in date-bucketed dirs; everything else stays in FILES_DIR/<id>/.
   const sessionScoped = !!result.sessionId;
@@ -677,6 +674,10 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   let meta: FileMeta;
   let mimetype: string;
   try {
+    // Once the name is claimed, so a name that cannot be stored marks nothing, and before a byte of the file is written.
+    const into = result.sessionId ? sanitizeSessionId(result.sessionId) : undefined;
+    const refused = result.seen && markStoredFile(result.seen, { id: result.id, into, copied: !!customPath });
+    if (refused) throw new FileRequestError(refused.error, refused.status);
     await fs.promises.writeFile(storagePath, result.buffer);
 
     mimetype = mimeFromFilename(safeName);

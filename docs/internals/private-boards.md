@@ -341,7 +341,7 @@ answers as for a file that was never there. That holds for a person and for a ca
 - A file in no chat is every owner's, as before. That is one a person uploaded and has not yet sent, one stored without a chat
   by a person or by a session whose chat is open to everybody, and one from before the table that no message shows and no
   chat's folder holds: nothing says whose it is, and closing it would take it from everybody. A session that stores with the
-  gateway's token without naming itself is taken for a person.
+  gateway's token is taken for a person unless it sends both its caller-session header and that session's capability.
 - Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
 - An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
   gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
