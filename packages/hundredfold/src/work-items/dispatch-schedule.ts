@@ -42,11 +42,14 @@ export interface DueDispatchSchedule {
   userId: string | null;
   at: string;
   named: string;
+  /** When the arm was made, which is what tells it from an earlier one on the same Todo. */
+  armedAt: string;
 }
 
 interface JoinedRow {
   work_item_id: string;
   armed_by: string;
+  armed_at: string;
   user_id: string | null;
   start_at: string;
   date_only: number;
@@ -55,7 +58,7 @@ interface JoinedRow {
 
 /** The armed dispatches, each with its start date as stored, whether that is a whole day, and whose calendar the Todo is on. */
 const joinedSql = (): string => `
-  SELECT ds.work_item_id, ds.armed_by, ds.user_id, sd.start_at, ${CALENDAR_OF_TODO_SQL} AS calendar,
+  SELECT ds.work_item_id, ds.armed_by, ds.created_at AS armed_at, ds.user_id, sd.start_at, ${CALENDAR_OF_TODO_SQL} AS calendar,
          EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = ds.work_item_id AND p.field = 'start') AS date_only
     FROM work_item_dispatch_schedules ds
     JOIN work_item_start_dates sd ON sd.work_item_id = ds.work_item_id
@@ -64,7 +67,7 @@ const joinedSql = (): string => `
 
 function scheduleOf(db: DatabaseType, row: JoinedRow): DueDispatchSchedule {
   const start = { startAt: row.start_at, dateOnly: row.date_only === 1, owner: row.calendar };
-  return { workItemId: row.work_item_id, armedBy: row.armed_by, userId: row.user_id, at: startInstant(db, start), named: startName(start) };
+  return { workItemId: row.work_item_id, armedBy: row.armed_by, userId: row.user_id, at: startInstant(db, start), named: startName(start), armedAt: row.armed_at };
 }
 
 export const dispatchViewOf = ({ named, armedBy }: DueDispatchSchedule): ScheduledDispatchView => ({ at: named, by: armedBy });
@@ -78,6 +81,30 @@ export function armDispatchSchedule(db: DatabaseType, workItemId: string, armedB
     `INSERT INTO work_item_dispatch_schedules (work_item_id, armed_by, user_id, created_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(work_item_id) DO UPDATE SET armed_by = excluded.armed_by, user_id = excluded.user_id, created_at = excluded.created_at`,
   ).run(workItemId, armedBy, userId, now.toISOString());
+}
+
+/**
+ * The session the gateway's token came with when a dispatch was armed (FR-078): `armed_by` says `operator` then, and this
+ * keeps whose private marks go with the start. A table of its own, made on first use, beside the verified ones. An arm is
+ * told by when it was made, so what an earlier arm left names nobody, and an arm put back as it was keeps its own.
+ */
+const ARM_MARKS_DDL = `CREATE TABLE IF NOT EXISTS work_item_dispatch_arm_marks (
+  work_item_id TEXT PRIMARY KEY REFERENCES work_items(id) ON DELETE CASCADE,
+  armed_at     TEXT NOT NULL,
+  session_id   TEXT NOT NULL
+)`;
+
+type Arm = Pick<DueDispatchSchedule, "workItemId" | "armedAt">;
+
+export function recordArmMarks(db: DatabaseType, { workItemId, armedAt }: Arm, sessionId: string): void {
+  db.exec(ARM_MARKS_DDL);
+  db.prepare("INSERT OR REPLACE INTO work_item_dispatch_arm_marks (work_item_id, armed_at, session_id) VALUES (?, ?, ?)").run(workItemId, armedAt, sessionId);
+}
+
+/** The session named when this arm was made, if one was. */
+export function armMarksSession(db: DatabaseType, { workItemId, armedAt }: Arm): string | undefined {
+  db.exec(ARM_MARKS_DDL);
+  return db.prepare("SELECT session_id FROM work_item_dispatch_arm_marks WHERE work_item_id = ? AND armed_at = ?").pluck().get(workItemId, armedAt) as string | undefined;
 }
 
 /** Who armed a dispatch, for which account and when: the arm itself, without the start date it waits for. */

@@ -1,4 +1,4 @@
-import { asNoteBehind, behindRequest, behindSession } from "../calendar/privacy/session-people.js";
+import { asNoteBehind, behindRequest, behindSession, NOTE_UNRECORDED } from "../calendar/privacy/session-people.js";
 import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { boardsHeldBack } from "../calendar/privacy/marks.js";
@@ -16,6 +16,7 @@ import {
   dropOrphanDispatchSchedules,
   listDueDispatchSchedules,
   type DueDispatchSchedule,
+  armMarksSession,
 } from "../work-items/dispatch-schedule.js";
 import { seriesOfArm } from "../calendar/series-start.js";
 import { orgRegistry } from "./org-registry.js";
@@ -115,16 +116,27 @@ function armingCaller(row: DueDispatchSchedule, item: WorkItem, employees: () =>
   return barred ? { ok: false, reason: barred } : { ok: true, caller };
 }
 
+/** Who is behind a scheduled start, and the chat whose private marks go with it: the arming session, or whoever the operator armed it as. */
+function behindArm(row: DueDispatchSchedule, caller: WorkItemCaller) {
+  const db = initDb();
+  if (caller.kind === "session") {
+    const { id } = caller.session;
+    return { behind: behindSession(db, id), noteBehind: peopleBehindChat(db, id), wordsOf: id };
+  }
+  const behind = behindRequest(personRecorded(db, row.userId));
+  // A session named beside the gateway's token is nobody we can name, as where that token presses now (`starter.ts`).
+  const named = armMarksSession(db, row);
+  return { behind, noteBehind: named ? NOTE_UNRECORDED : asNoteBehind(behind), wordsOf: named };
+}
+
 /** How the Dispatcher is started for a claimed dispatch: as the arming caller's start, carrying the account behind it. */
 function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProjectionEvent: FireOptions["emitProjectionEvent"]): Parameters<typeof startTodoDispatcher>[2] {
   return {
     actor: row.armedBy,
     // Who armed it: a personal employee is started only for that person or their other employees, judged now (call C83).
     // Whoever armed it is behind the Dispatcher it starts: the session's own people, or the person the operator armed it as.
-    behind: caller.kind === "session" ? behindSession(initDb(), caller.session.id) : behindRequest(personRecorded(initDb(), row.userId)),
-    noteBehind: caller.kind === "session"
-      ? peopleBehindChat(initDb(), caller.session.id)
-      : asNoteBehind(behindRequest(personRecorded(initDb(), row.userId))),
+    // The chat started carries the arming session's private marks, as they stand now (FR-078).
+    ...behindArm(row, caller),
     by: caller.kind === "session" ? starterOfSession(initDb(), caller.session) : { kind: "person", slots: slotsOfPerson(initDb(), personRecorded(initDb(), row.userId)) },
     // The Dispatcher is a root: it carries the arming session's own account, or the one the operator armed it under.
     userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? (row.userId === NO_ACCOUNT_MARK ? undefined : row.userId) ?? undefined,
