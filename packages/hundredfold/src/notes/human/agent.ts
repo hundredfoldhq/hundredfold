@@ -31,8 +31,10 @@ export const PEOPLE = "people:"
  * Whether the folder was meant as people's. One that only nearly says so is refused: taken as a folder's name it would put
  * what was meant for one person in a file every agent reads.
  */
+/** "people:" however it is wrapped or spaced, also where it is given from the top of the knowledge folder. */
+const NEARLY_PEOPLE = /^[^\p{L}\p{N}]*(?:knowledge[^\p{L}\p{N}]+)?people[^\p{L}\p{N}]*[:\uFF1A\uFE55\uA789\u2236]/iu
 export const meansPeople = (folder: unknown): boolean =>
-  typeof folder === "string" && /^[^\p{L}\p{N}]*people[^\p{L}\p{N}]*[:\uFF1A\uFE55\uA789\u2236]/iu.test(folder)
+  typeof folder === "string" && NEARLY_PEOPLE.test(folder)
 const ONLY_PEOPLE = `To make a person's note the folder is "${PEOPLE}" and nothing more. Nothing was made.`
 
 const NOBODY = "This chat acts for nobody, so it cannot make a person's note. Every owner and agent can read an agent note."
@@ -303,15 +305,22 @@ type Save = AgentUpdate & {
   titleWas: string
 }
 
+const wasMade = (wrote: AgentWrote): wrote is Extract<AgentWrote, { read: unknown }> => "read" in wrote
+
 /** Writes the save into the note. Nothing has been changed where it answers with a refusal. */
-const save = (at: AgentNotes, { noteId, read, title, titleWas, body, append }: Save): Promise<AgentWrote | Refusal> =>
-  holding(at, noteId, async (note) => {
+const save = (at: AgentNotes, asked: Save, sent: string): Promise<AgentWrote | Refusal> =>
+  holding(at, asked.noteId, async (note) => {
+    const { noteId, read, title, titleWas, body, append } = asked
     const by = author(at)
     const written = await note.write(by, agentSaveOfNote({ noteId, read, title, titleWas, body, append }), mayEdit(at, noteId))
     if ("refused" in written) return written.refused
+    const wrote = written.result!
+    // On the save's record once it is made, before anything more is waited for: sent again after a stop here, it is
+    // not made twice. One that was not made may be sent again.
+    if (wasMade(wrote)) recordSave(at.db, noteId, asked.expectedRevision, { sessionId: at.sessionId, save: sent })
     // A list is read again as soon as this answers, so the row has the title by then.
     if (title !== undefined) await note.recordFiles(by)
-    return written.result!
+    return wrote
   })
 
 function notSaved(res: ServerResponse, at: AgentNotes, noteId: string, why: Refusal): void {
@@ -352,18 +361,8 @@ function toSave(res: ServerResponse, at: AgentNotes, asked: AgentUpdate): Save |
   return changed && { ...asked, title: changed.title, titleWas, noteId, read }
 }
 
-const wasMade = (wrote: AgentWrote | Refusal): wrote is Extract<AgentWrote, { read: unknown }> =>
-  typeof wrote !== "string" && "read" in wrote
-
 /** Saves being made now, by note, text and save. The same one sent again meanwhile waits for it, and is answered as it is. */
 const making = new Map<string, Promise<AgentWrote | Refusal>>()
-
-/** Makes the save, and puts it on its record once it is made: one that was not may be sent again. */
-async function make(at: AgentNotes, asked: Save, sent: string): Promise<AgentWrote | Refusal> {
-  const wrote = await save(at, asked)
-  if (wasMade(wrote)) recordSave(at.db, asked.noteId, asked.expectedRevision, { sessionId: at.sessionId, save: sent })
-  return wrote
-}
 
 function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was }: Save, wrote: AgentWrote | Refusal, sent: string): void {
   // A save that ran out of time leaves the note as busy as anything else does, and would run out again: a long note's is
@@ -390,7 +389,7 @@ export async function updateForAgent(res: ServerResponse, at: AgentNotes, asked:
   const first = making.get(key)
   if (first) return saved(res, at, ready, await first, sent)
   if (!withinLimit(res, at, ready.noteId)) return
-  const writing = make(at, ready, sent).finally(() => making.delete(key))
+  const writing = save(at, ready, sent).finally(() => making.delete(key))
   making.set(key, writing)
   saved(res, at, ready, await writing, sent)
 }

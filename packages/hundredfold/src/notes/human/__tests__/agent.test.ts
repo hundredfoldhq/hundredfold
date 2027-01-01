@@ -19,7 +19,7 @@ let w: AccessWorld
 let helper: typeof import("./in-process.js")
 let tools: HundredfoldMcpTool[]
 let reads = 0
-/** What a test has happen while the helper holds a request, and whether the helper dies of the next save. */
+/** What a test has happen while the helper holds a request, to the note, say. */
 let atHelper: ((kind: string) => void) | undefined
 
 beforeAll(async () => {
@@ -759,7 +759,7 @@ describe("how much one save may add", () => {
   const save = (sessionId: string, path: string, revision: string, change: Record<string, unknown>) =>
     call(sessionId, "update_note", { path, expectedRevision: revision, ...change })
   const lines = (n: number, word = "item") => Array.from({ length: n }, (_, i) => `- ${word} ${i}`).join("\n")
-  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB, 3000 table cells and 100 cards/
+  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB, 3000 table cells and 200 cards/
 
   it("takes 500 new lines or 50 KB, and refuses more in words that say to send it in parts", async () => {
     const owner = await chat("for the operator")
@@ -790,18 +790,18 @@ describe("how much one save may add", () => {
     const cards = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `card c${from + i}: words`)
     const made = (body: string) => call(owner, "create_note", { title: "Cards", body, folder: "people:" })
     const over = [
-      canvas(...cards(101)),
-      canvas(...cards(60), ...Array.from({ length: 41 }, (_, i) => `arrow c${i} -> c${i + 1}`)),
+      canvas(...cards(201)),
+      canvas(...cards(160), ...Array.from({ length: 41 }, (_, i) => `arrow c${i} -> c${i + 1}`)),
       canvas(`card long: ${"line\\n".repeat(500)}last`),
       canvas(`card wide: |${" c |".repeat(50)}${`\\n|${" c |".repeat(50)}`.repeat(60)}`),
     ]
     for (const body of over) expect((await made(body)).refused, body.slice(0, 40)).toMatch(REFUSED)
 
-    const note = (await made(canvas(...cards(100)))).note
-    expect(note.body.match(/^card [\w-]+: words$/gm)).toHaveLength(100)
-    expect((await save(owner, note.path, note.revision, { append: canvas(...cards(101, 100)) })).refused).toMatch(REFUSED)
-    const more = await save(owner, note.path, note.revision, { append: canvas(...cards(100, 100)) })
-    expect(more.note.body.match(/^card [\w-]+: words$/gm)).toHaveLength(200)
+    const note = (await made(canvas(...cards(200)))).note
+    expect(note.body.match(/^card [\w-]+: words$/gm)).toHaveLength(200)
+    expect((await save(owner, note.path, note.revision, { append: canvas(...cards(201, 200)) })).refused).toMatch(REFUSED)
+    const more = await save(owner, note.path, note.revision, { append: canvas(...cards(200, 200)) })
+    expect(more.note.body.match(/^card [\w-]+: words$/gm)).toHaveLength(400)
   }, 60_000)
 
   it.each([
@@ -833,12 +833,14 @@ describe("the folder for a person's note", () => {
       expect((await call(owner, "create_note", { title: "Spaced", folder })).note.path, folder).toMatch(/^people\//)
     }
     const near = ["People:", "PEOPLE:", "people:Work", "people:/Work", " people:work", "people :", '"people:"', "'people:'",
-      "`people:`", "people\uFF1A", "people\u200B:"]
+      "`people:`", "people\uFF1A", "people\u200B:", "\u200Bpeople:", "knowledge/people:", "Knowledge / people :"]
     for (const folder of near) {
       expect((await call(owner, "create_note", { title: "Near", folder })).refused, folder).toMatch(/\(400\).*"people:" and nothing more/)
     }
     const closed = await chat("for the operator", "sealer")
-    expect((await call(closed, "create_note", { title: "Near", folder: "People:" })).refused).toContain("(400)")
+    for (const folder of near) {
+      expect((await call(closed, "create_note", { title: "Near", folder })).refused, folder).toContain("(400)")
+    }
     expect(filed()).toEqual([])
   })
 })

@@ -11,7 +11,7 @@ export const ADDED_LINES = 500
 export const ADDED_BYTES = 50 * 1024
 export const ADDED_CELLS = 3000
 /** Lines of the canvas block. Each is a card, a text or an arrow to be placed, and costs many times a line of the page. */
-export const ADDED_CANVAS = 100
+export const ADDED_CANVAS = 200
 
 /** From here a note is long enough that a save into it may take longer than a save has. */
 export const LONG_LINES = 1000
