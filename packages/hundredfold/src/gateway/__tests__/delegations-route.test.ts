@@ -918,6 +918,26 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     expect(reg.listSessions().length).toBe(beforeSessions);
   });
 
+  it("starts nothing for a keyed delegation sent again once a session busy on another Todo worked its Todo and put it back", async () => {
+    const request = { employee: "qa-emp", task: "Worked in passing", idempotencyKey: "retry-in-passing" };
+    const todoId = await failedKeyedStart(request);
+    const busyId = createEmployeeSession("qa-emp", "busy-elsewhere");
+    const other = store.createWorkItem({ title: "The other Todo", source: "human", status: "executing", assignee: "qa-emp" });
+    store.linkSession(other.id, busyId, "test", "execute");
+    const headers = { [CALLER_SESSION_HEADER]: busyId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(busyId) };
+    for (const status of ["executing", "backlog"]) {
+      const moved = await call("POST", `/api/work-items/${todoId}/status`, { status }, headers);
+      expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    }
+    // That session keeps its link to the other Todo.
+    expect(reg.listSessionsByWorkItem(todoId)).toHaveLength(0);
+    const beforeSessions = reg.listSessions().length;
+    const again = await call("POST", "/api/delegations", request);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ workItemId: todoId, sessionId: null, employee: "qa-emp", todoStatus: "backlog", replayed: true });
+    expect(reg.listSessions().length).toBe(beforeSessions);
+  });
+
   // The session key is the turn lane SessionQueue serializes on. Keyed
   // on the Todo alone, a second delegation of the same item parked its brief
   // behind the first delegate's whole turn, and the reconciler reported the

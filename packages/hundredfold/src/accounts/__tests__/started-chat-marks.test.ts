@@ -264,6 +264,20 @@ describe("a keyed delegation of a new Todo sent again once the Todo has moved", 
     expect(again.status, again.text).toBe(409);
     expect(kept()).toEqual(before);
   });
+
+  it("starts nothing for a bare engine once the Todo was given to a person", async () => {
+    const send = () => op().send("POST", "/api/delegations", { task: "a person took it", engine: "claude", idempotencyKey: "taken-by-hand" });
+    w.h.db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
+    const failed = await send();
+    w.h.db.exec("DROP TRIGGER test_no_sessions");
+    expect(failed.status, failed.text).toBe(500);
+    const id = made("a person took it");
+    await ok(op(), "PATCH", `/api/work-items/${id}`, { humanAssignee: `user:${w.s.op.id}`, expectedVersion: 1 });
+    const before = kept();
+    const again = await send();
+    expect([again.status, again.body.workItemId, again.body.sessionId], again.text).toEqual([200, id, null]);
+    expect(kept()).toEqual(before);
+  });
 });
 
 describe("a chat a marked session's comment wakes", () => {

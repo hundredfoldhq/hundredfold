@@ -7,6 +7,7 @@ import type { ServerResponse } from "node:http";
 import { getSession, listSessionsByWorkItem } from "../sessions/registry.js";
 import { listWorkItemEvents } from "../work-items/event-log.js";
 import { isExecutionAttempt, toWorkItemLinkRole } from "../work-items/link-role.js";
+import { listWorkItemRuns } from "../work-items/runs.js";
 import { getWorkItemBySourceRef, type WorkItem } from "../work-items/store.js";
 import { json } from "./route-helpers.js";
 
@@ -32,11 +33,13 @@ export function firstExecutorOf(todoId: string): string | undefined {
 
 /**
  * Whether the start of an earlier delegation is still owed: its Todo waits in the backlog, given to the same agent (or to
- * nobody, for a bare engine), and no session was ever started to work it. A Todo somebody has since closed, moved on or
- * given away is not started again.
+ * nobody, agent or person, for a bare engine), and no session was ever started to work it or worked it. A Todo somebody has
+ * since closed, moved on or given away is not started again. A session busy on another Todo that worked this one has no
+ * link here, only a run (todo-self-start.ts).
  */
 export function startOwed(prior: WorkItem, employee: string | null): boolean {
-  return prior.status === "backlog" && prior.assignee === employee && firstExecutorOf(prior.id) === undefined;
+  return prior.status === "backlog" && prior.assignee === employee && (employee !== null || prior.humanAssignee === null)
+    && firstExecutorOf(prior.id) === undefined && listWorkItemRuns(prior.id).length === 0;
 }
 
 /** The session a replayed delegation names, as it stands now. */
