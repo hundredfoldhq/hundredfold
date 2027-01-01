@@ -54,14 +54,19 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
 `shared/app-frame-policy.ts`). The policy goes with the file, so the page is always served with it.
 
 - The page has no origin of its own and no network, and only the gateway's own pages may frame it. Its policy names the gateway by
-  the address its reader reached it at, behind a proxy too. Under an address that is not plain, nothing may frame it.
+  the address its reader reached it at, behind a proxy too. No browser takes an IPv6 address in a policy, or a
+  name with an underscore. Nothing may frame the page there, and an app says so at once (`canFrameAt`).
 - It runs nothing in a tab of its own, or anywhere it has an origin. It takes orders from the page at the top, once.
 - The frame stands in a **holder** (`seat.ts`): an empty frame of the dashboard's whose policy allows `/app-frame.html` and nothing
   else. The dashboard's own page has no such policy, because an app in a tab of its own may show other sites.
 - Only the document the dashboard put there is given the app. `page-watch.ts` hides the frame when that page goes, and takes it down
-  if the page is not back in 2 seconds, or has not come at all in 10.
+  if the page is not back in 2 seconds. A new frame has 10 seconds to have it, and so does one whose block was moved, which loads all of
+  it again. One that has loaded and does not say it is ready is put in again: WebKit gives two frames one load of the script, and
+  drops it for both when either goes. What keeps other sites out is the holder's policy. The watch comes after it and is not enough
+  alone.
+- An app whose block was moved is no longer in use, until the person presses in it again.
 - The holder is as light or as dark as the dashboard, so what is behind an app shows through it.
-- The web build, the npm package and `pnpm dev` have the page. The service worker leaves it alone.
+- The web build, the npm package and `pnpm dev` have the page, which is the same one in each. The service worker leaves it alone.
 
 ## In a note
 
@@ -98,7 +103,7 @@ and is made for one app id that no message can change. A message names an operat
 | `cannot` | tells the person that an app in a frame cannot save a file, or open a link that is not a web page |
 | `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds. [In a note](#in-a-note) it is judged first |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
-| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
+| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), as it is where the dashboard runs, from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
 
 The dashboard also loads the app's source, its icon and its row, as it does in the browser.
 

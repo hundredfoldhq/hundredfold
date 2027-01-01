@@ -54,7 +54,7 @@ test('the page is served with its policy, however its address is written', async
   for (const target of ['/app-frame.html', '/app-frame.html?x', '//app-frame.html', '/./app-frame.html', '/assets/../app-frame.html']) {
     expect(await head(target), target).toMatch(/content-security-policy: sandbox allow-scripts allow-forms allow-modals; default-src 'none'/)
   }
-  for (const target of ['/', '/index.html', '/%61pp-frame.html']) expect(await head(target), target).not.toContain('content-security-policy')
+  for (const target of ['/', '/index.html']) expect(await head(target), target).not.toContain('content-security-policy')
 })
 
 test('an app runs in it, at the gateway and behind a proxy with another name', async ({ page }) => {

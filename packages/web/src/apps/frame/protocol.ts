@@ -7,6 +7,8 @@
 import type { HostEvent } from '../sdk/host-events'
 import type { HostNotice } from '../sdk/host-bridge'
 import type { HostState } from '../sdk/host-state'
+import type { KeyStroke } from '@/lib/commands/types'
+import type { ShortcutPlatform } from '@/lib/shortcut-platform'
 import type { AppPart } from '../view-parts'
 import type { FrameCannot } from './guest'
 
@@ -49,13 +51,19 @@ export interface StorageChange {
 
 export type FrameTask = { kind: 'view'; part: AppPart; path: string } | { kind: 'command'; commandId: string }
 
+/** The keys that are the dashboard's, and the keyboard they are read under. */
+export interface FrameKeys {
+  strokes: KeyStroke[]
+  platform: ShortcutPlatform
+}
+
 export interface FrameError {
   name: string
   message: string
 }
 
 export type ToFrame =
-  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook; storage: FrameStorage }
+  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook; keys: FrameKeys; storage: FrameStorage }
   | { type: 'path'; path: string }
   /** The focus that was taken from the frame is its own again: what had it in there may have it back. */
   | { type: 'refocus' }

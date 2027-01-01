@@ -35,6 +35,7 @@ const STOPPED: Record<StopReason, { title: (name: string) => string; text: strin
   keyboard: { title: (name) => `${name} was stopped`, text: 'It kept taking the keyboard. Open it again to restart it.' },
   exposed: { title: (name) => `${name} can\u2019t run in this app`, text: 'This version of the app can\u2019t keep it apart from your sign-in. Open it in a browser instead.' },
   left: { title: (name) => `${name} was stopped`, text: 'It left its own page for another.' },
+  address: { title: (name) => `${name} can\u2019t run at this address`, text: 'Open the dashboard at a name of letters, digits, dots and hyphens, or at an address such as 192.168.0.10.' },
   late: { title: (name) => `${name} could not load`, text: 'Its page did not come. Open it again to try once more.' },
 }
 

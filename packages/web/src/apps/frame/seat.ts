@@ -3,6 +3,7 @@
  * put straight into the dashboard. A browser's dashboard has no such policy, as an app in a tab of its own may show other
  * sites. So there the page stands in a holder: an empty frame of the dashboard's, whose policy allows that one page.
  */
+import { canFrameAt } from '@hundredfold/app-frame-policy'
 import { isNativeShell } from '@/lib/app-shell'
 import { FRAME_PAGE, FRAME_SANDBOX } from './protocol'
 
@@ -13,6 +14,8 @@ export interface Seat {
   page(): HTMLIFrameElement | null
   /** Whether it stands in a holder. */
   held: boolean
+  /** Whether a browser would show the page there, by the address the dashboard is open at. */
+  possible: boolean
   /** Has the holder as light or as dark as the dashboard. A frame that differs from what it stands in gets a ground of its own. */
   match(): void
 }
@@ -56,7 +59,8 @@ function holderSeat(title: string, { seated, loaded }: SeatEvents): Seat {
     const root = element.contentDocument?.documentElement
     if (root) root.style.colorScheme = getComputedStyle(element).colorScheme
   }
-  element.srcdoc = holderPage(new URL(FRAME_PAGE, document.baseURI).href)
+  const address = new URL(FRAME_PAGE, document.baseURI)
+  element.srcdoc = holderPage(address.href)
   element.addEventListener('load', () => {
     const inside = element.contentDocument
     if (!inside?.body || inside.URL !== 'about:srcdoc' || page?.ownerDocument === inside) return
@@ -66,11 +70,11 @@ function holderSeat(title: string, { seated, loaded }: SeatEvents): Seat {
     seated()
     inside.body.append(page)
   })
-  return { element, page: () => page, held: true, match }
+  return { element, page: () => page, held: true, possible: canFrameAt(address.host), match }
 }
 
 export function makeSeat(title: string, events: SeatEvents): Seat {
   if (!isNativeShell()) return holderSeat(title, events)
   const element = pageIn(document, title)
-  return { element, page: () => element, held: false, match: () => undefined }
+  return { element, page: () => element, held: false, possible: true, match: () => undefined }
 }

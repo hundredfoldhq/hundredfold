@@ -145,6 +145,7 @@ the help uses. On the canvas the same line is the first in More.
 | It is off | "This app is off." An owner also gets **Turn it on in Settings** |
 | It is not there | "This app is not installed." |
 | It could not load, or was not ready in 10 seconds | "This app could not load.", the reason where the reader may see it, and **Start** to try again |
+| The dashboard is open at an address no browser frames an app at | "This app can't run at this address.", and what address to open instead |
 | The reader has no custom apps | "You can't use custom apps here." The bar says "Custom app" and has no icon of its own |
 | What the note says of it is not plain | "This app can't be shown." |
 | The Mac or Windows app | "Apps don't run in the installed app yet.", and **Open in the browser** |

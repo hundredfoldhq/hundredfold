@@ -5,8 +5,9 @@
  */
 import { commandMeta, keybindingsFor } from '@/lib/commands/catalog'
 import { matchesKeyStroke } from '@/lib/commands/keys'
-import type { CommandId } from '@/lib/commands/types'
-import type { FrameKey } from './protocol'
+import type { CommandId, KeyStroke } from '@/lib/commands/types'
+import { detectShortcutPlatform } from '@/lib/shortcut-platform'
+import type { FrameKey, FrameKeys } from './protocol'
 
 const NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const
 
@@ -28,13 +29,19 @@ const FORWARDED: readonly CommandId[] = [
   ...NUMBERS.map((n) => `tab-${n}` as CommandId),
 ]
 
+/** The keys a command has here: a browser and an installed app differ in some. None that waits for a second key. */
+function strokesOf(id: CommandId): KeyStroke[] {
+  const meta = commandMeta(id)
+  return meta ? keybindingsFor(meta).flatMap(({ sequence }) => (sequence.length === 1 ? [sequence[0]] : [])) : []
+}
+
+/** What a frame is told of them, so that the browser does nothing of its own with a key that is the dashboard's. */
+export const frameKeys = (): FrameKeys => ({ strokes: FORWARDED.flatMap(strokesOf), platform: detectShortcutPlatform() })
+
 /** Held with Control or Command, or F1: a plain key is typing, and would reach Delete Session. */
 function forwardedCommand(key: FrameKey): CommandId | undefined {
   if (!key.ctrlKey && !key.metaKey && key.key !== 'F1') return undefined
-  return FORWARDED.find((id) => {
-    const meta = commandMeta(id)
-    return !!meta && keybindingsFor(meta, 'desktop').some(({ sequence }) => sequence.length === 1 && matchesKeyStroke(key as unknown as KeyboardEvent, sequence[0]))
-  })
+  return FORWARDED.find((id) => strokesOf(id).some((stroke) => matchesKeyStroke(key as unknown as KeyboardEvent, stroke)))
 }
 
 /** The key a message asks to press, and whether it changes what is open; null for one a frame may not press. */

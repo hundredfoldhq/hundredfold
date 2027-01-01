@@ -554,9 +554,11 @@ What is different for a frame in a note:
 - What an app says to its reader about downloads and links names the note, and not "the installed app".
 - A press in the app is not passed on to the editor.
 - A frame shows the app's own page, and never another site's. It is hidden when that page goes or the frame
-  loads again, and taken down with a notice if the page is not ready within 2 seconds. A frame the editor moves is back in
-  time. In Firefox the browser's own notice can stand in the box until the app is opened again.
-- A frame that is not ready 10 seconds after it was made is taken down, and the box says the app could not load, with Start.
+  loads again, and taken down with a notice if the page is not ready within 2 seconds. A frame the editor moves loads
+  everything again, and has as long as a new one. It is no longer in use until it is pressed in again. In Firefox the browser's own notice can stand in the box until the app is opened again.
+- A frame that is not ready 10 seconds after it was made or moved is taken down, and the box says the app could not load,
+  with Start. Where the dashboard is open at an IPv6 address, or at a name with an underscore, no browser shows the
+  frame: the box says so at once.
 
 **Which view.** The page, or the panel for an app that has only that. Somebody who can edit the note can switch in the
 menu. No third export is made for small sizes: the frame is the app's whole window, so ordinary responsive styles and

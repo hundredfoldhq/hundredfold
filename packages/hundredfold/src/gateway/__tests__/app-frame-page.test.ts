@@ -47,7 +47,7 @@ function ask(target: string, headers: Record<string, string> = {}): Promise<{ bo
 const policyOf = async (target: string, headers?: Record<string, string>) => (await ask(target, headers)).headers['content-security-policy']
 
 describe('the page a custom app runs in', () => {
-  it.each(['/app-frame.html', '/app-frame.html?x=1', '//app-frame.html', '/./app-frame.html', '/apps/../app-frame.html', '/APP-FRAME.HTML', '/App-Frame.html', '/APP-FR~1.HTM'])('has its policy, asked for as %s', async (target) => {
+  it.each(['/app-frame.html', '/app-frame.html?x=1', '//app-frame.html', '/./app-frame.html', '/apps/../app-frame.html', '/APP-FRAME.HTML', '/App-Frame.html', '/APP-FR~1.HTM', '/%61pp-frame.html', '/app-frame%2Ehtml?x=1'])('has its policy, asked for as %s', async (target) => {
     const { body, headers } = await ask(target)
     expect(body).toContain('app-frame.html')
     const policy = headers['content-security-policy']!.split('; ')
@@ -71,7 +71,7 @@ describe('the page a custom app runs in', () => {
     expect(headers['x-content-type-options']).toBe('nosniff')
   })
 
-  it.each(['/', '/index.html', '/app-frame.js', '/apps/app-frame.html', '/app-frame.html/', '/app-frame.html/x', '/%61pp-frame.html', '/assets/index.js'])('is the only one that has it, and %s does not', async (target) => {
+  it.each(['/', '/index.html', '/app-frame.js', '/apps/app-frame.html', '/app-frame.html/', '/app-frame.html/x', '/%zz', '/assets/index.js'])('is the only one that has it, and %s does not', async (target) => {
     const { body, headers } = await ask(target)
     expect(headers['content-security-policy']).toBeUndefined()
     if (!target.startsWith('/apps/')) expect(body).not.toBe('app-frame.html')
@@ -84,12 +84,12 @@ describe('the page a custom app runs in', () => {
   it('names the gateway as its reader reached it, behind a proxy too', async () => {
     const framedBy = async (headers: Record<string, string>) => (await policyOf('/app-frame.html', headers))!.split('frame-ancestors ')[1]
     expect(await framedBy({ Host: 'Box.Example' })).toBe('http://box.example https://box.example')
-    expect(await framedBy({ Host: '[::1]:7777' })).toBe('http://[::1]:7777 https://[::1]:7777')
+    expect(await framedBy({ Host: '192.168.0.9:7777' })).toBe('http://192.168.0.9:7777 https://192.168.0.9:7777')
     expect(await framedBy({ Host: 'box.example', 'X-Forwarded-Proto': 'https' })).toBe('http://box.example https://box.example')
     expect(await framedBy({ Host: '127.0.0.1:7777', 'X-Forwarded-Host': 'box.example', 'X-Forwarded-Proto': 'https' })).toBe('http://box.example https://box.example')
   })
 
-  it.each(["x;script-src *", "x,y", "*", "'self'", "x y", "*.example", ''])('is framed by nobody when the address is not plain: %j', async (host) => {
+  it.each(["x;script-src *", "x,y", "*", "'self'", "x y", "*.example", '[::1]:7777', 'my_box', 'box.example.', ''])('is framed by nobody at an address no browser takes in a policy: %j', async (host) => {
     const policy = (await policyOf('/app-frame.html', { 'X-Forwarded-Host': host, Host: host === '' ? '' : 'x' }))!
     if (host === 'x,y') return expect(policy).toMatch(/frame-ancestors http:\/\/x https:\/\/x$/)
     expect(policy).toMatch(/frame-ancestors 'none'$/)

@@ -447,6 +447,19 @@ for (const [key, from, to] of [['Tab', 'Second', 'After'], ['Shift+Tab', 'First'
   })
 }
 
+test('a shortcut of the dashboard’s works from an app, the one there is here, and the browser does nothing of its own with it', async ({ page }) => {
+  const more = `addEventListener('keydown', (event) => event.ctrlKey && setTimeout(() => say('kept ' + event.key + ' ' + event.defaultPrevented)))`
+  await openFramePage(page, [app('one', { more })])
+  const [here, elsewhere] = test.info().project.metadata.inBrowser === true ? ['k', 'p'] : ['p', 'k']
+  await field(page, 'one').click()
+  for (const key of [elsewhere, here]) {
+    await page.keyboard.press(`Control+${key}`)
+    await expect.poll(() => said(page)).toContain(`one kept ${key} ${key === here}`)
+  }
+  await expect.poll(() => said(page)).toContain(`dashboard heard ${here}`)
+  expect(await said(page)).not.toContain(`dashboard heard ${elsewhere}`)
+})
+
 test.describe('Escape, in a note', () => {
   test.beforeEach(() => test.skip(test.info().project.metadata.inBrowser !== true, 'as for an installed app, whose notes come later'))
 
