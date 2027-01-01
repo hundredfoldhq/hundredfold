@@ -237,6 +237,9 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
 - [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
+      Each of these, and confirming the operator, tells open pages of the notes it touches, so that the line under the title
+      and the sidebar are right at once in both directions: who has lost a note, and who can read it now. It goes by the one
+      watch of account changes there is (`G/accounts/board-members.ts`), not a second.
 - [ ] T063 The remote connector: its person's notes, and the private notice. Tests: a reply that carries a member's words closes
       notes to it, and an hour later they open again; a chat it started within that hour stays closed; a second reply starts
       the hour again (FR-031).
