@@ -240,7 +240,9 @@ test('a page with nothing left on it shows a line and takes an app there, and no
 
 test('an app an agent writes in the text runs in the open note by itself, and goes when the agent takes it out', async ({ browser, browserName }) => {
   test.setTimeout(120_000)
-  const folder = path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'apps', 'seed-count')
+  // A new one each time: an app that an earlier run turned on stays on.
+  const app = `seed-count-${Date.now().toString(36)}`
+  const folder = path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'apps', app)
   fs.mkdirSync(folder, { recursive: true })
   fs.writeFileSync(path.join(folder, 'app.tsx'), `import { React } from '@hundredfold/app'
 export const meta = { name: 'Seed count', version: '0.1.0' }
@@ -269,10 +271,10 @@ export default Page
     const answer = await agent.call('update_note', { path: note, expectedRevision: (await read()).revision, ...change })
     expect(answer.refused, answer.text).toBe(false)
   }
-  await save({ append: '```app\nseed-count\n```' })
+  await save({ append: `\`\`\`app\n${app}\n\`\`\`` })
   // An app starts turned off. Turned on, it runs in the note that is open.
   await expect(tab.getByText('This app is off.')).toBeVisible()
-  expect(await page.evaluate(async () => (await fetch('/api/apps/seed-count/enabled', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status)).toBe(200)
+  expect(await page.evaluate(async (id) => (await fetch(`/api/apps/${id}/enabled`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status, app)).toBe(200)
   const field = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame().getByLabel('Packets')
   await expect(field).toBeVisible({ timeout: 20_000 })
   await field.click()
@@ -287,8 +289,8 @@ export default Page
   await expect(tab.getByText('Then order more.')).toBeVisible()
   await expect(field).toHaveValue('12')
   const { body } = await read()
-  expect(body).toContain('```app\nseed-count\n```')
-  await save({ body: body.replace('```app\nseed-count\n```\n', '') })
+  expect(body).toContain(`\`\`\`app\n${app}\n\`\`\``)
+  await save({ body: body.replace(`\`\`\`app\n${app}\n\`\`\`\n`, '') })
   await expect(tab.locator('iframe[data-app-frame]')).toHaveCount(0)
   await expect(tab.getByText('Then order more.')).toBeVisible()
   agent.stop()
