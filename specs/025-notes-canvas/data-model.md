@@ -100,6 +100,10 @@ shown in the history and it cannot be undone.
 - Where a change took a block out and brought it back while others were typing in it, undoing it can bring back letters somebody has erased since, without saying so.
 - A block moved in two steps, out and then in, into or within a block whose kind also changed, stays where the change put it, and undo does not say so.
 
+**Large changes.** A change too large to record is kept, and history says it cannot be undone by itself. Taking back a
+change that is too large is refused, with nothing written. Words that arrive late for a block that such a change removed
+are reported to their typist; where it split a paragraph, words typed into the part that moved stay where it was cut.
+
 A record keeps `undefined`, `NaN`, the infinities and `-0` as they were, which plain JSON would change: the editor
 writes `undefined`, and a number typed into a database can be an infinity. An undo compares exactly. Bytes and big
 integers are never in a note.
