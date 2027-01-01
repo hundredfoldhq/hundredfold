@@ -94,7 +94,8 @@ test('the title is the note\'s own, typed and undone like its words', async ({ b
   await context.close()
 })
 
-test('a phone has Undo and Redo as buttons', async ({ browser }) => {
+test('a phone has Undo and Redo as buttons', async ({ browser, browserName }) => {
+  test.skip(browserName === 'firefox', 'Firefox emulates no phone')
   const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, serviceWorkers: 'block', extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` } })
   await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
   const page = await context.newPage()
@@ -115,7 +116,8 @@ test('a phone has Undo and Redo as buttons', async ({ browser }) => {
 
 // An ordinary note, and a very long one.
 for (const [blocks, within] of [[100, 1500], [1000, 5000]] as const) {
-  test(`a note of ${blocks} blocks has words within a second and the editor within ${within} ms`, async ({ browser }) => {
+  test(`a note of ${blocks} blocks has words within a second and the editor within ${within} ms`, async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the targets are set and measured in Chromium')
     const { context, page } = await open(browser)
     const markdown = Array.from({ length: blocks }, (_, i) => `Row ${i + 1} of the planting list, sown and watered.`).join('\n\n')
     await standIn(page, { markdown })

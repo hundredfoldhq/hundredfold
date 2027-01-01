@@ -64,6 +64,17 @@ export function useWaiting(editor: NoteEditor | null, closed: boolean, offer: (w
     setActive(false)
   }, [editor, closed, offer])
 
+  // What is held is in this field alone, so the page is not left without a word about it.
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!field.current?.value) return
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [])
+
   const leaving = useRef(offer)
   leaving.current = offer
   useEffect(() => {

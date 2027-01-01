@@ -148,3 +148,48 @@ for (const [how, end] of [['turns out to be read only', 'read'], ['turns out to 
     await context.close()
   })
 }
+
+const title = (page: Page) => page.getByRole('textbox', { name: 'Title' })
+
+test('a title clicked before the editor is ready takes what is typed, and holds the page until it has', async ({ browser }) => {
+  const { context, page, words, ready } = await waiting(browser)
+  await title(page).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' for spring')
+  await expect(page.locator('[data-note-waiting]')).toContainText('for spring')
+  const warned = await page.evaluate(() => {
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    return leaving.defaultPrevented
+  })
+  expect(warned).toBe(true)
+  await ready()
+  await expect.poll(words).toContain('"prop:title":"Garden plan for spring"')
+  await page.keyboard.type('!')
+  await expect(title(page)).toHaveValue('Garden plan for spring!')
+  await context.close()
+})
+
+test('what is typed in the title while the note is loaded afresh stays in the title', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  const gateway = await standIn(page)
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  await expect(note(page)).toHaveAttribute('data-note-ready', 'true')
+  await note(page).getByText('Ask about the water butt.').click()
+  await title(page).click()
+  await page.keyboard.press('End')
+  gateway.live.refuses = { type: 'refused', why: 'large' }
+  await page.keyboard.type(' A')
+  gateway.live.refuses = undefined
+  await page.keyboard.type('fter', { delay: 20 })
+  await expect(page.locator('[data-note-offers]')).toContainText('A')
+  await page.waitForTimeout(1500)
+  await page.keyboard.type(' all')
+  const titleNow = () => {
+    const blocks = Object.values(gateway.live.doc.getMap('blocks').toJSON() as Record<string, Record<string, unknown>>)
+    return String(blocks.find((block) => block['sys:flavour'] === 'affine:page')!['prop:title'])
+  }
+  await expect.poll(titleNow).toContain(' all')
+  expect(JSON.stringify(gateway.live.doc.getMap('blocks').toJSON())).toContain('"prop:text":"Ask about the water butt."')
+  await context.close()
+})

@@ -5,14 +5,14 @@
 import { TextSelection } from '@blocksuite/affine/std'
 import type { BlockStdScope } from '@blocksuite/affine/std'
 
-/** A block and how far into its text, a point on the screen, or where the note's words begin. */
-export type NotePlace = { block: string; index: number } | { x: number; y: number } | { start: true }
+/** A block and how far into its text, a point on the screen, where the note's words begin, or a place in its title. */
+export type NotePlace = { block: string; index: number } | { x: number; y: number } | { start: true } | { title: number }
 
 interface InlineRoot extends HTMLElement {
   inlineEditor?: { toInlineRange(range: Range): { index: number } | null }
 }
 
-export function caretPlace(std: BlockStdScope): NotePlace | undefined {
+function caretPlace(std: BlockStdScope): NotePlace | undefined {
   const at = std.selection.find(TextSelection)
   return at ? { block: at.from.blockId, index: at.from.index + at.from.length } : undefined
 }
@@ -57,9 +57,34 @@ function atStart(host: HTMLElement) {
   return block ? { block, index: 0 } : undefined
 }
 
-function resolve(std: BlockStdScope, host: HTMLElement, place: NotePlace) {
+function resolve(std: BlockStdScope, host: HTMLElement, place: Exclude<NotePlace, { title: number }>) {
   if ('block' in place) return place
   return 'start' in place ? atStart(host) : atPoint(std, host, place)
+}
+
+/** The screen's field for the title, which it shows inside the editor. */
+const titleField = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Title"]')
+
+function typeInTitle(std: BlockStdScope, host: HTMLElement, at: number, words: string, focus: boolean): boolean {
+  const title = (std.store.root as { props?: { title?: { yText: { length: number; insert(at: number, text: string): void } } } } | null)?.props?.title?.yText
+  if (!title || std.store.readonly) return false
+  const index = Math.min(at, title.length)
+  const line = words.replace(/\n+/g, ' ')
+  if (line) std.store.transact(() => title.insert(index, line))
+  const field = titleField(host)
+  if (!focus || !field) return true
+  field.focus({ preventScroll: true })
+  // Once the field has been given the new title, which would put the caret at its end.
+  requestAnimationFrame(() => field.setSelectionRange(index + line.length, index + line.length))
+  return true
+}
+
+/** Where typing goes now: the title, or the caret in the words. */
+export function placeNow(std: BlockStdScope, host: HTMLElement): NotePlace | undefined {
+  const at = document.activeElement
+  const field = titleField(host)
+  if (field && at === field) return { title: field.selectionStart }
+  return at?.closest('affine-page-root') && host.contains(at) ? caretPlace(std) : undefined
 }
 
 /**
@@ -68,6 +93,7 @@ function resolve(std: BlockStdScope, host: HTMLElement, place: NotePlace) {
  * place has no text to take the words.
  */
 export function typeAt(std: BlockStdScope, host: HTMLElement, place: NotePlace, words: string, focus: boolean): boolean {
+  if ('title' in place) return typeInTitle(std, host, place.title, words, focus)
   const found = resolve(std, host, place)
   const text = found && textOf(std, found.block)
   if (!found || !text || std.store.readonly) return false

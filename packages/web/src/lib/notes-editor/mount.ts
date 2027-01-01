@@ -21,7 +21,7 @@ import { keepPastedAddresses } from './pasted-address'
 import { tellOfSlash } from './phone-keys'
 import { copyAndCut } from './copy-fallback'
 import { textChange } from './text-change'
-import { caretPlace, typeAt, type NotePlace } from './place'
+import { placeNow, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
 import { useHeldStyles } from './styles/registry'
 import { openWorkspace } from './workspace'
@@ -57,7 +57,7 @@ export interface NoteEditor {
   onHistory(listener: () => void): () => void
   /** Renames the note, as one step of the history. A read-only note keeps its title. */
   setTitle(title: string): void
-  /** Where the caret is, for an editor that replaces this one. */
+  /** Where typing goes now, in the words or the title, for an editor that replaces this one. Nowhere else counts. */
   place(): NotePlace | undefined
   /** Types `words` at a place, taking the focus and the caret there unless told not to. False where nothing takes text. */
   typeAt(place: NotePlace, words: string, focus?: boolean): boolean
@@ -221,7 +221,7 @@ function openNote(options: NoteEditorOptions) {
 
 function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean): Pick<NoteEditor, 'place' | 'typeAt'> {
   return {
-    place: () => (mounted() ? caretPlace(std) : undefined),
+    place: () => (mounted() ? placeNow(std, host) : undefined),
     typeAt: (place, words, focus = true) => mounted() && typeAt(std, host, place, words, focus),
   }
 }

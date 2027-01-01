@@ -263,8 +263,10 @@ function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string
 /** A click in the words while there is no editor to take it. */
 function clickedWords(state: BodyProps["state"], waiting: Waiting, scrolled: number) {
   return (event: MouseEvent) => {
-    if (state.ready || state.closed || (event.target as Element).closest("a, input, button, textarea")) return
-    waiting.start({ x: event.clientX, y: event.clientY }, scrolled)
+    const target = event.target as Element
+    if (state.ready || state.closed || target.closest("a, input, button")) return
+    if (target instanceof HTMLTextAreaElement) waiting.start({ title: target.selectionStart })
+    else waiting.start({ x: event.clientX, y: event.clientY }, scrolled)
   }
 }
 

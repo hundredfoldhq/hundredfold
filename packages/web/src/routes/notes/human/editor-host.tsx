@@ -20,7 +20,7 @@ const scroller = (host: HTMLElement | null) => host?.querySelector<HTMLElement>(
 export interface EditorHostProps extends Omit<NoteEditorOptions, "mode"> {
   /** Told of the editor while it stands, and of null when it is taken away. */
   onEditor(editor: NoteEditor | null): void
-  /** The editor is going while the caret is in it. */
+  /** The editor is going while the person is typing in the note. */
   onLeaving(place: NotePlace): void
   /** Where the first drawing was scrolled to. */
   scrolledTo(): number
@@ -59,7 +59,7 @@ export function EditorHost({ doc, readOnly, dark, files, header, onUnplaced, onE
       stop()
       at.current = scroller(element.current)?.scrollTop ?? at.current
       calls.current.onEditor(null)
-      const place = element.current?.contains(document.activeElement) ? editor?.place() : undefined
+      const place = editor?.place()
       if (place) calls.current.onLeaving(place)
       editor?.unmount()
     }
