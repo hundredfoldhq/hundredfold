@@ -186,13 +186,34 @@ export function arrowsGoWithTheirEnds(std: BlockStdScope): () => void {
     deleteElement.call(surface, id)
   }
   store.deleteBlock = (model, options) => {
-    takeArrows(typeof model === 'string' ? model : model.id)
+    const id = typeof model === 'string' ? model : model.id
+    takeArrows(id)
     deleteBlock.call(store, model, options)
   }
   return () => {
     surface.deleteElement = deleteElement
     store.deleteBlock = deleteBlock
   }
+}
+
+/**
+ * A card the page shows holds what is written in the note, so the canvas cannot remove it: not by a key, the eraser, a
+ * menu or a frame's removal. Installed after `arrowsGoWithTheirEnds`, so that a card which stays keeps its arrows.
+ */
+export function theNotesCardStays(std: BlockStdScope): () => void {
+  const { store } = std
+  const { deleteBlock } = store
+  store.deleteBlock = (model, options) => {
+    const block = typeof model === 'string' ? store.getModelById(model) : model
+    if (block?.flavour === 'affine:note' && (block as Placed).props?.displayMode !== NoteDisplayMode.EdgelessOnly) {
+      // The eraser fades what it is about to take.
+      const drawn = std.view.getBlock(block.id)
+      if (drawn) drawn.style.opacity = '1'
+      return
+    }
+    deleteBlock.call(store, model, options)
+  }
+  return () => { store.deleteBlock = deleteBlock }
 }
 
 /**

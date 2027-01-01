@@ -198,7 +198,7 @@ const onCanvas = (page: Page) => page.evaluate(() => {
   const blocks = (flavour: string) => (store.getModelsByFlavour(flavour) as Array<{ id: string }>).map((one) => one.id)
   const there = new Set([...things.map((one) => one.id), ...blocks('affine:note')])
   return {
-    things: things.toSorted((a, b) => a.id.localeCompare(b.id)),
+    things: things.sort((a, b) => a.id.localeCompare(b.id)),
     frames: blocks('affine:frame'),
     cards: blocks('affine:note'),
     loose: things.flatMap((one) => one.ends.filter((end) => !there.has(end))),
@@ -265,7 +265,7 @@ const stored = (page: Page) => page.evaluate(() => {
 const undoOnGateway = (page: Page) => page.evaluate(async () => {
   const id = document.querySelector('[data-note-tab]')!.getAttribute('data-note-tab')
   const { changes } = (await (await fetch(`/api/human-notes/${id}/changes`, { cache: 'no-store' })).json()) as { changes: Array<{ id: string; kind: string; undoneBy: string | null }> }
-  const newest = changes.findLast((change) => change.kind === 'edit' && !change.undoneBy)!
+  const newest = changes.reverse().find((change) => change.kind === 'edit' && !change.undoneBy)!
   const answer = await fetch(`/api/human-notes/${id}/changes/${newest.id}/undo`, { method: 'POST', headers: { 'content-type': 'application/json' } })
   return { status: answer.status, ...((await answer.json()) as { kept?: unknown[] }) }
 })
@@ -467,4 +467,110 @@ test('a canvas opens with what is on it in view, wherever that is', async ({ bro
   await showCanvas()
   await expect.poll(inView).toBe(true)
   await shot(page, 'canvas-opened-far')
+})
+
+/** A new note with one line on its page. */
+async function written(page: Page, title: string, line: string) {
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type(title)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type(line)
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+}
+
+const asCanvas = async (page: Page) => {
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(bar(page)).toBeVisible()
+  await page.waitForTimeout(1500)
+}
+
+const asPage = async (page: Page) => {
+  await tabOf(page).getByRole('button', { name: 'Show as page' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(tabOf(page)).toContainText('Show')
+}
+
+test('the card that holds the page cannot be removed from the canvas', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await written(page, 'Keep this', 'Show the words.')
+  await asCanvas(page)
+  const card = tabOf(page).locator('affine-edgeless-note')
+  const chooseCard = async () => {
+    const box = (await card.boundingBox())!
+    await bar(page).getByRole('button', { name: 'Select', exact: true }).click()
+    await page.mouse.click(1300, 780)
+    await page.mouse.click(box.x + 8, box.y + box.height / 2)
+    await expect(over(page).first()).toBeVisible()
+  }
+  for (const key of ['Backspace', 'Delete', 'ControlOrMeta+x']) {
+    await chooseCard()
+    await page.keyboard.press(key)
+    await page.waitForTimeout(700)
+    await expect(card, key).toHaveCount(1)
+    await expect(card, key).toContainText('Show the words.')
+  }
+  const box = (await card.boundingBox())!
+  await bar(page).getByRole('button', { name: 'Eraser' }).click()
+  await page.keyboard.press('Escape')
+  await drag(page, [box.x - 20, box.y + box.height / 2], [box.x + 200, box.y + box.height / 2])
+  await page.waitForTimeout(700)
+  await expect(card).toContainText('Show the words.')
+  expect(await card.evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
+  await shot(page, 'card-kept')
+  await asPage(page)
+  await expect(tabOf(page).locator('affine-paragraph').first()).toContainText('Show the words.')
+  await first.context.close()
+})
+
+test('what can be undone is kept between the page and the canvas', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await written(page, 'Both ways', 'Show this.')
+  await page.waitForTimeout(700)
+  await page.keyboard.type(' Charlie.')
+  await asCanvas(page)
+  await bar(page).getByRole('button', { name: 'Shape' }).click()
+  await page.keyboard.press('Escape')
+  await drag(page, [600, 500], [760, 600])
+  await page.waitForTimeout(700)
+  await asPage(page)
+  await asCanvas(page)
+  // The shape first, then the words typed on the page before it.
+  const card = tabOf(page).locator('affine-edgeless-note')
+  const shapes = () => page.evaluate(() => (document.querySelector('[data-note-tab] affine-edgeless-root') as unknown as { gfx: { surface: { elementModels: unknown[] } } }).gfx.surface.elementModels.length)
+  expect(await shapes()).toBe(1)
+  await bar(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(shapes).toBe(0)
+  await expect(card).toContainText('Charlie.')
+  await bar(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(card).not.toContainText('Charlie.')
+  await asPage(page)
+  await tabOf(page).locator('affine-paragraph').first().click()
+  await page.keyboard.press('ControlOrMeta+Shift+Z')
+  await expect(tabOf(page).locator('affine-paragraph').first()).toContainText('Charlie.')
+  await first.context.close()
+})
+
+test('where the canvas cannot be fetched the page stays, and it is said', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await written(page, 'No canvas', 'Show nothing.')
+  await page.route(/canvas-parts-.*\.js/, (route) => route.abort())
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(page.getByText('The canvas could not be loaded. Reload to try again.')).toBeVisible()
+  await expect(tabOf(page).getByRole('button', { name: 'Show as canvas' })).toBeVisible()
+  await shot(page, 'canvas-not-loaded')
+  await tabOf(page).locator('affine-paragraph').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Still here.')
+  await expect(tabOf(page).locator('affine-paragraph').first()).toContainText('Still here.')
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  await first.context.close()
 })

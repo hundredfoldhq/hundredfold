@@ -392,6 +392,10 @@ function Body(props: BodyProps) {
           scrolledTo={() => words.current?.scrollTop ?? 0}
           onDrawn={(editor) => { state.setDrawnDoc(view.doc); state.setStanding(editor) }}
           onFailed={() => state.setFailed(true)}
+          onCanvasFailed={() => {
+            props.onCanvas()
+            raiseNotice({ key: "note-canvas", level: "error", title: "The canvas could not be loaded. Reload to try again." })
+          }}
         />
       )}
       {live && !canvas && <Around field={field} header={header} footer={footer} drawn={drawn} doc={view.doc} onCanvas={props.onCanvas} />}

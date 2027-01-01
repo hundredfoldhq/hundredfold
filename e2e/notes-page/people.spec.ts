@@ -71,7 +71,7 @@ const held = (page: Page) => page.evaluate(() => {
   const { store } = (document.querySelector('[data-note-tab] editor-host') as unknown as { std: { store: { getModelsByFlavour(flavour: string): unknown[] } } }).std
   const surface = store.getModelsByFlavour('affine:surface')[0] as { elementModels: Element[] }
   return {
-    things: surface.elementModels.map((one) => `${one.type} ${one.type === 'shape' ? one.xywh : ''}`).toSorted(),
+    things: surface.elementModels.map((one) => `${one.type} ${one.type === 'shape' ? one.xywh : ''}`).sort(),
     words: (store.getModelsByFlavour('affine:paragraph') as Array<{ props: { text: { toString(): string } } }>).map((one) => one.props.text.toString()),
   }
 })

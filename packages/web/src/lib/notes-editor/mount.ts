@@ -25,6 +25,7 @@ import { copyAndCut } from './copy-fallback'
 import { textChange } from './text-change'
 import { placeNow, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
+import { putAway, takeHeld } from './held'
 import { useHeldStyles } from './styles/registry'
 import { openWorkspace } from './workspace'
 
@@ -235,7 +236,7 @@ const still = ({ readOnly, mode, canvasViewOnly }: NoteEditorOptions): boolean =
 
 /** The note as the editor's own, ready to be drawn. */
 function openNote(options: NoteEditorOptions) {
-  const workspace = openWorkspace(options.doc, storeExtensions, options.files)
+  const workspace = takeHeld(options.doc) ?? openWorkspace(options.doc, storeExtensions, options.files)
   forgetImageProxy(workspace.store)
   workspace.store.readonly = still(options)
   if (!workspace.store.root) {
@@ -305,7 +306,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       stopUnplaced()
       held.stop()
       for (const manager of textUndo) manager.destroy()
-      workspace.close()
+      putAway(options.doc, workspace)
       releaseStyles()
     },
   }

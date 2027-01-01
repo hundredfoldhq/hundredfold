@@ -184,3 +184,6 @@ Not drawn yet: it is tried on real phones in stage 4.
 The canvas on a phone is only for looking at: one finger moves it, the bar holds zoom and Fit alone, and a line says
 "View only on a phone". The page of the same note is typed in as ever. A phone is a touch screen whose short side is
 narrow, so a tablet and a narrow window on a computer are not one.
+
+The canvas cannot remove a card that the page shows, since that is the note's writing. What can be undone is kept when a
+note changes between page and canvas. Where the canvas cannot be fetched, the page is shown again and that is said.
