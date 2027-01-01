@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import * as Y from "yjs"
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld } from "./access-world.js"
 import type { Faults, Running } from "./in-process.js"
@@ -468,6 +468,97 @@ describe("late words that could not be put anywhere", () => {
     // The operator's own, typed before their account was known, by their account's app.
     expect((await ask(w.op.cookie, "DELETE", url("theirs"))).status).toBe(200)
     expect(rowsOf("human_note_unplaced", id)).toEqual([])
+  })
+})
+
+describe("the title a list, search and the note's details give", () => {
+  const AGENT = { agent: "alice", sessionId: "agent-chat" }
+
+  const retitles = (title: string) => (doc: Y.Doc): void => {
+    const page = [...blocks.blocks(doc).values()].find((one) => one.get("sys:flavour") === "affine:page")!
+    const text = page.get("prop:title") as Y.Text
+    text.delete(0, text.length)
+    text.insert(0, title)
+  }
+
+  /** As an agent's save does. With `recorded` false, nothing asks for the title and words to be stored. */
+  async function saves(id: string, title: string, recorded = true): Promise<void> {
+    const note = open(id)
+    const written = await note.write(AGENT, helper.writing((doc) => ({ result: retitles(title)(doc) })), () => true)
+    if (recorded) await note.recordFiles(AGENT)
+    note.release()
+    expect(written).toHaveProperty("seq")
+  }
+
+  /** What each of them says, as soon as it is asked. */
+  const said = async (id: string): Promise<string[]> => [
+    (await ask(w.op.cookie, "GET", "/api/human-notes")).body.notes.find((note: any) => note.id === id).title,
+    w.h.db.prepare("SELECT title FROM human_notes_fts WHERE rowid = (SELECT num FROM human_notes WHERE id = ?)").pluck().get(id) as string,
+    (await ask(w.op.cookie, "GET", at(id))).body.note.title,
+  ]
+  const all = (title: string): string[] => [title, title, title]
+
+  async function post(id: string, rest: string): Promise<void> {
+    const done = await ask(w.op.cookie, "POST", at(id, rest))
+    expect(done.status, done.text).toBe(200)
+  }
+
+  /** A note called First, which an agent has called Second within the moment in which words are read once. */
+  async function renamedByAgent(recorded = true): Promise<string> {
+    const id = await make(w.op.cookie, { title: "First" })
+    await write(id, types("words. "))
+    await saves(id, "Second", recorded)
+    expect((await said(id))[0]).toBe(recorded ? "Second" : "First")
+    return id
+  }
+
+  // The words are read off a document once in a while. Nothing here waits for that.
+  beforeEach(() => void vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-03-01T10:00:00Z")))
+  afterEach(() => {
+    faults.dies = undefined
+    vi.restoreAllMocks()
+  })
+
+  const lastChange = async (id: string): Promise<string> => (await changesOf(w.op.cookie, id)).at(-1)!.id
+  const firstVersion = async (id: string): Promise<string> => (await versionsOf(w.op.cookie, id))[0]!.id
+
+  /** Whether the feeds were told, while `work` ran, that the note changed. */
+  async function tells(id: string, work: () => Promise<void>): Promise<void> {
+    const feed = heard(id, () => ["@operator"])
+    try {
+      await work()
+      expect(feed.actions()).toContain("updated")
+    } finally {
+      feed.done()
+    }
+  }
+
+  it("is the document's after an agent's change is taken back, and after that is", async () => {
+    const id = await renamedByAgent()
+    await tells(id, async () => post(id, `/changes/${await lastChange(id)}/undo`))
+    expect(await said(id)).toEqual(all("First"))
+    await tells(id, async () => post(id, `/changes/${await lastChange(id)}/undo`))
+    expect(await said(id)).toEqual(all("Second"))
+  })
+
+  it.each([["is open", false], ["cannot be opened", true]])("is the version's once one is restored on a note that %s", async (_, closed) => {
+    const id = await make(w.op.cookie, { title: "First" })
+    // Sharing keeps a version.
+    await share(w.op.cookie, id, ids.eve, "read")
+    await saves(id, "Second")
+    const version = await firstVersion(id)
+    if (closed) await close(id)
+    // Reading the words again afterwards fails: what the restore stored is all there is.
+    faults.dies = (message) => (message.kind === "words" ? { how: "crash" } : undefined)
+    await tells(id, () => post(id, `/versions/${version}/restore`))
+    faults.dies = undefined
+    expect(await said(id)).toEqual(all("First"))
+  })
+
+  it("is the document's once the note has been shared, which tidies it", async () => {
+    const id = await renamedByAgent(false)
+    await share(w.op.cookie, id, ids.mo, "read")
+    expect(await said(id)).toEqual(all("Second"))
   })
 })
 
