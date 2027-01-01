@@ -7,6 +7,7 @@ import { ChangeRecorder } from "../change-record.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
 import { NoteHistory } from "../helper-history.js"
+import { GUARD } from "../live-guard.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
@@ -682,7 +683,7 @@ describe("giving somebody access", () => {
 
   it("is refused to somebody past their time", async () => {
     const { note, page } = await written()
-    faults.takes = (message) => (message.kind === "apply" ? 11_000 : undefined)
+    faults.takes = (message) => (message.kind === "apply" ? GUARD.budgetMs + 1 : undefined)
     await say(note, page, type("x"))
     const give = vi.fn()
     expect(await note.cut(PERSON, give)).toEqual({ refused: "spent" })

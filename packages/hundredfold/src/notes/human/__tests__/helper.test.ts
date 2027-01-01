@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
-import { HEAP_HIGH } from "../helper-host.js"
+import { HEAP_HIGH, WALL_MS } from "../helper-host.js"
 import { CPU_ALLOWANCE_MS, type ToHelper } from "../helper-protocol.js"
 import { GUARD } from "../live-guard.js"
 import { createLiveNotes, type Aftermath, type Author, type Listener, type LiveNote, type LiveNotes } from "../live.js"
@@ -31,6 +31,7 @@ beforeEach(() => {
     takes: (message) => faults.takes?.(message),
     holds: (message) => faults.holds?.(message),
     sees: (message) => faults.sees?.(message),
+    lasts: (message) => faults.lasts?.(message),
   }, started)
 })
 afterEach(async () => {
@@ -252,6 +253,60 @@ async function loadedBy(note: LiveNote, by: Author): Promise<Y.Doc> {
   Y.applyUpdate(doc, answer.update)
   return doc
 }
+
+describe("a message that takes long", () => {
+  it("is allowed no more than a minute allows, and has twice its processor time to be answered in", () => {
+    // What applies a change and what closes its record, and some over.
+    expect(GUARD.budgetMs).toBeGreaterThan(2 * CPU_ALLOWANCE_MS)
+    expect(WALL_MS).toBeGreaterThanOrEqual(2 * CPU_ALLOWANCE_MS)
+  })
+
+  it("leaves its sender's next words taken, where a change and its record each took all one may", async () => {
+    const { note } = await fresh()
+    const first = await connect(note)
+    faults.takes = (message) => (message.kind === "apply" || message.kind === "close" ? CPU_ALLOWANCE_MS - 1 : 1)
+    expect((await first.page.send(note, type("large ")))[0]).toHaveProperty("seq")
+    // Their leaving closes the record of it.
+    const closed: string[] = []
+    faults.sees = (message) => void closed.push(message.kind)
+    const off = note.listen(first.listener, PERSON)
+    off()
+    await note.stateVector(PERSON)
+    expect(closed).toContain("close")
+    faults.takes = () => 1
+    const again = await connect(note)
+    expect((await again.page.send(note, type("next ")))[0]).toHaveProperty("seq")
+    expect([first.stopped, again.stopped]).toEqual([[], []])
+    expect(words(await loaded(note))).toBe("next large ")
+  })
+
+  it("keeps what others type waiting, then takes all of it in order, and tells nobody of a failure", async () => {
+    const { id, note } = await fresh()
+    const slow = await connect(note)
+    await slow.page.send(note, type("here "))
+    const other = await connect(note, person("2"))
+    // As long as the gateway waits for an answer, all but.
+    let applied = 0
+    faults.lasts = (message) => (message.kind === "apply" && !applied++ ? WALL_MS - 1 : 0)
+    const answers: unknown[] = []
+    const large = slow.page.send(note, type("large ")).then((sent) => answers.push(...sent))
+    await pass(0)
+    const typed = ["a", "b", "c"].map((letter) => other.page
+      .send(note, (doc) => textOf(doc, "first").insert(textOf(doc, "first").length, letter))
+      .then((sent) => answers.push(...sent)))
+    await pass(WALL_MS - 2)
+    expect(answers).toEqual([])
+    expect([slow.stopped, other.stopped]).toEqual([[], []])
+    await pass(1)
+    await Promise.all([large, ...typed])
+    expect(answers).toHaveLength(4)
+    for (const answer of answers) expect(answer).toHaveProperty("seq")
+    expect([slow.stopped, other.stopped, started.length]).toEqual([[], [], 1])
+    expect(words(await loaded(note))).toBe("large here abc")
+    await pass(250)
+    expect(words(onDisk(db, id))).toBe("large here abc")
+  })
+})
 
 describe("the time the helper gives one person, and one note", () => {
   /** Every update to this note takes a little under a quarter of the budget, so that the fifth goes past it. */

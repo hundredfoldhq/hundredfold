@@ -2,13 +2,17 @@
  * What one person, and one note, may ask of the helper: so much of its time in a minute, and so many times of ending it
  * in ten. It only counts and answers; the live notes close and turn away.
  */
+import { CPU_ALLOWANCE_MS } from "./helper-protocol.js"
+
 export const GUARD = {
   /**
    * The window of the time budget, and what one person may spend in it. A note may take that much for each person
-   * spending on it in the window, so that many writing together are not taken for one.
+   * spending on it in the window, so that many writing together are not taken for one. It is what one change may cost at
+   * the most, what applies it and what then closes its record each taking all one message may, and some over for the small
+   * messages round them: so that no change that is accepted gets the next words of whoever made it refused.
    */
   windowMs: 60_000,
-  budgetMs: 10_000,
+  budgetMs: 2 * CPU_ALLOWANCE_MS + 5_000,
   /** How long somebody, or a note, past it is turned away. */
   awayMs: 60_000,
   /** What having to start the helper again counts for, beside the time of the message. */
