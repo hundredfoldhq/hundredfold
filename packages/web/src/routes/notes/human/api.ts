@@ -84,6 +84,7 @@ export async function undoChange(id: string, change: string): Promise<Undone | N
   if (res.ok || (res.status === 409 && (body.refused === "large" || body.refused === "unrecorded"))) return body as Undone | NotUndone
   throw new ApiError(res.status, body.error ?? `API error: ${res.status}`)
 }
+export const noteVersions = (id: string) => get<{ versions: Array<{ id: string; at: string }> }>(`${route(id)}/versions`, { cache: "no-store" })
 export const restoreVersion = (id: string, version: string) => post<Undone>(`${route(id)}/versions/${encodeURIComponent(version)}/restore`)
 export const stopAgent = (id: string, agent: string) => put<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`, {})
 export const letAgentBack = (id: string, agent: string) => del<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`)

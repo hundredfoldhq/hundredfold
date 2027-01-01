@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { undoChange, type NoteChange, type Undone } from "../api"
-import { takeBack } from "../undo-changes"
+import { outcomeLine, takeBack } from "../undo-changes"
 
 vi.mock("../api", () => ({ undoChange: vi.fn() }))
 
@@ -40,5 +40,14 @@ describe("taking back what a notice counted", () => {
     answers.mockReset()
     answers.mockResolvedValue(done({ exact: false }))
     expect((await takeBack("n", changes, () => {})).notes).toEqual(["Some formatting or places may not be as they were."])
+  })
+
+  it("words what came of it", () => {
+    const base = { taken: [], total: 1, notes: [] }
+    expect(outcomeLine({ ...base, taken: ["a"] })).toBe("The change was taken back.")
+    expect(outcomeLine({ ...base, total: 3, taken: ["a"], stopped: { why: "no", version: null } })).toBe("Took back 1 of 3 changes.")
+    expect(outcomeLine({ ...base, restored: { changeId: "r", at: "2030-03-02T11:00:00.000Z" } })).toMatch(/restored to how it was at .*2030/)
+    expect(outcomeLine({ ...base, ofRestore: true })).toBe("The restore was taken back.")
+    expect(outcomeLine({ ...base, ofRestore: true, stopped: { why: "no", version: null } })).toBe("The restore was not taken back.")
   })
 })

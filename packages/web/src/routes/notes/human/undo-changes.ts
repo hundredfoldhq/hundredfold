@@ -9,6 +9,10 @@ export interface Outcome {
   stopped?: { why: string; version: string | null }
   /** Said of what was taken back and is not as it was. */
   notes: string[]
+  /** A version was restored instead: the change that made, and when the version is from. */
+  restored?: { changeId: string | null; at: string }
+  /** What was asked to be taken back was that restore. */
+  ofRestore?: true
 }
 
 const PARTLY = "Part of it could not be taken back."
@@ -27,7 +31,7 @@ function notesOf(done: Undone[]): string[] {
 
 const refused = (answer: Undone | NotUndone): answer is NotUndone => "refused" in answer
 
-export async function takeBack(note: string, changes: readonly NoteChange[], onStep: (step: number, total: number) => void): Promise<Outcome> {
+export async function takeBack(note: string, changes: ReadonlyArray<Pick<NoteChange, "id">>, onStep: (step: number, total: number) => void): Promise<Outcome> {
   const newest = [...changes].reverse()
   const taken: string[] = []
   const done: Undone[] = []
@@ -48,4 +52,14 @@ export async function takeBack(note: string, changes: readonly NoteChange[], onS
     }
   }
   return { taken, total: newest.length, stopped, notes: notesOf(done) }
+}
+
+/** The day and time a version is from, as the reader writes them. */
+export const versionTime = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+
+export function outcomeLine({ taken, total, stopped, restored, ofRestore }: Outcome): string {
+  if (restored) return `The note was restored to how it was at ${versionTime(restored.at)}.`
+  if (ofRestore) return stopped ? "The restore was not taken back." : "The restore was taken back."
+  if (!stopped) return total === 1 ? "The change was taken back." : `All ${total} changes were taken back.`
+  return total === 1 ? "The change was not taken back." : `Took back ${taken.length} of ${total} changes.`
 }

@@ -1,7 +1,7 @@
 // The marks beside what agents changed, and one notice for each agent with Show, Undo, Stop and close
 // (contracts/screens.md, "What an agent changed").
 import { useRef, useState, type ReactNode } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type * as Y from "yjs"
 import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
@@ -10,9 +10,9 @@ import { X } from "@/components/ui/icon"
 import { raiseNotice } from "@/lib/notices"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { HUMAN_NOTES_KEY } from "../people"
-import { letAgentBack, restoreVersion, stopAgent } from "./api"
+import { letAgentBack, noteVersions, restoreVersion, stopAgent } from "./api"
 import { did, markStyles } from "./marks"
-import { takeBack, type Outcome } from "./undo-changes"
+import { outcomeLine, takeBack, versionTime, type Outcome } from "./undo-changes"
 import { blockElement, useAgentChanges, type AgentChangesState, type WaitingChanges } from "./use-agent-changes"
 
 /** What a change records for an agent whose name is not known. Nobody can be stopped by it. */
@@ -58,7 +58,28 @@ function useUndo(id: string, state: AgentChangesState) {
     state.close(outcome.taken)
     void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
   }
-  return { taking, outcomes, undo, forget: (agent: string) => setOutcomes((was) => without(was, agent)), busy: Object.keys(taking).length > 0 }
+  /** The way back where a change could not be taken back: the version from before it. */
+  const restore = async (agent: string, version: string, at: string) => {
+    if (busy.current) return
+    busy.current = true
+    try {
+      const { changeId } = await restoreVersion(id, version)
+      setOutcomes((was) => ({ ...was, [agent]: { taken: [], total: 0, notes: [], restored: { changeId, at } } }))
+    } catch {
+      raiseNotice({ key: "note-restore", level: "error", title: "The version was not restored. Try again." })
+    }
+    busy.current = false
+    void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+  }
+  const unrestore = async (agent: string, changeId: string) => {
+    if (busy.current) return
+    busy.current = true
+    const outcome = await takeBack(id, [{ id: changeId }], () => {})
+    busy.current = false
+    setOutcomes((was) => ({ ...was, [agent]: { ...outcome, ofRestore: true } }))
+    void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+  }
+  return { taking, outcomes, undo, restore, unrestore, forget: (agent: string) => setOutcomes((was) => without(was, agent)), busy: Object.keys(taking).length > 0 }
 }
 
 function useStopping(id: string, name: (agent: string) => string) {
@@ -70,36 +91,36 @@ function useStopping(id: string, name: (agent: string) => string) {
   })
 }
 
-/** Going back to an earlier version takes everybody's later changes with it, so it is asked about first. */
-function Restore({ id, version }: { id: string; version: string }) {
-  const client = useQueryClient()
+interface RestoreProps {
+  id: string
+  version: string
+  onRestore(at: string): void
+}
+
+/** Going back to an earlier version takes everybody's later changes with it, so it says so and is asked about first. */
+function Restore({ id, version, onRestore }: RestoreProps) {
   const [asking, setAsking] = useState(false)
-  const restore = useMutation({
-    mutationFn: () => restoreVersion(id, version),
-    onSuccess: () => client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY }),
-    onError: () => raiseNotice({ key: "note-restore", level: "error", title: "The version was not restored. Try again." }),
-  })
-  if (restore.isSuccess) return <span>The earlier version is restored.</span>
+  const listed = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "versions"], queryFn: () => noteVersions(id), gcTime: 0 })
+  const at = listed.data?.versions.find((one) => one.id === version)?.at
+  // Without its time the reader cannot be told what would go.
+  if (!at) return null
   return (
     <>
-      <Button variant="secondary" size="sm" disabled={restore.isPending} onClick={() => setAsking(true)}>Restore the version from before it…</Button>
+      <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAsking(true)}>Restore the version from before it…</Button>
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>
-          <DialogTitle>Restore the earlier version?</DialogTitle>
-          <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">Everything written since then, by anybody, is taken out of the note.</p>
+          <DialogTitle>Restore the note as it was at {versionTime(at)}?</DialogTitle>
+          <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+            Everything written since {versionTime(at)}, by everybody, is taken out of the note. You can take the restore back from the notice.
+          </p>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
-            <Button onClick={() => { setAsking(false); restore.mutate() }}>Restore</Button>
+            <Button autoFocus variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
+            <Button variant="secondary" onClick={() => { setAsking(false); onRestore(at) }}>Restore</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
   )
-}
-
-function outcomeLine({ taken, total, stopped }: Outcome): string {
-  if (!stopped) return total === 1 ? "The change was taken back." : `All ${total} changes were taken back.`
-  return total === 1 ? "The change was not taken back." : `Took back ${taken.length} of ${total} changes.`
 }
 
 function Box({ label, emoji, onClose, children }: { label: string; emoji: string; onClose?: () => void; children: ReactNode }) {
@@ -168,11 +189,15 @@ function said({ name, taking, outcome, waiting }: SaidProps): string {
 
 /** What can be done once nothing is being taken back. */
 function Ways(props: NoticeProps) {
-  const version = props.undo.outcomes[props.agent]?.stopped?.version
+  const { id, agent, undo, canEdit, waiting } = props
+  const outcome = undo.outcomes[agent]
+  const restored = outcome?.restored?.changeId
+  const version = outcome?.stopped?.version
+  if (restored) return canEdit ? <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void undo.unrestore(agent, restored)}>Take back the restore</Button> : null
   return (
     <>
-      {version && <Restore id={props.id} version={version} />}
-      {props.waiting && <Actions {...props} waiting={props.waiting} />}
+      {waiting && <Actions {...props} waiting={waiting} />}
+      {canEdit && version && <Restore id={id} version={version} onRestore={(at) => void undo.restore(agent, version, at)} />}
     </>
   )
 }

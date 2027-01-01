@@ -134,21 +134,39 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await shot(page, 'changes-undone')
   await notice(page).getByRole('button', { name: 'Close' }).click()
 
-  // One change of one line, and a refusal part way through several.
+  // A refusal part way through several, with a version to go back to: the refusal is made up here, the version and the
+  // restore are the gateway's.
   await add('Test the microphone.')
   await add('Label the keys.')
+  const route = `/api/human-notes/${address.split('/').at(-1)}`
+  const version = await page.evaluate(async (route) => (await (await fetch(`${route}/versions`)).json()).versions.at(-1).id as string, route)
   let undone = 0
-  await page.route('**/api/human-notes/*/changes/*/undo', async (route) => {
-    if (++undone < 2) return route.continue()
-    await route.fulfill({ status: 409, json: { error: 'This change is too big to take back at once. There is no earlier version for you to restore.', refused: 'large', version: null } })
+  await page.route('**/api/human-notes/*/changes/*/undo', async (request) => {
+    if (++undone !== 2) return request.continue()
+    await request.fulfill({ status: 409, json: { error: 'This change is too big to take back at once. Restore the version from before it instead.', refused: 'large', version } })
   })
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(notice(page)).toContainText('Took back 1 of 2 changes.')
   await expect(words(page)).not.toContainText('Label the keys.')
   await expect(words(page)).toContainText('Test the microphone.')
-  await expect(notice(page).getByRole('button', { name: 'Show' })).toBeVisible()
   await shot(page, 'changes-refused')
   await page.unroute('**/api/human-notes/*/changes/*/undo')
+
+  // The confirmation says what goes and from when, with Cancel under the keyboard. The restore can be taken back.
+  const before = await words(page).locator('v-line').allTextContents()
+  await notice(page).getByRole('button', { name: 'Restore the version from before it…' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText(/Everything written since .*\d{1,2}:\d{2}.*, by everybody, is taken out/)
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await shot(page, 'changes-restore-ask')
+  await dialog.getByRole('button', { name: 'Restore' }).click()
+  await expect(notice(page)).toContainText('The note was restored to how it was at')
+  await expect(words(page)).not.toContainText('Test the microphone.')
+  await shot(page, 'changes-restored')
+  await notice(page).getByRole('button', { name: 'Take back the restore' }).click()
+  await expect(notice(page)).toContainText('The restore was taken back.')
+  await expect(tabOf(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Launch list')
+  await expect.poll(() => words(page).locator('v-line').allTextContents()).toEqual(before)
 
   // Stopped, it cannot save here. Let back, it can.
   await notice(page).getByRole('button', { name: 'Stop Release agent' }).click()
