@@ -74,6 +74,9 @@ The dashboard also loads the app's source, its icon and its row, as it does in t
 A document is connected once. A frame whose page starts again is put in again, up to four times, so that only a document no
 app code has run in is ever given the ports.
 
+A new frame has 10 seconds for its page to say that it is ready (`starting.ts`). One that has loaded and does not say so is put in again,
+twice at most: no app has begun in it, so nothing is lost. After that the app says that it could not load, with **Try again**.
+
 ## Who has the keyboard
 
 **What is typed goes where it was being typed until the person presses in the app.** The frame the person is using is one they gave
