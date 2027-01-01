@@ -154,6 +154,23 @@ describe("a file of a chat that read a note", () => {
     expect([notesOf(h.db, by), notesOf(h.db, got)]).toEqual([[note], [note]]);
   });
 
+  it.each([
+    ["a message", async (by: string, id: string) => asChat(by, "POST", `/api/sessions/${await chat("for nobody")}/message`, { message: "neutral", attachments: [id] })],
+    ["a delegation", async (by: string, id: string) => asChat(by, "POST", "/api/delegations", { task: "neutral", employee: "alice", attachments: [id] })],
+  ])("is not handed on by %s where the mark can't be written", async (_how, give) => {
+    const from = await noted();
+    const file = await publish(from);
+    const by = await chat("for the owner");
+    h.db.exec(`CREATE TEMP TRIGGER no_marks BEFORE INSERT ON session_note_marks WHEN NEW.session_id <> '${by}'
+      BEGIN SELECT RAISE(ABORT, 'marks cannot be written'); END`);
+    try {
+      expect((await give(by, file.id)).status).toBeGreaterThanOrEqual(500);
+      expect(h.db.prepare("SELECT COUNT(*) FROM messages WHERE session_id <> ? AND media LIKE ?").pluck().get(from, `%${file.id}%`)).toBe(0);
+    } finally {
+      h.db.exec("DROP TRIGGER no_marks");
+    }
+  });
+
   it("marks the chat that gives it on with the notes it may read, of those the file carries", async () => {
     const file = await publish(await noted());
     const beside = await chat("for nobody");
