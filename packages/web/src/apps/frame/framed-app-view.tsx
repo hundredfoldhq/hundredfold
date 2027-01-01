@@ -58,7 +58,7 @@ function useLatestGuest(guest: FrameGuest | undefined): FrameGuest | undefined {
     pressed: () => latest.current?.pressed(),
     using: (inUse) => latest.current?.using(inUse),
     left: () => latest.current?.left(),
-    stopped: (reason) => latest.current?.stopped(reason),
+    stopped: (reason, why) => latest.current?.stopped(reason, why),
   }))
   return guest && passed
 }
@@ -105,6 +105,11 @@ function Frame({ appId, part, path, name, source, guest }: FrameProps & { source
 
 export function FramedAppView({ appId, part, path, build, name, guest }: FrameProps & { build: string | undefined }) {
   const source = useAppSource(appId, build)
+  const inNote = useLatestGuest(guest)
+  const failed = source?.error
+  useEffect(() => {
+    if (failed !== undefined) inNote?.stopped('late', failed)
+  }, [failed, inNote])
   if (!source) return <Notice testId="app-loading" title="Loading…" />
   if (source.text === undefined) return <Notice testId="app-error" tone="error" title={`${name} could not load`}>{source.error}</Notice>
   // Keyed, so that no frame made for one app or build is ever handed another's.
