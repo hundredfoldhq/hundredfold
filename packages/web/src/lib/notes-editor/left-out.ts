@@ -209,10 +209,6 @@ export class LeftOutOfCanvas extends ViewExtensionProvider {
 
   override effect() {
     super.effect()
-    // The card tool's link card: a picture of one on the toolbar's button, and the button that makes one, the
-    // second of the menu's first group (picture, link, file).
-    hideInside('edgeless-note-senior-button', css`.link { display: none }`)
-    hideInside('edgeless-note-menu', css`.button-group-container:first-child edgeless-tool-icon-button:nth-of-type(2) { display: none }`)
     // A shape that belongs to a mind map offers to add to it.
     hideInside('edgeless-auto-complete', css`.edgeless-auto-complete-arrow-wrapper.mindmap { display: none }`)
     // Dragging a shape's arrow out offers to make something at its end. `Text` there, the fourth from the last, is

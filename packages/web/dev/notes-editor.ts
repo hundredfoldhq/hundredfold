@@ -16,6 +16,26 @@ import { recordActions } from './notes-editor-actions'
 import { fillHeld, fillLong, fillSample } from './notes-editor-sample'
 import { addTryBar } from './notes-editor-try'
 
+/**
+ * The editor opens a canvas with the whole of it in view, and the app then moves to the note's own card. The journeys
+ * here were written against the first view, so it is put back, and the page says when it has been.
+ */
+function lookAsAtFirst(mode: 'page' | 'canvas'): void {
+  delete document.body.dataset.looked
+  if (mode !== 'canvas') return
+  type View = { zoom: number; center: { x: number; y: number }; setViewport(zoom: number, center: [number, number], smooth: boolean): void }
+  const view = () => (document.querySelector('affine-edgeless-root') as unknown as { gfx?: { viewport: View } } | null)?.gfx?.viewport
+  const after = (frames: number, then: () => void): void => void requestAnimationFrame(() => (frames > 1 ? after(frames - 1, then) : then()))
+  after(1, () => {
+    const first = view() && { zoom: view()!.zoom, center: [view()!.center.x, view()!.center.y] as [number, number] }
+    after(3, () => {
+      if (first) view()?.setViewport(first.zoom, first.center, false)
+      // What lies over the cards is drawn again a little after the view moves.
+      after(3, () => { document.body.dataset.looked = '' })
+    })
+  })
+}
+
 const params = new URLSearchParams(location.search)
 const dark = params.get('dark') === '1'
 document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -69,6 +89,7 @@ const harness = {
     editor?.unmount()
     editor = mountNoteEditor(element, { doc, mode, readOnly, dark, onUnplaced: (words) => harness.unplaced.push(words) })
     showHistory(editor)
+    lookAsAtFirst(mode)
   },
   unmount() {
     editor?.unmount()
