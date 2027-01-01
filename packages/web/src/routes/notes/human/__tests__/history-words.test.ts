@@ -49,6 +49,23 @@ describe("changes in a row", () => {
     expect(rows([at("a", 0), at("b", 2)], [{ id: "v1", at: at("b", 2).startedAt }])).toEqual(["b", "v1", "a"])
   })
 
+  it("cover half an hour at most, counted from the oldest, and keep their members as more arrive", () => {
+    // One every four minutes: no gap ever ends the run.
+    const run = (count: number) => Array.from({ length: count }, (_, index) => at(`c${index}`, index * 4))
+    const members = (count: number) => rows(run(count)).map((row) => row.split("+"))
+    expect(members(20).map((row) => [row[0], row.at(-1)])).toEqual([["c16", "c19"], ["c8", "c15"], ["c0", "c7"]])
+    for (let count = 2; count <= 20; count++) {
+      // Every row but the newest was whole already, and the newest only grows.
+      const [newest, ...older] = members(count - 1)
+      const now = members(count)
+      expect(now.slice(now.length - older.length)).toEqual(older)
+      expect(now.flat()).toEqual(expect.arrayContaining(newest!))
+      expect(now[now.length - older.length - 1]!.slice(0, newest!.length)).toEqual(newest)
+    }
+    expect(rows([at("a", 0), at("b", 5), at("c", 10), at("d", 15), at("e", 20), at("f", 25), at("g", 30), at("h", 31)]))
+      .toEqual(["h", "a+b+c+d+e+f+g"])
+  })
+
   it("keep what has been taken back apart from what stands", () => {
     expect(rows([at("a", 0), at("b", 1, { undoneBy: "u" }), at("c", 2, { undoneBy: "u" })])).toEqual(["b+c", "a"])
   })

@@ -15,6 +15,8 @@ export interface HistoryDay {
 
 /** This far apart at most, from one ending to the next beginning. */
 export const TOGETHER_MS = 5 * 60_000
+/** From a row's first change to its last, at most: one Undo is not to take back hours of work. */
+export const ROW_MS = 30 * 60_000
 
 const sameAuthor = (one: NoteChange, other: NoteChange): boolean =>
   one.by === other.by && one.agent === other.agent && one.you === other.you
@@ -28,16 +30,23 @@ function together(older: NoteChange, newer: NoteChange): boolean {
   return start.getTime() - end.getTime() <= TOGETHER_MS && end.toDateString() === start.toDateString()
 }
 
-/** Newest first in, and out. A saved version between two changes keeps them apart. */
+/** Whether `next`, made after all of `row`, goes in it. */
+const joins = (row: readonly NoteChange[], next: NoteChange): boolean =>
+  together(row.at(-1)!, next) && Date.parse(next.startedAt) - Date.parse(row[0]!.startedAt) <= ROW_MS
+
+/**
+ * Newest first in, and out. A saved version between two changes keeps them apart. A row is made up from its oldest change
+ * on, so that one already seen keeps its members as newer changes arrive.
+ */
 function folded(items: readonly HistoryItem[]): HistoryItem[] {
   const out: HistoryItem[] = []
-  for (const item of items) {
+  for (const item of [...items].reverse()) {
     const last = out.at(-1)
-    if (item.kind === "change" && last?.kind === "change" && together(item.changes[0]!, last.changes[0]!)) {
-      out[out.length - 1] = { ...last, id: item.id, changes: [...item.changes, ...last.changes] }
+    if (item.kind === "change" && last?.kind === "change" && joins(last.changes, item.changes[0]!)) {
+      out[out.length - 1] = { ...last, at: item.at, changes: [...last.changes, ...item.changes] }
     } else out.push(item)
   }
-  return out
+  return out.reverse()
 }
 
 /**
