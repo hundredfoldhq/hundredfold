@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { WorkItem } from "../work-items/store.js";
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
-import { sessionOf } from "./request.js";
+import { hearerOf, sessionOf } from "./request.js";
 import { readsEndOf } from "./orders/readers.js";
 import type { Visibility } from "./privacy/readable.js";
 import type { Refusal, ScheduleWriteContext } from "./schedule-patch.js";
@@ -27,6 +27,7 @@ export function scheduleWriteFor(
     expectedVersion,
     actor: caller.actor,
     sessionId: sessionOf(caller),
+    hearer: hearerOf(caller),
     person: caller.kind === "person",
     zone: (owner) => entryTimeZone(db, config, caller, owner),
     // The operator can put a Todo on anyone's calendar, as they can already name its person.

@@ -33,6 +33,7 @@ import {
 import { loginExpiryWarning, loginOutageAlert } from "../shared/engine-login-messages.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { notifyOperatorChannel } from "./callbacks.js";
+import { clearClaudeLoginHealth } from "./claude-auth-watch.js";
 
 /**
  * The gateway's look at every engine login, and the one place that tells the operator.
@@ -130,6 +131,12 @@ function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScope
   else if (told === "untold") announceExpired(login, expiresAt, now, claudeScope);
 }
 
+/** Whether the login's own credentials say it is signed in, whatever a refused request has recorded against it. */
+function readsSignedIn(login: EngineLogin): boolean {
+  const read = login.stored ?? login.state;
+  return read === "ok" || read === "expiring";
+}
+
 /**
  * Keep the Claude ledger's view of a told expiry in step with the login, so a turn refused on a login already
  * announced as expired stays quiet (claude-auth-watch.ts), whichever Claude login it is. A login past a dated expiry
@@ -137,7 +144,7 @@ function considerExpiry(login: EngineLogin, now: Date, claudeScopes: ClaudeScope
  * any other state has moved off it: the record goes, and an outage kept quiet on the strength of it closes, so the
  * next refusal on the new login is announced. A host that did not answer changes nothing.
  */
-function trackClaudeExpiry(login: EngineLogin, claudeScope: string): void {
+function trackClaudeExpiry(login: EngineLogin, claudeScope: string, now: Date): void {
   if (login.state === "unknown") return;
   const expiresAt = login.expiresAt ? Date.parse(login.expiresAt) : NaN;
   if (login.state === "expired" && Number.isFinite(expiresAt) && isLoginExpiredTold(login.key, expiresAt)) {
@@ -147,6 +154,8 @@ function trackClaudeExpiry(login: EngineLogin, claudeScope: string): void {
   clearClaudeExpiryTold(claudeScope);
   if (activeClaudeAuthOutage(claudeScope)?.quietForExpiry !== undefined) {
     noteClaudeAuthOk(claudeScope);
+    // A login with time left on it, where an expired one was: someone signed in again.
+    if (readsSignedIn(login)) clearClaudeLoginHealth(claudeScope, now);
     logger.info(`Claude login ${login.key} has moved off the expiry its outage was kept quiet for; the next refusal alerts`);
   }
 }
@@ -164,7 +173,7 @@ function outageOf(login: EngineLogin): { reason?: string } | undefined {
 function considerLogin(login: EngineLogin, now: Date, claudeScopes: ClaudeScopes): void {
   considerExpiry(login, now, claudeScopes);
   const claudeScope = login.engine === "claude" ? claudeScopes.get(login.key) : undefined;
-  if (claudeScope !== undefined) trackClaudeExpiry(login, claudeScope);
+  if (claudeScope !== undefined) trackClaudeExpiry(login, claudeScope, now);
   const outage = outageOf(login);
   if (outage) {
     announceOutage(login, outage.reason, now);

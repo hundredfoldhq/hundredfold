@@ -54,7 +54,7 @@ Nothing shows a note until this stage is reviewed.
       the instance**: another owner's socket gets no live frame of the chat; a message, a spawn and a delegation hand the
       mark on; a chat that reads a marked chat is marked; lists, copies and a purged note. A remote connector's hand-on ends
       after an hour.
-- [ ] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
+- [x] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
       note can read (FR-032).
 - [x] T016 FR-032 for files and for what a chat writes, with the access test (T070).
 
@@ -270,7 +270,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       An app in a tab of its own still shows other sites in frames, and file and document previews still open. The
       installed apps' own frame tests still pass, and `docs/internals/app-frames.md` no longer says that the web UI is
       unchanged.
-- [ ] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
+- [x] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
       [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033, T041 and T043. An app straight
       on the canvas counts for `has_canvas`. `GET /api/human-notes/:id` gives the sizes, which come back from the helper
       with the text, in its `markdown` read (`G/notes/human/helper-works.ts`). Tests: saved back unchanged,

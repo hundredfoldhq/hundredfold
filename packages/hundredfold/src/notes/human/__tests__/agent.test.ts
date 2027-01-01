@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import { MAX_BLOCK_DEPTH } from "../block-depth.js"
 import os from "node:os"
 import path from "node:path"
 import * as Y from "yjs"
@@ -719,7 +720,7 @@ describe("a save that meets something else", () => {
     }
     expect(landed).toBe(1)
     const note = w.h.context.humanNotes!.open(id)
-    expect(await note.read({ person: "@operator" }, markdownOfNote(id), () => true)).toEqual({ result: "Stays" })
+    expect(await note.read({ person: "@operator" }, markdownOfNote(id), () => true)).toEqual({ result: { markdown: "Stays", apps: [] } })
     note.release()
   })
 
@@ -963,6 +964,43 @@ describe("how much one save may add", () => {
       restore()
     }
   }, 60_000)
+})
+
+describe("how deep what an agent saves may go", () => {
+  const save = (sessionId: string, id: string, revision: string, change: Record<string, unknown>) =>
+    call(sessionId, "update_note", { path: pathOf(id), expectedRevision: revision, ...change })
+  const REFUSED = /\(413 too large\).*blocks go only so deep.*Do not send the same again/
+  /** What makes blocks this far under one another, in each of the ways Markdown has. */
+  const ways = (deep: number): string[] => [
+    ...["- ", "1. ", "> "].map((mark) => `${mark.repeat(deep)}word`),
+    `Words\n\n\`\`\`canvas\ncard a: ${"- ".repeat(deep)}word\n\`\`\``,
+    Array.from({ length: deep }, (_, i) => `${"  ".repeat(i)}- word`).join("\n"),
+  ]
+
+  it("refuses a new note, a body and an append that would go past the bound, and changes nothing", async () => {
+    const owner = await chat("for the operator")
+    const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
+    const id = await operatorNote("Depth", "Start")
+    const before = (await read(owner, id)).note
+    const count = notes()
+
+    for (const deep of [...ways(MAX_BLOCK_DEPTH + 1), ...ways(MAX_BLOCK_DEPTH)]) {
+      expect((await call(owner, "create_note", { title: "Deep", body: deep, folder: "people:" })).refused, deep).toMatch(REFUSED)
+      expect((await save(owner, id, before.revision, { body: `${before.body}\n\n${deep}` })).refused, deep).toMatch(REFUSED)
+      expect((await save(owner, id, before.revision, { append: deep })).refused, deep).toMatch(REFUSED)
+    }
+
+    expect(notes()).toBe(count)
+    expect((await read(owner, id)).note.revision).toBe(before.revision)
+  }, 60_000)
+
+  it("takes what reaches the bound, and a divider however it is spaced", async () => {
+    const owner = await chat("for the operator")
+    const [list, , quote, , lines] = ways(MAX_BLOCK_DEPTH - 1)
+    for (const body of [list, quote, lines, `Words\n\n${"- ".repeat(MAX_BLOCK_DEPTH + 5)}`]) {
+      expect((await call(owner, "create_note", { title: "Deep", body, folder: "people:" })).note?.body).toBeDefined()
+    }
+  }, 30_000)
 })
 
 describe("the folder for a person's note", () => {

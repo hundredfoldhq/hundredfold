@@ -96,6 +96,8 @@ export interface ScheduleWriteContext {
   actor: string;
   /** The session that made it, when one did. */
   sessionId?: string;
+  /** The session marked with what a refusal names: that one, or the one the gateway's token came with. */
+  hearer?: string;
   /** Whose Google account it came from, when it did. */
   onBehalfOf?: string;
   /** A person's estimate is confirmed by giving it; a tool call's is a suggestion unless it says otherwise. */
@@ -442,7 +444,7 @@ export function writeSchedule(db: DatabaseType, todoId: string, patch: ScheduleP
   } catch (error) {
     if (!(error instanceof OrderRefusal)) throw error;
     // Marked once the write is rolled back, or the mark would go with it.
-    markHeard(db, ctx.sessionId, error.boards);
+    markHeard(db, ctx.hearer, error.boards);
     return { ok: false, status: error.status as Refusal["status"], code: error.code, error: error.message };
   }
 }

@@ -140,7 +140,7 @@ test('on the phone a chat picture opens the viewer full screen, with a way back'
   await touch('touchEnd', 0)
   await expect.poll(async () => Number(await image.getAttribute('data-zoom'))).toBeGreaterThan(1.5)
   await page.screenshot({ path: artifactPath('12-phone-viewer-pinched.png') })
-  await view.getByRole('button', { name: 'Reset zoom' }).click()
+  await view.getByRole('button', { name: 'Fit to window' }).click()
   await expect(image).toHaveAttribute('data-zoom', '1')
 
   await back.click()

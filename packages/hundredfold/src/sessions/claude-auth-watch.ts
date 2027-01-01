@@ -4,7 +4,7 @@ import { loadConfig } from "../shared/config.js";
 import { isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "../shared/remote-target.js";
 import { resolveEmployeeClaudeProfile } from "../shared/claude-profile.js";
 import { remoteClaudeOutageScope } from "../shared/claude-auth-scope.js";
-import { recordEngineUnavailable } from "../shared/engine-health.js";
+import { clearSignedOutHealth, recordEngineUnavailable } from "../shared/engine-health.js";
 import { ClaudeSignedOutError } from "../shared/login-refusal.js";
 import { readClaudeCredentialStatus, type ClaudeCredentialStatus } from "../shared/claude-auth.js";
 import {
@@ -131,17 +131,19 @@ function tell(message: string, onResult?: (sent: boolean) => void): void {
  * A Claude turn ended. An auth refusal opens (or extends) the outage for the
  * session's scope; a turn that authenticated closes it. Every other outcome —
  * rate limits, server errors, interruptions — says nothing about the login and
- * is ignored.
+ * is ignored. `startedMs` is when the turn began: one that was already running
+ * when the login was refused ran on the token it held, so it does not show the
+ * login is back.
  */
 export function observeClaudeTurnOutcome(
-  employee: Employee | undefined, error: string | null | undefined, now: Date = new Date(), session?: { transportMeta?: Session["transportMeta"] },
+  employee: Employee | undefined, error: string | null | undefined, now: Date = new Date(), session?: { transportMeta?: Session["transportMeta"] }, startedMs?: number,
 ): void {
   try {
     const { scope, profileDir } = claudeAuthTarget(employee, session);
     if (isClaudeAuthFailure(error)) {
       reportClaudeAuthFailure(scope, error as string, now, profileDir);
     } else if (!error) {
-      reportClaudeAuthOk(scope, now);
+      reportClaudeAuthOk(scope, now, startedMs);
     }
   } catch (err) {
     logger.warn(`Claude auth observation failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -171,7 +173,7 @@ interface ClaudeAuthOutageEvent {
   profileDir?: string;
 }
 
-/** A named profile's credentials, read only to compare their stated expiry with one already told (no clock involved); undefined when unreadable. */
+/** A named profile's credentials; undefined when unreadable. */
 function profileStatus(profileDir: string): ClaudeCredentialStatus | undefined {
   try {
     return readClaudeCredentialStatus({ configDir: profileDir, env: {} });
@@ -240,12 +242,25 @@ function raiseClaudeAuthOutage({ scope, note, status, reason, kind, profileDir }
 
 function reportClaudeAuthFailure(scope: string, reason: string, now: Date, profileDir?: string): void {
   const status = scope === LOCAL_CLAUDE_AUTH_SCOPE ? localStatus() : undefined;
-  const note = noteClaudeAuthFailure(scope, reason, status?.fingerprint, now);
+  // A named profile's pair is kept too, so a later sign-in on it can be told from the login that failed.
+  const failed = status ?? (profileDir ? profileStatus(profileDir) : undefined);
+  const note = noteClaudeAuthFailure(scope, reason, failed?.fingerprint, now);
   raiseClaudeAuthOutage({ scope, note, status, reason, kind: "failure", ...(profileDir ? { profileDir } : {}) }, now);
 }
 
-/** A launch on this scope authenticated: close its outage, if one is open, and say so once. */
-export function reportClaudeAuthOk(scope: string, now: Date = new Date()): void {
+/**
+ * Clear what engine health holds against this scope's login, now that it works. Left to lapse, the record would read as
+ * "no longer known to be refused", and a session that left the login goes back early only on a positive clear. A remote
+ * login has no such record. `startedMs`: when the turn that shows it began, if a turn does.
+ */
+export function clearClaudeLoginHealth(scope: string, now: Date = new Date(), startedMs?: number): void {
+  if (scope === LOCAL_CLAUDE_AUTH_SCOPE) clearSignedOutHealth("claude", hostname(), now, startedMs);
+  else if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) clearSignedOutHealth(`claude:${scope.slice(LOCAL_CLAUDE_AUTH_SCOPE.length + 1)}`, hostname(), now, startedMs);
+}
+
+/** A launch on this scope authenticated: clear its health record and close its outage, if one is open, and say so once. */
+export function reportClaudeAuthOk(scope: string, now: Date = new Date(), startedMs?: number): void {
+  clearClaudeLoginHealth(scope, now, startedMs);
   const closed = noteClaudeAuthOk(scope);
   if (!closed) return;
   const host = hostname();
@@ -257,6 +272,49 @@ export function reportClaudeAuthOk(scope: string, now: Date = new Date()): void 
 function loggedInSince(outage: ClaudeAuthOutage | undefined, status: ClaudeCredentialStatus): boolean {
   return outage !== undefined && status.state === "ok" && Boolean(status.fingerprint)
     && outage.credentialFingerprint !== status.fingerprint;
+}
+
+/** The credentials on this host a session's Claude turns run on; undefined for a remote login, which cannot be read here. */
+function statusHere({ scope, profileDir }: ClaudeAuthTarget): ClaudeCredentialStatus | undefined {
+  if (profileDir) return profileStatus(profileDir);
+  return scope === LOCAL_CLAUDE_AUTH_SCOPE ? localStatus() : undefined;
+}
+
+/** What {@link claudePairOnDisk} answers for a login with no credentials to read. */
+const NO_PAIR = "none";
+
+/**
+ * Which credential pair (its stated expiries, never a secret) the login `session` runs on has on disk. Kept by a session
+ * that leaves the login refused, to tell a later sign-in by. Undefined for a login that cannot be read here.
+ */
+export function claudePairOnDisk(employee: Employee | undefined, session: ScopeSession): string | undefined {
+  try {
+    const status = statusHere(claudeAuthTarget(employee, session));
+    return status && (status.fingerprint ?? NO_PAIR);
+  } catch (err) {
+    logger.warn(`Claude login not read: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/**
+ * Whether someone has signed in again on the login `session` runs on since it was refused on `refusedPair`: a live pair,
+ * and not one an open outage has seen refused since. Reported when so. The session's own pair is what it is judged by,
+ * as the outage may have closed meanwhile, and a profile with no login at all never opens one.
+ */
+export function claudeSignedInAgain(employee: Employee | undefined, session: ScopeSession, refusedPair: string, now: Date = new Date()): boolean {
+  try {
+    const target = claudeAuthTarget(employee, session);
+    const status = statusHere(target);
+    if (status?.state !== "ok" || !status.fingerprint || status.fingerprint === refusedPair) return false;
+    const outage = activeClaudeAuthOutage(target.scope);
+    if (outage && !loggedInSince(outage, status)) return false;
+    reportClaudeAuthOk(target.scope, now);
+    return true;
+  } catch (err) {
+    logger.warn(`Claude sign-in check skipped: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
 }
 
 /**

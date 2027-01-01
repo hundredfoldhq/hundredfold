@@ -20,6 +20,8 @@ export interface RateLimitInfo {
   billing?: true;
   /** A dead key or a model the account is not enabled for: hops like a spent balance, never parked to wait. */
   refused?: "auth" | "model-access";
+  /** The Claude login the turn runs on was refused: there is no limit, only the chain to move along. */
+  signedOut?: true;
 }
 
 /** Outcome categories returned by handleRateLimit so callers can drive transport-side completion. */
@@ -163,7 +165,11 @@ export interface RateLimitHandlerOpts extends RemoteTarget {
   /** The original prompt that hit the rate limit — used unchanged for retries. */
   prompt: string;
   /** The prompt a retry after the wait sends, asked for when the retry fires (and again on each later retry, so it should settle on one answer); `prompt` when absent. */
-  retryPrompt?: () => string;
+  retryPrompt?: (conversationId?: string) => string;
+  /** The turn's prompt for a fallback link's conversation (none for a fresh one), which may be owed something another is not; `prompt` when absent. */
+  promptOn?: (conversationId?: string) => string;
+  /** When the message this turn answers was logged, if the session's own target may never have read it: a swap's catch-up starts there rather than at the swap. */
+  unseenSince?: string;
   /** The words of `prompt` the operator typed, as `TurnInput.typedText`. */
   typedText?: string;
   systemPrompt?: string;

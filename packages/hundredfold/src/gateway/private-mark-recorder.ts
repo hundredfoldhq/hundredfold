@@ -1,14 +1,14 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
 import { calendarsNamedIn, notesCarried, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
-import { inheritMarks, inheritNoteMarks, keepLinkMark, recordMarks, recordNoteMarks } from "../calendar/privacy/marks.js";
+import { inheritMarks, keepLinkMark, recordMarks, recordNoteMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { chatsBehindFile } from "../calendar/privacy/file-access.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
-import { getScheduledMessage } from "../sessions/scheduled-messages.js";
 import { isTodoId } from "../work-items/id.js";
 import { isPrunedRoute } from "./private-read-filter.js";
+import { marksSessionOf } from "./named-session.js";
 import { tapSuccess } from "./response-tap.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -18,6 +18,9 @@ import type { CallerIdentity } from "./session-comm-guards.js";
  * gates that hide what the caller may not read: it looks at what the successful answer names (the Todos and sessions in
  * its path and body) and marks the calling session with the private boards among them that it is a member of, and the
  * notes their sessions are marked with that it may read.
+ *
+ * What a session hands on is marked where it is handed over, in the write that stores the words (`hand-over.ts`). The one
+ * thing left to pass on here is what a delegation's own answer told the caller: the board of the Todo it names.
  */
 
 const ID_KEYS = new Set(["id", "todoId", "workItemId", "sessionId", "childSessionId"]);
@@ -87,45 +90,11 @@ function recordNamed(db: DatabaseType, sessionId: string, seen: Visibility, name
   recordNoteMarks(db, sessionId, notesCarried(db, { sessions }).filter((note) => seen.canReadNote(note)));
 }
 
-/**
- * The session a message set to go out later is for. Its words are written now, with what the caller has read now, and may
- * go out after a connector's marks have lapsed, so the session they are for is marked as they are written.
- */
-function scheduledFor(route: ParsedRoute): string | undefined {
-  if (route.method === "PATCH") return getScheduledMessage(matchRoute("/api/scheduled-messages/:id", route.pathname)?.id ?? "")?.targetSessionId;
-  return route.method === "POST" ? matchRoute("/api/sessions/:id/scheduled-messages", route.pathname)?.id : undefined;
-}
-
-/** The session a write hands the caller's content to: the one messaged, spawned or delegated to. */
-function handedTo(route: ParsedRoute, body: unknown): string | undefined {
-  const later = scheduledFor(route);
-  if (later) return later;
-  if (route.method !== "POST") return undefined;
-  const messaged = matchRoute("/api/sessions/:id/message", route.pathname);
-  if (messaged) return messaged.id;
-  const reply = (body ?? {}) as { id?: unknown; sessionId?: unknown };
-  const started = route.pathname === "/api/sessions" ? reply.id : route.pathname === "/api/delegations" ? reply.sessionId : undefined;
-  return typeof started === "string" ? started : undefined;
-}
-
-/** The chat named in the path that a write puts the caller's words into: messaged now or later, or given a file. */
-function wordsPutInto(route: ParsedRoute): string | undefined {
-  const later = scheduledFor(route);
-  if (later) return later;
-  if (route.method !== "POST") return undefined;
-  return (matchRoute("/api/sessions/:id/message", route.pathname) ?? matchRoute("/api/sessions/:id/attachments", route.pathname))?.id;
-}
-
-const HAND_ON = Symbol("hand-on-note-marks");
-type HandingOn = ServerResponse & { [HAND_ON]?: () => void };
-
-/**
- * The route has taken the caller's words: the chat they go to takes the caller's note marks now, before it stores them,
- * runs them or tells anyone of them. A request a gate or the route refuses never gets here, and marks nothing: it would
- * close a chat to its own person with a note none of which reached it.
- */
-export function handOnNoteMarks(res: ServerResponse): void {
-  (res as HandingOn)[HAND_ON]?.();
+/** The delegate's session, where the answer is a delegation's: its Todo link already closes it, and the mark keeps it so. */
+function delegatedTo(route: ParsedRoute, body: unknown): string | undefined {
+  if (route.method !== "POST" || route.pathname !== "/api/delegations") return undefined;
+  const { sessionId } = (body ?? {}) as { sessionId?: unknown };
+  return typeof sessionId === "string" ? sessionId : undefined;
 }
 
 function parsed(body: Buffer | string | undefined, isJson: boolean): unknown {
@@ -147,8 +116,8 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
     if (!readsItself(route, sessionId)) named.sessions.delete(sessionId);
     recordNamed(db, sessionId, seen, named, body);
   }
-  const target = handedTo(route, body);
-  if (target) inheritMarks(db, sessionId, target);
+  const delegate = delegatedTo(route, body);
+  if (delegate) inheritMarks(db, sessionId, delegate);
 }
 
 /** A file is streamed, so what a read's path names is recorded as the reply starts, before a byte of it leaves. */
@@ -165,13 +134,14 @@ function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute
 }
 
 export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: CallerIdentity, visibility: () => Visibility): void {
-  if (caller.kind !== "session") return;
+  const sessionId = marksSessionOf(caller);
+  if (sessionId === undefined) return;
   const seen = visibility();
   if (!seen.anyMarked) return;
-  const sessionId = caller.callerId;
   keepLinkMark(initDb(), sessionId);
-  const into = wordsPutInto(route);
-  if (into) (res as HandingOn)[HAND_ON] = () => inheritNoteMarks(initDb(), sessionId, into);
+  // A memory answer names nothing private: `memory/provenance.ts` has taken that out. What is left is an entry's own words,
+  // which may be exactly a project's id, and reading them as naming it would mark the reader for good (specs/017, FR-028a).
+  if (route.pathname.split("/")[2] === "memory") return;
   tapSuccess(res, (body, isJson) => {
     try {
       record(sessionId, route, seen, parsed(body, isJson));

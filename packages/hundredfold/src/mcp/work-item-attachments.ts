@@ -3,6 +3,7 @@ import { departmentPathError } from "../shared/department-file-roots.js";
 import path from "node:path";
 import { GATEWAY_TIMEOUT_MS, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext } from "./toolkit.js";
 import { expandPath, readLocalFileForIngestion, vetLocalFileForIngestion } from "../shared/file-read-policy.js";
+import { CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER } from "./identity.js";
 import { resolveHundredfoldHome } from "../shared/home.js";
 import { gatewayFailure } from "./work-item-result.js";
 import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_SUBDIR, attachmentRelativePath } from "../work-items/attachment-layout.js";
@@ -220,7 +221,7 @@ export function withReadableLocations(ctx: HundredfoldMcpContext, workItemId: st
   return {
     ...(body as Record<string, unknown>),
     attachments,
-    hint: "Read localPath on this host. If null, GET downloadUrl with header 'Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN'. storagePath is the gateway's own path.",
+    hint: `Read localPath on this host. If null, GET downloadUrl with headers 'Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN', '${CALLER_SESSION_HEADER}: $HUNDREDFOLD_SESSION_ID' and '${CALLER_SESSION_CAPABILITY_HEADER}: $HUNDREDFOLD_SESSION_CAPABILITY'. storagePath is the gateway's own path.`,
   };
 }
 

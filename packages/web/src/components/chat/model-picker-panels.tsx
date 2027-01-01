@@ -118,10 +118,12 @@ function ModelCombobox({ list, modelId, onPickModel }: { list: ModelList; modelI
   const { models, index, move, onKeyDown } = useActiveOption(list, modelId, onPickModel)
   const has = models.length > 0
   const optionId = (i: number) => `${baseId}-option-${i}`
+  const activeModel = models[index]?.id
 
+  // Only when the active row moves: on every render, a reader who has scrolled down to "Switch engine" is pulled back.
   useEffect(() => {
     if (has) document.getElementById(optionId(index))?.scrollIntoView?.({ block: 'nearest' })
-  })
+  }, [has, index, activeModel, list.query])
 
   return (
     <>

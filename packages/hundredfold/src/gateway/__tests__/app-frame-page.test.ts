@@ -32,7 +32,7 @@ afterAll(async () => {
 
 /** Asked as it is written: a client made for it would tidy the address first. */
 function ask(target: string, headers: Record<string, string> = {}): Promise<{ body: string; headers: Record<string, string> }> {
-  const lines = Object.entries({ Host: 'gateway.example:7777', ...headers }).map(([name, value]) => `${name}: ${value}`)
+  const lines = Object.entries({ Host: 'gateway.example:8123', ...headers }).map(([name, value]) => `${name}: ${value}`)
   return new Promise((resolve, reject) => {
     let answer = ''
     const socket = connect(port, '127.0.0.1', () => socket.write(`GET ${target} HTTP/1.1\r\n${lines.join('\r\n')}\r\nConnection: close\r\n\r\n`))
@@ -54,18 +54,18 @@ describe('the page a custom app runs in', () => {
     expect(policy).toEqual([
       'sandbox allow-scripts allow-forms allow-modals',
       "default-src 'none'",
-      "script-src http://gateway.example:7777/app-frame.js https://gateway.example:7777/app-frame.js blob: 'unsafe-eval'",
-      "style-src http://gateway.example:7777/assets/ https://gateway.example:7777/assets/ 'unsafe-inline'",
+      "script-src http://gateway.example:8123/app-frame.js https://gateway.example:8123/app-frame.js blob: 'unsafe-eval'",
+      "style-src http://gateway.example:8123/assets/ https://gateway.example:8123/assets/ 'unsafe-inline'",
       'img-src data: blob:',
       'media-src data: blob:',
-      'font-src http://gateway.example:7777/assets/ https://gateway.example:7777/assets/ data:',
+      'font-src http://gateway.example:8123/assets/ https://gateway.example:8123/assets/ data:',
       'worker-src blob:',
       "connect-src 'none'",
       "frame-src 'none'",
       "object-src 'none'",
       "form-action 'none'",
       "base-uri 'none'",
-      'frame-ancestors http://gateway.example:7777 https://gateway.example:7777',
+      'frame-ancestors http://gateway.example:8123 https://gateway.example:8123',
     ])
     expect(headers['referrer-policy']).toBe('no-referrer')
     expect(headers['x-content-type-options']).toBe('nosniff')
@@ -84,12 +84,12 @@ describe('the page a custom app runs in', () => {
   it('names the gateway as its reader reached it, behind a proxy too', async () => {
     const framedBy = async (headers: Record<string, string>) => (await policyOf('/app-frame.html', headers))!.split('frame-ancestors ')[1]
     expect(await framedBy({ Host: 'Box.Example' })).toBe('http://box.example https://box.example')
-    expect(await framedBy({ Host: '192.168.0.9:7777' })).toBe('http://192.168.0.9:7777 https://192.168.0.9:7777')
+    expect(await framedBy({ Host: '192.168.0.9:8123' })).toBe('http://192.168.0.9:8123 https://192.168.0.9:8123')
     expect(await framedBy({ Host: 'box.example', 'X-Forwarded-Proto': 'https' })).toBe('http://box.example https://box.example')
-    expect(await framedBy({ Host: '127.0.0.1:7777', 'X-Forwarded-Host': 'box.example', 'X-Forwarded-Proto': 'https' })).toBe('http://box.example https://box.example')
+    expect(await framedBy({ Host: '127.0.0.1:8123', 'X-Forwarded-Host': 'box.example', 'X-Forwarded-Proto': 'https' })).toBe('http://box.example https://box.example')
   })
 
-  it.each(["x;script-src *", "x,y", "*", "'self'", "x y", "*.example", '[::1]:7777', 'my_box', 'box.example.', ''])('is framed by nobody at an address no browser takes in a policy: %j', async (host) => {
+  it.each(["x;script-src *", "x,y", "*", "'self'", "x y", "*.example", '[::1]:8123', 'my_box', 'box.example.', ''])('is framed by nobody at an address no browser takes in a policy: %j', async (host) => {
     const policy = (await policyOf('/app-frame.html', { 'X-Forwarded-Host': host, Host: host === '' ? '' : 'x' }))!
     if (host === 'x,y') return expect(policy).toMatch(/frame-ancestors http:\/\/x https:\/\/x$/)
     expect(policy).toMatch(/frame-ancestors 'none'$/)

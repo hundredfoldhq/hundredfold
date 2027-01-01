@@ -8,6 +8,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm"
 import { mathFromMarkdown } from "mdast-util-math"
 import { gfm } from "micromark-extension-gfm"
 import { math } from "micromark-extension-math"
+import { type AppPlace, readAppLine } from "../../../shared/gateway-events.js"
 import { isRemotePicture } from "./addresses.js"
 import { characters, type Definition, inline, type Source } from "./parse-inline.js"
 import { type Block, type Delta, type ListType, plain } from "./types.js"
@@ -42,6 +43,17 @@ const kept = (context: Context, node: RootContent, language: string | null = nul
 })
 
 const words = (delta: Delta): Delta => (plain(delta) === NOTHING ? [] : delta)
+
+/** The app a fenced block's words name: one line, written as an app's is. */
+export const appNamed = (code: string): AppPlace | null => (code.includes("\n") ? null : readAppLine(code))
+
+/** A fenced block as the block it is: a custom app, or code in its language. */
+function fencedBlock(language: string | null, code: string, line: number): Block {
+  const app = appNamed(code)
+  if (app && language === "app") return { kind: "app", ...app, line, children: [] }
+  // Somebody's code in a language called `app` that would read as one is written as `app code`.
+  return { kind: "code", code, language: app && language === "app code" ? "app" : language, line, children: [] }
+}
 
 /** Where an image points, written in place or by reference. */
 function imageTarget(context: Context, node: PhrasingContent): Definition | null {
@@ -142,10 +154,7 @@ const READERS: { [T in RootContent["type"]]?: Reader<T> } = {
   },
   blockquote: quote,
   list: (context, node) => node.children.map((child, index) => item(context, node, child, index)),
-  code: (_context, node) => {
-    const language = [node.lang, node.meta].filter(Boolean).join(" ") || null
-    return [{ kind: "code", code: node.value, language, line: lineOf(node), children: [] }]
-  },
+  code: (_context, node) => [fencedBlock([node.lang, node.meta].filter(Boolean).join(" ") || null, node.value, lineOf(node))],
   thematicBreak: (_context, node) => [{ kind: "divider", line: lineOf(node), children: [] }],
   table: (context, node) => [table(context, node)],
   html: (context, node) => [kept(context, node, "html")],

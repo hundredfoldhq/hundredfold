@@ -7,6 +7,8 @@ import { memberIdentity } from "../work-items/member-identity.js";
 import { listGrantsForUser } from "./board-members.js";
 import { chatFrameFor, readChatEvent } from "./member-chat-feed.js";
 import { memberFrameFor, readCalendarChange, readTodoChange, type TodoChange } from "./member-feed.js";
+import { personStoreRole } from "../memory/access.js";
+import { readMemoryChange } from "../memory/live.js";
 import { Viewer } from "./member-serialise.js";
 import { getUserSession, sessionLive } from "./user-sessions.js";
 import { getUserById } from "./users.js";
@@ -125,6 +127,10 @@ function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId
   if (event === HUMAN_NOTES_CHANGED) return (userId) => noteFrameFor(deps, userId, payload);
   const calendar = readCalendarChange(event, payload);
   if (calendar) return (userId) => calendarFrameFor(deps, userId, calendar);
+  const memory = readMemoryChange(event, payload);
+  if (memory) return (userId) => (personStoreRole(deps.getDb(), userId, memory.store) === null
+    ? undefined
+    : JSON.stringify({ event, payload: memory, ts: (deps.now ?? Date.now)() }));
   const change = readTodoChange(event, payload);
   if (!change) return undefined;
   const offer: Offer = { change, boardsOf: new Map(), viewers: new Map() };
@@ -168,7 +174,8 @@ function bell(): { ring(): void; on(listener: () => void): () => void } {
 /**
  * Member `/ws` sockets, each tied to its user session. They are not in the general broadcast's client set:
  * the broadcast hands every event to `publish`, which sends a socket only the re-serialised Todo frames
- * for its member's boards and calendar (`member-feed.ts`), and the frames of their own chats (`member-chat-feed.ts`).
+ * for its member's boards and calendar (`member-feed.ts`), the frames of their own chats (`member-chat-feed.ts`), and
+ * which memory entry changed in a store they may read (`memory/live.ts`).
  * A change to what its member holds is told by `accessChanged`, not by the broadcast.
  * A socket dies with its session.
  */

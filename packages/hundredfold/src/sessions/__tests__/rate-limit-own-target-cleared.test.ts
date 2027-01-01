@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,7 +54,8 @@ import { makeSession } from "./helpers/session-fixture.js";
 import { handleRateLimit, type RateLimitHandlerOpts } from "../rate-limit-handler.js";
 import { handBackDue, withOwnClearWake } from "../rate-limit-own-clear.js";
 import { logger } from "../../shared/logger.js";
-import { readEngineHealth, recordEngineServed, recordEngineUnavailable } from "../../shared/engine-health.js";
+import { clearSignedOutHealth, readEngineHealth, recordEngineServed, recordEngineUnavailable } from "../../shared/engine-health.js";
+import { claudePairOnDisk } from "../claude-auth-watch.js";
 import type { UsageSample } from "../../shared/claude-usage-history.js";
 import type { EngineResult, Session } from "../../shared/types.js";
 
@@ -147,7 +149,7 @@ describe.each(["account", "engine"] as const)("handleRateLimit — a wait on a %
     expect(Date.now()).toBe(startedAt);
     expect(run).not.toHaveBeenCalled();
     expect(updateSessionForAttemptMock.mock.calls.some(([, , fields]) => fields.status === "waiting")).toBe(false);
-    expect(vi.mocked(logger.info).mock.calls.some(([line]) => String(line).includes("own target's limit was cleared"))).toBe(true);
+    expect(vi.mocked(logger.info).mock.calls.some(([line]) => String(line).includes("its own target was cleared"))).toBe(true);
   });
 
   it("hands back within a minute of the own target clearing mid-wait, hours before the window", async () => {
@@ -252,25 +254,108 @@ describe("handleRateLimit — the own-target check beside the usage-reading watc
   });
 });
 
-describe("a wait with no hand-back pending", () => {
-  it("never consults the own target", () => {
-    const ownCleared = vi.fn(() => true);
-    expect(handBackDue(undefined, ownCleared)).toBeUndefined();
-    expect(withOwnClearWake(undefined, ownCleared, undefined)).toBeUndefined();
-    const watch = () => 5;
-    expect(withOwnClearWake(watch, ownCleared, undefined)).toBe(watch);
-    expect(ownCleared).not.toHaveBeenCalled();
+/** A session moved off its own refused login: its window (an hour from the move) says nothing of when the login is back. */
+describe("handleRateLimit — a wait on the stand-in for a refused login", () => {
+  const profile = path.join(tmp, "own-profile");
+  const resetIn = (minutes: number) => ({ resetsAt: secs(Date.now() + minutes * MIN) });
+  /** The login was refused and the session moved `agoMinutes` ago, in answer to a message sent an hour before that. */
+  function movedAgo(agoMinutes: number): Session {
+    const movedAt = Date.now() - agoMinutes * MIN;
+    recordEngineUnavailable("claude", "authentication failed", secs(movedAt + 60 * MIN), new Date(movedAt), { host: os.hostname() });
+    const session = standingIn("account", movedAt + 60 * MIN, movedAt - 60 * MIN);
+    Object.assign((session.transportMeta as unknown as { engineOverride: Record<string, unknown> }).engineOverride, {
+      signedOutAt: new Date(movedAt).toISOString(), signedOutPair: claudePairOnDisk(undefined, {}),
+    });
+    getSessionMock.mockImplementation(() => ({ ...session, status: "waiting" }));
+    return session;
+  }
+  const signedIn = () => clearSignedOutHealth("claude", os.hostname());
+  function writeLogin(expiresAt: number) {
+    fs.mkdirSync(profile, { recursive: true });
+    fs.writeFileSync(path.join(profile, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "a", refreshToken: "r", expiresAt } }));
+  }
+
+  beforeEach(() => vi.stubEnv("CLAUDE_CONFIG_DIR", profile));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(profile, { recursive: true, force: true });
+  });
+
+  it("hands back at once when the login was signed in again before the wait began", async () => {
+    const session = movedAgo(90);
+    signedIn();
+    const run = vi.fn().mockResolvedValue(answer);
+
+    const pending = handleRateLimit(opts(session, run));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(await pending).toMatchObject({ kind: "handback", waited: false });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([["inside the hour", 5], ["long after it", 90]])("hands back within a minute of a sign-in while it sleeps, %s", async (_name, agoMinutes) => {
+    const session = movedAgo(agoMinutes);
+    const run = vi.fn().mockResolvedValue(answer);
+
+    const { value, minutes } = await drive(handleRateLimit(opts(session, run)), { 30: signedIn });
+
+    expect(value).toMatchObject({ kind: "handback", waited: true });
+    expect(minutes).toBeGreaterThanOrEqual(30);
+    expect(minutes).toBeLessThanOrEqual(32);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("notices a new login on disk by itself, and not the pair that was refused", async () => {
+    writeLogin(Date.now() + 8 * 60 * MIN);
+    const session = movedAgo(5);
+    const run = vi.fn().mockResolvedValue(answer);
+
+    const { value, minutes } = await drive(handleRateLimit(opts(session, run)), { 40: () => writeLogin(Date.now() + 9 * 60 * MIN) });
+
+    expect(value).toMatchObject({ kind: "handback", waited: true });
+    expect(minutes).toBeGreaterThanOrEqual(40);
+    expect(minutes).toBeLessThanOrEqual(42);
+  });
+
+  it("keeps waiting for the stand-in's reset, past its window, while the login is still refused", async () => {
+    const session = movedAgo(5);
+    const run = vi.fn().mockResolvedValue(answer);
+    const opt = { ...opts(session, run), rateLimit: resetIn(150) };
+
+    const { value, minutes } = await drive(handleRateLimit(opt));
+
+    expect(value.kind).toBe("resumed");
+    expect(minutes).toBeGreaterThanOrEqual(150);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take a clear from before the refusal for a sign-in, though the message that moved is older still", async () => {
+    const session = movedAgo(30);
+    // A remote login's refusal writes no record, so an older clear is still the one on file.
+    fs.writeFileSync(STATE_PATH, JSON.stringify({ claude: { state: "ok", clearedAt: new Date(Date.now() - 60 * MIN).toISOString() } }));
+    const run = vi.fn().mockResolvedValue(answer);
+
+    const { value } = await drive(handleRateLimit({ ...opts(session, run), rateLimit: resetIn(150) }));
+
+    expect(value.kind).toBe("resumed");
+  });
+});
+
+describe("the checks a wait makes", () => {
+  it("hands back on a clear, and on nothing else, when no window is set", () => {
+    expect(handBackDue(undefined, () => true)).toBe("own-target-cleared");
+    expect(handBackDue(undefined, () => false)).toBeUndefined();
   });
 
   it("wakes now on a clear, and at the earlier of that and the watch otherwise", () => {
     const later = new Date(Date.now() + MIN);
     expect(handBackDue(later, () => true)).toBe("own-target-cleared");
     expect(handBackDue(new Date(Date.now() - 1), () => false)).toBe("window");
-    expect(withOwnClearWake(undefined, () => true, later, () => 100)!(500)).toBe(100);
-    expect(withOwnClearWake(() => 50, () => true, later, () => 100)!(500)).toBe(50);
-    expect(withOwnClearWake(() => 150, () => true, later, () => 100)!(500)).toBe(100);
-    expect(withOwnClearWake(() => 150, () => false, later, () => 100)!(500)).toBe(150);
-    expect(withOwnClearWake(undefined, () => false, later, () => 100)!(500)).toBeUndefined();
+    expect(withOwnClearWake(undefined, () => true, () => 100)(500)).toBe(100);
+    expect(withOwnClearWake(() => 50, () => true, () => 100)(500)).toBe(50);
+    expect(withOwnClearWake(() => 150, () => true, () => 100)(500)).toBe(100);
+    expect(withOwnClearWake(() => 150, () => false, () => 100)(500)).toBe(150);
+    expect(withOwnClearWake(undefined, () => false, () => 100)(500)).toBeUndefined();
   });
 });
 

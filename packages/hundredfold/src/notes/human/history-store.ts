@@ -281,6 +281,10 @@ export function undoRows(db: Database, noteId: string, changeId: string, since: 
   return { size, read: () => ({ target: records("=", "DESC"), later: records("!=", "ASC"), earlier: earlier() }) }
 }
 
+/** Whether a change is more than one record: left by a stop, or the taking back of one that was. */
+export const inParts = (db: Database, changeId: string): boolean =>
+  (db.prepare("SELECT count(*) FROM human_note_records WHERE change_id = ?").pluck().get(changeId) as number) > 1
+
 type NewVersion = Partial<StoredVersion> & Pick<StoredVersion, "at" | "state" | "files">
 
 /** Nothing is kept of a note that is purged, which may have happened while the version was made. */

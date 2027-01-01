@@ -40,6 +40,8 @@ export interface PaneTabItem {
   /** A pinned tab: full width like the rest, its pin mark at rest turning into the unpin X on hover or focus (the X
    *  shown outright on touch), and never closed by the user. */
   pinned?: boolean
+  /** The chat a voice call is on now: it wears the voice mark. */
+  voice?: boolean
   /** The tooltip, when it says more than the title (a chat's, with its employee). */
   tooltip?: string
   /** The Todo whose run the tab is drawn in (tab-groups.ts): consecutive tabs with the same one share a tint. */
@@ -453,6 +455,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
 /** What a tab's name says after its title: its states, pinned or preview, and the Todo run it is in (not for the run's head, which is that Todo). */
 function nameSuffixOf(tab: PaneTabItem): string | undefined {
   const words = [
+    ...(tab.voice ? ['in voice mode'] : []),
     ...tabStatusPhrases(tab.state ?? QUIET_TAB_STATUS),
     ...(tab.pinned ? ['pinned'] : []),
     ...(tab.preview ? ['preview'] : []),

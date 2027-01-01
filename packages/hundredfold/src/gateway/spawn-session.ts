@@ -32,6 +32,7 @@ import { QUICK_PRESET_META_KEY } from "../sessions/quick-preset.js";
 import { quickSpawnInput } from "./quick-spawn.js";
 import { startTitleGeneration } from "../sessions/title-generation.js";
 import { employeeStanding } from "../calendar/privacy/personal-employees.js";
+import { markedNotes } from "../calendar/privacy/marks.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
 
 /**
@@ -316,13 +317,14 @@ function startFirstTurn(
 /**
  * A chat the operator starts by hand is named from its first message by a short model call (sessions/title-generation.ts),
  * started beside the turn and never awaited. Left out: a chat that was given a title, a child or agent-started session
- * (nobody reads its name in a list the way they read their own chats), and a chat whose words stay private (held or a
- * person's own employee), which never leave for a third party.
+ * (nobody reads its name in a list the way they read their own chats), and a chat whose words stay private (held, a
+ * person's own employee, or marked by a note as it is made), which never leave for a third party.
  */
 function nameFromFirstMessage(context: ApiContext, session: Session, input: FirstMessageInput): void {
   if (input.operatorCaller !== true || input.title || input.parentSessionId || input.provenance) return;
   if (isRawEngineCommand(session.engine, input.prompt)) return;
   if (isHeldSession(session.id) || employeeStanding(initDb(), session.employee).kind === "personal") return;
+  if (markedNotes(initDb(), [session.id]).length > 0) return;
   void startTitleGeneration({ session, firstMessage: input.prompt, getConfig: context.getConfig, emit: context.emit });
 }
 

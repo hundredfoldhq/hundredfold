@@ -3,14 +3,17 @@
  * copy, mended if the tree is broken. A write is given a copy too, and what it writes there goes into the note.
  */
 import * as Y from "yjs"
+import { APP_BLOCK, isAppSize } from "../../shared/gateway-events.js"
+import { BLOCKS_TOO_DEEP } from "./block-depth.js"
 import type { Named } from "./helper-protocol.js"
 import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
-import { rootOf } from "./markdown/note.js"
+import { blocksOf, flavourOf, rootOf, type YBlock } from "./markdown/note.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
-import { ensureRoot } from "./markdown/build.js"
+import { APP_HEIGHT, ensureRoot } from "./markdown/build.js"
 import { readNote, type NoteRead } from "./markdown/read.js"
+import { tooDeep } from "./repair.js"
 
 export type Read = (copy: Y.Doc, data: unknown) => unknown
 export type Write = (copy: Y.Doc, data: unknown) => Written<unknown>
@@ -47,6 +50,30 @@ const titleIn = (doc: Y.Doc): string => String(rootOf(doc)?.get("prop:title") ??
 
 const agentRead = (doc: Y.Doc, noteId: string): AgentRead => ({ ...readNote(doc, filesOf(noteId)), title: titleIn(doc) })
 
+export interface AppBox {
+  /** 0 is as wide as the note. */
+  width: number
+  height: number
+}
+
+/** A note's text for its first draw, with the size of each app on the page, in the order of their blocks in the text. */
+export interface DrawnNote {
+  markdown: string
+  apps: AppBox[]
+}
+
+const appBox = (block: YBlock): AppBox => {
+  const [width, height] = [block.get("prop:width"), block.get("prop:height")]
+  return { width: isAppSize(width) ? width : 0, height: isAppSize(height) ? height : APP_HEIGHT }
+}
+
+function drawnNote(doc: Y.Doc, noteId: string): DrawnNote {
+  const { markdown, page } = readNote(doc, filesOf(noteId))
+  // By line number, which an object keeps in order: what is in the text, and on the page.
+  const blocks = Object.values(page).map((id) => blocksOf(doc).get(id)!)
+  return { markdown, apps: blocks.filter((block) => flavourOf(block) === APP_BLOCK).map(appBox) }
+}
+
 /** What an agent's save asks for: new text made against what was read, or text to add, or a new title. */
 export interface AgentSave {
   noteId: string
@@ -65,8 +92,11 @@ export type AgentWrote = AgentStarted | { renamed: true }
 
 /** A line of a `canvas` block that cannot be read refuses the whole save, and is found before anything is changed. */
 function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Written<AgentStarted> {
+  const deep = tooDeep(doc)
   try {
     const saved = work()
+    // Thrown, so that it leaves the work and the copy it wrote is dropped.
+    if (tooDeep(doc) > deep) throw new Error(BLOCKS_TOO_DEEP)
     return { result: { ...saved, read: agentRead(doc, noteId) } }
   } catch (error) {
     if (error instanceof CanvasLineError) return { result: { line: error.message } }
@@ -104,7 +134,7 @@ export const WORKS: Works = {
       copyContent(doc, afresh)
       return { state: Y.encodeStateAsUpdate(afresh), files: fileSources(afresh) }
     },
-    markdown: (doc, noteId) => readNote(doc, filesOf(noteId as string)).markdown,
+    markdown: (doc, noteId) => drawnNote(doc, noteId as string),
     agentRead: (doc, noteId) => agentRead(doc, noteId as string),
   },
   writes: {
@@ -142,7 +172,7 @@ export interface NoteContent {
 /** What a note holds now, and nothing of what it has held: what a copy of it starts with, the way out for a note that is `worn`. */
 export const copyOfNote = (): NamedRead<NoteContent> => ({ name: "copy" })
 /** The note as Markdown, as it is first drawn. */
-export const markdownOfNote = (noteId: string): NamedRead<string> => ({ name: "markdown", data: noteId })
+export const markdownOfNote = (noteId: string): NamedRead<DrawnNote> => ({ name: "markdown", data: noteId })
 export const agentReadOfNote = (noteId: string): NamedRead<AgentRead> => ({ name: "agentRead", data: noteId })
 export const agentSaveOfNote = (save: AgentSave): NamedWrite<AgentWrote> => ({ name: "agentSave", data: save })
 export const agentStartOfNote = (noteId: string, title: string, markdown: string): NamedWrite<AgentStarted> =>

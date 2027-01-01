@@ -131,9 +131,13 @@ export const monthLong = month
 /** `Dec` */
 export const monthShort = (day: string): string => format(day, { month: "short" })
 
+/** A day something is due: `Tue 17`, or `Tue 17 Dec 2028` once the year is not this one in `zone`, the reader's. */
+export const dueDay = (day: string, zone: string, now: number = Date.now()): string =>
+  (year(day) === year(todayIn(zone, now)) ? dayShort(day) : `${dayShort(day)} ${monthShort(day)} ${year(day)}`)
+
 /** `Tue 17`, or `Tue 17, 16:00` for a deadline with a time. */
-export function dueLabel(dueAt: string, dateOnly: boolean, zone: string): string {
-  if (dateOnly) return dayShort(dueAt.slice(0, 10))
+export function dueLabel(dueAt: string, dateOnly: boolean, zone: string, now: number = Date.now()): string {
+  if (dateOnly) return dueDay(dueAt.slice(0, 10), zone, now)
   const at = zoned(dueAt, zone)
-  return `${dayShort(at.day)}, ${clock(at.minute)}`
+  return `${dueDay(at.day, zone, now)}, ${clock(at.minute)}`
 }

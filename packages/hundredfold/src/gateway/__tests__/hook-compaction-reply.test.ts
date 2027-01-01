@@ -11,6 +11,8 @@ import { DEFAULT_HEAVY_RULES } from "../../work-grants/heavy-defaults.js";
 import { sessionGrants, setSessionGrantsReader } from "../../work-grants/session-launch.js";
 import { InteractiveClaudeEngine } from "../../engines/claude-interactive.js";
 
+const memoryAfterCompaction = vi.hoisted(() => vi.fn<(config: unknown, sessionId: string) => string | undefined>());
+vi.mock("../../memory/told.js", async (original) => ({ ...await original<object>(), memoryAfterCompaction }));
 vi.mock("../../shared/logger.js", () => ({ logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
 const SECRET = "relay-secret";
@@ -52,7 +54,10 @@ async function relay(hook: Record<string, unknown>, running?: ReturnType<typeof 
   return { status, body: JSON.parse(Buffer.concat(chunks).toString("utf-8")) };
 }
 
-beforeEach(resetCompactionRemindersForTests);
+beforeEach(() => {
+  resetCompactionRemindersForTests();
+  memoryAfterCompaction.mockReset();
+});
 
 describe("POST /api/internal/hook after a compaction", () => {
   it("answers the SessionStart that follows a compaction with the reminder for the relay to print", async () => {
@@ -74,6 +79,13 @@ describe("POST /api/internal/hook after a compaction", () => {
     rememberCompactionReminder(SESSION, "Board: one.");
     const reply = await relay(hook);
     expect(reply.body).toEqual({ message: "ok" });
+  });
+
+  it("adds what applies to the session's memory", async () => {
+    memoryAfterCompaction.mockReturnValue("[Memory changed] You now write to Support.");
+    const reply = await relay({ hook_event_name: "SessionStart", source: "compact" });
+    expect(reply.body.hookOutput.hookSpecificOutput.additionalContext).toBe("[Memory changed] You now write to Support.");
+    expect(memoryAfterCompaction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ engines: expect.objectContaining({ default: "claude" }) }), SESSION);
   });
 
   it("answers a compaction in a session with no reminder with nothing to print", async () => {

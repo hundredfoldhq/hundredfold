@@ -153,11 +153,11 @@ export async function gatewayRequest(
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       ac.abort();
-      reject(
-        new HundredfoldMcpToolError(
-          `gateway ${method} ${pathAndQuery} timed out after ${timeoutMs}ms — the gateway at ${base} may be wedged or unhealthy. Retry; if it persists, check the gateway process.`,
-        ),
-      );
+      // A write that got no answer is not a write that failed: the gateway may be busy and still carry it out.
+      const next = method === "GET"
+        ? "Retry; if it persists, check the gateway process."
+        : "It may still carry this request out: unless you know a repeat is safe, check the current state before retrying. If reads time out too, check the gateway process.";
+      reject(new HundredfoldMcpToolError(`gateway ${method} ${pathAndQuery} timed out after ${timeoutMs}ms — the gateway at ${base} may be wedged or unhealthy. ${next}`));
     }, timeoutMs);
   });
 

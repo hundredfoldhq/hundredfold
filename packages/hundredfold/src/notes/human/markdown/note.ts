@@ -4,6 +4,7 @@
  * of the canvas block's lines.
  */
 import * as Y from "yjs"
+import { APP_BLOCK, appPlace } from "../../../shared/gateway-events.js"
 import { isRemotePicture } from "./addresses.js"
 import type { Block, Delta, ListType, Marks, ParagraphType } from "./types.js"
 import { MARK_KEYS, tidy } from "./types.js"
@@ -133,6 +134,11 @@ const readers: Record<string, Reader> = {
     language: (block.get("prop:language") as string | null) ?? null,
   }),
   "affine:divider": (_block, base) => ({ ...base, kind: "divider" }),
+  // One whose app, path or part is not plain is in no text, and so is never taken out by a save.
+  [APP_BLOCK]: (block, base) => {
+    const place = appPlace(block.get("prop:app"), block.get("prop:path"), block.get("prop:part"))
+    return place && { ...base, kind: "app", ...place }
+  },
   "affine:table": (block, base) => {
     const { rows, columns } = tableShape(block)
     const cells = rows.map((row) => columns.map((column) => deltaOf(textOf(block, cellKey(row, column)))))
