@@ -13,6 +13,8 @@ import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
 import type { BlobSource } from '@blocksuite/affine/sync'
+import { NoteAppsIdentifier, type NoteApps } from './app-block/apps'
+import { plainAppsOnly } from './app-block/text'
 import { keepCaret } from './caret'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
@@ -39,6 +41,8 @@ export interface NoteEditorOptions {
   onUnplaced?(words: string): void
   /** Where the note's pictures and files are kept. Without it they stay in memory. */
   files?: BlobSource
+  /** Draws the custom apps in the note. Without it each is an empty box. */
+  apps?: NoteApps
   /** Shown above the page, and scrolled with it: the screen's title. Not used on the canvas. */
   header?: HTMLElement
 }
@@ -80,7 +84,7 @@ function textUndoManagers(host: HTMLElement, store: Store): Y.UndoManager[] {
   return [...texts].map((text) => text.undoManager).filter((manager) => manager !== undefined && manager !== store.history.undoManager) as Y.UndoManager[]
 }
 
-function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionType[] {
+function editorExtensions(mode: 'page' | 'edgeless', { dark, apps }: NoteEditorOptions): ExtensionType[] {
   const changes = new Subject<'page' | 'edgeless'>()
   const modes: DocModeProvider = {
     getEditorMode: () => mode,
@@ -96,6 +100,7 @@ function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionTy
     DocModeExtension(modes),
     // The editor's own settings, all left as they are. Dragging a block by its handle fails without them.
     EditorSettingExtension({ setting$: signal({}) }),
+    { setup: (di) => { if (apps) di.addImpl(NoteAppsIdentifier, () => apps) } },
     { setup: (di) => di.override(ThemeExtensionIdentifier, () => ({ getAppTheme: () => theme, getEdgelessTheme: () => theme })) },
   ]
 }
@@ -119,6 +124,12 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
   if (!std.store.readonly) tellOfSlash(host)
   container.append(std.render())
   copyAndCut(std, host)
+}
+
+/** What is done to what is pasted, ahead of its being in the note. */
+function watchPaste(std: BlockStdScope, mode: 'page' | 'edgeless'): void {
+  if (mode === 'edgeless') keepPastedAddresses(std)
+  std.clipboard.use(plainAppsOnly)
 }
 
 /** A word still being composed is written now, while there is still a note to write it to. */
@@ -244,8 +255,8 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
 
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
   // either here would do it twice, and every tool would then act twice.
-  const std = new BlockStdScope({ store, extensions: editorExtensions(mode, options.dark) })
-  if (mode === 'edgeless') keepPastedAddresses(std)
+  const std = new BlockStdScope({ store, extensions: editorExtensions(mode, options) })
+  watchPaste(std, mode)
   // After the above, so that a read-only note is asked first.
   if (options.readOnly) holdStill(std, host)
   const stopUnplaced = unplacedWords(options.doc, options.onUnplaced)

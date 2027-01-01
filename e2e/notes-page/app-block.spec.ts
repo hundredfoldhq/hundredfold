@@ -1,0 +1,249 @@
+/** A custom app in a note, on the page: whose the keys are, moving and resizing it, and what is pasted and copied. */
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from '../../packages/web/node_modules/lz-string'
+import { kept, order, places, putApp, serveApps, setProp, takeOut } from './app-notes'
+import { ID, open, standIn, type Sample } from './notes-page'
+
+async function noteWithApp(browser: Browser, { props = {}, drawn = true, ...sample }: Partial<Sample> & { props?: Record<string, unknown>; drawn?: boolean } = {}) {
+  const { context, page } = await open(browser)
+  // What the editor puts on the clipboard, which no engine lets a test read in the same way.
+  await page.addInitScript(() => {
+    const copied: Record<string, string> = {}
+    Object.assign(window, { copied })
+    const write = async (items: ClipboardItem[]) => {
+      for (const item of items) for (const type of item.types) copied[type] = await (await item.getType(type)).text()
+    }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText: async (text: string) => void (copied['text/plain'] = text) } })
+  })
+  await serveApps(page)
+  const gateway = await standIn(page, sample)
+  const id = putApp(gateway, props)
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  const note = page.locator(`[data-note-tab="${ID}"]`)
+  await expect(note).toHaveAttribute('data-note-ready', 'true')
+  const block = note.locator(`note-app[data-block-id="${id}"]`)
+  const frames = note.locator('iframe[data-app-frame]')
+  const app = frames.first().contentFrame().locator('iframe').contentFrame()
+  const field = app.getByLabel('Field')
+  if (drawn) await expect(field).toBeVisible()
+  const doc = () => JSON.stringify(gateway.live.doc.getMap('blocks').toJSON())
+  return { context, page, gateway, id, note, block, frames, app, field, doc }
+}
+
+const box = async (at: ReturnType<Page['locator']>) => (await at.boundingBox())!
+
+/** Takes hold of an edge and moves it by so much. */
+async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }, letGo = true) {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2, { steps: 4 })
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 4 })
+  if (letGo) await page.mouse.up()
+}
+
+test('what is typed in an app changes nothing in the note, and the other way round', async ({ browser }) => {
+  const { context, page, note, field, doc } = await noteWithApp(browser)
+  await note.getByText('Ask about the water butt.').dblclick()
+  await field.click()
+  const before = doc()
+  await page.keyboard.type('xyz')
+  for (const key of ['Control+b', 'Enter', 'Tab', 'Control+z', 'Control+a', 'Delete', 'Backspace']) await page.keyboard.press(key)
+  await page.waitForTimeout(300)
+  expect(doc()).toBe(before)
+  await field.fill('xy')
+  await note.getByText('Ask about the water butt.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Soon.')
+  await expect.poll(doc).toContain('Ask about the water butt. Soon.')
+  await expect(field).toHaveValue('xy')
+  await context.close()
+})
+
+test('Escape comes out with the block selected, Enter goes back to where the focus was, and the note has its keys', async ({ browser }) => {
+  const { context, page, gateway, block, field, id } = await noteWithApp(browser)
+  await field.click()
+  await page.keyboard.type('a')
+  await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+  await page.keyboard.press('Escape')
+  await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '')
+  await page.keyboard.press('Enter')
+  await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+  await page.waitForTimeout(100)
+  await page.keyboard.type('b')
+  await expect(field).toHaveValue('ab')
+  await page.keyboard.press('Escape')
+  await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '')
+  await page.keyboard.press('Backspace')
+  await expect(block).toHaveCount(0)
+  await page.keyboard.press('Control+z')
+  await expect(field).toBeVisible()
+  expect(kept(gateway, id)).toMatchObject({ 'prop:app': 'seed-box' })
+  await context.close()
+})
+
+test('a Tab past an app, with nothing focused, changes nothing in the note, and a press gives the note its keys again', async ({ browser }) => {
+  const { context, page, note, app, field, doc } = await noteWithApp(browser)
+  await note.getByText('Mend the cold frame').click()
+  await field.click()
+  await app.getByText('Later').focus()
+  const before = doc()
+  await page.keyboard.press('Tab')
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  for (const key of ['Tab', 'Backspace', 'x', 'Control+b']) await page.keyboard.press(key)
+  await page.waitForTimeout(300)
+  expect(doc()).toBe(before)
+  await note.getByText('Mend the cold frame').click()
+  await page.keyboard.press('End')
+  const at = (await box(note.getByText('Mend the cold frame'))).x
+  await page.keyboard.press('Tab')
+  await expect.poll(async () => (await box(note.getByText('Mend the cold frame'))).x).toBeGreaterThan(at + 8)
+  await context.close()
+})
+
+test('the note has its keys when the app in use is taken out of it, or turned off', async ({ browser }) => {
+  for (const how of ['taken out', 'turned off']) {
+    const { context, page, gateway, note, block, field, id, doc } = await noteWithApp(browser)
+    await field.click()
+    await page.keyboard.type('a')
+    if (how === 'taken out') {
+      takeOut(gateway, id)
+      await expect(block).toHaveCount(0)
+    } else {
+      await serveApps(page, [{ id: 'seed-box', enabled: false }])
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await page.evaluate(() => document.querySelector('iframe[data-app-frame]')?.remove())
+    }
+    await note.getByText('Order seed potatoes').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' today')
+    await expect.poll(doc).toContain('Order seed potatoes today')
+    await context.close()
+  }
+})
+
+test('somebody else’s change to an app ends its use, and what is typed then goes nowhere', async ({ browser }) => {
+  const { context, page, gateway, block, app, field, id, doc } = await noteWithApp(browser)
+  await field.click()
+  await page.keyboard.type('a')
+  setProp(gateway, id, 'height', 340)
+  await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '')
+  const before = doc()
+  await page.keyboard.type('bc')
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(300)
+  expect(doc()).toBe(before)
+  await expect(block).toHaveCount(1)
+  await expect(field).toHaveValue('a')
+  // Firefox gives a field that had the focus before no focus at the first press back in its frame, on any page.
+  await app.getByText('At /').click()
+  await field.click()
+  await page.keyboard.type('d')
+  await expect(field).toHaveValue('ad')
+  await context.close()
+})
+
+test('an edge or the corner resizes it, sent as one change, and undone and done again as one', async ({ browser }) => {
+  const { context, page, gateway, block, id } = await noteWithApp(browser)
+  const size = () => [kept(gateway, id)!['prop:width'], kept(gateway, id)!['prop:height']]
+  let changes = 0
+  gateway.live.doc.on('update', () => { changes += 1 })
+  const room = await box(block.locator('.note-app-place'))
+  await drag(page, { x: room.x + room.width, y: room.y + room.height }, { x: -200, y: 60 }, false)
+  expect(changes).toBe(0)
+  await page.mouse.up()
+  await expect.poll(size).toEqual([Math.round(room.width - 200), 360])
+  expect(changes).toBe(1)
+  const now = await box(block.locator('.note-app-place'))
+  expect([Math.round(now.width), Math.round(now.height)]).toEqual(size())
+  await block.locator('[data-note-app-bar]').click({ position: { x: 90, y: 10 } })
+  await page.keyboard.press('Control+z')
+  await expect.poll(size).toEqual([0, 300])
+  await page.keyboard.press('Control+Shift+Z')
+  await expect.poll(size).toEqual([Math.round(room.width - 200), 360])
+  // Never smaller than its least, and as wide as the note once it is dragged to the edge of that.
+  await expect.poll(async () => Math.round((await box(block.locator('.note-app-place'))).width)).toBe(Math.round(now.width))
+  await drag(page, { x: now.x + now.width, y: now.y + now.height }, { x: -460, y: -300 })
+  await expect.poll(size).toEqual([240, 160])
+  await drag(page, { x: now.x + 240, y: now.y + 80 }, { x: 560, y: 0 })
+  await expect.poll(size).toEqual([0, 160])
+  await context.close()
+})
+
+test('the editor’s handle moves it, with no second app running meanwhile, and that is one step to undo', async ({ browser }) => {
+  const { context, page, gateway, note, block, frames, field } = await noteWithApp(browser)
+  await expect(field).toBeVisible()
+  const before = order(gateway)
+  const at = await box(block.locator('.note-app-place'))
+  await page.mouse.move(at.x + 40, at.y + 12)
+  const grip = note.locator('.affine-drag-handle-grabber').first()
+  await expect(grip).toBeVisible()
+  const handle = await box(grip)
+  const target = await box(note.getByText('Ask about the water butt.'))
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2, { steps: 4 })
+  await page.mouse.down()
+  await page.mouse.move(target.x + 40, target.y, { steps: 10 })
+  await page.mouse.move(target.x + 60, target.y + target.height - 2, { steps: 6 })
+  await page.waitForTimeout(200)
+  expect(await page.locator('iframe[data-app-frame]').count()).toBe(1)
+  await page.mouse.up()
+  await expect.poll(() => order(gateway)).not.toEqual(before)
+  expect([...order(gateway)].sort()).toEqual([...before].sort())
+  await expect(frames).toHaveCount(1)
+  await expect(field).toBeVisible()
+  await note.getByText('Ask about the water butt.').click()
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => order(gateway)).toEqual(before)
+  await context.close()
+})
+
+test('somebody who can only read the note uses the app, and is offered no edge and no menu', async ({ browser }) => {
+  const { context, page, block, field } = await noteWithApp(browser, { role: 'viewer' })
+  await field.click()
+  await page.keyboard.type('mine')
+  await expect(field).toHaveValue('mine')
+  await expect(block.locator('.note-app-edge')).toHaveCount(0)
+  await expect(block.getByRole('button', { name: /^More/ })).toHaveCount(0)
+  await expect(block.getByRole('button', { name: 'Open Seed box in a tab' })).toBeVisible()
+  await context.close()
+})
+
+test('a size outside the limits, or that is none, is drawn within them', async ({ browser }) => {
+  for (const [props, width, height] of [[{ width: 10, height: 5 }, 240, 160], [{ width: 320, height: 9_999 }, 320, 2400], [{ width: 'wide', height: null }, null, 360]] as const) {
+    const { context, block } = await noteWithApp(browser, { props, drawn: false })
+    const drawn = await box(block.locator('.note-app-place'))
+    expect(Math.round(drawn.height)).toBe(height)
+    if (width) expect(Math.round(drawn.width)).toBe(width)
+    else expect(drawn.width).toBeGreaterThan(600)
+    await context.close()
+  }
+})
+
+test('copied as text it is its Markdown, and a pasted one that is not plain is left out, with the rest there', async ({ browser }) => {
+  const { context, page, gateway, note, block } = await noteWithApp(browser, { props: { path: '/freezer' }, drawn: false })
+  await block.locator('[data-note-app-bar]').click({ position: { x: 90, y: 10 } })
+  // Headless WebKit copies nothing from the keyboard where no words are selected, so the browser's event is given.
+  await page.evaluate(() => document.activeElement!.dispatchEvent(new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true, composed: true })))
+  const copied = () => page.evaluate(() => (window as unknown as { copied: Record<string, string> }).copied)
+  await expect.poll(async () => (await copied())['text/plain']).toContain('```app\nseed-box/freezer\n```')
+  await expect.poll(async () => (await copied())['text/html']).toContain('data-blocksuite-snapshot')
+  const [, packed] = /data-blocksuite-snapshot='([^']+)'/.exec((await copied())['text/html']!)!
+  const held = JSON.parse(decompressFromEncodedURIComponent(packed!)) as Record<string, string>
+  const slice = JSON.parse(held['BLOCKSUITE/SNAPSHOT']!) as { snapshot: { content: [{ children: { id: string; props: Record<string, unknown> }[] }] } }
+  const [card] = slice.snapshot.content
+  const [one] = card.children
+  let made = 0
+  const withProps = (props: Record<string, unknown>) => ({ ...one!, id: `pasted${(made += 1)}`, props: { ...one!.props, ...props } })
+  card.children = [withProps({ app: '../other' }), withProps({ path: '/a?b' }), withProps({ width: -4 }), withProps({ path: '/plain' })]
+  const html = `<div data-blocksuite-snapshot='${compressToEncodedURIComponent(JSON.stringify({ ...held, 'BLOCKSUITE/SNAPSHOT': JSON.stringify(slice) }))}'><p></p></div>`
+  await note.getByText('Ask about the water butt.').click()
+  await page.evaluate((pasted) => {
+    const data = new DataTransfer()
+    data.setData('text/html', pasted)
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true })
+    // Firefox gives an event made by a page none of what it was made with.
+    Object.defineProperty(event, 'clipboardData', { value: data })
+    document.activeElement!.dispatchEvent(event)
+  }, html)
+  await expect.poll(() => places(gateway)).toEqual(['/freezer', '/plain'])
+  await context.close()
+})

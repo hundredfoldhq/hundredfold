@@ -223,13 +223,14 @@ function lineTo(seat: Seat, spec: FrameSpec) {
   }
 }
 
-function personAt(seat: Seat, line: ReturnType<typeof lineTo>, name: string, grabbing: () => void): Person {
+function personAt(seat: Seat, line: ReturnType<typeof lineTo>, { name, guest }: FrameSpec, grabbing: () => void): Person {
   const edges = edgesOf(seat.element, name)
   const person = watchPerson(seat.element, {
     grabbing,
     refocus: line.refocus,
     ask: () => line.ask('inner'),
     inside: edges.stops,
+    using: guest?.using,
     give: seat.held ? () => seat.page()?.focus() : undefined,
   })
   return {
@@ -264,7 +265,7 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     spec.onDone?.(STOPPED[reason])
   }
   const watch = watchOver(seat, line, stop)
-  const person = personAt(seat, line, spec.name, () => stop('keyboard'))
+  const person = personAt(seat, line, spec, () => stop('keyboard'))
   const restart = () => {
     const inUse = person.holds()
     line.close()
