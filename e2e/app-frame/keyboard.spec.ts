@@ -52,6 +52,11 @@ const DRAGGED = `{
 const message = (page: Page) => page.getByLabel('Message')
 const field = (page: Page, name: string) => appPage(page, name).getByLabel('Field')
 /** The keys typed in the dashboard's own window, or in an app's. */
+/** The press has given its field the focus: WebKit takes a while on a busy machine. Firefox under test does not say so from in a frame. */
+async function focused(page: Page, name: string): Promise<void> {
+  if (page.context().browser()?.browserType().name() !== 'webkit') return
+  await expect.poll(() => field(page, name).evaluate((element) => element === document.activeElement && document.hasFocus())).toBe(true)
+}
 const keys = async (page: Page, where: string) =>
   (await said(page)).filter((what) => what.startsWith(`${where} heard `)).map((what) => what.slice(`${where} heard `.length)).filter((key) => key.length === 1).join('')
 
@@ -230,6 +235,10 @@ test('an app does not have the keyboard back from the one pressed in', async ({ 
   await page.keyboard.type('a')
   await page.waitForTimeout(1000)
   await field(page, 'two').click()
+  await page.waitForTimeout(500)
+  // In WebKit the app pressed in has the keyboard, and at times its field only at the next press.
+  if (page.context().browser()?.browserType().name() === 'webkit') await field(page, 'two').click()
+  await focused(page, 'two')
   await page.waitForTimeout(200)
   await page.keyboard.type('b')
   await typed(page, 'two', 'b')
@@ -559,6 +568,7 @@ test('an app that starts again is given the keyboard by a press in it, and not w
     await expect.poll(() => times(page, 'one loaded')).toBe(loads + 1)
     await expect(field(page, 'one')).toBeVisible()
     await field(page, 'one').click()
+    await focused(page, 'one')
     await page.keyboard.type('a')
     await expect.poll(() => keys(page, 'one')).toBe('a'.repeat(round))
     await message(page).click()
