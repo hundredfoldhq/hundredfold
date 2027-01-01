@@ -140,7 +140,7 @@
  */
 import type * as Y from "yjs"
 import type { ChangeRecord, Left } from "./change-types.js"
-import { UndoContext } from "./change-context.js"
+import { UndoContext, wordsBack } from "./change-context.js"
 import { refuseLarge } from "./change-cost.js"
 import { ChangeRecorder, type Stated, UNLIMITED } from "./change-record.js"
 import { append } from "./change-values.js"
@@ -255,11 +255,10 @@ export function undoChange(
   refuseLarge(record, later)
   const plan = planPutBack(doc, record, later)
   if (!plan) refuseLarge(record, later, false)
-  const context = new UndoContext(doc, record, later, earlier)
   // What was taken out may be in the note again by another way, which putting back exactly would not see.
-  const again = context.standing.size || context.twice.size
-  if (plan && !again) return putBack(doc, plan, origin)
+  const back = wordsBack(doc, record, later, earlier)
+  if (plan && !back.standing.size && !back.twice.size) return putBack(doc, plan, origin)
   // Words already back send a change that could have been put back exactly the other way.
   if (plan) refuseLarge(record, later, false)
-  return carefully(doc, context, origin)
+  return carefully(doc, new UndoContext(doc, record, later, back), origin)
 }
