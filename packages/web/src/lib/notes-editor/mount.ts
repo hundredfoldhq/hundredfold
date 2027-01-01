@@ -13,9 +13,10 @@ import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
 import type { BlobSource } from '@blocksuite/affine/sync'
-import { arrowsGoWithTheirEnds, canvasControls, cardOnDoubleClick, framesKeepStillForUndo, showFirstCard, type CanvasControls } from './canvas'
+import type { CanvasControls } from './canvas'
+import type * as CanvasModule from './canvas-parts'
 import { keepCaret } from './caret'
-import { storeExtensions, viewExtensions } from './extensions'
+import { storeExtensions, viewsFor } from './extensions'
 import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
 import { keepPastedAddresses } from './pasted-address'
@@ -90,7 +91,13 @@ function textUndoManagers(host: HTMLElement, store: Store): Y.UndoManager[] {
   return [...texts].map((text) => text.undoManager).filter((manager) => manager !== undefined && manager !== store.history.undoManager) as Y.UndoManager[]
 }
 
-function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionType[] {
+const pageViews = viewsFor()
+
+/** What a canvas is mounted with, beside the page's own. */
+export type CanvasParts = typeof CanvasModule
+
+function editorExtensions(parts: CanvasParts | undefined, dark: boolean): ExtensionType[] {
+  const mode = parts ? 'edgeless' : 'page'
   const changes = new Subject<'page' | 'edgeless'>()
   const modes: DocModeProvider = {
     getEditorMode: () => mode,
@@ -102,7 +109,7 @@ function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionTy
   }
   const theme = signal(dark ? ColorScheme.Dark : ColorScheme.Light)
   return [
-    ...viewExtensions.get(mode),
+    ...(parts?.canvasViews ?? pageViews).get(mode),
     DocModeExtension(modes),
     // The editor's own settings, all left as they are. Dragging a block by its handle fails without them.
     EditorSettingExtension({ setting$: signal({}) }),
@@ -245,36 +252,21 @@ function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean):
   }
 }
 
-/** The canvas's bar, the card a double click makes, and where the canvas is first looked at. */
-function canvasOf(std: BlockStdScope, host: HTMLElement, viewOnly: boolean) {
-  const stopCards = cardOnDoubleClick(std, host)
-  const stopArrows = arrowsGoWithTheirEnds(std)
-  const stopFrames = framesKeepStillForUndo(std)
-  const controls = canvasControls(std)
-  if (viewOnly) host.dataset.canvasViewOnly = ''
-  // Once the canvas has its size and its card.
-  const frame = requestAnimationFrame(() => requestAnimationFrame(() => {
-    showFirstCard(std)
-    // A finger that drags then moves the canvas, and one that taps selects nothing.
-    if (viewOnly) controls.choose('hand')
-  }))
-  return { controls, stop: () => { cancelAnimationFrame(frame); stopCards(); stopArrows(); stopFrames() } }
-}
-
 /** What runs beside the editor while it stands: the caret's keeping, and on a canvas what its bar works. */
-function keeping(std: BlockStdScope, host: HTMLElement, store: Store, { canvasViewOnly }: NoteEditorOptions, mode: 'page' | 'edgeless') {
+function keeping(std: BlockStdScope, host: HTMLElement, store: Store, { canvasViewOnly }: NoteEditorOptions, parts: CanvasParts | undefined) {
   const stopCaret = keepCaret(std, store.history.undoManager)
-  const canvas = mode === 'edgeless' ? canvasOf(std, host, !!canvasViewOnly) : undefined
+  const canvas = parts?.canvasOf(std, host, !!canvasViewOnly)
   return { controls: canvas?.controls, stop: () => { stopCaret(); canvas?.stop() } }
 }
 
-export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
+/** `parts` is given for a canvas and for nothing else: `loadNoteEditor` sees to it. */
+export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions, parts?: CanvasParts): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
   installPdfPolyfills()
   // Before the editor's widgets mount: each looks for it once.
   clipboardOverHttp()
-  const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
+  const mode = parts ? 'edgeless' : 'page'
   const workspace = openNote(options)
   const { store } = workspace
 
@@ -286,14 +278,14 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
 
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
   // either here would do it twice, and every tool would then act twice.
-  const std = new BlockStdScope({ store, extensions: editorExtensions(mode, options.dark) })
+  const std = new BlockStdScope({ store, extensions: editorExtensions(parts, options.dark) })
   if (mode === 'edgeless') keepPastedAddresses(std)
   // After the above, so that a read-only note is asked first.
   if (still(options)) holdStill(std, host)
   const stopUnplaced = unplacedWords(options.doc, options.onUnplaced)
   render(std, host, container)
 
-  const history = historyOf(store, host, still(options), () => mounted), held = keeping(std, host, store, options, mode)
+  const history = historyOf(store, host, still(options), () => mounted), held = keeping(std, host, store, options, parts)
 
   let mounted = true
   return {

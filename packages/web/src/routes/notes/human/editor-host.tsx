@@ -43,7 +43,7 @@ export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark,
     let editor: NoteEditor | undefined
     let stop = () => {}
     let gone = false
-    loadNoteEditor().then(({ mountNoteEditor }) => {
+    loadNoteEditor(mode).then(({ mountNoteEditor }) => {
       const host = element.current
       if (gone || !host) return
       editor = mountNoteEditor(host, { doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, onUnplaced: (words) => calls.current.onUnplaced?.(words) })

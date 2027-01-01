@@ -20,7 +20,7 @@ const params = new URLSearchParams(location.search)
 const dark = params.get('dark') === '1'
 document.documentElement.dataset.theme = dark ? 'dark' : 'light'
 
-const [{ mountNoteEditor }, { seedNote }] = await Promise.all([loadNoteEditor(), import('@/lib/notes-editor/seed')])
+const [{ mountNoteEditor }, { seedNote }] = await Promise.all([loadNoteEditor('canvas'), import('@/lib/notes-editor/seed')])
 
 let doc = new Y.Doc()
 const long = Number(params.get('blocks') ?? 0)
