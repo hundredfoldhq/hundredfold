@@ -43,13 +43,27 @@ describe("returnFocusTo", () => {
   })
 
   it("takes focus back from a closing menu at once when asked to, so the next key reaches the trigger", async () => {
-    const { trigger, item } = page()
+    const { trigger, surface, item } = page()
+    surface.setAttribute("data-exiting", "true")
     item.focus()
 
     returnFocusTo(trigger, { atOnce: true })
     await frames(3)
 
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it("leaves the focus to a menu that has been opened again before it was asked back", async () => {
+    const { trigger, surface, item } = page()
+    surface.setAttribute("data-exiting", "true")
+    item.focus()
+
+    returnFocusTo(trigger, { atOnce: true })
+    // Opened again before the hand-back ran: the same surface, no longer leaving.
+    surface.removeAttribute("data-exiting")
+    await frames(6)
+
+    expect(document.activeElement).toBe(item)
   })
 
   it("leaves focus where something deliberate put it, such as a field an item focused", async () => {

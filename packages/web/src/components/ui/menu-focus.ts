@@ -26,7 +26,9 @@ export function returnFocusTo(trigger: HTMLElement | null, { atOnce = false }: {
     if (!trigger?.isConnected) return
     const active = document.activeElement
     const leaving = Boolean(active?.closest("[data-menu-surface]"))
-    if (isAdrift(active, trigger) || (leaving && atOnce)) {
+    // Only out of a menu still fading: by now it may have been opened again, and then the focus is its own.
+    const takeBack = atOnce && Boolean(active?.closest("[data-menu-surface][data-exiting]"))
+    if (isAdrift(active, trigger) || takeBack) {
       trigger.focus({ preventScroll: true })
       return
     }
