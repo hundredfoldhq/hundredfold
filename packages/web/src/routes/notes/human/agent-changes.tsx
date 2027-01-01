@@ -62,7 +62,7 @@ function useUndo(id: string, state: AgentChangesState) {
     setBusy(false)
     void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
   }
-  const keep = (agent: string, outcome: Outcome) => setOutcomes((was) => ({ ...was, [agent]: { ...outcome, had: state.known(agent) } }))
+  const keep = (agent: string, outcome: Outcome, had: readonly string[] = state.known(agent)) => setOutcomes((was) => ({ ...was, [agent]: { ...outcome, had } }))
   const undo = ({ agent, changes }: WaitingChanges) => alone(async () => {
     // A restore that can still be taken back stays so.
     const restored = outcomes[agent]?.restored
@@ -84,7 +84,10 @@ function useUndo(id: string, state: AgentChangesState) {
     const restored = outcomes[agent]?.restored
     if (!restored?.changeId) return
     const outcome = await takeBack(id, [{ id: restored.changeId }], () => {})
-    keep(agent, { ...outcome, ofRestore: true, restored: outcome.stopped ? restored : undefined })
+    // Refused for good, with a version to go back to, that is offered instead. A failed one can be tried again, and what
+    // the agent has saved meanwhile is still to be told of.
+    const again = outcome.stopped && !outcome.stopped.version
+    keep(agent, { ...outcome, ofRestore: true, restored: again ? restored : undefined }, again ? outcomes[agent]!.had : undefined)
   })
   return { taking, outcomes, undo, restore, unrestore, forget: (agent: string) => setOutcomes((was) => without(was, agent)), busy }
 }
@@ -199,8 +202,11 @@ interface SaidProps {
 
 function said({ name, taking, outcome, waiting }: SaidProps): string {
   if (taking) return `Taking back ${taking.step} of ${taking.total}…`
-  if (outcome && !since(outcome, waiting)) return [outcomeLine(outcome), outcome.stopped?.why, ...outcome.notes].filter(Boolean).join(" ")
-  return waiting ? `${name} ${did(waiting.touched)}` : ""
+  const came = outcome && [outcomeLine(outcome), outcome.stopped?.why, ...outcome.notes].filter(Boolean).join(" ")
+  const doing = waiting ? `${name} ${did(waiting.touched)}` : ""
+  if (!outcome || !since(outcome, waiting)) return came ?? doing
+  // A take-back of a restore that failed is said as well: it is still on offer.
+  return outcome.ofRestore && outcome.stopped ? `${doing}. ${came}` : doing
 }
 
 /** The two ways back beside Undo: to the version from before a refused change, and from that restore again. */

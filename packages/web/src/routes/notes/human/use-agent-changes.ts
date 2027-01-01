@@ -30,12 +30,22 @@ function useDocVersion(doc: Y.Doc, watching: boolean): number {
 export const blockElement = (note: string, block: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-note-tab="${CSS.escape(note)}"] .human-note [data-block-id="${CSS.escape(block)}"]`)
 
-/** Somebody can see it: the app is the window in front, and the block is in the part of the note that shows. */
+const rectOf = (element: Element | null | undefined) => element?.getBoundingClientRect()
+
+/** The part of the window the note's words show in: its scroller, ending where the notices over its foot begin. */
+function shownPart(block: Element): { top: number; bottom: number } {
+  const view = rectOf(block.closest(".affine-page-viewport"))
+  const notice = rectOf(block.closest("[data-note-tab]")?.querySelector("[data-note-agent-notice]"))
+  const bottoms = [view?.bottom, notice?.top, window.innerHeight].filter((edge) => edge !== undefined)
+  return { top: Math.max(view?.top ?? 0, 0), bottom: Math.min(...bottoms) }
+}
+
+/** Somebody can see it: the app is the window in front, and the block is where the words show. */
 function onScreen(element: HTMLElement | null): boolean {
   if (!element || document.visibilityState !== "visible") return false
   const { top, bottom, width } = element.getBoundingClientRect()
-  const view = element.closest(".affine-page-viewport")?.getBoundingClientRect()
-  return width > 0 && bottom > Math.max(view?.top ?? 0, 0) && top < Math.min(view?.bottom ?? window.innerHeight, window.innerHeight)
+  const shown = shownPart(element)
+  return width > 0 && bottom > shown.top && top < shown.bottom
 }
 
 /** One line of one change: a later change to the same line is marked again. */

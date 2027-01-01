@@ -102,11 +102,15 @@ the help uses. On the canvas the same line is the first in More.
   updates it instead of adding another. On the canvas it sits at the top, clear of the toolbar.
 - The margin marks go after the reader has seen them for 20 seconds, or closes the notice. History keeps the change.
 - Removed lines are counted ("changed 3 lines, removed 1"). Where nothing changed is still there, there is no Show.
+  Where somebody else's change was open as the agent saved, and so may have taken the line out, it says "1 line it
+  touched is gone" and blames nobody.
+- What an agent did before a restore that still stands is not counted, even where the restored version holds it.
 - Whoever may edit also has Undo and Stop. Undo takes back what the notice counted, newest first, says how far it is, and
   stops at the first refusal, saying what was and was not taken back. Where a refusal names an earlier version, whoever may
   edit can restore it: the last thing in the notice, asked about first with the version's time and that everything written
   since, by everybody, goes. The notice can then take the restore back. An agent whose chat has no
-  name can only be stopped with every other such agent, and the words say so. A stopped agent can be let back from the notice or from More.
+  name can only be stopped with every other such agent, and the words say so. A stop also holds whatever a stopped agent
+  starts, named or not, and the notice says that once it is stopped. A stopped agent can be let back from the notice or from More.
 - A change is new until the reader has seen it: the browser keeps the id of the last one seen. With none kept, the last
   day's are new.
 

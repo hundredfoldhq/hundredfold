@@ -48,11 +48,13 @@ function anotherChat(than: string): string {
   return found.id
 }
 
-// The other specs take their chats from the person's list, which an employee's chat is not in.
+// The other specs take their chats from the person's list. An employee's chat is not in it, and nor is one that has
+// read a note this file has since given to another account.
 test.afterEach(() => {
   const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
   db.exec('PRAGMA busy_timeout = 5000')
   db.exec("UPDATE sessions SET employee = NULL WHERE employee = 'release-agent'")
+  db.exec('DELETE FROM session_note_marks')
   db.close()
 })
 
@@ -245,9 +247,27 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await expect(tabOf(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Launch list')
   await expect.poll(() => words(page).locator('v-line').allTextContents()).toEqual(before)
 
+  // A take-back of a restore that is refused for good offers the version it names instead.
+  await notice(page).getByRole('button', { name: 'Close' }).click()
+  await add('One more.')
+  await add('And another.')
+  let asked = 0
+  const tooBig = { status: 409, json: { error: 'This change is too big to take back at once. Restore the version from before it instead.', refused: 'large', version } }
+  await page.route('**/api/human-notes/*/changes/*/undo', async (request) => (++asked === 1 ? request.continue() : request.fulfill(tooBig)))
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await notice(page).getByRole('button', { name: 'Restore the version from before it…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click()
+  await notice(page).getByRole('button', { name: 'Take back the restore' }).click()
+  await expect(notice(page)).toContainText('The restore was not taken back.')
+  await expect(notice(page).getByRole('button', { name: 'Restore the version from before it…' })).toBeVisible()
+  await expect(notice(page).getByRole('button', { name: 'Take back the restore' })).toHaveCount(0)
+  await page.unroute('**/api/human-notes/*/changes/*/undo')
+  await notice(page).getByRole('button', { name: 'Close' }).click()
+  await add('Once more.')
+
   // Stopped, it cannot save here. Let back, it can.
   await notice(page).getByRole('button', { name: 'Stop Release agent' }).click()
-  await expect(notice(page)).toContainText('It is stopped in this note.')
+  await expect(notice(page)).toContainText('It, and any agent it starts, is stopped in this note.')
   const held = await save('Never this.')
   expect(held.refused, held.text).toBe(true)
   await notice(page).getByRole('button', { name: 'Close' }).click()
@@ -317,11 +337,11 @@ test('an editor who is not the owner stops agents without a name, and no named o
   await asEditor()
   const unnamed = tabOf(page).getByRole('region', { name: 'Changes by An agent' })
   await unnamed.getByRole('button', { name: 'Stop agents without a name in this note' }).click()
-  await expect(unnamed).toContainText('Agents without a name are stopped in this note.')
+  await expect(unnamed).toContainText('Agents without a name, and any they start, are stopped in this note.')
   await shot(page, 'changes-unnamed')
   await page.setViewportSize({ width: 390, height: 844 })
   await ready(page)
-  await expect(unnamed).toContainText('Agents without a name are stopped in this note.')
+  await expect(unnamed).toContainText('Agents without a name, and any they start, are stopped in this note.')
   await shot(page, 'changes-unnamed')
   await page.setViewportSize({ width: 1440, height: 900 })
   ownAgain(id)
