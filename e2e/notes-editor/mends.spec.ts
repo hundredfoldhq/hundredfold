@@ -316,3 +316,43 @@ test('with a keyboard there are no Undo and Redo buttons', async ({ page }) => {
   await expect(button(page, 'Undo')).toHaveCount(0)
   await expect(button(page, 'Redo')).toHaveCount(0)
 })
+
+// An undo or a redo that makes or removes a block leaves the caret where the change was, so typing goes on.
+for (const [what, before, act] of [
+  ['a split', 'list:bulleted Water the plants', async (page: Page) => page.keyboard.press('Enter')],
+  ['a join', 'list:bulleted Water the plants', async (page: Page) => {
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('x')
+    await page.keyboard.press('Home')
+    await page.waitForTimeout(700)
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Backspace')
+  }],
+] as const) {
+  test(`after undoing and redoing ${what}, what is typed goes into the note`, async ({ page }) => {
+    await open(page, '?empty=1')
+    await page.locator('affine-paragraph rich-text').last().click()
+    await page.keyboard.type('- Water the plants', { delay: 10 })
+    await expect.poll(() => outline(page)).toEqual([before])
+    // Past the time within which the history takes two changes for one.
+    await page.waitForTimeout(700)
+    await act(page)
+    await page.waitForTimeout(700)
+    const changed = await outline(page)
+
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.waitForTimeout(200)
+    const undone = await outline(page)
+    await page.keyboard.type('A', { delay: 10 })
+    await expect.poll(async () => (await outline(page)).join('|')).toContain('A')
+    await page.waitForTimeout(700)
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => outline(page)).toEqual(undone)
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    await page.waitForTimeout(200)
+    await page.keyboard.type('B', { delay: 10 })
+    await expect.poll(async () => (await outline(page)).join('|')).toContain('B')
+    expect(changed).not.toEqual([])
+  })
+}

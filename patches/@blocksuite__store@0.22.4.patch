@@ -1,0 +1,97 @@
+diff --git a/src/model/store/crud.ts b/src/model/store/crud.ts
+index e964759fde9aaade28500f902326154849b4dec3..53d27867d9813bf2eee48e77eeeae99f6415e86c 100644
+--- a/src/model/store/crud.ts
++++ b/src/model/store/crud.ts
+@@ -7,8 +7,67 @@ import type { BlockModel } from '../block/block-model.js';
+ import type { YBlock } from '../block/types.js';
+ import { internalPrimitives } from '../block/zod.js';
+ 
++/** The root and each block's parent, as the walk from the root finds them. */
++interface Tree {
++  root: string | null;
++  parents: Map<string, string>;
++}
++
+ export class DocCRUD {
++  private _tree: Tree | null = null;
++
++  /** Set while the note is listened to for the next transaction. */
++  private _drop: (() => void) | null = null;
++
++  private _disposed = false;
++
++  /**
++   * The tree, kept until the next transaction starts. Null inside a
++   * transaction, where the blocks may have changed a moment ago.
++   */
++  private get _kept(): Tree | null {
++    const doc = this._yBlocks.doc;
++    if (!doc || doc._transaction || this._disposed) return null;
++    if (!this._drop) {
++      this._drop = () => {
++        this._tree = null;
++      };
++      doc.on('beforeTransaction', this._drop);
++    }
++    this._tree ??= this._readTree();
++    return this._tree;
++  }
++
++  private _readTree(): Tree {
++    const root = this._findRoot();
++    const parents = new Map<string, string>();
++    const seen = new Set<string>();
++    const walk = (parentId: string) => {
++      if (seen.has(parentId)) return;
++      seen.add(parentId);
++      const children = this._yBlocks.get(parentId)?.get('sys:children');
++      children?.forEach(childId => {
++        if (!parents.has(childId)) parents.set(childId, parentId);
++        walk(childId);
++      });
++    };
++    if (root) walk(root);
++    return { root, parents };
++  }
++
++  /** Lets the note go. What is asked afterwards walks the blocks. */
++  dispose(): void {
++    if (this._drop) this._yBlocks.doc?.off('beforeTransaction', this._drop);
++    this._tree = null;
++    this._disposed = true;
++  }
++
+   get root(): string | null {
++    const kept = this._kept;
++    return kept ? kept.root : this._findRoot();
++  }
++
++  private _findRoot(): string | null {
+     let rootId: string | null = null;
+     this._yBlocks.forEach(yBlock => {
+       const flavour = yBlock.get('sys:flavour') as string;
+@@ -240,6 +299,12 @@ export class DocCRUD {
+   }
+ 
+   getParent(targetId: string): string | null {
++    const kept = this._kept;
++    if (kept) {
++      if (!kept.root || kept.root === targetId) return null;
++      return kept.parents.get(targetId) ?? null;
++    }
++
+     const root = this.root;
+     if (!root || root === targetId) return null;
+ 
+diff --git a/src/model/store/store.ts b/src/model/store/store.ts
+index 2ed37380d3c6997bdebeb625af1d5d4c49345be0..897d15c13e6ac11afac6d7020d6336833a2f543b 100644
+--- a/src/model/store/store.ts
++++ b/src/model/store/store.ts
+@@ -1251,6 +1251,7 @@ export class Store {
+     this.slots.rootDeleted.complete();
+     this.slots.blockUpdated.complete();
+     this.slots.yBlockUpdated.complete();
++    this._crud.dispose();
+     this.disposableGroup.dispose();
+     this._isDisposed = true;
+   }
