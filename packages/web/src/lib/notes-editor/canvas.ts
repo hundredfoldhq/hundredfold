@@ -14,6 +14,7 @@ import { focusTextModel } from '@blocksuite/affine/rich-text'
 import { EditPropsStore } from '@blocksuite/affine/shared/services'
 import type { BlockStdScope } from '@blocksuite/affine/std'
 import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
+import { Bound } from '@blocksuite/affine/global/gfx'
 import { effect } from '@preact/signals-core'
 import { CANVAS_INKS, type CanvasColour } from './canvas-inks'
 
@@ -143,11 +144,24 @@ function showOnCanvas(std: BlockStdScope, block: string): void {
   }))
 }
 
-/** The note's own card at the top of the view, as large as it was written where the view is wide enough. */
+type Placed = { xywh?: string; children?: { flavour: string; text?: { length: number } }[]; props?: { displayMode?: NoteDisplayMode } }
+
+const onCanvas = (thing: object): boolean => (thing as Placed).props?.displayMode !== NoteDisplayMode.DocOnly
+
+const written = (card: Placed): boolean => !!card.children?.some((line) => line.flavour !== 'affine:paragraph' || !!line.text?.length)
+
+/**
+ * The note's own card at the top of the view, as large as it was written where the view is wide enough. Where the
+ * canvas has no card with anything in it but does have other things, all of them, wherever they are.
+ */
 export function showFirstCard(std: BlockStdScope): void {
   const gfx = std.get(GfxControllerIdentifier)
-  const card = std.store.getModelsByFlavour('affine:note')[0] as { xywh?: string } | undefined
-  if (!card?.xywh) return
+  const card = std.store.getModelsByFlavour('affine:note').find(onCanvas) as Placed | undefined
+  const things = gfx.gfxElements.filter(onCanvas)
+  if (!card?.xywh || (!written(card) && things.length > 1)) {
+    if (things.length) gfx.fitToScreen({ bounds: things.map((thing) => Bound.deserialize(thing.xywh)), smooth: false, padding: [0, 0, 0, 0] })
+    return
+  }
   const [x, y, width] = JSON.parse(card.xywh) as [number, number, number, number]
   const view = gfx.viewport
   const zoom = Math.min(1, (view.width - 32) / width)
@@ -202,6 +216,36 @@ export function framesKeepStillForUndo(std: BlockStdScope): () => void {
   return () => {
     history.off('stack-item-popped', popped)
     frames.addElementsToFrame = addElementsToFrame
+  }
+}
+
+/**
+ * The handles of a selected arrow follow its ends. Where somebody else moves what it is joined to, the arrow is drawn
+ * again but nothing about the arrow itself has changed, so its handles are told to look again.
+ */
+export function arrowHandlesFollow(std: BlockStdScope): () => void {
+  const gfx = std.get(GfxControllerIdentifier)
+  let frame = 0
+  const look = () => {
+    const [selected, more] = gfx.selection.selectedElements
+    if (!selected || more || !('source' in selected)) return
+    // The box around it and the bar over it, and then the two handles, which are drawn apart from them.
+    gfx.selection.slots.updated.next(gfx.selection.surfaceSelections)
+    type Drawn = Element & { requestUpdate?(): void }
+    const widget = std.host.querySelector('edgeless-selected-rect')
+    widget?.shadowRoot?.querySelector<Drawn>('edgeless-connector-handle')?.requestUpdate?.()
+  }
+  // Once the arrow has been drawn again.
+  const moved = () => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(look)
+  }
+  const elements = gfx.surface?.elementUpdated.subscribe(({ local }) => { if (!local) moved() })
+  const blocks = std.store.slots.blockUpdated.subscribe(moved)
+  return () => {
+    cancelAnimationFrame(frame)
+    elements?.unsubscribe()
+    blocks.unsubscribe()
   }
 }
 

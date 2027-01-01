@@ -121,6 +121,9 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
   await expect.poll(async () => (await held(second.page)).things.filter((one) => one.startsWith('connector')).length).toBe(1)
   await second.page.waitForTimeout(700)
   const before = (await held(first)).things
+  // The arrow is still selected where it was drawn: its end is followed there when the other moves what it is joined to.
+  const end = tabOf(first).locator('.line-end')
+  const endWas = (await end.boundingBox())!.y
   await bar(second.page).getByRole('button', { name: 'Select' }).click()
   await second.page.mouse.move(900, 580)
   await second.page.mouse.down()
@@ -128,6 +131,7 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
   await second.page.mouse.up()
   await expect.poll(async () => (await held(first)).things).not.toEqual(before)
   await same()
+  await expect.poll(async () => (await end.boundingBox())!.y - endWas).toBeGreaterThan(40)
 
   // The agent adds a line to the card, and both see it, marked as its own.
   const agent = noteTools(chat)
@@ -139,6 +143,8 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
   for (const page of [first, second.page]) {
     await expect(tabOf(page).locator('affine-edgeless-note')).toContainText('Tombola by the gate.')
     await expect(tabOf(page).locator('[data-note-agent-notice]')).toContainText('changed 1 line')
+    // One line on a wide screen, so that it covers no more of the canvas than it must.
+    expect((await tabOf(page).locator('[data-note-agent-notice]').boundingBox())!.height).toBeLessThan(56)
   }
   await same()
   if (SHOTS) {

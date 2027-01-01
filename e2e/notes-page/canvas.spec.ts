@@ -292,6 +292,12 @@ test('each action on the canvas goes as one marked update, and undo of it on the
   await intoNotes(page)
   await sidebar(page).getByRole('button', { name: 'New note' }).click()
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  // With words in it, the note's own card is what the canvas opens on, so that places on the screen stay put.
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Stall plan')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Borrow a table.')
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
   await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
   await expect(bar(page)).toBeVisible()
   const tool = async (name: 'Select' | 'Shape' | 'Arrow' | 'Pen' | 'Eraser' | 'Frame') => {
@@ -424,4 +430,41 @@ test('the keys the bar names pick their tools, and the highlighter has none', as
   await expect(tabOf(page).locator('affine-edgeless-note').filter({ hasText: 'sP vase' })).toBeVisible()
   expect(await chosen()).toBe('Select')
   await first.context.close()
+})
+
+test('a canvas opens with what is on it in view, wherever that is', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Far field')
+  const showCanvas = async () => {
+    await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+    await expect(bar(page)).toBeVisible()
+    await page.waitForTimeout(1500)
+  }
+  await showCanvas()
+  // A long way from where the note's own empty card is.
+  await bar(page).getByRole('button', { name: 'Move around' }).click()
+  for (let swipe = 0; swipe < 4; swipe++) await drag(page, [1200, 750], [450, 300])
+  await bar(page).getByRole('button', { name: 'Shape' }).click()
+  await page.keyboard.press('Escape')
+  await drag(page, [600, 450], [760, 550])
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  /** Whether the shape is wholly inside what the canvas shows. */
+  const inView = () => page.evaluate(() => {
+    type Root = Element & { gfx: { viewport: { viewportBounds: { x: number; y: number; w: number; h: number } }; surface: { elementModels: { type: string; xywh: string }[] } } }
+    const { viewport, surface } = (document.querySelector('[data-note-tab] affine-edgeless-root') as unknown as Root).gfx
+    const [x, y, w, h] = JSON.parse(surface.elementModels.find((one) => one.type === 'shape')!.xywh) as [number, number, number, number]
+    const shown = viewport.viewportBounds
+    return x >= shown.x && y >= shown.y && x + w <= shown.x + shown.w && y + h <= shown.y + shown.h
+  })
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await showCanvas()
+  await expect.poll(inView).toBe(true)
+  await shot(page, 'canvas-opened-far')
 })
