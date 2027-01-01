@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { PickerSurface } from './picker-surface'
@@ -49,17 +49,27 @@ function useChildrenAsk(
 }
 
 /**
- * Where focus goes when the menu's surfaces close. The picker is a popover and the mode list a menu, each with its own
- * trigger element: once the picker has gone, the mode list's trigger is the one to hand focus to (`focusTrigger`). The
+ * Where focus goes when the menu's surfaces close. The picker is a popover (a phone's sheet) and the mode list a menu,
+ * each with its own trigger element: once the picker has gone, the mode list's trigger is the one to hand focus to
+ * (`focusTriggerOnceClosed`). It waits for the commit that takes the picker away: until then a phone's sheet keeps
+ * everything behind it inert, and a `focus()` there does nothing. The
  * children question's dialog returns focus to where it was when it opened, which after the picker is nowhere, since
  * the picker's trigger went with it: once the dialog has gone, answered or cancelled, focus left on the body goes to
  * the trigger (`rescueFocus`), while a menu reopened to show a refusal keeps it.
  */
-function useTriggerFocus() {
+function useTriggerFocus(picking: boolean) {
   const frame = useRef<HTMLSpanElement>(null)
+  const owed = useRef(false)
   const focusTrigger = () => frame.current?.querySelector('button')?.focus()
+  // React has run the cleanups of what a commit removed, the sheet's among them, by the time its effects run.
+  useEffect(() => {
+    if (picking || !owed.current) return
+    owed.current = false
+    focusTrigger()
+  }, [picking])
+  const focusTriggerOnceClosed = () => { owed.current = true }
   const rescueFocus = () => { if (!document.activeElement || document.activeElement === document.body) focusTrigger() }
-  return { frame, focusTrigger, rescueFocus }
+  return { frame, focusTriggerOnceClosed, rescueFocus }
 }
 
 /** The menu's state and changes, for `FallbackMenu` to draw. `local` is null when the gateway sends no `fallback` view. */
@@ -77,13 +87,12 @@ export function useFallbackMenu({ sessionId, view, save }: {
   // The menu is the mode list, or the model picker the "Choose fallback model…" row opens in its place.
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<'mode' | 'pick'>('mode')
-  const focus = useTriggerFocus()
+  const focus = useTriggerFocus(open && panel === 'pick')
   const close = () => { setOpen(false); setPanel('mode') }
   const reopen = () => { setPanel('mode'); setOpen(true) }
   const closeAll = () => {
-    const hadPicker = panel === 'pick'
+    if (panel === 'pick') focus.focusTriggerOnceClosed()
     close()
-    if (hadPicker) setTimeout(focus.focusTrigger, 0)
   }
   // The question takes over from the menu quietly: focus belongs in the dialog until it closes.
   const childAsk = useChildrenAsk(children, local?.mode, { pick, pickTarget }, { close, reopen })

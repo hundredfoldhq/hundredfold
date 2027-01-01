@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactElement } from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { FallbackModeChip } from '../fallback-mode-chip'
+import type { SessionFallbackView } from '../fallback-mode-model'
 import { ModelSelectorRow, type SelectorValue } from '../model-selector-row'
 
 /**
@@ -108,15 +109,47 @@ describe('the model chooser on a phone', () => {
   })
 })
 
+const fallbackView: SessionFallbackView = { mode: 'fallback', modeSource: 'session', target: null, targetSource: 'config', allowedEngines: ['claude', 'codex'] }
+const openFallbackSheet = async () => {
+  fireEvent.keyDown(screen.getByTestId('fallback-mode-chip'), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: /choose fallback model/i }))
+  return screen.findByRole('dialog', { name: 'Fallback model' })
+}
+
 describe('the fallback model chooser on a phone', () => {
   it('is the same sheet', async () => {
-    wrap(<FallbackModeChip sessionId="s1" view={{ mode: 'fallback', modeSource: 'session', target: null, targetSource: 'config', allowedEngines: ['claude', 'codex'] }} />)
-    fireEvent.keyDown(screen.getByTestId('fallback-mode-chip'), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: /choose fallback model/i }))
-    const sheet = await screen.findByRole('dialog', { name: 'Fallback model' })
+    wrap(<FallbackModeChip sessionId="s1" view={fallbackView} />)
+    const sheet = await openFallbackSheet()
     expect(sheet.getAttribute('data-placement')).toBe('sheet-bottom')
     expect(within(body(sheet)).getByRole('button', { name: /switch engine/i })).toBeTruthy()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  // A modal sheet makes what is behind it inert, where a focus() does nothing, and a browser can run a zero timeout
+  // before React has cleared that. jsdom has neither: a sheet still on the page stands for inert here, and zero
+  // timeouts are run ahead of React, as the browser ran them.
+  it('hands focus back to the chip after a pick, once the sheet no longer holds it inert', async () => {
+    const focus = HTMLElement.prototype.focus
+    const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      const sheet = document.querySelector('[data-picker-sheet-body]')?.closest('[role="dialog"]')
+      if (sheet && !sheet.contains(this)) return
+      focus.call(this, options)
+    })
+    // The save answers in a later task, as a request does.
+    const later = window.setTimeout.bind(window)
+    apiMocks.updateSession.mockImplementation(() => new Promise((resolve) => later(() => resolve({}), 20)))
+    wrap(<FallbackModeChip sessionId="s1" view={fallbackView} />)
+    await openFallbackSheet()
+    const timer = vi.spyOn(window, 'setTimeout').mockImplementation(((run: () => void, delay?: number) => {
+      if (delay) return later(run, delay)
+      queueMicrotask(run)
+      return 0
+    }) as typeof window.setTimeout)
+    fireEvent.click(screen.getByRole('option', { name: 'sonnet' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('fallback-mode-chip')))
+    spy.mockRestore()
+    timer.mockRestore()
   })
 })

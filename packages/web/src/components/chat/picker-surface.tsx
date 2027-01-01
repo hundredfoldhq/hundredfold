@@ -45,8 +45,9 @@ export function PickerSurface({ label, open, onClose, side, align, collisionPadd
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <DialogTitle className="shrink-0 px-3.5 pt-1 pb-3 pr-10 text-[length:var(--text-headline)]">{label}</DialogTitle>
-        {/* The picker's dividers reach 6px past their rows: the padding holds them, or the body scrolls sideways. */}
-        <div data-picker-sheet-body className="min-h-0 overflow-y-auto overscroll-contain px-1.5 [&_[role=option]]:min-h-11 [&_button]:min-h-11 [&_input]:min-h-11">
+        {/* The picker's dividers reach 6px past their rows: the padding holds them, or the body scrolls sideways. The
+            field's 16px floor keeps iOS from zooming on a phone held sideways, where the global rule no longer reaches. */}
+        <div data-picker-sheet-body className="min-h-0 overflow-y-auto overscroll-contain px-1.5 [&_[role=option]]:min-h-11 [&_button]:min-h-11 [&_input]:min-h-11 [&_input]:text-[length:max(1rem,var(--text-body))]">
           {children}
         </div>
       </DialogContent>
