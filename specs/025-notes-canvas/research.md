@@ -358,9 +358,8 @@ else to be found by is given a class of ours.
 - T004: one of the app's utility classes, `.border`, matched a class of the editor's and framed its cards. One rule undoes
   it. Holding the editor's styles does not stop the app's from reaching in, so a browser test compares the editor with the
   app's global rules and without, and lists what they are meant to change.
-- T031: under `pnpm dev` the editor does not load (the app itself does). Vite pre-bundles the editor's packages
-  without the two steps their sources need. It takes leaving them out of pre-bundling, listing the CommonJS packages
-  under them, and running their compile step before React's. A production build is not affected.
+- The editor loads under `pnpm dev` since T031's mends: its packages are left out of pre-bundling and what they import
+  that was written for `require` is found by walking their dependencies (`vite.notes-editor-dev.ts`).
 - T025: pictures and files stay in memory, with the document, until the gateway stores them.
 - The editor is opened for tests and pictures by a page of its own: `pnpm --filter @hundredfold/web run notes-editor`,
   then `/dev/notes-editor.html`. It is in no shipped build.
@@ -670,8 +669,6 @@ Left in the fixes of rows B and D:
 
 - A picture selected on its own on the canvas is neither copied nor cut over plain http, or where the write is refused,
   and nothing says so. Nothing is lost. The editor gives the older way no snapshot to bring it back from.
-- If somebody else replaces several letters with fewer, inside the letters a composition is changing, theirs is written
-  over. More letters, or as many, are kept. Nothing shares a note between two people yet.
 
 Also seen, and left: the editor's formatting bar and Android's own Cut and Copy menu sit in the same place, Android's
 on top. A word the keyboard is still composing is not in the note until it is finished (a space, a stop, a tap
@@ -681,6 +678,27 @@ The caret after adding letters to a word was tried on the Android emulator's own
 http): two letters and then a space at the start, in the middle and at the end of a word each landed once, and the
 caret stayed after the last. At the end of a word the keyboard keeps composing, so the note has the letters only from
 the space on.
+
+### Mended before the note page (T031)
+
+Changes of ours to the editor, or parts of ours around it, each with a browser test that fails without it, run in
+Chromium, Firefox and WebKit (composition through a real input-method call in Chromium only).
+
+- A list item made a heading or a quote by typing keeps its words and the items under it.
+- A word being typed with an input method is kept when somebody else edits the same line.
+- A note copied as plain text has the words of its tables, a row to a line, a tab between cells.
+- The undo keys undo and redo (the editor was never told to listen to its own history), and the caret goes with the
+  change.
+- Undo and Redo are buttons where there is no keyboard (`routes/notes/undo-redo.tsx`), for the page to place. Either
+  ends a composition first, so that it takes back the word being typed and typing goes on.
+
+The input method was tried with Mozc in Chromium, not on a phone. A click elsewhere, another tab or window, or focus
+taken away mid-word puts the word in where it was being typed, as in a plain text field. Still to try on the phone
+check: a composing keyboard in Firefox, and Android's own keyboard, its Done key among the ways of leaving.
+
+**A page left open for long** (Chromium, scripted: 360 tables of 12 cells and code blocks made, typed in and removed,
+about an hour of heavy editing): their 2,160 undo managers stay on the note and hold about **2.4 MB**, and a change to
+the note takes 1.3 ms where it took 0.4. Left as it is.
 
 **Nobody has tried:**
 
