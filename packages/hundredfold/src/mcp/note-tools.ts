@@ -12,6 +12,8 @@ export const NOTE_QUERY_CHAR_CAP = 512;
 export const NOTE_PATH_CHAR_CAP = 1_024;
 const NOTE_TITLE_CHAR_CAP = 240;
 const CONTROL_BYTES = /[\x00-\x1f\x7f]/;
+/** A person's note has no file: its address is the whole of its name, and nothing is opened by it. */
+const PERSON_NOTE = /^people\/[A-Za-z0-9_-]{16}\.md$/;
 
 function requiredString(args: Record<string, unknown>, name: string, max: number): string {
   const value = args[name];
@@ -33,6 +35,7 @@ function validatePath(args: Record<string, unknown>): string {
     throw new HundredfoldMcpToolError("path contains control bytes — pass a path returned by list_notes exactly");
   }
   const notePath = requiredString(args, "path", NOTE_PATH_CHAR_CAP);
+  if (PERSON_NOTE.test(notePath)) return notePath;
   const relative = notePath.startsWith("knowledge/") ? notePath.slice("knowledge/".length) : "";
   const segments = relative.split("/");
   if (
@@ -111,11 +114,9 @@ export function buildNoteTools(): HundredfoldMcpTool[] {
         throw new HundredfoldMcpToolError(`query is too long (${query.length} chars, max ${NOTE_QUERY_CHAR_CAP})`);
       }
       const route = query ? `/api/notes?q=${encodeURIComponent(query)}` : "/api/notes";
-      const response = await checkedRequest(ctx, "GET", route, "listing notes") as Record<string, unknown>;
-      return {
-        ...response,
-        hint: "Use read_note { path } before update_note; pass its revision as expectedRevision.",
-      };
+      const { peopleHint, ...response } = await checkedRequest(ctx, "GET", route, "listing notes") as Record<string, unknown>;
+      const hint = "Use read_note { path } before update_note; pass its revision as expectedRevision.";
+      return { ...response, hint: typeof peopleHint === "string" ? `${hint} ${peopleHint}` : hint };
     },
   };
 

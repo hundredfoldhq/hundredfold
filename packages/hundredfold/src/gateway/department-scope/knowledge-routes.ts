@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createNote, listNotes, NOTE_FILE_MAX_BYTES, readNote, searchKnowledge, slugify, updateNote } from "../../notes/store.js";
 import type { NoteStoreResult } from "../../shared/types.js";
+import { agentNotesFor } from "../../notes/human/api.js";
+import { createForAgent, isPeoplePath, listForAgent, PEOPLE, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../../notes/human/agent.js";
 import { resolveHundredfoldHome } from "../../shared/paths.js";
 import { hasControlBytes } from "../../shared/sanitize.js";
 import { departmentRecord } from "../department-registry.js";
@@ -24,6 +26,9 @@ import { forbid, type GateRequest } from "./gate.js";
  * scoped session has its Notes even where `gateway.notesEnabled` is off: the folder is
  * the department's, so the flag's reason does not apply. A path outside the roots
  * answers as a missing file does.
+ *
+ * People's notes are reached here too, through notes/human/agent.ts, which holds a closed department to the notes opened
+ * to it (specs/025-notes-canvas, FR-011). They are no files, and are not there while Notes is off.
  */
 
 const NOTES_BODY_MAX_BYTES = NOTE_FILE_MAX_BYTES * 6 + 64_000;
@@ -97,6 +102,9 @@ export function departmentSearchRoots(slug: string): string[] {
   return roots.filter((root) => !roots.some((other) => other !== root && root.startsWith(`${other}/`)));
 }
 
+/** The scoped chat as one that may ask for people's notes. */
+const peopleAsker = (g: GateRequest) => agentNotesFor(g.deps.context, { kind: "session", callerId: g.caller.session.id });
+
 /** The first note a department writes also creates its state file; clients are told of both. */
 function seedState(g: GateRequest): void {
   const seeded = seedDepartmentState(g.caller.department);
@@ -111,9 +119,12 @@ function failure(g: GateRequest, result: Extract<NoteStoreResult<unknown>, { ok:
 function knowledgeSearch(g: GateRequest): boolean {
   const q = readCleanSearchParam(g.route.url, "q");
   if (!q || q.length > SEARCH_QUERY_ROUTE_CHAR_CAP) return false; // the route refuses it in its own words
+  const chat = peopleAsker(g);
+  const words = peopleWords(q);
+  if (chat && words !== undefined) return searchForAgent(g.res, chat, q, words), true;
   const { department } = g.caller;
   const results = searchKnowledge(q, resolveHundredfoldHome(), departmentSearchRoots(department), (hit) => inDepartmentKnowledge(department, hit));
-  json(g.res, { query: q, results });
+  json(g.res, { query: q, results, ...(chat ? { peopleHint: PEOPLE_HINT } : {}) });
   return true;
 }
 
@@ -129,15 +140,21 @@ function knowledgeRead(g: GateRequest): boolean {
 function notesList(g: GateRequest): boolean {
   const q = readCleanSearchParam(g.route.url, "q") ?? undefined;
   if (q && q.length > SEARCH_QUERY_ROUTE_CHAR_CAP) return badRequest(g.res, `q is too long (${q.length} chars, max ${SEARCH_QUERY_ROUTE_CHAR_CAP}) — shorten the query`), true;
+  const chat = peopleAsker(g);
+  const words = peopleWords(q);
+  if (chat && words !== undefined) return listForAgent(g.res, chat, words), true;
   const all = listNotes({ home: resolveHundredfoldHome(), ...(q ? { query: q } : {}) });
   const visible = (notePath: string) => inDepartmentKnowledge(g.caller.department, notePath.startsWith("knowledge/") ? notePath : `knowledge/${notePath}`);
-  json(g.res, { notes: all.notes.filter((note) => visible(note.path)), folders: all.folders.filter((folder) => visible(folder.path)) });
+  const notes = all.notes.filter((note) => visible(note.path));
+  json(g.res, { notes, folders: all.folders.filter((folder) => visible(folder.path)), ...(chat ? { peopleHint: PEOPLE_HINT } : {}) });
   return true;
 }
 
-function notesRead(g: GateRequest): boolean {
+function notesRead(g: GateRequest): boolean | Promise<boolean> {
   const raw = g.route.url.searchParams.get("path");
   if (!raw || hasControlBytes(raw)) return false;
+  const chat = peopleAsker(g);
+  if (chat && isPeoplePath(raw)) return readForAgent(g.res, chat, raw).then(() => true);
   if (!inDepartmentKnowledge(g.caller.department, raw.startsWith("knowledge/") ? raw : `knowledge/${raw}`)) {
     return json(g.res, { error: `no such note: ${raw}` }, 404), true;
   }
@@ -181,6 +198,8 @@ function present<K extends string>(body: Record<string, string | undefined>, key
 async function notesCreate(g: GateRequest): Promise<boolean> {
   const body = await noteWriteBody(g, CREATE_CHECKS);
   if (!body) return true;
+  const chat = peopleAsker(g);
+  if (chat && body.folder === PEOPLE) return await createForAgent(g.res, chat, { title: body.title!, body: body.body ?? "" }), true;
   const own = departmentNotesFolder(g.caller.department);
   const folder = body.folder?.trim() || own;
   if (!inDepartmentKnowledge(g.caller.department, `knowledge/${folder}`, { writable: true })) return forbid(g, `Notes are written only under knowledge/${own}/`);
@@ -197,6 +216,12 @@ async function notesCreate(g: GateRequest): Promise<boolean> {
 async function notesUpdate(g: GateRequest): Promise<boolean> {
   const body = await noteWriteBody(g, UPDATE_CHECKS);
   if (!body) return true;
+  const chat = peopleAsker(g);
+  if (chat && isPeoplePath(body.path)) {
+    const { title, append } = body;
+    await updateForAgent(g.res, chat, { path: body.path, expectedRevision: body.expectedRevision!, title, body: body.body, append });
+    return true;
+  }
   const notePath = body.path!.startsWith("knowledge/") ? body.path! : `knowledge/${body.path}`;
   if (!inDepartmentKnowledge(g.caller.department, notePath, { writable: true })) {
     return forbid(g, `Notes are written only under knowledge/${departmentNotesFolder(g.caller.department)}/`);

@@ -24,7 +24,10 @@ import type { Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Refusal }
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 
 export { copyContent } from "./live-copy.js"
-export { copyOfNote, markdownOfNote, startOfNote, titleOfNote, type NamedRead, type NamedWrite } from "./helper-works.js"
+export {
+  agentReadOfNote, agentSaveOfNote, agentStartOfNote, copyOfNote, markdownOfNote, startOfNote, titleOfNote,
+  type AgentSave, type AgentWrote, type NamedRead, type NamedWrite,
+} from "./helper-works.js"
 export type * from "./live-types.js"
 
 /** What the documents one person's connections hold open may take, as stored. */

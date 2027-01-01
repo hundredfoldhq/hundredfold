@@ -1,0 +1,384 @@
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import * as Y from "yjs"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import type { HundredfoldMcpTool } from "../../../mcp/toolkit.js"
+import type { AccessWorld } from "./access-world.js"
+
+/**
+ * T033 (specs/025-notes-canvas, contracts/agent-notes.md): the agents' note tools and `search_knowledge` on people's notes,
+ * called as a chat's tool server calls them, on a real gateway with a temporary home and the notes helper in the test's
+ * process.
+ */
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-agent-notes-"))
+
+let w: AccessWorld
+let helper: typeof import("./in-process.js")
+let tools: HundredfoldMcpTool[]
+let reads = 0
+
+beforeAll(async () => {
+  const world = await import("./access-world.js")
+  w = await world.startAccessWorld()
+  await world.writeEmployee("ops", "alice")
+  await world.writeEmployee("ops", "bob")
+  helper = await import("./in-process.js")
+  const events = await import("../events.js")
+  w.h.context.humanNotes = helper.testNotes(w.h.db, {
+    sees: (message) => { if (message.kind === "read") reads += 1 },
+    changed: (id) => events.tellNoteChanged(w.h.context.emit, id, "updated"),
+  })
+  const note = await import("../../../mcp/note-tools.js")
+  const knowledge = await import("../../../mcp/knowledge-tools.js")
+  tools = [...note.buildNoteTools(), ...knowledge.buildKnowledgeTools()]
+}, 120_000)
+
+afterAll(async () => {
+  await w?.h.context.humanNotes?.close()
+  await w?.h.close()
+})
+
+let made = 0
+
+/** A chat of an agent that a person started: one that acts for the operator, or one with nobody behind it. */
+async function chat(acts: "for the operator" | "for nobody", employee = "alice"): Promise<string> {
+  const { createSession } = await import("../../../sessions/registry.js")
+  const { recordRequester } = await import("../../../calendar/privacy/requesters.js")
+  const { NOTE_NOBODY } = await import("../../../calendar/privacy/session-people.js")
+  const owner = acts === "for the operator"
+  const ref = `web:agent-notes-${++made}`
+  const { id } = createSession({
+    engine: "claude", source: "web", sourceRef: ref, sessionKey: ref, employee,
+    people: [owner ? "@operator" : "nobody"], noteBehind: (owner ? ["@operator"] : NOTE_NOBODY) as never,
+  } as never)
+  if (owner) recordRequester(w.h.db, id, { person: "@operator", source: "connector", scopeBoard: null })
+  return id
+}
+
+/** One tool call, as the chat's tool server makes it: the answer, or the words of the refusal. */
+async function call(sessionId: string, name: string, args: Record<string, unknown>): Promise<any> {
+  const identity = await import("../../../mcp/identity.js")
+  const { GATEWAY_TOKEN } = await import("../../../accounts/__tests__/accounts-harness.js")
+  const { runWithPrivateNotice } = await import("../../../mcp/private-notice.js")
+  const context = {
+    gatewayUrl: w.h.baseUrl, token: GATEWAY_TOKEN, callerSessionId: sessionId,
+    sessionCapability: identity.ensureSessionCapability(sessionId),
+  }
+  const tool = tools.find((one) => one.name === name)!
+  return runWithPrivateNotice(tool, args, context).catch((error: Error) => ({ refused: error.message }))
+}
+
+/** A note of the operator's, made as the app makes one and filled as an agent would. */
+async function operatorNote(title: string, body: string, opts: { open?: boolean } = {}): Promise<string> {
+  const { addNote } = await import("../note-rows.js")
+  const { startOfNote } = await import("../live.js")
+  const id = addNote(w.h.db, { owner: "@operator", title, folder: "" })
+  const held = w.h.context.humanNotes!.open(id)
+  const by = { person: "@operator" }
+  await held.write(by, startOfNote(id, title), () => true, "made")
+  const { appendToNote } = await import("../markdown/index.js")
+  await held.write(by, helper.writing((doc) => ({ result: appendToNote(doc, body, { fileAddress: String }) })), () => true)
+  await held.recordFiles(by)
+  held.release()
+  w.h.db.prepare("UPDATE human_notes SET open_to_company = ? WHERE id = ?").run(opts.open ? 1 : 0, id)
+  return id
+}
+
+/** Somebody types in the note: a change made to its document while an agent holds an older text. */
+async function type(id: string, work: (doc: Y.Doc) => void): Promise<void> {
+  const held = w.h.context.humanNotes!.open(id)
+  await held.write({ person: "@operator" }, helper.writing((doc) => ({ result: work(doc) })), () => true)
+  await held.recordFiles({ person: "@operator" })
+  held.release()
+}
+
+const add = (id: string, markdown: string) => type(id, (doc) => { appending!(doc, markdown, { fileAddress: String }) })
+let appending: typeof import("../markdown/index.js").appendToNote | undefined
+beforeAll(async () => { appending = (await import("../markdown/index.js")).appendToNote })
+
+const pathOf = (id: string): string => `people/${id}.md`
+const marksOf = (sessionId: string): string[] =>
+  w.h.db.prepare("SELECT note_id FROM session_note_marks WHERE session_id = ? ORDER BY note_id").pluck().all(sessionId) as string[]
+const MISSING = "people/n999999999999999.md"
+const read = (sessionId: string, id: string) => call(sessionId, "read_note", { path: pathOf(id) })
+
+describe("reading a person's note", () => {
+  it("answers with its Markdown, revision and the notice, and marks the chat", async () => {
+    const id = await operatorNote("Launch", "Ask three customers first")
+    const owner = await chat("for the operator")
+
+    const got = await read(owner, id)
+
+    expect(got.note).toMatchObject({ path: pathOf(id), title: "Launch", body: expect.stringContaining("Ask three customers first") })
+    expect(got.note.revision).toMatch(/^[a-f0-9]{64}$/)
+    expect(got.note).not.toHaveProperty("locked")
+    expect(got.privateNotice).toMatch(/^PRIVATE NOTE:/)
+    expect(Object.keys(got)[0]).toBe("privateNotice")
+    expect(marksOf(owner)).toEqual([id])
+    expect(w.h.db.prepare("SELECT revision FROM human_note_reads WHERE note_id = ?").pluck().all(id)).toEqual([got.note.revision])
+  })
+
+  it("answers a note the chat may not read as one that is not there, and neither opens nor marks anything", async () => {
+    const id = await operatorNote("Closed", "Nobody else")
+    const stranger = await chat("for nobody")
+    const before = reads
+
+    const closed = await read(stranger, id)
+    const absent = await call(stranger, "read_note", { path: MISSING })
+
+    expect(closed.refused.replaceAll(id, "X")).toBe(absent.refused.replaceAll("n999999999999999", "X"))
+    expect(closed.refused).toContain("(404): no such note: people/")
+    expect(reads).toBe(before)
+    expect(marksOf(stranger)).toEqual([])
+  })
+
+  it("says that a note is locked", async () => {
+    const id = await operatorNote("Locked", "Fixed words")
+    w.h.db.prepare("UPDATE human_notes SET locked = 1 WHERE id = ?").run(id)
+
+    expect((await read(await chat("for the operator"), id)).note.locked).toBe(true)
+  })
+
+  it("opens nothing an agent sends as a path", async () => {
+    const owner = await chat("for the operator")
+    for (const address of ["people/../config.yaml", "people/n999999999999999.md/x", "people/short.md", "people//etc/passwd.md"]) {
+      expect((await call(owner, "read_note", { path: address })).refused).toMatch(/safe relative Markdown path/)
+    }
+  })
+})
+
+describe("changing a person's note", () => {
+  const save = (sessionId: string, id: string, revision: string, change: Record<string, unknown>) =>
+    call(sessionId, "update_note", { path: pathOf(id), expectedRevision: revision, ...change })
+
+  it("merges what the agent changed with what somebody typed since it read, and marks the chat", async () => {
+    const id = await operatorNote("Plan", "Price stays\n\nShip on Tuesday")
+    const owner = await chat("for the operator")
+    const was = (await read(owner, id)).note
+    await add(id, "Typed meanwhile")
+
+    const saved = await save(owner, id, was.revision, { body: was.body.replace("Tuesday", "Friday") })
+
+    expect(saved.note.body).toContain("Ship on Friday")
+    expect(saved.note.body).toContain("Typed meanwhile")
+    expect(saved.note.body).toContain("Price stays")
+    expect(saved.note.revision).not.toBe(was.revision)
+    expect(saved.privateNotice).toMatch(/^PRIVATE NOTE:/)
+    expect(marksOf(owner)).toEqual([id])
+  })
+
+  it("keeps both of two agents' changes, and a save sent twice adds nothing", async () => {
+    const id = await operatorNote("Two", "One\n\nTwo")
+    const first = await chat("for the operator")
+    const second = await chat("for the operator", "bob")
+    const a = (await read(first, id)).note
+    const b = (await read(second, id)).note
+    const withA = `${a.body.trimEnd()}\n\nFrom the first agent`
+
+    await save(first, id, a.revision, { body: withA })
+    await save(second, id, b.revision, { body: b.body.replace("One", "One, changed") })
+    const again = await save(first, id, a.revision, { body: withA })
+
+    expect(again.note.body.match(/From the first agent/g)).toHaveLength(1)
+    expect(again.note.body).toContain("One, changed")
+  })
+
+  it("makes a save once when it is sent again while the first is still being made", async () => {
+    const id = await operatorNote("Resent", "Start")
+    const owner = await chat("for the operator")
+    const { revision } = (await read(owner, id)).note
+
+    await Promise.all([save(owner, id, revision, { append: "Once" }), save(owner, id, revision, { append: "Once" })])
+
+    expect((await read(owner, id)).note.body.match(/Once/g)).toHaveLength(1)
+  })
+
+  it("lets a refused save be sent again, and another chat make the same change", async () => {
+    const id = await operatorNote("Refused", "Start")
+    const first = await chat("for the operator")
+    const second = await chat("for the operator", "bob")
+    const { revision } = (await read(first, id)).note
+    await save(first, id, revision, { append: "```canvas\nnonsense\n```" })
+
+    expect((await save(first, id, revision, { append: "```canvas\nnonsense\n```" })).refused).toMatch(/\(400\)/)
+    await save(first, id, revision, { append: "Done" })
+    expect((await save(second, id, revision, { append: "Done" })).note.body.match(/Done/g)).toHaveLength(2)
+  })
+
+  it("appends to the page", async () => {
+    const id = await operatorNote("Log", "Monday")
+    const owner = await chat("for the operator")
+    const was = (await read(owner, id)).note
+
+    const saved = await save(owner, id, was.revision, { append: "Tuesday", title: "Log of the week" })
+
+    expect(saved.note.body).toMatch(/Monday[\s\S]*Tuesday/)
+    expect(saved.note.title).toBe("Log of the week")
+  })
+
+  it("refuses a revision it does not hold, and changes nothing", async () => {
+    const id = await operatorNote("Stale", "Kept")
+    const owner = await chat("for the operator")
+
+    const refused = await save(owner, id, "0".repeat(64), { body: "Gone" })
+
+    expect(refused.refused).toMatch(/\(409\).*read the note again/)
+    expect((await read(owner, id)).note.body).toContain("Kept")
+  })
+
+  it("refuses a locked note and a stopped agent in their own words", async () => {
+    const locked = await operatorNote("Lock", "Stays")
+    const stopped = await operatorNote("Stop", "Stays")
+    const owner = await chat("for the operator")
+    const a = (await read(owner, locked)).note
+    const b = (await read(owner, stopped)).note
+    w.h.db.prepare("UPDATE human_notes SET locked = 1 WHERE id = ?").run(locked)
+    w.h.db.prepare(`INSERT INTO human_note_stops (note_id, employee, "by", at) VALUES (?, 'alice', '@operator', 'now')`).run(stopped)
+
+    expect((await save(owner, locked, a.revision, { append: "x" })).refused).toMatch(/\(403\): its owner has locked this note/)
+    expect((await save(owner, stopped, b.revision, { append: "x" })).refused).toMatch(/\(403\): you have been stopped in this note/)
+    expect((await read(owner, stopped)).note.body).not.toContain("x")
+  })
+
+  it("answers a save to a note the chat may not read as one to a note that is not there", async () => {
+    const id = await operatorNote("Hidden", "Words")
+    const stranger = await chat("for nobody")
+    const revision = (await read(await chat("for the operator"), id)).note.revision
+
+    const closed = await save(stranger, id, revision, { append: "x" })
+    const absent = await call(stranger, "update_note", { path: MISSING, expectedRevision: revision, append: "x" })
+
+    expect(closed.refused.replaceAll(id, "X")).toBe(absent.refused.replaceAll("n999999999999999", "X"))
+    expect(closed.refused).toContain("no such note")
+  })
+
+  it("refuses a canvas line it cannot read with its number, and changes nothing", async () => {
+    const id = await operatorNote("Cards", "Page words")
+    const owner = await chat("for the operator")
+    const was = (await read(owner, id)).note
+
+    const refused = await save(owner, id, was.revision, { body: `${was.body.trimEnd()} and more\n\n\`\`\`canvas\ncard a: One\nnonsense\n\`\`\``, title: "Renamed" })
+
+    expect(refused.refused).toMatch(/\(400\).*line/i)
+    const after = (await read(owner, id)).note
+    expect(after).toMatchObject({ revision: was.revision, title: "Cards" })
+  })
+
+  it("holds one agent to thirty saves a minute on one note", async () => {
+    const id = await operatorNote("Busy", "Start")
+    const other = await operatorNote("Quiet", "Start")
+    const owner = await chat("for the operator")
+    let revision = (await read(owner, id)).note.revision
+    for (let n = 0; n < 30; n++) revision = (await save(owner, id, revision, { append: `line ${n}` })).note.revision
+
+    expect((await save(owner, id, revision, { append: "one more" })).refused).toMatch(/\(HTTP 429\).*Try again in \d+ seconds/)
+    const elsewhere = (await read(owner, other)).note.revision
+    expect((await save(owner, other, elsewhere, { append: "fine" })).note.body).toContain("fine")
+  })
+})
+
+describe("making a person's note", () => {
+  const create = (sessionId: string, title: string, body?: string) =>
+    call(sessionId, "create_note", { title, ...(body === undefined ? {} : { body }), folder: "people:" })
+
+  it("makes one for the person the chat acts for, and marks the chat", async () => {
+    const owner = await chat("for the operator")
+
+    const got = await create(owner, "Offsite", "# Offsite\n\n- book the room")
+
+    const id = /^people\/(.{16})\.md$/.exec(got.note.path)![1]!
+    expect(got.note.body).toContain("- book the room")
+    expect(got.note.body).not.toContain("# Offsite")
+    expect(got.privateNotice).toMatch(/^PRIVATE NOTE:/)
+    expect(marksOf(owner)).toEqual([id])
+    expect(w.h.db.prepare("SELECT owner, title FROM human_notes WHERE id = ?").get(id)).toEqual({ owner: "@operator", title: "Offsite" })
+    expect((await call(owner, "update_note", { path: got.note.path, expectedRevision: got.note.revision, append: "- lunch" })).note.body).toContain("lunch")
+  })
+
+  it("is refused to a chat that acts for nobody, and leaves nothing behind", async () => {
+    const count = () => w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get()
+    const before = count()
+
+    const refused = await create(await chat("for nobody"), "Nobody's")
+
+    expect(refused.refused).toContain("This chat acts for nobody, so it cannot make a person's note. Every owner and agent can read an agent note.")
+    expect(count()).toBe(before)
+  })
+
+  it("leaves nothing behind when a canvas line cannot be read", async () => {
+    const count = () => w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get()
+    const before = count()
+    const owner = await chat("for the operator")
+
+    expect((await create(owner, "Bad", "```canvas\nnonsense\n```")).refused).toMatch(/\(400\)/)
+    expect(count()).toBe(before)
+    expect(marksOf(owner)).toEqual([])
+  })
+
+  it("makes an agent note without that folder, as before", async () => {
+    const got = await call(await chat("for the operator"), "create_note", { title: "Agent fact" })
+
+    expect(got.note.path).toBe("knowledge/agent-fact.md")
+  })
+})
+
+describe("finding people's notes", () => {
+  const FIXED = `People's own notes are left out. Start the query with "people:" to list the ones you may read.`
+
+  it("leaves them out of every other list and search, with the fixed line, and marks nothing", async () => {
+    await operatorNote("Findable zebra", "zebra words", { open: true })
+    const owner = await chat("for the operator")
+
+    const plain = await call(owner, "list_notes", {})
+    const queried = await call(owner, "list_notes", { query: "zebra" })
+    const searched = await call(owner, "search_knowledge", { query: "zebra" })
+
+    for (const got of [plain, queried, searched]) expect(got.hint.endsWith(FIXED)).toBe(true)
+    expect(JSON.stringify([queried.notes, searched.results])).not.toContain("people/")
+    expect(marksOf(owner)).toEqual([])
+  })
+
+  it("lists those that match, and marks the chat with those alone", async () => {
+    const launch = await operatorNote("Launch heron", "the heron launches", { open: true })
+    const closed = await operatorNote("Private heron", "heron secrets")
+    await operatorNote("Other", "nothing of it", { open: true })
+    const owner = await chat("for the operator")
+    const stranger = await chat("for nobody")
+
+    const mine = await call(owner, "list_notes", { query: "people: heron" })
+    const theirs = await call(stranger, "list_notes", { query: "people: heron" })
+
+    expect(mine.notes.map((one: any) => one.path).sort()).toEqual([pathOf(launch), pathOf(closed)].sort())
+    expect(theirs.notes.map((one: any) => one.path)).toEqual([pathOf(launch)])
+    expect(mine.privateNotice).toMatch(/^PRIVATE NOTE:/)
+    expect(mine.hint).not.toContain(FIXED)
+    expect(marksOf(owner)).toEqual([launch, closed].sort())
+    expect(marksOf(stranger)).toEqual([launch])
+    const all = await call(stranger, "list_notes", { query: "people:" })
+    expect(all.notes.map((one: any) => one.path)).not.toContain(pathOf(closed))
+  })
+
+  it("searches them with snippets, and says nothing of what was held back", async () => {
+    const open = await operatorNote("Otter plan", "an otter swims here", { open: true })
+    await operatorNote("Otter diary", "otter hidden")
+    const stranger = await chat("for nobody")
+
+    const got = await call(stranger, "search_knowledge", { query: "people: otter" })
+    const none = await call(await chat("for nobody"), "search_knowledge", { query: "people: diary" })
+    const never = await call(await chat("for nobody"), "search_knowledge", { query: "people: xylophone" })
+
+    expect(got.results).toEqual([expect.objectContaining({ path: pathOf(open), title: "Otter plan", snippet: expect.stringContaining("«") })])
+    expect(got.hint).toBe("Next: read_note { path }.")
+    expect({ ...none, query: "" }).toEqual({ ...never, query: "" })
+    expect(marksOf(stranger)).toEqual([open])
+  })
+
+  it("answers a query of punctuation alone with nothing", async () => {
+    const owner = await chat("for the operator")
+
+    expect((await call(owner, "list_notes", { query: `people: "*` })).notes).toEqual([])
+    expect((await call(owner, "search_knowledge", { query: "people: ( -" })).results).toEqual([])
+  })
+})

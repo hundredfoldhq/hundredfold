@@ -6,9 +6,9 @@ import * as Y from "yjs"
 import type { Named } from "./helper-protocol.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
-import { writeNote } from "./markdown/index.js"
+import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
 import { ensureRoot } from "./markdown/build.js"
-import { readNote } from "./markdown/read.js"
+import { readNote, type NoteRead } from "./markdown/read.js"
 
 export type Read = (copy: Y.Doc, data: unknown) => unknown
 export type Write = (copy: Y.Doc, data: unknown) => Written<unknown>
@@ -35,6 +35,48 @@ function retitle(doc: Y.Doc, title: string): void {
   })
 }
 
+/** What an agent's save asks for: new text made against what was read, or text to add, or a new title. */
+export interface AgentSave {
+  noteId: string
+  read: NoteRead
+  title?: string
+  body?: string
+  append?: string
+}
+
+/** What came of an agent's save or its new note: the note as it then is, or why nothing was made of it. */
+export type AgentWrote = ({ read: NoteRead } & Saved) | { line: string }
+
+/** A line of a `canvas` block that cannot be read refuses the whole save, and is found before anything is changed. */
+function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Written<AgentWrote> {
+  try {
+    const saved = work()
+    return { result: { ...saved, read: readNote(doc, filesOf(noteId)) } }
+  } catch (error) {
+    if (error instanceof CanvasLineError) return { result: { line: error.message } }
+    throw error
+  }
+}
+
+const NOTHING_SAVED: Saved = { broughtBack: [], removed: [] }
+
+function agentSave(doc: Y.Doc, { noteId, read, title, body, append }: AgentSave): Written<AgentWrote> {
+  const files = filesOf(noteId)
+  return unlessALineIsWrong(doc, noteId, () => {
+    const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, body, files)
+    if (append !== undefined) appendToNote(doc, append, files)
+    if (title !== undefined) retitle(doc, title)
+    return saved
+  })
+}
+
+function agentStart(doc: Y.Doc, { noteId, title, markdown }: { noteId: string; title: string; markdown: string }): Written<AgentWrote> {
+  return unlessALineIsWrong(doc, noteId, () => {
+    writeNote(doc, { title, markdown }, filesOf(noteId))
+    return NOTHING_SAVED
+  })
+}
+
 export const WORKS: Works = {
   reads: {
     copy: (doc) => {
@@ -43,8 +85,11 @@ export const WORKS: Works = {
       return Y.encodeStateAsUpdate(afresh)
     },
     markdown: (doc, noteId) => readNote(doc, filesOf(noteId as string)).markdown,
+    agentRead: (doc, noteId) => readNote(doc, filesOf(noteId as string)),
   },
   writes: {
+    agentSave: (doc, data) => agentSave(doc, data as AgentSave),
+    agentStart: (doc, data) => agentStart(doc, data as Parameters<typeof agentStart>[1]),
     /** A new note: its page, its canvas and a line to type on. */
     start: (doc, data) => {
       const { noteId, title } = data as { noteId: string; title: string }
@@ -66,5 +111,9 @@ export type NamedWrite<T> = Named & { readonly gives?: T }
 export const copyOfNote = (): NamedRead<Uint8Array> => ({ name: "copy" })
 /** The note as Markdown, as it is first drawn. */
 export const markdownOfNote = (noteId: string): NamedRead<string> => ({ name: "markdown", data: noteId })
+export const agentReadOfNote = (noteId: string): NamedRead<NoteRead> => ({ name: "agentRead", data: noteId })
+export const agentSaveOfNote = (save: AgentSave): NamedWrite<AgentWrote> => ({ name: "agentSave", data: save })
+export const agentStartOfNote = (noteId: string, title: string, markdown: string): NamedWrite<AgentWrote> =>
+  ({ name: "agentStart", data: { noteId, title, markdown } })
 export const startOfNote = (noteId: string, title: string): NamedWrite<undefined> => ({ name: "start", data: { noteId, title } })
 export const titleOfNote = (title: string): NamedWrite<undefined> => ({ name: "title", data: title })
