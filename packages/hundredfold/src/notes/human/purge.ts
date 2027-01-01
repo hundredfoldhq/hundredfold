@@ -51,8 +51,16 @@ export function purgeNote({ db, home, notes }: Purging, noteId: string): string[
   return had
 }
 
-/** Leaves nothing of a copy that was not finished. The mark goes last, so that stopping part way is finished next time. */
+/**
+ * Leaves nothing of a copy that was not finished. The document goes first and the mark last: stopped part way, it is
+ * without a document at the next start, which finishes clearing it (`dropUnfinishedCopies`).
+ */
 export function dropCopy(db: Database, home: string, noteId: string): void {
+  db.transaction(() => {
+    for (const table of ["human_note_docs", "human_note_updates"]) {
+      db.prepare(`DELETE FROM ${table} WHERE note_id = ?`).run(noteId)
+    }
+  }).immediate()
   purgeHistory(db, noteId)
   removeNoteFiles(db, home, noteId)
   db.transaction(() => {

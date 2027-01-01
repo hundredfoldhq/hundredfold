@@ -1,17 +1,19 @@
 /**
  * Random rounds for a change that was still being made when the helper stopped, and so is left as one record for each
  * update: taking those back put together, as the helper does, against taking each back by itself. Words arrive late,
- * from the one whose change it is and from others.
+ * from the one whose change it is and from others, and others restore versions and undo.
  *
  * HUNDREDFOLD_NOTES_TOGETHER_ROUNDS sets how many rounds there are (2000 for a long run).
  * HUNDREDFOLD_NOTES_TOGETHER_SEED replays one round, by the seed a failure printed.
  */
 import * as Y from "yjs"
 import { beforeAll, describe, expect, it } from "vitest"
-import { undoChange, type ChangeRecord } from "../changes.js"
+import { ChangeRecorder, undoChange, type ChangeRecord } from "../changes.js"
 import { NoteHistory } from "../helper-history.js"
-import { together } from "../helper-undo.js"
-import { unpack } from "../record-codec.js"
+import type { NoteDoc } from "../helper-note.js"
+import { together, undoRecords } from "../helper-undo.js"
+import { pack, unpack } from "../record-codec.js"
+import { restoreState } from "../restore.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
 import { arrive, change, openGateway, type Gateway } from "./forward-world.js"
 import { clone, type Note } from "./note-model.js"
@@ -118,7 +120,32 @@ function play(seed: number, own?: Kind[]): Round | undefined {
     other.offline = false
     for (const update of other.held.splice(0)) arrive(gateway, other, update)
   }
+  const versions: Uint8Array[] = []
+  /** A version kept, a restore of one, or an undo of another's change, as the gateway writes it. */
+  const byCode = (): void => {
+    const roll = rng.below(3)
+    if (roll === 0 || !versions.length) return void versions.push(Y.encodeStateAsUpdate(world.server))
+    let record: ChangeRecord
+    if (roll === 1) {
+      const stated: Pick<ChangeRecord, "copies" | "replaced"> = { copies: [], replaced: [] }
+      const recorder = new ChangeRecorder(stated)
+      const listen = (tr: Y.Transaction): void => void (tr.origin === "restore" && recorder.add(tr))
+      world.server.on("afterTransaction", listen)
+      const version = versions[rng.below(versions.length)]
+      world.server.transact(() => void stated.copies.push(...restoreState(world.server, version).copies), "restore")
+      world.server.off("afterTransaction", listen)
+      record = recorder.close()
+    } else {
+      const theirs = gateway.history.map((_, i) => i).filter((i) => i !== typist.at)
+      if (!theirs.length) return
+      const at = rng.pick(theirs)
+      const all = gateway.history.map((one) => one.record)
+      record = undoChange(world.server, all[at], all.slice(at + 1), {}, all.slice(0, at)).record
+    }
+    gateway.history.push({ by: { person: ben.name }, record: structuredClone(record) })
+  }
   const othersTurn = (): void => {
+    if (rng.chance(0.3)) return byCode()
     const other = rng.chance(0.5) ? ben : cam
     if (rng.chance(0.5)) {
       other.offline = true
@@ -156,17 +183,13 @@ function play(seed: number, own?: Kind[]): Round | undefined {
   }
 }
 
-/**
- * As the helper takes back a change with these records, given the oldest first. `grouped`: put together first, as the
- * helper does; without it each is taken back by itself.
- */
-function takeBack(doc: Y.Doc, target: ChangeRecord[], { others, earlier }: Round, grouped: boolean) {
-  const newest = [...target].reverse()
-  const own = grouped ? together(newest) : newest
+/** Each record taken back by itself, given the oldest first. */
+function oneByOne(doc: Y.Doc, target: ChangeRecord[], { others, earlier }: Round) {
   const records: ChangeRecord[] = []
   const left = new Set<string>()
-  own.forEach((record, i) => {
-    const since = [...others, ...own.slice(0, i).reverse(), ...records]
+  const newest = [...target].reverse()
+  newest.forEach((record, i) => {
+    const since = [...others, ...newest.slice(0, i).reverse(), ...records]
     const done = undoChange(doc, structuredClone(record), since, {}, earlier)
     records.push(done.record)
     for (const one of done.left) left.add(`${one.block} ${one.what}`)
@@ -174,23 +197,35 @@ function takeBack(doc: Y.Doc, target: ChangeRecord[], { others, earlier }: Round
   return { records, left: [...left].sort() }
 }
 
+/** As the helper takes them back. */
+function asTheHelper(doc: Y.Doc, target: ChangeRecord[], { others, earlier }: Round) {
+  const packed = (records: ChangeRecord[]) => records.map((record) => pack(record).data)
+  const note = { commit: (_: unknown, write: (copy: Y.Doc) => void) => (write(doc), { admitted: { made: [] } }) }
+  const records = { target: packed([...target].reverse()), later: packed(others), earlier: packed(earlier) }
+  const done = undoRecords(note as unknown as NoteDoc, records, () => {})
+  if (!("made" in done)) throw new Error(`Not taken back: ${JSON.stringify(done)}`)
+  return { records: done.records, left: done.left.map((one) => `${one.block} ${one.what}`).sort() }
+}
+
 /** The note as it is once the change is taken back, and once that is. */
 function undone(round: Round, grouped: boolean) {
+  const takeBack = grouped ? asTheHelper : oneByOne
   const doc = copyOf(round.doc)
-  const { records: back, left } = takeBack(doc, round.records, round, grouped)
+  const { records: back, left } = takeBack(doc, round.records, round)
   const without = { note: read(doc), seen: comparable(doc) }
-  takeBack(doc, back, round, grouped)
+  takeBack(doc, back, round)
   return { without, left, again: { note: read(doc), seen: comparable(doc) } }
 }
 
 const letters = (note: Note): string => chars(note).sort().join("")
 
-/** The blocks that hold words or other blocks: one with neither may be there or not, as the change left it or took it. */
+/** The blocks with words in them or under them: any other may be there or not, as the change left it or took it. */
 function holding(seen: ReturnType<typeof comparable>) {
   const blocks = seen as Record<string, { text?: string; children?: string[] }>
-  const empty = new Set(Object.keys(blocks).filter((id) => !blocks[id].text && !blocks[id].children?.length))
-  return Object.fromEntries(Object.entries(blocks).filter(([id]) => !empty.has(id))
-    .map(([id, block]) => [id, { ...block, children: block.children?.filter((one) => !empty.has(one)) }]))
+  const words = (id: string, above: string[] = []): boolean => !above.includes(id) &&
+    (!!blocks[id]?.text || !!blocks[id]?.children?.some((one) => words(one, [...above, id])))
+  return Object.fromEntries(Object.entries(blocks).filter(([id]) => words(id))
+    .map(([id, block]) => [id, { ...block, children: block.children?.filter((one) => words(one)) }]))
 }
 
 describe("the records of a change that was left, put together", () => {

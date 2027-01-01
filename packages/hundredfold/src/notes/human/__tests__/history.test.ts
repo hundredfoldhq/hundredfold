@@ -31,6 +31,7 @@ vi.mock("../taken-out.js", async (original) => {
 
 const OTHER: Author = { person: "user:2" }
 const MINUTE = 60_000
+const LIMITS = { ...MOST_TOGETHER }
 
 let db: ReturnType<typeof initDb>
 let live: LiveNotes
@@ -52,6 +53,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.restoreAllMocks()
   unseen.fails = false
+  Object.assign(MOST_TOGETHER, LIMITS)
   await live.close()
   vi.useRealTimers()
 })
@@ -387,6 +389,82 @@ describe("taking a change back", () => {
     expect(await words(note)).toBe("w".repeat(most))
   }, 120_000)
 
+  it("takes out words typed and erased that another's restore brought back, after the helper was lost", async () => {
+    const { note, page } = await fresh()
+    const first = joined(note, page)
+    await say(note, page, type("start "))
+    await first.leave()
+    await pass(11 * MINUTE)
+    joined(note, page)
+    for (const key of "abc") {
+      await say(note, page, type(key))
+      await pass(4 * MINUTE)
+    }
+    const theirs = await Page.open(note, OTHER)
+    joined(note, theirs)
+    await say(note, theirs, type("Z", 0))
+    await pass(250)
+    const held = note.versions(yes, FROM_THE_START)!.at(-1)!
+    await page.open(note)
+    await say(note, page, (doc) => textOf(doc, "first").delete(textOf(doc, "first").length - 1, 1))
+    await note.restore(held.id, OTHER, yes, FROM_THE_START)
+    expect(await words(note)).toBe("start abc")
+    const change = edits(note).filter((one) => one.by === "user:1" && one.kind === "edit").at(-1)!
+    helpers.at(-1)!.end("crash")
+    await pass(0)
+
+    await undone(note, change.id)
+    expect(await words(note)).toBe("start ")
+  })
+
+  it("can be put again where an undo was accepted, though what it brought back makes the note longer", async () => {
+    // Small enough that the note's blocks decide, with few of them.
+    MOST_TOGETHER.reads = 200
+    const { note, page } = await fresh()
+    await note.write(OTHER, writing((doc) => {
+      for (let i = 0; i < 20; i++) addParagraph(doc, `more${i}`, "w")
+      return { result: 1 }
+    }), yes, "made")
+    await pass(11 * MINUTE)
+    await page.open(note)
+    joined(note, page)
+    for (let i = 0; i < 15; i++) {
+      await say(note, page, (doc) => doc.transact(() => {
+        const list = children(doc, "note")
+        list.delete(list.toArray().indexOf(`more${i}`), 1)
+        blocks(doc).delete(`more${i}`)
+      }))
+    }
+    await pass(250)
+    const [change] = edits(note).filter((one) => one.by === "user:1")
+    helpers.at(-1)!.end("crash")
+    await pass(0)
+
+    const answer = await undone(note, change.id)
+    expect((await loaded(note)).getMap("blocks").size).toBeGreaterThan(20)
+    await undone(note, answer.changeId!)
+    expect((await loaded(note)).getMap("blocks").size).toBeLessThan(10)
+  })
+
+  it("gives up with the note untouched where it has had too long, before the helper is ended for it", async () => {
+    const { note, page } = await fresh()
+    await note.write(OTHER, writing((doc) => ({ result: textOf(doc, "first").insert(0, "old ") })), yes, "made")
+    await pass(11 * MINUTE)
+    await page.open(note)
+    joined(note, page)
+    // Two records that are not put together: words typed, and words of before erased.
+    for (const edit of [type("new"), erase(0, 1)]) await say(note, page, edit)
+    await pass(250)
+    const [change] = edits(note).filter((one) => one.by === "user:1")
+    helpers.at(-1)!.end("crash")
+    await pass(0)
+    MOST_TOGETHER.cpuMs = -1
+
+    const answer = await note.undo(change.id, PERSON, yes, FROM_THE_START)
+    expect(answer).toMatchObject({ refused: "large" })
+    expect(await words(note)).toBe("ld new")
+  })
+
   it("is refused as large where it takes more than the helper has", async () => {
     const { note, page } = await fresh()
     joined(note, page)
@@ -477,11 +555,23 @@ describe("records taken back together", () => {
     expect(steps(cut(1), added)).toEqual([1, 1])
   })
 
+  it("keep what was typed and erased where a copy was taken of it, by the change or by another", () => {
+    const copy = record({}, { copies: [[1, 1, 2, 0, 1]] })
+    const carried = record({}, { carried: [[1, 1, 2, 0, 1]] })
+    for (const other of [copy, carried]) {
+      expect(together([cut(1), put(0, 3)], [other]).map((one) => one.steps.length)).toEqual([1, 1])
+    }
+  })
+
   it("are not those that did anything else, or more than one thing", () => {
-    const moved = record({ puts: [[1, 9, 1]], moves: [{ id: "a" } as Step["moves"][number]] })
+    const some = [{}] as never
+    const did = (["removed", "moves", "values", "marks"] as const).map((key) => record({ puts: [[1, 9, 1]], [key]: some }))
+    const said = ([
+      { copies: [[1, 0, 1, 9, 1]] }, { replaced: [["a", "b"]] }, { returned: { ids: [], was: [[1, 0, 1]] } },
+      { gone: some }, { carried: [[1, 0, 1, 9, 1]] }, { stated: true },
+    ] as Partial<ChangeRecord>[]).map((more) => record({ puts: [[1, 9, 1]] }, more))
     const both = record({ puts: [[1, 9, 1]], cuts: cut(90).steps[0].cuts })
-    const copied = record({ puts: [[1, 9, 1]] }, { copies: [[1, 0, 1, 9, 1]] })
-    for (const other of [moved, both, copied]) expect(steps(put(1), other, other, put(0))).toEqual([1, 1, 1, 1])
+    for (const other of [...did, ...said, both]) expect(steps(put(1), other, other, put(0))).toEqual([1, 1, 1, 1])
   })
 
   it("read of the records made before only those that say words were copied, by the change or after it", () => {
@@ -495,6 +585,8 @@ describe("records taken back together", () => {
     expect(puts(put(3_000, 1_500), put(1_500, 1_500), put(0, 500))).toEqual([[[1, 3_000, 1_500]], [[1, 0, 500], [1, 1_500, 1_500]]])
     const many = Array.from({ length: 501 }, (_, i) => cut(i))
     expect(steps(...many)).toEqual([1, 500])
+    // It is the characters taken out that count, not how many times.
+    expect(steps(cut(300, "x".repeat(300)), cut(0, "x".repeat(300)))).toEqual([1, 1])
   })
 })
 

@@ -766,6 +766,25 @@ describe("a copy's files", () => {
     expect(notesThere()).toBe(before + 1)
   })
 
+  it("are cleared at the next start where clearing a written copy stopped part way", async () => {
+    const { id } = await held()
+    const before = notesThere()
+    const real = w.h.db.prepare.bind(w.h.db)
+    let marks = 0
+    // The disk is full: the mark cannot be taken off, and then the end of clearing the copy cannot be written either.
+    const prepare = vi.spyOn(w.h.db, "prepare").mockImplementation(((sql: string) => {
+      const mark = sql.startsWith("DELETE FROM human_note_copies")
+      if (!mark && !(marks && sql.startsWith("DELETE FROM human_notes_fts"))) return real(sql)
+      marks++
+      throw Object.assign(new Error("full"), { code: "SQLITE_FULL" })
+    }) as typeof w.h.db.prepare)
+    const answer = await ask(w.mo.cookie, "POST", at(id, "/copy")).finally(() => prepare.mockRestore())
+    expect(answer.status, answer.text).toBe(507)
+    expect(notesThere()).toBe(before + 1)
+    purge.dropUnfinishedCopies(w.h.db, process.env.HUNDREDFOLD_HOME!)
+    expect(notesThere()).toBe(before)
+  })
+
   it("are cleared with their note at the next start where the gateway stopped part way", async () => {
     const { id, files: sources } = await held()
     const before = notesThere()
