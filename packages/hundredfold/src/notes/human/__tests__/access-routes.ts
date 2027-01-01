@@ -39,6 +39,8 @@ const CHECKED: Array<[string, RouteEntry]> = [
     /api/human-notes /api/human-notes/: /api/human-notes/:/restore /api/human-notes/:/access /api/human-notes/:/people/:`),
   ...list("checked", "a note's changes, which name a chat to somebody who may open it, and a copy of the note", `
     /api/human-notes/:/changes /api/human-notes/:/copy`),
+  ...list("checked", "an earlier version of a note as text, for who may read that much of it", `
+    /api/human-notes/:/versions/:`),
   ...list("checked", "the shared file store: a file is read by whoever may read a chat that holds it", `
     /api/files /api/files/: /api/files/:/meta /api/files/read`),
   ...list("checked", "a board member's own chats", `

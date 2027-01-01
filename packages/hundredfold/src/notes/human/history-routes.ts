@@ -64,6 +64,16 @@ export async function versions(ask: NoteAsk): Promise<void> {
   json(ask.res, { versions: list })
 }
 
+export async function version(ask: NoteAsk, versionId: string): Promise<void> {
+  const from = since(ask)
+  if (from === undefined) return notFound(ask.res)
+  const seen = await holding(ask, (note) => note.look(versionId, { person: writer(ask) }, still(ask, from, mayRead(ask)), from))
+  if (!seen) return notFound(ask.res)
+  // It holds the note's words, which no cache keeps (FR-032).
+  ask.res.setHeader("Cache-Control", "no-store")
+  json(ask.res, seen)
+}
+
 const WHY_NOT: Record<NotUndone["refused"], string> = {
   large: "This change is too big to take back at once.",
   unrecorded: "This change cannot be taken back, because part of the note's history since then was not recorded.",

@@ -9,7 +9,7 @@
  */
 import type * as Y from "yjs"
 import type { Span, ChangeRecord, Left } from "./change-types.js"
-import type { NamedRead, NamedWrite } from "./helper-works.js"
+import type { DrawnVersion, NamedRead, NamedWrite } from "./helper-works.js"
 import type { Completion, Stated } from "./change-record.js"
 import type { Taken } from "./taken-out.js"
 
@@ -278,6 +278,11 @@ export interface LiveHistory {
     Promise<Undid | { refused: Refusal } | NotUndone | undefined>
   versions(may: () => boolean, since: string): VersionEntry[] | undefined
   /**
+   * One version drawn as text, with nothing of the note changed. Undefined for one that is not there for this reader,
+   * asked again with `may` once it is drawn.
+   */
+  look(versionId: string, by: Author, may: () => boolean, since: string): Promise<SeenVersion | undefined>
+  /**
    * Makes the note hold what the version held, as one change. Keeps a version first. Never refused for size. A note that
    * cannot be opened has the version put in place of what is stored: there is then nothing to undo, and `document` goes up.
    */
@@ -335,6 +340,11 @@ export interface VersionEntry {
   id: string
   at: string
 }
+
+/**
+ * A version as it is looked at. With no `markdown`, `problem` says why: restoring it may work all the same.
+ */
+export type SeenVersion = VersionEntry & (DrawnVersion | { markdown: null; problem: "unreadable" | "busy" | "spent" })
 
 export interface Returned {
   id: string

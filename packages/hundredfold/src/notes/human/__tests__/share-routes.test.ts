@@ -164,7 +164,7 @@ async function close(id: string): Promise<void> {
  * Holds the first `count` calls of one of a note's methods, each before it is made or once it has answered, until it is
  * let go. What is asked for after them is not held.
  */
-function holds(method: "cut" | "read" | "undo" | "restore" | "write" | "recordFiles", count = 1, when: "before" | "after" = "before") {
+function holds(method: "cut" | "read" | "undo" | "restore" | "write" | "recordFiles" | "look", count = 1, when: "before" | "after" = "before") {
   const notes = w.h.context.humanNotes!
   const real = notes.open.bind(notes)
   const gates = Array.from({ length: count }, () => {
@@ -505,6 +505,98 @@ describe("a note's changes and versions", () => {
     if (refused.body.version !== null) {
       expect((await versionsOf(w.op.cookie, id)).map((version) => version.id)).toContain(refused.body.version)
     }
+  })
+})
+
+describe("looking at an earlier version", () => {
+  /** The note's first version, from before `second.` was typed: sharing keeps one. */
+  async function twice(): Promise<{ id: string; version: string }> {
+    const id = await make(w.op.cookie, { title: "Beans" })
+    await write(id, types("first. "))
+    await share(w.op.cookie, id, ids.eve, "read")
+    const version = (await versionsOf(w.op.cookie, id)).at(-1)!.id
+    await write(id, types("second. "))
+    return { id, version }
+  }
+  const look = (cookie: string | undefined, id: string, version: string): Promise<BoardReply> =>
+    ask(cookie, "GET", at(id, `/versions/${version}`))
+
+  it("is the title and text as they were, kept by no cache, with nothing of the note changed", async () => {
+    const { id, version } = await twice()
+    const before = await versionsOf(w.op.cookie, id)
+    const seen = await look(w.eve.cookie, id, version)
+    expect(seen.status, seen.text).toBe(200)
+    expect(seen.header("cache-control")).toBe("no-store")
+    expect(seen.body).toEqual({
+      id: version, at: before.find((one) => one.id === version)!.at, title: "Beans", markdown: "first.", apps: [],
+      canvas: false, omitted: false,
+    })
+    expect(await drawn(w.op.cookie, id)).toContain("second.")
+    expect(await versionsOf(w.op.cookie, id)).toEqual(before)
+  })
+
+  it("answers one that is not there, one from before the reader had the note and a note they may not read alike", async () => {
+    const { id, version } = await twice()
+    await share(w.op.cookie, id, ids.mo, "read")
+    const unknown = await look(w.mo.cookie, id, UNKNOWN)
+    expect(unknown.status).toBe(404)
+    // The version from before mo was given the note.
+    for (const reply of [
+      await look(w.mo.cookie, id, version),
+      await look(w.mo.cookie, UNKNOWN, version),
+      await look(undefined, id, version),
+    ].slice(0, 2)) expect(reply).toMatchObject({ status: 404, text: unknown.text })
+    await unshare(w.op.cookie, id, ids.mo)
+    expect(await look(w.mo.cookie, id, version)).toMatchObject({ status: 404, text: unknown.text })
+    expect((await look(undefined, id, version)).status).toBe(401)
+  })
+
+  it("is not given to somebody who loses the note while it is drawn", async () => {
+    const { id, version } = await twice()
+    const answer = await overtaken("look", () => look(w.eve.cookie, id, version), async () => void await unshare(w.op.cookie, id, ids.eve))
+    expect(answer.status, answer.text).toBe(404)
+  })
+
+  it("says what of it the text does not show: a canvas, and a block of a kind it cannot", async () => {
+    const id = await make(w.op.cookie)
+    await write(id, (doc) => {
+      blocks.addBlock(doc, "card", "affine:note", [...blocks.blocks(doc)].find(([, block]) => block.get("sys:flavour") === "affine:page")![0], { "prop:displayMode": "edgeless" })
+      blocks.addBlock(doc, "on-card", "affine:paragraph", "card", { "prop:text": new Y.Text("On a card.") })
+    })
+    await write(id, types("later. "))
+    await share(w.op.cookie, id, ids.eve, "read")
+    const canvas = (await versionsOf(w.op.cookie, id)).at(-1)!.id
+    expect((await look(w.op.cookie, id, canvas)).body).toMatchObject({ canvas: true, omitted: false, markdown: expect.stringContaining("On a card.") })
+
+    await write(id, (doc) => {
+      const page = [...blocks.blocks(doc)].find(([, block]) => block.get("sys:flavour") === "affine:note" && block.get("prop:displayMode") !== "edgeless")![0]
+      blocks.addBlock(doc, "odd", "affine:bookmark", page)
+    })
+    await share(w.op.cookie, id, ids.mo, "read")
+    const odd = (await versionsOf(w.op.cookie, id)).at(-1)!.id
+    expect((await look(w.op.cookie, id, odd)).body).toMatchObject({ canvas: true, omitted: true })
+  })
+
+  it("says that one cannot be drawn, and does not give one that ended the helper to it again", async () => {
+    const { id, version } = await twice()
+    let drawings = 0
+    faults.dies = (message) => (message.kind === "draw" ? (drawings++, { how: "cpu" }) : undefined)
+    const failed = { id: version, at: expect.any(String), markdown: null, problem: "unreadable" }
+    expect((await look(w.op.cookie, id, version)).body).toEqual(failed)
+    expect((await look(w.op.cookie, id, version)).body).toEqual(failed)
+    expect(drawings).toBe(1)
+    faults.dies = undefined
+    // The note itself is none the worse, and the version can still be restored.
+    expect(await drawn(w.op.cookie, id)).toContain("second.")
+    expect((await ask(w.op.cookie, "POST", at(id, `/versions/${version}/restore`))).status).toBe(200)
+  })
+
+  it("says the same of bytes that are no version, and draws a note that cannot be opened", async () => {
+    const { id, version } = await twice()
+    await close(id)
+    expect((await look(w.op.cookie, id, version)).body).toMatchObject({ markdown: "first." })
+    w.h.db.prepare("UPDATE human_note_versions SET state = x'00ff00ff', parts = NULL WHERE id = ?").run(version)
+    expect((await look(w.op.cookie, id, version)).body).toMatchObject({ markdown: null, problem: "unreadable" })
   })
 })
 
