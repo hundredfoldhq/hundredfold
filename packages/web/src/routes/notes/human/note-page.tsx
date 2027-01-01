@@ -51,7 +51,16 @@ function useSession(id: string): NoteSession | null {
 
 function useOpened(id: string) {
   // Kept no longer than it is looked at: the text of a note is not left lying about.
-  return useQuery({ queryKey: [...HUMAN_NOTES_KEY, id], queryFn: () => openNote(id), gcTime: 0, retry: (count, error) => !(error instanceof ApiError) && count < 2 })
+  const opened = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id], queryFn: () => openNote(id), gcTime: 0, retry: (count, error) => !(error instanceof ApiError) && count < 2, refetchOnWindowFocus: "always" })
+  // Who can read it can change with nothing said of it, so it is asked again on coming back to it. The query's own notice
+  // of that is a tab being shown, which a window beside another never is.
+  const { refetch } = opened
+  useEffect(() => {
+    const ask = () => void refetch()
+    window.addEventListener("focus", ask)
+    return () => window.removeEventListener("focus", ask)
+  }, [refetch])
+  return opened
 }
 
 type Opened = ReturnType<typeof useOpened>

@@ -35,7 +35,8 @@ async function shown(browser: Browser, { sample, viewport, set, init }: { sample
   const note = page.locator(`[data-note-tab="${ID}"]`)
   await expect(note).toHaveAttribute('data-note-ready', 'true')
   const changed = () => events!.send(JSON.stringify({ event: 'human-notes:changed', payload: { id: ID, action: 'updated' }, ts: Date.now() }))
-  return { context, page, note, gateway, changed }
+  const reconnect = () => events!.close()
+  return { context, page, note, gateway, changed, reconnect }
 }
 
 const here = (gateway: Gateway, people: object[]) => {
@@ -178,6 +179,19 @@ test('sharing and taking it back change the line without a reload', async ({ bro
   here(gateway, [YOU])
   await expect(line).toHaveText('Only you and the company’s agents can read and edit this')
   await expect(presence(page)).toHaveCount(0)
+  await context.close()
+})
+
+test('the line is asked for again when the window has the focus back, and when the page reconnects', async ({ browser }) => {
+  const { context, page, note, gateway, reconnect } = await shown(browser)
+  const line = note.locator('[data-note-readers]')
+  // Changed with nothing said of it, as when an account is changed.
+  gateway.audience = { ...gateway.audience, people: [{ name: 'Ada Fox', role: 'read' }] }
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(line).toContainText('Ada Fox can read it')
+  gateway.audience = { ...gateway.audience, people: [] }
+  await reconnect()
+  await expect(line).toHaveText('Only you and the company’s agents can read and edit this', { timeout: 20_000 })
   await context.close()
 })
 
