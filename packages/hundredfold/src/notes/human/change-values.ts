@@ -332,14 +332,15 @@ export function build(snap: Snap): unknown {
   return text
 }
 
-/** Puts characters and embeds into `text` at `index`, each with exactly the formatting it says. */
-export function insertText(text: Y.Text, index: number, items: { value: unknown; attributes: Attributes }[]): void {
-  let at = index
+type Inserted = { value: unknown; attributes: Attributes }[]
+
+/** What puts `items` in, characters formatted alike in one piece. */
+function inserting(items: Inserted): { insert: string | object; attributes: Attributes }[] {
+  const ops: { insert: string | object; attributes: Attributes }[] = []
   for (let i = 0; i < items.length; ) {
     const { value, attributes } = items[i]
     if (typeof value !== "string") {
-      text.insertEmbed(at, build(value as Snap) as object, bare(attributes))
-      at++
+      ops.push({ insert: build(value as Snap) as object, attributes: bare(attributes) })
       i++
       continue
     }
@@ -347,21 +348,68 @@ export function insertText(text: Y.Text, index: number, items: { value: unknown;
     while (i < items.length && typeof items[i].value === "string" && isDeepStrictEqual(items[i].attributes, attributes)) {
       chunk += items[i++].value as string
     }
-    text.insert(at, chunk, bare(attributes))
-    at += chunk.length
+    ops.push({ insert: chunk, attributes: bare(attributes) })
+  }
+  return ops
+}
+
+/**
+ * Puts characters and embeds into `text`, each with exactly the formatting it says: each lot at its place, counted
+ * with those before it in, the places in order. Written in one pass, as each asked for by itself is looked for from
+ * the start of the text.
+ */
+export function insertTexts(text: Y.Text, lots: [index: number, items: Inserted][]): void {
+  const delta: object[] = []
+  let at = 0
+  for (const [index, items] of lots) {
+    // With no attributes given, Yjs reads a plain object, whose own properties it takes for marks of those names.
+    if (index > at) delta.push({ retain: index - at, attributes: bare({}) })
+    append(delta, inserting(items))
+    at = index + items.reduce((sum, { value }) => sum + (typeof value === "string" ? value.length : 1), 0)
+  }
+  text.applyDelta(delta)
+}
+
+export const insertText = (text: Y.Text, index: number, items: Inserted): void => insertTexts(text, [[index, items]])
+
+/** Where each stretch of `snap` is in what was built of it, the two being cut at different places. */
+function linkRuns(runs: Run[], made: Sequence, link: (from: UnitId, to: UnitId, length: number) => void): void {
+  const fresh = stretches(made, live)
+  let at: Stretch | undefined
+  let used = 0
+  for (const [client, clock, items] of runs) {
+    for (let done = 0; done < items.length; ) {
+      if (!at || used === at.value.length) {
+        at = fresh.next().value as Stretch
+        used = 0
+      }
+      const length = Math.min(items.length - done, at.value.length - used)
+      const from: UnitId = [client, clock + done]
+      link(from, [at.client, at.clock + used], length)
+      done += length
+      used += length
+    }
   }
 }
 
-/** Notes which new id stands for each old one, after `snap` was built as `made`. */
-export function linkCopies(snap: Snap, made: unknown, link: (from: UnitId, to: UnitId) => void): void {
+/** Notes which new ids stand for which old ones, a stretch at a time, after `snap` was built as `made`. */
+export function linkStretches(snap: Snap, made: unknown, link: (from: UnitId, to: UnitId, length: number) => void): void {
   if (snap.kind === "map") {
-    for (const [key, value] of snap.entries) linkCopies(value, (made as Y.Map<unknown>).get(key), link)
+    for (const [key, value] of snap.entries) linkStretches(value, (made as Y.Map<unknown>).get(key), link)
     return
   }
   if (snap.kind === "json") return
+  linkRuns(snap.runs, made as Sequence, link)
+  if (snap.runs.every(([, , items]) => typeof items === "string")) return
   const fresh = [...units(made as Sequence, live)]
   unitsIn(snap).forEach((unit, i) => {
-    link(unit.id, [fresh[i].client, fresh[i].clock])
-    if (typeof unit.value !== "string") linkCopies(unit.value, fresh[i].value, link)
+    if (typeof unit.value !== "string") linkStretches(unit.value, fresh[i].value, link)
+  })
+}
+
+/** The same, one by one. */
+export function linkCopies(snap: Snap, made: unknown, link: (from: UnitId, to: UnitId) => void): void {
+  linkStretches(snap, made, ([client, clock], [toClient, toClock], length) => {
+    for (let i = 0; i < length; i++) link([client, clock + i], [toClient, toClock + i])
   })
 }

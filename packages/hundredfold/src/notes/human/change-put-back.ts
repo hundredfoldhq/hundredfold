@@ -7,15 +7,15 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Altered, Attributes, Before, ChangeRecord, IdRun, Listing, Print, Prior, PriorRun } from "./change-types.js"
 import type { Snap, Unlisted, UnitId } from "./change-types.js"
-import { piecesOf, printOf, refOf } from "./change-before.js"
+import { Pieces, printOf, refOf } from "./change-before.js"
 import { expand, followIn } from "./change-context.js"
 import { addedThings, hanging, takeAway, unframe, type Excused, type Thing } from "./change-hanging.js"
 import type { Stated } from "./change-record.js"
 import {
   addCopy,
   build,
-  insertText,
-  linkCopies,
+  insertTexts,
+  linkStretches,
   live,
   bare,
   markOn,
@@ -41,29 +41,44 @@ type Follow = (id: UnitId) => UnitId
 interface Writing {
   blocks: Blocks
   follow: Follow
-  pieces: Map<string, string | Snap>
+  pieces: Pieces
   stated: Stated
 }
+
+const unchanged: Follow = (id) => id
 
 /** By the copies that code said it made: one read off a text is a guess, and this way of undoing takes none. */
 function statedFollow(later: readonly ChangeRecord[]): Follow {
   const copies = new Map<string, UnitId>()
   for (const record of later) if (record.stated) expand(record.copies, copies)
-  return (id) => followIn(copies, id)
+  return copies.size ? (id) => followIn(copies, id) : unchanged
 }
 
-const unitsOf = (runs: IdRun[]): { id: UnitId; attributes: Attributes }[] =>
-  runs.flatMap(([client, clock, length, attributes]) =>
-    Array.from({ length }, (_, i) => ({ id: [client, clock + i] as UnitId, attributes: attributes ?? {} })),
-  )
+const alike = (a: Attributes | undefined, b: Attributes | undefined): boolean => isDeepStrictEqual(a ?? {}, b ?? {})
 
-/** The same units, not merely the same words. */
+/**
+ * The same units, not merely the same words. Gone through a stretch at a time where nothing is called anything else
+ * since, as something for each character of a long text takes too long.
+ */
 function sameUnits(left: IdRun[], now: IdRun[], follow: Follow): boolean {
-  const [a, b] = [unitsOf(left), unitsOf(now)]
-  if (a.length !== b.length) return false
-  return a.every((unit, i) => {
-    return unitKey(follow(unit.id)) === unitKey(b[i].id) && isDeepStrictEqual(unit.attributes, b[i].attributes)
-  })
+  let at = 0
+  let used = 0
+  for (const [client, clock, length, attributes] of left) {
+    for (let done = 0; done < length; ) {
+      const other = now[at]
+      if (!other || !alike(attributes, other[3])) return false
+      const step = follow === unchanged ? Math.min(length - done, other[2] - used) : 1
+      const [toClient, toClock] = follow([client, clock + done])
+      if (toClient !== other[0] || toClock !== other[1] + used) return false
+      done += step
+      used += step
+      if (used === other[2]) {
+        at++
+        used = 0
+      }
+    }
+  }
+  return at === now.length
 }
 
 function samePrint(block: Y.Map<unknown>, left: Print, follow: Follow): boolean {
@@ -163,9 +178,9 @@ function sweep(blocks: Blocks, added: Thing[]): void {
 }
 
 /** What a run that only says how many units held. */
-function held(pieces: Writing["pieces"], [client, clock, length]: PriorRun): string | Snap[] {
-  const values = Array.from({ length: length as number }, (_, i) => pieces.get(unitKey([client, clock + i])))
-  return typeof values[0] === "string" ? values.join("") : (values as Snap[])
+function held(pieces: Pieces, [client, clock, length]: PriorRun): string | Snap[] {
+  if (typeof pieces.get([client, clock]) === "string") return pieces.text(client, clock, length as number)
+  return Array.from({ length: length as number }, (_, i) => pieces.get([client, clock + i]) as Snap)
 }
 
 /** `prior` with everything in it, to build from. */
@@ -227,6 +242,7 @@ function takeOut(seq: Sequence, length: number, stay: Set<number>): void {
 /** Puts in what of `want` is missing, so that each unit ends at its own place in it. */
 function putIn(seq: Sequence, want: Wanted[], kept: Map<number, number>, to: Writing): void {
   const missing: number[] = []
+  const lots: [number, { value: unknown; attributes: Attributes }[]][] = []
   for (let i = 0; i < want.length; ) {
     let end = i
     while (end < want.length && !kept.has(end)) end++
@@ -234,13 +250,13 @@ function putIn(seq: Sequence, want: Wanted[], kept: Map<number, number>, to: Wri
       i++
       continue
     }
-    const items = want.slice(i, end).map(({ id, attributes, value }) => {
-      return { attributes, value: value ?? (to.pieces.get(unitKey(id)) as unknown) }
-    })
-    if (seq instanceof Y.Text) insertText(seq, i, items)
-    else seq.insert(i, items.map((item) => build(item.value as Snap)))
+    lots.push([i, want.slice(i, end).map(({ id, attributes, value }) => {
+      return { attributes, value: value ?? (to.pieces.get(id) as unknown) }
+    })])
     for (; i < end; i++) missing.push(i)
   }
+  if (seq instanceof Y.Text) insertTexts(seq, lots)
+  else for (const [at, items] of lots) seq.insert(at, items.map((item) => build(item.value as Snap)))
   const fresh = [...units(seq, live)]
   for (const i of missing) addCopy(to.stated.copies, want[i].id, [fresh[i].client, fresh[i].clock])
 }
@@ -283,7 +299,7 @@ function put(map: Y.Map<unknown>, key: string, prior: Prior | null, to: Writing)
   if (!fits(now, prior)) {
     const snap = whole(prior, to.pieces)
     map.set(key, build(snap))
-    linkCopies(snap, map.get(key), (from, fresh) => addCopy(to.stated.copies, from, fresh))
+    linkStretches(snap, map.get(key), (from, fresh, length) => addCopy(to.stated.copies, from, fresh, length))
     return
   }
   if (prior.kind === "map") {
@@ -297,7 +313,7 @@ function recreate({ id, was }: Altered, to: Writing): void {
   const entries: MapSnap["entries"] = [...snap.entries, ["sys:children", { kind: "list", runs: [] }]]
   const block: MapSnap = { kind: "map", entries }
   to.blocks.set(id, build(block) as Y.Map<unknown>)
-  linkCopies(block, to.blocks.get(id), (from, fresh) => addCopy(to.stated.copies, from, fresh))
+  linkStretches(block, to.blocks.get(id), (from, fresh, length) => addCopy(to.stated.copies, from, fresh, length))
 }
 
 /** A child reference as `relist` holds it while it fills the list. */
@@ -382,10 +398,12 @@ const erased = (doc: Y.Doc, [client, clock]: UnitId): boolean => {
  * a change of kind in one change copy a copy, so every one is followed to the last.
  */
 function handBack(record: ChangeRecord, { stated, follow }: Writing, doc: Y.Doc): void {
-  const back = new Map<string, UnitId>()
-  expand(stated.copies, back)
+  // What a large act copied is not gone through where there is nothing on the other side to meet it.
+  if (!record.copies.length || !stated.copies.length) return
   const own = new Map<string, UnitId>()
   expand(record.copies, own)
+  const back = new Map<string, UnitId>()
+  expand(stated.copies, back)
   for (const [from, fresh] of back) {
     const seen = new Set<string>()
     for (let copy = own.get(from); copy && !seen.has(unitKey(copy)); copy = own.get(unitKey(copy))) {
@@ -434,7 +452,7 @@ export function planPutBack(doc: Y.Doc, record: ChangeRecord, later: readonly Ch
   return {
     replaced: record.replaced.map(([old, fresh]) => [fresh, old]),
     write: (stated) => {
-      const to = { blocks, follow, pieces: piecesOf(record.steps), stated }
+      const to = { blocks, follow, pieces: new Pieces(record.steps), stated }
       write(before, to)
       sweep(blocks, added)
       handBack(record, to, doc)
