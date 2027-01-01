@@ -46,7 +46,7 @@ bring it back. One function removes every such row, and is called in the transac
 | --- | --- |
 | The note is moved to Deleted, or purged | all of that note's |
 | A share is taken back, or the person leaves | that person's, for that note |
-| The operator's account is confirmed, handed over, recovered or unset | in the operator's notes, those of each owner account that is not the operator now; and every `@operator` row, in every note |
+| The operator's account is confirmed, handed over, recovered or unset | in the operator's notes, those of each owner account that does not stand for the operator now and has no share of the note; and every `@operator` row, in every note |
 | An owner is made a board member | theirs, in the notes they had only as the operator |
 | An account is removed | all of theirs |
 | An account is disabled | none: it is the same person who comes back. What they lose meanwhile goes as above |
