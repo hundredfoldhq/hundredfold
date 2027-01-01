@@ -106,6 +106,19 @@ describe("a cron job's run-late switch", () => {
   })
 })
 
+describe("a job with both settings written wrong", () => {
+  it("keeps saying what is wrong with the other one while a save is in flight", async () => {
+    const todo = 'cron job "chore": todo must be true or false, not "no"'
+    const late = 'cron job "chore": runIfMissed must be true or false, not "yes"'
+    getCronJobs.mockResolvedValue([{ ...base, problem: `${todo}; ${late}` }])
+    updateCronJob.mockReturnValue(new Promise(() => {}))
+    renderDetail()
+    fireEvent.click(await screen.findByRole("switch", { name: SWITCH }))
+    expect(await screen.findByText(todo)).toBeDefined()
+    expect(screen.queryByText(late, { exact: false })).toBeNull()
+  })
+})
+
 describe("a catch-up in the run history", () => {
   const ordinary = { timestamp: "2026-06-16T09:00:02Z", status: "success", durationMs: 4000 }
   const late = {
@@ -136,7 +149,7 @@ describe("a catch-up in the run history", () => {
     getCronJobs.mockResolvedValue([{ ...base, timezone: "Asia/Tokyo" }])
     getCronRuns.mockResolvedValue([{ ...late, catchUp: { scheduledFor: "2026-06-17T00:00:00Z", missed: 1 } }])
     renderDetail()
-    expect(await screen.findByText(/^Catch-up for Today, 9:00 AM (GMT\+9|JST)$/)).toBeDefined()
+    expect(await screen.findByText(/^Catch-up for Jun 17, 9:00 AM (GMT\+9|JST)$/)).toBeDefined()
     // The run's own time stays in the browser's zone.
     expect(screen.getByText("Today, 11:30 AM")).toBeDefined()
   })

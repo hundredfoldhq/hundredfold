@@ -369,8 +369,8 @@ function clockParts(d: Date, timeZone?: string): { year: number; month: number; 
 
 /** Friendly absolute time for run history: "Today, 8:00 AM",
  *  "Yesterday, 8:00 AM", "Jul 9, 8:00 AM" (+year when not this year).
- *  The days and the clock are `timeZone`'s when one is given. */
-export function formatRunTime(iso: string | number, now: Date = new Date(), timeZone?: string): string {
+ *  The days and the clock are `timeZone`'s when one is given; `dated` always says the date. */
+export function formatRunTime(iso: string | number, now: Date = new Date(), timeZone?: string, dated = false): string {
   const d = new Date(iso)
   if (isNaN(d.getTime())) return '—'
   const at = clockParts(d, timeZone)
@@ -378,8 +378,8 @@ export function formatRunTime(iso: string | number, now: Date = new Date(), time
   const time = formatTimeWithMinute(at.hour, at.minute)
   const startOfDay = (x: typeof at) => Date.UTC(x.year, x.month - 1, x.day)
   const dayDiff = Math.round((startOfDay(today) - startOfDay(at)) / 86_400_000)
-  if (dayDiff === 0) return `Today, ${time}`
-  if (dayDiff === 1) return `Yesterday, ${time}`
+  if (!dated && dayDiff === 0) return `Today, ${time}`
+  if (!dated && dayDiff === 1) return `Yesterday, ${time}`
   const opts: Intl.DateTimeFormatOptions =
     at.year === today.year
       ? { month: 'short', day: 'numeric' }
@@ -388,17 +388,17 @@ export function formatRunTime(iso: string | number, now: Date = new Date(), time
 }
 
 /**
- * A time as a job's own `timezone` reads it, named ("Today, 9:00 AM EDT") when that clock is not
- * the browser's, so it is not taken for the local times beside it. Without a zone, or with one the
+ * A time as a job's own `timezone` reads it. When that clock is not the browser's it is named and
+ * dated ("Jun 17, 9:00 AM EDT"): its "today" may not be that of the local times beside it. Without a zone, or with one the
  * browser does not know, the browser's own.
  */
 export function formatZonedRunTime(iso: string | number, now: Date, timeZone?: string | null): string {
   const d = new Date(iso)
   if (!timeZone || isNaN(d.getTime()) || !tzFormatter(timeZone)) return formatRunTime(iso, now)
-  const zoned = formatRunTime(iso, now, timeZone)
   const there = clockParts(d, timeZone)
   const here = clockParts(d)
-  if (there.day === here.day && there.hour === here.hour && there.minute === here.minute) return zoned
+  if (there.day === here.day && there.hour === here.hour && there.minute === here.minute) return formatRunTime(iso, now, timeZone)
+  const zoned = formatRunTime(iso, now, timeZone, true)
   const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
     .formatToParts(d)
     .find((p) => p.type === 'timeZoneName')?.value
