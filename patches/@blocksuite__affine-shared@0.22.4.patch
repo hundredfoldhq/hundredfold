@@ -1,3 +1,47 @@
+diff --git a/src/adapters/mix-text.ts b/src/adapters/mix-text.ts
+index 393017fed9c94581fb536332cbae95879e08a9ba..b821a3e944d649cf05fe2e0daebf704ae34ba2a7 100644
+--- a/src/adapters/mix-text.ts
++++ b/src/adapters/mix-text.ts
+@@ -27,6 +27,28 @@ import { AdapterFactoryIdentifier } from './types/adapter';
+ 
+ export type MixText = string;
+ 
++type Ordered = Record<string, { order: string }>;
++type Cells = Record<string, { text?: { delta: DeltaInsert[] } } | undefined>;
++
++// A table as a spreadsheet takes it: a line for each row, with a tab between its cells.
++function tableText(props: BlockSnapshot['props']): string {
++  const inOrder = (items: unknown) =>
++    Object.entries((items ?? {}) as Ordered)
++      // By code unit, as the table draws them: these keys mix capitals and small letters.
++      .sort(([, a], [, b]) => (a.order > b.order ? 1 : -1))
++      .map(([id]) => id);
++  const cells = (props.cells ?? {}) as Cells;
++  const columns = inOrder(props.columns);
++  const words = (id: string) =>
++    (cells[id]?.text?.delta ?? [])
++      .map(delta => delta.insert)
++      .join('')
++      .replace(/[\t\n]/g, ' ');
++  return inOrder(props.rows)
++    .map(row => columns.map(column => words(`${row}:${column}`)).join('\t'))
++    .join('\n');
++}
++
+ type MixTextToSliceSnapshotPayload = {
+   file: MixText;
+   assets?: AssetsManager;
+@@ -95,6 +117,10 @@ export class MixTextAdapter extends BaseAdapter<MixText> {
+           buffer += text.delta.map(delta => delta.insert).join('');
+           break;
+         }
++        case 'affine:table': {
++          buffer += tableText(o.node.props);
++          break;
++        }
+         case 'affine:divider': {
+           buffer += '---';
+           break;
 diff --git a/src/consts/index.ts b/src/consts/index.ts
 index 84bd7930810f16fd85ae54af487d411938b3a8c3..daa6095e3e59c52006d6a8ed7674cd07cdb8e407 100644
 --- a/src/consts/index.ts

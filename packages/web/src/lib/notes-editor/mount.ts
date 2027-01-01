@@ -28,6 +28,11 @@ export interface NoteEditorOptions {
   mode: 'page' | 'canvas'
   readOnly: boolean
   dark: boolean
+  /**
+   * Told of words that were being typed with an input method when their place went: the block was removed or turned
+   * into another, or the note was locked. They are in the note nowhere, so the screen has to offer them.
+   */
+  onUnplaced?(words: string): void
 }
 
 export interface NoteEditor {
@@ -37,6 +42,11 @@ export interface NoteEditor {
    */
   undo(): void
   redo(): void
+  /** Whether there is anything for each to do. */
+  canUndo(): boolean
+  canRedo(): boolean
+  /** Told whenever either answer may have changed. Returns what stops the telling. */
+  onHistory(listener: () => void): () => void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
   unmount(): void
 }
@@ -95,6 +105,76 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
   copyAndCut(std, host)
 }
 
+/** Passes on what the editor could put nowhere (see our patch to its composition handling). */
+function unplacedWords(doc: Y.Doc, tell: NoteEditorOptions['onUnplaced']): () => void {
+  const listen = (event: Event) => {
+    const { words, doc: from } = (event as CustomEvent<{ words: string; doc: unknown }>).detail
+    if (from === doc) tell?.(words)
+  }
+  window.addEventListener('hundredfold:unplaced-words', listen)
+  return () => window.removeEventListener('hundredfold:unplaced-words', listen)
+}
+
+/**
+ * Ends a word still being composed, which puts it in the note, and leaves the caret and the keyboard where they are:
+ * what a button changes is then changed under no composition. A phone's keyboard composes nearly all the time.
+ */
+function compositions(host: HTMLElement) {
+  let composing = false
+  // Whether it holds anything yet, which is something to undo before it is in the note.
+  let holds = false
+  const watchers = new Set<() => void>()
+  const heard = (event: CompositionEvent) => {
+    composing = event.type !== 'compositionend'
+    holds = composing && !!event.data
+    for (const watcher of watchers) watcher()
+  }
+  for (const type of ['compositionstart', 'compositionupdate', 'compositionend'] as const) host.addEventListener(type, heard, { capture: true })
+  return {
+    holds: () => holds,
+    watch(watcher: () => void) {
+      watchers.add(watcher)
+      return () => void watchers.delete(watcher)
+    },
+    finish() {
+      const at = document.activeElement
+      if (!composing || !(at instanceof HTMLElement) || !host.contains(at)) return
+      at.blur()
+      at.focus()
+    },
+  }
+}
+
+/** What the screen needs to offer Undo and Redo. A read-only note has neither, nor has an editor taken away. */
+function historyOf(store: Store, host: HTMLElement, readOnly: boolean, mounted: () => boolean): Pick<NoteEditor, 'undo' | 'redo' | 'canUndo' | 'canRedo' | 'onHistory'> {
+  const composition = compositions(host)
+  const open = () => mounted() && !readOnly
+  const { undoManager } = store.history
+  return {
+    undo() {
+      if (!open()) return
+      composition.finish()
+      store.undo()
+    },
+    redo() {
+      if (!open()) return
+      composition.finish()
+      store.redo()
+    },
+    canUndo: () => open() && (composition.holds() || undoManager.canUndo()),
+    canRedo: () => open() && undoManager.canRedo(),
+    onHistory(listener) {
+      const events = ['stack-item-added', 'stack-item-popped', 'stack-cleared'] as const
+      for (const event of events) undoManager.on(event, listener)
+      const unwatch = composition.watch(listener)
+      return () => {
+        unwatch()
+        for (const event of events) undoManager.off(event, listener)
+      }
+    },
+  }
+}
+
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
@@ -122,16 +202,14 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   if (mode === 'edgeless') keepPastedAddresses(std)
   // After the above, so that a read-only note is asked first.
   if (options.readOnly) holdStill(std, host)
+  const stopUnplaced = unplacedWords(options.doc, options.onUnplaced)
   render(std, host, container)
+
+  const history = historyOf(store, host, options.readOnly, () => mounted)
 
   let mounted = true
   return {
-    undo() {
-      if (mounted && !options.readOnly) store.undo()
-    },
-    redo() {
-      if (mounted && !options.readOnly) store.redo()
-    },
+    ...history,
     unmount() {
       if (!mounted) return
       mounted = false
@@ -139,6 +217,8 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       // Removing the host is what unmounts the scope. If the caller's element has already left the document,
       // that happened then.
       host.remove()
+      // After the removal, which is when a word still being composed is written or handed over.
+      stopUnplaced()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
       releaseStyles()

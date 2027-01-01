@@ -211,6 +211,151 @@ test('somebody else replacing a letter of the word during a composition keeps th
   expect(await words(page, 'who is')).toContain('zz')
 })
 
+// Fewer letters than they took away, so that the word ends up shorter than the keyboard knew it. "doing" runs from 53.
+for (const [what, index, theirs, over] of [
+  ['two letters with one new one', 54, 'Z', 2],
+  ['three letters with one of those same letters', 54, 'n', 3],
+  ['the whole word with a shorter one', 53, 'Go', 5],
+] as const) {
+  test(`somebody else replacing ${what} during a composition keeps theirs`, async ({ page }) => {
+    await inTheWord(page)
+    await play(page, `composer.update('dzzzg', [53, 58])`, `${harness}.typeElsewhere('who is doing', ${index}, '${theirs}', ${over})`, `composer.end('dzzzg')`)
+    await expect.poll(() => words(page, 'who is')).toContain('zzz')
+    const after = await words(page, 'who is')
+    // Theirs as they wrote it, outside what was composed.
+    expect(after.replace('zzz', '|')).toContain(theirs)
+    expect(after).toContain('and who is ')
+    expect(after).toContain(' it.')
+  })
+}
+
+test('letters somebody else only took away during a composition do not come back beside it', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `composer.update('dzzzg', [53, 58])`, `${harness}.typeElsewhere('who is doing', 54, '', 2)`, `composer.end('dzzzg')`)
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', 'dzzzg'))
+})
+
+// The keyboard takes up a word some time before it first changes it, with offsets from the line as it still shows.
+test('somebody else typing earlier in the line before the first composed letter does not move the word', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `${harness}.typeElsewhere('who is doing', 0, 'So: ')`, ...ADD_A_LETTER, `composer.end('its')`)
+  await expect.poll(() => words(page, 'who is')).toBe(`So: ${LINE.replace('it.', 'its.')}`)
+  await expect(page.locator('rich-text', { hasText: 'who is' })).toContainText('So: What')
+})
+
+test('what somebody else typed is shown when a composition ends that changed nothing, and the caret stays by its letters', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `${harness}.typeElsewhere('who is doing', 0, 'So: ')`, `composer.end('')`)
+  await expect(page.locator('rich-text', { hasText: 'who is' })).toContainText('So: What')
+  expect(await words(page, 'who is')).toBe(`So: ${LINE}`)
+  await expect.poll(() => caret(page)).toBe(61 + 'So: '.length)
+})
+
+const shown = (page: Page, find: string) => page.locator('rich-text', { hasText: find })
+const unplaced = (page: Page) => page.evaluate(`${harness}.unplaced`) as Promise<string[]>
+/** A keyboard that holds a word "doing" (53 to 58) and has made it "doings". */
+const ADD_AN_S = [`composer.update('doings', [53, 58])`]
+
+for (const [what, index, over, result] of [
+  ['before the word', 0, 5, LINE.replace('What ', '').replace('doing', 'doings')],
+  ['after the word', 58, 4, LINE.replace('doing it.', 'doings')],
+  ['inside the word', 54, 2, LINE.replace('doing', 'dngs')],
+] as const) {
+  test(`letters somebody else takes away ${what} during a composition do not move it`, async ({ page }) => {
+    await inTheWord(page)
+    await play(page, ...ADD_AN_S, `${harness}.typeElsewhere('who is doing', ${index}, '', ${over})`, `composer.end('doings')`)
+    await expect.poll(() => words(page, 'who is')).toBe(result)
+  })
+}
+
+for (const what of ['remove', 'turn'] as const) {
+  test(`a word being composed in a line somebody else ${what}s is handed back`, async ({ page }) => {
+    await inTheWord(page)
+    await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', '${what}')`)
+    await expect.poll(() => unplaced(page)).toEqual(['doings'])
+    // Nothing of it was written anywhere, and the note takes typing as before.
+    expect((await texts(page)).flat().map((one) => one.insert).join('')).not.toContain('doings')
+    await shown(page, 'Order the paint').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' today', { delay: 10 })
+    await expect.poll(() => words(page, 'Order the paint')).toBe('Order the paint today')
+  })
+}
+
+test('a word being composed in a line somebody else splits is kept', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', 'split', 44)`, `composer.end('doings')`)
+  await expect.poll(async () => (await texts(page)).flat().map((one) => one.insert).join('')).toContain('doings')
+  expect(await unplaced(page)).toEqual([])
+})
+
+test('what somebody else does to another line during a composition is shown at once, and hands nothing back', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S, `${harness}.typeElsewhere('Order the paint', 0, 'So: ')`)
+  await expect(shown(page, 'Order the paint')).toContainText('So: Order')
+  await play(page, `${harness}.blockElsewhere('Order the paint', 'remove')`, `composer.end('doings')`)
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', 'doings'))
+  expect(await unplaced(page)).toEqual([])
+})
+
+// Ways for the end of a composition never to come.
+for (const [how, stop] of [
+  ['focus leaves the note', `document.activeElement.blur()`],
+  ['the tab is hidden', `Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange'))`],
+  ['the note is closed', `window.notesEditor.mount('page', true)`],
+] as const) {
+  test(`when ${how} and no end comes, the word is kept and what others wrote is shown`, async ({ page }) => {
+    await inTheWord(page)
+    await play(page, ...ADD_AN_S, `${harness}.typeElsewhere('who is doing', 0, 'So: ')`, stop)
+    const result = `So: ${LINE.replace('doing', 'doings')}`
+    await expect.poll(() => words(page, 'who is')).toBe(result)
+    await expect(shown(page, 'who is')).toContainText('So: What')
+    await expect(shown(page, 'who is')).toContainText('doings')
+  })
+}
+
+test('when the caret goes to another line and no end comes, the word goes in where it was written at the next key', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S, `composer.at('Measure the hall', 0)`)
+  await page.keyboard.type('So: ', { delay: 30 })
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', 'doings'))
+  await expect.poll(() => words(page, 'Measure the hall')).toBe('So: Measure the hall')
+})
+
+test('when a key follows and no end has come, the word is kept and the line takes typing', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S, `${harness}.typeElsewhere('who is doing', 0, 'So: ')`)
+  await page.keyboard.type(' too', { delay: 30 })
+  await expect.poll(() => words(page, 'who is')).toBe(`So: ${LINE.replace('doing', 'doings too')}`)
+  await expect(shown(page, 'who is')).toContainText('doings too')
+})
+
+test('a word being composed when the note is locked is handed back', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S, `document.querySelector('editor-host').std.store.readonly = true`, `composer.end('doings')`)
+  await expect.poll(() => unplaced(page)).toEqual(['doings'])
+  expect(await words(page, 'who is')).toBe(LINE)
+})
+
+test('a cancelled composition leaves the note as others made it, and shows it', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, `composer.at('who is doing', 61)`, `composer.update('nih', [61, 61])`, `${harness}.typeElsewhere('who is doing', 0, 'So: ')`, `composer.update('', [61, 64])`, `composer.end('')`)
+  await expect.poll(() => words(page, 'who is')).toBe(`So: ${LINE}`)
+  await expect(shown(page, 'who is')).toHaveText(`So: ${LINE}`)
+})
+
+test('what others write while a word is left open for long is shown at the next space', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S)
+  for (const [index, typed] of [[0, 'One '], [0, 'Two ']] as const) {
+    await play(page, `${harness}.typeElsewhere('who is doing', ${index}, '${typed}')`)
+    await page.waitForTimeout(1500)
+  }
+  await play(page, `composer.update('doings ', [53, 59])`, `composer.end('doings ')`)
+  await expect(shown(page, 'who is')).toContainText('Two One What')
+  await expect.poll(() => words(page, 'who is')).toBe(`Two One ${LINE.replace('doing', 'doings ')}`)
+})
+
 test('a word partly bold keeps its bold when a letter is added', async ({ page }) => {
   await open(page)
   await page.evaluate(`${harness}.format('doi', { bold: true })`)
@@ -291,6 +436,21 @@ test.describe('a desktop input method', () => {
       await expect.poll(() => words(page, 'Measure the hall')).toBe(`${composed}${before}Measure the hall`)
     })
   }
+
+  test('keeps what somebody else saved into the word being composed', async ({ page }) => {
+    await open(page)
+    const input = await ime(page)
+    await select(page, 'who is doing', 53, 5)
+    await input.compose('にほんご')
+    await page.evaluate(`${harness}.typeElsewhere('who is doing', 53, 'Go', 5)`)
+    await input.commit('日本語')
+    await expect.poll(() => words(page, 'who is')).toContain('日本語')
+    expect(await words(page, 'who is')).toContain('Go')
+    // Theirs is on the screen once the composition is over, and the line still takes typing.
+    await expect(page.locator('rich-text', { hasText: 'who is' })).toContainText('Go')
+    await page.keyboard.type('qq', { delay: 10 })
+    await expect.poll(() => words(page, 'who is')).toContain('日本語qq')
+  })
 
   test('keeps the link of a word it changes part of', async ({ page }) => {
     await open(page)

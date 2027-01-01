@@ -134,6 +134,9 @@ export function openWorkspace(note: Y.Doc, storeExtensions: ExtensionType[]) {
   const doc = noteDoc({ note, workspace, awarenessStore, storeExtensions })
   docs.set(NOTE_ID, doc)
   const store = doc.getStore()
+  // Without this nothing hears of the history, and the undo keys do nothing. Loading the whole store would also start
+  // what writes into a note on its own, and what listens for other people's carets.
+  store.history.loaded()
 
   return {
     store,

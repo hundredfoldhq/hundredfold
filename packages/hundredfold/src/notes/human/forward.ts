@@ -32,7 +32,8 @@
  *   seen the split writes the very same. Those typed at the cut can lose a mark there, or take one.
  * - A split that arrives late takes with it only what its sender had seen: words somebody else typed anywhere after the
  *   cut stay in the first half, and are not reported. Where they typed beside the cut, no copy is linked either, so late
- *   typing into the moved part is not carried on, and undoing a later join of the halves can bring erased text back.
+ *   typing into the moved part is not carried on, and undoing the split, with a later join or split of the halves,
+ *   can bring erased text back. The undo says that it may be.
  */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
