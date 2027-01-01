@@ -60,7 +60,7 @@ their page is still sent the ids, as they are in the document. That is accepted.
 
 The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
 not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
-original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts. Copies have no limit. A deleted note is answered 409.
+original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts, unless its document had been stored, which makes it whole. Copies have no limit. A deleted note is answered 409.
 
 ## Who can open a note
 
