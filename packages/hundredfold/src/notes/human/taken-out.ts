@@ -162,11 +162,22 @@ const freshIn = (tr: Y.Transaction, item: Y.Item): boolean => item.id.clock >= (
 const covers = (item: Y.Item, id: Y.ID): boolean =>
   item.id.client === id.client && id.clock >= item.id.clock && id.clock < item.id.clock + item.length
 
-/** What stands between the new `item` and the neighbour it was written beside, on one side. */
+/** The neighbour `item` was written beside, on one side. */
+const writtenNextTo = (item: Y.Item, side: "left" | "right"): Y.ID | null =>
+  side === "left" ? item.origin : item.rightOrigin
+
+/**
+ * What stands between the new `item` and the neighbour it was written beside, on one side. It goes no further than
+ * another new item written beside the same one: from there on that one's own walk finds what there is.
+ */
 function between(tr: Y.Transaction, item: Y.Item, side: "left" | "right", found: Set<string>): void {
-  const until = side === "left" ? item.origin : item.rightOrigin
+  const until = writtenNextTo(item, side)
   for (let one = item[side]; one && !(until && covers(one, until)); one = one[side]) {
-    if (freshIn(tr, one) || one.deleted) continue
+    if (freshIn(tr, one)) {
+      if (Y.compareIDs(writtenNextTo(one, side), until)) return
+      continue
+    }
+    if (one.deleted) continue
     for (let i = 0; i < one.length; i++) found.add(unitKey([one.id.client, one.id.clock + i]))
   }
 }
