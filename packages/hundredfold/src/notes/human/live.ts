@@ -98,21 +98,21 @@ class Hold implements LiveNote {
     return this.held.document
   }
 
-  changes = (may: () => boolean, since?: string): ChangeEntry[] | undefined => this.note.changes(may, since)
+  changes = (may: () => boolean, since: string): ChangeEntry[] | undefined => this.note.changes(may, since)
 
-  versions = (may: () => boolean, since?: string): VersionEntry[] | undefined => this.note.versions(may, since)
+  versions = (may: () => boolean, since: string): VersionEntry[] | undefined => this.note.versions(may, since)
 
   unplaced = (by: Author, may: () => boolean): Returned[] | undefined => this.note.unplaced(by, may)
 
   dismiss = (id: string, by: Author, may: () => boolean): boolean => this.note.dismiss(id, by, may)
 
-  undo = async (changeId: string, by: Author, may: () => boolean, since?: string):
+  undo = async (changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | { refused: Refusal } | NotUndone | undefined> => {
     this.check()
     return this.held.gone ? { refused: "gone" } : this.held.undo(changeId, by, may, since)
   }
 
-  restore = async (versionId: string, by: Author, may: () => boolean, since?: string):
+  restore = async (versionId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | { refused: Refusal } | undefined> => {
     this.check()
     return this.held.gone ? { refused: "gone" } : this.held.restore(versionId, by, may, since)

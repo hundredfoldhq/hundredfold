@@ -243,25 +243,25 @@ export interface Recorded {
 
 /**
  * The history of a note (FR-008, 017). `since` is the reader's, from when they were given access: they see no change
- * started and no version kept before it, and one asked for by its id is answered as one that does not exist. The owner
- * has none. `may` asks `access.ts` again, after whatever was waited for and before anything is stored or handed out.
+ * started and no version kept before it, and one asked for by its id is answered as one that does not exist. It is always
+ * given: `historyFrom` (`access.ts`) says what it is, `FROM_THE_START` for the owner. `may` asks `access.ts` again, after whatever was waited for and before anything is stored or handed out.
  */
 export interface LiveHistory {
   /** The changes, the oldest first; a change still being typed too. Never a record, which holds removed text. */
-  changes(may: () => boolean, since?: string): ChangeEntry[] | undefined
+  changes(may: () => boolean, since: string): ChangeEntry[] | undefined
   /**
    * Takes one change back, itself a change that can be taken back. Waits for a sound tree, 2 seconds at most, and goes
    * ahead either way, leaving a break alone. Undefined for a change that is not there for this reader or cannot be
    * undone. Refused as `NotUndone`, the note is untouched and a version is the way back.
    */
-  undo(changeId: string, by: Author, may: () => boolean, since?: string):
+  undo(changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | { refused: Refusal } | NotUndone | undefined>
-  versions(may: () => boolean, since?: string): VersionEntry[] | undefined
+  versions(may: () => boolean, since: string): VersionEntry[] | undefined
   /**
    * Makes the note hold what the version held, as one change. Keeps a version first. Never refused for size. A note that
    * cannot be opened has the version put in place of what is stored: there is then nothing to undo, and `document` goes up.
    */
-  restore(versionId: string, by: Author, may: () => boolean, since?: string):
+  restore(versionId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | { refused: Refusal } | undefined>
   /**
    * Before somebody is given access, by `by`: ends every change still being typed, takes out formatting that marks

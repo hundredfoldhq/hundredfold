@@ -178,7 +178,7 @@ export const lastMade = (db: Database, noteId: string): string | undefined =>
     UNION ALL SELECT max(at) FROM human_note_versions WHERE note_id = ?)`).pluck().get(noteId, noteId) as string | null) ?? undefined
 
 /** The newest version from before the change began that a reader with this `since` may see. */
-export const versionBefore = (db: Database, noteId: string, changeId: string, since = ""): string | undefined =>
+export const versionBefore = (db: Database, noteId: string, changeId: string, since: string): string | undefined =>
   db.prepare(`SELECT v.id FROM human_note_versions v JOIN human_note_changes c ON c.id = ? AND c.note_id = v.note_id
     WHERE v.note_id = ? AND v.at <= c.started_at AND v.at >= ? ORDER BY v.at DESC, v.rowid DESC LIMIT 1`)
     .pluck().get(changeId, noteId, since) as string | undefined
@@ -204,7 +204,7 @@ export interface ChangeRow {
 }
 
 /** A change of this note that the history lists to a reader with this `since`. */
-export function listedChange(db: Database, noteId: string, changeId: string, since = ""): ChangeRow | undefined {
+export function listedChange(db: Database, noteId: string, changeId: string, since: string): ChangeRow | undefined {
   const row = db.prepare(`SELECT "by", session_id, kind, started_at, shown FROM human_note_changes
     WHERE id = ? AND note_id = ? AND shown = 1 AND started_at >= ?`).get(changeId, noteId, since) as
     { by: string; session_id: string | null; kind: Kind; started_at: string; shown: number } | undefined
@@ -212,7 +212,7 @@ export function listedChange(db: Database, noteId: string, changeId: string, sin
   return { id: changeId, by: authorOf(row.by, row.session_id), kind: row.kind, startedAt: row.started_at, shown: true }
 }
 
-export function listChanges(db: Database, noteId: string, since = ""): ChangeEntry[] {
+export function listChanges(db: Database, noteId: string, since: string): ChangeEntry[] {
   // Recorded: there are records, and none of a shape this gateway does not know.
   const rows = db.prepare(`SELECT c.*, coalesce(
       (SELECT min(substr(r.record, 1, 1) = ?) FROM human_note_records r WHERE r.change_id = c.id), 0) AS recorded,
@@ -247,7 +247,7 @@ export interface UndoRows {
  * `missing`: one of the later records cannot be had, with the version kept before that, if this reader may see one.
  * Nothing where the change's own record cannot be had.
  */
-export function undoRows(db: Database, noteId: string, changeId: string, since = ""):
+export function undoRows(db: Database, noteId: string, changeId: string, since: string):
   { size: number; read(): UndoRows } | { missing: string | null } | undefined {
   const known = Buffer.of(FORMAT)
   const own = db.prepare(`SELECT min(coalesce(since, num)) AS first, min(substr(record, 1, 1) = ?) AS readable
@@ -282,7 +282,7 @@ export function addVersion(
   return added ? id : undefined
 }
 
-export function listVersions(db: Database, noteId: string, since = ""): VersionEntry[] {
+export function listVersions(db: Database, noteId: string, since: string): VersionEntry[] {
   return db.prepare("SELECT id, at FROM human_note_versions WHERE note_id = ? AND at >= ? ORDER BY at, rowid")
     .all(noteId, since) as VersionEntry[]
 }
@@ -294,7 +294,7 @@ export interface VersionState {
 }
 
 /** A version of this note that a reader with this `since` may see, packed. */
-export function versionState(db: Database, noteId: string, versionId: string, since = ""): VersionState | undefined {
+export function versionState(db: Database, noteId: string, versionId: string, since: string): VersionState | undefined {
   const row = db.prepare("SELECT state, parts FROM human_note_versions WHERE id = ? AND note_id = ? AND at >= ?")
     .get(versionId, noteId, since) as { state: Buffer; parts: string | null } | undefined
   return row && { state: row.state, ...(row.parts !== null && { parts: JSON.parse(row.parts) as number[] }) }

@@ -35,13 +35,13 @@ export class HistoryNote extends Note {
     return documentNumber(this.shared.db, this.id)
   }
 
-  changes(may: () => boolean, since?: string): ChangeEntry[] | undefined {
+  changes(may: () => boolean, since: string): ChangeEntry[] | undefined {
     if (!allowed(may)) return undefined
     this.flush()
     return listChanges(this.shared.db, this.id, since)
   }
 
-  versions(may: () => boolean, since?: string): VersionEntry[] | undefined {
+  versions(may: () => boolean, since: string): VersionEntry[] | undefined {
     if (!allowed(may)) return undefined
     this.flush()
     return listVersions(this.shared.db, this.id, since)
@@ -110,7 +110,7 @@ export class HistoryNote extends Note {
 
   /* ── Taking a change back ───────────────────────────────────────────────── */
 
-  async undo(changeId: string, by: Author, may: () => boolean, since?: string):
+  async undo(changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | Refused | NotUndone | undefined> {
     if (!listedChange(this.shared.db, this.id, changeId, since)) return undefined
     if (this.gone) return { refused: "gone" }
@@ -121,7 +121,7 @@ export class HistoryNote extends Note {
     return { refused: "large", version: versionBefore(this.shared.db, this.id, changeId, since) ?? null }
   }
 
-  private async undoNow(changeId: string, by: Author, may: () => boolean, since?: string):
+  private async undoNow(changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | Refused | NotUndone | undefined> {
     if (!(await this.over(changeId))) return { refused: "busy" }
     // Taken back already, and that still stands: asked twice, by two people say, it is done once.
@@ -145,7 +145,7 @@ export class HistoryNote extends Note {
   }
 
   /** What the helper is to be given for an undo, or why it is not asked. */
-  private toUndo(changeId: string, since?: string): UndoRead | Refused | NotUndone | undefined {
+  private toUndo(changeId: string, since: string): UndoRead | Refused | NotUndone | undefined {
     const rows = undoRows(this.shared.db, this.id, changeId, since)
     if (!rows) return undefined
     // Without every record since, what became of the change's words cannot be known, and is not guessed at.
@@ -170,7 +170,7 @@ export class HistoryNote extends Note {
 
   /* ── Restoring a version ────────────────────────────────────────────────── */
 
-  async restore(versionId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | Refused | undefined> {
+  async restore(versionId: string, by: Author, may: () => boolean, since: string): Promise<Undid | Refused | undefined> {
     this.flush()
     const version = versionState(this.shared.db, this.id, versionId, since)
     if (!version) return undefined

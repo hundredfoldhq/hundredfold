@@ -64,6 +64,9 @@ function ofPerson(db: DatabaseType, slots: readonly string[], note: Note): NoteA
   return roles.includes("read") ? "read" : "none";
 }
 
+/** The `since` of whoever sees all of a note's history, its owner. Every reading of the history is given one. */
+export const FROM_THE_START = ""
+
 /**
  * From when whoever holds these person slots sees a note's history, its versions and their files: all of it for the owner,
  * from their `since` on for anybody it is shared with, and nothing for anybody else. Whether they may see any of it now is
@@ -72,7 +75,7 @@ function ofPerson(db: DatabaseType, slots: readonly string[], note: Note): NoteA
 export function historyFrom(db: DatabaseType, slots: readonly string[], noteId: string): string | undefined {
   const note = noteOf(db, noteId);
   if (!note) return undefined;
-  if (note.owner !== null && slots.includes(note.owner)) return "";
+  if (note.owner !== null && slots.includes(note.owner)) return FROM_THE_START;
   const since = db.prepare("SELECT min(since) FROM human_note_people WHERE note_id = ? AND person IN (SELECT value FROM json_each(?))")
     .pluck().get(noteId, JSON.stringify(slots)) as string | null;
   return since ?? undefined;

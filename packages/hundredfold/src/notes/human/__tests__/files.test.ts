@@ -5,6 +5,7 @@ import { createHash } from "node:crypto"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld, NoteOpts } from "./access-world.js"
+import { FROM_THE_START } from "../access.js"
 import type { Running } from "./in-process.js"
 
 /**
@@ -476,11 +477,11 @@ describe("files and the history", () => {
     const { note, notes, held } = await justRemoved()
     try {
       await held.cut(by, () => {})
-      const [first] = held.versions(() => true)!
-      await held.restore(first.id, by, () => true)
+      const [first] = held.versions(() => true, FROM_THE_START)!
+      await held.restore(first.id, by, () => true, FROM_THE_START)
       await held.cut(by, addStranger(note))
-      const [change] = held.changes(() => true)!.filter((one) => one.kind === "restore")
-      await held.undo(change.id, by, () => true)
+      const [change] = held.changes(() => true, FROM_THE_START)!.filter((one) => one.kind === "restore")
+      await held.undo(change.id, by, () => true, FROM_THE_START)
       expect(await held.recordFiles(by)).toEqual({ recorded: true })
       expect(await status(stranger, note)).toBe(200)
     } finally {
@@ -506,7 +507,7 @@ describe("files and the history", () => {
         return { result: undefined }
       }), () => true)
       await held.recordFiles(by)
-      const lost = held.changes(() => true)!.at(-1)!
+      const lost = held.changes(() => true, FROM_THE_START)!.at(-1)!
       const version = w.h.db.prepare("SELECT parts, files FROM human_note_versions WHERE id = ?").get(lost.version) as
         { parts: string; files: string }
       expect(version.parts).not.toBeNull()
@@ -527,7 +528,7 @@ describe("files and the history", () => {
     }, helpers)
     const behind = () => w.h.db.prepare("SELECT words_behind FROM human_notes WHERE id = ?").pluck().get(note)
     try {
-      const [version] = held.versions(() => true)!
+      const [version] = held.versions(() => true, FROM_THE_START)!
       dead = "slow"
       helpers.at(-1)!.end("crash")
       for (let i = 0; i < 3; i++) await held.stateVector(by)
@@ -540,7 +541,7 @@ describe("files and the history", () => {
       expect(await status(stranger, note)).toBe(404)
 
       dead = undefined
-      await held.restore(version.id, by, () => true)
+      await held.restore(version.id, by, () => true, FROM_THE_START)
       expect(behind()).toBe(0)
       expect(await held.cut(by, give)).toEqual({ since: expect.any(String) })
     } finally {

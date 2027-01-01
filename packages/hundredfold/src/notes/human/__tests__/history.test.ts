@@ -5,6 +5,7 @@ import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { ChangeRecorder } from "../change-record.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
+import { FROM_THE_START } from "../access.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
@@ -90,7 +91,7 @@ const sentTo = async (note: LiveNote): Promise<string> => {
 const words = async (note: LiveNote): Promise<string> => textOf(await loaded(note), "first").toString()
 
 /** The changes but the one that made the note. */
-const edits = (note: LiveNote, since?: string) => note.changes(yes, since)!.filter((change) => change.kind !== "made")
+const edits = (note: LiveNote, since = FROM_THE_START) => note.changes(yes, since)!.filter((change) => change.kind !== "made")
 
 /** A page that listens as its author, and `leave` that ends what they were typing. */
 function joined(note: LiveNote, page: Page): { leave(): Promise<void> } {
@@ -108,7 +109,7 @@ async function say(note: LiveNote, page: Page, ...edit: ((doc: Y.Doc) => void)[]
 }
 
 const undone = async (note: LiveNote, id: string, by: Author = PERSON): Promise<Undid> => {
-  const answer = await note.undo(id, by, yes)
+  const answer = await note.undo(id, by, yes, FROM_THE_START)
   if (!answer || "refused" in answer) throw new Error(`Not undone: ${JSON.stringify(answer)}`)
   return answer
 }
@@ -186,26 +187,26 @@ describe("taking a change back", () => {
     joined(note, page)
     await say(note, page, type("words"))
     const [change] = edits(note)
-    expect(note.changes(() => false)).toBeUndefined()
-    expect(await note.undo(change.id, PERSON, () => false)).toEqual({ refused: "denied" })
+    expect(note.changes(() => false, FROM_THE_START)).toBeUndefined()
+    expect(await note.undo(change.id, PERSON, () => false, FROM_THE_START)).toEqual({ refused: "denied" })
     expect(await words(note)).toBe("words")
     expect(await note.undo(change.id, PERSON, yes, "9999")).toBeUndefined()
-    expect(await note.undo("nothing", PERSON, yes)).toBeUndefined()
+    expect(await note.undo("nothing", PERSON, yes, FROM_THE_START)).toBeUndefined()
   })
 
   it("is not offered for a change part of which could not be recorded, which keeps the note as it was before", async () => {
     const { id, note, page } = await fresh()
     joined(note, page)
     await say(note, page, type("one "))
-    const held = note.versions(yes)!.length
+    const held = note.versions(yes, FROM_THE_START)!.length
     brokenRecorder()
     await say(note, page, type("two "), type("three "))
 
     const [lost] = edits(note)
     expect(edits(note)).toHaveLength(1)
     expect(lost).toMatchObject({ undoable: false, endedAt: null, version: expect.any(String) })
-    expect(note.versions(yes)!.length).toBe(held + 1)
-    expect(await note.undo(lost.id, PERSON, yes)).toBeUndefined()
+    expect(note.versions(yes, FROM_THE_START)!.length).toBe(held + 1)
+    expect(await note.undo(lost.id, PERSON, yes, FROM_THE_START)).toBeUndefined()
     // Ending it does not make a record of the part there is.
     expect(edits(note)[0]).toMatchObject({ endedAt: expect.any(String), undoable: false })
     // What the first update left, and one mark of what is missing however many updates that is.
@@ -218,7 +219,7 @@ describe("taking a change back", () => {
     await undone(note, next.id)
     expect(await words(note)).toBe("one two three ")
 
-    await note.restore(lost.version!, PERSON, yes)
+    await note.restore(lost.version!, PERSON, yes, FROM_THE_START)
     expect(await words(note)).toBe("one ")
     expect(db.prepare("SELECT count(*) FROM human_note_versions WHERE note_id = ? AND parts IS NOT NULL").pluck().get(id)).toBe(1)
   })
@@ -240,8 +241,8 @@ describe("taking a change back", () => {
     await other.leave()
 
     const refused = { refused: "unrecorded", version: lost.version }
-    expect(await note.undo(first.id, PERSON, yes)).toEqual(refused)
-    expect(await note.undo(during.id, PERSON, yes)).toEqual(refused)
+    expect(await note.undo(first.id, PERSON, yes, FROM_THE_START)).toEqual(refused)
+    expect(await note.undo(during.id, PERSON, yes, FROM_THE_START)).toEqual(refused)
     // A reader who came later is told of no version from before they did.
     expect(note.changes(yes, "9999")).toEqual([])
     // The two typed at once, so either may stand first.
@@ -263,8 +264,8 @@ describe("taking a change back", () => {
     await note.write(AGENT, writing((doc) => ({ result: type("second")(doc) })), yes)
     const [first, lost] = edits(note)
     expect(lost).toMatchObject({ undoable: false, version: expect.any(String) })
-    expect(await note.undo(first.id, PERSON, yes)).toEqual({ refused: "unrecorded", version: lost.version })
-    await note.restore(lost.version!, PERSON, yes)
+    expect(await note.undo(first.id, PERSON, yes, FROM_THE_START)).toEqual({ refused: "unrecorded", version: lost.version })
+    await note.restore(lost.version!, PERSON, yes, FROM_THE_START)
     expect(await words(note)).toBe("first ")
   })
 
@@ -324,7 +325,7 @@ describe("taking a change back", () => {
     await say(note, page, type("words"))
     const [change] = edits(note)
     faults.dies = (message) => (message.kind === "undo" ? { how: "slow" } : undefined)
-    const answer = await note.undo(change.id, PERSON, yes)
+    const answer = await note.undo(change.id, PERSON, yes, FROM_THE_START)
     expect(answer).toEqual({ refused: "large", version: expect.any(String) })
     faults.dies = undefined
     expect(await words(note)).toBe("words")
@@ -336,11 +337,11 @@ describe("taking a change back", () => {
     await say(note, page, type("words"))
     const [change] = edits(note)
     brokenRecorder()
-    const answer = await note.undo(change.id, PERSON, yes) as { refused: string; version: string }
+    const answer = await note.undo(change.id, PERSON, yes, FROM_THE_START) as { refused: string; version: string }
     expect(answer).toEqual({ refused: "large", version: expect.any(String) })
     expect(await words(note)).toBe("words")
     expect(edits(note)).toEqual([expect.objectContaining({ id: change.id, undoneBy: null })])
-    await note.restore(answer.version, PERSON, yes)
+    await note.restore(answer.version, PERSON, yes, FROM_THE_START)
     expect(await words(note)).toBe("")
   })
 
@@ -354,7 +355,7 @@ describe("taking a change back", () => {
     helpers.at(-1)!.end("crash")
     expect(edits(note)).toEqual([expect.objectContaining({ id: change.id, undoable: false })])
     expect(await words(note)).toBe("from a newer gateway")
-    expect(await note.undo(change.id, PERSON, yes)).toBeUndefined()
+    expect(await note.undo(change.id, PERSON, yes, FROM_THE_START)).toBeUndefined()
   })
 
   it("never lists or takes back the gateway's own repairs", async () => {
@@ -376,14 +377,14 @@ describe("versions", () => {
     await pass(11 * MINUTE)
     joined(note, page)
     await say(note, page, type("evening"))
-    const versions = note.versions(yes)!
+    const versions = note.versions(yes, FROM_THE_START)!
     const version = versions.at(-1)!
 
-    const answer = await note.restore(version.id, PERSON, yes) as Undid
+    const answer = await note.restore(version.id, PERSON, yes, FROM_THE_START) as Undid
     expect(await words(note)).toBe("morning ")
     expect(edits(note).at(-1)).toMatchObject({ id: answer.changeId, kind: "restore", undoable: true })
     // What was there is a version too.
-    expect(note.versions(yes)!.length).toBe(versions.length + 1)
+    expect(note.versions(yes, FROM_THE_START)!.length).toBe(versions.length + 1)
 
     await undone(note, answer.changeId!)
     expect(await words(note)).toBe("morning evening")
@@ -397,12 +398,12 @@ describe("versions", () => {
     await pass(11 * MINUTE)
     joined(note, page)
     await say(note, page, type("evening"))
-    const versions = note.versions(yes)!
+    const versions = note.versions(yes, FROM_THE_START)!
     brokenRecorder()
 
-    await note.restore(versions.at(-1)!.id, PERSON, yes)
+    await note.restore(versions.at(-1)!.id, PERSON, yes, FROM_THE_START)
 
-    const after = note.versions(yes)!
+    const after = note.versions(yes, FROM_THE_START)!
     expect(after).toHaveLength(versions.length + 1)
     expect(edits(note).at(-1)).toMatchObject({ kind: "restore", undoable: false, version: after.at(-1)!.id })
   })
@@ -411,10 +412,10 @@ describe("versions", () => {
     const { note, page } = await fresh()
     joined(note, page)
     await say(note, page, type("words"))
-    const [version] = note.versions(yes)!
+    const [version] = note.versions(yes, FROM_THE_START)!
     expect(note.versions(yes, "9999")).toEqual([])
     expect(await note.restore(version.id, PERSON, yes, "9999")).toBeUndefined()
-    expect(await note.restore(version.id, PERSON, () => false)).toEqual({ refused: "denied" })
+    expect(await note.restore(version.id, PERSON, () => false, FROM_THE_START)).toEqual({ refused: "denied" })
     expect(await words(note)).toBe("words")
   })
 
@@ -427,7 +428,7 @@ describe("versions", () => {
     joined(note, page)
     await say(note, page, type(" bad"))
     await pass(250)
-    const version = note.versions(yes)!.at(-1)!
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
     helpers.at(-1)!.end("crash")
     faults.dies = (message) => (message.kind === "load" ? { how: "slow" } : undefined)
     for (let i = 0; i < 3; i++) await note.stateVector(PERSON)
@@ -435,12 +436,12 @@ describe("versions", () => {
     expect(note.document).toBe(0)
     faults.dies = undefined
 
-    const answer = await note.restore(version.id, PERSON, yes) as Undid
+    const answer = await note.restore(version.id, PERSON, yes, FROM_THE_START) as Undid
     expect(note.document).toBe(1)
     expect(await words(note)).toBe("good")
     expect(edits(note).at(-1)).toMatchObject({ id: answer.changeId, kind: "restore", undoable: false })
     // Nothing of what was there can be read, so nothing from before this is taken back.
-    expect(await note.undo(edits(note)[0].id, PERSON, yes)).toEqual({ refused: "unrecorded", version: null })
+    expect(await note.undo(edits(note)[0].id, PERSON, yes, FROM_THE_START)).toEqual({ refused: "unrecorded", version: null })
     const aside = db.prepare("SELECT data FROM human_note_replaced WHERE note_id = ? ORDER BY part").pluck().all(id) as Buffer[]
     const replaced = new Y.Doc()
     for (const part of aside) Y.applyUpdate(replaced, part)
@@ -556,10 +557,10 @@ describe("giving somebody access", () => {
     await pass(11 * MINUTE)
     await say(note, page, type("x"))
     // Kept before that change, with the marks in it.
-    const version = note.versions(yes)!.at(-1)!
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
     await close(note)
 
-    expect(await note.restore(version.id, PERSON, yes)).toHaveProperty("changeId")
+    expect(await note.restore(version.id, PERSON, yes, FROM_THE_START)).toHaveProperty("changeId")
     expect(await sentTo(note)).not.toMatch(/SECRET/)
   })
 
@@ -657,7 +658,7 @@ describe("what is past its time", () => {
     // The save is past its time, and the long change is not yet.
     sweepHistory(db, Date.parse(saved.startedAt) + 90 * 24 * 60 * MINUTE + 5 * MINUTE)
     expect(edits(note).map((change) => change.id)).toEqual([long.id])
-    expect(await note.undo(saved.id, AGENT, yes)).toBeUndefined()
+    expect(await note.undo(saved.id, AGENT, yes, FROM_THE_START)).toBeUndefined()
     expect(await undone(note, long.id)).toMatchObject({ changeId: expect.any(String) })
     expect(await words(note)).toBe("")
   })
@@ -681,7 +682,7 @@ describe("an undo that has been done", () => {
     const { note, page } = await fresh()
     await say(note, page, type("words"))
     const change = edits(note)[0]
-    const [one, two] = await Promise.all([note.undo(change.id, PERSON, yes), note.undo(change.id, OTHER, yes)]) as Undid[]
+    const [one, two] = await Promise.all([note.undo(change.id, PERSON, yes, FROM_THE_START), note.undo(change.id, OTHER, yes, FROM_THE_START)]) as Undid[]
     expect(two).toEqual({ changeId: one.changeId, left: [], exact: true })
     expect(edits(note)).toHaveLength(2)
     const takenBy = () => edits(note).slice(0, 2).map((each) => each.undoneBy)
@@ -701,7 +702,7 @@ describe("an undo that has been done", () => {
     await pass(6 * MINUTE)
     await note.write(AGENT, writing((doc) => ({ result: erase(0, 5)(doc) })), yes)
     const [typed, erased] = edits(note)
-    expect(await note.undo(typed.id, PERSON, yes)).toMatchObject({ changeId: null })
+    expect(await note.undo(typed.id, PERSON, yes, FROM_THE_START)).toMatchObject({ changeId: null })
     expect(edits(note).map((each) => [each.id, each.undoneBy])).toEqual([[typed.id, null], [erased.id, null]])
   })
 
@@ -714,8 +715,8 @@ describe("an undo that has been done", () => {
     const second = joined(note, page)
     await say(note, page, erase(3, 4))
     await second.leave()
-    const version = note.versions(yes)!.at(-1)!
-    await note.restore(version.id, PERSON, yes)
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
+    await note.restore(version.id, PERSON, yes, FROM_THE_START)
     // These words have the ids the first restore gave them, which only that restore's record says are the old ones.
     const back = await Page.open(note)
     const leaving = joined(note, back)
@@ -723,10 +724,10 @@ describe("an undo that has been done", () => {
     await leaving.leave()
     const again = edits(note).at(-1)!
     expect(again.kind).toBe("edit")
-    await note.restore(version.id, PERSON, yes)
+    await note.restore(version.id, PERSON, yes, FROM_THE_START)
     expect(await words(note)).toBe("one two")
 
-    expect(await note.undo(again.id, PERSON, yes)).toMatchObject({ changeId: null, left: [] })
+    expect(await note.undo(again.id, PERSON, yes, FROM_THE_START)).toMatchObject({ changeId: null, left: [] })
     expect(await words(note)).toBe("one two")
   })
 })
@@ -826,8 +827,8 @@ describe("when something fails", () => {
     // Its first byte is a shape this gateway knows, and the rest is not one.
     const spoil = db.prepare("UPDATE human_note_records SET record = x'01ffffff' WHERE change_id = ?")
     spoil.run(saved.id)
-    expect(await note.undo(erased.id, PERSON, yes)).toEqual({ refused: "unrecorded", version: expect.any(String) })
-    expect(await note.undo(saved.id, PERSON, yes)).toBeUndefined()
+    expect(await note.undo(erased.id, PERSON, yes, FROM_THE_START)).toEqual({ refused: "unrecorded", version: expect.any(String) })
+    expect(await note.undo(saved.id, PERSON, yes, FROM_THE_START)).toBeUndefined()
     expect(await words(note)).toBe("world!")
     expect(typed.undoable).toBe(true)
   })
@@ -840,7 +841,7 @@ describe("when something fails", () => {
     db.prepare("UPDATE human_note_records SET size = ? WHERE change_id = ?").run(65 * 1024 * 1024, change.id)
     const asked = vi.fn()
     faults.takes = (message) => void (message.kind === "undo" && asked())
-    expect(await note.undo(change.id, PERSON, yes)).toEqual({ refused: "large", version: expect.any(String) })
+    expect(await note.undo(change.id, PERSON, yes, FROM_THE_START)).toEqual({ refused: "large", version: expect.any(String) })
     expect(asked).not.toHaveBeenCalled()
   })
 
@@ -849,12 +850,12 @@ describe("when something fails", () => {
     await say(note, page, type("morning "))
     await pass(11 * MINUTE)
     await say(note, page, type("evening"))
-    const version = note.versions(yes)!.at(-1)!
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
     brokenRecorder()
-    await note.restore(version.id, PERSON, yes)
+    await note.restore(version.id, PERSON, yes, FROM_THE_START)
     const restored = edits(note).at(-1)!
     expect(restored).toMatchObject({ kind: "restore", undoable: false, version: expect.any(String) })
-    await note.restore(restored.version!, PERSON, yes)
+    await note.restore(restored.version!, PERSON, yes, FROM_THE_START)
     expect(await words(note)).toBe("morning evening")
   })
 
@@ -871,7 +872,7 @@ describe("when something fails", () => {
     const since = "2001"
     expect(edits(note, since).map((change) => change.version)).toEqual([null, null])
     expect(await note.undo(typed.id, PERSON, yes, since)).toEqual({ refused: "unrecorded", version: null })
-    expect(await note.undo(typed.id, PERSON, yes)).toEqual({ refused: "unrecorded", version: lost.version })
+    expect(await note.undo(typed.id, PERSON, yes, FROM_THE_START)).toEqual({ refused: "unrecorded", version: lost.version })
     db.prepare("UPDATE human_note_records SET size = ?").run(65 * 1024 * 1024)
     db.prepare("DELETE FROM human_note_records WHERE change_id = ?").run(lost.id)
     expect(await note.undo(typed.id, PERSON, yes, since)).toEqual({ refused: "large", version: null })
@@ -991,7 +992,7 @@ describe("what is left behind", () => {
     await pass(1500)
     expect(db.prepare("SELECT count(*) FROM human_note_changes WHERE note_id = ? AND kind = 'late'").pluck().get(id)).toBe(0)
     const theirs = edits(note).find((change) => change.by === "user:2")
-    if (theirs) await note.undo(theirs.id, OTHER, yes)
+    if (theirs) await note.undo(theirs.id, OTHER, yes, FROM_THE_START)
     const doc = await loaded(note)
     expect(textOf(doc, "second").toString()).toBe(" world")
   })
@@ -1037,8 +1038,8 @@ describe("what is left behind", () => {
       blocks(doc).delete("second")
       children(doc, "note").delete(1, 1)
     }))
-    const version = note.versions(yes)!.at(-1)!
-    expect(await note.restore(version.id, PERSON, yes)).toHaveProperty("changeId")
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
+    expect(await note.restore(version.id, PERSON, yes, FROM_THE_START)).toHaveProperty("changeId")
     const list = blocks(await loaded(note)).get("second")!.get("prop:list") as Y.Array<string>
     expect(list.length).toBe(130_000)
   })
@@ -1049,9 +1050,9 @@ describe("what is left behind", () => {
     await pass(11 * MINUTE)
     await say(note, page, type(" bad"))
     await pass(250)
-    const version = note.versions(yes)!.at(-1)!
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
     await close(note)
-    await note.restore(version.id, OTHER, yes)
+    await note.restore(version.id, OTHER, yes, FROM_THE_START)
     expect(db.prepare("SELECT updated_by FROM human_notes WHERE id = ?").pluck().get(id)).toBe("user:2")
   })
 })
