@@ -5,11 +5,13 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import type { ServerResponse } from "node:http";
 import { NAMED_SESSION_HEADER } from "../../mcp/identity.js";
+import { wireHeader } from "../../shared/wire-names.js";
 import { makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
 
 /**
  * The gateway's token with a session's id beside it is what a session's shell holds, so a chat started that way is an
- * agent's: its first message does not go to the title model, whatever authority the call has.
+ * agent's, and one an app's page says it starts is the app's: neither first message goes to the title model, whatever
+ * authority the call has.
  */
 
 const startTitleGeneration = vi.hoisted(() => vi.fn(() => Promise.resolve()));
@@ -91,6 +93,11 @@ describe("POST /api/sessions and the title model", () => {
     markSession(db, caller.id, "private-dept");
     const id = await start({ ...OPERATOR, [NAMED_SESSION_HEADER]: caller.id });
     expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(id)).toEqual(["private-dept"]);
+    expect(startTitleGeneration).not.toHaveBeenCalled();
+  });
+
+  it("is not called for a chat an app's page starts with the operator's sign-in", async () => {
+    await start({ ...OPERATOR, [wireHeader("caller-kind")]: "page" });
     expect(startTitleGeneration).not.toHaveBeenCalled();
   });
 

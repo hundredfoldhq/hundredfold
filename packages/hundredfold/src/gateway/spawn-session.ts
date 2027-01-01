@@ -76,6 +76,8 @@ export interface SpawnSessionInput {
    * authority, but the chat it starts is agent-started: nobody typed its first message.
    */
   agentStarted?: boolean;
+  /** An app's page asked for this start with the operator's sign-in: the chat it starts keeps its name, like any app chat. */
+  fromAppPage?: boolean;
   /** Usage-limit mode for the new session (shared/session-fallback-config.ts); default: inherited from the parent. */
   fallbackMode?: unknown;
   /** The engine and model this session falls back to at a usage limit (`{ engine, model }`); default: the parent's when it passes its fallback on, else the config's chain. */
@@ -318,14 +320,19 @@ function startFirstTurn(
   return { ok: true, session, dispatched: true };
 }
 
+/** The operator's own start of a chat of their own: no agent, app, parent session or other door made it for them. */
+function startedByHand(input: SpawnSessionInput): boolean {
+  return input.operatorCaller === true && !input.agentStarted && !input.fromAppPage && !input.parentSessionId && !input.provenance;
+}
+
 /**
  * A chat the operator starts by hand is named from its first message by a short model call (sessions/title-generation.ts),
- * started beside the turn and never awaited. Left out: a chat that was given a title, a child or agent-started session
- * (nobody reads its name in a list the way they read their own chats), and a chat whose words stay private (held, a
- * person's own employee, or carrying a private mark from the start), which never leave for a third party.
+ * started beside the turn and never awaited. Left out: a chat that was given a title, one not started by hand (nobody
+ * reads its name in a list the way they read their own chats), and a chat whose words stay private (held, a person's own
+ * employee, or carrying a private mark from the start), which never leave for a third party.
  */
 function nameFromFirstMessage(context: ApiContext, session: Session, input: FirstMessageInput): void {
-  if (input.operatorCaller !== true || input.agentStarted || input.title || input.parentSessionId || input.provenance) return;
+  if (!startedByHand(input) || input.title) return;
   if (isRawEngineCommand(session.engine, input.prompt)) return;
   if (isHeldSession(session.id) || employeeStanding(initDb(), session.employee).kind === "personal") return;
   if (boardsOfSession(initDb(), session.id).length > 0) return;
