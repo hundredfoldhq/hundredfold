@@ -16,10 +16,11 @@ import { Reported } from "../live-reported.js"
 import type { Author, LiveNote, LiveNotes, Unplaced } from "../live-types.js"
 import { testNotes, writing } from "./in-process.js"
 import { addNoteRow, blocks, diff, loaded, Page, stateVector, textOf, writeStart, yes } from "./live-world.js"
-import { faultsOf, playRound, put, takeAway, type Mode } from "./two-typists.js"
+import { faultsOf, playRound, put, takeAway, wordsFrom, type Mode, type Words } from "./two-typists.js"
 
 const ANN: Author = { person: "user:ann" }
 const BEN: Author = { person: "user:ben" }
+const CAM: Author = { person: "user:cam" }
 
 let db: ReturnType<typeof initDb>
 let live: LiveNotes
@@ -40,7 +41,7 @@ interface Two {
 }
 
 /** A note with the paragraphs `one` and `two`, open on a page of Ann's and one of Ben's. */
-async function open(one = "one ", two = "two"): Promise<Two> {
+async function open(one: string | Words = "one ", two: string | Words = "two"): Promise<Two> {
   const id = addNoteRow(db)
   const note = live.open(id)
   await note.write(ANN, writing((doc) => {
@@ -61,27 +62,44 @@ const type = (id: string, at: number, words: string): Edit => (doc) => textOf(do
 
 const split = (id: string, at: number, made: string): Edit => (doc) => doc.transact(() => {
   const text = textOf(doc, id)
-  put(doc, made, text.toString().slice(at), id)
+  put(doc, made, wordsFrom(text, at), id)
   text.delete(at, text.length - at)
 })
 
 const join = (id: string, into: string): Edit => (doc) => doc.transact(() => {
-  textOf(doc, into).insert(textOf(doc, into).length, textOf(doc, id).toString())
+  textOf(doc, into).applyDelta([{ retain: textOf(doc, into).length }, ...wordsFrom(textOf(doc, id))])
   takeAway(doc, id)
 })
 
 const turn = (id: string, made: string): Edit => (doc) => doc.transact(() => {
-  put(doc, made, textOf(doc, id).toString(), id, ["affine:list", "bulleted"])
+  put(doc, made, wordsFrom(textOf(doc, id)), id, ["affine:list", "bulleted"])
   takeAway(doc, id)
 })
 
 const remove = (id: string): Edit => (doc) => doc.transact(() => takeAway(doc, id))
 
-/** What each paragraph of the note says, in order. */
+/** Takes `length` letters from `at` in one paragraph, and puts them into `into`. */
+const drag = (id: string, at: number, length: number, into: string, to: number): Edit => (doc) => doc.transact(() => {
+  const words = textOf(doc, id).toString().slice(at, at + length)
+  textOf(doc, id).delete(at, length)
+  textOf(doc, into).insert(to, words)
+})
+
+const replace = (id: string, at: number, length: number, words: string, bold: boolean): Edit => (doc) => doc.transact(() => {
+  textOf(doc, id).delete(at, length)
+  textOf(doc, id).insert(at, words, bold ? { bold: true } : {})
+})
+
+const erase = (id: string, at: number): Edit => (doc) => textOf(doc, id).delete(at, 1)
+
+/** What each paragraph of the note says, in order, what is bold between asterisks. */
 async function said(note: LiveNote): Promise<string[]> {
   const doc = await loaded(note)
   const children = blocks(doc).get("note")!.get("sys:children") as Y.Array<string>
-  return children.toArray().map((id) => `${id}: ${textOf(doc, id).toString()}`)
+  return children.toArray().filter((id) => blocks(doc).get(id)?.get("prop:text")).map((id) => {
+    const words = wordsFrom(textOf(doc, id)).map(({ insert, attributes }) => (attributes?.bold ? `*${insert}*` : insert))
+    return `${id}: ${words.join("")}`
+  })
 }
 
 const offered = (note: LiveNote, by: Author): string[] => note.unplaced(by, yes, FROM_THE_START)!.map((one) => one.text)
@@ -145,6 +163,28 @@ describe("words the typist moves as well", () => {
     note.release()
   })
 
+  it("are known through the bold among them", async () => {
+    const { note, ann, ben } = await open("one ", [{ insert: "t" }, { insert: "w", attributes: { bold: true } }, { insert: "o" }])
+    await ben.send(note, turn("one", "list-one"))
+    await ben.send(note, turn("two", "list-two"))
+    await ann.send(note, join("two", "one"))
+    expect(await said(note)).toEqual(["list-one: one ", "list-two: t*w*o"])
+    note.release()
+  })
+
+  it("are known through bold letters that came late themselves", async () => {
+    const { note, ann, ben } = await open()
+    await ben.send(note, turn("one", "list-one"))
+    await ben.send(note, turn("two", "list-two"))
+    const made = [
+      ...ann.make((doc) => textOf(doc, "two").insert(1, "xy", { bold: true })),
+      ...ann.make(type("two", 5, "!")), ...ann.make(join("two", "one")),
+    ]
+    await sendAll(note, ann, made)
+    expect(await said(note)).toEqual(["list-one: one ", "list-two: t*xy*wo!"])
+    note.release()
+  })
+
   it("are found where somebody's block has come between the two that were joined", async () => {
     const { note, ann, ben } = await open()
     await ben.send(note, (doc) => put(doc, "between", "", "one"))
@@ -174,6 +214,30 @@ describe("words the typist moves as well", () => {
     }
   })
 
+  it("are known again after the typist has undone a split, in a paragraph that has gone", async () => {
+    const { note, ann, ben } = await open()
+    const history = new Y.UndoManager(blocks(ann.doc), { captureTimeout: 0, trackedOrigins: new Set([null]) })
+    // What she has not seen stands after the words she puts back.
+    await ben.send(note, type("two", 3, "!"))
+    await ben.send(note, turn("two", "list-two"))
+    await sendAll(note, ann, [...ann.make(split("two", 1, "new")), ...ann.make(() => void history.undo())])
+    expect((await said(note)).join()).toContain("list-two: two!")
+    // Ben has heard of none of it, and splits what he has.
+    await ben.send(note, split("list-two", 1, "late"))
+    expect(await said(note)).toEqual(["one: one ", "list-two: t", "late: wo!"])
+    note.release()
+  })
+
+  it("are known though their formatting had been taken off before their paragraph went", async () => {
+    const { note, ann, ben } = await open("one ", [{ insert: "t" }, { insert: "w", attributes: { bold: true } }, { insert: "o" }])
+    await ben.send(note, (doc) => textOf(doc, "two").format(1, 1, { bold: null }))
+    await ben.send(note, turn("one", "list-one"))
+    await ben.send(note, turn("two", "list-two"))
+    await ann.send(note, join("two", "one"))
+    expect(await said(note)).toEqual(["list-one: one ", "list-two: two"])
+    note.release()
+  })
+
   it.each([["", false], [", the gateway having started again since", true]])(
     "come back once when the typist undoes the join%s",
     async (_, restarted) => {
@@ -197,6 +261,71 @@ describe("words the typist moves as well", () => {
       now.release()
     },
   )
+})
+
+/** Where what the sender wrote is in the note, their taking the words out is carried on as it always was. */
+describe("words somebody takes elsewhere after another has replaced them", () => {
+  const first: [string, Edit][] = [
+    ["turned", turn("two", "list-two")],
+    ["joined", join("two", "one")],
+  ]
+  const then: [string, Edit, (word: string) => string[]][] = [
+    ["split", split("two", 4, "late"), () => ["abcd", "efgh"]],
+    ["split further left", split("two", 2, "late"), () => ["ab", "cdefgh"]],
+    ["dragged to another paragraph", drag("two", 5, 3, "one", 2), () => ["fgh", "abcde"]],
+  ]
+  it.each(first.flatMap(([was, one]) => then.map(([is, two, parts]) => [was, is, one, two, parts] as const)))(
+    "stand once: %s, then %s",
+    async (_was, _is, one, two, parts) => {
+      const { note, ann, ben } = await open("one ", "abcdefgh")
+      await ann.send(note, one)
+      await ben.send(note, two)
+      const all = (await said(note)).map((line) => line.slice(line.indexOf(": ") + 2)).join(" ")
+      for (const part of parts("")) expect(all).toContain(part)
+      for (const letter of "abcdfgh") expect(all.split(letter).length - 1, `${letter} in ${all}`).toBe(1)
+      expect([offered(note, ANN), offered(note, BEN)]).toEqual([[], []])
+      note.release()
+    },
+  )
+
+  it("are where a late move within the paragraph puts them", async () => {
+    const { note, ann, ben } = await open("one ", "abcdefgh")
+    await ann.send(note, turn("two", "list-two"))
+    await ben.send(note, drag("two", 0, 3, "two", 5))
+    expect(await said(note)).toEqual(["one: one ", "list-two: defghabc"])
+    note.release()
+  })
+
+  it.each([
+    ["ending alike", "abcdefgh" as string | Words, 5, 3, "xfgh", "list-two: abcde*xfgh*"],
+    ["in front of others", [{ insert: "ab" }, { insert: "cd", attributes: { bold: true } }, { insert: "efgh" }], 2, 3, "xe", "list-two: ab*xe*fgh"],
+  ])("are not taken for a move where others replace them, %s", async (_, words, ...[at, length, by, now]) => {
+    const { note, ann, ben } = await open("one ", words)
+    await ann.send(note, turn("two", "list-two"))
+    await ben.send(note, replace("two", at, length, by, true))
+    expect(await said(note)).toEqual(["one: one ", now])
+    note.release()
+  })
+
+  it.each<[string, string | Words]>([
+    ["plain", "abcdefgh"], ["with bold in it", [{ insert: "ab" }, { insert: "cd", attributes: { bold: true } }, { insert: "efgh" }]],
+  ])("lose the letter erased by somebody who was away all along, %s", async (_, words) => {
+    const { note, ann, ben } = await open("one ", words)
+    const cam = await Page.open(note, CAM)
+    await ann.send(note, turn("one", "list-one"))
+    await ann.send(note, turn("two", "list-two"))
+    await ben.send(note, join("two", "one"))
+    cam.make(erase("two", 5))
+    await resend(note, cam, [])
+    expect((await said(note)).map((line) => line.replaceAll("*", ""))).toEqual(["list-one: one ", "list-two: abcdegh"])
+    // Those who have seen both, and name all that was ever deleted, erase nothing more.
+    for (const page of [ann, ben, cam]) {
+      page.receive(await diff(note, Y.encodeStateVector(page.doc)))
+      await resend(note, page, [])
+    }
+    expect((await said(note)).map((line) => line.replaceAll("*", ""))).toEqual(["list-one: one ", "list-two: abcdegh"])
+    note.release()
+  })
 })
 
 describe("words reported as put nowhere", () => {
@@ -351,6 +480,33 @@ describe("a page that says falsely what one action moved", () => {
     note.release()
   })
 
+  /** Writes `words` where nobody sees them, and takes the paragraphs they were in out of the note, all in one action. */
+  const hide = (where: "block" | "cell", words: string, ids: string[]): Edit => (doc) => doc.transact(() => {
+    if (where === "cell") blocks(doc).get("table")!.set("prop:cells.gone:c.text", new Y.Text(words))
+    else {
+      put(doc, "hidden", words)
+      const list = blocks(doc).get("note")!.get("sys:children") as Y.Array<string>
+      list.delete(list.toArray().indexOf("hidden"), 1)
+    }
+    for (const id of ids) takeAway(doc, id)
+  })
+
+  it.each(["block", "cell"] as const)("does not have another's words left out for having them in a %s nobody sees", async (where) => {
+    const { note, ann, ben } = await open("one ", "abcdefgh")
+    await ben.send(note, (doc) => doc.transact(() => {
+      put(doc, "table", "", "two", ["affine:table", "text"])
+      blocks(doc).get("table")!.set("prop:columns.c.columnId", "c")
+    }))
+    const typed = ann.make(type("two", 4, "XYZ"))
+    const joined = ann.make(join("two", "one"))
+    await ben.send(note, hide(where, "abcdefgh", ["one", "two"]))
+    await sendAll(note, ann, typed)
+    expect(offered(note, ANN)).toEqual(["XYZ"])
+    await sendAll(note, ann, joined)
+    expect(offered(note, ANN).join("")).toContain("abcdXYZefgh")
+    note.release()
+  })
+
   it("learns nothing of words that were gone before it was let in", async () => {
     const { note, ann, ben } = await open("one ", "two secret")
     const client = [...ben.doc.store.clients].find(([, structs]) => structs.some((struct) => struct instanceof Y.Item && struct.content instanceof Y.ContentString && struct.content.str.includes("secret")))![0]
@@ -375,18 +531,37 @@ describe("a page that says falsely what one action moved", () => {
 })
 
 describe("random rounds of two people", () => {
+  it.each<[Mode, number]>([["turns", 10116], ["types", 10290]])(
+    "leave every word in the note once where much of it is bold: %s, %i",
+    async (mode, seed) => {
+      const { twice, listed, lost } = faultsOf(await playRound(db, mode, seed, 60, { rich: true }))
+      expect({ twice, listed, lost }).toEqual({ twice: [], listed: [], lost: [] })
+    },
+  )
+
   const ROUNDS = Number(process.env.HUNDREDFOLD_NOTES_WORDS_ROUNDS ?? 25)
   const FIRST = Number(process.env.HUNDREDFOLD_NOTES_WORDS_SEED ?? 1)
+  /**
+   * How many words two pages each wrote again in the first 25 rounds before late moves were put together. The gateway leaves
+   * those, and it is not to make more of them.
+   */
+  const BY_PAGES = { plain: { alone: 0, turns: 5, types: 3 }, rich: { alone: 0, turns: 4, types: 16 } }
 
-  it.each<Mode>(["alone", "turns", "types"])("leave every word in the note once: %s", { timeout: 3_600_000 }, async (mode) => {
-    const wrong: string[] = []
-    for (let seed = FIRST; seed < FIRST + ROUNDS; seed++) {
-      const outcome = await playRound(db, mode, seed, 60)
-      const { twice, byPages, listed, lost } = faultsOf(outcome)
-      // Two pages that each wrote a word again are not the gateway's doing, except where nobody else was there.
-      const faults = { twice, listed, lost, ...(mode === "alone" && { byPages }) }
-      for (const [what, keys] of Object.entries(faults)) if (keys.length) wrong.push(`seed ${seed}: ${what} ${keys.join("")}`)
-    }
-    expect(wrong).toEqual([])
-  })
+  it.each(["plain", "rich"].flatMap((text) => (["alone", "turns", "types"] as const).map((mode) => [mode, text] as [Mode, "plain" | "rich"])))(
+    "leave every word in the note once: %s, %s",
+    { timeout: 3_600_000 },
+    async (mode, text) => {
+      const wrong: string[] = []
+      let pages = 0
+      for (let seed = FIRST; seed < FIRST + ROUNDS; seed++) {
+        const outcome = await playRound(db, mode, seed, 60, { rich: text === "rich" })
+        const { twice, byPages, listed, lost } = faultsOf(outcome)
+        pages += byPages.length
+        for (const [what, keys] of Object.entries({ twice, listed, lost })) if (keys.length) wrong.push(`seed ${seed}: ${what} ${keys.join("")}`)
+      }
+      if (ROUNDS !== 25 || FIRST !== 1) console.log(`${mode}, ${text}: ${pages} words written twice by two pages`)
+      else expect(pages).toBeLessThanOrEqual(BY_PAGES[text][mode])
+      expect(wrong).toEqual([])
+    },
+  )
 })

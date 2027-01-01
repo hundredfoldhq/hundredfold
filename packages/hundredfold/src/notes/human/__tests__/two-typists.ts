@@ -52,8 +52,27 @@ const textOf = (doc: Y.Doc, id: string): Y.Text => blocks(doc).get(id)!.get("pro
 const texts = (doc: Y.Doc): string[] =>
   blocks(doc).has("note") ? kids(doc, "note").toArray().filter((id) => blocks(doc).get(id)?.get("prop:text") instanceof Y.Text) : []
 
+export type Words = { insert: string; attributes?: Record<string, unknown> }[]
+
+/** What a text says from `at` on, with its formatting, as the editor copies it. */
+export function wordsFrom(text: Y.Text, at = 0): Words {
+  let past = 0
+  return (text.toDelta() as Words).flatMap(({ insert, attributes }) => {
+    const words = insert.slice(Math.max(0, at - past))
+    past += insert.length
+    return words ? [{ insert: words, ...(attributes && { attributes }) }] : []
+  })
+}
+
+function textWith(words: string | Words): Y.Text {
+  if (typeof words === "string") return new Y.Text(words)
+  const text = new Y.Text()
+  text.applyDelta(words)
+  return text
+}
+
 /** A block with `words`, directly after `after`, as the editor places what a split or a change of kind makes. */
-export function put(doc: Y.Doc, id: string, words: string, after?: string, kind?: [flavour: string, type: string]): void {
+export function put(doc: Y.Doc, id: string, words: string | Words, after?: string, kind?: [flavour: string, type: string]): void {
   const like = after === undefined ? undefined : blocks(doc).get(after)
   const [flavour, type] = kind ?? [String(like?.get("sys:flavour") ?? "affine:paragraph"), String(like?.get("prop:type") ?? "text")]
   const block: Block = new Y.Map<unknown>()
@@ -61,7 +80,7 @@ export function put(doc: Y.Doc, id: string, words: string, after?: string, kind?
   block.set("sys:flavour", flavour)
   block.set("prop:type", type)
   block.set("sys:children", new Y.Array<string>())
-  block.set("prop:text", new Y.Text(words))
+  block.set("prop:text", textWith(words))
   blocks(doc).set(id, block)
   const list = kids(doc, "note")
   const at = after === undefined ? -1 : list.toArray().indexOf(after)
@@ -115,6 +134,8 @@ class Editor {
   private held: Uint8Array[] = []
   private sent = 0
   private inbox: Uint8Array[] = []
+  /** It has heard something since it made what is not confirmed. */
+  private heard = false
   private connection?: Listener
   private unlisten = (): void => {}
   connected = false
@@ -154,10 +175,15 @@ class Editor {
     else this.history.undo()
   }
 
-  /** Connects: what was not confirmed goes again one by one, and then whatever either side still lacks. */
-  async connect(note: LiveNote): Promise<void> {
+  /**
+   * Connects: what was not confirmed goes again one by one, and then whatever either side still lacks. `loaded`: the page
+   * was closed meanwhile and has its document but not its updates, so that all it did goes in the answer to the sync. Not
+   * where it has heard something since: words typed into what that took away are then in the updates alone.
+   */
+  async connect(note: LiveNote, loaded = false): Promise<void> {
     this.cut()
     this.inbox = []
+    if (loaded && !this.heard) this.held = []
     this.connection = { changed: (update, from) => void (from !== this.connection && this.inbox.push(update)) }
     this.unlisten = note.listen(this.connection, this.by)
     this.connected = true
@@ -183,13 +209,16 @@ class Editor {
 
   hear(): void {
     const update = this.inbox.shift()
-    if (update) Y.applyUpdate(this.doc, update, "gateway")
+    if (!update) return
+    Y.applyUpdate(this.doc, update, "gateway")
+    this.heard ||= this.held.length > 0
   }
 
   /** The gateway says that what it was sent is safe. */
   confirmed(): void {
     this.held = this.held.slice(this.sent)
     this.sent = 0
+    this.heard &&= this.held.length > 0
   }
 
   get waiting(): boolean {
@@ -214,7 +243,10 @@ class Round {
   private made = 0
   private seq = 0
 
-  constructor(private readonly db: Database, private readonly mode: Mode, seed: number, private readonly spy?: Spy) {
+  constructor(
+    private readonly db: Database, private readonly mode: Mode, seed: number,
+    private readonly spy?: Spy, private readonly rich = false,
+  ) {
     this.rng = random(seed)
     this.noteId = addNoteRow(db)
     const next = (): number => ++this.seq
@@ -222,10 +254,14 @@ class Round {
     this.other = new Editor("other", { person: "user:ben" }, this.acts, next)
     // Which of two writers' words come first where both wrote goes by their numbers, so these are the seed's too.
     for (const page of [this.typist, this.other]) page.doc.clientID = 1 + this.rng.below(2 ** 31 - 2)
+    const writers = random(seed + 1_000_003)
+    this.writer = () => 1 + writers.below(2 ** 31 - 2)
   }
 
+  private readonly writer: () => number
+
   private open(): void {
-    this.live = testNotes(this.db, {}, this.helpers)
+    this.live = testNotes(this.db, { writer: this.writer }, this.helpers)
     this.note = this.live.open(this.noteId)
   }
 
@@ -235,12 +271,23 @@ class Round {
     if (!texts(page.doc).length) page.act("add", () => put(page.doc, this.newId(), ""))
     const text = textOf(page.doc, this.rng.one(texts(page.doc)))
     let at = this.rng.below(text.length + 1)
+    const marks = this.rich && this.rng.below(3) === 0 ? { bold: true } : undefined
     for (let n = this.rng.below(4); n >= 0; n--) {
       const key = String.fromCharCode(FIRST_KEY + this.typed.length)
       this.typed.push(key)
-      page.act("type", () => text.insert(at++, key))
+      page.act("type", () => text.insert(at++, key, marks))
       this.log.push(`${page.name} types ${key}`)
     }
+  }
+
+  private erase(page: Editor): void {
+    const ids = texts(page.doc).filter((id) => textOf(page.doc, id).length)
+    if (!ids.length) return
+    const text = textOf(page.doc, this.rng.one(ids))
+    const at = this.rng.below(text.length)
+    const gone = text.toString().slice(at, at + 1 + this.rng.below(2))
+    page.act("erase", () => text.delete(at, gone.length))
+    this.log.push(`${page.name} erases ${gone}`)
   }
 
   private split(page: Editor): void {
@@ -251,7 +298,7 @@ class Round {
     const at = this.rng.below(words.length + 1)
     const fresh = this.newId()
     page.act("split", () => {
-      put(page.doc, fresh, words.slice(at), id)
+      put(page.doc, fresh, wordsFrom(textOf(page.doc, id), at), id)
       textOf(page.doc, id).delete(at, words.length - at)
     })
     this.log.push(`${page.name} splits ${id} at ${at} of ${words} into ${fresh}`)
@@ -263,7 +310,8 @@ class Round {
     const at = 1 + this.rng.below(ids.length - 1)
     const [first, second] = [ids[at - 1]!, ids[at]!]
     page.act("join", () => {
-      textOf(page.doc, first).insert(textOf(page.doc, first).length, textOf(page.doc, second).toString())
+      const text = textOf(page.doc, first)
+      text.applyDelta([{ retain: text.length }, ...wordsFrom(textOf(page.doc, second))])
       takeAway(page.doc, second)
     })
     this.log.push(`${page.name} joins ${second} into ${first}`)
@@ -276,7 +324,7 @@ class Round {
     const fresh = this.newId()
     const list = blocks(page.doc).get(id)!.get("sys:flavour") === "affine:list"
     page.act("turn", () => {
-      put(page.doc, fresh, textOf(page.doc, id).toString(), id, list ? ["affine:paragraph", "text"] : ["affine:list", "bulleted"])
+      put(page.doc, fresh, wordsFrom(textOf(page.doc, id)), id, list ? ["affine:paragraph", "text"] : ["affine:list", "bulleted"])
       takeAway(page.doc, id)
     })
     this.log.push(`${page.name} turns ${id} into ${fresh}`)
@@ -297,7 +345,7 @@ class Round {
   }
 
   private async cut(page: Editor): Promise<void> {
-    if (!page.connected) return page.connect(this.note)
+    if (!page.connected) return page.connect(this.note, this.rich && this.rng.below(2) === 0)
     page.cut()
     this.log.push(`${page.name} is cut off`)
   }
@@ -316,7 +364,7 @@ class Round {
   }
 
   private steps(): Step[] {
-    const { typist, other, mode } = this
+    const { typist, other, mode, rich } = this
     const shared = mode !== "alone"
     return [
       [10, () => this.type(typist)],
@@ -334,6 +382,8 @@ class Round {
       [2, () => other.confirmed()],
       [1, () => this.cut(typist)],
       [1, () => this.cut(other)],
+      [rich ? 3 : 0, () => this.erase(typist)],
+      [rich && shared ? 1.5 : 0, () => this.erase(other)],
       [0.2, () => this.killHelper()],
       [0.3, () => this.restart()],
     ]
@@ -389,8 +439,10 @@ class Round {
 /** Told after each step what was done, for following one key. */
 export type Spy = (done: string[], note: LiveNote, acts: readonly Act[]) => Promise<void>
 
-export const playRound = (db: Database, mode: Mode, seed: number, length = 120, spy?: Spy): Promise<Outcome> =>
-  new Round(db, mode, seed, spy).play(length)
+/** `rich`: some of the words are bold, both erase letters, and a page may have been closed while it was away. */
+export const playRound = (
+  db: Database, mode: Mode, seed: number, length = 120, { spy, rich }: { spy?: Spy; rich?: boolean } = {},
+): Promise<Outcome> => new Round(db, mode, seed, spy, rich).play(length)
 
 export interface Faults {
   /** Keys the note holds more than once, where the gateway wrote one of the copies. */
@@ -401,6 +453,8 @@ export interface Faults {
   listed: string[]
   /** Keys in no place at all that nobody took out. */
   lost: string[]
+  /** Keys somebody erased, and nothing put back, that are there all the same. Some are: see `forward.ts`. */
+  standing: string[]
   /** Keys rightly offered back: the note holds them nowhere. Not a fault, but there should be few. */
   offered: string[]
 }
@@ -417,6 +471,12 @@ function takenOutBy(acts: readonly Act[], key: string): boolean {
   return [...last.values()].some(({ plus, minus }) => minus > plus)
 }
 
+/** Whether `key` was erased by somebody as one letter, and no undo or redo has touched it. */
+const erased = (acts: readonly Act[], key: string): boolean => {
+  const about = acts.filter((act) => act.key === key)
+  return about.some(({ label }) => label === "erase") && !about.some(({ label }) => label === "undo" || label === "redo")
+}
+
 export function faultsOf({ typed, copies, listed, acts }: Outcome): Faults {
   const shown = (key: string): Copy[] => (copies.get(key) ?? []).filter((copy) => copy.shown)
   const doubled = typed.filter((key) => shown(key).length > 1)
@@ -424,6 +484,7 @@ export function faultsOf({ typed, copies, listed, acts }: Outcome): Faults {
     twice: doubled.filter((key) => shown(key).some((copy) => copy.gateway)),
     byPages: doubled.filter((key) => shown(key).every((copy) => !copy.gateway)),
     listed: typed.filter((key) => listed.has(key) && shown(key).length > 0),
+    standing: typed.filter((key) => shown(key).length > 0 && erased(acts, key)),
     offered: typed.filter((key) => listed.has(key) && !copies.has(key)),
     lost: typed.filter((key) => !copies.has(key) && !listed.has(key) && !takenOutBy(acts, key)),
   }
