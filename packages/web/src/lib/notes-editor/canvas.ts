@@ -9,18 +9,16 @@ import { ConnectorTool } from '@blocksuite/affine/gfx/connector'
 import { NoteTool } from '@blocksuite/affine/gfx/note'
 import { PanTool } from '@blocksuite/affine/gfx/pointer'
 import { ShapeTool } from '@blocksuite/affine/gfx/shape'
-import { ConnectorMode, DefaultTheme, LineWidth, ShapeStyle, type ShapeName } from '@blocksuite/affine/model'
+import { ConnectorMode, LineWidth, ShapeStyle, type ShapeName } from '@blocksuite/affine/model'
 import { focusTextModel } from '@blocksuite/affine/rich-text'
 import { EditPropsStore } from '@blocksuite/affine/shared/services'
 import type { BlockStdScope } from '@blocksuite/affine/std'
 import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
 import { effect } from '@preact/signals-core'
+import { CANVAS_INKS, type CanvasColour } from './canvas-inks'
 
 export type ShapeKind = 'rect' | 'ellipse' | 'diamond'
 export type CanvasTool = 'select' | 'hand' | 'card' | 'shape' | 'arrow' | 'pen' | 'eraser' | 'frame'
-/** The few colours of our palette a new shape, arrow or stroke may have. */
-export const CANVAS_COLOURS = ['grey', 'blue', 'green', 'yellow', 'red'] as const
-export type CanvasColour = (typeof CANVAS_COLOURS)[number]
 export const PEN_WIDTHS = [LineWidth.Two, LineWidth.Six, LineWidth.Twelve] as const
 
 export interface CanvasState {
@@ -56,13 +54,12 @@ const TOOL_NAMES: Record<string, CanvasTool> = {
 
 const SHAPES: ShapeKind[] = ['rect', 'ellipse', 'diamond']
 
-const paletteName = (colour: CanvasColour) => (colour.charAt(0).toUpperCase() + colour.slice(1)) as 'Grey'
-
 /** What is drawn next takes these, whatever the editor would have given it. */
 function record(std: BlockStdScope, colour: CanvasColour, penWidth: number): void {
   const props = std.get(EditPropsStore)
-  const value = DefaultTheme.StrokeColorShortMap[paletteName(colour)]
-  for (const shape of SHAPES) props.recordLastProps(`shape:${shape}`, { fillColor: value, strokeColor: value, filled: false, shapeStyle: ShapeStyle.General })
+  const value = CANVAS_INKS[colour]
+  // No fill, so that what is shown under the pointer is the outline that will be drawn.
+  for (const shape of SHAPES) props.recordLastProps(`shape:${shape}`, { fillColor: 'transparent', strokeColor: value, filled: false, shapeStyle: ShapeStyle.General })
   props.recordLastProps('connector', { stroke: value, mode: ConnectorMode.Curve })
   props.recordLastProps('brush', { color: value, lineWidth: penWidth as LineWidth })
 }

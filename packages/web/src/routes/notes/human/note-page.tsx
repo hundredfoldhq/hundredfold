@@ -330,8 +330,8 @@ function Agents({ session, view, data, state, canvas }: BodyProps) {
 
 /** The canvas's bar, once there is a canvas to work. */
 function Tools({ view, state, canvas }: BodyProps) {
-  const controls = canvas && state.drawn ? state.editor?.canvas : undefined
-  return controls ? <CanvasBar controls={controls} readOnly={readOnlyIn(view)} /> : null
+  const editor = canvas && state.drawn ? state.editor : null
+  return editor?.canvas ? <CanvasBar editor={{ ...editor, canvas: editor.canvas }} readOnly={readOnlyIn(view)} /> : null
 }
 
 function Body(props: BodyProps) {

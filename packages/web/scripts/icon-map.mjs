@@ -76,7 +76,7 @@ export const ICON_MAP = {
   Focus: "crosshair",
   Folder: "folder",
   FolderOpen: "folder-open",
-  Frame: "selection",
+  FrameCorners: "frame-corners",
   FlowArrow: "flow-arrow",
   Gauge: "gauge",
   GitBranch: "git-branch",

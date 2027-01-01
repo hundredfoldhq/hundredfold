@@ -1,9 +1,11 @@
 // The canvas's tools, colour, pen width and zoom (contracts/screens.md, "The canvas"), in one quiet row.
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
-import { Circle, Diamond, Eraser, FlowArrow, Frame, Hand, Minus, MousePointer, Pencil, Plus, Square, StickyNote, ZoomFit } from "@/components/ui/icon"
+import { Circle, Diamond, Eraser, FlowArrow, FrameCorners, Hand, Minus, MousePointer, Pencil, Plus, Redo2, Undo2, Square, StickyNote, ZoomFit } from "@/components/ui/icon"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { NoteEditor } from "@/lib/notes-editor"
+import { CANVAS_INKS } from "@/lib/notes-editor/canvas-inks"
+import { useIsDark } from "../note-shell"
 import { cn } from "@/lib/utils"
 
 type Controls = NonNullable<NoteEditor["canvas"]>
@@ -21,7 +23,7 @@ const TOOLS: Array<{ tool: Tool; name: string; key: string; icon: ReactNode; dra
   { tool: "arrow", name: "Arrow", key: "C", icon: <FlowArrow size={20} aria-hidden />, draws: true },
   { tool: "pen", name: "Pen", key: "P", icon: <Pencil size={20} aria-hidden />, draws: true },
   { tool: "eraser", name: "Eraser", key: "E", icon: <Eraser size={20} aria-hidden />, draws: true },
-  { tool: "frame", name: "Frame", key: "F", icon: <Frame size={20} aria-hidden />, draws: true },
+  { tool: "frame", name: "Frame", key: "F", icon: <FrameCorners size={20} aria-hidden />, draws: true },
 ]
 
 const SHAPES: Array<{ shape: State["shape"]; name: string; icon: ReactNode }> = [
@@ -30,65 +32,69 @@ const SHAPES: Array<{ shape: State["shape"]; name: string; icon: ReactNode }> = 
   { shape: "diamond", name: "Diamond", icon: <Diamond size={20} aria-hidden /> },
 ]
 
-const COLOURS: Array<{ colour: State["colour"]; name: string; token: string }> = [
-  { colour: "grey", name: "Grey", token: "var(--text-tertiary)" },
-  { colour: "blue", name: "Blue", token: "var(--viz-series-1)" },
-  { colour: "green", name: "Green", token: "var(--viz-series-6)" },
-  { colour: "yellow", name: "Yellow", token: "var(--viz-series-4)" },
-  { colour: "red", name: "Red", token: "var(--danger)" },
+const COLOURS: Array<{ colour: State["colour"]; name: string }> = [
+  { colour: "grey", name: "Grey" },
+  { colour: "blue", name: "Blue" },
+  { colour: "green", name: "Green" },
+  { colour: "yellow", name: "Yellow" },
+  { colour: "red", name: "Red" },
 ]
 
 const WIDTHS = [{ width: 2, name: "Thin" }, { width: 6, name: "Medium" }, { width: 12, name: "Thick" }]
 
-interface OneProps {
+interface OneProps extends Omit<ComponentProps<typeof Button>, "aria-label"> {
   label: string
   keys?: string
   chosen?: boolean
-  onPress(): void
-  children: ReactNode
 }
 
-function One({ label, keys, chosen, onPress, children }: OneProps) {
-  return (
-    <Button variant="ghost" size="icon" aria-label={label} title={keys ? `${label} (${keys})` : label} aria-keyshortcuts={keys} aria-pressed={chosen} onClick={onPress} className={cn("size-11 md:size-11", chosen && CHOSEN)}>
-      {children}
-    </Button>
-  )
+function One({ label, keys, chosen, className, ...props }: OneProps) {
+  return <Button variant="ghost" size="icon" aria-label={label} title={keys ? `${label} (${keys})` : label} aria-keyshortcuts={keys} aria-pressed={chosen} className={cn("size-11 md:size-11", chosen && CHOSEN, className)} {...props} />
 }
 
-const colourOf = (colour: State["colour"]) => COLOURS.find((one) => one.colour === colour)!.token
-
-/** What the chosen tool draws with, in a small menu. */
+/** What the pressed tool draws with. */
 function Options({ state, controls }: { state: State; controls: Controls }) {
+  const theme = useIsDark() ? "dark" : "light"
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Colour and kind" title="Colour and kind" className="size-11 md:size-11">
-          <span aria-hidden className="block size-4 rounded-full border border-[var(--separator-opaque)]" style={{ background: colourOf(state.colour) }} />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent aria-label="Colour and kind" side="top" className="flex w-auto flex-col gap-1 p-2">
-        {state.tool === "shape" && (
-          <div role="group" aria-label="Shape" className="flex gap-1">
-            {SHAPES.map((one) => <One key={one.shape} label={one.name} chosen={state.shape === one.shape} onPress={() => controls.setShape(one.shape)}>{one.icon}</One>)}
-          </div>
-        )}
-        {state.tool === "pen" && (
-          <div role="group" aria-label="Pen width" className="flex gap-1">
-            {WIDTHS.map((one) => (
-              <One key={one.width} label={one.name} chosen={state.penWidth === one.width} onPress={() => controls.setPenWidth(one.width)}>
-                <span aria-hidden className="block w-5 rounded-full bg-current" style={{ height: one.width }} />
-              </One>
-            ))}
-          </div>
-        )}
-        <div role="group" aria-label="Colour" className="flex gap-1">
-          {COLOURS.map((one) => (
-            <One key={one.colour} label={one.name} chosen={state.colour === one.colour} onPress={() => controls.setColour(one.colour)}>
-              <span aria-hidden className="block size-5 rounded-full" style={{ background: one.token }} />
+    <>
+      {state.tool === "shape" && (
+        <div role="group" aria-label="Shape" className="flex gap-1">
+          {SHAPES.map((one) => <One key={one.shape} label={one.name} chosen={state.shape === one.shape} onClick={() => controls.setShape(one.shape)}>{one.icon}</One>)}
+        </div>
+      )}
+      {state.tool === "pen" && (
+        <div role="group" aria-label="Pen width" className="flex gap-1">
+          {WIDTHS.map((one) => (
+            <One key={one.width} label={one.name} chosen={state.penWidth === one.width} onClick={() => controls.setPenWidth(one.width)}>
+              <span aria-hidden className="block w-5 rounded-full bg-current" style={{ height: one.width }} />
             </One>
           ))}
         </div>
+      )}
+      <div role="group" aria-label="Colour" className="flex gap-1">
+        {COLOURS.map((one) => (
+          <One key={one.colour} label={one.name} chosen={state.colour === one.colour} onClick={() => controls.setColour(one.colour)}>
+            <span aria-hidden className="block size-5 rounded-full" style={{ background: CANVAS_INKS[one.colour][theme] }} />
+          </One>
+        ))}
+      </div>
+    </>
+  )
+}
+
+const HAS_OPTIONS: Tool[] = ["shape", "arrow", "pen"]
+
+/** One tool. Pressing one that draws in a colour also opens what it draws with, above it, and the row stays as it is. */
+function Pick({ one, state, controls }: { one: (typeof TOOLS)[number]; state: State; controls: Controls }) {
+  const button = (
+    <One label={one.name} keys={one.key} chosen={state.tool === one.tool} onClick={() => controls.choose(one.tool)}>{one.icon}</One>
+  )
+  if (!HAS_OPTIONS.includes(one.tool)) return button
+  return (
+    <Popover>
+      <PopoverTrigger asChild>{button}</PopoverTrigger>
+      <PopoverContent aria-label={`${one.name}: colour and kind`} side="top" className="flex w-auto flex-col gap-1 p-2">
+        <Options state={state} controls={controls} />
       </PopoverContent>
     </Popover>
   )
@@ -102,20 +108,38 @@ function useCanvas(controls: Controls): State {
 
 const Between = () => <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-[var(--separator)]" />
 
-export function CanvasBar({ controls, readOnly }: { controls: Controls; readOnly: boolean }) {
+/** Undo and redo, greyed where there is nothing to do. */
+function History({ editor }: { editor: NoteEditor }) {
+  const read = () => ({ undo: editor.canUndo(), redo: editor.canRedo() })
+  const [can, setCan] = useState(read)
+  useEffect(() => {
+    setCan(read())
+    return editor.onHistory(() => setCan(read()))
+    // `read` asks the editor anew each time.
+  }, [editor])
+  return (
+    <>
+      <Between />
+      <One label="Undo" disabled={!can.undo} onClick={() => editor.undo()}><Undo2 size={20} aria-hidden /></One>
+      <One label="Redo" disabled={!can.redo} onClick={() => editor.redo()}><Redo2 size={20} aria-hidden /></One>
+    </>
+  )
+}
+
+export function CanvasBar({ editor, readOnly }: { editor: NoteEditor & { canvas: Controls }; readOnly: boolean }) {
+  const controls = editor.canvas
   const state = useCanvas(controls)
   const tools = TOOLS.filter((one) => !readOnly || !one.draws)
-  const drawsWith = !readOnly && (state.tool === "shape" || state.tool === "arrow" || state.tool === "pen")
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3">
       <div role="toolbar" aria-label="Canvas tools" data-note-canvas-bar className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[var(--radius-lg)] border border-[var(--separator)] bg-[var(--bg)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-overlay)]">
-        {tools.map((one) => <One key={one.tool} label={one.name} keys={one.key} chosen={state.tool === one.tool} onPress={() => controls.choose(one.tool)}>{one.icon}</One>)}
-        {drawsWith && <Options state={state} controls={controls} />}
+        {tools.map((one) => <Pick key={one.tool} one={one} state={state} controls={controls} />)}
+        {!readOnly && <History editor={editor} />}
         <Between />
-        <One label="Zoom out" onPress={() => controls.zoomBy(1 / 1.25)}><Minus size={20} aria-hidden /></One>
+        <One label="Zoom out" onClick={() => controls.zoomBy(1 / 1.25)}><Minus size={20} aria-hidden /></One>
         <span data-note-zoom className="min-w-11 text-center text-[length:var(--text-caption1)] tabular-nums text-[var(--text-secondary)]">{Math.round(state.zoom * 100)}%</span>
-        <One label="Zoom in" onPress={() => controls.zoomBy(1.25)}><Plus size={20} aria-hidden /></One>
-        <One label="Fit everything" onPress={() => controls.fit()}><ZoomFit size={20} aria-hidden /></One>
+        <One label="Zoom in" onClick={() => controls.zoomBy(1.25)}><Plus size={20} aria-hidden /></One>
+        <One label="Fit everything" onClick={() => controls.fit()}><ZoomFit size={20} aria-hidden /></One>
       </div>
     </div>
   )

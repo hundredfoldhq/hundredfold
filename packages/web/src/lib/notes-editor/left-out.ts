@@ -13,10 +13,10 @@
  * stored file, loose text, and a choice of canvas face. Each is taken off here, and no group is made by any route.
  */
 import { AttachmentEmbedConfigIdentifier } from '@blocksuite/affine/blocks/attachment'
-import { DefaultTool, EdgelessCRUDExtension } from '@blocksuite/affine/blocks/surface'
+import { DefaultTool, EdgelessCRUDExtension, EdgelessCRUDIdentifier } from '@blocksuite/affine/blocks/surface'
 import { ViewExtensionProvider, type ViewExtensionContext } from '@blocksuite/affine/ext-loader'
 import { createIdentifierFromConstructor } from '@blocksuite/affine/global/di'
-import { ToolbarModuleExtension } from '@blocksuite/affine/shared/services'
+import { ThemeProvider, ToolbarModuleExtension, type ToolbarContext } from '@blocksuite/affine/shared/services'
 import { BlockFlavourIdentifier, StdIdentifier, type BlockStdScope } from '@blocksuite/affine/std'
 import { BaseTool } from '@blocksuite/affine/std/gfx'
 import { InlineMarkdownExtension, InlineSpecExtension } from '@blocksuite/affine/std/inline'
@@ -24,6 +24,7 @@ import type { ExtensionType } from '@blocksuite/affine/store'
 import { SlashMenuExtension } from '@blocksuite/affine/widgets/slash-menu'
 import { css, html, type CSSResult, type LitElement } from 'lit'
 import { z } from 'zod'
+import { CANVAS_INKS } from './canvas-inks'
 
 const FORMATS = ['latex', 'reference', 'footnote', 'mention']
 
@@ -46,7 +47,8 @@ const replaceMathsShortcut: ExtensionType = {
 /**
  * Toolbar actions that lead to a part left out: a group, a link to another document, a database, a link turned
  * into a card or an embed, a stored file shown embedded, a picture turned into a file card (whose way back is the
- * embedded view), and the choice of canvas face, of which there is one. An override with the same id and
+ * embedded view), and the choice of canvas face, of which there is one. And what the canvas's bar over a selection
+ * does not offer: it has colour, kind, words, arrow, lock, duplicate, front or back, and delete. An override with the same id and
  * `when: false` takes each off.
  */
 const OFF_TOOLBARS: Record<string, { id: string; actions?: string[] }[]> = {
@@ -57,23 +59,53 @@ const OFF_TOOLBARS: Record<string, { id: string; actions?: string[] }[]> = {
   'affine:attachment': [{ id: 'b.conversions' }],
   'affine:surface:attachment': [{ id: 'b.conversions' }],
   // Anything selected on the canvas.
-  'affine:surface:*': [{ id: 'c.add-group' }, { id: 'd.conversions' }, { id: 'Z.a.selection', actions: ['b.create-group'] }],
-  // A frame shown on the page, which is a part a note does not have.
-  'affine:surface:frame': [{ id: 'a.insert-into-page' }],
-  'affine:surface:shape': [{ id: 'g.text-a.font' }],
-  'affine:surface:connector': [{ id: 'g.text-a.font' }],
+  'affine:surface:*': [{ id: 'b.add-frame' }, { id: 'c.add-group' }, { id: 'd.alignment' }, { id: 'd.conversions' }, { id: 'Z.a.selection' }, { id: 'a.clipboard', actions: ['copy', 'reload'] }],
+  // A card: how it looks and how large it is drawn are ours.
+  'affine:surface:note': [{ id: 'a.show-in' }, { id: 'b.display-in-page' }, { id: 'd.style' }, { id: 'e.slicer' }, { id: 'f.auto-height' }, { id: 'g.scale' }],
+  // A frame shown on the page, which is a part a note does not have. It has no colour of its own here.
+  'affine:surface:frame': [{ id: 'a.insert-into-page' }, { id: 'b.ungroup' }, { id: 'c.color-picker' }],
+  'affine:surface:shape': [{ id: 'd.style' }, { id: 'g.text-a.font' }],
+  'affine:surface:connector': [{ id: 'b.style' }, { id: 'g.text-a.font' }],
 }
 
 const off = (id: string) => ({ id, when: false, run: () => {} })
 
-const toolbarsWithoutThem: ExtensionType[] = Object.entries(OFF_TOOLBARS).map(([flavour, actions]) =>
-  ToolbarModuleExtension({
+/** Where the editor's bar picks a colour from its own many, ours picks from the few: the action, and what it sets. */
+const COLOUR_ACTIONS: Record<string, { id: string; prop: string }> = {
+  'affine:surface:shape': { id: 'e.color', prop: 'strokeColor' },
+  'affine:surface:connector': { id: 'a.stroke-color', prop: 'stroke' },
+  'affine:surface:brush': { id: 'b.color-picker', prop: 'color' },
+}
+
+function paint(ctx: ToolbarContext, prop: string, ink: { light: string; dark: string }): void {
+  const crud = ctx.std.get(EdgelessCRUDIdentifier)
+  ctx.std.store.captureSync()
+  for (const { id } of ctx.getSurfaceModels()) crud.updateElement(id, { [prop]: ink })
+}
+
+const swatches = (ctx: ToolbarContext, prop: string) => {
+  const theme = ctx.std.get(ThemeProvider).theme === 'dark' ? 'dark' : 'light'
+  return html`<div role="group" aria-label="Colour" style="display:flex">${Object.entries(CANVAS_INKS).map(
+    ([name, ink]) => html`<editor-icon-button aria-label=${name.charAt(0).toUpperCase() + name.slice(1)} .tooltip=${name.charAt(0).toUpperCase() + name.slice(1)} @click=${() => paint(ctx, prop, ink)}>
+      <span style="display:block;width:16px;height:16px;border-radius:50%;background:${ink[theme]}"></span>
+    </editor-icon-button>`,
+  )}</div>`
+}
+
+const toolbarFlavours = [...new Set([...Object.keys(OFF_TOOLBARS), ...Object.keys(COLOUR_ACTIONS)])]
+
+const toolbarsWithoutThem: ExtensionType[] = toolbarFlavours.map((flavour) => {
+  const colour = COLOUR_ACTIONS[flavour]
+  return ToolbarModuleExtension({
     id: BlockFlavourIdentifier(`custom:${flavour}`),
     config: {
-      actions: actions.map(({ id, actions }) => (actions ? { id, actions: actions.map(off) } : off(id))),
+      actions: [
+        ...(OFF_TOOLBARS[flavour] ?? []).map(({ id, actions }) => (actions ? { id, actions: actions.map(off) } : off(id))),
+        ...(colour ? [{ id: colour.id, content: (ctx: ToolbarContext) => swatches(ctx, colour.prop) }] : []),
+      ],
     },
-  }),
-)
+  })
+})
 
 /**
  * No stored file is shown embedded: each is a card to download, whatever the note says of it. Without this a PDF,
