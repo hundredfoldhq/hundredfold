@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranscriptOpen, type OpenAnchor } from '@/components/chat/transcript-open'
 import { watchScrollCause, type ScrollCause } from './scroll-cause'
-import { distanceFromBottom, followAfterScroll, shouldFollow, STICK_THRESHOLD_PX, unreadDelta } from './stick-geometry'
+import { climbAfter, distanceFromBottom, followAfterScroll, offersJump, shouldFollow, STICK_THRESHOLD_PX, unreadDelta } from './stick-geometry'
 
 /**
  * Stick-to-bottom for the chat thread.
@@ -233,8 +233,7 @@ export function useStickToBottom({
       // check would detach a live stream there.
       const prevDist = prevDistRef.current
       const movedAway = dist > prevDist
-      const climbed = Math.max(0, climbRef.current + prevTopRef.current - el.scrollTop)
-      climbRef.current = dist < 1 ? 0 : climbed
+      climbRef.current = climbAfter(climbRef.current, followRef.current, prevTopRef.current, el.scrollTop, dist)
       record(el)
       if (animatingRef.current) {
         // Our own smooth scroll only ever closes the gap to the bottom. Reaching
@@ -248,11 +247,8 @@ export function useStickToBottom({
         }
         animatingRef.current = false
       }
-      const follow = followAfterScroll(dist, prevDist, followRef.current, threshold, climbed)
-      // A follower's gap closes at the next pin; only a detached reader's is offered the arrow.
-      const showArrow = !follow && !shouldFollow(dist, threshold)
-      // Catching up by hand starts the climb afresh, as a pin does.
-      if (follow && !followRef.current) climbRef.current = 0
+      const follow = followAfterScroll(dist, prevDist, followRef.current, threshold, climbRef.current)
+      const showArrow = offersJump(follow, dist, threshold)
       followRef.current = follow
       if (follow) seenCountRef.current = messageCountRef.current
       if (uiRaf.current != null) cancelAnimationFrame(uiRaf.current)
@@ -306,7 +302,7 @@ export function useStickToBottom({
     const node = elRef.current
     if (!node) return
     if (mayPin()) pin(node)
-    else if (!followRef.current) setShowJump(!shouldFollow(distanceFromBottom(node), threshold))
+    else if (!followRef.current) setShowJump(offersJump(false, distanceFromBottom(node), threshold))
   }, [mayPin, threshold])
 
   // ── Viewport resize / mobile keyboard: re-pin when following (RO on the container). ──
