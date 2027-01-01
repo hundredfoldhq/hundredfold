@@ -10,6 +10,7 @@ import { logger } from "../../shared/logger.js"
 import { departmentScope } from "../../work-items/department-scope.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { appReader, mayActOnNote, reachableNotes, UNNAMED_AGENT } from "./access.js"
+import { appStart, appStartsOf } from "./app-starts.js"
 import { copy } from "./copy-routes.js"
 import { tellNoteChanged } from "./events.js"
 import { changes, dismiss, restoreVersion, undo, versions } from "./history-routes.js"
@@ -30,7 +31,7 @@ export type { NoteGateway }
 const TITLE_MAX = 500
 const FOLDER_MAX = 500
 
-type OnNote = "read" | "change" | "delete" | "restore" | "settings" | "changes" | "versions" | "copy"
+type OnNote = "read" | "change" | "delete" | "restore" | "settings" | "changes" | "versions" | "copy" | "appStart"
 /** What is asked about one thing that belongs to a note, which the address names as well. */
 type OnPart = "stop" | "letBack" | "share" | "unshare" | "undo" | "restoreVersion" | "dismiss"
 export type NoteRoute =
@@ -47,6 +48,7 @@ const WHOLE: ReadonlyArray<[method: string, path: string, kind: OnNote]> = [
   ["GET", "/api/human-notes/:id/changes", "changes"],
   ["GET", "/api/human-notes/:id/versions", "versions"],
   ["POST", "/api/human-notes/:id/copy", "copy"],
+  ["PUT", "/api/human-notes/:id/app-starts", "appStart"],
 ]
 
 const PARTS: ReadonlyArray<[method: string, path: string, kind: OnPart]> = [
@@ -171,6 +173,7 @@ async function read(ask: NoteAsk): Promise<void> {
   json(ask.res, {
     note: listed(ask, ask.noteId, held),
     ...text,
+    appStarts: appStartsOf(ask),
     // Whoever may edit may stop an agent here, so is told which are stopped.
     ...(held === "read" ? {} : { stopped: stopsOf(db, ask.noteId, operatorName) }),
     ...(held === "owner" ? { departments: departmentsOf(db, ask.noteId), people: peopleOf(db, ask.noteId, operatorName) } : {}),
@@ -306,6 +309,7 @@ const ON_NOTE: Record<OnNote | OnPart, NoteWork> = {
   changes,
   versions,
   copy,
+  appStart,
   stop: (ask, employee) => stops(ask, employee, true),
   letBack: (ask, employee) => stops(ask, employee, false),
   share,
