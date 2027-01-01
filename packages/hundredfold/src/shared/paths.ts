@@ -65,6 +65,8 @@ export const SESSIONS_DB = path.join(HUNDREDFOLD_HOME, "sessions", "registry.db"
 export const RESTART_RECORD_FILE = path.join(HUNDREDFOLD_HOME, "sessions", "restart-interrupted.jsonl");
 export const CRON_JOBS = path.join(HUNDREDFOLD_HOME, "cron", "jobs.json");
 export const CRON_RUNS = path.join(HUNDREDFOLD_HOME, "cron", "runs");
+/** The scheduled times already dealt with, for jobs that run when one was missed (cron/slot-store.ts). Kept out of `cron/`. */
+export const CRON_SLOTS = path.join(HUNDREDFOLD_HOME, "state", "cron-slots.json");
 export const ORG_DIR = path.join(HUNDREDFOLD_HOME, "org");
 export const SKILLS_DIR = path.join(HUNDREDFOLD_HOME, "skills");
 /** One folder per custom app. The gateway watches it, so nothing an app writes at run time belongs here. */
