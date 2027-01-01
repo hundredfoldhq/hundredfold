@@ -4,6 +4,8 @@ export interface FramePage {
   said: string[]
   /** Sends the app called `name` a message, as another page's script could. */
   tell(name: string, message: unknown): void
+  /** Gives the app called `name` the focus, as the dashboard does when its palette closes. */
+  give(name: string): void
 }
 
 declare global {

@@ -177,10 +177,10 @@ function heedFrame(frame: HTMLIFrameElement, person: Person, watch: PageWatch, g
  * Put in again, a frame has a new window and a new document, which no app code has run in: only such a one is given ports.
  * That drops the focus, which is the person's still if they were using it.
  */
-function putInAgain(seat: Seat, inUse: boolean): void {
+function putInAgain(seat: Seat, person: Person, inUse: boolean): void {
   const page = seat.page()
   page?.parentNode?.insertBefore(page, page.nextSibling)
-  if (inUse) seat.element.focus()
+  if (inUse) person.giveBack()
 }
 
 /** Not by its visibility: that takes the keyboard from somebody using an app that only starts again. */
@@ -252,7 +252,7 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     person.left()
     if (line.spent()) return window.removeEventListener('message', ready)
     watch.awaited()
-    putInAgain(seat, inUse)
+    putInAgain(seat, person, inUse)
   }
   const ready = (event: MessageEvent) => {
     const page = seat.page()?.contentWindow
