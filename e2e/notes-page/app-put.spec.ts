@@ -1,5 +1,9 @@
 /** Putting a custom app in a note: dragged from the rail between two lines, or from the `/` menu. */
+import fs from 'node:fs'
+import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
+import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
+import { noteTools } from './agent-tools'
 import { order, serveApps } from './app-notes'
 import { ID, open, standIn, type Sample } from './notes-page'
 
@@ -143,5 +147,55 @@ test('the / menu has the apps last, puts one below the line, and in place of an 
   await expect(entry('Rain log')).toBeVisible()
   await page.keyboard.press('Enter')
   await expect.poll(() => order(gateway).slice(0, 3)).toEqual([before[0], 'rain-log', before[1]])
+  await context.close()
+})
+
+test('an app an agent writes in the text runs in the open note by itself, and goes when the agent takes it out', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const folder = path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'apps', 'seed-count')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, 'app.tsx'), `import { React } from '@hundredfold/app'
+export const meta = { name: 'Seed count', version: '0.1.0' }
+export const Page = () => React.createElement('input', { 'aria-label': 'Packets' })
+export default Page
+`)
+  const { context, page, chat, errors } = await openApp(browser, { person: true })
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  const tab = page.locator('[data-note-tab]').filter({ visible: true })
+  await expect(tab).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tab.getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Seed list')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Count the packets.')
+  await expect(tab.locator('[data-note-saving]')).toHaveText('Saved')
+  const note = `people/${new URL(page.url()).pathname.split('/').at(-1)}.md`
+  const agent = noteTools(chat)
+  await agent.start()
+  const read = async () => {
+    const answer = await agent.call('read_note', { path: note })
+    expect(answer.refused, answer.text).toBe(false)
+    return JSON.parse(answer.text).note as { revision: string; body: string }
+  }
+  const save = async (change: { body: string } | { append: string }) => {
+    const answer = await agent.call('update_note', { path: note, expectedRevision: (await read()).revision, ...change })
+    expect(answer.refused, answer.text).toBe(false)
+  }
+  await save({ append: '```app\nseed-count\n```' })
+  const field = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame().getByLabel('Packets')
+  await expect(field).toBeVisible({ timeout: 20_000 })
+  await field.click()
+  await page.keyboard.type('12')
+  // What is written around it leaves it running, with what was typed in it.
+  await save({ append: 'Then order more.' })
+  await expect(tab.getByText('Then order more.')).toBeVisible()
+  await expect(field).toHaveValue('12')
+  const { body } = await read()
+  expect(body).toContain('```app\nseed-count\n```')
+  await save({ body: body.replace('```app\nseed-count\n```\n', '') })
+  await expect(tab.locator('iframe[data-app-frame]')).toHaveCount(0)
+  await expect(tab.getByText('Then order more.')).toBeVisible()
+  agent.stop()
+  expect(errors).toEqual([])
   await context.close()
 })
