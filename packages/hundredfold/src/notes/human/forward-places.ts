@@ -566,6 +566,15 @@ function besideNeighbours(places: Places, { origin, right }: Unit): Spot | null 
   return (origin && places.near(origin, "after")) || (right && places.near(right, "before")) || null
 }
 
+/** Where in a text that has gone `unit` belongs, asked of each such text only until it is known to have no such place. */
+function inGone(places: Places, unit: Unit, gone: Sequenced): Spot | null {
+  if (!unit.taken) return amongGone(places, unit, gone)
+  if (places.nowhere.has(gone)) return null
+  const spot = amongGone(places, unit, gone)
+  if (!spot) places.nowhere.add(gone)
+  return spot
+}
+
 /** Where `unit` belongs: `false` if it is where it should be, `null` if nowhere can be found. */
 export function destination(places: Places, unit: Unit): Spot | false | null {
   if (places.shown(unit.id)) {
@@ -575,9 +584,5 @@ export function destination(places: Places, unit: Unit): Spot | false | null {
     return false
   }
   const gone = places.goneHolding(unit.id)
-  if (!gone) return besideNeighbours(places, unit)
-  if (unit.taken && places.nowhere.has(gone)) return null
-  const spot = amongGone(places, unit, gone)
-  if (!spot && unit.taken) places.nowhere.add(gone)
-  return spot
+  return gone ? inGone(places, unit, gone) : besideNeighbours(places, unit)
 }
