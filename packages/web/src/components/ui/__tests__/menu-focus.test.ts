@@ -42,6 +42,16 @@ describe("returnFocusTo", () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it("takes focus back from a closing menu at once when asked to, so the next key reaches the trigger", async () => {
+    const { trigger, item } = page()
+    item.focus()
+
+    returnFocusTo(trigger, { atOnce: true })
+    await frames(3)
+
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it("leaves focus where something deliberate put it, such as a field an item focused", async () => {
     const { trigger, field } = page()
     field.focus()

@@ -10,18 +10,21 @@ const MAX_WAIT_FRAMES = 40
  * The surface is still in the page while it animates out, and focus stays inside it. A modal pulls focus to itself
  * only once the surface has gone, so this keeps looking until focus is on the body or on an ancestor of the trigger
  * (the dialog), or is anywhere else that is not the exiting surface.
+ *
+ * A menu asks for `atOnce`: focus still inside it as it starts to close is taken back then, so that a key pressed
+ * while it fades out reaches the trigger and can open it again.
  */
-export function returnFocusTo(trigger: HTMLElement | null) {
+export function returnFocusTo(trigger: HTMLElement | null, { atOnce = false }: { atOnce?: boolean } = {}) {
   let frames = 0
   const look = () => {
     if (!trigger?.isConnected) return
     const active = document.activeElement
     const adrift = !active || active === document.body || (active !== trigger && active.contains(trigger))
-    if (adrift) {
+    const leaving = Boolean(active?.closest("[data-menu-surface]"))
+    if (adrift || (leaving && atOnce)) {
       trigger.focus({ preventScroll: true })
       return
     }
-    const leaving = Boolean(active.closest("[data-menu-surface]"))
     if (leaving && frames++ < MAX_WAIT_FRAMES) requestAnimationFrame(look)
   }
   requestAnimationFrame(look)
