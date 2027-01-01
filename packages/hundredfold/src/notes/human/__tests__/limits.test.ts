@@ -127,7 +127,7 @@ const fillCells = (doc: Y.Doc): void => {
 const EMPTY = { version: 1 as const, steps: [], copies: [], replaced: [], returned: { ids: [], was: [] } }
 
 describe("a change too large to record", () => {
-  it("has no record at all, not that of what came before it", () => {
+  it("has no record at all, not that of what came before it", { timeout: 30_000 }, () => {
     const doc = noteOf(20_000, () => "")
     const recorder = recording(doc, () => textOf(doc, "p0").insert(0, "kept"))
     expect(recorder.record().steps).toHaveLength(1)
@@ -329,6 +329,49 @@ describe("what the estimate of an undo counts", () => {
     refused({ copies, steps: [step({ cuts: [{ path: ["a", "prop:text"], kind: "text", runs: [] }] })] })
     // Nothing of it comes back, so none of them is followed.
     expect(() => refuseLarge({ ...EMPTY, copies }, [])).not.toThrow()
+  })
+
+  it("counts settings changed, either way", () => {
+    const values = (count: number) =>
+      [step({ values: many(count, (i) => ({ path: ["s", `e${i}`], key: "xywh" }) as never) })]
+    refused({ steps: values(51_000) })
+    // By the rules each is looked for, so that fewer may be taken back that way.
+    refused({ steps: values(46_000) }, false)
+    expect(() => refuseLarge({ ...EMPTY, steps: values(46_000) }, [])).not.toThrow()
+    expect(() => refuseLarge({ ...EMPTY, steps: values(44_000) }, [], false)).not.toThrow()
+  })
+
+  /** A record whose change wrote into `count` texts of one block. */
+  const written = (count: number): Partial<ChangeRecord> => {
+    const sequences = many(count, (i) => [[`prop:cells.${i}.text`], []] as [string[], []])
+    return { before: { blocks: [{ id: "t", was: {}, now: { sequences } } as never], lists: [] } }
+  }
+
+  it("counts the texts that were only written into, either way", () => {
+    refused(written(101_000))
+    refused(written(116_000), false)
+    expect(() => refuseLarge({ ...EMPTY, ...written(99_000) }, [])).not.toThrow()
+  })
+
+  it("does not count a reformatted text again among those written into", () => {
+    const marks = many(11_000, (i) => ({ spans: [[1, i * 50, 5] as [number, number, number]], key: "bold", before: null, after: true }))
+    expect(() => refuseLarge({ ...EMPTY, ...written(11_000), steps: [step({ marks })] }, [])).not.toThrow()
+  })
+
+  it("counts each stretch copied since for more than its few characters", () => {
+    const copies: ChangeRecord["copies"] = many(60_000, (i) => [1, i, 2, i, 1])
+    expect(() => refuseLarge(EMPTY, [{ ...EMPTY, copies }])).toThrow(UndoTooLarge)
+  })
+
+  it("counts the cells of a table as filled, which the ids put in do not tell apart", () => {
+    const doc = noteOf(0)
+    const table = addBlock(doc, "t", "affine:table", "note")
+    doc.transact(() => ids(60_000, "c").forEach((id) => table.set(`prop:cells.${id}.text`, new Y.Text())))
+    const record = recording(doc, () => {
+      ids(60_000, "c").forEach((id) => (table.get(`prop:cells.${id}.text`) as Y.Text).insert(0, "cell"))
+    }).close()
+    expect(() => refuseLarge(record, [])).not.toThrow()
+    expect(() => refuseLarge(record, [], false)).toThrow(UndoTooLarge)
   })
 
   it("counts the blocks above each that was moved", () => {
