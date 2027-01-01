@@ -71,15 +71,18 @@ function useHistory(id: string) {
 /** How often at most the rows are worded again while the note is typed into. */
 const REWORD_MS = 500
 
-/** Goes up when the note has changed. */
-function useEdits(doc: Y.Doc): number {
+/**
+ * Goes up when the note's lines have changed: which there are, or their order. The rows' words go by nothing else in it,
+ * so typing in a line words none of them again, however long the history. `read` holds the lines they were worded from.
+ */
+function useLineEdits(doc: Y.Doc, read: RefObject<string>): number {
   const [edits, setEdits] = useState(0)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const heard = () => {
       timer ??= setTimeout(() => {
         timer = undefined
-        setEdits((was) => was + 1)
+        if (inOrder(doc).join(" ") !== read.current) setEdits((was) => was + 1)
       }, REWORD_MS)
     }
     doc.on("update", heard)
@@ -87,16 +90,18 @@ function useEdits(doc: Y.Doc): number {
       clearTimeout(timer)
       doc.off("update", heard)
     }
-  }, [doc])
+  }, [doc, read])
   return edits
 }
 
 /** Each row is looked up in the note as it now is, once for each reading of either. */
 function useWords(doc: Y.Doc, synced: boolean, changes: readonly NoteChange[] | undefined): Words {
   const named = useEmployeeNamer()
-  const edits = useEdits(doc)
+  const read = useRef("")
+  const edits = useLineEdits(doc, read)
   const { found, order } = useMemo(() => {
     const order = inOrder(doc)
+    read.current = order.join(" ")
     const held = new Map<string, Touched>()
     const found = (of: readonly NoteChange[]) => {
       const key = of.map((change) => change.id).join(" ")

@@ -14,6 +14,12 @@ vi.mock("../api", async (original) => ({ ...await original<typeof import("../api
 vi.mock("@/routes/calendar/use-employee-namer", () => ({ useEmployeeNamer: () => (name: string) => name }))
 vi.mock("@/components/ui/employee-avatar", () => ({ EmployeeAvatar: () => null }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { operatorEmoji: "🦊" } }) }))
+/** How many times a row has been looked up in the note. */
+const looked = vi.hoisted(() => ({ times: 0 }))
+vi.mock("../marks", async (original) => {
+  const real = await original<typeof import("../marks")>()
+  return { ...real, touched: (...args: Parameters<typeof real.touched>) => (looked.times++, real.touched(...args)) }
+})
 
 const AT = new Date().toISOString()
 const change = (id: string, more: Partial<NoteChange> = {}): NoteChange => ({
@@ -38,6 +44,7 @@ function open(canEdit: boolean, viewing: HistoryShown["viewing"] = null) {
   )
   const drawn = render(page(true))
   return {
+    doc,
     /** The note has not arrived in the document, or now has. */
     arrived: (synced: boolean) => drawn.rerender(page(synced)),
     /** Something changed elsewhere, and everything of the notes is asked for again. */
@@ -95,6 +102,29 @@ describe("a note's history", () => {
     expect(document.querySelector("[data-change]")?.textContent).toContain("changed the note")
     history.arrived(true)
     await waitFor(() => expect(document.querySelector("[data-change]")?.textContent).toContain("removed 1 line"))
+  })
+
+  it("words no row again as a line is typed into, and does as a line is added", async () => {
+    const history = open(true)
+    const blocks = history.doc.getMap<Y.Map<unknown>>("blocks")
+    const under = new Y.Array<string>()
+    const block = (id: string, flavour: string, children = new Y.Array<string>()) =>
+      blocks.set(id, new Y.Map<unknown>([["sys:flavour", flavour], ["sys:children", children]]))
+    const line = (id: string) => {
+      block(id, "affine:paragraph")
+      under.push([id])
+    }
+    block("page", "affine:page", under)
+    line("one")
+    await screen.findByText("Ada Fox")
+    const typed = () => new Promise((done) => setTimeout(done, 700))
+    await typed()
+    const before = looked.times
+    blocks.get("one")!.set("prop:text", new Y.Text("beans"))
+    await typed()
+    expect(looked.times).toBe(before)
+    line("two")
+    await waitFor(() => expect(looked.times).toBeGreaterThan(before), SLOW)
   })
 
   it("stops saying a change was taken back once the history shows it standing again, and keeps the focus on its row", async () => {
