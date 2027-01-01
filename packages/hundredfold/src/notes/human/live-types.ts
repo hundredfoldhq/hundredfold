@@ -132,7 +132,8 @@ export type Applied =
  *
  * - `id`: a block or canvas element with an id outside letters, digits, `-` and `_`, or a shape the document may not have.
  * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored, or it is a
- *   page's update of more than 4 MB.
+ *   page's update of more than 4 MB. Or it is more than the helper has for one thing: an update, a save, an undo or a
+ *   restore that ended it by itself is refused for good as this.
  * - `worn`: it is from a new writer, and the note has had the 20,000 it may have. Making it smaller does not help: what
  *   helps is a copy of it (`copyContent`), which starts afresh. It can still be read and restored, and code and the pages
  *   that have written to it already still write.

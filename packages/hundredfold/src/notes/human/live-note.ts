@@ -5,7 +5,7 @@
 import type { Database } from "better-sqlite3"
 import { isDeepStrictEqual } from "node:util"
 import { logger } from "../../shared/logger.js"
-import { HEAP_HIGH, HelperDied, type HelperHost } from "./helper-host.js"
+import { HEAP_HIGH, HelperDied, type Ended, type HelperHost } from "./helper-host.js"
 import type { AppliedUpdate, Kept, Results, Seen, ToHelper } from "./helper-protocol.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
@@ -102,13 +102,19 @@ const READS = new Set<Sent>(["sync", "read", "words"])
 const CHANGES = new Set<Sent | "load">(["apply", "save", "undo", "restore", "tidy"])
 
 /**
+ * The ends that are the doing of the message at hand. Not a kill from outside, nor the gateway's patience running out,
+ * which a busy machine alone can do.
+ */
+const ITS_OWN = new Set<Ended>(["cpu", "memory", "crash"])
+/** What somebody asked for outright, which is refused for good where it ends the helper by itself. */
+const FOR_GOOD = new Set<Sent | "load">(["apply", "save", "undo", "restore"])
+
+/**
  * What a death at this kind of message refuses it with. Nothing where it is to be sent again. `theirs`: it counted
  * against whoever sent it, and what did so is refused for good, so that it is not sent, and counted, again.
  */
 function refusalAfter(kind: Sent | "load", theirs: boolean, attempt: number): Refusal | undefined {
-  if (kind === "apply") return theirs ? "unreadable" : "busy"
-  // Taking back and restoring are more than the helper has for one thing: a version is the way back.
-  if (kind === "undo" || kind === "restore") return "large"
+  if (theirs && FOR_GOOD.has(kind)) return "large"
   const once = kind === "load" || kind === "sync" || kind === "read"
   return !once || attempt > 1 ? "busy" : undefined
 }
@@ -324,7 +330,7 @@ export class Note {
       if (attempt < ATTEMPTS) return
       throw new Refused("busy")
     }
-    this.blame(kind, error.how === "slow" ? undefined : person, attempt, asker)
+    this.blame(kind, ITS_OWN.has(error.how) ? person : undefined, attempt, asker)
   }
 
   /** The helper no longer holds the note: what it was recording is over. */

@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
-import { HEAP_HIGH, WALL_MS } from "../helper-host.js"
+import { HEAP_HIGH, WALL_MS, type Ended } from "../helper-host.js"
 import { CPU_ALLOWANCE_MS, type ToHelper } from "../helper-protocol.js"
 import { GUARD, Guard } from "../live-guard.js"
 import { createLiveNotes, type Aftermath, type Author, type Listener, type LiveNote, type LiveNotes } from "../live.js"
@@ -64,7 +64,7 @@ async function connect(note: LiveNote, by: Author = PERSON): Promise<{ page: Pag
 }
 
 /** Ends the helper at every message of this kind about this note. */
-const endsAt = (kind: ToHelper["kind"], id: string, how: "crash" | "memory" | "slow" = "crash"): void => {
+const endsAt = (kind: ToHelper["kind"], id: string, how: Ended = "crash"): void => {
   faults.dies = (message) => (message.kind === kind && message.note === id ? { how } : undefined)
 }
 
@@ -112,13 +112,13 @@ describe("a helper that ends", () => {
     const sent = [paste, cut].map((update) => bad.note.apply(update, PERSON, { from: one.listener }))
     const other = two.page.send(good.note, type("fine "))
     // Refused for good, so that the page does not send it again.
-    expect(await Promise.all(sent)).toEqual([{ refused: "unreadable" }, { refused: "unreadable" }])
+    expect(await Promise.all(sent)).toEqual([{ refused: "large" }, { refused: "large" }])
     expect((await other)[0]).toHaveProperty("seq")
     expect(words(await loaded(bad.note))).toBe("original ")
     // Sent again all the same, in one, it ends the helper again: they may change nothing for a while, and still read.
     const again = await connect(bad.note)
     expect(await bad.note.apply(Y.mergeUpdates([paste, cut]), PERSON, { from: again.listener }))
-      .toEqual({ refused: "unreadable" })
+      .toEqual({ refused: "large" })
     faults = {}
     for (const { note } of [bad, good]) {
       const { page } = await connect(note)
@@ -149,7 +149,7 @@ describe("a helper that ends", () => {
       return { how: "crash", after: true }
     }
     const [update] = page.make(type("typed"))
-    expect(await note.apply(update, PERSON, { from: listener })).toEqual({ refused: "unreadable" })
+    expect(await note.apply(update, PERSON, { from: listener })).toEqual({ refused: "large" })
     const again = await connect(note)
     // The old helper's answer turns up once the new one is at work.
     const late = started.flatMap((helper) => helper.late)
@@ -180,7 +180,7 @@ describe("a helper that ends", () => {
       answers.push(await bad.note.apply(update, people[i], { from: listener }))
     }
     expect(answers).toEqual([
-      { refused: "unreadable" }, { refused: "unreadable" }, { refused: "closed" }, { refused: "closed" },
+      { refused: "large" }, { refused: "large" }, { refused: "closed" }, { refused: "closed" },
       { refused: "closed" },
     ])
     for (const { stopped } of connections.slice(3)) expect(stopped).toEqual(["closed"])
@@ -317,10 +317,10 @@ describe("somebody who keeps ending the helper", () => {
 
   it("may change nothing for longer each time, from the second, and starts over after a day", async () => {
     // Once is no more than that: what did it is refused for good, and no more of theirs is.
-    expect(await ends()).toEqual({ refused: "unreadable" })
+    expect(await ends()).toEqual({ refused: "large" })
     expect(await mayChange()).toBe(true)
     for (const wait of [first, second, third, third]) {
-      expect(await ends()).toEqual({ refused: "unreadable" })
+      expect(await ends()).toEqual({ refused: "large" })
       await pass(wait - 1_000)
       expect(await mayChange()).toBe(false)
       expect(await mayChange(person("2"))).toBe(true)
@@ -503,6 +503,43 @@ describe("shutting down", () => {
     expect(await first).toHaveProperty("seq")
     expect(await second).toEqual({ refused: "gone" })
     expect(words(onDisk(db, id))).toBe("before ")
+  })
+})
+
+describe("which ends are the doing of what was asked", () => {
+  it.each([
+    ["has taken all its processor time", "cpu", false, "large"],
+    ["has run out of memory that was not nearly full before", "memory", false, "large"],
+    ["has run out of a heap that others had filled", "memory", true, "busy"],
+    ["was ended for not answering in time", "slow", false, "busy"],
+    ["was stopped from outside", "killed", false, "busy"],
+  ] as const)("where the helper %s, answers an update, a save and an undo accordingly", async (_, how, full, why) => {
+    /** A note of its own for each, so that none closes, and whether its heap is to read as filled. */
+    const ending = async (kind: ToHelper["kind"]): Promise<LiveNote> => {
+      const { id, note } = await fresh(person("maker"))
+      await note.write(person("maker"), writing((doc) => ({ result: void type("words ")(doc) })), yes)
+      await pass(61_000)
+      faults.holds = () => (full ? HEAP_HIGH + 1 : 0)
+      await diff(note)
+      endsAt(kind, id, how)
+      return note
+    }
+
+    const updated = await ending("apply")
+    const { page, listener } = await connect(updated, person("a"))
+    const [update] = page.make(type("x"))
+    expect(await updated.apply(update, person("a"), { from: listener })).toEqual({ refused: why })
+    faults = {}
+
+    const saved = await ending("save")
+    expect(await saved.write(person("b"), writing((doc) => ({ result: void type("y")(doc) })), yes))
+      .toEqual({ refused: why })
+    faults = {}
+
+    const undone = await ending("undo")
+    const since = new Date(0).toISOString()
+    const [change] = undone.changes(yes, since)!
+    expect(await undone.undo(change.id, person("c"), yes, since)).toMatchObject({ refused: why })
   })
 })
 

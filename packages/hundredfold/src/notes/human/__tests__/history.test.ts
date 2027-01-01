@@ -338,7 +338,7 @@ describe("taking a change back", () => {
     joined(note, page)
     await say(note, page, type("words"))
     const [change] = edits(note)
-    faults.dies = (message) => (message.kind === "undo" ? { how: "slow" } : undefined)
+    faults.dies = (message) => (message.kind === "undo" ? { how: "cpu" } : undefined)
     const answer = await note.undo(change.id, PERSON, yes, FROM_THE_START)
     expect(answer).toEqual({ refused: "large", version: expect.any(String) })
     faults.dies = undefined

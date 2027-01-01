@@ -66,6 +66,12 @@ describe("the helper as a process", () => {
     })
   }, 60_000)
 
+  it("refuses for good code's write that takes all its processor time", async () => {
+    await withHelper(async (_live, open) => {
+      await expect(open().write(PERSON, { name: "spin" } as never, yes)).resolves.toEqual({ refused: "large" })
+    })
+  }, 60_000)
+
   it("is not ended at one note while the long answer about the note before is still on its way", async () => {
     const warn = vi.spyOn(logger, "warn")
     onTestFinished(() => warn.mockRestore())

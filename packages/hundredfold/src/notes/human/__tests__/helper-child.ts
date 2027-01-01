@@ -16,6 +16,11 @@ serve({
       environment: () => Object.keys(process.env).sort(),
       long: () => new Uint8Array(8_000_000),
     },
-    writes: WORKS.writes,
+    writes: {
+      ...WORKS.writes,
+      spin: () => {
+        for (;;) Math.random()
+      },
+    },
   },
 })

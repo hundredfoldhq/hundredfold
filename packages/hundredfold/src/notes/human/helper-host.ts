@@ -5,9 +5,7 @@
  */
 import { fork } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import {
-  CPU_ALLOWANCE_MS, HEAP_LIMIT_MB, type Answer, type FromHelper, type Kind, type ToHelper,
-} from "./helper-protocol.js"
+import { CPU_ALLOWANCE_MS, HEAP_LIMIT_MB, OUT_OF_TIME, type Answer, type FromHelper, type Kind, type ToHelper } from "./helper-protocol.js"
 
 /**
  * How long the oldest message may go unanswered: the net under the watchdog in the helper, and over twice the processor
@@ -17,8 +15,11 @@ export const WALL_MS = 45_000
 /** Past this the helper is told to drop notes, and a death for memory is nobody's doing. */
 export const HEAP_HIGH = (HEAP_LIMIT_MB / 2) * 1024 * 1024
 
-/** How a helper ended. `slow`: the gateway killed it for not answering. */
-export type Ended = "killed" | "memory" | "crash" | "slow"
+/**
+ * How a helper ended. `cpu`: it ended itself, one message having taken all its processor time. `slow`: the gateway
+ * killed it for not answering. `killed`: something else did.
+ */
+export type Ended = "cpu" | "killed" | "memory" | "crash" | "slow"
 
 /** One helper, as the host speaks to it. */
 export interface HelperLink {
@@ -69,7 +70,8 @@ export function forkHelper(
         })
         child.on("close", (_code, signal) => {
           if (/heap out of memory|Allocation failed/.test(noise)) return over("memory")
-          over(signal === "SIGKILL" ? "killed" : "crash")
+          if (signal !== "SIGKILL") return over("crash")
+          over(noise.includes(OUT_OF_TIME) ? "cpu" : "killed")
         })
       },
       kill: () => void child.kill("SIGKILL"),
