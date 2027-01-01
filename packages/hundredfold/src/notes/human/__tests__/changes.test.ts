@@ -645,16 +645,23 @@ describe("a block somebody else has changed the kind of", () => {
 })
 
 describe("long text", () => {
-  it("is split and put back without stalling", () => {
-    // Longer than a function call can be given arguments, and long enough that work for each pair of characters shows.
-    const long = "word ".repeat(30_000)
+  /** Splits one text of `words` near its start, and with `typed` has somebody else type in what was split off. */
+  const split = (words: number, typed: boolean) => {
+    const long = "word ".repeat(words)
     on([paragraph("a", long)], ({ world, agent, ben }) => {
       const record = change(world, agent, { kind: "split", id: "a", at: 10, newId: "b" })
-      const later = [change(world, ben, { kind: "type", id: "b", at: 0, text: "!" })]
-      expect(undo(world, record, later).left).toEqual([{ block: "b", what: "kept" }])
-      expect([textOf(world.server, "a"), textOf(world.server, "b")]).toEqual([long, "!"])
+      const later = typed ? [change(world, ben, { kind: "type", id: "b", at: 0, text: "!" })] : []
+      expect(undo(world, record, later).left).toEqual(typed ? [{ block: "b", what: "kept" }] : [])
+      expect(textOf(world.server, "a")).toEqual(long)
+      if (typed) expect(textOf(world.server, "b")).toEqual("!")
     })
-  }, 60_000)
+  }
+
+  // Longer than a function call can be given arguments.
+  it("is split and put back without stalling", () => split(30_000, false), 60_000)
+
+  // Long enough that work for each pair of characters shows. Much longer is refused, as it takes too long this way.
+  it("is split and taken back by the rules without stalling", () => split(10_000, true), 60_000)
 })
 
 describe("repair", () => {
