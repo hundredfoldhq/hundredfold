@@ -40,8 +40,8 @@ const AS_IT_WAS: Counting = {
   copy: (length) => length / 4,
   // As much as bringing it back: every text is gone to either way.
   reformatted: 1,
-  setting: 3,
-  written: 1.5,
+  setting: 3.5,
+  written: 1.8,
 }
 
 /** Taken back by the rules, something is done for each character: where it is now, and what has become of it. */
@@ -54,8 +54,8 @@ const BY_RULES: Counting = {
   copy: (length) => (length * 2) / 3,
   // Less to do than bringing it back, as it is still there.
   reformatted: 2 / 3,
-  setting: 3.3,
-  written: 1.3,
+  setting: 3.5,
+  written: 1.6,
 }
 
 /** A block to be moved is looked for, taken out and listed again. */

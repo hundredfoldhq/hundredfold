@@ -334,11 +334,10 @@ describe("what the estimate of an undo counts", () => {
   it("counts settings changed, either way", () => {
     const values = (count: number) =>
       [step({ values: many(count, (i) => ({ path: ["s", `e${i}`], key: "xywh" }) as never) })]
-    refused({ steps: values(51_000) })
-    // By the rules each is looked for, so that fewer may be taken back that way.
-    refused({ steps: values(46_000) }, false)
-    expect(() => refuseLarge({ ...EMPTY, steps: values(46_000) }, [])).not.toThrow()
-    expect(() => refuseLarge({ ...EMPTY, steps: values(44_000) }, [], false)).not.toThrow()
+    for (const asItWas of [true, false]) {
+      refused({ steps: values(44_000) }, asItWas)
+      expect(() => refuseLarge({ ...EMPTY, steps: values(42_000) }, [], asItWas)).not.toThrow()
+    }
   })
 
   /** A record whose change wrote into `count` texts of one block. */
@@ -348,14 +347,15 @@ describe("what the estimate of an undo counts", () => {
   }
 
   it("counts the texts that were only written into, either way", () => {
-    refused(written(101_000))
-    refused(written(116_000), false)
-    expect(() => refuseLarge({ ...EMPTY, ...written(99_000) }, [])).not.toThrow()
+    refused(written(85_000))
+    expect(() => refuseLarge({ ...EMPTY, ...written(82_000) }, [])).not.toThrow()
+    refused(written(95_000), false)
+    expect(() => refuseLarge({ ...EMPTY, ...written(92_000) }, [], false)).not.toThrow()
   })
 
   it("does not count a reformatted text again among those written into", () => {
-    const marks = many(11_000, (i) => ({ spans: [[1, i * 50, 5] as [number, number, number]], key: "bold", before: null, after: true }))
-    expect(() => refuseLarge({ ...EMPTY, ...written(11_000), steps: [step({ marks })] }, [])).not.toThrow()
+    const marks = many(12_000, (i) => ({ spans: [[1, i * 50, 5] as [number, number, number]], key: "bold", before: null, after: true }))
+    expect(() => refuseLarge({ ...EMPTY, ...written(12_000), steps: [step({ marks })] }, [])).not.toThrow()
   })
 
   it("counts each stretch copied since for more than its few characters", () => {
