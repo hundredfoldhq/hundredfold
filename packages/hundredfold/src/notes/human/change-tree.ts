@@ -114,14 +114,13 @@ export function indexFor(children: string[], place: Pick<Place, "prev" | "next">
 }
 
 /**
- * Lists `children` in `parent`, side by side, and answers with the new references. Those that go side by side are to
- * be listed in one call: a long list written an entry at a time takes far more memory than it holds.
+ * Lists `children` in `parent`, side by side, and answers with the new references. Those that go side by side are
+ * listed in one call.
  */
 export function addRefs(blocks: Blocks, parent: string, children: string[], index?: number): UnitId[] {
   const list = childList(blocks, parent) as Y.Array<string>
   list.insert(index ?? list.length, children)
-  // Written by this document, so their ids are the last it has given out. Reading the list for them would take a long
-  // list's length squared where many are listed.
+  // Written by this document, so their ids are the last it has given out.
   const doc = blocks.doc as Y.Doc
   const first = Y.getState(doc.store, doc.clientID) - children.length
   return children.map((_, i) => [doc.clientID, first + i])

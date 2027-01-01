@@ -51,6 +51,8 @@ async function withHelper(work: (live: LiveNotes, open: () => LiveNote) => Promi
 const named = <T>(name: string): NamedRead<T> => ({ name })
 const copy = (note: LiveNote) => note.read(PERSON, named<Uint8Array>("copy"), yes)
 
+const MOVED = 15_000
+
 describe("the helper as a process", () => {
   it.each([
     ["more processor time than one message may", "spin"],
@@ -80,9 +82,8 @@ describe("the helper as a process", () => {
     expect(warn.mock.calls.filter(([line]) => String(line).includes(`ended at note ${good}`))).toEqual([])
   }, 60_000)
 
-  // A long list put back takes memory in line with its length, of which the helper has only so much.
-  it("takes back a move of 15,000 blocks within its own heap", async () => {
-    const ids = Array.from({ length: 15_000 }, (_, i) => `b${i}`)
+  it("takes back a move of many blocks", async () => {
+    const ids = Array.from({ length: MOVED }, (_, i) => `b${i}`)
     const server = new Y.Doc()
     const blocks = server.getMap<Y.Map<unknown>>("blocks")
     const block = (id: string, flavour: string, children: string[] = [], words?: string) => {
