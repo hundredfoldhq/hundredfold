@@ -13,7 +13,7 @@ export interface Offer {
   key: string
   words: string
   /** Set for one the gateway holds, which has to be told: each part it handed over, and where it was typed. */
-  held?: { items: string[]; block: string | null }
+  held?: { items: string[]; block: string | null; /** Handed over a letter at a time. */ letters: boolean }
 }
 
 export interface SessionView {
@@ -75,6 +75,12 @@ export class NoteSession {
     return this.view.link.unsaved || this.view.offers.length > 0 || this.files.waiting > 0
   }
 
+  /** Over for this document, and worth another try when somebody looks at the note again. */
+  get ended(): boolean {
+    const { end } = this.view.link
+    return !!end && end !== "new-app"
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)
@@ -105,6 +111,7 @@ export class NoteSession {
       },
       onAdrift: (words) => this.add(words.map((one) => ({ words: one }))),
       onUnplaced: (items) => this.addFromGateway(items),
+      onEnding: () => this.finish(),
     }
     if (shown) this.view = { doc, link: { status: "connecting", synced: false, edit: undefined, unsaved: false, people: [] }, ...keep }
     this.link = link = linkNote(options)
@@ -112,7 +119,9 @@ export class NoteSession {
   }
 
   private stateIs(state: LinkState): void {
+    const back = state.status === "live" && this.view.link.status !== "live"
     this.show({ link: state })
+    if (back) this.files.retry()
     if (state.synced && !state.end) this.retryIn = RETRY_MS
     const end = state.end
     if (!end) return
@@ -152,15 +161,16 @@ export class NoteSession {
     if (offers.length) this.show({ offers: [...this.view.offers, ...offers] })
   }
 
-  /** A word typed key by key comes back a letter at a time, so what was typed in one block is offered as one. */
+  /** A word typed key by key comes back a letter at a time, so letters typed in one block are offered as one. */
   private addFromGateway(items: NoteUnplaced[]): void {
     const offers = [...this.view.offers]
     const known = new Set(offers.flatMap((offer) => offer.held?.items ?? []))
     for (const { id, block, text } of items.filter((item) => !known.has(item.id))) {
+      const letters = [...text].length === 1
       const last = offers.at(-1)
-      if (last?.held && last.held.block === block) {
-        offers[offers.length - 1] = { ...last, words: last.words + text, held: { block, items: [...last.held.items, id] } }
-      } else offers.push({ key: `offer-${++this.offered}`, words: text, held: { block, items: [id] } })
+      if (letters && last?.held?.letters && last.held.block === block) {
+        offers[offers.length - 1] = { ...last, words: last.words + text, held: { block, letters, items: [...last.held.items, id] } }
+      } else offers.push({ key: `offer-${++this.offered}`, words: text, held: { block, letters, items: [id] } })
     }
     this.show({ offers })
   }
@@ -207,6 +217,7 @@ export class NoteSession {
   close(): void {
     this.closed = true
     clearTimeout(this.retryTimer)
+    this.files.stop()
     this.link.close()
   }
 }

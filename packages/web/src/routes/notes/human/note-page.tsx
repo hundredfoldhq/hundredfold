@@ -203,7 +203,7 @@ function Messages({ id, session, view, failed }: { id: string; session: NoteSess
   const copy = useCopy(id)
   return (
     <div data-note-messages className="flex flex-col gap-2 px-3 pb-2 empty:hidden">
-      <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => copy.mutate()} copying={copy.isPending} />
+      <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => copy.mutate()} copying={copy.isPending} onDismissFile={() => session.files.dismiss()} />
       <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
       {failed && <NoteFailed />}
     </div>
@@ -231,6 +231,7 @@ function useTitleField({ view, data, state, onKeep }: BodyProps) {
           onChange={write ? (next) => { onKeep(); write.setTitle(next) } : undefined}
           onUndo={() => editor?.undo()}
           onRedo={() => editor?.redo()}
+          onDone={() => write?.typeAt({ start: true }, "")}
         />
       </div>
     ),
@@ -247,7 +248,7 @@ function useHeader(): HTMLElement {
 }
 
 /** The first drawing: what the reader has until the editor has drawn the note itself. */
-function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string; at: Ref<HTMLDivElement> }) {
+function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string | null | undefined; at: Ref<HTMLDivElement> }) {
   return (
     <div ref={at} data-note-words className="absolute inset-0 overflow-y-auto">
       <div className={`${NOTE_COLUMN} pb-2 pt-4`}>{title}</div>
@@ -266,17 +267,29 @@ function clickedWords(state: BodyProps["state"], waiting: Waiting, scrolled: num
   }
 }
 
+/** Typing keeps the tab. Heard natively, on the way in: React is not told of what the editor cancels. */
+function useKeeping(onKeep: () => void): Ref<HTMLDivElement> {
+  const holder = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = holder.current
+    element?.addEventListener("beforeinput", onKeep, true)
+    return () => element?.removeEventListener("beforeinput", onKeep, true)
+  }, [onKeep])
+  return holder
+}
+
 function Body(props: BodyProps) {
   const { session, view, data, state, waiting, onKeep } = props
   const { live, drawn } = state
   const dark = useIsDark()
   const pictures = useInternetPictures()
   const words = useRef<HTMLDivElement>(null)
+  const holder = useKeeping(onKeep)
   const header = useHeader()
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
-    <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onBeforeInput={onKeep} onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
+    <div ref={holder} data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
       {pictures.shown}
       {live && (
         <EditorHost
@@ -297,7 +310,7 @@ function Body(props: BodyProps) {
       {live && createPortal(field, header)}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
-          <FirstDraw at={words} markdown={data?.markdown ?? ""} title={live ? <div className="pl-[9px]"><NoteTitle value={title} /></div> : field} />
+          <FirstDraw at={words} markdown={data?.markdown} title={live ? <div className="pl-[9px]"><NoteTitle value={title} /></div> : field} />
         </div>
       )}
       <WaitingWords {...waiting} />

@@ -5,8 +5,8 @@
 import { TextSelection } from '@blocksuite/affine/std'
 import type { BlockStdScope } from '@blocksuite/affine/std'
 
-/** A block and how far into its text, or a point on the screen. */
-export type NotePlace = { block: string; index: number } | { x: number; y: number }
+/** A block and how far into its text, a point on the screen, or where the note's words begin. */
+export type NotePlace = { block: string; index: number } | { x: number; y: number } | { start: true }
 
 interface InlineRoot extends HTMLElement {
   inlineEditor?: { toInlineRange(range: Range): { index: number } | null }
@@ -52,9 +52,19 @@ function atPoint(std: BlockStdScope, host: HTMLElement, { x, y }: { x: number; y
   return block ? { block, index: clicked?.index ?? textOf(std, block)?.length ?? 0 } : undefined
 }
 
+function atStart(host: HTMLElement) {
+  const block = host.querySelector('rich-text')?.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+  return block ? { block, index: 0 } : undefined
+}
+
+function resolve(std: BlockStdScope, host: HTMLElement, place: NotePlace) {
+  if ('block' in place) return place
+  return 'start' in place ? atStart(host) : atPoint(std, host, place)
+}
+
 /** Puts the caret at a place and types `words` there. False where the place has no text to take them. */
 export function typeAt(std: BlockStdScope, host: HTMLElement, place: NotePlace, words: string): boolean {
-  const found = 'block' in place ? place : atPoint(std, host, place)
+  const found = resolve(std, host, place)
   const text = found && textOf(std, found.block)
   if (!found || !text || std.store.readonly) return false
   const index = Math.min(found.index, text.length)

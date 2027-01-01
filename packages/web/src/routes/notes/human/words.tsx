@@ -64,7 +64,9 @@ const COMPONENTS: Components = {
 }
 
 /** Kept from render to render: reading a long note's Markdown again takes long enough to hold the editor back. */
-export const NoteWords = memo(function NoteWords({ markdown }: { markdown: string }) {
+export const NoteWords = memo(function NoteWords({ markdown }: { markdown: string | null | undefined }) {
+  if (markdown === null) return <p className="m-0 pl-[9px] pt-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">The words will show when the editor is ready.</p>
+  markdown ??= ""
   return (
     <div className="break-words pl-[9px] pt-2 text-[14px] leading-[22px] text-[var(--text-primary)]">
       <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>{markdown}</ReactMarkdown>

@@ -61,6 +61,7 @@ export interface NoteMessagesProps {
   link: LinkState
   reloaded?: LinkEnd
   fileProblem?: string
+  onDismissFile(): void
   /** What can be done about a note that has ended. */
   onCopy(): void
   copying: boolean
@@ -83,7 +84,7 @@ export function NoteMessages(props: NoteMessagesProps) {
     <>
       {after && <Banner level={after.level}>{after.text}</Banner>}
       {said && <Banner level={said.level} action={actionFor(props)}>{said.text}</Banner>}
-      {fileProblem && <Banner level="error">{fileProblem}</Banner>}
+      {fileProblem && <Banner level="error" action={<Button variant="ghost" size="sm" onClick={props.onDismissFile}>Dismiss</Button>}>{fileProblem}</Banner>}
     </>
   )
 }
