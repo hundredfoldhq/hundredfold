@@ -1,7 +1,18 @@
 import { getStatus, resolveLocalGatewayConnection } from "../gateway/lifecycle.js";
-import { gatewayBaseUrl } from "../gateway/gateway-info.js";
-import { HUNDREDFOLD_HOME, PID_FILE } from "../shared/paths.js";
+import { gatewayBaseUrl, readGatewayInfo } from "../gateway/gateway-info.js";
+import { pidListensOn } from "../gateway/pid-listens.js";
+import { GATEWAY_INFO_FILE, HUNDREDFOLD_HOME, PID_FILE } from "../shared/paths.js";
 import fs from "node:fs";
+
+/**
+ * The port `start --port` gave the gateway, which config.yaml does not know. gateway.json is taken at its word
+ * only where the system confirms that the gateway listens there.
+ */
+function listeningEndpoint(pid: number): { port: number; host?: string } | undefined {
+  const record = readGatewayInfo(GATEWAY_INFO_FILE);
+  if (record?.pid !== pid || pidListensOn(pid, record.port) !== true) return undefined;
+  return { port: record.port, host: record.host };
+}
 
 export async function runStatus(): Promise<void> {
   if (!fs.existsSync(HUNDREDFOLD_HOME)) {
@@ -38,7 +49,7 @@ export async function runStatus(): Promise<void> {
   // Try to get live stats from the gateway. gatewayBaseUrl rather than concatenation
   // because gateway.host is a BIND address: 0.0.0.0 is routine there and does not
   // connect on macOS or Windows.
-  const endpoint = resolveLocalGatewayConnection(HUNDREDFOLD_HOME);
+  const endpoint = listeningEndpoint(status.pid!) ?? resolveLocalGatewayConnection(HUNDREDFOLD_HOME);
   try {
     const res = await fetch(`${gatewayBaseUrl(endpoint)}/api/status`, { signal: AbortSignal.timeout(3000) });
     if (res.ok) {

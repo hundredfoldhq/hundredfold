@@ -330,17 +330,18 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
 
     it("marks every chat that gets a delegation's words: the delegate, and another chat named as parent", async () => {
       const parent = chat();
-      db.exec("CREATE TEMP TABLE seen (marks INTEGER)");
-      db.exec(`CREATE TEMP TRIGGER see AFTER INSERT ON messages WHEN NEW.session_id = '${parent}'
-        BEGIN INSERT INTO seen SELECT COUNT(*) FROM session_note_marks WHERE session_id = NEW.session_id; END`);
+      const made = await call("POST", "/api/delegations", { task: "from the note", employee: "insider", parentSessionId: parent }, asSession(sender));
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      for (const target of [parent, made.body.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
+      // The card that quotes the task is stored with the mark or not at all.
+      const unmarkable = chat();
+      db.exec(`CREATE TEMP TRIGGER refuse BEFORE INSERT ON session_note_marks WHEN NEW.session_id = '${unmarkable}'
+        BEGIN SELECT RAISE(ABORT, 'the mark cannot be written'); END`);
       try {
-        const made = await call("POST", "/api/delegations", { task: "from the note", employee: "insider", parentSessionId: parent }, asSession(sender));
-        expect(made.status, JSON.stringify(made.body)).toBe(201);
-        for (const target of [parent, made.body.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
-        expect(db.prepare("SELECT marks FROM seen").pluck().all()).toEqual([1]);
+        await call("POST", "/api/delegations", { task: "from the note", employee: "insider", parentSessionId: unmarkable }, asSession(sender));
+        expect(db.prepare("SELECT content FROM messages WHERE session_id = ?").pluck().all(unmarkable)).toEqual([]);
       } finally {
-        db.exec("DROP TRIGGER see");
-        db.exec("DROP TABLE seen");
+        db.exec("DROP TRIGGER refuse");
       }
       const live = await liveDelegate();
       const again = chat();

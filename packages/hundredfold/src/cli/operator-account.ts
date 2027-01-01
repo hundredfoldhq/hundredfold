@@ -135,5 +135,5 @@ export async function runOperatorAccountRecover(email: string | undefined, optio
 
 /** The gateway, if it is running, learns of the change by the database itself: sockets and chats re-ask who may read. */
 async function tellGateway(): Promise<void> {
-  console.log("A running gateway reads the change at once for who may see what; the calendars follow at its next sweep or restart.");
+  console.log("A running gateway reads the change at once for who may see what; an app that is already open shows it once reloaded, and the calendars follow at the next sweep or restart.");
 }

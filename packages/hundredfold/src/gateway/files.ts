@@ -21,7 +21,9 @@ import { FileAccess } from "../calendar/privacy/file-access.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import type { ApiContext } from "./api.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER, UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/identity.js";
-import { resolveCallerIdentity } from "./session-comm-guards.js";
+import { resolveCallerIdentity, type CallerIdentity } from "./session-comm-guards.js";
+import { handOver } from "./hand-over.js";
+import { markStoredFile } from "./stored-file-marks.js";
 import { verifyGatewayAuth } from "./auth.js";
 import { badRequest, clientGone, json, notFound, serverError, type ParsedRoute } from "./route-helpers.js";
 import { streamFile } from "./byte-range.js";
@@ -30,7 +32,9 @@ import { readImageDimensions } from "./image-dimensions.js";
 import { buildMessageMedia } from "./message-media.js";
 import { recordReply } from "../sessions/message-events.js";
 import { TOOL_IMAGE_MIMES } from "../shared/tool-images.js";
-import { handOnNoteMarks } from "./private-mark-recorder.js";
+import { marksSessionOf } from "./named-session.js";
+import { inheritNoteMarks } from "../calendar/privacy/marks.js";
+import { initDb } from "../shared/db.js";
 
 export { expandPath, type FileReadAssessment, type LocalFileIngestion };
 
@@ -133,7 +137,7 @@ function isInlineImageMime(mime: string): boolean {
 }
 
 class FileRequestError extends Error {
-  constructor(message: string, readonly status: 400 | 404 = 400) {
+  constructor(message: string, readonly status = 400) {
     super(message);
   }
 }
@@ -301,6 +305,10 @@ const MIME_MAP: Record<string, string> = {
   ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/ogg",
+  ".aac": "audio/aac",
   ".mp4": "video/mp4",
   ".wav": "audio/wav",
   ".webm": "video/webm",
@@ -645,8 +653,8 @@ interface UploadResult {
   open: boolean;
   /** When set, the file is stored date-bucketed under UPLOADS_DIR/<date>/<sessionId>/ instead of FILES_DIR. */
   sessionId?: string | null;
-  /** What the caller may read: a custom path may not write over a file kept from them. */
-  access?: FileAccess;
+  /** Who stores it, where a request does: a custom path may not write over a file kept from them, and what they hold goes with the file. */
+  seen?: Visibility;
 }
 
 /** Save buffer to managed storage and optionally to a custom path. */
@@ -654,13 +662,10 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   // Always sanitize the filename — it ends up as a path segment on disk and in headers.
   const safeName = sanitizeUploadFilename(result.filename);
   const customPath = resolveCustomUploadPath(result.customPath);
-  // A chat that has read a note names no path of its own: its file is kept only where a chat closes it.
-  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || result.access?.storesNoteWords || result.access?.canReadPath(customPath) === false)) {
+  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || (result.seen && !new FileAccess(result.seen).canReadPath(customPath)))) {
     throw new FileRequestError("custom upload paths are disabled or outside managed storage");
   }
 
-  // Who may read it is written before a byte of it is.
-  if (result.access?.storing(result.id, result.sessionId || null) === false) throw new FileRequestError("Not found", 404);
   // Session-scoped uploads land in date-bucketed dirs; everything else stays in FILES_DIR/<id>/.
   const sessionScoped = !!result.sessionId;
   const storageDir = sessionScoped
@@ -676,6 +681,10 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   let meta: FileMeta;
   let mimetype: string;
   try {
+    // Once the name is claimed, so a name that cannot be stored marks nothing, and before a byte of the file is written.
+    const into = result.sessionId ? sanitizeSessionId(result.sessionId) : undefined;
+    const refused = result.seen && markStoredFile(result.seen, { id: result.id, into, copied: !!customPath });
+    if (refused) throw new FileRequestError(refused.error, refused.status);
     await fs.promises.writeFile(storagePath, result.buffer);
 
     mimetype = mimeFromFilename(safeName);
@@ -894,7 +903,7 @@ async function handleMultipartUpload(req: HttpRequest, res: ServerResponse, cont
           customPath,
           open,
           sessionId,
-          access: new FileAccess(seen()),
+          seen: seen(),
         }, context);
         json(res, meta, 201);
       } catch (err) {
@@ -970,7 +979,7 @@ async function handleJsonUpload(req: HttpRequest, res: ServerResponse, context: 
       customPath,
       open,
       sessionId,
-      access: new FileAccess(seen()),
+      seen: seen(),
     }, context);
     json(res, meta, 201);
   } catch (err) {
@@ -1028,6 +1037,17 @@ export function rehomeAttachmentsToSession(fileIds: unknown, sessionId: string):
   }
 }
 
+/** The message for a file pushed into a chat, with the pushing session's marks. A file that could not be posted is not kept. */
+function postAttachment(meta: FileMeta, by: CallerIdentity, write: () => string, sessionId: string): string {
+  try {
+    return handOver(by, write, () => [sessionId]);
+  } catch (err) {
+    if (meta.path) fs.rmSync(meta.path, { force: true });
+    deleteFile(meta.id);
+    throw err;
+  }
+}
+
 /** Persist a session-scoped file, attach it as an assistant message, and push it to the UI. */
 async function finalizeAttachment(
   res: ServerResponse,
@@ -1036,8 +1056,11 @@ async function finalizeAttachment(
   buffer: Buffer,
   caption: string,
   context: ApiContext,
+  by: CallerIdentity,
 ): Promise<void> {
-  handOnNoteMarks(res);
+  // The file may hold a note's words from its first byte, so the chat takes the pusher's note marks before it is written.
+  const pusher = marksSessionOf(by);
+  if (pusher) inheritNoteMarks(initDb(), pusher, sessionId);
   const meta = await saveFile({
     id: crypto.randomUUID(),
     filename,
@@ -1050,7 +1073,7 @@ async function finalizeAttachment(
   // Insert FIRST so the row is committed before we emit — the WS payload carries the
   // canonical message id so the web client can append optimistically AND dedupe/merge
   // it against the next history fetch (no disappear, no double-render).
-  const messageId = insertMessage(sessionId, "assistant", caption, [media]);
+  const messageId = postAttachment(meta, by, () => insertMessage(sessionId, "assistant", caption, [media]), sessionId);
   recordReply(sessionId);
   const timestamp = Date.now();
   context.emit("session:attachment", { sessionId, id: messageId, content: caption, media: [media], timestamp });
@@ -1064,6 +1087,7 @@ async function handleAttachmentMultipart(
   res: ServerResponse,
   sessionId: string,
   context: ApiContext,
+  by: CallerIdentity,
 ): Promise<void> {
   return new Promise((resolve) => {
     const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
@@ -1087,7 +1111,7 @@ async function handleAttachmentMultipart(
       if (fileTruncated) { badRequest(res, `File exceeds ${MAX_FILE_SIZE / 1024 / 1024} MB limit`); resolve(); return; }
       if (!fileBuffer || !filename) { badRequest(res, "No file provided"); resolve(); return; }
       try {
-        await finalizeAttachment(res, sessionId, filename, fileBuffer, caption, context);
+        await finalizeAttachment(res, sessionId, filename, fileBuffer, caption, context, by);
       } catch (err) {
         serverError(res, err instanceof Error ? err.message : "Attachment failed");
       }
@@ -1105,6 +1129,7 @@ async function handleAttachmentJson(
   sessionId: string,
   context: ApiContext,
   seen: () => Visibility,
+  by: CallerIdentity,
 ): Promise<void> {
   let body: Record<string, unknown>;
   try {
@@ -1157,7 +1182,7 @@ async function handleAttachmentJson(
   }
 
   try {
-    await finalizeAttachment(res, sessionId, filename!, buffer, caption, context);
+    await finalizeAttachment(res, sessionId, filename!, buffer, caption, context, by);
   } catch (err) {
     serverError(res, err instanceof Error ? err.message : "Attachment failed");
   }
@@ -1170,12 +1195,13 @@ export async function handleSessionAttachment(
   sessionId: string,
   context: ApiContext,
   seen: () => Visibility,
+  by: CallerIdentity,
 ): Promise<void> {
   const contentType = (req.headers["content-type"] || "").toLowerCase();
   if (contentType.includes("multipart/form-data")) {
-    await handleAttachmentMultipart(req, res, sessionId, context);
+    await handleAttachmentMultipart(req, res, sessionId, context, by);
   } else {
-    await handleAttachmentJson(req, res, sessionId, context, seen);
+    await handleAttachmentJson(req, res, sessionId, context, seen, by);
   }
 }
 

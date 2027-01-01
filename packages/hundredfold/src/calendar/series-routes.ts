@@ -31,7 +31,7 @@ import {
   listSeriesUnder, readSeries, rearmAfterChange, seriesText, seriesView, settleAround, settleBeforeChange, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
-  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, hearerOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { changeVersion, commitChangeSet, type ChangeSet } from "./changes.js";
 import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
@@ -262,7 +262,7 @@ interface Telling { now: number; orders: OrdersViewer }
 
 function tellingAt(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, now: number): Telling {
   const reads = readsEndOf(db, caller, r.deps.visibility());
-  return { now, orders: ordersViewer({ db, config: r.deps.getConfig(), now, reads, sessionId: caller.kind === "session" ? caller.sessionId : undefined }) };
+  return { now, orders: ordersViewer({ db, config: r.deps.getConfig(), now, reads, sessionId: hearerOf(caller) }) };
 }
 
 /** A series as this caller is answered it. */
@@ -308,7 +308,7 @@ function saveSeries(write: Write, owner: string, save: (set: ChangeSet) => Order
   try {
     announceOrderEnds(commitChangeSet(write.db, owner, author(write, owner), save));
   } catch (error) {
-    if (error instanceof OrderRefusal && write.caller.kind === "session") markHeard(write.db, write.caller.sessionId, error.boards);
+    if (error instanceof OrderRefusal) markHeard(write.db, hearerOf(write.caller), error.boards);
     throw error;
   }
 }

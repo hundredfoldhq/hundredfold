@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+// The harness first: its mocks must be in place before anything else loads the gateway's modules.
+import { CLAUDE_B, answer, employee, handleRateLimit, limitedTurn, newSession, reg, scripted, useWalkHarness } from "./fallback-walk-harness.js";
 import { toolEndParts, toolStartParts } from "../../shared/tool-detail.js";
 import { createPartialStreamWriter } from "../partial-stream.js";
 import { resolveSyncPrompt } from "../turn/preflight.js";
 import { TRANSCRIPT_MAX_BYTES } from "../turn/sync-transcript.js";
-import { CLAUDE_B, answer, employee, handleRateLimit, limitedTurn, newSession, reg, scripted, useWalkHarness } from "./fallback-walk-harness.js";
 
 /**
  * What a fallback hop and an engine-switch catch-up are told about the tool calls

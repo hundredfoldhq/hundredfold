@@ -1,10 +1,10 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterAll, afterEach, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { envAliases } from "../../shared/codename-env.js";
+import { envAliases, setEnv } from "../../shared/codename-env.js";
 
 // Point HUNDREDFOLD_HOME at a temp dir BEFORE importing the module under test so
 // PID_FILE resolves inside it.
@@ -54,6 +54,12 @@ function spawnIgnoringSigtermChild(): ChildProcess {
   return spawn(process.execPath, ["-e", script], { stdio: "ignore" });
 }
 
+const scriptDirs: string[] = [];
+afterAll(() => {
+  for (const dir of scriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** A listening process that passes for the daemon of `hundredfoldHome`, this file's home unless told otherwise. */
 function spawnListeningGatewayChild(
   port: number,
   opts: { host?: string; sigtermDelayMs?: number; ignoreSigterm?: boolean; hundredfoldHome?: string },
@@ -68,9 +74,25 @@ function spawnListeningGatewayChild(
     ${sigtermHandler}
     setInterval(() => {}, 1000);
   `;
-  return spawn(process.execPath, ["-e", script], {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-daemon-lookalike-"));
+  scriptDirs.push(dir);
+  const file = path.join(dir, "daemon-entry.js");
+  fs.writeFileSync(file, script);
+  const home = opts.hundredfoldHome ?? tmpHome;
+  const env = { ...process.env };
+  setEnv(env, "HOME", home);
+  setEnv(env, "HOME_IDENTITY", fs.realpathSync.native(home));
+  return spawn(process.execPath, [file], { stdio: "ignore", env });
+}
+
+/** What a session of this instance leaves behind: it listens and names the home, and is no gateway. */
+function spawnListeningProgram(port: number): ChildProcess {
+  const env = { ...process.env };
+  setEnv(env, "HOME", tmpHome);
+  setEnv(env, "HOME_IDENTITY", tmpHomeIdentity);
+  return spawn(process.execPath, ["-e", `require("node:net").createServer().listen(${port}, "127.0.0.1"); setInterval(() => {}, 1000);`], {
     stdio: "ignore",
-    env: { ...process.env, ...(opts.hundredfoldHome ? { HUNDREDFOLD_HOME: opts.hundredfoldHome } : {}) },
+    env,
   });
 }
 
@@ -323,6 +345,24 @@ describe("stop / stopAndWait PID-file race", { timeout: PORT_PROBE_TIMEOUT_MS },
     const stopped = stop(await freePort());
     expect(stopped).toBe(false);
     expect(fs.existsSync(PID_FILE)).toBe(false);
+  });
+
+  itNeedsProcessEnvReads.each([["with", true], ["without", false]] as const)("leaves a program that inherited this home on the port, %s a PID file naming it", async (_name, withPidFile) => {
+    const port = await freePort();
+    const child = spawnListeningProgram(port);
+    children.push(child);
+    await waitForSpawn(child);
+    await waitForListening(port);
+    if (withPidFile) fs.writeFileSync(PID_FILE, String(child.pid));
+    const refusal = new RegExp(`port ${port} is in use by another program \\(.*pid ${child.pid}\\)`);
+
+    expect(() => stop(port)).toThrow(refusal);
+    expect(() => assertPortTakeoverAllowed(port)).toThrow(refusal);
+    await expect(stopAndWait(port, 200)).rejects.toThrow(refusal);
+    expect(() => process.kill(child.pid!, 0)).not.toThrow();
+
+    expect(stop(port, { takePort: true })).toBe(true);
+    await waitForExit(child);
   });
 
   it("lookupPidOnPort() returns the listener PID, not a connected client PID", async () => {

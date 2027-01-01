@@ -20,6 +20,8 @@ export const NotesPage = lazyRoute(() => import('@/routes/notes/page'), 'notes')
 export const CalendarPage = lazyRoute(() => import('@/routes/calendar/calendar-page'), 'calendar')
 export const LogsPage = lazyRoute(() => import('@/routes/logs/page'), 'logs')
 export const LimitsPage = lazyRoute(() => import('@/routes/limits/page'), 'limits')
+export const MemoryPage = lazyRoute(() => import('@/routes/memory/page'), 'memory')
+export const MemoryOffPage = lazyRoute(() => import('@/routes/memory/off'), 'memory-off')
 export const StatisticsPage = lazyRoute(() => import('@/routes/statistics/page'), 'statistics')
 export const AutoDispatchPage = lazyRoute(() => import('@/routes/auto-dispatch/page'), 'auto-dispatch')
 export const WorkPage = lazyRoute(() => import('@/routes/work/page'), 'work')
@@ -48,6 +50,13 @@ function NotesFeatureRoute() {
   )
 }
 
+/** The Memory page, only where memory is on: otherwise its address says that it is off. */
+export function MemoryFeatureRoute() {
+  const { data: features, isPending } = useFeatures()
+  if (isPending) return <RouteLoading />
+  return features?.memoryEnabled === true ? <MemoryPage /> : <MemoryOffPage />
+}
+
 function WorkFeatureRoute() {
   const { data: features, isPending } = useFeatures()
   if (isPending) return <RouteLoading />
@@ -73,6 +82,7 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   'kanban-redirect': <Navigate to="/todos" replace />,
   logs: <LogsPage />,
   limits: <LimitsPage />,
+  memory: <MemoryFeatureRoute />,
   statistics: <StatisticsPage />,
   'auto-dispatch': <AutoDispatchPage />,
   work: <WorkFeatureRoute />,

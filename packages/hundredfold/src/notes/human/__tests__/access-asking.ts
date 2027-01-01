@@ -164,7 +164,9 @@ function comparable(world: World, reply: Reply): string {
   // Counts and every other number are compared as they are.
   return `${reply.status} ${out}`.replace(/,"refreshing":true/g, "").replace(/"uptime":\d+/g, "UPTIME").replace(/\b[A-Z]{3}-\d+\b/g, "TODO").replace(/#\d+ - /g, "#N - ")
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "ID").replace(/_[0-9a-f]{8,}/g, "_ID")
-    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "TIME").replace(/\b1[6-9]\d{11}\b/g, "TIME");
+    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "TIME").replace(/\b1[6-9]\d{11}\b/g, "TIME")
+    // Memory's activity gains a line with every refusal, those of the questions asked beside this one among them.
+    .replace(/,?\{"id":"mac_ID","at":"TIME","action":"refused",.*?"detail":\{[^{}]*\}\}/g, "").replace(/\[,/g, "[");
 }
 
 /** What of the note or its chats is in this: the planted words, and the ids of the chats that hold them. */

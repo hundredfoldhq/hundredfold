@@ -87,7 +87,7 @@ function TabCell({
         type="button"
         role="tab"
         aria-selected={active}
-        aria-label={tabAccessibleName(tab.title, tab.state ?? QUIET_TAB_STATUS, { pinned: tab.pinned })}
+        aria-label={tabAccessibleName(tab.title, tab.state ?? QUIET_TAB_STATUS, { pinned: tab.pinned, voice: tab.voice })}
         title={tab.filePath ?? tab.title}
         data-mobile-session-tab={tab.id}
         data-mobile-session-tab-kind={tab.kind ?? 'chat'}

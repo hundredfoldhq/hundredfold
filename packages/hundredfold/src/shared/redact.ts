@@ -12,9 +12,9 @@ import {
 } from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
-const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|bootstrap[_-]?grant(?![_-]?[a-z]))/i;
+const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|bootstrap[_-]?grant(?![_-]?[a-z])|session[_-]?capability)/i;
 
-const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY/i;
+const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY|SESSION_?CAPABILITY/i;
 
 export function isSecretKey(key: string): boolean {
   return SECRET_KEY_RE.test(key);
@@ -135,7 +135,7 @@ function isOptionValue(before: unknown, item: unknown): boolean {
  * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
  * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
  */
-const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|bootstrapgrant)$/i;
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|bootstrapgrant|sessioncapability)$/i;
 
 function isSecretJsonKey(key: string): boolean {
   return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
@@ -155,7 +155,9 @@ function redactSpans(text: string, spans: Span[], moving: Span[] = []): string {
   const edits: Edit[] = [];
   let out = "";
   let last = 0;
-  for (const [from, to] of merged) {
+  for (const [from, end] of merged) {
+    // A mark stays where it ends a span: a later pass goes by it too.
+    const to = beforeMark(text, from, end);
     out += text.slice(last, from);
     edits.push({ at: from, length: to - from, put: REDACTED_MARK.length, kept: 0, shift: out.length - from });
     out += REDACTED_MARK;
@@ -174,7 +176,7 @@ const INDENT = String.raw`\s*(?:\\+t\s*)*`;
  * hold a secret word, since a base64 value can end in one, with a closing quote after it. Its length is bounded, or one
  * long word would take quadratic time.
  */
-const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
+const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key|session_capability)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
 /**
  * Where a value can start on a continued line: past its indent, and not at an option or a name with a value of its
  * own. `mysql --password \` prompts for the password, and the line after it holds the next option.
@@ -190,7 +192,7 @@ const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api
  * More options that take a secret, and curl's option for a token. Apart from those: among the other rules, the value of
  * one would take text that a later rule goes by, as in `--access-token Authorization: Bearer x`.
  */
-const MORE_OPTION_NAME = "--(?:access-token|auth-token|client-secret|db-password)";
+const MORE_OPTION_NAME = "--(?:access-token|auth-token|client-secret|db-password|session-capability)";
 const LATE_OPTION_NAME = `(?:--oauth2-bearer|${MORE_OPTION_NAME})`;
 /** In a structured list, any of them. */
 const WHOLE_SECRET_OPTION = new RegExp(`^(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})$`, "i");
@@ -3267,11 +3269,11 @@ const HEADER_GAP = String.raw`(?:\\{0,16}\s|\\{3,16}(?:r\\{1,16})?n|\\{1,16}t)`;
 /** A header's colon, also escaped for the shell: `x-api-key\:k`. */
 const HEADER_COLON = String.raw`\\{0,16}:`;
 /** The gateway's own headers whose whole value is a credential, under any codename. */
-const OWN_HEADER = "x-[a-z0-9]{1,32}-(?:hook-secret|bootstrap-grant)";
+const OWN_HEADER = "x-[a-z0-9]{1,32}-(?:hook-secret|bootstrap-grant|session-capability)";
 /** Those, and an API key's. */
 const KEY_HEADER = `(?:x-api-key|${OWN_HEADER})`;
 /** A text that may name a header that carries a credential. */
-const NAMES_CREDENTIAL_HEADER = /x-api-key|-hook-secret|-bootstrap-grant|authorization/i;
+const NAMES_CREDENTIAL_HEADER = /x-api-key|-hook-secret|-bootstrap-grant|-session-capability|authorization/i;
 /** A header that carries a credential, up to the credential. */
 const CREDENTIAL_HEADER = new RegExp(
   String.raw`(?:${KEY_HEADER}${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
@@ -3398,13 +3400,16 @@ function credentialHeaderSpans(text: string): Span[] {
 const HEADER_RUN = /x-api-key\s*:\s*[^\s'"]+|Authorization\s*:\s*(?:Bearer|Basic)\s+[^\s,;]+/gi;
 /** A quoted header that holds only its name, with a value glued after it that starts with a dash. */
 const DASH_AFTER_NAME = new RegExp(String.raw`${GIVES_HEADER}(\\{0,7}["'])${KEY_HEADER}[ \t]*:[ \t]*\1(?=-)`, "gi");
+/** One of the gateway's own headers, from its name. */
+const NAMES_OWN_HEADER = new RegExp(`^${OWN_HEADER}`, "i");
 /** An option, or the command, that a rule of the last pass goes by. */
 const LAST_PASS_WORD = /--(?:oauth2-bearer|proxy-user|user)|-[#\w]{0,24}u(?![\w-])|curl/i;
 
 /**
  * The credentials that are found before any rule replaces a part of the text: of a header after a written break whose
  * name the value before it takes, as `Bearer a\nx-api-key: k` has it, and of `DASH_AFTER_NAME`, whose quote the rule
- * for a key takes. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
+ * for a key takes. One of the gateway's own is found with anything before its name, as the `+` of a diff: no other rule
+ * reads its value once the name is gone. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
  * read then: hidden first, it would not be there.
  */
 function earlyHeaderSpans(text: string): Span[] {
@@ -3414,7 +3419,8 @@ function earlyHeaderSpans(text: string): Span[] {
   // Asked in the order of the headers, so the runs are passed once.
   const isTaken = (m: RegExpExecArray): boolean => {
     while (next < runs.length && runs[next].index + runs[next][0].length <= m.index) next += 1;
-    return next < runs.length && runs[next].index < m.index && ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index));
+    if (next >= runs.length || runs[next].index >= m.index) return false;
+    return ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index)) || NAMES_OWN_HEADER.test(m[0]);
   };
   const spans = bareCredentialSpans(text, CREDENTIAL_HEADER, isTaken);
   append(spans, bareCredentialSpans(text, DASH_AFTER_NAME, () => true));
@@ -3690,32 +3696,61 @@ function namedSpans(part: string, outer: readonly string[], lenientOuter: readon
   });
 }
 
-/** What `namedSpans` finds of the part of `view` from `from` to `to`, inside the strings open where it starts. */
-function partSpans(view: string, from: number, to: number, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
-  const outer = [...openAt(from)];
+/** What `read` finds of the part of `view` from `from` to `to`, as places in `view`. */
+function partSpans(view: string, from: number, to: number, read: (part: string) => Span[]): Span[] {
   // A part cut in mid-line starts no line: without this, a rule for a line's `name:` would take all of its rest.
   const mark = from > 0 && view[from - 1] !== "\n" ? "," : "";
-  const found = namedSpans(mark + view.slice(from, to), outer, lenientAt ? [...lenientAt(from)] : outer);
-  return found.map(([a, b]): Span => [a - mark.length + from, b - mark.length + from]);
+  return read(mark + view.slice(from, to)).map(([a, b]): Span => [a - mark.length + from, b - mark.length + from]);
 }
 
 /**
- * What a name or a shape tells of `view`, a text whose colour codes were left out at `codes`, in the parts of it that
- * held one. Each part is no longer than a chunk, as a chunk of a long text is. The parts overlap, so that what a cut
- * parts is whole in one of them.
+ * The parts of `view` that held one of the `codes`, each ending where `endOfPart` says and overlapping the one before.
+ * One at a time: `endOfPart` may ask the strings open around a place, which reads forward only, and so may who reads
+ * the part. Where the next part ends is asked once this one has been read.
  */
-function uncolouredSpans(view: string, codes: readonly { at: number }[]): Span[] {
-  const openAt = openStrings(view, []);
-  const lenientAt = WORD_ENDS_IN_QUOTE.test(view) ? openStrings(view, [], endsWord) : undefined;
-  const spans: Span[] = [];
+function* codedParts(view: string, codes: readonly { at: number }[], endOfPart: (from: number) => number): Generator<Span> {
   let code = 0;
   for (let from = 0; ; ) {
-    const to = view.length - from <= REDACT_CHUNK ? view.length : cutBefore(view, from + REDACT_CHUNK - REDACT_SEAM, from + REDACT_CHUNK);
+    const to = endOfPart(from);
     while (code < codes.length && codes[code].at < from) code += 1;
-    if (code < codes.length && codes[code].at <= to) append(spans, partSpans(view, from, to, openAt, lenientAt));
-    if (to === view.length) return spans;
-    from = cutBefore(view, to - 2 * REDACT_SEAM, to - REDACT_SEAM);
+    if (code < codes.length && codes[code].at <= to) yield [from, to];
+    if (to === view.length) return;
+    // No overlap after a part too short for one: its cut is the last there was, and the next part must move on.
+    from = to - 2 * REDACT_SEAM > from ? cutBefore(view, to - 2 * REDACT_SEAM, to - REDACT_SEAM) : to;
   }
+}
+
+/** The strings open around the places of `view`, in both readings. Each is asked with places that only grow. */
+function viewStrings(view: string): { openAt: OpenStrings; lenientAt: OpenStrings | undefined } {
+  return { openAt: openStrings(view, []), lenientAt: WORD_ENDS_IN_QUOTE.test(view) ? openStrings(view, [], endsWord) : undefined };
+}
+
+/** What a name or a shape tells of `view`, in parts cut at any line break or space. */
+function namedPartSpans(view: string, codes: readonly { at: number }[]): Span[] {
+  const { openAt, lenientAt } = viewStrings(view);
+  const endOfPart = (from: number) => (view.length - from <= REDACT_CHUNK ? view.length : cutBefore(view, from + REDACT_CHUNK - REDACT_SEAM, from + REDACT_CHUNK));
+  const spans: Span[] = [];
+  for (const [from, to] of codedParts(view, codes, endOfPart)) {
+    const outer = [...openAt(from)];
+    append(spans, partSpans(view, from, to, (part) => namedSpans(part, outer, lenientAt ? [...lenientAt(from)] : outer)));
+  }
+  return spans;
+}
+
+/**
+ * What every rule tells of a part of `view` read as a text of its own, as many rules tell an option by what stands
+ * before it. These parts are cut as the chunks of a long text are, so that no cut parts a value from its name; `uncut`
+ * is `view` with no space where a code stood within a word, for a cut to go by.
+ */
+function ownPartSpans(view: string, uncut: string, codes: readonly { at: number }[]): Span[] {
+  const { openAt, lenientAt } = viewStrings(view);
+  const { gaps, far } = keyGaps(uncut);
+  // A value further from its key than a part is long would be in no part with it.
+  const spans = far.map((gap) => quotedValueSpan(view, gap.valueAt));
+  for (const [from, to] of codedParts(view, codes, chunkEnds({ text: uncut, gaps }, openAt))) {
+    append(spans, partSpans(view, from, to, (part) => lineAloneSpans(part, from, openAt, lenientAt)));
+  }
+  return spans;
 }
 
 /**
@@ -3726,8 +3761,9 @@ function colouredSpans(text: string): Span[] {
   /** Where the text goes on in `view` after each code, and how many characters have been dropped up to there. */
   const codes: { at: number; dropped: number }[] = [];
   let dropped = 0;
+  const isWithinWord = (code: string, at: number): boolean => WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length));
   const view = text.replace(COLOUR_CODES, (code: string, at: number) => {
-    const put = WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length)) ? " " : "";
+    const put = isWithinWord(code, at) ? " " : "";
     const after = at - dropped + put.length;
     dropped += code.length - put.length;
     codes.push({ at: after, dropped });
@@ -3737,7 +3773,17 @@ function colouredSpans(text: string): Span[] {
   const spans = cookieSpans(view);
   append(spans, cookieFieldSpans(view));
   if (NAMES_CREDENTIAL_HEADER.test(view)) append(spans, bareCredentialSpans(view, CREDENTIAL_HEADER, () => true));
-  append(spans, uncolouredSpans(view, codes));
+  append(spans, namedPartSpans(view, codes));
+  const uncut = text.replace(COLOUR_CODES, (code: string, at: number) => (isWithinWord(code, at) ? "_" : ""));
+  // The headers read above are no longer headers here: the rules for a plain one would run its value on over a line
+  // break that a string writes, and hide the lines after it.
+  const unnamed = view.replace(CREDENTIAL_HEADER, (header) => `_${header.slice(1)}`);
+  append(spans, ownPartSpans(unnamed, uncut, codes));
+  // A code can stand between a written line break and the first word of its line.
+  append(spans, writtenLineSpans(view));
+  // Over the whole text: the `curl` that an option is told by can be further back than a part reaches.
+  append(spans, curlUserSpans(view, [], curlCommands(view)));
+  append(spans, proxyUserSpans(view));
   append(spans, curlCookieSpans(view));
   append(spans, cookieItemSpans(view));
   const back = (at: number): number => {
@@ -3750,7 +3796,8 @@ function colouredSpans(text: string): Span[] {
     }
     return at + (low > 0 ? codes[low - 1].dropped : 0);
   };
-  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(b - 1) + 1]);
+  // A mark that ends a span stands after any code there, which is not a part of the value.
+  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(beforeMark(view, a, b) - 1) + 1]);
 }
 
 /**
@@ -3765,7 +3812,7 @@ function writtenHeaderSpans(text: string): Span[] {
 /** A line break as a string writes it. Matched from the first backslash of its run, or a long run would be quadratic. */
 const WRITTEN_LINE_BREAK = /(?<!\\)\\+(?:r\\+)?n/g;
 /** A name that the rules for an assignment take a value after. */
-const ASSIGNED_NAME = String.raw`(?:token|secret|pass|pwd|_key)\w{0,64}`;
+const ASSIGNED_NAME = String.raw`(?:token|secret|pass|pwd|_key|session_?capability)\w{0,64}`;
 /** A space, or a tab as a string writes it. */
 const SPACE_OR_TAB = String.raw`(?:\s|\\{1,16}t)`;
 /** Curl's `-u` and `-U`, also behind other flags: `-vu`. */
@@ -3800,6 +3847,8 @@ function replacedSpans(text: string, shown: string): Span[] {
  * value goes on over a line with no space in it.
  */
 function takesNextLine(line: string, taken: boolean): boolean {
+  // A value that was ended here would have taken the line after it, so that line is still read by itself.
+  if (line.endsWith(LINE_END_MARK)) return true;
   let at = line.length;
   while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
   // `secret =x`: the `=` that opens the last word belongs to the name before it.
@@ -3808,11 +3857,12 @@ function takesNextLine(line: string, taken: boolean): boolean {
 }
 
 /**
- * What `line`, which starts at `from` in its text, has to hide besides: read by itself where the value before it has
- * `taken` its first word, else only the late options.
+ * What `line`, which starts at `from` in its text, has to hide besides: the late options, and where the value before it
+ * has `taken` its first word, also what is found when it is read by itself.
  */
 function writtenLineFinds(line: string, from: number, taken: boolean, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
-  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line, true), ...lateOptionSpans(line)];
+  const late = [...lateSpans(line, true), ...lateOptionSpans(line)];
+  return taken && MAY_HOLD_SECRET.test(line) ? [...late, ...lineAloneSpans(line, from, openAt, lenientAt)] : late;
 }
 
 /** What `line`, which starts at `from` in its text, has hidden when it is read by itself, inside the strings open there. */
@@ -3851,10 +3901,35 @@ function writtenLineSpans(text: string): Span[] {
   return spans;
 }
 
+/** Where a line ends, as it is or as a string writes it, or the mark before that. */
+const LINE_END = /[\n\u2003]|\\(?=\\{0,15}[nr])/g;
+
+/**
+ * The tokens in what a value ran over before its line end was marked: up to the next space, and from there to the end
+ * of that line, as the value of a header that starts a string did. Read with the written escapes as spaces: right
+ * after `\\n` or `\\t` no shape starts a word.
+ */
+function ranOverTokenSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let read = 0;
+  for (let at = text.indexOf(LINE_END_MARK); at >= 0; at = text.indexOf(LINE_END_MARK, at + 1)) {
+    if (at < read) continue;
+    read = at + 1;
+    while (read < text.length && !WHITESPACE.test(text[read])) read += 1;
+    read = skipTo(text, read, LINE_END);
+    const run = text.slice(at + 1, read).replace(/(?<!\\)\\+[nrt]/g, (written) => " ".repeat(written.length));
+    for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
+      for (const m of run.matchAll(pattern)) spans.push([at + 1 + m.index, at + 1 + m.index + m[0].length]);
+    }
+  }
+  return spans;
+}
+
 /** The places that are hidden after every rule has read the text, in the order that they start in. */
 function addedSpans(text: string): Span[] {
   const spans = lateSpans(text);
   append(spans, writtenLineSpans(text));
+  append(spans, ranOverTokenSpans(text));
   if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
   append(spans, cookieFieldSpans(text));
   append(spans, curlCookieSpans(text));
@@ -3866,8 +3941,173 @@ function addedSpans(text: string): Span[] {
   return spans.sort((a, b) => a[0] - b[0]);
 }
 
+/**
+ * Stands before a line break that a JSON string writes, while the rules read the text. It is a space to them, so a
+ * value that they take up to a space ends at that break, and not at the first space on the lines after it. A text that
+ * holds this character already is read without marks, so it only ever hides more.
+ */
+const LINE_END_MARK = "\u2003";
+
+/** Where the span from `from` to `end` ends without a mark that ends it. */
+function beforeMark(text: string, from: number, end: number): number {
+  return end - 1 > from && text[end - 1] === LINE_END_MARK ? end - 1 : end;
+}
+
+/**
+ * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: a
+ * bracket, a key or the string before it, or the start of the text. A shell's `--user=name:"` is none of these, nor is
+ * its test `[ "`, where `\n` is two characters.
+ */
+const JSON_OPENS = /(?:^|\[(?![ \t])|\\{0,7}"\s{0,8}[:,]|\[(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){1,8})\s{0,64}$/;
+
+/** Whether the `"` read at `i` opens a string of JSON. One that starts with `$(` is a shell's. */
+function opensJson(text: string, i: number, token: Quote): boolean {
+  if (token.quote !== '"' || text.startsWith("$(", token.end)) return false;
+  return JSON_OPENS.test(text.slice(Math.max(0, i - 80), i));
+}
+
+const SECRET_OPTIONS = `(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})`;
+/** What stands before a value that a rule takes up to a space. */
+const BEFORE_OPEN_VALUE = new RegExp(
+  String.raw`(?:Bearer|Basic|x-api-key\s*:|${SECRET_OPTIONS}|--user|--proxy-user|${USER_FLAG})(?:=|${SPACE_OR_TAB}){1,16}$`,
+  "i",
+);
+/** Or such a value with its name in the same word. */
+const NAMED_OPEN_VALUE = new RegExp(String.raw`(?:x-api-key:|${SECRET_OPTIONS}=|${USER_FLAG}(?=[^:\s]{0,256}:))[^]`, "i");
+
+/** Whether the word of `line` that `at` stands in, or ends, is such a value or ends in one. */
+function isOpenValue(line: string, at: number): boolean {
+  while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
+  if (at === line.length) return false;
+  return NAMED_OPEN_VALUE.test(line.slice(at)) || BEFORE_OPEN_VALUE.test(line.slice(Math.max(0, at - 96), at));
+}
+
+/** Whether `line`, a written line or the end of one, ends in such a value. */
+function endsInOpenValue(line: string): boolean {
+  // The last word can close a quoted header: `-H "Authorization: Bearer k"`.
+  if (isOpenValue(line, line.length)) return true;
+  // Or a quoted value, which goes back to its opening quote, over any spaces in it.
+  let quote = line.length;
+  while (quote > 0 && `\\"'`.includes(line[quote - 1])) quote -= 1;
+  if (!/["']/.test(line.slice(quote))) return false;
+  const opening = line.slice(0, quote).lastIndexOf(line.slice(quote));
+  return opening >= 0 && isOpenValue(line, opening);
+}
+
+/** A plural's apostrophe, as in `the users' files`, which opens no string. */
+const PLURAL_APOSTROPHE = /'(?<=s') /y;
+const opensNoPlural: NeverOpens = (text, at) => standsFrom(PLURAL_APOSTROPHE, text, at);
+
+const QUOTES = /(?<!\\)(\\*)(["'])/g;
+
+/** The quotes in `part` of a line that a JSON string of this `level` writes, without those that the line escapes. */
+function ownQuotes(part: string, level: number): { quote: string; at: number }[] {
+  const unit = 2 * level + 2;
+  return [...part.matchAll(QUOTES)]
+    .filter(([, backslashes, quote]) => ((backslashes.length - (quote === '"' ? unit - 1 : 0)) / unit) % 2 === 0)
+    .map((m) => ({ quote: m[2], at: m.index }));
+}
+
+/** Whether `line` has a quote without its pair, but for the apostrophes of words. */
+function hasUnpairedQuote(line: string, level: number): boolean {
+  let single = false;
+  let double = false;
+  for (const { quote, at } of ownQuotes(line, level)) {
+    if (quote === '"') double = !double;
+    else if (single || !(isLiteralQuote(line, readQuote(line, at), []) || opensNoPlural(line, at))) single = !single;
+  }
+  return single || double;
+}
+
+/** Whether a shell that starts reading at `word` is inside a quoted string at its end. */
+function leavesQuoteOpen(word: string, level: number): boolean {
+  let open = "";
+  for (const { quote } of ownQuotes(word, level)) {
+    if (open === "") open = quote;
+    else if (open === quote) open = "";
+  }
+  return open !== "";
+}
+
+/**
+ * Whether the quotes of `line` are closed at its end, so that a value there ends with it. The last word is read by
+ * itself too, for the apostrophe of `the '90s` pairs with the quote that opens a value: there, only quotes at its end
+ * may close what an earlier word opened.
+ */
+function closesQuotes(line: string, level: number): boolean {
+  if (hasUnpairedQuote(line, level)) return false;
+  let from = line.length;
+  while (from > 0 && !WHITESPACE.test(line[from - 1])) from -= 1;
+  let word = line.slice(from);
+  if (!leavesQuoteOpen(word, level)) return true;
+  // `x'"` closes two of them.
+  for (let i = 0; i < 2 && /["']$/.test(word); i += 1) {
+    word = word.slice(0, -1).replace(/(?<!\\)\\+$/, "");
+    if (!leavesQuoteOpen(word, level)) return !/(?:^|[=:$])$/.test(word);
+  }
+  return false;
+}
+
+/** An option that starts a string: `"--password=x"`. The string is the quote around its value. */
+const STARTS_WITH_OPTION = /^--?[a-z]/i;
+
+/**
+ * Where a line that a JSON string writes ends in a value: at a break with exactly the backslashes of that string. More
+ * are a continuation or a literal `\n`, as in a path, and in any other string `\n` may be two characters of the value.
+ */
+function openValueLineEnds(text: string): number[] {
+  const ends: number[] = [];
+  const open: string[] = [];
+  /** Where each open string of JSON starts, by its quote's key. */
+  const starts = new Map<string, number>();
+  let from = 0;
+  const endsInValue = (at: number, backslashes: number): boolean => {
+    const string = open.at(-1);
+    const start = string === undefined ? undefined : starts.get(string);
+    if (string === undefined || start === undefined) return false;
+    const level = Number.parseInt(string, 10);
+    if (backslashes !== level + 1) return false;
+    const line = text.slice(Math.max(from, start), at).replace(COLOUR_CODES, "");
+    if (from <= start && STARTS_WITH_OPTION.test(line)) return false;
+    return endsInOpenValue(line) && closesQuotes(line, level);
+  };
+  for (let i = skipTo(text, 0, QUOTE_ESCAPE_OR_BREAK); i < text.length; i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK)) {
+    if (text[i] === "\n") {
+      open.length = 0;
+      i += 1;
+      from = i;
+      continue;
+    }
+    const token = readQuote(text, i);
+    if (isWrittenBreak(text, token)) {
+      if (endsInValue(i, token.backslashes)) ends.push(i);
+      from = token.end + 1;
+    }
+    const depth = open.length;
+    readInto(open, text, i, token, opensNoPlural);
+    if (open.length > depth) {
+      if (opensJson(text, i, token)) starts.set(token.key, token.end);
+      else starts.delete(token.key);
+    }
+    i = token.end;
+  }
+  return ends;
+}
+
+/** What `redact` makes of `text` when each such value ends at its written line break. */
+function atLineEnds(text: string, redact: (marked: string) => string): string {
+  const ends = /\\[nr]/.test(text) && !text.includes(LINE_END_MARK) ? openValueLineEnds(text) : [];
+  if (ends.length === 0) return redact(text);
+  const parts = [0, ...ends].map((from, i) => text.slice(from, ends[i]));
+  return redact(parts.join(LINE_END_MARK)).replaceAll(LINE_END_MARK, "");
+}
+
 export function redactText(input: string): string {
-  const text = String(input ?? "");
+  return atLineEnds(String(input ?? ""), redactMarked);
+}
+
+/** `redactText` over a text whose line ends are marked. */
+function redactMarked(text: string): string {
   const late = addedSpans(text);
   return hideLast(redactPart(text, [], [], late), late);
 }
@@ -4528,6 +4768,19 @@ function cutAt(cuttable: Cuttable, from: number, open: readonly string[], second
 }
 
 /**
+ * Where each chunk of a long text ends, asked by where it starts, with starts that only grow. `openAt` tells the
+ * strings open there.
+ */
+function chunkEnds(cuttable: Cuttable, openAt: OpenStrings): (from: number) => number {
+  const { text } = cuttable;
+  // A second reading of the quotes, where the two can differ: a plural's apostrophe read as opening a string would hide
+  // the next value's quote.
+  const twoReadings = MORE_THAN_CONTRACTIONS.test(text);
+  const openForCutAt = twoReadings && WORD_ENDS_IN_QUOTE.test(text) ? openStrings(text, [], isApostrophe) : openAt;
+  return (from) => cutAt(cuttable, from, openAt(from), twoReadings ? openForCutAt(from) : undefined);
+}
+
+/**
  * `redactText` over a text of any length. `redactText` can backtrack badly on one huge run of
  * unbroken characters, so a long text is cut into chunks it handles in bounded time, after its
  * private-key blocks, the one secret that spans lines, are taken out whole. Cuts fall at a line
@@ -4535,22 +4788,23 @@ function cutAt(cuttable: Cuttable, from: number, open: readonly string[], second
  * redacted once more as a whole, so a secret on a cut is still found.
  */
 export function redactLargeText(input: string): string {
-  const text = String(input ?? "");
-  if (text.length <= REDACT_CHUNK) return redactText(text);
+  return atLineEnds(String(input ?? ""), redactLargeMarked);
+}
+
+/** `redactLargeText` over a text whose line ends are marked. */
+function redactLargeMarked(text: string): string {
+  if (text.length <= REDACT_CHUNK) return redactMarked(text);
   const cuttable = hideFarValues(text.includes("PRIVATE KEY-----") ? redactPrivateKeys(text) : text);
   const withoutKeys = cuttable.text;
   const pieces: string[] = [];
   // A cut can fall inside a string, and the text kept before a cut can start in one. How that string escapes is
   // known only from its start.
   const openAt = openStrings(withoutKeys, []);
-  // The other readings differ only where a word ends in a `'`, and each is a pass over the whole text. A cut goes by
-  // the words before such a quote too: a plural's apostrophe read as opening a string would hide the next value's quote.
-  const differs = WORD_ENDS_IN_QUOTE.test(withoutKeys);
-  const lenientAt = differs ? openStrings(withoutKeys, [], endsWord) : openAt;
-  const openForCutAt = differs ? openStrings(withoutKeys, [], isApostrophe) : openAt;
+  // The other reading differs only where a word ends in a `'`, and is a pass over the whole text.
+  const lenientAt = WORD_ENDS_IN_QUOTE.test(withoutKeys) ? openStrings(withoutKeys, [], endsWord) : openAt;
+  const endOfChunk = chunkEnds(cuttable, openAt);
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
-  const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
   const lateIn = spansInOrder(addedSpans(withoutKeys));
   const late: Span[] = [];
   let carryLate: Span[] = [];
@@ -4560,7 +4814,7 @@ export function redactLargeText(input: string): string {
     const seam = Math.max(0, from - REDACT_SEAM);
     const aroundSeam = [...openAt(seam)];
     const lenientAroundSeam = [...lenientAt(seam)];
-    const to = cutAt(cuttable, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
+    const to = endOfChunk(from);
     const start = from;
     const whole: Whole = { isCurls: (at) => isCurls(start + at), listSpans: listSpansIn(from, to) };
     const chunkLate = lateIn(from, to);

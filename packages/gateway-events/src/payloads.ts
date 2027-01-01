@@ -52,14 +52,18 @@ export type CompanyChangedEvent =
    *  the department's slug. A socket whose reader is not on the department's private
    *  board is sent `action: "changed"` with an empty `id`, which names none. An owner's
    *  own sockets are sent the same when they are put on a board, given another role on
-   *  it or taken off it, and the operator's when another person's grant or account
-   *  puts the operator on a private board or takes them off it. */
+   *  it or taken off it, or when another person's grant or account, or a change of
+   *  which account is the operator's, changes which private boards they read or own. */
   | { entity: "department"; action: string; id: string }
   /** A department's project was created, renamed, archived or brought back. A listener refetches projects and Todo
    *  lists, which name them. It carries the project's id and department and never its name. */
   | { entity: "project"; action: string; id: string; department: string }
   /** One committed calendar change set: whose calendar, and what kind of thing changed. It names nothing on it. */
   | { entity: "calendar"; owner: string; kind: string; notice?: CalendarNotice }
+  /** A memory entry changed in a store the listener may read. It names the entry and that store, and never its text.
+   *  A move is one frame for each store, neither naming the other. A change to many entries at once is one frame
+   *  for each store with no id. */
+  | { entity: "memory"; action: string; id: string | null; store: string }
   /** Sent only to a board member's own sockets: which boards they hold, or as what, has changed. It names no board,
    *  so a listener reads its boards again and drops what it may no longer see. */
   | { entity: "access" }

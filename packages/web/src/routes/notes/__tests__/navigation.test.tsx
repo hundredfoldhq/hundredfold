@@ -56,7 +56,7 @@ describe("Notes navigation", () => {
 
 describe("a Notes address with Notes off", () => {
   it("says so in its tab, where a redirect would leave it blank", async () => {
-    vi.spyOn(api, "getFeatures").mockResolvedValue({ notesEnabled: false, calendarEnabled: false })
+    vi.spyOn(api, "getFeatures").mockResolvedValue({ notesEnabled: false, calendarEnabled: false, memoryEnabled: false })
     render(<MemoryRouter initialEntries={["/notes"]}><InTab>{PAGE_ROUTE_ELEMENTS["notes-list"]}</InTab></MemoryRouter>)
 
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Notes are turned off."))

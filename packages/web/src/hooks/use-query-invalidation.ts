@@ -7,6 +7,7 @@ import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
 import { HUMAN_NOTES_KEY } from '@/routes/notes/people'
 import type { HumanNote } from '@/routes/notes/types'
+import { refreshMemory } from '@/lib/memory-refresh'
 import { detachReadsNaming, dropFromChildren } from '@/lib/session-detach-cache'
 import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-query'
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
@@ -51,17 +52,24 @@ function handleCompanyChanged(
   // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
   if (entity === 'calendar' && p.kind === 'notice') presentNotice(p.notice)
   else if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
+  // An entry written, changed or gone, by an agent or by anyone: the page reads what it shows again. A frame names no
+  // text, and one with no id stands for many entries, so nothing is patched from it.
+  if (entity === 'memory') pending.add('memory')
   // A project made, renamed or archived: the switcher and the filter read the list, and every Todo row names its project.
   if (entity === 'project') {
     pending.add('projects')
     pending.add('todos')
     pending.add('todo-details')
+    // So does every memory row filed under one.
+    pending.add('memory')
   }
   // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
   // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
   if (entity === 'department') {
     pending.add('projects')
     pending.add('departments')
+    // Each department is a memory store, and who may read it follows its setting.
+    pending.add('memory-access')
     pending.add('todos')
     pending.add('todo-details')
   }
@@ -185,6 +193,13 @@ export function useQueryInvalidation() {
             break
           case 'departments':
             qc.invalidateQueries({ queryKey: ['departments'] })
+            break
+          case 'memory':
+            // 'memory-access' in the same flush reads everything this would.
+            if (!pendingRef.current.has('memory-access')) refreshMemory(qc)
+            break
+          case 'memory-access':
+            refreshMemory(qc, true)
             break
           case 'engines':
             qc.invalidateQueries({ queryKey: queryKeys.engines.all })
@@ -381,6 +396,7 @@ export function useQueryInvalidation() {
     pendingRef.current.add('todos')
     // A project made, renamed or archived while the socket was down sent no event this tab heard.
     pendingRef.current.add('projects')
+    pendingRef.current.add('memory')
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     qc.invalidateQueries({ queryKey: queryKeys.workGrants.all })
     scheduleFlushRef.current()

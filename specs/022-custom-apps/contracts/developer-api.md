@@ -581,7 +581,7 @@ hundredfold app <id> purge --yes                   delete the app's data (shared
 - Run inside a session, the command reads `HUNDREDFOLD_SESSION_ID` and the gateway token, which every session's shell already
   has, and sends the id as `X-Hundredfold-Session-Id`, the header sessions already send
   (`packages/hundredfold/src/sessions/context.ts:929`). `ctx.caller.sessionId` is then set without the agent passing
-  anything. It is a hint, not proof: shells do not hold the session capability (spec Decision 9).
+  anything. It is a hint, not proof: the command line does not send the session capability (spec Decision 9).
 
 Hundredfold ships a `create-app` skill (spec FR-015): apps live in `<instance home>/apps/<id>/`, in the shape of sections 1
 and 1a; write them, run `hundredfold app check` until it is clean, `hundredfold app enable <id>`, then try every export
