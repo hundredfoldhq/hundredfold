@@ -404,6 +404,16 @@ test('the keys the bar names pick their tools, and the highlighter has none', as
     return host.querySelector('affine-edgeless-root').gfx.tool.currentToolName$.peek()
   })
   expect(await held()).toBe('default')
+  // The same from a button of the bar, which the keyboard reaches and the editor does not hold.
+  await bar(page).getByRole('button', { name: 'Undo' }).focus()
+  await bar(page).getByRole('button', { name: 'Select' }).click()
+  await page.keyboard.press('c')
+  await expect.poll(chosen).toBe('Arrow')
+  await page.keyboard.press('n')
+  await expect.poll(chosen).toBe('Card')
+  await page.keyboard.press('v')
+  await expect.poll(chosen).toBe('Select')
+  await expect(bar(page)).toBeVisible()
   // In a card, the same keys are letters.
   await page.mouse.dblclick(900, 600)
   await page.waitForTimeout(500)

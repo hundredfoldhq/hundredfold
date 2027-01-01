@@ -876,17 +876,6 @@ async function expectThemed(target: Locator): Promise<void> {
   await expect.poll(() => target.evaluate((element) => getComputedStyle(element).getPropertyValue('--affine-primary-color').trim())).not.toBe('')
 }
 
-/** Drags `from` out to `to`, looks at what is on screen on the way, and lets go. */
-async function dragOut(page: Page, from: Locator, to: [number, number], meanwhile: () => Promise<void> = async () => {}): Promise<void> {
-  const box = (await from.boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2, box.y - 40, { steps: 5 })
-  await page.mouse.move(...to, { steps: 10 })
-  await meanwhile()
-  await page.mouse.up()
-}
-
 // What each opens is checked after the test: nothing may show outside the roots.
 test('every menu, pop-up and tip of a page opens inside the places the styles reach', async ({ page }) => {
   await page.route(/\.example|workers\.dev/, (route) => route.abort())

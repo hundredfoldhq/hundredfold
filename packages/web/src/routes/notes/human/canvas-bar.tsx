@@ -1,5 +1,5 @@
 // The canvas's tools, colour, pen width and zoom (contracts/screens.md, "The canvas"), in one quiet row.
-import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
+import { useEffect, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Circle, Diamond, Eraser, FlowArrow, FrameCorners, Hand, Minus, MousePointer, Pencil, Plus, Redo2, Undo2, Square, StickyNote, ZoomFit } from "@/components/ui/icon"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -126,6 +126,18 @@ function History({ editor }: { editor: NoteEditor }) {
   )
 }
 
+/**
+ * The tools' letters, from a button of this bar: the editor hears them only while it is the one in hand, and the app
+ * would take `N` for a new chat.
+ */
+const byLetter = (tools: typeof TOOLS, controls: Controls) => (event: KeyboardEvent) => {
+  const one = tools.find(({ key }) => key === event.key.toUpperCase())
+  if (!one || event.ctrlKey || event.metaKey || event.altKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  controls.choose(one.tool)
+}
+
 interface CanvasBarProps {
   editor: NoteEditor & { canvas: Controls }
   readOnly: boolean
@@ -140,7 +152,7 @@ export function CanvasBar({ editor, readOnly, viewOnly }: CanvasBarProps) {
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1 p-3">
       {viewOnly && <p data-note-canvas-view-only className="m-0 rounded-full bg-[var(--bg)] px-3 py-1 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">View only on a phone</p>}
-      <div role="toolbar" aria-label="Canvas tools" data-note-canvas-bar className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[var(--radius-lg)] border border-[var(--separator)] bg-[var(--bg)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-overlay)]">
+      <div role="toolbar" aria-label="Canvas tools" data-note-canvas-bar onKeyDown={byLetter(tools, controls)} className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[var(--radius-lg)] border border-[var(--separator)] bg-[var(--bg)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-overlay)]">
         {tools.map((one) => <Pick key={one.tool} one={one} state={state} controls={controls} />)}
         {!readOnly && !viewOnly && <History editor={editor} />}
         {!viewOnly && <Between />}
