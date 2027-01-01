@@ -350,6 +350,10 @@ const startCell = (cell: string, text: string) => (doc: Y.Doc): void =>
 
 const lost = (by: Author, block: string, text: string): Unplaced => ({ by, block, text })
 
+/** What the database holds of each report of this note's: whether the records said who typed it. */
+const knownTypist = (note: LiveNote): unknown[] =>
+  db.prepare("SELECT typist_known FROM human_note_unplaced WHERE note_id = ?").pluck().all(note.id)
+
 describe.each([
   ["row", "rows", "r1"],
   ["column", "columns", "c1"],
@@ -379,6 +383,7 @@ describe.each([
     await apply(note, (await Page.open(note)).make(startCell(other, "late")))
     await apply(note, held, BEN)
     expect(unplaced).toEqual([lost(ANN, "table", "late")])
+    expect(knownTypist(note)).toEqual([1])
   })
 
   it("are put down to whoever removed them, as of no known typist, where nothing records them", async () => {
@@ -388,6 +393,7 @@ describe.each([
     history = []
     await apply(note, held, BEN)
     expect(unplaced).toEqual([{ ...lost(BEN, "table", "late"), unknownTypist: true }])
+    expect(knownTypist(note)).toEqual([0])
   })
 })
 
