@@ -131,3 +131,53 @@ test('a note of 1,000 blocks has words within a second and the editor within two
   expect(ready).toBeLessThan(2500)
   await context.close()
 })
+
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+test('a picture from the internet is asked for only when it is clicked', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  const asked: string[] = []
+  await context.route('https://pictures.example.com/**', (route) => {
+    asked.push(route.request().url())
+    return route.fulfill({ body: PIXEL, contentType: 'image/png' })
+  })
+  await standIn(page, { markdown: 'A seedling.\n\n![Seedling](https://pictures.example.com/seedling.png)\n\nWatered.' })
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  await expect(page.locator(`[data-note-tab="${ID}"]`)).toHaveAttribute('data-note-ready', 'true')
+  await page.waitForTimeout(1000)
+  expect(asked).toEqual([])
+  await page.locator('affine-image').click()
+  await expect(page.getByRole('dialog').locator('img')).toBeVisible()
+  // The viewer may ask more than once; what matters is that nothing did before the click.
+  expect(asked.length).toBeGreaterThan(0)
+  await context.close()
+})
+
+test('words not yet saved are still there after looking at something else, and the page warns before it is left', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  const gateway = await standIn(page)
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  const note = page.locator(`[data-note-tab="${ID}"]`)
+  await expect(note).toHaveAttribute('data-note-ready', 'true')
+  const warned = () => page.evaluate(() => {
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    return leaving.defaultPrevented
+  })
+  await expect(page.locator('[data-note-saving]')).toHaveText('Saved')
+  expect(await warned()).toBe(false)
+  gateway.cut()
+  await note.getByText('Ask about the water butt.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Kept for later.')
+  expect(await warned()).toBe(true)
+  const go = (to: string) => page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, to)
+  await go('/todos')
+  await expect(note).toHaveCount(0)
+  expect(await warned()).toBe(true)
+  gateway.up = true
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect.poll(() => JSON.stringify(gateway.live.doc.getMap('blocks').toJSON())).toContain('Kept for later.')
+  await expect.poll(warned).toBe(false)
+  await context.close()
+})

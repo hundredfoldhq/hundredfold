@@ -2,6 +2,9 @@
 import type { BlobSource } from "@blocksuite/affine/sync"
 import { fetchFile, sendFile } from "./api"
 
+/** A picture that is on the internet, whose block names it by its address. */
+export const fromInternet = (source: string): boolean => /^https?:/i.test(source)
+
 /** One somebody else has just put in may be refused until the gateway has it on the note's list (T031). */
 const AGAIN_AFTER_MS = [1000, 3000, 8000, 20_000]
 
@@ -49,6 +52,8 @@ export function noteFiles(noteId: string, changed: (failed?: string) => void): N
     async get(key) {
       const here = held.get(key)
       if (here) return here
+      // Never fetched for the editor: it is shown when clicked, and asked for by the picture itself (FR-020).
+      if (fromInternet(key)) return null
       const blob = await fetched(key)
       if (blob) held.set(key, blob)
       return blob

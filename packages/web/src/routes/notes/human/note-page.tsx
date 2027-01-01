@@ -21,6 +21,7 @@ import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
 import { NoteOffers } from "./offers"
+import { useInternetPictures } from "./pictures"
 import type { NoteSession, SessionView } from "./session"
 import { holdNote } from "./sessions"
 import { NoteTitle, useDocTitle } from "./title"
@@ -190,6 +191,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
     return element
   }, [])
   const copy = useCopy(id)
+  const pictures = useInternetPictures()
   useFinishing(session, editor)
   const title = useTitle(view, data)
   const readOnly = view.link.edit === false || view.link.status === "ended"
@@ -214,7 +216,8 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
         {failed && <NoteFailed />}
       </div>
       {/* Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts. */}
-      <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none" onBeforeInput={keep} onKeyDown={keepKeys}>
+      <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none" onBeforeInput={keep} onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
+        {pictures.shown}
         {live && (
           <EditorHost
             key={view.doc.clientID}
