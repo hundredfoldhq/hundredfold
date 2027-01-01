@@ -31,7 +31,7 @@ vi.mock("../../shared/durable-write.js", async (importOriginal) => {
 });
 
 const sessions = new Map<string, { id: string }>();
-vi.mock("../../sessions/registry.js", () => ({ getSessionBySessionKey: (key: string) => sessions.get(key) }));
+const findSession = (key: string) => sessions.get(key);
 
 vi.mock("../../shared/logger.js", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -71,7 +71,7 @@ const record = (through: string, extra: Partial<Stored> = {}): Stored => ({ sche
 function boot(jobs?: CronJob[]): void {
   if (jobs) saveJobs(jobs);
   startScheduler(loadJobs(), deps);
-  schedulerReady();
+  schedulerReady(findSession);
 }
 
 /** A change to the jobs file while the gateway runs. */
@@ -175,7 +175,7 @@ describe("catch-up — a gateway that was down across a scheduled time", () => {
     await flush();
     expect(run).not.toHaveBeenCalled();
     expect(stored().daily!.through).toBe("2027-04-30T09:00:00.000Z");
-    schedulerReady();
+    schedulerReady(findSession);
     expect(run).toHaveBeenCalledTimes(1);
   });
 });

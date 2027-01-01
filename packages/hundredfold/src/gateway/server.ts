@@ -1472,7 +1472,7 @@ export async function startGateway(
   // keep the stagger they were planned with instead of being flushed at once.
   resumeRestartInterruptedSessions(restartRecordGateway);
   // The gateway can run a turn, and any daemon this one replaced has let go of the port: cron jobs may catch up.
-  schedulerReady();
+  schedulerReady(getSessionBySessionKey);
 
   // The replay and the nudge plan are done: from here a queue row counts toward a
   // Todo's in-flight evidence only while the live queue holds it (sessions/owed-turns.ts).

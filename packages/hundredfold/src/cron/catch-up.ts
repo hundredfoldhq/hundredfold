@@ -5,7 +5,6 @@
  */
 import type { CronCatchUp, CronJob } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
-import { getSessionBySessionKey } from "../sessions/registry.js";
 import { dueSlots, SLOT_LOOKBACK_MS, type DueSlots } from "./due-slots.js";
 import { updateSlots, type InFlightRun, type SlotRecord, type Slots } from "./slot-store.js";
 import { cronRunsIfMissed } from "./job-flags.js";
@@ -16,6 +15,9 @@ import { cronSessionKey } from "./session-key.js";
 
 /** Start one run. Settles when the run has, however it ended. */
 export type LaunchRun = (job: CronJob, fireIso: string, catchUp: CronCatchUp | undefined) => Promise<void>;
+
+/** The chat filed under a session key. Handed in by the gateway, so the scheduler does not load the session registry. */
+export type FindSession = (sessionKey: string) => { id: string } | undefined;
 
 const SWEEP_MS = 60_000;
 /** A time this far behind is a missed one, not a tick that ran a moment late. */
@@ -30,6 +32,7 @@ let listed: Map<string, CronJob> | undefined;
 /** When the gateway could first run a turn. Unset until then, and again once stopped: no job fires meanwhile. */
 let readyAt: number | undefined;
 let launch: LaunchRun | undefined;
+let findSession: FindSession | undefined;
 let sweep: NodeJS.Timeout | undefined;
 /** Until what the last gateway left unsettled has been dealt with, nothing is claimed: a claim would write over it. */
 let lastRunsUnsettled = false;
@@ -54,9 +57,10 @@ export function watchMissedRuns(jobs: CronJob[], armedJobs: CronJob[]): void {
 }
 
 /** The gateway can run turns now: settle what the last one left, catch up, and keep watching. */
-export function startMissedRuns(launchRun: LaunchRun): void {
+export function startMissedRuns(launchRun: LaunchRun, sessionFor: FindSession): void {
   stopSweep();
   launch = launchRun;
+  findSession = sessionFor;
   readyAt = Date.now();
   scanned.clear();
   lastRunsUnsettled = true;
@@ -70,6 +74,7 @@ export function stopMissedRuns(): void {
   stopSweep();
   readyAt = undefined;
   launch = undefined;
+  findSession = undefined;
   armed = new Map();
   listed = undefined;
   scanned.clear();
@@ -232,7 +237,7 @@ function resolveInFlight(slots: Slots): boolean {
 function resolveRun(jobId: string, record: SlotRecord, run: InFlightRun): void {
   if (run.action) return;
   const sessionKey = cronSessionKey(jobId, run.fireIso);
-  const session = getSessionBySessionKey(sessionKey);
+  const session = findSession!(sessionKey);
   if (session) {
     // It started, and the chat is resumed with the other interrupted ones. Only the history may be short of it.
     if (!hasRunLogEntry(jobId, sessionKey)) recordCutOff(jobId, run, sessionKey, session.id);

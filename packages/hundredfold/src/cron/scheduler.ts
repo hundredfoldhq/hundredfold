@@ -15,7 +15,7 @@ import { loadJobs, saveJobs } from "./jobs.js";
 import { cronEngineError, validateCronSchedule } from "./validation.js";
 import { cronActionError } from "./actions.js";
 import { cronFlagProblem, cronRunsIfMissed } from "./job-flags.js";
-import { checkMissedRun, startMissedRuns, stopMissedRuns, watchMissedRuns } from "./catch-up.js";
+import { checkMissedRun, startMissedRuns, stopMissedRuns, watchMissedRuns, type FindSession } from "./catch-up.js";
 
 type SchedulerDeps = {
   sessionManager: SessionManager;
@@ -82,8 +82,8 @@ export function reloadScheduler(jobs: CronJob[]): { scheduled: number; skipped: 
 }
 
 /** The gateway can run a turn now: jobs with `runIfMissed` catch up, and fire from here on (catch-up.ts). */
-export function schedulerReady(): void {
-  if (deps) startMissedRuns(launchScheduled);
+export function schedulerReady(findSession: FindSession): void {
+  if (deps) startMissedRuns(launchScheduled, findSession);
 }
 
 export function stopScheduler(): void {

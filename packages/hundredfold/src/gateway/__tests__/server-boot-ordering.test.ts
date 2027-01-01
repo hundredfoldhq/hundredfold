@@ -87,11 +87,11 @@ describe('gateway boot ordering', () => {
   });
 
   it('lets cron jobs catch up only once the gateway can run a turn, after listen and the resume nudges', () => {
-    const ready = callIndex('  schedulerReady();');
+    const ready = callIndex('  schedulerReady(getSessionBySessionKey);');
 
     expect(ready).toBeGreaterThan(callIndex('server.listen(port, host)'));
     expect(ready).toBeGreaterThan(callIndex('  resumeRestartInterruptedSessions(restartRecordGateway);'));
-    expect(serverSource.indexOf('schedulerReady();', ready + 20)).toBe(-1);
+    expect(serverSource.indexOf('schedulerReady(', ready + 20)).toBe(-1);
   });
 
   it('stops the cron scheduler before shutdown interrupts sessions and kills engines', () => {
