@@ -140,7 +140,7 @@
  */
 import type * as Y from "yjs"
 import type { ChangeRecord, Left } from "./change-types.js"
-import { UndoContext, wordsBack } from "./change-context.js"
+import { UndoContext, wordsBack, type Walked } from "./change-context.js"
 import { refuseLarge } from "./change-cost.js"
 import { ChangeRecorder, type Stated, UNLIMITED } from "./change-record.js"
 import { append } from "./change-values.js"
@@ -239,13 +239,14 @@ export type Copied = Pick<ChangeRecord, "copies" | "carried">
  * being made. `earlier` is what was copied before it, by which words that are in the note again are known.
  * Must not be called from inside a transaction, or from a listener or observer of one. Throws `UndoTooLarge` for a
  * change that would take too long: mostly before anything is written, and where that only shows as it goes, part way
- * through, so `doc` is then one to throw away.
+ * through, so `doc` is then one to throw away. Records taken back one after another share one `origin.walked`, and
+ * are then held to what is gone past in all of them together.
  */
 export function undoChange(
   doc: Y.Doc,
   record: ChangeRecord,
   later: readonly ChangeRecord[],
-  origin: object,
+  origin: { walked?: Walked },
   earlier: readonly Copied[] = [],
 ): Undone {
   // While one is being told of, the undo's own would be queued behind it, and its record left empty.
@@ -261,5 +262,5 @@ export function undoChange(
   if (plan && !back.standing.size && !back.twice.size) return putBack(doc, plan, origin)
   // Words already back send a change that could have been put back exactly the other way.
   if (plan) refuseLarge(record, later, false)
-  return carefully(doc, new UndoContext(doc, record, later, back), origin)
+  return carefully(doc, new UndoContext(doc, record, later, back, origin.walked), origin)
 }

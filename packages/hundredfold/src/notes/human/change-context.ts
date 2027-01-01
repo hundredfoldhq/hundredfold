@@ -40,6 +40,11 @@ export function followIn(copies: Map<string, UnitId>, id: UnitId, each?: (key: s
   return current
 }
 
+/** Items gone past in looking things up. */
+export interface Walked {
+  items: number
+}
+
 export class UndoContext {
   readonly blocks: Blocks
   /** Ids this undo gave to content it put back, for later undos to follow. */
@@ -98,8 +103,6 @@ export class UndoContext {
   readonly back = new Map<string, UnitId>()
   private readonly copies = new Map<string, UnitId>()
   private copiesNow?: Map<string, Found>
-  /** Items gone past in looking things up: a record does not say how many a text is in, so no count before knows. */
-  private items = 0
   /**
    * For every unit the change copied: the copy as it was before the undo started, or null if somebody
    * has removed it since. Such a unit comes back only as its copy is now.
@@ -111,6 +114,8 @@ export class UndoContext {
     readonly record: ChangeRecord,
     later: readonly ChangeRecord[],
     doubles: Doubles,
+    /** A record does not say how many items a text is in, so no count made before knows. */
+    private readonly walked: Walked = { items: 0 },
   ) {
     this.blocks = blocksOf(doc)
     this.things = addedThings(record)
@@ -253,8 +258,8 @@ export class UndoContext {
       items.set(item, offsets.add(id[1] - item.id.clock))
     }
     const found = new Map<string, Found>()
-    for (const [seq, items] of wanted) this.items += collect(seq, items, found)
-    if (this.items > UNDO_ITEMS) tooLarge()
+    for (const [seq, items] of wanted) this.walked.items += collect(seq, items, found)
+    if (this.walked.items > UNDO_ITEMS) tooLarge()
     return found
   }
 

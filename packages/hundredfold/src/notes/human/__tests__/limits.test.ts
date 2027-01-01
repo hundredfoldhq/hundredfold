@@ -5,7 +5,7 @@
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { ChangeRecorder, NotRecorded, undoChange, UndoTooLarge, type ChangeRecord } from "../changes.js"
-import { refuseLarge } from "../change-cost.js"
+import { refuseLarge, UNDO_ITEMS } from "../change-cost.js"
 import { LIMITS } from "../change-record.js"
 import type { Step } from "../change-types.js"
 import { insertText } from "../change-values.js"
@@ -372,6 +372,22 @@ describe("a change too large to take back", () => {
       made.slice(1).forEach((id, i) => children(doc, made[i]).push([id]))
     }).close()
     refused(doc, record, "p0")
+  })
+
+  it("is held to what is gone past over all the records that share a count", () => {
+    const doc = noteOf(2)
+    const removal = recording(doc, () => textOf(doc, "p0").delete(0, 5)).close()
+    const since = recording(doc, () => textOf(doc, "p0").insert(2, "Q")).close()
+    const undo = (walked: { items: number }) => {
+      const copy = new Y.Doc()
+      Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
+      return undoChange(copy, removal, [since], { walked })
+    }
+    const walked = { items: 0 }
+    expect(undo(walked).exact).toBe(false)
+    expect(walked.items).toBeGreaterThan(0)
+    // What an earlier record of the same change used up is not there for this one.
+    expect(() => undo({ items: UNDO_ITEMS })).toThrow(UndoTooLarge)
   })
 
   it("is refused with the note as it was, where only taking it back shows how long it would be", { timeout: 60_000 }, () => {
