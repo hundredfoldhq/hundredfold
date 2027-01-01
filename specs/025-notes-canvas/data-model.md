@@ -61,7 +61,8 @@ In all about 305 kB for a note of 1,000 blocks, a little over four times its Mar
 Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_copies`** (`note_id`): the copies of notes being made. One still here when the gateway starts was stopped part
-way, and the new note is cleared with everything kept for it.
+way. Where its document had been stored the note is whole, as its files are linked before that, and it stays; otherwise it
+is cleared with everything kept for it.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in
 `<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file. One that was taken out of
@@ -88,10 +89,14 @@ keeps but never lists.
 
 **`human_note_records`** (`num`, `note_id`, `change_id`, `size`, `trace`, `record`, `since`): the records of a change, in the order
 `num`. While a change is open each update leaves a small record of its own, written with it: what that update did, without
-`before`. When the change ends, the one record of all of it replaces them, in one transaction, keeps the place of the
+`before`. A long change never has many, as each is read with the whole note to take it back: every 32 updates one record of
+them all takes the place of theirs, and every 1,024 one of the whole change so far takes the place of everything. The
+helper's recorder makes these as it would for a change of that much; each stands where the last of those it replaces did,
+with `since` for the first, and an update whose record may yet lose what was written for late words is in none. When the
+change ends, the one record of all of it replaces them, in one transaction, keeps the place of the
 last of them, and notes in `since` where the first stood. An undo reads every other record from there on: what others did
-to the change's words while it was still being typed is among them. So a gateway or a helper that stops in the middle of a change leaves it as its small records: it is shown and
-undone like any other, but not put back exactly, and the answer to its undo says so. A refused or discarded update leaves no
+to the change's words while it was still being typed is among them. So a gateway or a helper that stops in the middle of a change leaves it as the records it had by then: it is shown
+and undone like any other, as fast, but not always put back exactly, and the answer to its undo says which. A refused or discarded update leaves no
 record. `size` is the record's, unpacked. `trace` is the same record with every word and value taken out, which is what
 late words read: who typed which ids, what was taken out, where copies went, and the elements drawn.
 

@@ -60,11 +60,17 @@ export function dropCopy(db: Database, home: string, noteId: string): void {
   }).immediate()
 }
 
-/** For the gateway's start, before anything can be asked of it: a copy it was making when it stopped is never finished. */
+/**
+ * For the gateway's start, before anything can be asked of it. A copy still marked as being made whose document was stored
+ * is whole, its files having been linked before that, and stays. Any other is never finished, and is cleared.
+ */
 export function dropUnfinishedCopies(db: Database, home: string): void {
+  const stored = db.prepare(`SELECT EXISTS (SELECT 1 FROM human_note_docs WHERE note_id = @noteId)
+    OR EXISTS (SELECT 1 FROM human_note_updates WHERE note_id = @noteId)`).pluck()
   for (const noteId of db.prepare("SELECT note_id FROM human_note_copies").pluck().all() as string[]) {
     try {
-      dropCopy(db, home, noteId)
+      if (stored.get({ noteId })) markCopied(db, noteId)
+      else dropCopy(db, home, noteId)
     } catch (error) {
       logger.warn(`The unfinished copy ${noteId} was not cleared: ${error instanceof Error ? error.message : String(error)}`)
     }

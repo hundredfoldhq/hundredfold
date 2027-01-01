@@ -10,6 +10,7 @@ import * as Y from "yjs"
 import { beforeAll, describe, expect, it } from "vitest"
 import { findBreaks, undoChange, type ChangeRecord } from "../changes.js"
 import { NoteHistory } from "../helper-history.js"
+import { together } from "../helper-undo.js"
 import type { Kept } from "../helper-protocol.js"
 import { unpack } from "../record-codec.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
@@ -21,8 +22,8 @@ import { closeWorld, openWorld, read, receive, run, type Person, type World } fr
 const ROUNDS = Number(process.env.HUNDREDFOLD_NOTES_JOIN_ROUNDS ?? 150)
 const SEED = process.env.HUNDREDFOLD_NOTES_JOIN_SEED
 
-/** Few enough updates that a short round is joined several times over. */
-const JOIN_AT = 4
+/** Few enough updates that a short round is joined several times over, both ways. */
+const JOIN_AT = { updates: 3, all: 10 }
 
 const TYPING: Kind[] = ["text", "text", "text", "text", "split", "join", "add", "delete"]
 
@@ -138,7 +139,7 @@ interface Round {
   theirs: Made
 }
 
-function play(seed: number): Round | undefined {
+function play(seed: number, own?: Kind[]): Round | undefined {
   const rng = random(seed, (["unique", "words", "letters"] as const)[seed % 3])
   const world = openWorld(library, seedOps(rng), seed)
   const gateway = openGateway(world)
@@ -146,7 +147,7 @@ function play(seed: number): Round | undefined {
   const typist = new Typist(gateway, agent)
   const theirs: Made = { chars: new Set(), blocks: new Set() }
   const start = comparable(world.server)
-  const kinds = rng.chance(0.5) ? TYPING : OWN_KINDS
+  const kinds = own ?? (rng.chance(0.5) ? TYPING : OWN_KINDS)
   const count = 4 + rng.below(rng.chance(0.2) ? 40 : 14)
   const alone = rng.chance(0.25)
 
@@ -200,40 +201,53 @@ function play(seed: number): Round | undefined {
   }
 }
 
-/** As the helper takes back a change with these records, the newest first. */
-function takeBack(doc: Y.Doc, target: ChangeRecord[], { others, earlier }: Round): ChangeRecord[] {
-  const own = [...target].reverse()
+/**
+ * As the helper takes back a change with these records, given the oldest first. `gathered`: put together first, as the
+ * helper does; without it each is taken back by itself.
+ */
+function takeBack(doc: Y.Doc, target: ChangeRecord[], { others, earlier }: Round, gathered = true) {
+  const newest = [...target].reverse()
+  const own = gathered ? together(newest) : newest
   const records: ChangeRecord[] = []
+  const left = new Set<string>()
   own.forEach((record, i) => {
     const since = [...others, ...own.slice(0, i).reverse(), ...records]
-    records.push(undoChange(doc, structuredClone(record), since, {}, earlier).record)
+    const done = undoChange(doc, structuredClone(record), since, {}, earlier)
+    records.push(done.record)
+    for (const one of done.left) left.add(`${one.block} ${one.what}`)
   })
-  return records
+  return { records, left: [...left].sort() }
 }
 
 /** The note as it is once the change is taken back, and once that is. */
-function undone(round: Round, records: ChangeRecord[]) {
+function undone(round: Round, records: ChangeRecord[], gathered = true) {
   const doc = copyOf(round.doc)
-  const back = takeBack(doc, records, round)
+  const { records: back, left } = takeBack(doc, records, round, gathered)
   const without = comparable(doc)
   const note = read(doc)
   const breaks = findBreaks(doc).length
-  takeBack(doc, back, round)
-  return { without, note, breaks, again: comparable(doc) }
+  takeBack(doc, back, round, gathered)
+  return { without, left, note, breaks, again: comparable(doc) }
 }
 
 describe("a change left as its updates were joined", () => {
-  it("is taken back as it should be", () => {
+  it.each([
+    ["every kind of edit", undefined],
+    // Which is what is gathered when it is taken back: one by one nothing is, and the two are held against each other.
+    ["typing, erasing and new blocks", ["text", "text", "text", "add"] as Kind[]],
+  ])("of %s is taken back as it should be", (_, kinds) => {
     const seeds = SEED ? [Number(SEED)] : Array.from({ length: ROUNDS }, (_, i) => i + 1)
     /** Rounds with others in them where each way left what the record of all of the change would have. */
     const asWhole = { updates: 0, joined: 0 }
     let joins = 0
+    let gathered = 0
     for (const seed of seeds) {
-      const round = play(seed)
+      const round = play(seed, kinds)
       if (!round) continue
       const { records, theirs, alone } = round
       joins += records.updates.length - records.joined.length
-      const one = undone(round, records.updates)
+      gathered += records.joined.length - together([...records.joined].reverse()).length
+      const one = undone(round, records.updates, false)
       const joined = undone(round, records.joined)
       if (alone) {
         expect(joined.without, `seed ${seed}: alone, the note as it was`).toEqual(round.start)
@@ -259,6 +273,7 @@ describe("a change left as its updates were joined", () => {
     }
     if (SEED) return
     expect(joins).toBeGreaterThan(ROUNDS)
+    if (kinds) expect(gathered).toBeGreaterThan(ROUNDS / 4)
     expect(asWhole.joined, "further from the change left whole than one record an update").toBeGreaterThanOrEqual(asWhole.updates)
   }, 60_000 + ROUNDS * 200)
 })

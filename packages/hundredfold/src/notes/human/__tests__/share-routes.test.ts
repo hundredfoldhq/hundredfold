@@ -749,7 +749,7 @@ describe("a copy's files", () => {
     expect((await reads(copy, sources)).sort()).toEqual([200, 404])
   })
 
-  it("are cleared with everything kept for their note where it was already written", async () => {
+  it("are kept at the next start where the note was already written, which makes it whole", async () => {
     const { id } = await held()
     const before = notesThere()
     const kept = (noteId: string): number[] => ["files", "sources", "changes", "records", "versions", "copies"]
@@ -757,13 +757,13 @@ describe("a copy's files", () => {
     // Written and not yet finished.
     const answer = await overtaken("recordFiles", () => ask(w.mo.cookie, "POST", at(id, "/copy")), () => {
       const half = w.h.db.prepare("SELECT note_id FROM human_note_copies").pluck().get() as string
-      const [, , changes, records] = kept(half)
+      const [files, sources, changes, records, versions] = kept(half)
       expect([changes, records]).not.toContain(0)
       purge.dropUnfinishedCopies(w.h.db, process.env.HUNDREDFOLD_HOME!)
-      expect(kept(half)).toEqual([0, 0, 0, 0, 0, 0])
+      expect(kept(half)).toEqual([files, sources, changes, records, versions, 0])
     })
-    expect(answer.status, answer.text).toBe(404)
-    expect(notesThere()).toBe(before)
+    expect(answer.status, answer.text).toBe(201)
+    expect(notesThere()).toBe(before + 1)
   })
 
   it("are cleared with their note at the next start where the gateway stopped part way", async () => {

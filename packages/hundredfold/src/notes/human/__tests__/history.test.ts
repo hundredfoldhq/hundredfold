@@ -6,7 +6,7 @@ import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { ChangeRecorder } from "../change-record.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
-import { NoteHistory } from "../helper-history.js"
+import { JOIN_AT, NoteHistory } from "../helper-history.js"
 import { GUARD } from "../live-guard.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
@@ -331,6 +331,39 @@ describe("taking a change back", () => {
     expect(await words(note)).toBe(" after")
     await undone(note, answer.changeId!)
     expect(await words(note)).toBe("first second after")
+  })
+
+  it("has few records however long it was, and is taken back and brought back after the helper was lost", async () => {
+    const { note, page } = await fresh()
+    joined(note, page)
+    // Past where its updates' records are joined a few at a time, and where all of it is.
+    const keys = JOIN_AT.all + 3 * JOIN_AT.updates + 5
+    const typed = Array.from({ length: keys }, (_, i) => "abcdefghij"[i % 10])
+    await say(note, page, ...typed.map((key) => type(key)))
+    await pass(250)
+    const [change] = edits(note)
+    expect(recordsOf(change.id)).toBe(1 + 3 + 5)
+    helpers.at(-1)!.end("crash")
+    await pass(0)
+
+    const answer = await undone(note, change.id)
+    expect(await words(note)).toBe("")
+    await undone(note, answer.changeId!)
+    expect(await words(note)).toBe(typed.join(""))
+  }, 60_000)
+
+  it("has one record once it ends, however its updates had been joined", async () => {
+    const { note, page } = await fresh()
+    const mine = joined(note, page)
+    await say(note, page, ...Array.from({ length: JOIN_AT.updates + 3 }, () => type("x")))
+    await pass(250)
+    const [change] = edits(note)
+    expect(recordsOf(change.id)).toBe(4)
+    await mine.leave()
+    await pass(250)
+    expect(recordsOf(change.id)).toBe(1)
+    expect((await undone(note, change.id)).exact).toBe(true)
+    expect(await words(note)).toBe("")
   })
 
   it("is refused as large where it takes more than the helper has", async () => {

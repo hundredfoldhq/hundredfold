@@ -87,18 +87,27 @@ export class Watched implements Recorder {
 }
 
 /**
- * How many updates' records are joined into one. A change left by a stop is taken back a record at a time, each reading
- * the whole note, so there have to be few of them.
+ * A change left by a stop is taken back a record at a time, each reading the whole note, so there have to be few of
+ * them however long it was. The records of every `updates` updates are joined into one as they are made, and every
+ * `all` updates one record of the whole change so far takes the place of everything: at most about `all / updates`
+ * joined ones and `updates` loose ones ever stand after it.
  */
-export const JOIN_AT = 128
+export interface JoinAt {
+  updates: number
+  all: number
+}
+
+export const JOIN_AT: JoinAt = { updates: 32, all: 1_024 }
 
 interface Open {
   by: Author
   recorder: ChangeRecorder
   /** Records the updates since the last join. Nothing until the first, which the change's own recorder stands for. */
   stretch?: ChangeRecorder
-  /** How many records have been kept of those updates. */
+  /** How many records of the change are kept, how many of them are of one update, and updates since all were joined. */
+  rows: number
   loose: number
+  sinceAll: number
 }
 
 /**
@@ -182,7 +191,7 @@ export class NoteHistory {
   private readonly open = new Map<string, Open>()
   private past?: Recorded[]
 
-  constructor(private readonly traces: Traced[], private readonly log: Log, private readonly joinAt = JOIN_AT) {}
+  constructor(private readonly traces: Traced[], private readonly log: Log, private readonly joinAt: JoinAt = JOIN_AT) {}
 
   /** What late words read of the changes that are over. A trace this gateway cannot read is left out. */
   private over(): Recorded[] {
@@ -202,7 +211,7 @@ export class NoteHistory {
   /** What an update of this author's, part of the change `id`, is recorded by. */
   recording(id: string, by: Author): Recording & { of: OfUpdate } {
     const held = this.open.get(id)
-    const of = new OfUpdate(held ?? { by, recorder: new ChangeRecorder(), loose: 0 }, !held)
+    const of = new OfUpdate(held ?? { by, recorder: new ChangeRecorder(), rows: 0, loose: 0, sinceAll: 0 }, !held)
     return {
       of,
       recorder: of,
@@ -241,24 +250,34 @@ export class NoteHistory {
   }
 
   /**
-   * After `joinAt` records, one record of all those updates goes with this one, to take their place. What was found out
-   * about late words may yet be taken out of this update's record and not of that one, so no join holds such an update.
+   * Counts the update's record, and sends with it a joined one where it is time for that. What was found out about late
+   * words may yet be taken out of this update's record and not of a joined one, so none is sent with such an update.
    */
   private join({ of: change, plain, unjoined }: OfUpdate, history: Kept): void {
+    change.rows++
     change.loose++
+    change.sinceAll++
+    // A stretch that cannot be joined is given up, its records standing as they are.
     const broken = unjoined || plain !== undefined
-    if (!broken && change.loose < this.joinAt) return
-    if (!broken) {
-      try {
-        const record = (change.stretch ?? change.recorder).standing()
-        history.joined = { ...keptOf(record), count: change.loose }
-      } catch (error) {
-        this.log(`Records could not be joined: ${String(error)}`)
-      }
-    }
+    const all = !broken && change.sinceAll >= this.joinAt.all
+    if (!broken && !all && change.loose < this.joinAt.updates) return
+    if (!broken) this.send(change, history, all)
     if (change.stretch) this.stop(change.stretch)
     change.stretch = new ChangeRecorder()
     change.loose = 0
+  }
+
+  private send(change: Open, history: Kept, all: boolean): void {
+    const count = all ? change.rows : change.loose
+    try {
+      const record = ((!all && change.stretch) || change.recorder).standing()
+      history.joined = { ...keptOf(record), count }
+    } catch (error) {
+      this.log(`Records could not be joined: ${String(error)}`)
+      return
+    }
+    change.rows -= count - 1
+    if (all) change.sinceAll = 0
   }
 
   private letGo({ recorder, stretch }: Open): void {

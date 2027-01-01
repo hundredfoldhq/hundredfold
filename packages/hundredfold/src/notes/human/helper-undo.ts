@@ -21,19 +21,57 @@ interface Records {
   earlier: readonly Uint8Array[]
 }
 
+/** What a record did, where that is one thing that several records can be taken back for together. */
+function sortOf({ steps, copies, replaced, returned, gone, carried, stated }: ChangeRecord): string | undefined {
+  if (copies.length || replaced.length || returned.was.length || gone?.length || carried?.length || stated) return undefined
+  const more = steps.some((step) => step.removed.length || step.moves.length || step.values.length || step.marks.length)
+  const out = steps.some((step) => step.cuts.length)
+  const into = steps.some((step) => step.puts.length || step.added.length)
+  return more || out === into ? undefined : out ? "out" : "into"
+}
+
+/** How much one record may hold that was made of several, far under what may be taken back at once. */
+const TOGETHER = 2_000
+
+const holds = ({ steps }: ChangeRecord): number =>
+  steps.reduce((sum, { added, cuts, puts }) =>
+    sum + added.length + cuts.length + puts.reduce((length, [, , one]) => length + one, 0), 0)
+
+/**
+ * `records`, the newest first, with those next to each other that only put characters or blocks in, or only took
+ * characters out, as one record with the steps of all of them. It is taken back as they are one by one, and each one
+ * read by itself would read the whole note.
+ */
+export function together(records: readonly ChangeRecord[]): ChangeRecord[] {
+  const joined: { sort: string | undefined; size: number; record: ChangeRecord }[] = []
+  for (const record of [...records].reverse()) {
+    const [sort, size, last] = [sortOf(record), holds(record), joined.at(-1)]
+    if (sort && last?.sort === sort && last.size + size <= TOGETHER) {
+      last.size += size
+      const { steps, returned } = last.record
+      // Without what was there before: taken back by the rules, which for these ends the same.
+      last.record = { version: 1, steps: [...steps, ...record.steps], copies: [], replaced: [], returned }
+    } else {
+      joined.push({ sort, size, record })
+    }
+  }
+  return joined.map((one) => one.record).reverse()
+}
+
 const read = (records: readonly Uint8Array[]): ChangeRecord[] => records.flatMap((data) => unpack(data) ?? [])
 
 /**
- * `target` is the change's records, the newest first: more than one where it was left by a stop as what each of its updates
- * did. `later` is every other record made since the first of them, and `earlier` the traces of those made before. A change
+ * `target` is the change's records, the newest first: more than one where it was left by a stop as what its updates did,
+ * some of them joined. `later` is every other record made since the first of them, and `earlier` the traces of those made before. A change
  * one of whose records cannot be read is not undone at all. Where the taking back itself gives up, the note has not been
  * touched: it is refused as `large`.
  */
 export function undoRecords(
   doc: NoteDoc, { target, later, earlier }: Records, log: Log,
 ): Undone | { refused: Refusal } | { gap: true } {
-  const own = read(target)
-  if (own.length !== target.length) return { refused: "unreadable" }
+  const written = read(target)
+  if (written.length !== target.length) return { refused: "unreadable" }
+  const own = together(written)
   const others = read(later)
   // One of these that cannot be read costs only knowing that words are in the note again.
   const before = read(earlier)
