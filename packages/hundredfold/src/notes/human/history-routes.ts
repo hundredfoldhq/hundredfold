@@ -9,7 +9,8 @@ import { canReadSession } from "../../calendar/privacy/session-access.js"
 import { ownChatOf } from "../../accounts/member-chat-access.js"
 import { getSession } from "../../sessions/registry.js"
 import { memberIdOf } from "../../work-items/member-identity.js"
-import { historyFrom } from "./access.js"
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
+import { historyFrom, operatorShared } from "./access.js"
 import type { ChangeEntry, NotUndone, Refusal, Undid } from "./live-types.js"
 import { isDeleted, nameOfWriter } from "./note-rows.js"
 import { access, holding, mayEdit, mayNotWrite, refused, writer, type NoteAsk } from "./route-ask.js"
@@ -41,8 +42,10 @@ function chatsOpenTo({ gateway: { db }, slots }: NoteAsk): (sessionId: string) =
 function shown(ask: NoteAsk): (entry: ChangeEntry) => object {
   const { db, operatorName } = ask.gateway
   const opens = chatsOpenTo(ask)
+  const shared = operatorShared(db)
+  const own = (by: string): boolean => ask.slots().includes(by) && !(shared && by === OPERATOR_ASSIGNEE)
   return ({ by, sessionId, ...entry }) => {
-    if (sessionId === null) return { ...entry, by: nameOfWriter(db, by, operatorName), agent: false, ...(ask.slots().includes(by) ? { you: true } : {}) }
+    if (sessionId === null) return { ...entry, by: nameOfWriter(db, by, operatorName), agent: false, ...(own(by) ? { you: true } : {}) }
     const name = by === "unrecorded" ? "An agent" : by
     return { ...entry, by: name, agent: true, ...(opens(sessionId) ? { sessionId } : {}) }
   }

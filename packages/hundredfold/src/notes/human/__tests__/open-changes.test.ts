@@ -3,7 +3,7 @@ import { MAX_CHANGE_BYTES, OpenChanges } from "../open-changes.js"
 
 const MINUTE = 60_000
 const PERSON = { person: "user:1" }
-const kept = (size: number) => ({ record: Uint8Array.of(1), trace: Uint8Array.of(1), size, blocks: [], shown: true })
+const kept = (size: number) => ({ record: Uint8Array.of(1), trace: Uint8Array.of(1), size, blocks: [], shown: true, effect: 0 })
 
 let over: string[]
 let changes: OpenChanges
