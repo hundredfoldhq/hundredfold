@@ -76,36 +76,49 @@ export function withoutToneTags(text: string): string {
   return [...filter.push(text), ...filter.flush()].map((piece) => (piece.type === "text" ? piece.content : "")).join("");
 }
 
+const ENDS_BLOCK: ReadonlySet<StreamDelta["type"]> = new Set(["tool_use", "block", "thinking"]);
+
+/** One run's stream, without its tags. */
+class ToneTagStream {
+  private filter = new ToneTagFilter();
+
+  constructor(private readonly send: (delta: StreamDelta) => void) {}
+
+  take(delta: StreamDelta): void {
+    if (delta.sidechain || typeof delta.content !== "string") return this.send(delta);
+    if (delta.type === "text") return this.text(delta);
+    if (delta.type === "text_snapshot") return this.snapshot(delta);
+    if (ENDS_BLOCK.has(delta.type)) this.endBlock();
+    this.send(delta);
+  }
+
+  endBlock(): void {
+    for (const piece of this.filter.flush()) this.send(piece);
+    this.filter = new ToneTagFilter();
+  }
+
+  private text(delta: StreamDelta): void {
+    for (const piece of this.filter.push(delta.content)) this.send(piece.type === "text" ? { ...delta, content: piece.content } : piece);
+  }
+
+  /** It replaces the block, whose tones were passed on as they streamed. */
+  private snapshot(delta: StreamDelta): void {
+    this.filter = new ToneTagFilter();
+    const shown = this.filter.push(delta.content).map((piece) => (piece.type === "text" ? piece.content : ""));
+    this.send({ ...delta, content: shown.join("") });
+  }
+}
+
 /** The options to run an engine with so that no tag it writes gets further, and `finish`, to call once it has run. */
 export function hidingToneTags(opts: EngineRunOpts): { opts: EngineRunOpts; finish: () => void } {
   const { onStream, onLateRecovery } = opts;
-  let filter = new ToneTagFilter();
-  const send = (pieces: Piece[]): void => pieces.forEach((piece) => onStream?.(piece));
-  const finish = (): void => {
-    send(filter.flush());
-    filter = new ToneTagFilter();
-  };
-  const filtered = (delta: StreamDelta): void => {
-    if (delta.sidechain || typeof delta.content !== "string") return onStream?.(delta);
-    if (delta.type === "text") {
-      for (const piece of filter.push(delta.content)) onStream?.(piece.type === "text" ? { ...delta, content: piece.content } : piece);
-      return;
-    }
-    if (delta.type === "text_snapshot") {
-      // It replaces the block, whose tags were passed on as they streamed.
-      filter = new ToneTagFilter();
-      const shown = filter.push(delta.content).map((piece) => (piece.type === "text" ? piece.content : ""));
-      return onStream?.({ ...delta, content: shown.join("") });
-    }
-    if (delta.type === "tool_use" || delta.type === "block" || delta.type === "thinking") finish();
-    onStream?.(delta);
-  };
+  const stream = new ToneTagStream((delta) => onStream?.(delta));
   return {
     opts: {
       ...opts,
-      ...(onStream ? { onStream: filtered } : {}),
+      ...(onStream ? { onStream: (delta) => stream.take(delta) } : {}),
       ...(onLateRecovery ? { onLateRecovery: (late) => onLateRecovery({ ...late, result: withoutToneTags(late.result) }) } : {}),
     },
-    finish,
+    finish: () => stream.endBlock(),
   };
 }

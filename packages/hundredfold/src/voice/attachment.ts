@@ -450,17 +450,20 @@ export class VoiceAttachment {
     const content = typeof payload.content === "string" ? payload.content : "";
     this.trace.debug("session_delta", () => ({ type: String(payload.type), chars: content.length }));
     switch (payload.type) {
-      case "text": return this.voice.onText(content, false);
-      case "text_snapshot": return this.voice.onText(content, true);
-      case "tone": return this.voice.onTone(content);
       case "tool_use": return this.onToolUse(payload);
       case "tool_update": return this.voice.onToolInput(stringOf(payload.toolId), stringOf(payload.toolName), toolSummary(payload.toolName, payload.toolDetail));
       case "tool_result": return this.voice.onToolResult(stringOf(payload.toolId));
       case "block": return this.onBlock(payload.block);
       // The context reading that opens each of the model's messages.
       case "context": return this.voice.onModelMessage();
-      default:
+      default: return this.onReplyText(payload.type, content);
     }
+  }
+
+  /** The reply's words, or how the next of them are to be said. */
+  private onReplyText(type: unknown, content: string): void {
+    if (type === "tone") this.voice.onTone(content);
+    else if (type === "text" || type === "text_snapshot") this.voice.onText(content, type === "text_snapshot");
   }
 
   private onToolUse(payload: Record<string, unknown>): void {
