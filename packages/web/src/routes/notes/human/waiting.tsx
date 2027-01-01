@@ -23,7 +23,7 @@ function handOver(area: HTMLTextAreaElement, held: Held, editor: NoteEditor | nu
   const typed = area.value
   // The focus goes back to the note only if it was still here.
   const wanted = focused || !!typed
-  const taken = !!editor && wanted && editor.typeAt(now(held, area.closest("[data-note-body]")), typed)
+  const taken = !!editor && wanted && editor.typeAt(now(held, area.closest("[data-note-body]")), typed, focused)
   if (!taken && typed) offer(typed)
   // With nowhere in the note to go back to, the page's own holder keeps the focus from the app's shortcuts.
   if (!taken && focused) area.closest<HTMLElement>("[data-note-body]")?.focus({ preventScroll: true })
@@ -84,6 +84,8 @@ export function WaitingWords({ field, active, words, onWords }: Waiting) {
         autoCapitalize="sentences"
         className="pointer-events-none absolute left-0 top-0 size-px resize-none overflow-hidden border-0 p-0 opacity-0"
         onChange={(event) => onWords(event.target.value)}
+        // Tab would leave the words behind, and what follows it belongs with them.
+        onKeyDown={(event) => { if (event.key === "Tab") event.preventDefault() }}
       />
       {active && words && (
         <p data-note-waiting role="status" className="absolute inset-x-3 bottom-3 z-10 m-0 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--radius-md)] bg-[var(--fill-secondary)] p-3 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">

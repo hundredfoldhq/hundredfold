@@ -28,7 +28,9 @@ function listen(on: boolean): void {
 
 function drop(noteId: string): void {
   const one = held.get(noteId)
-  if (!one || one.screens > 0 || one.session.unsaved) return
+  if (!one || one.screens > 0) return
+  one.session.rest()
+  if (one.session.unsaved) return
   one.stop()
   one.session.close()
   held.delete(noteId)

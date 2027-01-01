@@ -85,6 +85,62 @@ describe("a note held open", () => {
   })
 })
 
+describe("a note that could not be opened", () => {
+  /** Every connection from here on is closed with `code` as soon as it opens. */
+  async function closing(gateway: StandIn, code: number, ms: number): Promise<number[]> {
+    const at: number[] = []
+    let seen = gateway.connections.length
+    for (let passed = 0; passed < ms; passed += 1000) {
+      await vi.advanceTimersByTimeAsync(1000)
+      if (gateway.connections.length === seen) continue
+      seen = gateway.connections.length
+      at.push(passed + 1000)
+      gateway.end(code)
+      gateway.run()
+    }
+    return at
+  }
+  const closed = async (gateway: StandIn) => {
+    gateway.end(NOTE_CLOSE.closed)
+    gateway.run()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it("is tried again after longer each time, up to a minute", async () => {
+    const { gateway, session } = open()
+    await closed(gateway)
+    const at = await closing(gateway, NOTE_CLOSE.closed, 240_000)
+    expect(at.map((when, i) => when - (at[i - 1] ?? 0))).toEqual([5000, 10_000, 20_000, 40_000, 60_000, 60_000])
+    session.close()
+  })
+
+  it("is not tried once no screen shows it, and is when one does again", async () => {
+    const { gateway, session, type } = open()
+    const first = holdNote("n3", () => session)
+    gateway.commits = false
+    type("q")
+    gateway.connection.toGateway.length = 0
+    await closed(gateway)
+    first.release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await closing(gateway, NOTE_CLOSE.closed, 120_000)).toEqual([])
+    const again = holdNote("n3", () => { throw new Error("made a second time") })
+    gateway.run()
+    expect(again.session.snapshot.link.status).toBe("live")
+    again.session.dismiss(again.session.snapshot.offers[0]!.key)
+    again.release()
+    await vi.advanceTimersByTimeAsync(0)
+  })
+
+  it("is not tried again once it may not be read", async () => {
+    const { gateway, session } = open()
+    await closed(gateway)
+    const at = await closing(gateway, NOTE_CLOSE.denied, 200_000)
+    expect(at).toHaveLength(1)
+    session.close()
+  })
+})
+
 describe("the notes held", () => {
   it("connects anew when a note that had ended, kept for its words, is looked at again", async () => {
     const { gateway, session, type } = open()

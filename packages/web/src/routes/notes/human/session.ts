@@ -59,6 +59,8 @@ export class NoteSession {
   private offered = 0
   private retryIn = RETRY_MS
   private retryTimer: ReturnType<typeof setTimeout> | undefined
+  /** No screen shows the note, so nothing is tried again until one does. */
+  private resting = false
   private closed = false
 
   constructor(readonly noteId: string, private readonly world: SessionWorld = app) {
@@ -135,6 +137,7 @@ export class NoteSession {
   }
 
   private retryLater(): void {
+    if (this.resting) return
     clearTimeout(this.retryTimer)
     this.retryTimer = setTimeout(() => this.retry(), this.retryIn)
     this.retryIn = Math.min(this.retryIn * 2, RETRY_MOST_MS)
@@ -200,8 +203,15 @@ export class NoteSession {
     for (const flush of this.flushers) flush()
   }
 
+  rest(): void {
+    this.resting = true
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+  }
+
   /** Connects anew, for a note that was closed on and can be opened again. */
   again(): void {
+    this.resting = false
     clearTimeout(this.retryTimer)
     this.retryTimer = undefined
     this.link.close()

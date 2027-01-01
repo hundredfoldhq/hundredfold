@@ -24,6 +24,7 @@ import type { LinkEnd } from "@/lib/notes-live/link"
 import { AFRESH, type NoteSession, type SessionView } from "./session"
 import { holdNote } from "./sessions"
 import { NoteTitle, useDocTitle } from "./title"
+import { SeenTitle } from "./title-seen"
 import { useWaiting, WaitingWords, type Waiting } from "./waiting"
 import { NOTE_COLUMN, NoteWords } from "./words"
 
@@ -225,7 +226,7 @@ function useTitleField({ view, data, state, onKeep }: BodyProps) {
   return {
     title,
     field: (
-      <div className="pl-[9px]">
+      <SeenTitle>
         <NoteTitle
           value={title}
           onChange={write ? (next) => { onKeep(); write.setTitle(next) } : undefined}
@@ -233,7 +234,7 @@ function useTitleField({ view, data, state, onKeep }: BodyProps) {
           onRedo={() => editor?.redo()}
           onDone={() => write?.typeAt({ start: true }, "")}
         />
-      </div>
+      </SeenTitle>
     ),
   }
 }
@@ -310,7 +311,7 @@ function Body(props: BodyProps) {
       {live && createPortal(field, header)}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
-          <FirstDraw at={words} markdown={data?.markdown} title={live ? <div className="pl-[9px]"><NoteTitle value={title} /></div> : field} />
+          <FirstDraw at={words} markdown={data?.markdown} title={live ? <SeenTitle><NoteTitle value={title} /></SeenTitle> : field} />
         </div>
       )}
       <WaitingWords {...waiting} />

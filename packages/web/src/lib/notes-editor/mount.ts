@@ -59,8 +59,8 @@ export interface NoteEditor {
   setTitle(title: string): void
   /** Where the caret is, for an editor that replaces this one. */
   place(): NotePlace | undefined
-  /** Puts the caret at a place and types `words` there. False where nothing there takes text. */
-  typeAt(place: NotePlace, words: string): boolean
+  /** Types `words` at a place, taking the focus and the caret there unless told not to. False where nothing takes text. */
+  typeAt(place: NotePlace, words: string, focus?: boolean): boolean
   /** Writes a word still being composed into the note, ahead of the page being left. */
   finish(): void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
@@ -222,7 +222,7 @@ function openNote(options: NoteEditorOptions) {
 function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean): Pick<NoteEditor, 'place' | 'typeAt'> {
   return {
     place: () => (mounted() ? caretPlace(std) : undefined),
-    typeAt: (place, words) => mounted() && typeAt(std, host, place, words),
+    typeAt: (place, words, focus = true) => mounted() && typeAt(std, host, place, words, focus),
   }
 }
 

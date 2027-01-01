@@ -1,7 +1,7 @@
 /** What the page must not lose or let go of while a person is typing. */
 import { NOTE_CLOSE } from '@hundredfold/gateway-events'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { cell, row } from '../notes-tabs/notes-app'
+import { PHONE, cell, row } from '../notes-tabs/notes-app'
 import { ID, open, standIn, type Gateway } from './notes-page'
 
 const note = (page: Page) => page.locator(`[data-note-tab="${ID}"]`)
@@ -65,5 +65,17 @@ test('Enter in the title goes to the words', async ({ browser }) => {
   await expect.poll(() => words(gateway)).toContain('First. Beans go by the south wall.')
   expect(words(gateway)).toContain('"prop:title":"Garden plan"')
   expect(errors).toEqual([])
+  await context.close()
+})
+
+test('a phone shows a note\'s title once: in the bar only when the large one has scrolled away', async ({ browser }) => {
+  const { context, page } = await open(browser, { viewport: PHONE })
+  await standIn(page, { markdown: Array.from({ length: 60 }, (_, i) => `Row ${i + 1}.`).join('\n\n') })
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  await expect(note(page)).toHaveAttribute('data-note-ready', 'true')
+  const bar = page.locator('[data-chat-mobile-header] span', { hasText: 'Garden plan' }).first()
+  await expect(bar).toBeHidden()
+  await note(page).getByText('Row 60.').scrollIntoViewIfNeeded()
+  await expect(bar).toBeVisible()
   await context.close()
 })

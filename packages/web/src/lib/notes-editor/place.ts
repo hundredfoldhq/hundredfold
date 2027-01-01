@@ -62,13 +62,18 @@ function resolve(std: BlockStdScope, host: HTMLElement, place: NotePlace) {
   return 'start' in place ? atStart(host) : atPoint(std, host, place)
 }
 
-/** Puts the caret at a place and types `words` there. False where the place has no text to take them. */
-export function typeAt(std: BlockStdScope, host: HTMLElement, place: NotePlace, words: string): boolean {
+/**
+ * Types `words` at a place, and with `focus` puts the caret after them. Without it the focus stays where the person has
+ * put it: a caret set in the note would bring it back, and what is typed elsewhere would land here. False where the
+ * place has no text to take the words.
+ */
+export function typeAt(std: BlockStdScope, host: HTMLElement, place: NotePlace, words: string, focus: boolean): boolean {
   const found = resolve(std, host, place)
   const text = found && textOf(std, found.block)
   if (!found || !text || std.store.readonly) return false
   const index = Math.min(found.index, text.length)
   if (words) std.store.transact(() => text.insert(words, index))
+  if (!focus) return true
   // Now, so that no key pressed before the editor has drawn its caret is taken for one of the app's shortcuts.
   host.querySelector<HTMLElement>('affine-page-root')?.focus({ preventScroll: true })
   const at = { blockId: found.block, index: index + words.length, length: 0 }
