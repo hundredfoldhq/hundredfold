@@ -54,6 +54,7 @@ function useLatestGuest(guest: FrameGuest | undefined): FrameGuest | undefined {
   const [passed] = useState<FrameGuest>(() => ({
     moved: (path) => latest.current?.moved(path),
     pressed: () => latest.current?.pressed(),
+    left: () => latest.current?.left(),
     stopped: (reason) => latest.current?.stopped(reason),
   }))
   return guest && passed

@@ -34,6 +34,10 @@ for (const box of document.querySelectorAll<HTMLElement>('[data-app]')) {
           mounted.setPath(path)
         },
         pressed: () => said.push(`${name} pressed`),
+        left: () => {
+          said.push(`${name} left`)
+          document.querySelector('textarea')?.focus()
+        },
         stopped: () => undefined,
       } : undefined,
       onLoaded: () => said.push(`${name} loaded`),

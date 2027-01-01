@@ -189,17 +189,16 @@ const pressedLately = (frame: HTMLIFrameElement) => pressedIn?.frame === frame &
 /** How often a frame may take the focus before its app is stopped: hardly at all while something is being typed out here. */
 function grabLimit() {
   const spare = allowance(2, 10_000)
+  const spareTheirs = allowance(5, 10_000)
   const spareIdle = allowance(20, 10_000)
   return {
-    /** Counts one more, toward both: one just before the typing starts is not forgotten. One that may be the person's counts little. */
+    /** Counts one more, toward both: one just before the typing starts is not forgotten. More are let pass that may be the person's. */
     reached(typing: boolean, maybeTheirs: boolean): boolean {
-      if (maybeTheirs) return !spareIdle()
-      const [few, some] = [spare(), spareIdle()]
+      const [few, some] = [maybeTheirs ? spareTheirs() : spare(), spareIdle()]
       return typing ? !few : !some
     },
     reset(): void {
-      spare.reset()
-      spareIdle.reset()
+      for (const each of [spare, spareTheirs, spareIdle]) each.reset()
     },
   }
 }

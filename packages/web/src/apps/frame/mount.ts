@@ -163,6 +163,7 @@ type Person = ReturnType<typeof watchPerson>
 function heedFrame(frame: HTMLIFrameElement, person: Person, watch: PageWatch, guest: FrameGuest | undefined): (report: FrameReport) => void {
   return (report) => {
     if (report === 'gone' || report === 'here') return watch[report]()
+    if (report === 'leave') return void (person.holds() && guest?.left())
     // A press inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus. First,
     // as that may move the focus, which is the frame's after it.
     if (report === 'press') {

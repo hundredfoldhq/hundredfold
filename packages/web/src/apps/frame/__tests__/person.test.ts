@@ -371,7 +371,7 @@ describe('the keyboard going from one app to another', () => {
   })
 
   it('does not soon stop an app for a frame inside it that the person may have pressed in', () => {
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       person.left()
       second.innerUsed()
     }

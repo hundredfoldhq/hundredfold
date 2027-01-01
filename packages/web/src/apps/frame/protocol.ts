@@ -103,8 +103,11 @@ export type FromFrame =
  * `inner` is answered when asked for: a frame inside it has the keyboard, and `innerUsed` if it was used lately.
  */
 export type PersonReport = 'press' | 'came' | 'left' | 'tabbed' | 'inner' | 'innerUsed'
-/** All that is said there. Of the frame's page: it is going, or, when asked, that it is `here`. */
-export type FrameReport = PersonReport | 'gone' | 'here'
+/**
+ * All that is said there. `leave`: they pressed Escape and the app had no use for it, or pressed it twice. Of the frame's page: it is
+ * going, or, when asked, that it is `here`.
+ */
+export type FrameReport = PersonReport | 'leave' | 'gone' | 'here'
 export type FrameAsk = 'inner' | 'here'
 
 /** What a `call` or a `write` answers: the gateway's status and body, as the page would have had them. */
