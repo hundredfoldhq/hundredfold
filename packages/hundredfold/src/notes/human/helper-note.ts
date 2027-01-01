@@ -9,6 +9,7 @@ import * as Y from "yjs"
 import type { AppliedUpdate, Part, Seen } from "./helper-protocol.js"
 import { ChangeRecorder, NotRecorded } from "./change-record.js"
 import type { Copy, Span } from "./change-types.js"
+import { append } from "./change-values.js"
 import { applyUpdate } from "./live-apply.js"
 import {
   decodeBounded, isPiecemeal, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters, type Decoded,
@@ -147,7 +148,7 @@ function integrate(doc: Y.Doc, update: Uint8Array, decoded: Decoded, seen?: (tr:
     }
     seen?.(tr)
     const measured = measure(tr)
-    applied.added.push(...measured.added)
+    append(applied.added, measured.added)
     applied.grown += measured.grown
     applied.tree ||= touchesTree(tr)
   }
@@ -488,10 +489,11 @@ export class NoteDoc {
     for (const one of writes) {
       const made = this.writeLate(one, late)
       if (made) into.late.push({ by: one.by, made, otherwise: one.otherwise })
-      else failed.push(...(one.otherwise ?? []))
+      else append(failed, one.otherwise ?? [])
     }
     if (complete) recorder.complete(complete(this.doc))
-    into.unplaced.push(...aftermath.unplaced, ...failed)
+    append(into.unplaced, aftermath.unplaced)
+    append(into.unplaced, failed)
   }
 
   /** Nothing if the write is not in the note. One that fails does not cost those after it, or what is said of them. */

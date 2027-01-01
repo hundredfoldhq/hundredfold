@@ -4,7 +4,7 @@
  */
 import * as Y from "yjs"
 import type { UnitId } from "./change-types.js"
-import { unitKey } from "./change-values.js"
+import { append, unitKey } from "./change-values.js"
 
 /** The formatting on a character, by name. */
 export type Marks = Record<string, unknown>
@@ -188,7 +188,7 @@ export function takenOut(tr: Y.Transaction, update: Uint8Array): Taken {
     const thing = goneThing(blocks, struct)
     if (thing) taken.removed.push(thing)
     const type: unknown = struct.content instanceof Y.ContentType ? struct.content.type : null
-    if (type instanceof Y.Text) late.push(...unseenIn(type, tr, named, taken.unseen))
+    if (type instanceof Y.Text) append(late, unseenIn(type, tr, named, taken.unseen))
   })
   writtenBeside(tr, taken.unseen)
   return taken

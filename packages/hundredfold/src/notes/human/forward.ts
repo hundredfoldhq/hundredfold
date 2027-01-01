@@ -39,7 +39,7 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
-import { addCopy, spanIds, unitKey } from "./change-values.js"
+import { addCopy, append, spanIds, unitKey } from "./change-values.js"
 import { giveMarks, marksSeen } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
 import { IdRanges } from "./id-ranges.js"
@@ -507,7 +507,7 @@ export function forwardLate({ doc, update, added, taken, by, records }: Arrived)
   } catch {
     // Records that cannot be read leave an erased letter standing, and cost nothing else.
   }
-  plan.unplaced.push(...stranded(doc, { added, taken }, plan.authors))
+  append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
 
   const made: Made = new Map()
   const writes: Aftermath["writes"] = byWriter(plan.writes).map((group) => {

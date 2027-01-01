@@ -255,6 +255,28 @@ describe("words that arrive late for a change that was not recorded", () => {
     expect(helper.text()).not.toContain("late words")
   })
 
+  // Far more than one call can be handed at once.
+  it("are reported however many they are", { timeout: 60_000 }, () => {
+    const server = noteOf(2)
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    const typed = "x".repeat(200_000)
+    helper.send(ben((doc) => textOf(doc, "p0").insert(0, typed)), BEN)
+    const unplaced = helper.send(ann((doc) => remove(doc, ["p0"])), ANN)
+    expect(helper.log).toEqual([])
+    expect(unplaced.map(({ by, text }) => ({ by, text }))).toEqual([{ by: BEN, text: typed }])
+  })
+
+  it("are carried over however many they are, where the change was recorded", { timeout: 60_000 }, () => {
+    const server = noteOf(2)
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    const typed = "y".repeat(50_000)
+    helper.send(ben((doc) => textOf(doc, "p0").insert(0, typed)), BEN)
+    expect(helper.send(ann((doc) => turn(doc, ["p0"])), ANN)).toEqual([])
+    expect(helper.text()).toContain(`${typed}0 `)
+  })
+
   it("are placed as ever where the change was recorded", () => {
     const server = noteOf(10)
     const [ann, ben] = [page(server), page(server)]

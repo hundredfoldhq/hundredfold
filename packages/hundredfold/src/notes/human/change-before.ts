@@ -298,7 +298,7 @@ function priorEntries(
     const found = priorEntry(sides, path, pieces, wrote)
     if (!found) continue
     out.entries.push([key, found.prior])
-    out.parts.push(...found.parts)
+    append(out.parts, found.parts)
   }
   return out
 }
