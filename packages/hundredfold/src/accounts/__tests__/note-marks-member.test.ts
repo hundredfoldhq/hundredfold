@@ -307,6 +307,21 @@ describe("a member's own agent handing its chat's words to another chat", () => 
     expect(notesOf(h.db, started.body.id)).toEqual([note]);
   });
 
+  it("marks the chat a Todo of its words is started in", async () => {
+    const { chat, note } = marked();
+    const todoOfItsWords = async (): Promise<() => ReturnType<typeof as>> => {
+      const made = await as(chat, "POST", "/api/work-items", { title: "errand", body: WORDS });
+      expect(made.status, made.text).toBeLessThan(300);
+      const id = made.body.workItem.id as string;
+      expect((await as(chat, "POST", `/api/work-items/${id}/assign`, { assignee: SCRIBE })).status).toBe(200);
+      return () => as(chat, "POST", `/api/work-items/${id}/dispatch`, {});
+    };
+    await storesNothingUnmarked(chat, await todoOfItsWords());
+    const started = await (await todoOfItsWords())();
+    expect(started.status, started.text).toBe(201);
+    expect(notesOf(h.db, started.body.sessionId)).toEqual([note]);
+  });
+
   it("marks the delegate's new chat", async () => {
     const { chat, note } = marked();
     const delegate = () => as(chat, "POST", "/api/delegations", { task: WORDS, employee: SCRIBE });

@@ -1,4 +1,4 @@
-import { everyMarkedNote, inheritMarks, markedNotes, recordNoteMarks, sessionsMarkedNote } from "../../calendar/privacy/marks.js";
+import { everyMarkedNote, markedNotes, recordNoteMarks, sessionsMarkedNote } from "../../calendar/privacy/marks.js";
 import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
 import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
 import { Visibility } from "../../calendar/privacy/readable.js";
@@ -13,6 +13,7 @@ import type { Session } from "../../shared/types.js";
 import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
 import { ownEmployeeRefusal } from "../member-start.js";
+import { handOver } from "../hand-over.js";
 import { stopSession } from "../session-stop.js";
 import { spawnSession } from "../spawn-session.js";
 import { behindOf, noteBehindOf, HAND_ON, starterOf, type HeldContext } from "./context.js";
@@ -89,8 +90,7 @@ export async function startChat(held: HeldContext): Promise<void> {
   const spawned = await spawnSession(held.context, {
     prompt, employee, parentSessionId: held.session.id, starter: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held),
     requester: { person: held.person, source: "started", scopeBoard: null },
-    // In the write that makes the chat, so that it is marked before its first turn can run.
-    onCreated: (sessionId) => inheritMarks(held.db, held.session.id, sessionId),
+    onCreated: (id) => handOver({ kind: "session", callerId: held.session.id }, () => {}, () => [id]),
   });
   if (!spawned.ok) return spawned.status === 403 ? void json(held.res, { error: spawned.error }, 403) : badRequest(held.res, spawned.error);
   const { id, title, engine, model, status } = spawned.session;
