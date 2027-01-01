@@ -46,7 +46,7 @@ function Words({ data, failed, canEdit }: { data: NoteVersion | undefined; faile
         <p key={line} className="m-0 mb-2 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-3 py-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{line}</p>
       ))}
       <p className="m-0 break-words pl-[9px] text-[length:var(--text-title1)] font-[var(--weight-bold)] text-[var(--text-primary)]">{data.title || "Untitled"}</p>
-      <NoteWords markdown={data.markdown} pictures />
+      <NoteWords markdown={data.markdown} apps={data.apps} pictures />
     </div>
   )
 }

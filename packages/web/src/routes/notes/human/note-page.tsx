@@ -278,13 +278,13 @@ function useHeader(): HTMLElement {
 }
 
 /** The first drawing: what the reader has until the editor has drawn the note itself. */
-function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string | null | undefined; at: Ref<HTMLDivElement> }) {
+function FirstDraw({ title, data, at }: { title: ReactNode; data: OpenedNote | undefined; at: Ref<HTMLDivElement> }) {
   // The editor always has room for a scrollbar, so this does too, and the words do not move sideways.
   return (
     <div ref={at} data-note-words className="absolute inset-0 overflow-y-scroll">
       <div className={`${NOTE_COLUMN} pb-2 pt-4`}>{title}</div>
       <div className={`${NOTE_COLUMN} pb-10`}>
-        <NoteWords markdown={markdown} />
+        <NoteWords markdown={data?.markdown} apps={data?.apps} />
       </div>
     </div>
   )
@@ -327,7 +327,7 @@ function Body(props: BodyProps) {
   const words = useRef<HTMLDivElement>(null)
   const holder = useKeeping(onKeep)
   const header = useHeader()
-  const { apps, drawn: drawnApps } = useNoteApps()
+  const { apps, drawn: drawnApps } = useNoteApps(session.noteId, data?.appStarts)
   const drop = useAppDrop(state.write, apps)
   const { title, field } = useTitleField(props)
   return (
@@ -355,7 +355,7 @@ function Body(props: BodyProps) {
       {drawnApps}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
-          <FirstDraw at={words} markdown={data?.markdown} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
+          <FirstDraw at={words} data={data} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
         </div>
       )}
       <WaitingWords {...waiting} />

@@ -3,6 +3,7 @@
 import { api, ApiError, del, get, patch, post, put } from "@/lib/api"
 import { authFetch } from "@/lib/auth"
 import type { HumanNote } from "../types"
+import type { AppStart } from "./apps/starts"
 
 export interface AudienceName { name: string; you?: true }
 
@@ -23,6 +24,10 @@ export interface OpenedNote {
   note: HumanNote & { deletedAt?: string | null }
   /** The text for the first draw, or null with why there is none. */
   markdown: string | null
+  /** How large each app in the text is, in the order of the text. */
+  apps?: Array<{ width: number; height: number }>
+  /** What the reader has pressed Start for. Theirs alone. */
+  appStarts?: AppStart[]
   problem?: string
 }
 
@@ -36,6 +41,7 @@ export const copyNote = (id: string) => post<{ note: HumanNote }>(`${route(id)}/
 export const setNoteAccess = (id: string, change: { locked?: boolean; openToCompany?: boolean }) => put<unknown>(`${route(id)}/access`, change)
 export const moveNote = (id: string, folder: string) => patch<unknown>(route(id), { folder })
 export const deleteNote = (id: string) => del<unknown>(route(id))
+export const keepAppStart = (id: string, { app, path }: AppStart) => put<unknown>(`${route(id)}/app-starts`, { app, path })
 export const restoreNote = (id: string) => api.restoreHumanNote(id)
 export const dismissUnplaced = (id: string, item: string) => del<unknown>(`${route(id)}/unplaced/${encodeURIComponent(item)}`)
 
@@ -93,8 +99,8 @@ export async function undoChange(id: string, change: string): Promise<Undone | N
 export const noteVersions = (id: string) => get<{ versions: Array<{ id: string; at: string }> }>(`${route(id)}/versions`, { cache: "no-store" })
 /** A version as it was, read only (contracts/gateway.md, "History"). With no `markdown`, `problem` says why. */
 export type NoteVersion = { id: string; at: string } & (
-  /** `canvas`: its layout is not in the text. `omitted`: it holds a block the text cannot show. */
-  | { title: string; markdown: string; canvas: boolean; omitted: boolean }
+  /** `canvas`: its layout is not in the text. `omitted`: it holds a block the text cannot show. `apps`: as a note's. */
+  | { title: string; markdown: string; canvas: boolean; omitted: boolean; apps?: OpenedNote["apps"] }
   | { markdown: null; problem: "unreadable" | "busy" | "spent" }
 )
 

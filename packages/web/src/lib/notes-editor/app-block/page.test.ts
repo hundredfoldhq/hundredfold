@@ -134,4 +134,13 @@ describe('blocks moved together', () => {
     store.undo()
     expect(under(one)).toEqual([b, c, d, a, e])
   })
+
+  it('take what is under them along, when that is selected as well', () => {
+    const one = card()
+    const [a, b, c] = [words(one), words(one), words(one)]
+    const inner = words(b)
+    const innermost = words(inner)
+    moveBlocks(store, [b, inner, innermost, c].map(model), -1)
+    expect([under(one), under(b), under(inner)]).toEqual([[b, c, a], [inner], [innermost]])
+  })
 })

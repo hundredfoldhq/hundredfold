@@ -1,15 +1,20 @@
 // The note's text, drawn from the first answer while the editor loads (P9), in the editor's column and spacing, so
 // that the words stay where they are when it takes their place. Nothing of it is fetched from anywhere: a picture is
 // its description until the editor draws the note.
-import { memo } from "react"
+import { memo, useMemo } from "react"
 import ReactMarkdown, { type Components, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { readAppLine } from "@hundredfold/gateway-events"
+import { AppBox } from "./apps/first-box"
+import type { OpenedNote } from "./api"
 
 interface Node {
   type: string
   url?: string
   alt?: string | null
   value?: string
+  lang?: string | null
+  data?: unknown
   children?: Node[]
 }
 
@@ -25,8 +30,22 @@ function withoutPictures({ own }: { own?: boolean } = {}) {
   return replace
 }
 
-const PLUGINS = [remarkGfm, withoutPictures]
-const WITH_OWN_PICTURES: Options["remarkPlugins"] = [remarkGfm, [withoutPictures, { own: true }]]
+/** An `app` block is the box of its app. They are counted, since their sizes are told in this order. */
+function withApps() {
+  return (root: Node): void => {
+    let count = 0
+    const replace = (node: Node): void => {
+      node.children?.forEach((child, index) => {
+        if (child.type !== "code" || child.lang !== "app" || !readAppLine(child.value ?? "")) return replace(child)
+        node.children![index] = { type: "noteApp", data: { hName: "div", hProperties: { dataApp: child.value, dataAt: String(count++) } } }
+      })
+    }
+    replace(root)
+  }
+}
+
+const PLUGINS = [remarkGfm, withoutPictures, withApps]
+const WITH_OWN_PICTURES: Options["remarkPlugins"] = [remarkGfm, [withoutPictures, { own: true }], withApps]
 
 /** The editor's column (see the title above it), and the room its blocks leave beside their text. */
 export const NOTE_COLUMN = "mx-auto w-full max-w-[720px] px-6"
@@ -68,12 +87,13 @@ const COMPONENTS: Components = {
 }
 
 /** Kept from render to render: reading a long note's Markdown again takes long enough to hold the editor back. */
-export const NoteWords = memo(function NoteWords({ markdown, pictures }: { markdown: string | null | undefined; pictures?: boolean }) {
+export const NoteWords = memo(function NoteWords({ markdown, pictures, apps }: { markdown: string | null | undefined; pictures?: boolean; apps?: OpenedNote["apps"] }) {
+  const components = useMemo<Components>(() => ({ ...COMPONENTS, div: ({ node }) => <AppBox line={String(node?.properties.dataApp)} size={apps?.[Number(node?.properties.dataAt)]} /> }), [apps])
   if (markdown === null) return <p className="m-0 pl-[9px] pt-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">The words will show when the editor is ready.</p>
   markdown ??= ""
   return (
     <div className="break-words pl-[9px] pt-2 text-[14px] leading-[22px] text-[var(--text-primary)]">
-      <ReactMarkdown remarkPlugins={pictures ? WITH_OWN_PICTURES : PLUGINS} components={COMPONENTS}>{markdown}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={pictures ? WITH_OWN_PICTURES : PLUGINS} components={components}>{markdown}</ReactMarkdown>
     </div>
   )
 })

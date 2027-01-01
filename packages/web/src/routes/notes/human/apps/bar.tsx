@@ -14,14 +14,14 @@ interface AppBarProps {
   row: AppRow | undefined
   name: string
   part: AppPart
-  /** Where the reader has gone to in the app, if a note can hold it and does not. */
-  elsewhere: string | null
+  /** Makes where the reader has gone to in the app the page it opens at, if a note can hold that and does not. */
+  onKeep?: () => void
   onOpen?: () => void
   /** What may be changed, where the note may be. */
   actions: NoteAppActions | null
 }
 
-function More({ row, name, part, elsewhere, actions }: AppBarProps & { actions: NoteAppActions }) {
+function More({ row, name, part, onKeep, actions }: AppBarProps & { actions: NoteAppActions }) {
   const other = part === "page" ? "panel" : "page"
   const chose = useRef(false)
   const choose = (act: () => void) => () => {
@@ -41,7 +41,7 @@ function More({ row, name, part, elsewhere, actions }: AppBarProps & { actions: 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {row?.hasPage && row.hasPanel && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
-        {elsewhere !== null && <DropdownMenuItem onClick={choose(() => actions.change({ path: elsewhere }))}>Always open here</DropdownMenuItem>}
+        {onKeep && <DropdownMenuItem onClick={choose(onKeep)}>Always open here</DropdownMenuItem>}
         {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
