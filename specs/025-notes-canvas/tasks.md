@@ -158,7 +158,7 @@ Nothing shows a note until this stage is reviewed.
       FR-044). Tests: a preview never replaces a chat; one tab for each note; a stored layout holds no title; on
       `action: "gone"` the tab, the sidebar and the overview drop the title they hold in memory too, and the owner of a
       deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.
-- [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
+- [x] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
       no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
       a page with unsent words closes (FR-032). At phone width what it says about saving or a conflict has room of its own and
       never covers the title, as today's editor does. **New** comes back under the filter All once a note can be made (T024).
