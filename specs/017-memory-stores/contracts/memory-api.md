@@ -1,0 +1,230 @@
+# Contract: Memory HTTP API
+
+Base `/api/memory`. JSON in and out. While memory is off every route answers `404`.
+
+## Who may call
+
+| Caller | How it is known | Rules |
+|---|---|---|
+| Session | `x-hundredfold-caller-session` and `x-hundredfold-session-capability` | its resolved scope |
+| Person | signed-in cookie | the stores they may read, by role |
+| Bare bearer token, or an identity that does not verify | | `403 identify_session` |
+| Remote MCP connector | | `403`, as every route outside its profile |
+| Held session | spec 013 | the held router's `404`, as every route outside its list |
+
+`403 identify_session`: "Memory needs to know which session is asking. Send
+x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID and x-hundredfold-session-capability:
+$HUNDREDFOLD_SESSION_CAPABILITY."
+
+Columns below: **S** session, **P** person, **O** operator only, as FR-040 says who that is. `phase` is when the route or
+field ships.
+
+## Errors
+
+`{ "error": "<text>", "code": "<code>" }`
+
+| status | code | when |
+|---|---|---|
+| 400 | `bad_request` | a missing or wrong field, named in `error` |
+| 403 | `identify_session` | above |
+| 403 | `store_not_available` | the named store is not one this caller may use this way. The same text whether or not it exists: "That store is not available to this session. It writes to <write store> and recalls <stores>." For a person: "That store is not available to you." |
+| 403 | `private_mark` | a marked session asked for a memory write outside its private store. Until phase 3, any request of a session plan M14 leaves without memory |
+| 403 | `not_allowed` | the caller may read the entry but not do this to it |
+| 404 | `not_found` | no such entry, or one in a store the caller may not read |
+| 409 | `version_conflict` | body adds `current` (the entry) |
+| 409 | `store_closed` | the department is archived: no new entry, move into it or adoption. What it holds can still be edited, archived, restored, moved out and deleted |
+| 409 | `not_archived` | deleting for good an entry that is not archived |
+| 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` |
+| 409 | `namespace_in_use` | see `POST /adopt` |
+| 413 | `too_long` | text over 4,000 characters |
+
+Every `403` memory gives is recorded in Activity, except `identify_session`, which is logged: nobody is known to
+have asked. A request another gate answers first (a held session's, or a scoped session's whose binding is lost)
+never reaches memory and is not recorded there. A `404` is recorded when the entry exists in a store the caller may not use; the caller
+is told nothing different.
+
+A store the caller may not read is never named in an answer. Where a session's own write store is one
+(it was marked by a reply and is not a member), its name is "a private store" and its id is null,
+here and in the refusal text. With no write store, the refusal reads "This session carries private
+content of more than one board, so it has nowhere to write."
+
+## The entry
+
+```json
+{ "id": "mem_1a2b3c4d5e6f", "store": "board:support", "storeName": "Support", "private": false,
+  "text": "…", "kind": "fact",
+  "writer": { "kind": "employee", "id": "support-agent", "name": "Support Agent" },
+  "sessionId": "…", "sessionTitle": "…", "todoId": "SUP-12", "project": { "ref": "support:website", "name": "Website" },
+  "deposited": false,
+  "createdAt": "…", "updatedAt": "…", "version": 1,
+  "strength": 0.82, "recallCount": 3, "lastUsedAt": "…",
+  "pinned": false, "archivedAt": null, "archivedReason": null, "movedFrom": null,
+  "indexed": true }
+```
+
+**One rule for every answer**, recall, history, activity, suggestions and live updates included: `sessionId`,
+`sessionTitle`, `todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
+(`Visibility.canReadTodo`, and `mayNameBoard` for a project), and for a session also when they are on a private board whose mark it does
+not carry, member or not. A filter by one of them never matches an entry
+on which the viewer would see null, and `total` does not count it.
+
+## Sessions
+
+### `GET /scope` (S, phase 1)
+
+```json
+{ "writeStore": { "id": "board:support", "name": "Support" },
+  "rule": "todo", "because": "this session started on SUP-12, on the Support board",
+  "recall": [ { "id": "board:support", "name": "Support" }, { "id": "company", "name": "Company" } ],
+  "mayName": ["company"],
+  "private": [], "deposit": null, "marked": false }
+```
+
+`rule`: `mark`, `scope`, `todo`, `employee`, `default`. Phase 3 fills `private` (stores it may name,
+`{id, name}`), `deposit` (`{ "store": "personal", "for": "<person's name>" }` when it acts for
+someone) and `marked`.
+
+Until phase 3, a session plan M14 leaves without memory gets `writeStore` null, `rule` `unavailable`,
+`because` "this session works with a private board", and empty lists. So does, in every phase, one that FR-005c
+leaves without memory, with `because` "this session works on a Todo of a dedicated department that is not its own";
+its other requests are refused with `not_allowed`.
+
+`recall` follows FR-008. With marks of several private boards and no single store that fits,
+`writeStore` is null. For a marked session that is not a member `writeStore` is
+`{ "id": null, "name": "a private store" }`, `because` is "this session works with private
+content", and `private` does not list it.
+
+### `POST /recall` (S, phase 1)
+
+Request: `{ "query": "…", "store"?: "…", "kind"?: "fact"|"log", "limit"?: 8 }` (`limit` 1 to 25).
+
+```json
+{ "entries": [ { "id": "…", "store": "board:support", "text": "…", "kind": "fact",
+                 "project": "Website", "writer": "support-agent", "createdAt": "…", "strength": 0.82 } ],
+  "stores": ["board:support", "company"], "degraded": false }
+```
+
+`degraded` is true when the answer came from a word search alone. A recall of a private store adds
+`"private": true` to its entries and `privateNotice` (013's text), and marks the session before the
+answer is sent; if the mark cannot be recorded the answer is `500` with no entries.
+
+### `POST /entries` (S, P; phase 1)
+
+Request: `{ "text": "…", "kind"?: "fact", "store"?: "…" }`. A person must name a store.
+
+Answer `201`: `{ "id": "mem_…", "stored": true, "store": "board:support", "storeName": "Support", "rule": "todo" }`
+`rule` is as in `GET /scope`, or `named` when the request named the store, as a person's always does.
+
+A **deposit** (phase 3) answers `201` with exactly `{ "id": "mem_…", "stored": true }`. It is every
+write into a private store by a session that is not both marked with that store and a member of it:
+one naming `personal`, one naming a private store it may read, one whose own store is private
+(FR-005a), and one marked without being a member (FR-005b).
+
+## Entries
+
+| Route | Who | Body | Answer |
+|---|---|---|---|
+| `GET /entries/:id` (1) | S, P | | `{ entry, history: [Activity], can: { edit, move, archive, restore, pin, delete } }`. A session gets only entries its scope covers (below) |
+| `PATCH /entries/:id` (1) | S, P | `{ text?, kind?, version }` | `{ entry }` |
+| `POST /entries/:id/archive` (1) | S, P | `{ version }` | `{ entry }` |
+| `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
+| `PUT /entries/:id/pin` (2) | P | `{ pinned }` | `{ entry }` |
+| `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
+| `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
+
+`can` is absent for sessions. `history` holds changes only: refusals are in Activity. A line's `id`, here and
+in `GET /activity`, is an opaque string, `mac_<12 hex>`: it says nothing of order or of how many lines there are.
+
+`lastUsedAt` is when a session's recall last returned the entry, and null when none has.
+
+**By id, for a session.** It reaches entries of the stores it recalls by default (FR-008), and edits
+or archives those of its write store and company, pinned ones excepted (`403 not_allowed`). An entry in a private store is `404` on all of
+these routes, `409`'s `current` included, unless the session is marked with that store and is a
+member. Naming the store in a recall is what marks it; an id never does.
+
+### `GET /entries` (P, phase 2)
+
+Query: `store` (repeatable; default every readable one), `q`, `kind`, `writer`, `from`, `to`,
+`minStrength`, `maxStrength`, `todo`, `session`, `project` (repeatable; a project's id or `<department>:<slug>`,
+read as spec 018 reads a project filter), `state` (`live` default, `archived`, `pinned`),
+`sort` (`relevance` with `q`, else `newest`, `strength`), `limit` (50, at most 200), `cursor`.
+
+`{ entries: [Entry], nextCursor, total, degraded }`. With `q`, at most 200 results and no cursor.
+
+### `GET /stores` (P, phase 2)
+
+`{ stores: [ { id, name, kind: "company"|"board"|"personal", private, entries, archived, role: "operator"|"viewer"|"collaborator"|"owner", closed } ] }`
+
+### `GET /activity` (P, phase 2)
+
+Query: `store`, `action` (repeatable), `actor`, `limit`, `cursor`.
+`{ activity: [ { id, at, action, entryId, store, target, actor, sessionId, todoId, rule, detail } ], nextCursor }`,
+with the visibility rules of data-model.md.
+A cursor carries the `id` of the last line shown, and the line's place is looked up when it is used. One whose
+line the viewer may no longer read still works: the answer goes on from that place, with what they may read now.
+
+## Operator
+
+### `GET /status` (O, phase 1)
+
+`{ enabled, backend: { type, state: "ok"|"down"|"open"|"unauthorised", error }, pendingJobs, oldestPendingAt }`
+
+`oldestPendingAt` is when the longest-waiting job was queued.
+
+### `POST /adopt` (O, phase 1)
+
+Used by `hundredfold memory adopt <file.jsonl> --namespace <key> [--store company] [--dry-run]`,
+which sends the file in batches of 500. The command signs in as `hundredfold pair` does, with a
+pairing challenge that proves it controls the instance home, and ends that sign-in when it is done.
+Memory must be on. It may have been used already (data-model.md, `memory_stores`).
+
+Request: `{ "store": "company", "namespace": "…", "dryRun": true, "entries": [ {
+  "id": "…", "text": "…", "kind"?: "fact", "writer"?: "…", "sessionId"?: "…", "createdAt"?: "…",
+  "strength"?: 0.4, "recallCount"?: 2, "lastRecalledAt"?: "…", "archived"?: true, "archivedAt"?: "…" } ] }`
+
+Answer: `{ adopted, skipped, fading, rejected: [ { line, reason } ] }`. `fading` counts live entries
+already under the archive floor, which the next sweep would archive; the dry run is where to see it. An id already present is skipped, and so is
+one that was deleted for good (its Activity line says so), so a run can be repeated and brings nothing back. Live entries are trusted to be in the backend under their id; archived ones
+are not looked for.
+
+A request carries at most 500 entries, and this route alone takes a body of up to 16 MB, from a person only: a session's is held to the 64 KB of every other route. The command
+cuts the file at line feeds only. `line` counts from 1 within
+the request; the command turns it into the file's line. A row's `id` is 1 to 128 of `A-Z a-z 0-9 . _ : -`, starting
+with a letter or digit; `writer` and `sessionId` at most 128 characters; times are ISO 8601, with a zone unless they are
+a date alone; `archivedAt` only with `archived: true`; `null` is the same as absent, and other fields are ignored. An id
+that belongs to an entry of another store, or is the index copy of another entry, is rejected. The command will not run
+inside a session. It exits 1 when rows were rejected, and 130 when interrupted.
+
+A store has been given its bank once an entry was adopted into it: a batch with nothing to adopt leaves the namespace
+alone. Batches after the first must name the same namespace for the store
+(`409 namespace_in_use`, also when another store has that namespace). The batch that gives the store
+its namespace also records the server in use as the one it is indexed on, so the next start does not
+index the bank again; later batches leave that alone.
+
+### `POST /reindex` (O, phase 1)
+
+For a server that lost its data at the same address, which the gateway cannot notice. (A changed address
+is reindexed without being asked.) Used by `hundredfold memory reindex [--store <store>]`, signed in as
+`adopt` is.
+
+Request: `{ "store"?: "company" }`; every store without it. Answer: `{ stores, queued }`, how many stores
+and entries. It sends nothing itself: it queues the live entries that have a copy in the index, and
+`GET /status` counts them down. Repeating it before they have run queues nothing twice.
+
+### `POST /moves` (O, phase 4)
+
+`{ "to": "board:support", "ids"?: [], "filter"?: { store, kind, writer, from, to, q, archived }, "dryRun": true, "confirm"?: true }`
+
+`{ matched, moved, skipped: [ { id, reason } ], sample: [Entry] }` (`sample` at most 20). Moves
+entries of any store the operator may read. At most 5,000 a call.
+
+### Review (P, phase 4)
+
+- `GET /review?kind=&store=&limit=&cursor=` → `{ suggestions: [ { id, kind, entry, target, source, note } ], counts: { move, personal, duplicate }, nextCursor }`
+- `POST /review/decide` `{ "decisions": [ { "id", "decision": "accept"|"change"|"reject", "target"? } ], "confirm"? }` → `{ results: [ { id, ok, code? } ] }`. Accepting a `duplicate` archives the newer entry.
+- `POST /suggestions` (S, P) `{ "entryId", "target", "note" }` → `201 { id }`. A session may suggest only for entries its scope covers, and a marked one only in its private store (`403 private_mark`).
+
+## Live updates
+
+`company:changed` with `{ entity: "memory", action, id, store }`, sent only to viewers who may read
+the store. No text.

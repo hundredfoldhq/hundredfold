@@ -65,7 +65,7 @@ const ONE_WORD = /^'(?:[^\\']|'"(?:\\\\|')+"')*'$/;
 describe("the remote launch line, as the login shell reads it", () => {
   it.each([false, true])("is `exec`, a POSIX shell and the whole line as one word (scoped: %s)", (scopedLoginEnv) => {
     const command = buildSshSpawnArgs({
-      destination: "unread-box", tunnelPort: 1, gatewayPort: 1, remoteCwd: "/srv/it's a\\dir", remoteEnv: { MARK: "a\\b" },
+      destination: "unread-box", tunnelPort: 1, gatewayPort: 1, remoteCwd: "/srv/it's a\\dir", sessionId: null, remoteEnv: { MARK: "a\\b" },
       bin: "/usr/bin/agent", args: NASTY, envFile: "/srv/env.sh", pidFile: "/srv/engine.pid", scopedLoginEnv,
     }).at(-1)!;
     expect(command.startsWith("exec sh -c ")).toBe(true);
@@ -105,7 +105,7 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
     const pidFile = path.join(tmp, "engine.pid");
     fs.rmSync(pidFile, { force: true });
     const command = buildSshSpawnArgs({
-      destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: cwd, bin: agent, args: NASTY, envFile, pidFile,
+      destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: cwd, sessionId: null, bin: agent, args: NASTY, envFile, pidFile,
       remoteEnv: Object.fromEntries(NASTY.map((value, i) => [`INLINE_${i}`, value])),
       unsetRemoteEnv: ["CLAUDECODE"], pathPrepend: ["/opt/it's\\bin"], allocateTty: false, scopedLoginEnv: scoped,
     }).at(-1)!;
@@ -132,7 +132,7 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
   it("still hands the line to the host's bash after its facts are forgotten, as a staged session may", async () => {
     await hostWith("/opt/bin/bash");
     forgetRemoteFacts("box");
-    const command = buildSshSpawnArgs({ destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: cwd, remoteEnv: {}, bin: agent, args: [] }).at(-1)!;
+    const command = buildSshSpawnArgs({ destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: cwd, sessionId: null, remoteEnv: {}, bin: agent, args: [] }).at(-1)!;
     expect(command.slice(0, wrapper.length)).toBe(wrapper);
   });
 

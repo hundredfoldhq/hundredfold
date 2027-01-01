@@ -34,7 +34,9 @@ import { readUnseenInterrupted, unseenInterruptedAttachments, unseenInterruptedT
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { withInterruptedPrompts } from "../../shared/interrupted-prompts.js";
 import { resolveBoardReminder } from "./board-reminder.js";
-import { takeTurnPause } from "../pause-notice.js";
+import { isSlashPrompt, takeTurnPause } from "../pause-notice.js";
+import { memoryOn } from "../../shared/memory-config.js";
+import { TurnMemory } from "../../memory/told.js";
 import { findBuiltinMcp } from "../../mcp/builtin-name.js";
 import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
@@ -218,6 +220,7 @@ function preflightPlan(input: TurnInput): TurnPreflight {
 
   const baseContextOptions = contextOptionsFor(input, effortLevel, resolvedMcp, runtimeSource);
   const rawCommand = isRawEngineCommand(engineName, input.prompt);
+  const memory = turnMemory(input, baseContextOptions.hundredfoldMcpAttached === true, compaction || rawCommand || isSlashPrompt(input.prompt));
   const turnPrompt = rawCommand
     ? verbatimTurnPrompt(input.prompt)
     : withHeldFiles(session, input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id))));
@@ -237,7 +240,8 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
     ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
     compaction,
-    prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
+    memory,
+    prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand, memory),
   };
 }
 
@@ -299,6 +303,11 @@ function commandRefusal(input: TurnInput, engineName: string, compaction: boolea
     + `and \`${command}\` works after that. Nothing was sent to the model.`;
 }
 
+/** None while memory is off, so nothing about the turn changes (FR-046). */
+function turnMemory(input: TurnInput, attached: boolean, command: boolean): TurnMemory | undefined {
+  return memoryOn(input.config) ? new TurnMemory({ sessionId: input.session.id, config: input.config, attached, command }) : undefined;
+}
+
 /** The plan's pause fields: the notice the turn carries and the pause it was made from. */
 function pauseFields(pause: ReturnType<typeof takeTurnPause>): Pick<TurnPlan, "pauseNotice" | "pauseStamp"> {
   return { pauseNotice: pause.notice, pauseStamp: pause.stamp };
@@ -321,8 +330,11 @@ function contextPreparer(
   baseContextOptions: BuildContextOptions,
   resumeRef: EngineSessionRef,
   rawCommand: boolean,
+  memory: TurnMemory | undefined,
 ): TurnPlan["prepareContext"] {
   return (modelForAttempt) => {
+    // Just ahead of the prompt it speaks for, with nothing awaited between.
+    memory?.prompted();
     const contextOptions: BuildContextOptions = { ...baseContextOptions, model: modelForAttempt };
     const snapshot = buildPlatformContextSnapshot(contextOptions);
     const fingerprint = fingerprintPlatformContext(snapshot);

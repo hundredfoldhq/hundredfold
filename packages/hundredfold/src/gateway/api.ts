@@ -11,6 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
+import { memoryOn } from "../shared/memory-config.js";
+import { copyPinnedTodo } from "../memory/pin.js";
+import { memoryAfterCompaction } from "../memory/told.js";
+import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.js";
 import { notesOn } from "../shared/notes-config.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
@@ -176,6 +180,7 @@ import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { refuseNoteCreate, refuseNoteUpdate } from "./department-scope/open-note-writes.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
@@ -1659,6 +1664,9 @@ export async function handleApiRequest(
     const hundredfoldHome = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
 
     const identifiedCaller = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
+    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome };
+    // A memory route says how a session identifies itself where the gateway's own refusal would not (memory/routes.ts).
+    if (identifiedCaller && refuseUnverifiedMemoryCaller(req, res, { method, pathname }, memoryDeps)) return;
     if (identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) {
       return;
     }
@@ -1722,11 +1730,14 @@ export async function handleApiRequest(
       || matchRoute("/api/work-items/:id/deadline-fixes", pathname))
       && await handleCalendarApi(req, res, { method, pathname, url }, calendarDeps(req, res, context))) return;
 
+    if (await handleMemoryApi(req, res, { method, pathname }, memoryDeps)) return;
+
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();
       return json(res, {
         notesEnabled: notesOn(config),
         calendarEnabled: calendarOn(config),
+        memoryEnabled: memoryOn(config),
         workGrantsEnabled: workGrantsOn(config),
       });
     }
@@ -2201,6 +2212,8 @@ export async function handleApiRequest(
       if (typeof body.title !== "string") return badRequest(res, "title is required and must be a string");
       if (body.body !== undefined && typeof body.body !== "string") return badRequest(res, "body must be a string");
       if (body.folder !== undefined && typeof body.folder !== "string") return badRequest(res, "folder must be a string");
+      const caller = resolveScopedWriteCallerIdentity(req, context);
+      if (refuseNoteCreate(res, context.getConfig(), caller, { title: body.title, folder: typeof body.folder === "string" ? body.folder : "" })) return;
       const result = createNote({
         title: body.title,
         ...(typeof body.body === "string" ? { body: body.body } : {}),
@@ -2226,6 +2239,7 @@ export async function handleApiRequest(
       if (body.title === undefined && body.body === undefined && body.append === undefined) {
         return badRequest(res, "at least one of title, body, or append is required");
       }
+      if (refuseNoteUpdate(res, context.getConfig(), resolveScopedWriteCallerIdentity(req, context), body.path)) return;
       const result = updateNote({
         path: body.path,
         expectedRevision: body.expectedRevision,
@@ -2644,6 +2658,7 @@ export async function handleApiRequest(
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
         copyMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, all its marks, though not its Todo link
+        copyPinnedTodo(initDb(), params.id, newSession.id); // and so follows the same Todo's rules for memory
         // The copy has everybody behind its source, and whoever copied it (call C85).
         recordCopy(initDb(), params.id, newSession.id, behindOfWrite(req, context));
         recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), source.employee));
@@ -5745,7 +5760,7 @@ export async function handleApiRequest(
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from
       // the reply goes back into the conversation (sessions/turn/compaction-reminder.ts).
       // A tool call the policy let through is rewritten to run through a grant where the host wraps heavy commands.
-      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook);
+      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook, () => memoryAfterCompaction(context.getConfig(), hundredfoldSessionId));
       const reply = hookOutput ? { hookOutput } : sessionHookReply(hook, hookEmployee, { id: hundredfoldSessionId, held: isHeldSession(hundredfoldSessionId), engine: context.interactiveClaudeEngine });
       return json(res, { message: "ok", ...reply });
     }

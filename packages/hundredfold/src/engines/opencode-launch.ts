@@ -33,6 +33,7 @@ import {
   type RemoteOpencodeStaging,
 } from "./remote-stage.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { departmentSessionEnv } from "../gateway/department-scope/session-env.js";
 import { SCOPED_DROPPED_CONFIG_ENV, scopedOpencodeEnv, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { envNamesFor } from "../shared/codename-env.js";
@@ -192,8 +193,7 @@ const gatewayChildEnv = (denyExact: readonly string[] = [], scopedSession = fals
  *  the environment a `run` turn does. */
 export function cleanEnv(sessionId: string, opts: OpencodeProcessOptions): Record<string, string> {
   const env = gatewayChildEnv(opts.accounts?.scrub, Boolean(opts.scoped));
-  env.HUNDREDFOLD_SESSION_ID = sessionId;
-  Object.assign(env, employeeSessionEnv(sessionId));
+  Object.assign(env, sessionIdentityEnv(sessionId), employeeSessionEnv(sessionId));
   if (opts.scoped) {
     // Every process of a department-scoped session carries its marker (FR-028). The inline config is Hundredfold's own, built from no inherited value.
     Object.assign(env, departmentSessionEnv(sessionId));
@@ -211,8 +211,6 @@ export function cleanEnv(sessionId: string, opts: OpencodeProcessOptions): Recor
 export function opencodeDiscoveryEnv(config: HundredfoldConfig): Record<string, string> {
   // Discovery is no session's: it holds no account's key.
   const env = gatewayChildEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
-  // A gateway started inside a session carries that session's id; discovery is no session's.
-  delete env.HUNDREDFOLD_SESSION_ID;
   return Object.assign(env, opencodeProcessEnv({ disableFff: config.engines.opencode?.disableFff !== false, disableSubagents: false }));
 }
 
@@ -280,12 +278,12 @@ function opencodeSshArgs(
     tunnelPort: staging.tunnelPort,
     gatewayPort: gatewayPort,
     remoteCwd: opts.remoteCwd!,
+    sessionId: trackingId,
     remoteEnv: {
       // Points the staged MCP servers at THIS session's home — its own symlink
       // farm over the mount, and its own gateway.json, which is where the
       // built-in hundredfold server resolves its bearer from.
       HUNDREDFOLD_HOME: staging.sessionHome,
-      HUNDREDFOLD_SESSION_ID: trackingId,
       ...opencodeProcessEnv(host),
       ...(staging.opencodeConfigPath ? { OPENCODE_CONFIG: staging.opencodeConfigPath } : {}),
     },

@@ -51,7 +51,7 @@ The newest snapshot of each instance, and its newest complete one, are never del
 | Saved | Not saved |
 |---|---|
 | `config.yaml` and `secrets` | Paired browsers, and the WhatsApp login |
-| Chats, Todos, calendars, people and boards (the database) | Engine sign-ins, and most engines' own copies of conversations |
+| Chats, Todos, calendars, people, boards and [memory](memory.md) (the database) | Engine sign-ins, and most engines' own copies of conversations |
 | Agents, skills, notes, `docs` and cron jobs | Logs and caches |
 | Files attached to chats and Todos, and uploads | Temporary files |
 | Custom apps (`apps`) and their files (`app-data`) | Downloaded speech models |
@@ -113,6 +113,9 @@ it. They do for an old folder that the restore could mark. They no longer do for
 or for a folder that can't be reached, can't be written to or holds your home. Nor for one that is empty: if a disk belongs there,
 mount it and delete the old keys, or move them somewhere safe.
 
+A snapshot doesn't hold the data on your mem0 server. After a restore, run `hundredfold memory reindex` if you use
+[memory](memory.md). On a second machine, read [what to do before you start a copy](memory.md#before-you-turn-it-on).
+
 A restore needs free space for the unpacked snapshot. A snapshot that fails its check is refused before anything is changed, and
 a restore that fails leaves the home as it was. Older versions of Hundredfold can't restore a snapshot that is incomplete or
 holds an app's database.
@@ -130,3 +133,4 @@ holds an app's database.
 - [Upgrade](upgrading.md)
 - [Several instances](instances.md)
 - [Google Calendar](calendar-google.md)
+- [Memory](memory.md)

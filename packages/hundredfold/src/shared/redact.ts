@@ -12,9 +12,9 @@ import {
 } from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
-const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|bootstrap[_-]?grant(?![_-]?[a-z]))/i;
+const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|bootstrap[_-]?grant(?![_-]?[a-z])|session[_-]?capability)/i;
 
-const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY/i;
+const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY|SESSION_?CAPABILITY/i;
 
 export function isSecretKey(key: string): boolean {
   return SECRET_KEY_RE.test(key);
@@ -135,7 +135,7 @@ function isOptionValue(before: unknown, item: unknown): boolean {
  * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
  * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
  */
-const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|bootstrapgrant)$/i;
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|bootstrapgrant|sessioncapability)$/i;
 
 function isSecretJsonKey(key: string): boolean {
   return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
@@ -174,7 +174,7 @@ const INDENT = String.raw`\s*(?:\\+t\s*)*`;
  * hold a secret word, since a base64 value can end in one, with a closing quote after it. Its length is bounded, or one
  * long word would take quadratic time.
  */
-const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
+const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key|session_capability)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
 /**
  * Where a value can start on a continued line: past its indent, and not at an option or a name with a value of its
  * own. `mysql --password \` prompts for the password, and the line after it holds the next option.
@@ -190,7 +190,7 @@ const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api
  * More options that take a secret, and curl's option for a token. Apart from those: among the other rules, the value of
  * one would take text that a later rule goes by, as in `--access-token Authorization: Bearer x`.
  */
-const MORE_OPTION_NAME = "--(?:access-token|auth-token|client-secret|db-password)";
+const MORE_OPTION_NAME = "--(?:access-token|auth-token|client-secret|db-password|session-capability)";
 const LATE_OPTION_NAME = `(?:--oauth2-bearer|${MORE_OPTION_NAME})`;
 /** In a structured list, any of them. */
 const WHOLE_SECRET_OPTION = new RegExp(`^(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})$`, "i");
@@ -3267,11 +3267,11 @@ const HEADER_GAP = String.raw`(?:\\{0,16}\s|\\{3,16}(?:r\\{1,16})?n|\\{1,16}t)`;
 /** A header's colon, also escaped for the shell: `x-api-key\:k`. */
 const HEADER_COLON = String.raw`\\{0,16}:`;
 /** The gateway's own headers whose whole value is a credential, under any codename. */
-const OWN_HEADER = "x-[a-z0-9]{1,32}-(?:hook-secret|bootstrap-grant)";
+const OWN_HEADER = "x-[a-z0-9]{1,32}-(?:hook-secret|bootstrap-grant|session-capability)";
 /** Those, and an API key's. */
 const KEY_HEADER = `(?:x-api-key|${OWN_HEADER})`;
 /** A text that may name a header that carries a credential. */
-const NAMES_CREDENTIAL_HEADER = /x-api-key|-hook-secret|-bootstrap-grant|authorization/i;
+const NAMES_CREDENTIAL_HEADER = /x-api-key|-hook-secret|-bootstrap-grant|-session-capability|authorization/i;
 /** A header that carries a credential, up to the credential. */
 const CREDENTIAL_HEADER = new RegExp(
   String.raw`(?:${KEY_HEADER}${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
@@ -3398,13 +3398,16 @@ function credentialHeaderSpans(text: string): Span[] {
 const HEADER_RUN = /x-api-key\s*:\s*[^\s'"]+|Authorization\s*:\s*(?:Bearer|Basic)\s+[^\s,;]+/gi;
 /** A quoted header that holds only its name, with a value glued after it that starts with a dash. */
 const DASH_AFTER_NAME = new RegExp(String.raw`${GIVES_HEADER}(\\{0,7}["'])${KEY_HEADER}[ \t]*:[ \t]*\1(?=-)`, "gi");
+/** One of the gateway's own headers, from its name. */
+const NAMES_OWN_HEADER = new RegExp(`^${OWN_HEADER}`, "i");
 /** An option, or the command, that a rule of the last pass goes by. */
 const LAST_PASS_WORD = /--(?:oauth2-bearer|proxy-user|user)|-[#\w]{0,24}u(?![\w-])|curl/i;
 
 /**
  * The credentials that are found before any rule replaces a part of the text: of a header after a written break whose
  * name the value before it takes, as `Bearer a\nx-api-key: k` has it, and of `DASH_AFTER_NAME`, whose quote the rule
- * for a key takes. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
+ * for a key takes. One of the gateway's own is found with anything before its name, as the `+` of a diff: no other rule
+ * reads its value once the name is gone. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
  * read then: hidden first, it would not be there.
  */
 function earlyHeaderSpans(text: string): Span[] {
@@ -3414,7 +3417,8 @@ function earlyHeaderSpans(text: string): Span[] {
   // Asked in the order of the headers, so the runs are passed once.
   const isTaken = (m: RegExpExecArray): boolean => {
     while (next < runs.length && runs[next].index + runs[next][0].length <= m.index) next += 1;
-    return next < runs.length && runs[next].index < m.index && ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index));
+    if (next >= runs.length || runs[next].index >= m.index) return false;
+    return ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index)) || NAMES_OWN_HEADER.test(m[0]);
   };
   const spans = bareCredentialSpans(text, CREDENTIAL_HEADER, isTaken);
   append(spans, bareCredentialSpans(text, DASH_AFTER_NAME, () => true));
@@ -3765,7 +3769,7 @@ function writtenHeaderSpans(text: string): Span[] {
 /** A line break as a string writes it. Matched from the first backslash of its run, or a long run would be quadratic. */
 const WRITTEN_LINE_BREAK = /(?<!\\)\\+(?:r\\+)?n/g;
 /** A name that the rules for an assignment take a value after. */
-const ASSIGNED_NAME = String.raw`(?:token|secret|pass|pwd|_key)\w{0,64}`;
+const ASSIGNED_NAME = String.raw`(?:token|secret|pass|pwd|_key|session_?capability)\w{0,64}`;
 /** A space, or a tab as a string writes it. */
 const SPACE_OR_TAB = String.raw`(?:\s|\\{1,16}t)`;
 /** Curl's `-u` and `-U`, also behind other flags: `-vu`. */

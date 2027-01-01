@@ -24,6 +24,9 @@ const ENGINE_CHILD_ENV_DENY_EXACT: ReadonlySet<string> = new Set(envNamesFor([
   "TAKE_PORT",
   // Per session, set by the engine; a gateway started from inside an employee's session must not hand its employee to others.
   "EMPLOYEE",
+  // The same of the session's identity: the id and the proof of it, never one without the other.
+  "SESSION_ID",
+  "SESSION_CAPABILITY",
 ]));
 
 /** The key variables of the declared opencode accounts (engines.opencode.accounts.*.keyEnv). A key reaches only the opencode
@@ -57,7 +60,7 @@ export function setOpencodeAccountKeyEnv(names: Iterable<string>, env: NodeJS.Pr
   }
 }
 
-/** The variables the `voice.*.apiKey` settings, `calendar.google.clientSecret` and `sessions.titles.apiKey` name (`${VAR}`). Withheld from every child built here exactly as the opencode
+/** The variables the `voice.*.apiKey` settings, `calendar.google.clientSecret`, `sessions.titles.apiKey` and `memory.backend.apiKey` name (`${VAR}`). Withheld from every child built here exactly as the opencode
  *  account keys are: the gateway resolves a voice key itself, so no engine process, and no shell a model runs, has it.
  *  An explicit `${VAR}` elsewhere in config.yaml still resolves it ({@link voiceKeyEnvironment}): only inheritance is cut. */
 let voiceKeyEnv: ReadonlySet<string> = new Set();

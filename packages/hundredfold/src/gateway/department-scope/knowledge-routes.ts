@@ -29,7 +29,7 @@ import { forbid, type GateRequest } from "./gate.js";
 const NOTES_BODY_MAX_BYTES = NOTE_FILE_MAX_BYTES * 6 + 64_000;
 const FAILURE_STATUS = { "invalid-path": 400, forbidden: 403, "not-found": 404, conflict: 409, "too-large": 413, "already-exists": 409 } as const;
 
-function normal(relPath: string): string | null {
+export function normal(relPath: string): string | null {
   const cleaned = path.posix.normalize(relPath.replace(/\\/g, "/")).replace(/^\.\//, "");
   return cleaned.startsWith("..") || cleaned.startsWith("/") ? null : cleaned;
 }
@@ -49,7 +49,7 @@ export function inDepartmentKnowledge(slug: string, relPath: string, { writable 
 
 const INSTRUCTIONS_FILE = "INSTRUCTIONS.md";
 
-function sameFile(a: string, b: string): boolean {
+export function sameFile(a: string, b: string): boolean {
   try {
     const first = fs.statSync(a);
     const second = fs.statSync(b);
