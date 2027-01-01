@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import * as Y from "yjs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -269,7 +270,11 @@ export async function buildWorld(): Promise<World> {
   const note = makeNote(db, { owner: "@operator", title: `${WORDS.noteTitle} ${FIND}`, sharedWith: [`user:${pat.id}`, `user:${dee.id}`, `user:${mina.id}`] });
   const num = db.prepare("SELECT num FROM human_notes WHERE id = ?").pluck().get(note) as number;
   db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, ?)").run(num, `${WORDS.noteTitle} ${FIND}`, `${WORDS.noteBody} ${FIND}`);
-  db.prepare("INSERT INTO human_note_docs (note_id, state) VALUES (?, ?)").run(note, Buffer.from(`${WORDS.noteBody} ${FIND}`));
+  // A real document, so that what opens the note finds the words in it.
+  const { writeNote } = await import("../markdown/index.js");
+  const document = new Y.Doc();
+  writeNote(document, { title: `${WORDS.noteTitle} ${FIND}`, markdown: `${WORDS.noteBody} ${FIND}` }, { fileAddress: (source) => source });
+  db.prepare("INSERT INTO human_note_docs (note_id, state) VALUES (?, ?)").run(note, Buffer.from(Y.encodeStateAsUpdate(document)));
   db.prepare("INSERT INTO human_note_versions (id, note_id, at, state) VALUES ('ver_1', ?, ?, ?)").run(note, new Date().toISOString(), Buffer.from(WORDS.noteBody));
   // A file the note is stored with, whose words are in its bytes and in its name.
   const { storeNoteFile, recordNoteFiles } = await import("../files.js");
@@ -299,6 +304,8 @@ export async function buildWorld(): Promise<World> {
   await pause(sent);
   markNote(db, read, note);
   await rename(read, WORDS.titleRead);
+  db.prepare(`INSERT INTO human_note_changes (id, note_id, by, session_id, kind, started_at, ended_at, blocks, shown)
+    VALUES ('chg_1', ?, 'alice', ?, 'edit', ?, ?, '[]', 1)`).run(note, read, new Date().toISOString(), new Date().toISOString());
   // Claude, whose conversations are the ones a chat can compact.
   db.prepare("UPDATE sessions SET engine = 'claude', model = 'sonnet' WHERE id = ?").run(read);
   registry.recordEngineSessionId(read, "claude", "11111111-2222-4333-8444-555555555555");

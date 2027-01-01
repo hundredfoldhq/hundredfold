@@ -193,6 +193,39 @@ export function copyNoteFile(db: Database, home: string, { from, to, source, per
   return !!file && !!storeNoteFile(db, home, { noteId: to, bytes: fs.readFileSync(file.path), name: file.name, person }, now)
 }
 
+export interface NoteCopy {
+  from: string
+  /** A new note. */
+  to: string
+  sources: readonly string[]
+}
+
+/**
+ * Gives a new note its own copy of each of these files of another, listed as in it. Nothing of them is an upload, so what
+ * one person may have waiting has no part in it. A source the other note has no file for, such as a picture's address on
+ * the internet, is passed over.
+ */
+export async function copyNoteFiles(db: Database, home: string, { from, to, sources }: NoteCopy): Promise<void> {
+  const file = db.prepare("SELECT name, type, size FROM human_note_files WHERE note_id = ? AND sha256 = ?")
+  for (const key of sources.flatMap((source) => fileKey(source) ?? [])) {
+    const row = file.get(from, key) as { name: string; type: string; size: number } | undefined
+    if (!row) continue
+    await fs.promises.mkdir(folderOf(home, to), { recursive: true, mode: 0o700 })
+    await fs.promises.copyFile(pathOf(home, from, key), pathOf(home, to, key))
+    // Listed at once, so that the sweep of unused files never finds one that is only half said.
+    db.transaction(() => {
+      db.prepare("INSERT OR IGNORE INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)")
+        .run(to, key, row.name, row.type, row.size)
+      db.prepare("INSERT OR IGNORE INTO human_note_sources (note_id, sha256, present) VALUES (?, ?, 1)").run(to, key)
+    }).immediate()
+  }
+}
+
+const NO_ROOM = new Set(["ENOSPC", "EDQUOT", "SQLITE_FULL"])
+
+/** Whether this failed for want of room on the disk, as the file system or the database says it. */
+export const isNoRoom = (error: unknown): boolean => NO_ROOM.has((error as { code?: string }).code ?? "")
+
 /** What cannot be removed is left for the next sweep, and does not stop the rest of this one. */
 function attempt(what: string, work: () => void): void {
   try {

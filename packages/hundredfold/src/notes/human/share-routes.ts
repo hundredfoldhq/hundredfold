@@ -1,0 +1,111 @@
+/**
+ * Sharing a note (specs/025-notes-canvas: FR-030, FR-036, contracts/gateway.md): the owner gives a person with an account
+ * the right to read or edit it, changes that, and takes it back. Access is given only through the note's `cut`, which says
+ * from when its history is theirs. Taking it away waits for nothing.
+ */
+import type { Database } from "better-sqlite3"
+import { getUserById } from "../../accounts/users.js"
+import { badRequest, json, notFound } from "../../gateway/route-helpers.js"
+import { personSlots } from "../../calendar/privacy/readable.js"
+import { memberIdentity } from "../../work-items/member-identity.js"
+import { mayActOnNote } from "./access.js"
+import { tellNoteChanged } from "./events.js"
+import type { Refusal } from "./live.js"
+import { addPerson, isDeleted, peopleOf, removePerson, setRole, type ShareRole } from "./note-rows.js"
+import {
+  access, fields, holding, listed, refused, refusedAction, whileDeleted, writer, type NoteAsk,
+} from "./route-ask.js"
+
+/**
+ * The shares asked for and not yet made. Whatever is asked of the same person afterwards takes this away, so that access
+ * taken back while a share waits for the note is not then given.
+ */
+const pending = new Map<string, symbol>()
+
+const keyOf = ({ noteId }: NoteAsk, person: string): string => `${noteId} ${person}`
+
+/** The slot of an account somebody can be given a note, or undefined. */
+const accountSlot = (db: Database, userId: string): string | undefined =>
+  getUserById(db, userId)?.status === "active" ? memberIdentity(userId) : undefined
+
+const ownsIt = ({ gateway: { db }, noteId }: NoteAsk, userId: string): boolean => {
+  const owner = db.prepare("SELECT owner FROM human_notes WHERE id = ?").pluck().get(noteId) as string | null
+  return owner !== null && personSlots(db, userId).includes(owner)
+}
+
+/** What was true when it was asked for, asked again as the access is given. */
+const stillToGive = (ask: NoteAsk, userId: string): boolean => {
+  const { gateway, req, noteId } = ask
+  return mayActOnNote(gateway.db, { ...gateway, req }, noteId, "share") && !isDeleted(gateway.db, noteId)
+    && accountSlot(gateway.db, userId) !== undefined && !ownsIt(ask, userId)
+}
+
+/** Why it was not given. */
+async function give(ask: NoteAsk, userId: string, role: ShareRole): Promise<Refusal | undefined> {
+  const person = memberIdentity(userId)
+  const key = keyOf(ask, person)
+  const mine = Symbol()
+  pending.set(key, mine)
+  try {
+    const cut = await holding(ask, (note) => note.cut({ person: writer(ask) }, (since) => {
+      if (pending.get(key) === mine && stillToGive(ask, userId)) addPerson(ask.gateway.db, ask.noteId, person, role, since)
+    }))
+    return "refused" in cut ? cut.refused : undefined
+  } finally {
+    if (pending.get(key) === mine) pending.delete(key)
+  }
+}
+
+function notShared({ res }: NoteAsk, why: Refusal): void {
+  if (why !== "closed") return refused(res, why)
+  const error = "This note cannot be opened just now, so it cannot be shared yet. "
+    + "Restore an earlier version from its history, or try again later."
+  json(res, { error, refused: why }, 422)
+}
+
+/** The note, and who has it now. */
+function answerShared(ask: NoteAsk): void {
+  const held = access(ask)
+  if (held === "none") return notFound(ask.res)
+  const { db, operatorName } = ask.gateway
+  const people = held === "owner" ? { people: peopleOf(db, ask.noteId, operatorName) } : {}
+  json(ask.res, { note: listed(ask, ask.noteId, held), ...people })
+}
+
+const roleFrom = (value: unknown): ShareRole | null => (value === "read" || value === "edit" ? value : null)
+
+/** Why the note may not be shared with them, once that is answered. */
+function mayNotShare(ask: NoteAsk, userId: string): boolean {
+  if (access(ask) === "none") notFound(ask.res)
+  else if (refusedAction(ask, "share")) return true
+  else if (isDeleted(ask.gateway.db, ask.noteId)) whileDeleted(ask.res)
+  else if (!accountSlot(ask.gateway.db, userId)) json(ask.res, { error: "There is no such person" }, 404)
+  else if (ownsIt(ask, userId)) json(ask.res, { error: "This is the note's owner, who has it already" }, 409)
+  else return false
+  return true
+}
+
+export async function share(ask: NoteAsk, userId: string): Promise<void> {
+  const body = await fields(ask)
+  if (!body || mayNotShare(ask, userId)) return
+  const role = roleFrom(body.role)
+  if (!role) return badRequest(ask.res, 'role is "read" or "edit"')
+  const person = memberIdentity(userId)
+  pending.delete(keyOf(ask, person))
+  // Somebody who has it already keeps the history they have had, whatever they may now do with it.
+  if (!setRole(ask.gateway.db, ask.noteId, person, role)) {
+    const why = await give(ask, userId, role)
+    if (why) return notShared(ask, why)
+  }
+  tellNoteChanged(ask.gateway.emit, ask.noteId, "updated")
+  answerShared(ask)
+}
+
+export function unshare(ask: NoteAsk, userId: string): void {
+  if (refusedAction(ask, "share")) return
+  const person = memberIdentity(userId)
+  pending.delete(keyOf(ask, person))
+  // Who is told that the note is gone is only somebody who had it.
+  if (removePerson(ask.gateway.db, ask.noteId, person)) tellNoteChanged(ask.gateway.emit, ask.noteId, "updated", [person])
+  answerShared(ask)
+}
