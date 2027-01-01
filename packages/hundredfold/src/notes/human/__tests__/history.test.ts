@@ -446,22 +446,46 @@ describe("taking a change back", () => {
     expect((await loaded(note)).getMap("blocks").size).toBeLessThan(10)
   })
 
-  it("gives up with the note untouched where it has had too long, before the helper is ended for it", async () => {
+  /** A change a stop left as two records that are not put together: words typed, and words of before erased. */
+  async function leftInTwo(): Promise<{ note: LiveNote; page: Page; id: string }> {
     const { note, page } = await fresh()
     await note.write(OTHER, writing((doc) => ({ result: textOf(doc, "first").insert(0, "old ") })), yes, "made")
     await pass(11 * MINUTE)
     await page.open(note)
     joined(note, page)
-    // Two records that are not put together: words typed, and words of before erased.
     for (const edit of [type("new"), erase(0, 1)]) await say(note, page, edit)
     await pass(250)
     const [change] = edits(note).filter((one) => one.by === "user:1")
     helpers.at(-1)!.end("crash")
     await pass(0)
+    return { note, page, id: change.id }
+  }
+
+  it("gives up with the note untouched where it has had too long, and nothing half taken back", async () => {
+    const { note, id } = await leftInTwo()
     MOST_TOGETHER.cpuMs = -1
 
-    const answer = await note.undo(change.id, PERSON, yes, FROM_THE_START)
-    expect(answer).toMatchObject({ refused: "large" })
+    expect(await note.undo(id, PERSON, yes, FROM_THE_START)).toMatchObject({ refused: "large" })
+    expect(await words(note)).toBe("ld new")
+    expect(edits(note).filter((one) => one.kind === "undo")).toEqual([])
+    // The same helper goes on, and takes it back whole when it has the time.
+    const helper = helpers.length
+    MOST_TOGETHER.cpuMs = LIMITS.cpuMs
+    await undone(note, id)
+    expect(await words(note)).toBe("old ")
+    expect(helpers).toHaveLength(helper)
+  })
+
+  it("has a version to go back to where taking back what a stop left cannot itself be taken back", async () => {
+    const { note, id } = await leftInTwo()
+    const answer = await undone(note, id)
+    expect(await words(note)).toBe("old ")
+    MOST_TOGETHER.cpuMs = -1
+    await pass(1_000)
+
+    const again =await note.undo(answer.changeId!, PERSON, yes, FROM_THE_START)
+    expect(again).toEqual({ refused: "large", version: expect.any(String) })
+    await note.restore((again as { version: string }).version, PERSON, yes, FROM_THE_START)
     expect(await words(note)).toBe("ld new")
   })
 

@@ -6,7 +6,7 @@
 import { logger } from "../../shared/logger.js"
 import {
   dismissUnplaced, documentNumber, lastMade, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
-  undoneBy, unplacedFor, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
+  undoneBy, unplacedFor, inParts, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
 } from "./history-store.js"
 import { allowed, countedAs, nameOf, Note } from "./live-note.js"
 import { storeWords } from "./live-store.js"
@@ -124,7 +124,8 @@ export class HistoryNote extends Note {
 
   private async undoNow(changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | Refused | NotUndone | undefined> {
-    if (!(await this.over(changeId))) return { refused: "busy" }
+    const unready = await this.readyToUndo(changeId, by)
+    if (unready) return unready
     // Taken back already, and that still stands: asked twice, by two people say, it is done once.
     const already = undoneBy(this.shared.db, changeId)
     if (already) return { changeId: already, left: [], exact: true }
@@ -138,6 +139,15 @@ export class HistoryNote extends Note {
     if ("refused" in result) return result.refused === "unreadable" ? undefined : result
     if (!allowed(may)) this.deny(person)
     return this.takenBack(changeId, by, result)
+  }
+
+  /** Why a change cannot be taken back just now, if it cannot. What is to be done first is done. */
+  private async readyToUndo(changeId: string, by: Author): Promise<Refused | undefined> {
+    if (!(await this.over(changeId))) return { refused: "busy" }
+    if (!inParts(this.shared.db, changeId) || undoneBy(this.shared.db, changeId)) return
+    // Taking this back may leave more than can be taken back in turn: the way back from that is to the note as it is.
+    if (!(await this.keepVersion(countedAs(by), true))) return { refused: this.gone ? "gone" : "busy" }
+    if (!(await this.over(changeId))) return { refused: "busy" }
   }
 
   /** A change still being typed is over once it is to be taken back. False where that cannot be written now. */
