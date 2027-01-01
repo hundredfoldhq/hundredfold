@@ -7,6 +7,7 @@ import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
 import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
 import { swapFunctions } from '../hundredfold/scripts/swap-functions.mjs'
+import { appFramePage } from './vite.app-frame-dev'
 import { notesEditorDevDeps } from './vite.notes-editor-dev'
 import { notesEditorStyles } from './vite.notes-editor-styles'
 
@@ -237,6 +238,7 @@ export default defineConfig(() => {
       preloadUiFont(),
       shellWarmScript(),
       pdfjsData(),
+      appFramePage(__dirname),
       VitePWA({
         // Registered from main.tsx instead, so the one call site is greppable.
         injectRegister: null,
@@ -288,9 +290,10 @@ export default defineConfig(() => {
             // route resolves to the same index, and a per-URL cache would make
             // /todos offline depend on having visited /todos while online.
             {
-              // Nor a webhook's address: its reply is whatever an app wrote, and would be kept as the dashboard.
+              // Nor a webhook's address: its reply is whatever an app wrote, and would be kept as the dashboard. Nor what a
+              // frame shows, such as the page a custom app runs in.
               urlPattern: ({ request, url }: { request: Request; url: URL }) =>
-                request.mode === 'navigate' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hooks/'),
+                request.mode === 'navigate' && request.destination === 'document' && url.pathname !== '/app-frame.html' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hooks/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: `${CODENAME}-app-shell`,

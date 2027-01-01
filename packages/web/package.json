@@ -13,7 +13,7 @@
     "typecheck": "node scripts/typecheck.mjs",
     "test": "node ../../scripts/vitest-flaky-retry.mjs",
     "test:watch": "vitest",
-    "clean": "rm -rf out out-app-frame dist"
+    "clean": "rm -rf out dist"
   },
   "dependencies": {
     "@blocksuite/affine": "0.22.4",
