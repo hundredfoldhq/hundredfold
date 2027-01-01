@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deleteSession, createSession } from "../../sessions/registry.js";
+import { clearPrivacy, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
 
 const startTitleGeneration = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("../../sessions/title-generation.js", () => ({ startTitleGeneration }));
@@ -15,6 +16,7 @@ vi.mock("../../calendar/privacy/personal-employees.js", async (importOriginal) =
 }));
 
 const { spawnSession } = await import("../spawn-session.js");
+const { initDb } = await import("../../shared/db.js");
 type Context = import("../api.js").ApiContext;
 
 /**
@@ -33,7 +35,7 @@ const context = {
 } as unknown as Context;
 
 const made: string[] = [];
-afterEach(() => { for (const id of made.splice(0)) deleteSession(id); startTitleGeneration.mockClear(); standing.kind = "ordinary"; });
+afterEach(() => { for (const id of made.splice(0)) deleteSession(id); startTitleGeneration.mockClear(); standing.kind = "ordinary"; clearPrivacy(initDb()); });
 
 async function spawn(extra: Record<string, unknown>) {
   const outcome = await spawnSession(context, { prompt: "a long rambling first message", engine: "claude", ...extra } as never);
@@ -53,12 +55,20 @@ describe("naming a chat from its first message", () => {
     const parent = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, prompt: "p" });
     made.push(parent.id);
     await spawn({ operatorCaller: false });
+    await spawn({ operatorCaller: true, agentStarted: true });
     await spawn({ operatorCaller: true, parentSessionId: parent.id });
     await spawn({ operatorCaller: true, title: "Chosen" });
     const provenance = { source: "app", sourceRef: "pot", sessionKey: "app:pot" };
     await spawn({ provenance });
     await spawn({ quick: true, provenance });
     await spawn({ operatorCaller: true, provenance });
+    expect(startTitleGeneration).not.toHaveBeenCalled();
+  });
+
+  it("never starts for a chat that carries a private mark when it is made, whoever starts it", async () => {
+    makePrivate(initDb(), "private-dept");
+    const marked = await spawn({ operatorCaller: true, onCreated: (id: string) => markSession(initDb(), id, "private-dept") });
+    expect(marked.ok).toBe(true);
     expect(startTitleGeneration).not.toHaveBeenCalled();
   });
 
