@@ -179,6 +179,7 @@ CREATE TABLE IF NOT EXISTS human_note_unplaced (
   block      TEXT,
   text       TEXT NOT NULL,
   typist_known INTEGER NOT NULL,
+  units      TEXT NOT NULL DEFAULT '[]',
   at         TEXT NOT NULL
 )`;
 

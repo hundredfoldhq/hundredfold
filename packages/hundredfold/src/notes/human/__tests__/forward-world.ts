@@ -100,7 +100,7 @@ function admit(gateway: Gateway, person: Person, raw: Uint8Array): Arrived | und
   const before = gateway.history.filter((_, i) => i !== own).map((one) => ({ ...one, record: traceOf(one.record) }))
   const records = () => [...before, { by, record: stored(recorder.record()) }]
   const oneAction = gateway.world.actions.has(raw)
-  const done = forwardLate({ noteId: "note", doc, update, added, taken, by, oneAction, records })
+  const done = forwardLate({ noteId: "note", doc, update, sent: raw, added, taken, by, oneAction, records })
   for (const { by: writer, write, own: theirs } of done?.writes ?? []) {
     commit(gateway, writer, write, theirs && recorder)
   }

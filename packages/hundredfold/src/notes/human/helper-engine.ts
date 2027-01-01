@@ -17,6 +17,8 @@ export interface EngineOptions {
   /** The step for words that arrive late: `forwardLate` unless another is given. */
   afterUpdate?: AfterUpdate
   works?: Works
+  /** A client id for what code writes, asked for at each load: a random one unless it is given. */
+  writer?: () => number
 }
 
 type Of<K extends Kind> = ToHelper & { kind: K }
@@ -69,7 +71,7 @@ export class Engine {
     this.notes.delete(note)
     let doc: NoteDoc
     try {
-      doc = new NoteDoc(note, parts, this.log)
+      doc = new NoteDoc(note, parts, this.log, this.options.writer)
     } catch (error) {
       return { unsound: String(error) }
     }
@@ -151,22 +153,23 @@ export class Engine {
     return { made, history: made.length ? history.written(recorder, undefined) : undefined, ...doc.seen(words) }
   }
 
-  private undo({ doc, history }: Held, { by, target, later, earlier, words }: Of<"undo">): Results["undo"] {
+  private undo({ doc, history }: Held, { by, target, later, earlier, watch, words }: Of<"undo">): Results["undo"] {
     const undone = undoRecords(doc, { target, later, earlier }, this.log)
     if (!("made" in undone)) return undone
     const { made, records, left, exact } = undone
     const kept = records.flatMap((record) => history.made(record, by, true) ?? [])
-    return { made, history: kept, left, exact, ...doc.seen(words) }
+    return { made, history: kept, left, exact, ...doc.found(() => history.all(), watch), ...doc.seen(words) }
   }
 
-  private restore({ doc, history }: Held, { by, state, parts, words }: Of<"restore">): Results["restore"] {
+  private restore({ doc, history }: Held, { by, state, parts, watch, words }: Of<"restore">): Results["restore"] {
     const { recorder, stated } = recorded()
     // Never refused for size: it puts back what the note held.
     const { admitted } = doc.commit({ unbounded: true, partOf: { late: { recorder }, copied: [] } }, (copy) => {
       stated.copies.push(...restoreState(copy, uncompress(state, parts)).copies)
     })
     if (!("made" in admitted)) return { refused: "refused" in admitted ? admitted.refused : "unreadable" }
-    return { made: admitted.made, history: history.written(recorder, by, true), ...doc.seen(words) }
+    const kept = history.written(recorder, by, true)
+    return { made: admitted.made, history: kept, ...doc.found(() => history.all(), watch), ...doc.seen(words) }
   }
 
   private tidy(doc: NoteDoc): Results["tidy"] {
