@@ -127,7 +127,8 @@ CREATE TABLE IF NOT EXISTS human_note_changes (
   blocks     TEXT NOT NULL CHECK (json_valid(blocks)),
   shown      INTEGER NOT NULL CHECK (shown IN (0, 1)),
   undone_by  TEXT,
-  version_id TEXT
+  version_id TEXT,
+  undoes     TEXT
 )`;
 
 /**

@@ -5,7 +5,8 @@ import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { ChangeRecorder } from "../change-record.js"
 import { sweepHistory } from "../history-store.js"
-import type { Author, LiveNote, LiveNotes, Undid } from "../live.js"
+import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
+import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
 import { testNotes, writing, type Faults, type Running } from "./in-process.js"
 import {
@@ -59,6 +60,32 @@ const erase = (from: number, length: number) => (doc: Y.Doc) => textOf(doc, "fir
 const brokenRecorder = () => vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(() => {
   throw new Error("broken recorder")
 })
+
+/** The helper cannot load the note until it is let off, so the note is closed to everybody. */
+async function close(note: LiveNote): Promise<void> {
+  faults.dies = (message) => (message.kind === "load" ? { how: "slow" } : undefined)
+  helpers.at(-1)!.end("crash")
+  for (let i = 0; i < 3; i++) await note.stateVector(PERSON)
+  expect(await note.stateVector(PERSON)).toEqual({ refused: "closed" })
+  faults.dies = undefined
+}
+
+/** Two links set at once on the same words leave one that marks nothing, which Yjs keeps. */
+async function hiddenLink(note: LiveNote, page: Page): Promise<void> {
+  await page.send(note, type("public words here"))
+  const pages = [await Page.open(note), await Page.open(note, OTHER)]
+  const links = pages.map((one, i) => one.make((doc) => textOf(doc, "first").format(7, 5, { link: `http://SECRET${i}` })))
+  for (const [i, updates] of links.entries()) for (const update of updates) await note.apply(update, pages[i].by)
+  await say(note, await Page.open(note), (doc) => textOf(doc, "first").format(7, 5, { link: "http://fine" }))
+  await pass(250)
+  expect(await sentTo(note)).toMatch(/SECRET/)
+}
+
+const sentTo = async (note: LiveNote): Promise<string> => {
+  const answer = await note.diff(OTHER, yes)
+  if ("refused" in answer) throw new Error(answer.refused)
+  return Buffer.from(answer.update).toString("latin1")
+}
 
 const words = async (note: LiveNote): Promise<string> => textOf(await loaded(note), "first").toString()
 
@@ -150,7 +177,7 @@ describe("taking a change back", () => {
     expect(await words(note)).toBe("kept theirs")
     expect(edits(note).find((one) => one.id === change.id)?.undoneBy).toBe(answer.changeId)
 
-    await undone(note, answer.changeId)
+    await undone(note, answer.changeId!)
     expect(await words(note)).toBe("pt mistake theirs")
   })
 
@@ -287,7 +314,7 @@ describe("taking a change back", () => {
     const answer = await undone(note, change.id)
     expect(answer.exact).toBe(false)
     expect(await words(note)).toBe(" after")
-    await undone(note, answer.changeId)
+    await undone(note, answer.changeId!)
     expect(await words(note)).toBe("first second after")
   })
 
@@ -358,7 +385,7 @@ describe("versions", () => {
     // What was there is a version too.
     expect(note.versions(yes)!.length).toBe(versions.length + 1)
 
-    await undone(note, answer.changeId)
+    await undone(note, answer.changeId!)
     expect(await words(note)).toBe("morning evening")
   })
 
@@ -486,7 +513,7 @@ describe("giving somebody access", () => {
     expect(edits(note, since)).toHaveLength(1)
   })
 
-  it("is refused while the helper fails, and given where the note cannot be opened at all", async () => {
+  it("is refused while the helper fails, and while the note cannot be opened, until it opens again", async () => {
     const { note } = await written()
     const give = vi.fn()
     faults.dies = (message) => (message.kind === "tidy" ? { how: "crash" } : undefined)
@@ -496,18 +523,53 @@ describe("giving somebody access", () => {
     // Long enough that neither the deaths nor the time count any more.
     faults.dies = undefined
     await pass(11 * MINUTE)
-    faults.dies = (message) => (message.kind === "load" ? { how: "slow" } : undefined)
-    helpers.at(-1)!.end("crash")
-    for (let i = 0; i < 3; i++) await note.stateVector(PERSON)
-    expect(await note.stateVector(PERSON)).toEqual({ refused: "closed" })
-    const answer = await note.cut(PERSON, give)
-    expect(answer).toEqual({ since: expect.any(String) })
+    await close(note)
+    expect(await note.cut(PERSON, give)).toEqual({ refused: "closed" })
+    expect(give).not.toHaveBeenCalled()
+
+    await pass(11 * MINUTE)
+    expect(await note.cut(PERSON, give)).toEqual({ since: expect.any(String) })
     expect(give).toHaveBeenCalledOnce()
-    expect(edits(note).every((change) => change.endedAt)).toBe(true)
-    // Nothing from before is offered, and the document cannot be had.
-    const { since } = answer as { since: string }
-    expect([note.changes(yes, since), note.versions(yes, since)]).toEqual([[], []])
-    expect(await note.diff(OTHER, yes)).toEqual({ refused: "closed" })
+  })
+
+  it("has nothing that marks nothing left for the new reader, cut as the note opens again or restored over", async () => {
+    const { note, page } = await fresh()
+    await hiddenLink(note, page)
+    await pass(11 * MINUTE)
+    await say(note, page, type("x"))
+    // Kept before that change, with the marks in it.
+    const version = note.versions(yes)!.at(-1)!
+    await close(note)
+
+    expect(await note.restore(version.id, PERSON, yes)).toHaveProperty("changeId")
+    expect(await sentTo(note)).not.toMatch(/SECRET/)
+  })
+
+  it("is later than every version, and every change, whatever the clock says", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("SECRET "))
+    await pass(11 * MINUTE)
+    await say(note, page, erase(0, 7))
+    await pass(250)
+    vi.setSystemTime(Date.now() - 60 * MINUTE)
+    let since = ""
+    await note.cut(PERSON, (given) => void (since = given))
+    expect(note.versions(yes, since)).toEqual([{ id: expect.any(String), at: since }])
+    expect(edits(note, since)).toEqual([])
+  })
+
+  it("is given only once every change is over, one whose write failed the first time included", async () => {
+    const { note, page } = await fresh()
+    joined(note, page)
+    await say(note, page, type("words"))
+    await pass(250)
+    await say(note, page, type(" more"))
+    vi.spyOn(Unwritten.prototype, "write").mockImplementationOnce(() => {
+      throw new Error("disk")
+    })
+    const open: (string | null)[] = []
+    expect(await note.cut(PERSON, () => void open.push(...edits(note).map((change) => change.endedAt)))).toHaveProperty("since")
+    expect(open).toEqual([expect.any(String)])
   })
 
   it("is refused to somebody past their time", async () => {
@@ -550,6 +612,25 @@ describe("late words with nowhere to go", () => {
 })
 
 describe("what is past its time", () => {
+  it("leaves an undo of a newer change every record made since it began", async () => {
+    const { note, page } = await fresh()
+    const mine = joined(note, page)
+    await say(note, page, type("hello world"))
+    await note.write(AGENT, writing((doc) => ({ result: erase(5, 6)(doc) })), yes)
+    await pass(4 * MINUTE)
+    await say(note, page, type("!"))
+    await pass(4 * MINUTE)
+    await say(note, page, type("?"))
+    await mine.leave()
+    const [long, saved] = edits(note)
+    // The save is past its time, and the long change is not yet.
+    sweepHistory(db, Date.parse(saved.startedAt) + 90 * 24 * 60 * MINUTE + 5 * MINUTE)
+    expect(edits(note).map((change) => change.id)).toEqual([long.id])
+    expect(await note.undo(saved.id, AGENT, yes)).toBeUndefined()
+    expect(await undone(note, long.id)).toMatchObject({ changeId: expect.any(String) })
+    expect(await words(note)).toBe("")
+  })
+
   it("goes after 90 days, but for each note's newest 50 versions", async () => {
     const id = addNoteRow(db)
     const long = new Date(Date.now() - 100 * 24 * 60 * MINUTE).toISOString()
@@ -561,5 +642,296 @@ describe("what is past its time", () => {
     expect(records(id)).toBe(0)
     expect(db.prepare("SELECT count(*) FROM human_note_changes WHERE note_id = ?").pluck().get(id)).toBe(0)
     expect(db.prepare("SELECT count(*) FROM human_note_versions WHERE note_id = ?").pluck().get(id)).toBe(50)
+  })
+})
+
+describe("an undo that has been done", () => {
+  it("is not done again, and what it took back is listed with it only while that stands", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("words"))
+    const change = edits(note)[0]
+    const [one, two] = await Promise.all([note.undo(change.id, PERSON, yes), note.undo(change.id, OTHER, yes)]) as Undid[]
+    expect(two).toEqual({ changeId: one.changeId, left: [], exact: true })
+    expect(edits(note)).toHaveLength(2)
+    const takenBy = () => edits(note).slice(0, 2).map((each) => each.undoneBy)
+    expect(takenBy()).toEqual([one.changeId, null])
+
+    const redo = await undone(note, one.changeId!)
+    expect(await words(note)).toBe("words")
+    expect(takenBy()).toEqual([null, redo.changeId])
+    await undone(note, redo.changeId!)
+    expect(await words(note)).toBe("")
+    expect(takenBy()).toEqual([one.changeId, null])
+  })
+
+  it("leaves no change where there was nothing left to take back", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("words"))
+    await pass(6 * MINUTE)
+    await note.write(AGENT, writing((doc) => ({ result: erase(0, 5)(doc) })), yes)
+    const [typed, erased] = edits(note)
+    expect(await note.undo(typed.id, PERSON, yes)).toMatchObject({ changeId: null })
+    expect(edits(note).map((each) => [each.id, each.undoneBy])).toEqual([[typed.id, null], [erased.id, null]])
+  })
+})
+
+describe("when something fails", () => {
+  it("keeps the whole record of a change whose end could not be written, and writes it later", async () => {
+    const { id, note, page } = await fresh()
+    await say(note, page, type("first half "))
+    await pass(250)
+    db.exec(`CREATE TRIGGER stop BEFORE UPDATE OF ended_at ON human_note_changes WHEN NEW.note_id = '${id}'
+      BEGIN SELECT RAISE(ABORT, 'no'); END`)
+    await pass(5 * MINUTE)
+    db.exec("DROP TRIGGER stop")
+    await say(note, page, type("second half"))
+    await pass(6 * MINUTE)
+    const [first, second] = edits(note)
+    expect(second).toMatchObject({ endedAt: expect.any(String), undoable: true })
+    expect(first).toMatchObject({ endedAt: expect.any(String), undoable: true })
+    await undone(note, first.id)
+    expect(await words(note)).toBe("second half")
+  })
+
+  it("shuts down though a change cannot be ended", async () => {
+    const { id, note, page } = await fresh()
+    await say(note, page, type("words"))
+    await pass(250)
+    db.exec(`CREATE TRIGGER stop BEFORE UPDATE OF ended_at ON human_note_changes WHEN NEW.note_id = '${id}'
+      BEGIN SELECT RAISE(ABORT, 'no'); END`)
+    await expect(live.close()).resolves.toBeUndefined()
+    db.exec("DROP TRIGGER stop")
+  })
+
+  it("ends a change left open by a stop when the note is next opened", async () => {
+    const { id, note, page } = await fresh()
+    await say(note, page, type("words"))
+    await live.close()
+    db.prepare("UPDATE human_note_changes SET ended_at = NULL WHERE note_id = ?").run(id)
+    live = testNotes(db, {}, helpers)
+    expect(edits(live.open(id)).map((change) => change.endedAt)).toEqual([expect.any(String)])
+  })
+
+  it("does not end a change while the tree is broken", async () => {
+    const { note, page } = await fresh()
+    const mine = joined(note, page)
+    await say(note, page, type("words"))
+    await say(note, page, (doc) => void children(doc, "note").push(["first"]))
+    await mine.leave()
+    expect(edits(note)[0].endedAt).toBeNull()
+    await pass(10_000)
+    expect(edits(note)[0].endedAt).not.toBeNull()
+  })
+
+  it("marks an update whose unseen words could not be read as not recorded", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, (doc) => addParagraph(doc, "second", "x"))
+    const stale = await Page.open(note, OTHER)
+    faults.takes = () => 1
+    // More of it unseen than can be listed in one go.
+    await say(note, page, (doc) => textOf(doc, "second").insert(1, "abcdefghij".repeat(13_000)))
+    await pass(6 * MINUTE)
+    const before = edits(note).length
+    await say(note, stale, (doc) => doc.transact(() => {
+      blocks(doc).delete("second")
+      children(doc, "note").delete(1, 1)
+    }))
+    await pass(300)
+    expect(edits(note)).toHaveLength(before + 1)
+    expect(edits(note).at(-1)).toMatchObject({ undoable: false, version: expect.any(String) })
+  })
+
+  it("refuses an undo past a later record that cannot be read, and one of a record it cannot read itself", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("hello world"))
+    await pass(6 * MINUTE)
+    await say(note, page, erase(0, 6))
+    await pass(6 * MINUTE)
+    await note.write(AGENT, writing((doc) => ({ result: type("!")(doc) })), yes)
+    const [typed, erased, saved] = edits(note)
+    // Its first byte is a shape this gateway knows, and the rest is not one.
+    const spoil = db.prepare("UPDATE human_note_records SET record = x'01ffffff' WHERE change_id = ?")
+    spoil.run(saved.id)
+    expect(await note.undo(erased.id, PERSON, yes)).toEqual({ refused: "unrecorded", version: expect.any(String) })
+    expect(await note.undo(saved.id, PERSON, yes)).toBeUndefined()
+    expect(await words(note)).toBe("world!")
+    expect(typed.undoable).toBe(true)
+  })
+
+  it("refuses an undo that has too much to read", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("words"))
+    await pass(6 * MINUTE)
+    const [change] = edits(note)
+    db.prepare("UPDATE human_note_records SET size = ? WHERE change_id = ?").run(65 * 1024 * 1024, change.id)
+    const asked = vi.fn()
+    faults.takes = (message) => void (message.kind === "undo" && asked())
+    expect(await note.undo(change.id, PERSON, yes)).toEqual({ refused: "large", version: expect.any(String) })
+    expect(asked).not.toHaveBeenCalled()
+  })
+
+  it("names the version kept before a restore that could not be recorded", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("morning "))
+    await pass(11 * MINUTE)
+    await say(note, page, type("evening"))
+    const version = note.versions(yes)!.at(-1)!
+    brokenRecorder()
+    await note.restore(version.id, PERSON, yes)
+    const restored = edits(note).at(-1)!
+    expect(restored).toMatchObject({ kind: "restore", undoable: false, version: expect.any(String) })
+    await note.restore(restored.version!, PERSON, yes)
+    expect(await words(note)).toBe("morning evening")
+  })
+
+  it("names no version from before a reader came, by any of the three that name one", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("one "))
+    await pass(11 * MINUTE)
+    brokenRecorder()
+    await say(note, page, type("two "))
+    await pass(6 * MINUTE)
+    const [typed, lost] = edits(note)
+    // As a clock set back would leave them: older than the changes a reader from here on is listed.
+    db.prepare("UPDATE human_note_versions SET at = '2000-01-01T00:00:00.000Z'").run()
+    const since = "2001"
+    expect(edits(note, since).map((change) => change.version)).toEqual([null, null])
+    expect(await note.undo(typed.id, PERSON, yes, since)).toEqual({ refused: "unrecorded", version: null })
+    expect(await note.undo(typed.id, PERSON, yes)).toEqual({ refused: "unrecorded", version: lost.version })
+    db.prepare("UPDATE human_note_records SET size = ?").run(65 * 1024 * 1024)
+    db.prepare("DELETE FROM human_note_records WHERE change_id = ?").run(lost.id)
+    expect(await note.undo(typed.id, PERSON, yes, since)).toEqual({ refused: "large", version: null })
+  })
+
+  it("keeps no version of a note purged while it was being made", async () => {
+    const { id, note, page } = await fresh()
+    await say(note, page, type("PRIVATE"))
+    await pass(250)
+    faults.takes = (message) => {
+      if (message.kind !== "version") return undefined
+      db.prepare("UPDATE human_notes SET purged_at = ? WHERE id = ?").run(new Date().toISOString(), id)
+      live.discard(id)
+      return undefined
+    }
+    await note.cut(PERSON, () => {})
+    expect(db.prepare("SELECT count(*) FROM human_note_versions WHERE note_id = ?").pluck().get(id)).toBe(0)
+  })
+})
+
+describe("what waits to be written", () => {
+  it("ends the changes that are waiting too, and keeps late words when what came with them is taken out", async () => {
+    const id = addNoteRow(db)
+    const waiting = new Unwritten(db, id)
+    const write = { change: { id: "c", by: PERSON, kind: "edit" as const, startedAt: "2000" }, blocks: [], shown: true }
+    waiting.add({ made: [], seq: 1, history: [write] })
+    waiting.end(["c"], "2001")
+    waiting.write(1)
+    expect(db.prepare("SELECT ended_at FROM human_note_changes WHERE note_id = ?").pluck().get(id)).toBe("2001")
+
+    waiting.add({ made: [Uint8Array.of(0, 0)], seq: 2, by: "user:1", unplaced: [{ by: PERSON, block: null, text: "lost" }] })
+    expect(waiting.trim(1, "user:1")).toBe(false)
+    expect(waiting.length).toBe(1)
+  })
+})
+
+describe("what is left behind", () => {
+  it("has no recorder for an update that was refused, waits or said nothing new", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("abc"))
+    await pass(6 * MINUTE)
+    const whole = Y.encodeStateAsUpdate(page.doc)
+    for (let i = 0; i < 20; i++) await note.apply(whole, OTHER)
+    const made = vi.spyOn(ChangeRecorder.prototype, "record")
+    const late = page.make(type(" lost"))
+    await note.write(AGENT, writing((doc) => ({ result: doc.transact(() => {
+      blocks(doc).delete("first")
+      children(doc, "note").delete(0, 1)
+    }) })), yes)
+    made.mockClear()
+    for (const update of late) await note.apply(update, PERSON)
+    // Late words read every recorder still open: its own, the update's and no others.
+    expect(made.mock.calls.length).toBeLessThan(6)
+  })
+
+  it("lets a late word be dismissed by the id the page was told", async () => {
+    const { note, page } = await fresh()
+    const told: Unplaced[] = []
+    note.listen({ unplaced: (items) => void told.push(...items) }, PERSON)
+    await say(note, page, type("words"))
+    const held = page.make(type(" lost"))
+    await note.write(AGENT, writing((doc) => ({ result: doc.transact(() => {
+      blocks(doc).delete("first")
+      children(doc, "note").delete(0, 1)
+    }) })), yes)
+    for (const update of held) await note.apply(update, PERSON)
+    expect(told).toHaveLength(1)
+    expect(note.dismiss(told[0].id!, PERSON, yes)).toBe(true)
+    expect(note.unplaced(PERSON, yes)).toEqual([])
+  })
+
+  it("has words that arrive late follow what an undo brought back", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("hello world"))
+    const stale = await Page.open(note, OTHER)
+    await pass(6 * MINUTE)
+    await say(note, page, erase(5, 6))
+    await undone(note, edits(note).at(-1)!.id)
+    await say(note, stale, type("big ", 6))
+    expect(await words(note)).toBe("hello big world")
+  })
+
+  it("tells nothing of late writes that could not be written, and undoes what stayed", async () => {
+    const { id, note, page } = await fresh()
+    await say(note, page, type("hello world"))
+    const stale = await Page.open(note, OTHER)
+    await say(note, page, (doc) => doc.transact(() => {
+      addParagraph(doc, "second", " world")
+      textOf(doc, "first").delete(5, 6)
+    }))
+    await pass(300)
+    const updates = stale.make(erase(8, 2))
+    db.exec(`CREATE TRIGGER stop BEFORE INSERT ON human_note_updates WHEN NEW.note_id = '${id}'
+      BEGIN SELECT RAISE(ABORT, 'no'); END`)
+    for (const update of updates) await note.apply(update, OTHER)
+    db.exec("DROP TRIGGER stop")
+    await pass(1500)
+    expect(db.prepare("SELECT count(*) FROM human_note_changes WHERE note_id = ? AND kind = 'late'").pluck().get(id)).toBe(0)
+    const theirs = edits(note).find((change) => change.by === "user:2")
+    if (theirs) await note.undo(theirs.id, OTHER, yes)
+    const doc = await loaded(note)
+    expect(textOf(doc, "second").toString()).toBe(" world")
+  })
+
+  it("restores a version that holds a very long list", async () => {
+    const { note, page } = await fresh()
+    await note.write(AGENT, writing((doc) => ({ result: void doc.transact(() => {
+      addParagraph(doc, "second", "x")
+      const list = new Y.Array<string>()
+      blocks(doc).get("second")!.set("prop:list", list)
+      for (let i = 0; i < 13; i++) list.push(Array<string>(10_000).fill("a"))
+    }) })), yes)
+    faults.takes = () => 1
+    await pass(11 * MINUTE)
+    await page.open(note)
+    await say(note, page, (doc) => doc.transact(() => {
+      blocks(doc).delete("second")
+      children(doc, "note").delete(1, 1)
+    }))
+    const version = note.versions(yes)!.at(-1)!
+    expect(await note.restore(version.id, PERSON, yes)).toHaveProperty("changeId")
+    const list = blocks(await loaded(note)).get("second")!.get("prop:list") as Y.Array<string>
+    expect(list.length).toBe(130_000)
+  })
+
+  it("says who restored a note that could not be opened", async () => {
+    const { id, note, page } = await fresh()
+    await say(note, page, type("good"))
+    await pass(11 * MINUTE)
+    await say(note, page, type(" bad"))
+    await pass(250)
+    const version = note.versions(yes)!.at(-1)!
+    await close(note)
+    await note.restore(version.id, OTHER, yes)
+    expect(db.prepare("SELECT updated_by FROM human_notes WHERE id = ?").pluck().get(id)).toBe("user:2")
   })
 })

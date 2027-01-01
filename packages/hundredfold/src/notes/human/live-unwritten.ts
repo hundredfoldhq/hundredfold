@@ -79,15 +79,16 @@ export class Unwritten {
    * the records of the writes kept out of the history. `plain` is the record of what stays, without what the parts added
    * to it. Answers with whether nothing is left of it, in which case it is gone.
    */
-  trim(count: number, by: string, plain?: Kept): boolean {
+  trim(count: number, by: string, plain?: Kept | null): boolean {
     const unit = this.units.at(-1)!
     unit.made = unit.made.slice(0, -count)
     unit.by = by
     unit.committed = undefined
-    unit.history = unit.history?.filter((write) => write.change.kind !== "late")
+    // `plain` null: without what the parts added, the update left nothing to keep.
+    unit.history = unit.history?.filter((write) => write.change.kind !== "late" && !(plain === null && write.record && !write.lost))
       .map((write) => (plain && write.record && !write.lost ? { ...write, record: plain.record, trace: plain.trace, size: plain.size } : write))
     this.words = undefined
-    if (unit.made.length || unit.history?.length) return false
+    if (unit.made.length || unit.history?.length || unit.unplaced?.length) return false
     this.units.pop()
     return true
   }

@@ -268,7 +268,7 @@ export interface LiveHistory {
    * nothing, keeps a version, and calls `give` with the `since` to store for them, which is later than the start of every
    * change made so far. All in one turn of the note, so nothing comes between: `give` stores it before it returns.
    * `busy`, `spent` or `closed`: `give` was not called, and nobody is to be given access. `closed` is a note that cannot
-   * be opened and whose list of files is behind: restoring a version puts that right.
+   * be opened: it opens again by itself after a while, and restoring a version opens it at once.
    */
   cut(by: Author, give: (since: string) => void): Promise<{ since: string } | { refused: Refusal }>
   /** Late words of this author's that could not be put anywhere, until they dismiss them. */
@@ -290,6 +290,7 @@ export interface ChangeEntry {
   endedAt: string | null
   kind: "edit" | "undo" | "restore" | "made"
   blocks: string[]
+  /** The undo that has taken this change back, null while the change is in effect, as after that undo is itself undone. */
   undoneBy: string | null
   /** False where no record of it could be made, or this gateway cannot read the one there is. */
   undoable: boolean
@@ -321,8 +322,8 @@ export interface Returned {
 }
 
 export interface Undid {
-  /** The change this made, which can itself be undone. */
-  changeId: string
+  /** The change this made, which can itself be undone. Null where nothing was left to take back, and none was made. */
+  changeId: string | null
   /** What could not be taken back. */
   left: Left[]
   /** False where others' formatting or places may not be as they were before the change. */

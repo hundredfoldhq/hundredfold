@@ -49,6 +49,10 @@ export interface Recorder {
   complete(completion: Parameters<ChangeRecorder["complete"]>[0]): void
   record(): ChangeRecord
   close(): ChangeRecord
+  /** Told that part of what it was to record never reached it: what it has is not the whole of it. */
+  lose?(): void
+  /** Told before words that arrived late are written: what it has so far is kept, for where those cannot be committed. */
+  beforeLate?(): void
 }
 
 /** What the history gives a page's update to be recorded by. */
@@ -361,6 +365,7 @@ export class NoteDoc {
         late.recorder.add(tr, options)
         late.failed = false
       })
+      if (late.failed) late.recorder.lose?.()
     })
   }
 
@@ -379,6 +384,7 @@ export class NoteDoc {
         late.recorder.add(tr, options)
         late.failed = false
       })
+      if (late.failed) late.recorder.lose?.()
     })
   }
 
@@ -489,7 +495,9 @@ export class NoteDoc {
     by: Author, { added, made }: Done, late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
   ): void {
     if (!late.failed && (made.length || namesDeletions(late.update))) {
-      this.guard("Moving words that arrived late", () => this.moveLate(by, added, late, afterUpdate, into))
+      const moved = this.guard("Moving words that arrived late", () => this.moveLate(by, added, late, afterUpdate, into))
+      // Stopped part way, the record does not say what became of all it wrote.
+      if (!moved) late.recorder.lose?.()
     }
     this.closeRecord(late)
   }
@@ -504,6 +512,7 @@ export class NoteDoc {
     if (!aftermath) return
     const { writes, complete } = aftermath
     const failed: Unplaced[] = []
+    if (writes.length) recorder.beforeLate?.()
     for (const one of writes) {
       const written = this.writeLate(one, late)
       if (written) into.late.push({ by: one.by, otherwise: one.otherwise, ...written })
@@ -534,11 +543,13 @@ export class NoteDoc {
   }
 
   /** Runs what is not the document's own, whose failure is not the note's. */
-  private guard(what: string, work: () => void): void {
+  private guard(what: string, work: () => void): boolean {
     try {
       work()
+      return true
     } catch (error) {
       this.log(`${what} of note ${this.id} failed: ${String(error)}`)
+      return false
     }
   }
 }

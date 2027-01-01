@@ -69,6 +69,10 @@ export class Watched implements Recorder {
     this.tried(() => this.recorder.complete(completion))
   }
 
+  lose(): void {
+    this.failed = true
+  }
+
   record(): ChangeRecord {
     return this.tried(() => this.recorder.record())
   }
@@ -87,10 +91,22 @@ interface Open {
 class OfUpdate implements Recorder {
   private readonly part = new ChangeRecorder()
   failed = false
-  /** Its record before anything found out about late words was added to it. */
+  /** Its record before anything was written for late words, or found out about them. */
   plain?: ChangeRecord
+  private readonly change: ChangeRecorder
 
-  constructor(private readonly change: ChangeRecorder) {}
+  constructor(readonly of: Open) {
+    this.change = of.recorder
+  }
+
+  lose(): void {
+    this.failed = true
+  }
+
+  beforeLate(): void {
+    // A copy: an open record is made of the recorder's own lists, which go on growing.
+    this.plain = structuredClone(this.part.record())
+  }
 
   private both(work: (recorder: ChangeRecorder) => void): void {
     try {
@@ -107,10 +123,7 @@ class OfUpdate implements Recorder {
   }
 
   complete(completion: Parameters<ChangeRecorder["complete"]>[0]): void {
-    this.both((recorder) => {
-      if (recorder === this.part) this.plain = this.part.record()
-      recorder.complete(completion)
-    })
+    this.both((recorder) => recorder.complete(completion))
   }
 
   /** The change as it stands, which is what late words are told of it. */
@@ -147,9 +160,7 @@ export class NoteHistory {
 
   /** What an update of this author's, part of the change `id`, is recorded by. */
   recording(id: string, by: Author): Recording & { of: OfUpdate } {
-    const change = this.open.get(id) ?? { by, recorder: new ChangeRecorder() }
-    this.open.set(id, change)
-    const of = new OfUpdate(change.recorder)
+    const of = new OfUpdate(this.open.get(id) ?? { by, recorder: new ChangeRecorder() })
     return {
       of,
       recorder: of,
@@ -165,18 +176,34 @@ export class NoteHistory {
     }
   }
 
-  /** What the update left, once it is in. A recorder that failed is not gone on with. */
-  took(id: string, of: OfUpdate): { history?: Kept; plain?: Kept } {
+  /**
+   * What the update left, once it is in. A change is held on to only once an update of it has left something: one that
+   * was refused, waits or said nothing new leaves no recorder behind. A recorder that failed is not gone on with.
+   */
+  took(id: string, of: OfUpdate): { history?: Kept; plain?: Kept | null } {
+    const held = this.open.get(id) === of.of
     if (!of.failed) {
       try {
         const history = small(of.close())
-        return { history, plain: of.plain && small(of.plain) }
+        if (history) this.open.set(id, of.of)
+        else if (!held) this.stop(of.of.recorder)
+        return { history, plain: of.plain && (small(of.plain) ?? null) }
       } catch (error) {
         this.log(`An update could not be recorded: ${String(error)}`)
       }
     }
     this.open.delete(id)
+    this.stop(of.of.recorder)
     return { history: UNRECORDED }
+  }
+
+  /** Takes a recorder that is not to be gone on with off the document. */
+  private stop(recorder: ChangeRecorder): void {
+    try {
+      recorder.close()
+    } catch (error) {
+      this.log(`A recorder could not be closed: ${String(error)}`)
+    }
   }
 
   /** What a recorder of one write by code has of it, the write being in. */

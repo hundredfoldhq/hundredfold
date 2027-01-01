@@ -5,11 +5,11 @@
  */
 import { logger } from "../../shared/logger.js"
 import {
-  dismissUnplaced, documentNumber, lastStart, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
-  unplacedFor, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
+  dismissUnplaced, documentNumber, lastMade, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
+  undoneBy, unplacedFor, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
 } from "./history-store.js"
 import { allowed, nameOf, Note } from "./live-note.js"
-import type { Kept } from "./helper-protocol.js"
+import type { Kept, Results } from "./helper-protocol.js"
 import type { Author, ChangeEntry, Refusal, Returned, Undid, NotUndone, VersionEntry } from "./live-types.js"
 import { isUnrecorded, UNRECORDED } from "./record-codec.js"
 
@@ -18,6 +18,8 @@ export const UNDO_MAX_BYTES = 64 * 1024 * 1024
 
 type Refused = { refused: Refusal }
 type Cut = { since: string } | Refused
+type UndoRead = Extract<NonNullable<ReturnType<typeof undoRows>>, { size: number }>
+type Taking = Extract<Results["undo"], { made: Uint8Array[] }>
 
 /** What a change made by code writes of itself: a row for each of its records, or one for none. */
 function made(by: Author, kind: Kind, records: Kept[], undoes?: string): { id: string; writes: HistoryWrite[] } {
@@ -65,14 +67,14 @@ export class HistoryNote extends Note {
     return "refused" in first && first.refused === "busy" ? this.tryCut(by, give) : first
   }
 
+  /**
+   * A note that cannot be opened is refused: nothing can take out of it what a new reader must not get, and it opens again
+   * by itself, or a version restored over it does.
+   */
   private async tryCut(by: Author, give: (since: string) => void): Promise<Cut> {
     if (this.gone) return { refused: "gone" }
     const person = nameOf(by)
-    const away = this.shared.guard.refusal(person, this.id)
-    if (away === "spent") return { refused: "spent" }
-    const closed = () => this.answering(() => this.cutClosed(person, give))
-    let outcome = away === "closed" ? await closed() : await this.whenSettled(person, () => this.cutNow(person, give))
-    if (away !== "closed" && "refused" in outcome && outcome.refused === "closed") outcome = await closed()
+    const outcome = await this.whenSettled(person, () => this.cutNow(person, give))
     if ("thrown" in outcome) throw outcome.thrown
     return outcome
   }
@@ -84,26 +86,15 @@ export class HistoryNote extends Note {
     const tidied = await this.send<"tidy">({ kind: "tidy" }, person)
     if (tidied.made.length) this.commit(tidied, tidied.made, undefined)
     const since = this.afterEveryChange()
-    if (!(await this.keepVersion(person, true, since))) return { refused: "busy" }
+    if (!(await this.keepVersion(person, true, since))) return { refused: this.gone ? "gone" : "busy" }
     // Last before access is given, so that a file just taken out is not one the list still names (files.ts).
     await this.recordFilesNow(person)
     return this.grant(give, since)
   }
 
-  /**
-   * A note nobody can open has nothing to tidy: its changes are ended in the database, and access is given. Unless its
-   * list of files is behind, which only a restore can then put right: it is refused as `closed` until one has.
-   */
-  private async cutClosed(person: string, give: (since: string) => void): Promise<Cut | { thrown: unknown }> {
-    this.abandon()
-    if (!this.flush()) return { refused: "busy" }
-    await this.recordFilesNow(person)
-    return this.grant(give, this.afterEveryChange())
-  }
-
-  /** Later than the start of every change made so far. */
+  /** Later than every change made so far began, and than every version kept, whatever the clock says. */
   private afterEveryChange(): Date {
-    const last = lastStart(this.shared.db, this.id)
+    const last = lastMade(this.shared.db, this.id)
     return new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0))
   }
 
@@ -132,24 +123,49 @@ export class HistoryNote extends Note {
 
   private async undoNow(changeId: string, by: Author, may: () => boolean, since?: string):
     Promise<Undid | Refused | NotUndone | undefined> {
-    // A change still being typed is over once it is to be taken back.
-    await this.endChanges(this.open.has(changeId) ? [changeId] : [])
-    if (this.open.has(changeId) || !this.flush()) return { refused: "busy" }
-    const rows = undoRows(this.shared.db, this.id, changeId, since)
-    if (!rows) return undefined
-    // Without every record since, what became of the change's words cannot be known, and is not guessed at.
-    if ("missing" in rows) return { refused: "unrecorded", version: rows.missing }
-    if (rows.size > UNDO_MAX_BYTES) return { refused: "large" }
+    if (!(await this.over(changeId))) return { refused: "busy" }
+    // Taken back already, and that still stands: asked twice, by two people say, it is done once.
+    const already = undoneBy(this.shared.db, changeId)
+    if (already) return { changeId: already, left: [], exact: true }
+    const rows = this.toUndo(changeId, since)
+    if (!rows || "refused" in rows) return rows
     const person = nameOf(by)
     const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), words: this.askWords() }, person)
+    if ("gap" in result) return this.unrecorded(versionBefore(this.shared.db, this.id, changeId, since))
     // `unreadable`: a record of the change is of a shape this gateway does not know.
     if ("refused" in result) return result.refused === "unreadable" ? undefined : result
     if (!allowed(may)) this.deny(person)
-    const { id, writes } = made(by, "undo", result.history, changeId)
-    this.commit(result, result.made, person, writes)
+    return this.takenBack(changeId, by, result)
+  }
+
+  /** A change still being typed is over once it is to be taken back. False where that cannot be written now. */
+  private async over(changeId: string): Promise<boolean> {
+    await this.endChanges(this.open.has(changeId) ? [changeId] : [])
+    return !this.open.has(changeId) && this.flush()
+  }
+
+  /** What the helper is to be given for an undo, or why it is not asked. */
+  private toUndo(changeId: string, since?: string): UndoRead | Refused | NotUndone | undefined {
+    const rows = undoRows(this.shared.db, this.id, changeId, since)
+    if (!rows) return undefined
+    // Without every record since, what became of the change's words cannot be known, and is not guessed at.
+    if ("missing" in rows) return this.unrecorded(rows.missing)
+    return rows.size > UNDO_MAX_BYTES ? { refused: "large" } : rows
+  }
+
+  private unrecorded(version: string | null | undefined): NotUndone {
+    return { refused: "unrecorded", version: version ?? null }
+  }
+
+  private async takenBack(changeId: string, by: Author, result: Taking): Promise<Undid> {
+    const { made: parts, history, left, exact } = result
+    // Nothing of it was left to take back: there is no change to list, and none to take back in turn.
+    if (!parts.length) return { changeId: null, left, exact }
+    const { id, writes } = made(by, "undo", history, changeId)
+    this.commit(result, parts, nameOf(by), writes)
     this.treeSeen()
     await this.applyDue()
-    return { changeId: id, left: result.left, exact: result.exact }
+    return { changeId: id, left, exact }
   }
 
   /* ── Restoring a version ────────────────────────────────────────────────── */
@@ -187,9 +203,14 @@ export class HistoryNote extends Note {
     // It may have been opened again while this waited its turn. What was accepted is written first, to be kept with the rest.
     if (this.shared.guard.refusal(undefined, this.id) !== "closed" || !this.flush()) return { refused: "busy" }
     if (!allowed(may)) return { refused: "denied" }
+    // It becomes what is stored, so what marks nothing goes first, as it would have from a note that could be opened.
+    const state = await this.cleaned(version, nameOf(by))
+    if (!state) return { refused: "busy" }
+    if (this.gone) return { refused: "gone" }
+    if (!allowed(may)) return { refused: "denied" }
     // Nothing of what was there can be read, so nothing from before this can be taken back.
     const { id, writes } = made(by, "restore", [UNRECORDED])
-    replaceStored(this.shared.db, this.id, version, writes[0])
+    replaceStored(this.shared.db, this.id, { state: Buffer.from(state) }, writes[0])
     this.startAfresh()
     await this.listFiles(nameOf(by))
     return { changeId: id, left: [], exact: true }

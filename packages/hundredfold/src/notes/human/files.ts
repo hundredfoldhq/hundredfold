@@ -268,7 +268,9 @@ function dropUnused(db: Database, home: string, before: string): void {
   const unused = db.prepare(`SELECT note_id AS noteId, sha256 AS key FROM human_note_files AS f
     WHERE NOT EXISTS (SELECT 1 FROM human_notes n WHERE n.id = f.note_id AND n.words_behind = 1)
       AND NOT EXISTS (SELECT 1 FROM human_note_sources s WHERE s.note_id = f.note_id AND s.sha256 = f.sha256)
-      AND NOT EXISTS (SELECT 1 FROM human_note_uploads u WHERE u.note_id = f.note_id AND u.sha256 = f.sha256)`)
+      AND NOT EXISTS (SELECT 1 FROM human_note_uploads u WHERE u.note_id = f.note_id AND u.sha256 = f.sha256)
+      AND NOT EXISTS (SELECT 1 FROM human_note_versions v, json_each(v.files) held
+        WHERE v.note_id = f.note_id AND held.value = f.sha256)`)
     .all() as Array<{ noteId: string; key: string }>
   const forget = db.prepare("DELETE FROM human_note_files WHERE note_id = ? AND sha256 = ?")
   for (const { noteId, key } of unused) {

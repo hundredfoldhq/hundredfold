@@ -422,6 +422,43 @@ describe("the list of files before somebody is given access", () => {
 })
 
 describe("files and the history", () => {
+  it("has the list up to date by the time access is given", async () => {
+    const { note, notes, held } = await justRemoved()
+    const behind = () => w.h.db.prepare("SELECT words_behind FROM human_notes WHERE id = ?").pluck().get(note)
+    try {
+      expect(behind()).toBe(1)
+      let given: unknown
+      await held.cut(by, () => void (given = behind()))
+      expect(given).toBe(0)
+    } finally {
+      held.release()
+      await notes.close()
+    }
+  })
+
+  it("keeps a file only a version holds, however long ago it was uploaded", async () => {
+    const note = sharedNote()
+    await upload(w.op.cookie, note, bytes)
+    w.h.db.prepare("INSERT INTO human_note_versions (id, note_id, at, state, files) VALUES ('held', ?, ?, x'00', ?)")
+      .run(note, new Date().toISOString(), JSON.stringify([createHash("sha256").update(bytes).digest("hex")]))
+    files.sweepNoteFiles(w.h.db, w.h.home, Date.now() + 2 * DAY)
+    expect(onDisk(note)).toHaveLength(1)
+    w.h.db.prepare("DELETE FROM human_note_versions WHERE note_id = ?").run(note)
+    files.sweepNoteFiles(w.h.db, w.h.home, Date.now() + 2 * DAY)
+    expect(onDisk(note)).toEqual([])
+  })
+
+  it("shows the history from the earliest of a person's slots that is on the note, and to its owner all of it", async () => {
+    const { historyFrom } = await import("../access.js")
+    const note = sharedNote()
+    const add = w.h.db.prepare("INSERT OR REPLACE INTO human_note_people (note_id, person, role, since) VALUES (?, ?, 'read', ?)")
+    add.run(note, "one", "2002")
+    add.run(note, "two", "2001")
+    expect(historyFrom(w.h.db, ["one", "two"], note)).toBe("2001")
+    expect(historyFrom(w.h.db, ["nobody"], note)).toBeUndefined()
+    expect(historyFrom(w.h.db, [w.moSlot, "@operator"], note)).toBe("")
+  })
+
   it("does not give a picture just taken out to somebody added next, and keeps it for those who see its version", async () => {
     const { note, notes, held } = await justRemoved()
     try {

@@ -82,7 +82,7 @@ function together(held: string | undefined, more: string[]): string {
 
 /** The row of the change itself. */
 function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
-  const { change, blocks, shown, endedAt, version = null } = write
+  const { change, blocks, shown, endedAt, undoes = null, version = null } = write
   const held = db.prepare("SELECT blocks, shown FROM human_note_changes WHERE id = ?").get(change.id) as
     | { blocks: string; shown: number }
     | undefined
@@ -93,12 +93,32 @@ function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
       .run(together(held.blocks, blocks), held.shown || listIt, endedAt ?? null, version, change.id)
   } else {
     db.prepare(`INSERT INTO human_note_changes
-      (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown, version_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown, version_id, undoes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(change.id, noteId, ...stored(change.by), change.startedAt, endedAt ?? null, change.kind,
-        together(undefined, blocks), listIt, version)
+        together(undefined, blocks), listIt, version, undoes)
   }
 }
+
+/**
+ * `by` takes `target` back. Where `target` was itself an undo, what that had taken back is in effect again, what that one
+ * had, out of it, and so on down.
+ */
+function takeBack(db: Database, target: string, by: string): void {
+  const mark = db.prepare("UPDATE human_note_changes SET undone_by = ? WHERE id = ?")
+  const under = db.prepare("SELECT undoes FROM human_note_changes WHERE id = ?").pluck()
+  let standing: string | null = by
+  for (let id: string | null = target; id; ) {
+    mark.run(standing, id)
+    const next = under.get(id) as string | null | undefined
+    standing = standing === null ? id : null
+    id = next ?? null
+  }
+}
+
+/** The undo that has taken this change back, while that stands. */
+export const undoneBy = (db: Database, changeId: string): string | undefined =>
+  (db.prepare("SELECT undone_by FROM human_note_changes WHERE id = ?").pluck().get(changeId) as string | null) ?? undefined
 
 function writeChange(db: Database, noteId: string, write: HistoryWrite): void {
   const { change, undoes, record, trace, size, lost, before } = write
@@ -110,17 +130,18 @@ function writeChange(db: Database, noteId: string, write: HistoryWrite): void {
     db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record) VALUES (?, ?, ?, ?, ?, ?)")
       .run(null, noteId, change.id, size, bytes(trace), bytes(record))
   }
-  if (undoes) db.prepare("UPDATE human_note_changes SET undone_by = ? WHERE id = ?").run(change.id, undoes)
+  if (undoes) takeBack(db, undoes, change.id)
 }
 
 /** Inside the caller's transaction, with the updates these belong to. */
 export function writeHistory(db: Database, noteId: string, writes: HistoryWrite[], unplaced: Unplaced[]): void {
   for (const write of writes) writeChange(db, noteId, write)
   if (!unplaced.length) return
+  // Under the id the page was told, by which it is dismissed.
   const insert = db.prepare(
     "INSERT INTO human_note_unplaced (id, note_id, person, session_id, block, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
   const at = new Date().toISOString()
-  for (const { by, block, text } of unplaced) insert.run(newId(), noteId, ...stored(by), block, text, at)
+  for (const { id = newId(), by, block, text } of unplaced) insert.run(id, noteId, ...stored(by), block, text, at)
 }
 
 /**
@@ -151,9 +172,10 @@ export function endStale(db: Database, noteId: string): void {
     .run(new Date().toISOString(), noteId)
 }
 
-/** When the newest change of the note started, for what must come after all of them. */
-export const lastStart = (db: Database, noteId: string): string | undefined =>
-  (db.prepare("SELECT max(started_at) FROM human_note_changes WHERE note_id = ?").pluck().get(noteId) as string | null) ?? undefined
+/** The latest of when the note's changes started and when its versions are of, for what must come after all of them. */
+export const lastMade = (db: Database, noteId: string): string | undefined =>
+  (db.prepare(`SELECT max(at) FROM (SELECT max(started_at) AS at FROM human_note_changes WHERE note_id = ?
+    UNION ALL SELECT max(at) FROM human_note_versions WHERE note_id = ?)`).pluck().get(noteId, noteId) as string | null) ?? undefined
 
 /** The newest version from before the change began that a reader with this `since` may see. */
 export const versionBefore = (db: Database, noteId: string, changeId: string, since = ""): string | undefined =>
@@ -246,10 +268,14 @@ export function undoRows(db: Database, noteId: string, changeId: string, since =
 
 type NewVersion = Partial<StoredVersion> & Pick<StoredVersion, "at" | "state" | "files">
 
-export function addVersion(db: Database, noteId: string, { id = newId(), at, state, parts, files }: NewVersion): string {
-  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state, parts, files) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(id, noteId, at, bytes(state), parts ? JSON.stringify(parts) : null, JSON.stringify(files))
-  return id
+/** Nothing is kept of a note that is purged, which may have happened while the version was made. */
+export function addVersion(
+  db: Database, noteId: string, { id = newId(), at, state, parts, files }: NewVersion,
+): string | undefined {
+  const added = db.prepare(`INSERT INTO human_note_versions (id, note_id, at, state, parts, files)
+    SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM human_notes WHERE id = ? AND purged_at IS NULL)`)
+    .run(id, noteId, at, bytes(state), parts ? JSON.stringify(parts) : null, JSON.stringify(files), noteId).changes
+  return added ? id : undefined
 }
 
 export function listVersions(db: Database, noteId: string, since = ""): VersionEntry[] {
@@ -314,18 +340,31 @@ export function replaceStored(db: Database, noteId: string, version: VersionStat
     db.prepare("DELETE FROM human_note_updates WHERE note_id = ?").run(noteId)
     const update = db.prepare("INSERT INTO human_note_updates (note_id, seq, data) VALUES (?, ?, ?)")
     log.forEach((data, i) => update.run(noteId, i + 1, bytes(data)))
-    db.prepare("UPDATE human_notes SET doc_number = doc_number + 1, words_behind = 1 WHERE id = ?").run(noteId)
+    db.prepare("UPDATE human_notes SET doc_number = doc_number + 1, words_behind = 1, updated_at = ?, updated_by = ? WHERE id = ?")
+      .run(at, stored(restored.change.by)[0], noteId)
     writeHistory(db, noteId, [restored], [])
   }).immediate()
 }
 
-/** Drops what is past its time: changes and versions after 90 days, but for each note's newest 50 versions. */
+/**
+ * Drops what is past its time: changes and versions after 90 days, but for each note's newest 50 versions. A change past
+ * its time is listed no more, and the records of it that an undo of a newer change reads are kept until that one goes:
+ * what is undone is never undone without a record made since.
+ */
 export function sweepHistory(db: Database, now = Date.now()): void {
   const before = new Date(now - KEEP_MS).toISOString()
+  const old = "SELECT id FROM human_note_changes WHERE coalesce(ended_at, started_at) < ?"
   db.transaction(() => {
-    const old = "SELECT id FROM human_note_changes WHERE coalesce(ended_at, started_at) < ?"
-    db.prepare(`DELETE FROM human_note_records WHERE change_id IN (${old})`).run(before)
-    db.prepare("DELETE FROM human_note_changes WHERE coalesce(ended_at, started_at) < ?").run(before)
+    db.prepare("UPDATE human_note_changes SET shown = 0 WHERE coalesce(ended_at, started_at) < ?").run(before)
+    db.prepare(`WITH needed AS MATERIALIZED (
+        SELECT r.note_id, min(coalesce(r.since, r.num)) AS first FROM human_note_records r
+        JOIN human_note_changes c ON c.id = r.change_id WHERE coalesce(c.ended_at, c.started_at) >= ? GROUP BY r.note_id
+      )
+      DELETE FROM human_note_records WHERE change_id IN (${old})
+        AND num < coalesce((SELECT first FROM needed WHERE needed.note_id = human_note_records.note_id), 9223372036854775807)`)
+      .run(before, before)
+    db.prepare(`DELETE FROM human_note_changes WHERE coalesce(ended_at, started_at) < ?
+      AND NOT EXISTS (SELECT 1 FROM human_note_records r WHERE r.change_id = human_note_changes.id)`).run(before)
     db.prepare(`DELETE FROM human_note_versions WHERE at < ? AND id IN (SELECT id FROM (
       SELECT id, row_number() OVER (PARTITION BY note_id ORDER BY at DESC, rowid DESC) AS age FROM human_note_versions
     ) WHERE age > ?)`).run(before, KEEP_VERSIONS)

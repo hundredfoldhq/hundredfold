@@ -48,6 +48,8 @@ export type ToHelper = { note: string } & (
    */
   | { kind: "load"; parts: Uint8Array[]; traces: Traced[]; words: boolean }
   | { kind: "sync"; stateVector?: Uint8Array }
+  /** A kept version with the marks that mark nothing taken out, to be stored. Needs no note loaded. */
+  | { kind: "clean"; state: Uint8Array; parts?: number[] }
   | {
     kind: "apply"
     update: Uint8Array
@@ -117,7 +119,7 @@ export interface AppliedUpdate extends Seen {
   /** What this update did, for the change it is part of. `UNRECORDED` where no record of it could be made. */
   history?: Kept
   /** As `history`, without what was found out about late words: kept instead if their writes cannot be committed. */
-  plain?: Kept
+  plain?: Kept | null
 }
 
 export interface Results {
@@ -133,8 +135,9 @@ export interface Results {
   repair: Seen & { made: Uint8Array[]; history?: Kept }
   /** By the id of each change that could be read. */
   close: { records: [string, Kept][] }
-  /** `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be. */
-  undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal }
+  /** `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be; `gap`: one made since could not. */
+  clean: { state: Uint8Array }
+  undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
   restore: (Seen & { made: Uint8Array[]; history?: Kept }) | { refused: Refusal }
   tidy: Seen & { made: Uint8Array[] }
   /** `files`: the sources of the files it holds, where it is to be kept. */

@@ -1,6 +1,8 @@
 /** What the notes helper does with each message. It holds the documents, and nothing else: no database, no secret. */
+import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import { forwardLate } from "./forward.js"
+import { partsOf } from "./record-codec.js"
 import { compress, NoteHistory, uncompress, Watched } from "./helper-history.js"
 import { NoteDoc, type Log } from "./helper-note.js"
 import type { Answer, Kind, Results, ToHelper } from "./helper-protocol.js"
@@ -17,7 +19,7 @@ export interface EngineOptions {
 }
 
 type Of<K extends Kind> = ToHelper & { kind: K }
-type Handlers = { [K in Exclude<Kind, "load" | "drop">]: (held: Held, message: Of<K>) => Results[K] }
+type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean">]: (held: Held, message: Of<K>) => Results[K] }
 
 interface Held {
   doc: NoteDoc
@@ -55,6 +57,7 @@ export class Engine {
       this.notes.delete(message.note)
       return {}
     }
+    if (message.kind === "clean") return clean(message)
     const held = this.notes.get(message.note)
     if (!held) throw new Error(`Note ${message.note} has not been loaded`)
     const handle = this.handlers[message.kind] as (held: Held, message: ToHelper) => Results[Kind]
@@ -149,7 +152,7 @@ export class Engine {
 
   private undo({ doc, history }: Held, { by, target, later, words }: Of<"undo">): Results["undo"] {
     const undone = undoRecords(doc, target, later, this.log)
-    if ("refused" in undone) return undone
+    if (!("made" in undone)) return undone
     const { made, records, left, exact } = undone
     const kept = records.flatMap((record) => history.made(record, by, true) ?? [])
     return { made, history: kept, left, exact, ...doc.seen(words) }
@@ -178,6 +181,13 @@ export class Engine {
     const { words, ...seen } = doc.seen(true)
     return { ...seen, state: compress(state), files: words?.files ?? [] }
   }
+}
+
+function clean({ state, parts }: Of<"clean">): Results["clean"] {
+  const doc = new Y.Doc()
+  for (const part of partsOf(state, parts)) Y.applyUpdate(doc, part)
+  dropEmptyMarks(doc)
+  return { state: compress(Y.encodeStateAsUpdate(doc)) }
 }
 
 /** A recorder of one write by code, told of the copies it says it made. */

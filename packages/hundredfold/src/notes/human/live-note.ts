@@ -50,13 +50,13 @@ const VERSION_MS = 10 * 60_000
 
 export const nameOf = (by: Author): string => ("person" in by ? by.person : (by.agent ?? "unrecorded"))
 
-/** What is refused, thrown from wherever that is found. */
 /** A change of one write by code, or one the history does not list: over as soon as it is written. */
 export function whole(by: Author | undefined, kind: Kind, kept: Kept): HistoryWrite {
   const at = new Date().toISOString()
   return { change: { id: newId(), by, kind, startedAt: at }, ...kept, endedAt: at, lost: isUnrecorded(kept) }
 }
 
+/** What is refused, thrown from wherever that is found. */
 export class Refused extends Error {
   constructor(readonly why: Refusal) {
     super(`Refused: ${why}`)
@@ -64,7 +64,7 @@ export class Refused extends Error {
 }
 
 type Message<K> = Omit<Extract<ToHelper, { kind: K }>, "note">
-type Sent = Exclude<ToHelper["kind"], "load" | "drop">
+type Sent = Exclude<ToHelper["kind"], "load" | "drop" | "clean">
 /** A message, or what makes it once the note is loaded. */
 type Sending<K> = Message<K> | (() => Message<K>)
 
@@ -109,6 +109,8 @@ export class Note {
   protected readonly unwritten: Unwritten
   protected readonly waiting = new Waiting()
   protected readonly open: OpenChanges
+  /** Changes that are over, by id, whose end is not written yet. */
+  private readonly unended = new Map<string, { at: string; whole?: Kept }>()
   private version: { at?: number; changed: boolean }
   protected stateVector: Uint8Array = Uint8Array.of(0)
   private breaks: Break[] = []
@@ -273,6 +275,22 @@ export class Note {
   }
 
   /**
+   * A kept version with nothing in it that a reader who came after it was kept must not get, ready to be stored in place
+   * of a note that cannot be opened. Nothing if the helper cannot do that now.
+   */
+  protected async cleaned(version: { state: Uint8Array; parts?: number[] }, person: string): Promise<Uint8Array | undefined> {
+    const { host } = this.shared
+    try {
+      const answer = await host.ask<"clean">({ kind: "clean", note: this.id, ...version }, host.current())
+      this.spent(person, answer)
+      return "failed" in answer ? undefined : answer.result.state
+    } catch (error) {
+      if (!(error instanceof HelperDied)) throw error
+      return undefined
+    }
+  }
+
+  /**
    * What follows a helper that ended: nothing, for the message to be sent again, or why it is refused. `person` is whom
    * it is held against, and `asker` who is waiting for it.
    */
@@ -395,6 +413,7 @@ export class Note {
     this.writeTimer = undefined
     if (!this.unwritten.dirty(this.seq)) {
       if (this.owed) this.tellSaved()
+      this.writeEndings()
       return true
     }
     try {
@@ -411,6 +430,7 @@ export class Note {
     }
     this.tellSaved()
     this.afterWrite()
+    this.writeEndings()
     return true
   }
 
@@ -725,7 +745,7 @@ export class Note {
    * Takes out what was written for late words, which the database would not have. The update stays, to be written, and
    * the document is loaded again without the rest.
    */
-  private async withdraw(parts: number, person: string, before: Uint8Array, plain: Kept | undefined): Promise<void> {
+  private async withdraw(parts: number, person: string, before: Uint8Array, plain: Kept | null | undefined): Promise<void> {
     if (this.unwritten.trim(parts, person, plain)) this.seq--
     this.drop()
     try {
@@ -749,17 +769,31 @@ export class Note {
   /** Ends changes, putting the record of all of each in place of what its updates left. */
   protected async endChanges(ids: string[] = this.open.ids()): Promise<void> {
     const ending = ids.filter((id) => this.open.has(id))
-    if (!ending.length) return
+    if (!ending.length) return this.writeEndings()
     // Its updates are written before the whole record takes their place.
     if (!this.flush()) return ending.forEach((id) => this.open.again(id, WRITE_AGAIN_MS))
     const records = new Map(this.shared.host.runs(this.loadedIn) ? await this.recordsOf(ending) : [])
     const at = new Date().toISOString()
-    // One whose helper was lost meanwhile has ended already.
+    // One whose helper was lost meanwhile has ended already. A change part of which is missing keeps what its updates left.
     for (const id of ending) {
-      // A change part of which is missing keeps what its updates left.
-      if (this.open.has(id)) endChange(this.shared.db, id, at, this.open.isLost(id) ? undefined : records.get(id))
+      if (this.open.has(id)) this.unended.set(id, { at, whole: this.open.isLost(id) ? undefined : records.get(id) })
     }
+    // Over whatever the database says: what is typed next is another change, and never takes this one's place.
     this.open.forget(ending)
+    this.writeEndings()
+  }
+
+  /** What is over and not yet marked so, which is tried again with the next write. */
+  private writeEndings(): void {
+    for (const [id, { at, whole }] of this.unended) {
+      try {
+        endChange(this.shared.db, id, at, whole)
+      } catch (error) {
+        logger.warn(`The end of a change of note ${this.id} could not be written: ${String(error)}`)
+        return this.scheduleWrite(WRITE_AGAIN_MS)
+      }
+      this.unended.delete(id)
+    }
   }
 
   private async recordsOf(changes: string[]): Promise<[string, Kept][]> {
@@ -789,10 +823,10 @@ export class Note {
   /** Keeps the note as it is as a version. Nothing if it has none to give: its tree is broken, and was not to be mended. */
   protected async keepVersion(person: string | undefined, mend: boolean, at = new Date()): Promise<string | undefined> {
     const { state, files = [] } = await this.send<"version">({ kind: "version", keep: true, mend }, person)
-    if (!state) return undefined
+    if (!state || this.gone) return undefined
     const keys = files.flatMap((source) => fileKey(source) ?? [])
     const id = addVersion(this.shared.db, this.id, { at: at.toISOString(), state, files: keys })
-    this.version = { at: at.getTime(), changed: false }
+    if (id) this.version = { at: at.getTime(), changed: false }
     return id
   }
 

@@ -24,10 +24,12 @@ const read = (records: readonly Uint8Array[]): ChangeRecord[] => records.flatMap
  */
 export function undoRecords(
   doc: NoteDoc, target: readonly Uint8Array[], later: readonly Uint8Array[], log: Log,
-): Undone | { refused: Refusal } {
+): Undone | { refused: Refusal } | { gap: true } {
   const own = read(target)
   if (own.length !== target.length) return { refused: "unreadable" }
   const others = read(later)
+  // Without one of those, what became of the change's words cannot be known.
+  if (others.length !== later.length) return { gap: true }
   const records: ChangeRecord[] = []
   const left = new Map<string, Left>()
   let exact = true
