@@ -10,7 +10,7 @@ import {
 } from "./helper-protocol.js"
 
 /** How long the oldest message may go unanswered: the net under the watchdog in the helper. */
-const WALL_MS = 3 * CPU_ALLOWANCE_MS
+const WALL_MS = 20_000
 /** Past this the helper is told to drop notes, and a death for memory is nobody's doing. */
 export const HEAP_HIGH = (HEAP_LIMIT_MB / 2) * 1024 * 1024
 
