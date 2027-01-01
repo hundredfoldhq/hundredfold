@@ -1,6 +1,7 @@
 // The note's text, drawn from the first answer while the editor loads (P9), in the editor's column and spacing, so
 // that the words stay where they are when it takes their place. Nothing of it is fetched from anywhere: a picture is
 // its description until the editor draws the note.
+import { memo } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
@@ -44,10 +45,11 @@ const COMPONENTS: Components = {
   a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener" className="text-[var(--accent)] underline">{children}</a>,
 }
 
-export function NoteWords({ markdown }: { markdown: string }) {
+/** Kept from render to render: reading a long note's Markdown again takes long enough to hold the editor back. */
+export const NoteWords = memo(function NoteWords({ markdown }: { markdown: string }) {
   return (
     <div className="break-words pl-[9px] pt-[10px] text-[14px] leading-[22px] text-[var(--text-primary)]">
       <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>{markdown}</ReactMarkdown>
     </div>
   )
-}
+})

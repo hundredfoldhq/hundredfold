@@ -9,7 +9,7 @@ import { useShellSection } from "@/components/shell/shell-section"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { ChevronLeft } from "@/components/ui/icon"
 import { ApiError } from "@/lib/api"
-import type { NoteEditor } from "@/lib/notes-editor"
+import { loadNoteEditor, type NoteEditor } from "@/lib/notes-editor"
 import { markInput } from "@/lib/notes-live/input-marks"
 import { raiseNotice } from "@/lib/notices"
 import { noteHref } from "../note-address"
@@ -52,6 +52,8 @@ function useOpened(id: string) {
 type Opened = ReturnType<typeof useOpened>
 
 export default function HumanNotePage({ id, tabId }: NotePageProps) {
+  // The editor is fetched beside the note, not after it. A failure is said when it is mounted.
+  useEffect(() => { void loadNoteEditor().catch(() => {}) }, [])
   const session = useSession(id)
   const opened = useOpened(id)
   if (!session) return <NoteUnavailable>Opening note…</NoteUnavailable>
@@ -244,8 +246,9 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   )
 }
 
+/** Only for keys that land on the holder itself: the editor listens further out for its own. */
 function keepKeys(event: KeyboardEvent): void {
-  if (!event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation()
+  if (event.target === event.currentTarget && !event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation()
 }
 
 function NoteFailed() {

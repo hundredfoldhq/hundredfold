@@ -1,5 +1,7 @@
 /** A person's note in its tab, over a stand-in for the gateway's half of it. */
 import { expect, test } from '@playwright/test'
+import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
+import { PHONE } from '../notes-tabs/notes-app'
 import { ID, open, standIn } from './notes-page'
 
 test('shows the words, then the editor, and saves what is typed', async ({ browser }) => {
@@ -44,5 +46,88 @@ test('keeps the words where they are when the editor takes their place', async (
     expect(Math.abs(box.x - before[index]!.x)).toBeLessThanOrEqual(4)
     expect(Math.abs(box.y - before[index]!.y)).toBeLessThanOrEqual(4)
   }
+  await context.close()
+})
+
+test('nothing of a note is left in the browser\'s storage', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  await standIn(page, { title: 'Quince ledger', markdown: 'Pomegranate margins.' })
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  await expect(page.locator(`[data-note-tab="${ID}"]`)).toHaveAttribute('data-note-ready', 'true')
+  await page.getByText('Pomegranate margins.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Medlar footnote.')
+  await expect(page.locator('[data-note-saving]')).toHaveText('Saved')
+  const kept = await page.evaluate(async () => {
+    const out: string[] = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), document.cookie]
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise<IDBDatabase>((done) => { const ask = indexedDB.open(name!); ask.onsuccess = () => done(ask.result) })
+      for (const store of db.objectStoreNames) {
+        const all = await new Promise((done) => { const ask = db.transaction(store).objectStore(store).getAll(); ask.onsuccess = () => done(ask.result) })
+        out.push(JSON.stringify(all))
+      }
+      db.close()
+    }
+    for (const key of await caches.keys()) {
+      const cache = await caches.open(key)
+      for (const request of await cache.keys()) out.push(request.url, await (await cache.match(request))!.text())
+    }
+    return out.join('\n')
+  })
+  for (const words of ['Quince ledger', 'Pomegranate', 'Medlar']) expect(kept).not.toContain(words)
+  await context.close()
+})
+
+test('the title is the note\'s own, typed and undone like its words', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  const gateway = await standIn(page)
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  await expect(page.locator(`[data-note-tab="${ID}"]`)).toHaveAttribute('data-note-ready', 'true')
+  const title = page.getByRole('textbox', { name: 'Title' })
+  const stored = () => JSON.stringify(gateway.live.doc.getMap('blocks').toJSON())
+  await title.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' for spring')
+  await expect.poll(stored).toContain('Garden plan for spring')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(title).not.toHaveValue('Garden plan for spring')
+  await context.close()
+})
+
+test('a phone has Undo and Redo as buttons', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, serviceWorkers: 'block', extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` } })
+  await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
+  const page = await context.newPage()
+  await standIn(page)
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  const note = page.locator(`[data-note-tab="${ID}"]`)
+  await expect(note).toHaveAttribute('data-note-ready', 'true')
+  await note.getByText('Ask about the water butt.').tap()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Soon.')
+  await note.getByRole('button', { name: 'Undo' }).tap()
+  await expect(note.getByText('Soon.', { exact: false })).toHaveCount(0)
+  await note.getByRole('button', { name: 'Redo' }).tap()
+  await expect(note.getByText('Soon.', { exact: false })).toBeVisible()
+  await context.close()
+})
+
+test('a note of 1,000 blocks has words within a second and the editor within two and a half', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  const markdown = Array.from({ length: 1000 }, (_, i) => `Row ${i + 1} of the planting list, sown and watered.`).join('\n\n')
+  await standIn(page, { markdown })
+  // The stand-in's socket is there from the next load on.
+  await page.reload({ waitUntil: 'networkidle' })
+  const note = page.locator(`[data-note-tab="${ID}"]`)
+  // Opened from inside the app, as a person opens one.
+  const from = Date.now()
+  await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, `/notes/people/${ID}`)
+  await expect(note.getByText('Row 1 of', { exact: false }).first()).toBeVisible()
+  const words = Date.now() - from
+  await expect(note).toHaveAttribute('data-note-ready', 'true')
+  const ready = Date.now() - from
+  console.log(`words ${words} ms, editor ${ready} ms`)
+  expect(words).toBeLessThan(1000)
+  expect(ready).toBeLessThan(2500)
   await context.close()
 })
