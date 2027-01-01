@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { CronJobHeader } from "./detail-header"
+import { KeptOutLine } from "@/routes/notes/take-on/kept-out-line"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import {
   actionLabel,
@@ -169,6 +170,7 @@ export default function CronDetailPage() {
             </Banner>
           ) : job ? (
             <>
+              <KeptOutLine refId={job.id} className="mt-4 px-2" />
 
               {trigger.isError && (
                 <Banner level="error" className="mt-4">

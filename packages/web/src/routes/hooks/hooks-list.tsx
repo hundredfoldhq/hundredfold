@@ -7,6 +7,7 @@ import { actionsSummary, eventsSummary, matchSummary, outcomeBadgeVariant } from
 import { useHookToggle } from "./use-hooks"
 import { Banner } from "@/components/ui/banner"
 import { InlineMessage } from "@/components/ui/inline-message"
+import { KeptOutLine } from "@/routes/notes/take-on/kept-out-line"
 
 /** The configured hooks, one row each: what it watches, what it does, when it
  *  last fired, and the one control the page owns — the enabled switch. Hooks
@@ -39,6 +40,7 @@ function HookRow({ hook, now }: { hook: BoardHook; now: Date }) {
           {actionsSummary(hook)}
         </p>
         <p className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{fired}</p>
+        <KeptOutLine refId={hook.name} hook className="mt-1" />
         {error && (
           <InlineMessage level="error" size="caption" className="mt-1">
             {error}

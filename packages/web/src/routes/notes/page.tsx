@@ -7,6 +7,9 @@ import { NoteShelves } from "./note-shelves"
 import { useNotesShell } from "./note-shell"
 import { NotesOverview } from "./notes-overview"
 import { parseNotesLocation } from "./notes-route"
+import { takeOnAt } from "./take-on/address"
+import { KeptOutMenu, KeptOutRow } from "./take-on/kept-out-row"
+import { TakeOnPage } from "./take-on/take-on-page"
 
 /** The phone's Notes: the one list, with a floating New note where one is offered. */
 function PhoneList({ folder }: { folder: string | null }) {
@@ -16,7 +19,8 @@ function PhoneList({ folder }: { folder: string | null }) {
     <section className="relative z-10 flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
       {/* The shell's bar names the screen; this is for a screen reader's headings. */}
       <h1 className="sr-only">Notes</h1>
-      <NoteShelves touch folder={folder} className="pt-3" />
+      <KeptOutRow className="mx-3 mt-3" />
+      <NoteShelves touch folder={folder} actions={<KeptOutMenu />} className="pt-3" />
       {newNote.offered && (
         <>
           {/* Beside the floating button, and clear of it. */}
@@ -36,7 +40,10 @@ function PhoneList({ folder }: { folder: string | null }) {
  */
 export function NotePage() {
   const { stacked, showList } = useNotesShell()
-  const { folder } = parseNotesLocation(useLocation().pathname)
+  const { pathname } = useLocation()
+  const { folder } = parseNotesLocation(pathname)
+  const takeOn = takeOnAt(pathname)
+  if (takeOn) return <PageLayout><div className="flex h-full min-w-0 flex-col overflow-hidden"><TakeOnPage open={takeOn.entry} /></div></PageLayout>
 
   return (
     <PageLayout>
