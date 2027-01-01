@@ -489,6 +489,18 @@ describe("taking a change back", () => {
     expect(await words(note)).toBe("ld new")
   })
 
+  it("keeps one version however often it is asked to take back what is refused", async () => {
+    const { note, id } = await leftInTwo()
+    MOST_TOGETHER.cpuMs = -1
+    const versions = () => note.versions(yes, FROM_THE_START)!.length
+    const held = versions()
+    for (let press = 0; press < 3; press++) {
+      await pass(1_000)
+      expect(await note.undo(id, PERSON, yes, FROM_THE_START)).toMatchObject({ refused: "large" })
+      expect(versions()).toBe(held + 1)
+    }
+  })
+
   it("is refused as large where it takes more than the helper has", async () => {
     const { note, page } = await fresh()
     joined(note, page)
@@ -585,6 +597,11 @@ describe("records taken back together", () => {
     for (const other of [copy, carried]) {
       expect(together([cut(1), put(0, 3)], [other]).map((one) => one.steps.length)).toEqual([1, 1])
     }
+  })
+
+  it("leave what others did unread for a change of one record", () => {
+    const unread = { get copies(): never { throw new Error("read") } }
+    expect(together([put(1)], [unread])).toEqual([put(1)])
   })
 
   it("are not those that did anything else, or more than one thing", () => {

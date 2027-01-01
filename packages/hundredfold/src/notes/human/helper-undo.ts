@@ -4,6 +4,7 @@ import { UndoTooLarge } from "./change-cost.js"
 import { undoChange, type Copied } from "./changes.js"
 import type { ChangeRecord, Left, Run, Snap, Span, Step } from "./change-types.js"
 import type { Log, NoteDoc } from "./helper-note.js"
+import { IdRanges } from "./id-ranges.js"
 import { CPU_ALLOWANCE_MS } from "./helper-protocol.js"
 import type { Refusal } from "./live-types.js"
 import { unpack } from "./record-codec.js"
@@ -110,11 +111,16 @@ interface Group {
   typed?: Set<string>
 }
 
-/** The characters a record took out of texts, or nothing where it took out anything else. */
-function charactersOut({ steps }: ChangeRecord): Set<string> | undefined {
+/**
+ * The characters a record took out of texts, or nothing where it took out anything else, or anything in `copied`: that
+ * has to be taken back even where it was typed and erased.
+ */
+function charactersOut({ steps }: ChangeRecord, copied: IdRanges): Set<string> | undefined {
   const cuts = steps.flatMap((step) => step.cuts)
   const runs = cuts.flatMap((cut) => cut.runs)
-  if (cuts.some((cut) => cut.kind !== "text") || runs.some(([, , items]) => typeof items !== "string")) return undefined
+  const other = runs.some(([client, clock, items]) =>
+    typeof items !== "string" || copied.within([client, clock], items.length).length > 0)
+  if (other || cuts.some((cut) => cut.kind !== "text")) return undefined
   const gone = new Set<string>()
   for (const [client, clock, items] of runs) addIds(gone, client, clock, items.length)
   return gone
@@ -171,11 +177,12 @@ function takeOut(spans: Span[], taken: ReadonlySet<string>): number {
   return found
 }
 
-/** The characters that were copied from: one of these has to be taken back even where it was erased again. */
-function copiedFrom(records: readonly Copied[]): Set<string> {
-  const found = new Set<string>()
-  const copies = records.flatMap((record) => [...record.copies, ...(record.carried ?? [])])
-  for (const [client, clock, , , count] of copies) addIds(found, client, clock, count)
+/** The characters that were copied from. */
+function copiedFrom(records: readonly Copied[]): IdRanges {
+  const found = new IdRanges()
+  for (const { copies, carried = [] } of records) {
+    for (const [client, clock, , , count] of [...copies, ...carried]) found.add([client, clock], count)
+  }
   return found
 }
 
@@ -183,11 +190,11 @@ function copiedFrom(records: readonly Copied[]): Set<string> {
  * Where `record` only erased characters that `group` typed and nobody has a copy of, takes them out of what the group
  * put in, and says so.
  */
-function erased(group: Group, record: ChangeRecord, copied: ReadonlySet<string>): boolean {
-  const gone = charactersOut(record)
+function erased(group: Group, record: ChangeRecord, copied: IdRanges): boolean {
+  const gone = charactersOut(record, copied)
   if (!gone) return false
   const typed = (group.typed ??= typedIn(group.record.steps))
-  if (![...gone].every((one) => typed.has(one) && !copied.has(one))) return false
+  if (![...gone].every((one) => typed.has(one))) return false
   const steps = ownSteps(group)
   group.size -= gone.size
   // From the last step back: what is erased was most often typed just before.
@@ -209,7 +216,7 @@ function add(group: Group, record: ChangeRecord, size: number): void {
 }
 
 /** Adds `record` to the groups of those made before it. */
-function join(groups: Group[], record: ChangeRecord, copied: ReadonlySet<string>): void {
+function join(groups: Group[], record: ChangeRecord, copied: IdRanges): void {
   const [sort, size, last] = [sortOf(record), holds(record), groups.at(-1)]
   if (sort === "out" && last?.sort === "into" && erased(last, record, copied)) return
   if (sort && last?.sort === sort && last.size + size <= TOGETHER[sort]) add(last, record, size)
@@ -223,6 +230,8 @@ function join(groups: Group[], record: ChangeRecord, copied: ReadonlySet<string>
  * the records of others made since the first of them: a restore or an undo there may have copied what was erased.
  */
 export function together(records: readonly ChangeRecord[], others: readonly Copied[] = []): ChangeRecord[] {
+  // A change that ended is one record, and nothing that others did is gone through for it here.
+  if (records.length < 2) return [...records]
   const groups: Group[] = []
   const copied = copiedFrom([...records, ...others])
   for (const record of [...records].reverse()) join(groups, record, copied)
