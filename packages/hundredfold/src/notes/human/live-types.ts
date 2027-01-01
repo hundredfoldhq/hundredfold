@@ -87,6 +87,12 @@ export interface LiveNote extends LiveHistory {
    */
   recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }>
 
+  /**
+   * Once everything asked of the note before this is done, writes what has been accepted without waiting for the quarter
+   * second, so that its listeners are told `saved`. For a connection that is about to be closed.
+   */
+  settled(): Promise<void>
+
   /** Lets go of this hold. The handle is not used after it. */
   release(): void
 }
@@ -167,6 +173,8 @@ export interface Listener {
   unplaced?(items: readonly Unplaced[]): void
   /** The note has been discarded. Nothing more will be heard. */
   gone?(): void
+  /** An agent's save has changed the note and is committed, for a page to show that it was here and in which blocks. */
+  agentSaved?(agent: string | null, blocks?: readonly string[]): void
   /**
    * The person of this connection, or the note, is past what it may ask of the helper, or the note is closed. Nothing
    * more is taken from this connection, which is to be closed.
@@ -204,6 +212,8 @@ export interface Unplaced {
   /** The block they were typed into, if that is known. */
   block: string | null
   text: string
+  /** Nothing says who typed them: they are `by` whoever sent the update. */
+  unknownTypist?: true
   /** The ids of the characters of `text`, in its order, by which the typist's own removal of them is known. */
   units?: Span[]
 }
@@ -276,9 +286,12 @@ export interface LiveHistory {
    * be opened: it opens again by itself after a while, and restoring a version opens it at once.
    */
   cut(by: Author, give: (since: string) => void): Promise<{ since: string } | { refused: Refusal }>
-  /** Late words of this author's that could not be put anywhere, until they dismiss them. */
-  unplaced(by: Author, may: () => boolean): Returned[] | undefined
-  dismiss(id: string, by: Author, may: () => boolean): boolean
+  /**
+   * Late words of this author's that could not be put anywhere, until they dismiss them. What nothing says they typed is
+   * there from their `since` on only: to them it is an id that names nothing otherwise.
+   */
+  unplaced(by: Author, may: () => boolean, since: string): Returned[] | undefined
+  dismiss(id: string, by: Author, may: () => boolean, since: string): boolean
   /**
    * Goes up when a version is restored over a note that could not be opened. A page that has an older document cannot be
    * merged with this one: it reloads before it writes.

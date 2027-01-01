@@ -37,7 +37,7 @@ async function lateTyping(): Promise<{ note: LiveNote; page: Page }> {
   return { note, page }
 }
 
-const offered = (note: LiveNote): string[] => note.unplaced(PERSON, yes)!.map((one) => one.text)
+const offered = (note: LiveNote): string[] => note.unplaced(PERSON, yes, "")!.map((one) => one.text)
 
 /** As the editor splits: what is after the cut leaves the block and is written again in a new one. */
 const splitAt = (at: number) => (doc: Y.Doc): void => doc.transact(() => {
@@ -61,6 +61,21 @@ describe("a report of words put nowhere", () => {
     expect(offered(note)).toEqual(["X"])
     await page.send(note, (doc) => textOf(doc, "second").delete(2, 1))
     expect(offered(note)).toEqual([])
+    note.release()
+  })
+
+  it("keeps the later of two stretches where the earlier is taken out", async () => {
+    const { note, page } = await lateTyping()
+    // What is typed elsewhere between them takes ids too, so that the report is of two stretches.
+    await page.send(note, (doc) => doc.transact(() => {
+      textOf(doc, "second").insert(4, "ZZ")
+      textOf(doc, "first").insert(0, "-")
+      textOf(doc, "second").insert(0, "QR")
+    }))
+    const report = (): string[] => offered(note).filter((text) => text !== "XY")
+    expect(report()).toEqual(["ZZQR"])
+    await page.send(note, (doc) => textOf(doc, "second").delete(6, 2))
+    expect(report()).toEqual(["QR"])
     note.release()
   })
 

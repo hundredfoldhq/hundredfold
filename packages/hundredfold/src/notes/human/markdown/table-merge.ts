@@ -5,7 +5,7 @@
 import { align, type Item } from "./align.js"
 import { newId, textFrom } from "./build.js"
 import { keyBetween } from "./order-keys.js"
-import { cellKey, tableShape, type TableShape, textOf, type YBlock } from "./note.js"
+import { cellKey, standsBefore, tableShape, type TableShape, textOf, type YBlock } from "./note.js"
 import type { NoteRead } from "./read.js"
 import { addWords, mergeText, target, writtenSince } from "./text-merge.js"
 import { type Delta, plain, sameMarks } from "./types.js"
@@ -44,23 +44,51 @@ function lines(part: Side["part"], old: string[], before: Delta[][], after: Delt
   return { part, old, moved, ids: after.map((_, i) => (pairs.has(i) ? old[pairs.get(i)!] : newId())) }
 }
 
+/** Where each id stands in a list, to be looked up without going through it. */
+const places = (ids: string[]): Map<string, number> => new Map(ids.map((id, i) => [id, i]))
+
 const orderKey = (part: string, id: string): string => `prop:${part}.${id}.order`
+
+/** Where `id` stands, or would, among lines that are in order. */
+function spot(held: string[], id: string, orderOf: (id: string) => string): number {
+  const key = orderOf(id)
+  let [low, high] = [0, held.length]
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (standsBefore(orderOf(held[middle]), held[middle], key, id)) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/** The nearest line written before line `i` that the table has. */
+function lineBefore(ids: string[], i: number, there: Set<string>): string | undefined {
+  let at = i - 1
+  while (at >= 0 && !there.has(ids[at])) at--
+  return ids[at]
+}
 
 /**
  * Puts the new, the moved and the returning lines where they were written, between the lines that are still there.
+ * The table's order is read once and kept as lines go in: reading it again for each would be slow.
  */
 function arrange(block: YBlock, { part, old, ids, moved }: Side, back: Set<string>): void {
+  const read = new Set(old)
+  const held = tableShape(block)[part]
+  const there = new Set(held)
+  const orderOf = (id: string): string => String(block.get(orderKey(part, id)))
+  const order = (index: number): string | null => (held[index] ? orderOf(held[index]) : null)
   ids.forEach((id, i) => {
-    if (old.includes(id) && !moved.has(i) && !back.has(id)) return
+    if (read.has(id) && !moved.has(i) && !back.has(id)) return
     // One that somebody has taken out since stays out, unless the writer wrote in it.
-    const all = tableShape(block)[part]
-    if (moved.has(i) && !all.includes(id) && !back.has(id)) return
-    const now = all.filter((other) => other !== id)
-    const before = ids.slice(0, i).filter((other) => now.includes(other)).at(-1)
-    const at = before ? now.indexOf(before) : -1
-    const order = (index: number): string | null => (now[index] ? String(block.get(orderKey(part, now[index]))) : null)
+    if (moved.has(i) && !there.has(id) && !back.has(id)) return
+    if (there.delete(id)) held.splice(spot(held, id, orderOf), 1)
+    const before = lineBefore(ids, i, there)
+    const at = before ? spot(held, before, orderOf) : -1
     block.set(`prop:${part}.${id}.${part === "rows" ? "rowId" : "columnId"}`, id)
     block.set(orderKey(part, id), keyBetween(order(at), order(at + 1)))
+    held.splice(spot(held, id, orderOf), 0, id)
+    there.add(id)
   })
 }
 
@@ -68,19 +96,39 @@ function arrange(block: YBlock, { part, old, ids, moved }: Side, back: Set<strin
 const typedIn = (change: TableChange, row: string, col: string): boolean =>
   writtenSince(textOf(change.block, cellKey(row, col)), change.read.texts[`${change.id}#${row}:${col}`])
 
+/** Whether the key, read from `from`, starts with one of these ids and a dot: an id may hold a dot of its own. */
+function startsWithOne(key: string, from: number, ids: Set<string>): boolean {
+  for (let dot = key.indexOf(".", from); dot >= 0; dot = key.indexOf(".", dot + 1)) {
+    if (ids.has(key.slice(from, dot))) return true
+  }
+  return false
+}
+
+/** Deletes what the table holds about these rows or columns, in one pass over all it holds. */
+function forget(block: YBlock, part: Side["part"], gone: Set<string>): void {
+  if (!gone.size) return
+  const prefix = `prop:${part}.`
+  for (const key of [...block.keys()]) {
+    if (key.startsWith(prefix) && startsWithOne(key, prefix.length, gone)) block.delete(key)
+  }
+}
+
 /** Takes out the lines the writer removed, and gives those that stay because somebody has typed in them. */
 function removeLines(change: TableChange, side: Side, across: string[]): string[] {
+  const kept = new Set(side.ids)
   const stay: string[] = []
+  const gone = new Set<string>()
   for (const id of side.old) {
-    if (side.ids.includes(id)) continue
+    if (kept.has(id)) continue
     const cells = across.map((other) => (side.part === "rows" ? [id, other] : [other, id]))
     if (cells.some(([row, col]) => typedIn(change, row, col))) {
       stay.push(id)
       continue
     }
     for (const [row, col] of cells) change.block.delete(cellKey(row, col))
-    for (const key of [...change.block.keys()]) if (key.startsWith(`prop:${side.part}.${id}.`)) change.block.delete(key)
+    gone.add(id)
   }
+  forget(change.block, side.part, gone)
   return stay
 }
 
@@ -108,7 +156,8 @@ function fill(block: YBlock): void {
 
 /** The lines somebody has taken out since that the writer put words in: the words would be dropped with them. */
 function returning({ old, ids }: Side, present: string[], wrote: (line: number) => boolean): string[] {
-  return ids.filter((id, i) => old.includes(id) && !present.includes(id) && wrote(i))
+  const [read, there] = [new Set(old), new Set(present)]
+  return ids.filter((id, i) => read.has(id) && !there.has(id) && wrote(i))
 }
 
 /** Gives the rows and columns that are not as the writer left them: put back, or kept. */
@@ -116,12 +165,16 @@ export function mergeTable(change: TableChange): string[] {
   const { block, before, after, shape } = change
   const columns = lines("columns", shape.columns, columnsOf(before), columnsOf(after))
   // Rows are matched on the columns both have, or a new column would make every row look new.
-  const shared = (rows: Delta[][], ids: string[]): Delta[][] =>
-    rows.map((row) => shape.columns.filter((id) => columns.ids.includes(id)).map((id) => row[ids.indexOf(id)] ?? []))
+  const kept = new Set(columns.ids)
+  const both = shape.columns.filter((id) => kept.has(id))
+  const shared = (rows: Delta[][], ids: string[]): Delta[][] => {
+    const at = both.map((id) => ids.indexOf(id))
+    return rows.map((row) => at.map((i) => row[i] ?? []))
+  }
   const rows = lines("rows", shape.rows, shared(before, shape.columns), shared(after, columns.ids))
   /** What the writer saw in the cell that is now at `r`, `c`. */
-  const seen = (r: number, c: number): Delta =>
-    before[shape.rows.indexOf(rows.ids[r])]?.[shape.columns.indexOf(columns.ids[c])] ?? []
+  const [wasRow, wasColumn] = [places(shape.rows), places(shape.columns)]
+  const seen = (r: number, c: number): Delta => before[wasRow.get(rows.ids[r])!]?.[wasColumn.get(columns.ids[c])!] ?? []
   const wrote = (r: number, c: number): boolean => plain(after[r][c] ?? []) !== "" && !sameCell(seen(r, c), after[r][c])
   const held = tableShape(block)
   const back = new Set([
@@ -131,9 +184,10 @@ export function mergeTable(change: TableChange): string[] {
   arrange(block, columns, back)
   arrange(block, rows, back)
   const present = tableShape(block)
+  const [hasRow, hasColumn] = [places(present.rows), places(present.columns)]
   rows.ids.forEach((row, r) => {
     columns.ids.forEach((col, c) => {
-      if (!present.rows.includes(row) || !present.columns.includes(col)) return
+      if (!hasRow.has(row) || !hasColumn.has(col)) return
       // A line put back has lost its cells: they go in as the writer has them.
       if (back.has(row) || back.has(col)) block.set(cellKey(row, col), textFrom(after[r][c] ?? []))
       else mergeCell(change, [row, col], seen(r, c), after[r][c] ?? [])

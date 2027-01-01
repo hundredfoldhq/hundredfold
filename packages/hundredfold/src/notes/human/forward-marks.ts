@@ -90,7 +90,7 @@ export function giveMarks(text: Y.Text, client: number, given: Given[]): void {
   let done = 0
   const delta: object[] = []
   for (const { at, length, attributes } of wanting(text, client, given)) {
-    // With no attributes given, Yjs reads a plain object, whose own properties it takes for marks of those names.
+    // No marks, said outright: what stands between is left as it is.
     if (at > done) delta.push({ retain: at - done, attributes: bare({}) })
     delta.push({ retain: length, attributes: bare(attributes) })
     done = at + length

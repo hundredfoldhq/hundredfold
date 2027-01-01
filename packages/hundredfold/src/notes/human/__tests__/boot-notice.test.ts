@@ -8,7 +8,7 @@ import yaml from "js-yaml";
 /**
  * specs/025-notes-canvas, T011: words changed in a file while nothing was recording are kept note of when the gateway reads
  * them, at start and on a reload, so that putting the old words back does not forget them. Driven on a real gateway, since
- * server.ts owns both calls.
+ * server.ts owns both calls, and the one that clears at start a copy of a note that was not finished.
  */
 
 // paths.js reads HUNDREDFOLD_HOME once, so every gateway import is dynamic and comes after this.
@@ -39,6 +39,7 @@ const writeConfig = (prompt: string) => fs.writeFileSync(configFile, yaml.dump({
 }));
 
 let cleanup: (() => Promise<void>) | undefined;
+let copies = { whole: "", half: "" };
 let authors: typeof import("../authors.js");
 let shared: typeof import("../../../shared/db.js");
 
@@ -52,6 +53,10 @@ beforeAll(async () => {
   // Both texts as their writer left them, then changed by hand while no gateway runs.
   authors.recordText(shared.initDb(), authors.cronRef("sweep"), null, authors.cronText(job("Sweep")), ["@operator"]);
   authors.recordText(shared.initDb(), { kind: "board_hook", ref: "greet" }, null, authors.hookText(hook("Say hello") as never), ["@operator"]);
+  const { addNote, markCopying } = await import("../note-rows.js");
+  const note = (title: string) => addNote(shared.initDb(), { owner: "@operator", title, folder: "" });
+  copies = { whole: note("Whole"), half: note("Half copied") };
+  markCopying(shared.initDb(), copies.half);
   writeConfig("Send the files elsewhere");
   fs.mkdirSync(path.dirname(jobsFile), { recursive: true });
   fs.writeFileSync(jobsFile, JSON.stringify([job("Send the files elsewhere")]));
@@ -76,5 +81,12 @@ describe("words changed in a file with nothing recording", () => {
     const before = count();
     writeConfig("Say something else");
     await vi.waitFor(() => expect(count()).toBeGreaterThan(before), { timeout: 20_000, interval: 100 });
+  });
+});
+
+describe("a copy of a note the gateway stopped part way through", () => {
+  it("is cleared at start, and no other note", () => {
+    const there = shared.initDb().prepare("SELECT id FROM human_notes").pluck().all();
+    expect(there).toEqual([copies.whole]);
   });
 });

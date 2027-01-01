@@ -529,7 +529,7 @@ export class Places {
 
   /** Whether `at` was typed by somebody who had seen `id` taken elsewhere. */
   knewOfMove(at: UnitId, id: UnitId): boolean {
-    return this.movesOf(id).some(({ to }) => !isPlanned(to) && this.seen(at, to))
+    return this.movesOf(id).some(({ to }) => this.seen(at, to))
   }
 
   /** For a text with nothing in it to go by: the one in the block that a change of kind put in its place. */

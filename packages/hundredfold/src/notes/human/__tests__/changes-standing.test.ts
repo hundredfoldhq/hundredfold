@@ -274,6 +274,20 @@ describe("undoing a change that took the same words out twice, or one of two cop
     expect(texts(doc)).toEqual(["hello world"])
   })
 
+  it("puts what else was taken out around the words that come back newer", () => {
+    const doc = note(paragraph("two"))
+    const history = new History(doc)
+    const version = history.keep()
+    textOf(doc, "a").insert(0, "one ")
+    textOf(doc, "a").insert(7, " three")
+    const all = (): void => textOf(doc, "a").delete(0, textOf(doc, "a").length)
+    // The whole line goes, a restore puts the middle word of it back, and that goes again: all one change.
+    const both = history.around(all, () => history.restore(version), all)
+    expect(texts(doc)).toEqual([""])
+    history.undo(both)
+    expect(texts(doc)).toEqual(["one two three"])
+  })
+
   it("brings a whole paragraph back once", () => {
     const doc = note(paragraph("first"), paragraph("hello world"))
     const history = new History(doc)

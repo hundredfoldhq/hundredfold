@@ -35,8 +35,12 @@ interface Side {
   words: Words
 }
 
+/** A text is read into words when they are first weighed: most of a long note is as it was, and never is. */
 const sides = (items: Item[], wordsOf: (text: string) => Words): Side[] =>
-  items.map((item, index) => ({ index, item, words: wordsOf(item.words) }))
+  items.map((item, index) => {
+    let words: Words | undefined
+    return { index, item, get words() { return (words ??= wordsOf(item.words)) } }
+  })
 
 /**
  * Whether a note has been so largely rewritten that weighing every loose block against every other would hold the

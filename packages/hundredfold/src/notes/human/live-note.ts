@@ -281,12 +281,12 @@ export class Note {
    * A kept version with nothing in it that a reader who came after it was kept must not get, ready to be stored in place
    * of a note that cannot be opened. Nothing if the helper cannot do that now.
    */
-  protected async cleaned(version: { state: Uint8Array; parts?: number[] }, person: string): Promise<Uint8Array | undefined> {
+  protected async cleaned(version: { state: Uint8Array; parts?: number[] }, person: string): Promise<Results["clean"] | undefined> {
     const { host } = this.shared
     try {
       const answer = await host.ask<"clean">({ kind: "clean", note: this.id, ...version }, host.current())
       this.spent(person, answer)
-      return "failed" in answer ? undefined : answer.result.state
+      return "failed" in answer ? undefined : answer.result
     } catch (error) {
       if (!(error instanceof HelperDied)) throw error
       // Held against who asked, however it ended: a closed note can be asked this again and again.
@@ -1040,6 +1040,12 @@ export class Note {
     if (!written || this.unwritten.behind) throw new Refused("busy")
   }
 
+  settled(): Promise<void> {
+    return this.run(() => {
+      if (!this.gone) this.flush()
+    })
+  }
+
   recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }> {
     return this.answering(async () => {
       await this.recordFilesNow(nameOf(by))
@@ -1097,6 +1103,7 @@ export class Note {
       if (this.gone) return { refused: "gone" }
       if (saved.made.length) this.commit(saved, saved.made, person, saved.history && [whole(by, kind, saved.history)])
       else this.seen(saved, this.seq)
+      if (saved.made.length && "sessionId" in by) this.tell((listener) => listener.agentSaved?.(by.agent, saved.history?.blocks))
       this.treeSeen()
       const seq = this.seq
       await this.applyDue()

@@ -20,6 +20,7 @@ export const DECISIONS: ReadonlyMap<string, string> = new Map([
     "route.pathname === prefix", "route.pathname.startsWith(`:x/`)"),
   ...at("a message or file write, each written whole above", "gateway/private-session-gate.ts", "matchRoute(write, route.pathname)"),
   ...at(TABLE, "accounts/member-calendar-routes.ts", "matchRoute(pattern, pathname)"),
+  ...at(TABLE, "notes/human/routes.ts", "matchRoute(path, pathname)"),
   ...at("a table of handlers by whole path, each path a key of it", "accounts/routes-public.ts", "ROUTES[ctx.route.pathname]"),
   ...at("reads one value of a query by hand: no part of a path", "gateway/files.ts",
     'decodeURIComponent(rawKey.replace(/\\+/g, " ")) === name', 'part.indexOf("=")', "rawKey === name"),
@@ -80,6 +81,7 @@ export const PATTERNS: ReadonlyMap<string, string> = new Map([
   ...at("one shared file, and what is known of it", "gateway/files.ts", "/^\\/api\\/files\\/([^/]+)\\/meta$/", "/^\\/api\\/files\\/([^/]+)$/"),
   ...at("the two sockets of one chat, for the gate", "gateway/private-session-gate.ts", "/^\\/ws\\/(?:pty|voice)\\/([^/]+)$/"),
   ...at("a chat's terminal socket", "gateway/server.ts", "/^\\/ws\\/pty\\/([^/]+)$/"),
+  ...at("a person's note, live", "notes/human/socket.ts", "/^\\/ws\\/human-notes\\/([^/?]+)(?:\\?.*)?$/"),
   ...at("a shared file a chat's record names, for its inspector", "gateway/session-inspector-api.ts", "/^\\/api\\/files\\/[A-Za-z0-9_-]{1,128}$/"),
   ...at("a chat's voice socket", "voice/paths.ts", "/^\\/ws\\/voice\\/([^/]+)$/"),
 ]);

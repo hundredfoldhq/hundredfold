@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import * as Y from "yjs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -173,6 +174,9 @@ function writeHome(port: number): void {
     // Sign-in is on, as it is by default: without it everybody on the machine is the operator.
     gateway: {
       port, host: "127.0.0.1",
+      // A Todo left quiet has its chat asked to carry on after a quarter of an hour, which the long run outlasts and would
+      // take for a change a write had made.
+      todoQuietWatch: { enabled: false },
       // So that the two files a phone reads, and the remote connector's door, answer something.
       appLinks: { ios: ["ABCDE12345.example.app"], android: [{ package: "example.app", sha256: [Array(32).fill("AA").join(":")] }] },
       remoteMcp: {
@@ -269,7 +273,11 @@ export async function buildWorld(): Promise<World> {
   const note = makeNote(db, { owner: "@operator", title: `${WORDS.noteTitle} ${FIND}`, sharedWith: [`user:${pat.id}`, `user:${dee.id}`, `user:${mina.id}`] });
   const num = db.prepare("SELECT num FROM human_notes WHERE id = ?").pluck().get(note) as number;
   db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, ?)").run(num, `${WORDS.noteTitle} ${FIND}`, `${WORDS.noteBody} ${FIND}`);
-  db.prepare("INSERT INTO human_note_docs (note_id, state) VALUES (?, ?)").run(note, Buffer.from(`${WORDS.noteBody} ${FIND}`));
+  // A real document, so that what opens the note finds the words in it.
+  const { writeNote } = await import("../markdown/index.js");
+  const document = new Y.Doc();
+  writeNote(document, { title: `${WORDS.noteTitle} ${FIND}`, markdown: `${WORDS.noteBody} ${FIND}` }, { fileAddress: (source) => source });
+  db.prepare("INSERT INTO human_note_docs (note_id, state) VALUES (?, ?)").run(note, Buffer.from(Y.encodeStateAsUpdate(document)));
   db.prepare("INSERT INTO human_note_versions (id, note_id, at, state) VALUES ('ver_1', ?, ?, ?)").run(note, new Date().toISOString(), Buffer.from(WORDS.noteBody));
   // A file the note is stored with, whose words are in its bytes and in its name.
   const { storeNoteFile, recordNoteFiles } = await import("../files.js");
@@ -299,6 +307,8 @@ export async function buildWorld(): Promise<World> {
   await pause(sent);
   markNote(db, read, note);
   await rename(read, WORDS.titleRead);
+  db.prepare(`INSERT INTO human_note_changes (id, note_id, by, session_id, kind, started_at, ended_at, blocks, shown)
+    VALUES ('chg_1', ?, 'alice', ?, 'edit', ?, ?, '[]', 1)`).run(note, read, new Date().toISOString(), new Date().toISOString());
   // Claude, whose conversations are the ones a chat can compact.
   db.prepare("UPDATE sessions SET engine = 'claude', model = 'sonnet' WHERE id = ?").run(read);
   registry.recordEngineSessionId(read, "claude", "11111111-2222-4333-8444-555555555555");

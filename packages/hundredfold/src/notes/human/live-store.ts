@@ -65,6 +65,13 @@ function index(db: Database, noteId: string, { title, body, canvas }: SearchText
   db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, ?)").run(row.num, row.title, body)
 }
 
+/** What a list, search and the files say of a note, from words read of all of what is now stored. */
+export function storeWords(db: Database, noteId: string, words: SearchText): void {
+  index(db, noteId, words)
+  recordNoteFiles(db, noteId, words.files)
+  db.prepare("UPDATE human_notes SET words_behind = 0 WHERE id = ?").run(noteId)
+}
+
 /** Whether the search index may be behind what is stored of the note. */
 export const wordsBehind = (db: Database, noteId: string): boolean =>
   !!db.prepare("SELECT words_behind FROM human_notes WHERE id = ?").pluck().get(noteId)

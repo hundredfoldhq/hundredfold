@@ -11,6 +11,8 @@
 import * as Y from 'yjs'
 import '@/routes/app.css'
 import { loadNoteEditor, type NoteEditor } from '@/lib/notes-editor'
+import { markInput } from '@/lib/notes-live/input-marks'
+import { recordActions } from './notes-editor-actions'
 import { fillHeld, fillLong, fillSample } from './notes-editor-sample'
 import { addTryBar } from './notes-editor-try'
 
@@ -37,7 +39,14 @@ function move(blocks: Y.Map<Y.Map<unknown>>, parent: Y.Array<string>, index: num
   else parent.insert(index + 1, [id])
 }
 
+const actions = recordActions()
+markInput(actions)
+
 const harness = {
+  /** From here on, what is written to the note, as the live connection would send it: one entry for each update. */
+  record: (): void => actions.record(doc),
+  /** `true` for an update that is one action's, `false` for one written outside any. */
+  sent: (): boolean[] => actions.sent(),
   /** What the editor handed back as having no place in the note. */
   unplaced: [] as string[],
   get doc() {

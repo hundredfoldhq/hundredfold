@@ -4548,13 +4548,13 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - hastscript@9.0.1
 - markdown-table@3.0.4
 - mdast-util-find-and-replace@3.0.2
-- mdast-util-from-markdown@2.0.3
+- mdast-util-from-markdown@2.1.0
 - mdast-util-gfm@3.1.0
 - mdast-util-gfm-footnote@2.1.0
 - mdast-util-to-markdown@2.1.2
 - micromark@4.0.2
 - micromark-core-commonmark@2.0.3
-- micromark-extension-gfm-table@2.1.1
+- micromark-extension-gfm-table@2.1.2
 - micromark-factory-destination@2.0.1
 - micromark-factory-label@2.0.1
 - micromark-factory-space@2.0.1

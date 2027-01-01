@@ -9,10 +9,10 @@ import {
   charsIn,
   idsIn,
   filtered,
+  formatTexts,
   insertText,
   linkCopies,
   live,
-  bare,
   markOn,
   plain,
   snapshot,
@@ -550,7 +550,7 @@ function netMarks(record: ChangeRecord): NetMark[] {
 
 function format(found: Iterable<Found>, key: string, value: unknown): void {
   for (const [seq, list] of ranges(found)) {
-    for (const [index, length] of list) (seq as Y.Text).format(index, length, bare({ [key]: value }))
+    formatTexts(seq as Y.Text, list.map(([at, length]) => ({ at, length, attributes: { [key]: value } })))
   }
 }
 

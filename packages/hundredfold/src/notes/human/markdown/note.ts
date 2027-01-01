@@ -68,6 +68,9 @@ export interface TableShape {
   columns: string[]
 }
 
+/** Whether row or column `a`, with order key `x`, stands before `b`, with `y`. */
+export const standsBefore = (x: string, a: string, y: string, b: string): boolean => (x === y ? a < b : x < y)
+
 export const cellKey = (row: string, column: string): string => `prop:cells.${row}:${column}.text`
 
 /** A table is stored flat: one key for each property of each row, column and cell. */
@@ -78,7 +81,7 @@ export function tableShape(block: YBlock): TableShape {
       const match = pattern.exec(key)
       return match ? [[match[1], String(block.get(key))] as const] : []
     })
-    return found.sort(([a, x], [b, y]) => (x === y ? (a < b ? -1 : 1) : x < y ? -1 : 1)).map(([id]) => id)
+    return found.sort(([a, x], [b, y]) => (standsBefore(x, a, y, b) ? -1 : 1)).map(([id]) => id)
   }
   return { rows: sorted("rows"), columns: sorted("columns") }
 }

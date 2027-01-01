@@ -111,6 +111,12 @@ CREATE TABLE IF NOT EXISTS human_note_uploads (
   PRIMARY KEY (note_id, sha256, person)
 )`;
 
+/** The copies of notes that are being made, so that one the gateway stopped part way through is cleared when it starts. */
+const HUMAN_NOTE_COPIES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_copies (
+  note_id TEXT PRIMARY KEY
+)`;
+
 /**
  * What changed a note. A `repair` is the gateway mending a broken block tree by itself, `by` `nobody`, and a `late` change
  * is words that arrived late put where they belong: later undos need their records, they are never shown in the history
@@ -149,7 +155,10 @@ CREATE TABLE IF NOT EXISTS human_note_records (
   since     INTEGER
 )`;
 
-/** Late words that could not be put anywhere, for whoever typed them, until they dismiss them. */
+/**
+ * Late words that could not be put anywhere, for whoever typed them, until they dismiss them. Where nothing says who
+ * typed them they are whoever sent the update's, and `typist_known` is 0.
+ */
 const HUMAN_NOTE_UNPLACED_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_unplaced (
   id         TEXT PRIMARY KEY,
@@ -158,6 +167,7 @@ CREATE TABLE IF NOT EXISTS human_note_unplaced (
   session_id TEXT,
   block      TEXT,
   text       TEXT NOT NULL,
+  typist_known INTEGER NOT NULL,
   at         TEXT NOT NULL
 )`;
 
@@ -256,6 +266,7 @@ export const NOTES_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: 
   table("human_note_updates", HUMAN_NOTE_UPDATES_TABLE_DDL),
   table("human_note_reads", HUMAN_NOTE_READS_TABLE_DDL,
     "CREATE INDEX IF NOT EXISTS idx_human_note_reads_at ON human_note_reads(note_id, at)"),
+  table("human_note_copies", HUMAN_NOTE_COPIES_TABLE_DDL),
   table("human_note_files", HUMAN_NOTE_FILES_TABLE_DDL),
   table("human_note_sources", HUMAN_NOTE_SOURCES_TABLE_DDL),
   table("human_note_uploads", HUMAN_NOTE_UPLOADS_TABLE_DDL),

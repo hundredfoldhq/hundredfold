@@ -169,17 +169,26 @@ function say<T>(said: Said<T>, [client, clock]: UnitId, length: number, value: T
   else said.set(client, [{ clock, length, value }])
 }
 
-function saidOf<T>(said: Said<T>, [client, clock]: UnitId): { value: T; offset: number } | undefined {
+/** `left`: how many ids from `id` on the same range says it of. */
+function saidOf<T>(said: Said<T>, [client, clock]: UnitId): { value: T; offset: number; left: number } | undefined {
   const range = said.get(client)?.find((one) => clock >= one.clock && clock < one.clock + one.length)
-  return range && { value: range.value, offset: clock - range.clock }
+  return range && { value: range.value, offset: clock - range.clock, left: range.clock + range.length - clock }
 }
 
 interface Authorship {
   puts: Said<Author>
   from: Said<UnitId>
+  /** How many copies `from` holds, which no chain of them can be longer than. */
+  copies: number
   /** By surface and element id, who added it to the canvas. */
   drawn: Map<string, Author>
 }
+
+const nothingRecorded = (): Authorship => ({ puts: new Map(), from: new Map(), copies: 0, drawn: new Map() })
+
+/** How many ids from `id` on it is before `said` says something of one. */
+const unsaid = (said: Said<unknown>, [client, clock]: UnitId): number =>
+  (said.get(client) ?? []).reduce((least, one) => (one.clock > clock ? Math.min(least, one.clock - clock) : least), Infinity)
 
 /** The canvas elements one record added: entries of the surface's `prop:elements` map. */
 function drawnIn({ steps }: ChangeRecord): string[] {
@@ -191,25 +200,28 @@ function drawnIn({ steps }: ChangeRecord): string[] {
 }
 
 function authorship(records: readonly Recorded[]): Authorship {
-  const found: Authorship = { puts: new Map(), from: new Map(), drawn: new Map() }
+  const found = nothingRecorded()
   for (const { by, record } of records) {
     const puts = by ? record.steps.flatMap((step) => step.puts) : []
     for (const [client, clock, length] of puts) say(found.puts, [client, clock], length, by!)
     for (const element of by ? drawnIn(record) : []) found.drawn.set(element, by!)
-    for (const [client, clock, toClient, toClock, length] of record.copies) {
+    for (const [client, clock, toClient, toClock, length] of [...record.copies, ...(record.carried ?? [])]) {
       say(found.from, [toClient, toClock], length, [client, clock])
+      found.copies++
     }
   }
   return found
 }
 
-/** Who typed a character: whoever's record put it in, under this id or one it was copied from. */
-function typist(index: Authorship, id: UnitId): Author | undefined {
+/**
+ * Who wrote an id: whoever's record put it in, under this id or one it was copied from. A move puts its copies in, so
+ * they are its mover's writing.
+ */
+function writer(index: Authorship, id: UnitId): Author | undefined {
   let current = id
-  // A record is data from outside this run: a loop in it must not hang the gateway.
-  for (let step = 0; step < 100; step++) {
-    const typed = saidOf(index.puts, current)
-    if (typed) return typed.value
+  for (let step = 0; step <= index.copies; step++) {
+    const put = saidOf(index.puts, current)
+    if (put) return put.value
     const copied = saidOf(index.from, current)
     if (!copied) return undefined
     current = [copied.value[0], copied.value[1] + copied.offset]
@@ -217,20 +229,58 @@ function typist(index: Authorship, id: UnitId): Author | undefined {
   return undefined
 }
 
-function authorsBy(records: () => readonly Recorded[], sender: Author): Authors {
+/**
+ * Who typed a character, which no copy of it changes: whoever's record put in the first it was copied from. With that
+ * first id, and how many characters from `id` on all of this holds for.
+ */
+function typist(index: Authorship, id: UnitId): { by?: Author; first: UnitId; length: number } {
+  let current = id
+  let length = Infinity
+  // A record is data from outside this run: a loop in it must not hang the gateway.
+  for (let step = 0; step <= index.copies; step++) {
+    const copied = saidOf(index.from, current)
+    if (!copied) break
+    length = Math.min(length, copied.left)
+    current = [copied.value[0], copied.value[1] + copied.offset]
+  }
+  length = Math.min(length, unsaid(index.from, current))
+  const typed = saidOf(index.puts, current)
+  return { by: typed?.value, first: current, length: Math.min(length, typed?.left ?? unsaid(index.puts, current)) }
+}
+
+/** Whether the update brought `id`, and how many ids from it on that stays so. */
+function bringing(added: Span[], [client, clock]: UnitId): [brought: boolean, length: number] {
+  let next = Infinity
+  for (const [by, start, length] of added) {
+    if (by !== client) continue
+    if (clock >= start && clock < start + length) return [true, start + length - clock]
+    if (start > clock) next = Math.min(next, start - clock)
+  }
+  return [false, next]
+}
+
+function authorsBy(records: () => readonly Recorded[], sender: Author, added: Span[]): Authors {
   let index: Authorship | undefined
-  const read = () => (index ??= authorship(records()))
-  // Records that cannot be read cost the name, never the report: the sender is told instead.
-  const of = (find: (index: Authorship) => Author | undefined): Author => {
+  // Records that cannot be read cost the name, never the report, and are tried once.
+  const read = (): Authorship => {
+    if (index) return index
     try {
-      return find(read()) ?? sender
+      return (index = authorship(records()))
     } catch {
-      return sender
+      return (index = nothingRecorded())
     }
   }
+  const stretch: Authors["stretch"] = (id) => {
+    const found = typist(read(), id)
+    if (found.by) return [found.by, found.length, true]
+    // What the update brought is its sender's, whether or not the records say so yet.
+    const [brought, length] = bringing(added, found.first)
+    return [sender, Math.min(found.length, length), brought]
+  }
   return {
-    typed: (id) => of((found) => typist(found, id)),
-    drew: (surface, element) => of((found) => found.drawn.get(JSON.stringify([surface, element]))),
+    stretch,
+    wrote: (id) => writer(read(), id) ?? sender,
+    drew: (surface, element) => read().drawn.get(JSON.stringify([surface, element])) ?? sender,
     sender,
   }
 }
@@ -266,17 +316,40 @@ function untouched(places: Places, unit: Unit): boolean {
   return !right || !places.dropped(right)
 }
 
+/** Who typed an id, asked once for each stretch of them. */
+function typists(authors: Authors): (id: UnitId) => { by: Author; known: boolean } {
+  let held: { client: number; from: number; to: number; by: Author; known: boolean } | undefined
+  return ([client, clock]) => {
+    if (held?.client !== client || clock < held.from || clock >= held.to) {
+      const [by, length, known] = authors.stretch([client, clock])
+      held = { client, from: clock, to: clock + length, by, known }
+    }
+    return held
+  }
+}
+
+/** Adds to the last report where that is of the same typist and place, and makes one otherwise. */
+function addReport(into: Unplaced[], more: Unplaced): void {
+  const last = into.at(-1)
+  const alike = last && last.block === more.block && last.unknownTypist === more.unknownTypist
+  if (!alike || !isDeepStrictEqual(last.by, more.by)) return void into.push(more)
+  last.text += more.text
+  for (const [client, clock, length] of more.units!) addSpan(last.units!, [client, clock], length)
+}
+
+/** Reports `units` to whoever typed each. */
+function report(into: Unplaced[], authors: Authors, units: Unit[], block: string | null): void {
+  const typistOf = typists(authors)
+  for (const { id, char } of units) {
+    const { by, known } = typistOf(id)
+    const spans: Span[] = char === undefined ? [] : [[id[0], id[1], 1]]
+    addReport(into, { by, block, text: char ?? "", units: spans, ...(!known && { unknownTypist: true as const }) })
+  }
+}
+
 function lose(plan: Plan, run: Unit[], block: string | undefined): void {
   if (run[0].format) return
-  const by = plan.authors.typed(run[0].id)
-  const at = isPlainId(block) ? block : null
-  const text = run.map((unit) => unit.char ?? "").join("")
-  let last = plan.unplaced.at(-1)
-  if (!last || last.block !== at || JSON.stringify(last.by) !== JSON.stringify(by)) {
-    plan.unplaced.push((last = { by, block: at, text: "", units: [] }))
-  }
-  last.text += text
-  for (const { id, char } of run) if (char !== undefined) addSpan(last.units!, id, 1)
+  report(plan.unplaced, plan.authors, run, isPlainId(block) ? block : null)
 }
 
 function planRun(plan: Plan, run: Unit[]): void {
@@ -289,7 +362,7 @@ function planRun(plan: Plan, run: Unit[]): void {
   if (spot === false) return
   if (!spot) return lose(plan, run, home?.block)
   const { client, clock } = spot.text._item!.id
-  const by = plan.authors.typed(first.id)
+  const by = plan.authors.wrote(first.id)
   // Read before the copies are planned, which would be found in their place.
   const marks = first.format ? undefined : plan.marks(first)
   const stands = places.plan(run.map((unit) => unit.id), spot)
@@ -511,10 +584,11 @@ function planAll(plan: Plan, units: Unit[]): void {
   }
 }
 
-/** The words of a writer's runs, to be reported if the write of them does not get in. */
-function wordsOf(group: Planned[]): Unplaced[] {
-  const text = group.flatMap(({ units }) => units.map((unit) => unit.char ?? "")).join("")
-  return text ? [{ by: leading(group).by, block: null, text }] : []
+/** The words of a writer's runs, to be reported to their typists if the write of them does not get in. */
+function wordsOf(group: Planned[], authors: Authors): Unplaced[] {
+  const into: Unplaced[] = []
+  report(into, authors, group.filter((planned) => !isMark(planned)).flatMap(({ units }) => units), null)
+  return into.filter(({ text }) => text).map(({ units: _units, ...said }) => said)
 }
 
 /**
@@ -549,7 +623,9 @@ export function forwardLate({ doc, update, added, taken, by, oneAction, records 
   places.typed = units
   places.seen = seenBy(doc, update, oneAction ? deletes : undefined)
   const marks = marksSeen(places, units)
-  const plan: Plan = { places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
+  const plan: Plan = {
+    places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by, added), writes: [], unplaced: [], gone: [],
+  }
   const tooMany = taken.late.length + units.size > LATE_UNITS
   // What the update took out unseen is in the order it stood in.
   if (!tooMany) planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
@@ -566,7 +642,7 @@ export function forwardLate({ doc, update, added, taken, by, oneAction, records 
   const made: Made = new Map()
   const writes: Aftermath["writes"] = groups.map((group) => {
     const { by, own } = leading(group)
-    return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group), ...(own && { own }) }
+    return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group, plan.authors), ...(own && { own }) }
   })
   if (erased.length) writes.push({ by, write: erasingWrite(erased, made), own: true })
   if (!writes.length && !plan.unplaced.length && !plan.gone.length) return undefined

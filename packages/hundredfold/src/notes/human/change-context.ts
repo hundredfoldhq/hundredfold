@@ -313,7 +313,6 @@ export class UndoContext {
 /** The copies the change made, and those made since of what it took out unseen. */
 const allCopies = ({ copies, carried }: ChangeRecord): Copy[] => (carried ? [...copies, ...carried] : copies)
 
-/** Everything the change removed from a sequence, whether by itself or with its block: each id, and in stretches. */
 /** Whether `type` is still inside a block. */
 function attached(blocks: Blocks, type: Y.AbstractType<unknown>): boolean {
   let current = type

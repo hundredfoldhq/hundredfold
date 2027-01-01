@@ -492,7 +492,7 @@ async function everything(note: LiveNote, since: string): Promise<string> {
     inflateRawSync(db.prepare("SELECT state FROM human_note_versions WHERE id = ?").pluck().get(id) as Buffer).toString("latin1"))
   return [
     Buffer.from(answer.update).toString("latin1"), ...versions, JSON.stringify(note.changes(yes, since)),
-    JSON.stringify(note.unplaced(OTHER, yes)),
+    JSON.stringify(note.unplaced(OTHER, yes, FROM_THE_START)),
   ].join()
 }
 
@@ -697,6 +697,21 @@ describe("giving somebody access", () => {
 })
 
 describe("late words with nowhere to go", () => {
+  it("are there from their since on only, where nothing says they typed them", async () => {
+    const { id, note } = await fresh()
+    const later = "9999-01-01T00:00:00.000Z"
+    db.prepare(`INSERT INTO human_note_unplaced (id, note_id, person, block, text, typist_known, at)
+      VALUES ('put-down', ?, ?, NULL, 'whose', 0, ?)`).run(id, (PERSON as { person: string }).person, new Date().toISOString())
+    const seen = (since: string): string[] => note.unplaced(PERSON, yes, since)!.map((item) => item.text)
+    expect(seen(FROM_THE_START)).toEqual(["whose"])
+    expect(seen(later)).toEqual([])
+    expect(note.dismiss("put-down", PERSON, yes, later)).toBe(false)
+    // Their own are theirs whenever they were typed.
+    db.prepare("UPDATE human_note_unplaced SET typist_known = 1 WHERE id = 'put-down'").run()
+    expect(seen(later)).toEqual(["whose"])
+    expect(note.dismiss("put-down", PERSON, yes, later)).toBe(true)
+  })
+
   it("are kept for whoever typed them until they dismiss them", async () => {
     const { id, note, page } = await fresh()
     await say(note, page, type("words"))
@@ -708,13 +723,13 @@ describe("late words with nowhere to go", () => {
     for (const update of held) await note.apply(update, PERSON)
     await pass(250)
 
-    const mine = note.unplaced(PERSON, yes)!
+    const mine = note.unplaced(PERSON, yes, FROM_THE_START)!
     expect(mine).toEqual([expect.objectContaining({ text: " lost", id: expect.any(String) })])
-    expect(note.unplaced(OTHER, yes)).toEqual([])
-    expect(note.unplaced(PERSON, () => false)).toBeUndefined()
-    expect(note.dismiss(mine[0].id, OTHER, yes)).toBe(false)
-    expect(note.dismiss(mine[0].id, PERSON, yes)).toBe(true)
-    expect(note.unplaced(PERSON, yes)).toEqual([])
+    expect(note.unplaced(OTHER, yes, FROM_THE_START)).toEqual([])
+    expect(note.unplaced(PERSON, () => false, FROM_THE_START)).toBeUndefined()
+    expect(note.dismiss(mine[0].id, OTHER, yes, FROM_THE_START)).toBe(false)
+    expect(note.dismiss(mine[0].id, PERSON, yes, FROM_THE_START)).toBe(true)
+    expect(note.unplaced(PERSON, yes, FROM_THE_START)).toEqual([])
     live.discard(id)
     expect(records(id)).toBe(0)
   })
@@ -1041,6 +1056,10 @@ describe("what waits to be written", () => {
     waiting.add({ made: [Uint8Array.of(0, 0)], seq: 2, by: "user:1", unplaced: [{ by: PERSON, block: null, text: "lost" }] })
     expect(waiting.trim(1, "user:1")).toBe(false)
     expect(waiting.length).toBe(1)
+    // A report to be taken back is kept as one to be made is.
+    waiting.add({ made: [Uint8Array.of(0, 0)], seq: 3, by: "user:1", retracted: [{ id: "r", text: "" }] })
+    expect(waiting.trim(1, "user:1")).toBe(false)
+    expect(waiting.length).toBe(2)
   })
 })
 
@@ -1120,8 +1139,8 @@ describe("what is left behind", () => {
     }) })), yes)
     for (const update of held) await note.apply(update, PERSON)
     expect(told).toHaveLength(1)
-    expect(note.dismiss(told[0].id!, PERSON, yes)).toBe(true)
-    expect(note.unplaced(PERSON, yes)).toEqual([])
+    expect(note.dismiss(told[0].id!, PERSON, yes, FROM_THE_START)).toBe(true)
+    expect(note.unplaced(PERSON, yes, FROM_THE_START)).toEqual([])
   })
 
   it("has words that arrive late follow what an undo brought back", async () => {

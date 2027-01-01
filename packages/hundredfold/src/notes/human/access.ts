@@ -424,6 +424,11 @@ export interface ActionRequest {
   /** `isSameOriginBrowserRequest` of this request. It counts only with sign-in off. */
   sameOriginBrowser: boolean;
   accounts: Pick<AccountsRuntime, "resolvePrincipal"> | undefined;
+  /**
+   * A socket's upgrade, whose origin has been checked as every socket's is (`rejectCrossOriginUpgrade`), which knows what a
+   * proxy passes on. A browser may send no fetch metadata there.
+   */
+  upgrade?: boolean;
 }
 
 /** What an agent's tools, or the gateway replaying for somebody, put on a request. The app sends none of them. */
@@ -435,9 +440,10 @@ const AGENT_HEADERS: readonly string[] = [CALLER_SESSION_HEADER, CALLER_SESSION_
  * another port of this host included. The browser's own word is taken first, which a page cannot write. A browser sends none
  * over plain HTTP to another machine, and there the origin has to be the address the request was made to.
  */
-function isFromAnotherPage(req: ActionRequest["req"]): boolean {
+function isFromAnotherPage({ req, upgrade }: ActionRequest): boolean {
   const site = req.headers["sec-fetch-site"];
   if (site !== undefined) return site !== "same-origin";
+  if (upgrade) return false;
   const origin = req.headers.origin;
   return origin !== undefined && origin !== requestOrigin(req);
 }
@@ -458,7 +464,7 @@ const isFromAgent = ({ req, gatewayAuthToken }: ActionRequest): boolean =>
  * It does not stop somebody with a shell on the machine, who can read the device store and forge either (spec, Assumptions).
  */
 function appSlots(db: DatabaseType, from: ActionRequest): string[] {
-  if (isFromAgent(from) || isFromAnotherPage(from.req)) return [];
+  if (isFromAgent(from) || isFromAnotherPage(from)) return [];
   const device = verifiedAuthDeviceId(from.req.headers, from.home);
   const account = authSessionUserId(from.home, device);
   if (account) return personSlots(db, account);
