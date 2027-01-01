@@ -93,6 +93,14 @@ function handOn(note: ShelfNote): void {
   if (note.found && note.ref.kind === "human") findInNote(note.ref.id, note.found.words)
 }
 
+/** What a row shows ahead of the match: the list is narrow, and the match has to be in what of the line fits. */
+const LEAD = 12
+
+const leadingTo = (snippet: string): string => {
+  const at = snippet.indexOf("<mark>")
+  return at > LEAD ? `…${snippet.slice(at - LEAD, at).replace(/^\S*\s/, "")}${snippet.slice(at)}` : snippet
+}
+
 /** A note's title, and on a search's result the words round what was found. */
 function RowWords({ note }: { note: ShelfNote }) {
   return (
@@ -100,7 +108,7 @@ function RowWords({ note }: { note: ShelfNote }) {
       <span className="block truncate">{note.title}</span>
       {note.found?.snippet && (
         <span data-note-snippet className="block truncate text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-          <MatchSnippet snippet={note.found.snippet} />
+          <MatchSnippet snippet={leadingTo(note.found.snippet)} />
         </span>
       )}
     </span>

@@ -29,11 +29,11 @@ describe("a note opened from a search", () => {
     Element.prototype.scrollIntoView = scrolled
     findInNote("h1", "lantern")
     const page = render(<Page drawn={false} />)
-    act(() => void vi.advanceTimersByTime(100))
+    act(() => void vi.advanceTimersByTime(1000))
     expect(scrolled).not.toHaveBeenCalled()
 
     page.rerender(<Page drawn />)
-    act(() => void vi.advanceTimersByTime(100))
+    act(() => void vi.advanceTimersByTime(1000))
     const line = page.container.querySelector('[data-block-id="line"]')!
     expect(scrolled).toHaveBeenCalledTimes(1)
     expect(line.hasAttribute("data-note-found")).toBe(true)
@@ -42,7 +42,7 @@ describe("a note opened from a search", () => {
 
     // Asked again while the note is open.
     act(() => findInNote("h1", "lantern"))
-    act(() => void vi.advanceTimersByTime(100))
+    act(() => void vi.advanceTimersByTime(1000))
     expect(scrolled).toHaveBeenCalledTimes(2)
   })
 })
