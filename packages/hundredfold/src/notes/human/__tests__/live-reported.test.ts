@@ -64,6 +64,21 @@ describe("a report of words put nowhere", () => {
     note.release()
   })
 
+  it("keeps the later of two stretches where the earlier is taken out", async () => {
+    const { note, page } = await lateTyping()
+    // What is typed elsewhere between them takes ids too, so that the report is of two stretches.
+    await page.send(note, (doc) => doc.transact(() => {
+      textOf(doc, "second").insert(4, "ZZ")
+      textOf(doc, "first").insert(0, "-")
+      textOf(doc, "second").insert(0, "QR")
+    }))
+    const report = (): string[] => offered(note).filter((text) => text !== "XY")
+    expect(report()).toEqual(["ZZQR"])
+    await page.send(note, (doc) => textOf(doc, "second").delete(6, 2))
+    expect(report()).toEqual(["QR"])
+    note.release()
+  })
+
   it("stays through an answer to a sync, which names what was deleted and does not say who did", async () => {
     const { note, page } = await lateTyping()
     textOf(page.doc, "second").delete(2, 2)
