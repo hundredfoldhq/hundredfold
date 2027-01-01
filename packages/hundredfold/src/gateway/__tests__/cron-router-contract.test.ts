@@ -248,3 +248,37 @@ describe("a job that keeps no Todo (T111)", () => {
     expect(listed.find((job) => job.id === "nightly")).not.toHaveProperty("problem");
   });
 });
+
+describe("a job that runs when its time was missed", () => {
+  const rows = async () => (await call("GET", "/api/cron")).body as Array<Record<string, unknown>>;
+
+  it("is saved with runIfMissed and read back with it, on create and on change, and other jobs read as before", async () => {
+    const created = await call("POST", "/api/cron", { id: "late", name: "Late", schedule: "0 4 * * 1", prompt: "x", runIfMissed: true });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ id: "late", runIfMissed: true });
+    expect((await rows()).find((job) => job.id === "late")).toMatchObject({ runIfMissed: true });
+    expect((await call("PUT", "/api/cron/late", { runIfMissed: false })).body).toMatchObject({ runIfMissed: false });
+    expect((await rows()).find((job) => job.id === "late")).toMatchObject({ runIfMissed: false });
+    expect((await rows()).find((job) => job.id === "nightly")).not.toHaveProperty("runIfMissed");
+  });
+
+  it("refuses a value that is not true or false, on create and on change", async () => {
+    for (const value of ["true", 1, null]) {
+      const created = await call("POST", "/api/cron", { id: "typo", name: "Typo", schedule: "0 4 * * 1", prompt: "x", runIfMissed: value });
+      expect(created.status).toBe(400);
+      expect(created.body).toMatchObject({ error: expect.stringContaining("runIfMissed must be true or false") });
+      expect((await call("PUT", "/api/cron/nightly", { runIfMissed: value })).status).toBe(400);
+    }
+    expect(await rows()).not.toContainEqual(expect.objectContaining({ id: "typo" }));
+  });
+
+  it("names every bad field of a job edited by hand, and shows no runIfMissed for it", async () => {
+    const fs = await import("node:fs");
+    const { home } = await import("./domain-router-home.js");
+    const jobs = JSON.parse(fs.readFileSync(home.cronJobs, "utf8"));
+    fs.writeFileSync(home.cronJobs, JSON.stringify([...jobs, { id: "by-hand", name: "By hand", enabled: true, schedule: "0 4 * * 1", prompt: "x", todo: "no", runIfMissed: "yes" }]));
+    const listed = (await rows()).find((job) => job.id === "by-hand")!;
+    expect(listed.problem).toMatch(/todo must be true or false.*runIfMissed must be true or false/);
+    expect(listed).not.toHaveProperty("runIfMissed");
+  });
+});

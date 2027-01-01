@@ -49,6 +49,7 @@ function shapeCronJob(job: Record<string, unknown>): Record<string, unknown> {
     // A built-in gateway action (e.g. "board-walk") runs instead of a prompt.
     action: job.action ?? null,
     ...(typeof job.todo === "boolean" ? { todo: job.todo } : {}),
+    ...(typeof job.runIfMissed === "boolean" ? { runIfMissed: job.runIfMissed } : {}),
     ...(typeof job.problem === "string" ? { problem: job.problem } : {}),
     // Already scrubbed server-side by the gateway read tier (cron-api.ts).
     lastRun: job.lastRun ?? null,

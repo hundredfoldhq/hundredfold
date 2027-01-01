@@ -1,6 +1,6 @@
 import { UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { cronJobTargetRefusal } from "./job-target.js";
-import type { CronJob, Connector, HundredfoldConfig, Session } from "../shared/types.js";
+import type { CronCatchUp, CronJob, Connector, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { appendRunLog } from "./jobs.js";
 import { orgRegistry } from "../gateway/org-registry.js";
@@ -13,7 +13,9 @@ import { claimWorkItem } from "../work-items/claims.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { runActionJob, type CronActionTrigger } from "./actions.js";
-import { cronKeepsTodo, cronTodoProblem } from "./job-todo.js";
+import { cronKeepsTodo } from "./job-todo.js";
+import { cronFlagProblem } from "./job-flags.js";
+import { cronSessionKey } from "./session-key.js";
 import { cronEngineError } from "./validation.js";
 
 export interface RunCronJobOptions {
@@ -39,6 +41,8 @@ export interface RunCronJobOptions {
    * nothing is `unknown`, so a way of firing a job that forgets to name its person fails shut.
    */
   behind?: Behind;
+  /** Set when the run is late for a scheduled time it missed. Written on the run's history entry. */
+  catchUp?: CronCatchUp;
 }
 
 /**
@@ -60,10 +64,13 @@ export async function runCronJob(
   connectors: Map<string, Connector>,
   opts?: RunCronJobOptions,
 ): Promise<void> {
+  const catchUp = opts?.catchUp ? { catchUp: opts.catchUp } : {};
   // A built-in action runs in the gateway: no session, no Todo, no prompt.
   if (job.action) {
-    return runActionJob({ ...job, action: job.action }, { trigger: opts?.trigger ?? "manual", ...(opts?.emit ? { emit: opts.emit } : {}) });
+    return runActionJob({ ...job, action: job.action }, { trigger: opts?.trigger ?? "manual", ...(opts?.emit ? { emit: opts.emit } : {}), ...catchUp });
   }
+  /** Add this run's entry to the job's history. */
+  const record = (entry: object): void => appendRunLog(job.id, { ...entry, ...catchUp });
   const startTime = Date.now();
   // A hand-edited jobs.json (or a file from before an engine was removed) can
   // name an engine this build does not have. Refuse the fire here, with the same
@@ -71,17 +78,17 @@ export async function runCronJob(
   const engineError = cronEngineError(job.engine);
   if (engineError) {
     const message = `Cron job "${job.name}" (${job.id}) cannot run: ${engineError}`;
-    appendRunLog(job.id, { timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: engineError });
+    record({ timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: engineError });
     opts?.emit?.("cron:run-finished", { jobId: job.id, status: "error" });
     logger.error(message);
     return;
   }
-  // The same for a `todo` that is neither true nor false: this job is refused, and says why. No other job is touched by it.
-  const todoProblem = cronTodoProblem(job);
-  if (todoProblem) {
-    appendRunLog(job.id, { timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: todoProblem });
+  // The same for a `todo` or `runIfMissed` that is neither true nor false: this job is refused, and says why. No other job is.
+  const flagProblem = cronFlagProblem(job);
+  if (flagProblem) {
+    record({ timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: flagProblem });
     opts?.emit?.("cron:run-finished", { jobId: job.id, status: "error" });
-    logger.error(`Cron job "${job.name}" (${job.id}) cannot run: ${todoProblem}`);
+    logger.error(`Cron job "${job.name}" (${job.id}) cannot run: ${flagProblem}`);
     return;
   }
   logger.info(`Cron job "${job.name}" (${job.id}) starting`);
@@ -100,7 +107,7 @@ export async function runCronJob(
   // logical fire; the default keeps per-call uniqueness for ad-hoc callers that don't
   // pass one.
   const fireIso = opts?.fireIso ?? new Date().toISOString();
-  const sessionKey = `cron:${job.id}:${fireIso}`;
+  const sessionKey = cronSessionKey(job.id, fireIso);
 
   // GRS-003b-2b — atomic-ordered cron-bridge (mint-before-spawn). The session spawn
   // (`route()` below) is the only non-DB, non-rollbackable step, so the durable work
@@ -275,7 +282,7 @@ export async function runCronJob(
     const failure = settled ? sessionFailure(settled) : null;
     if (settled && failure) {
       const message = settled.lastError ?? `session ${failure}`;
-      appendRunLog(job.id, {
+      record({
         timestamp: startedAt,
         sessionKey,
         sessionId: routeResult?.sessionId ?? null,
@@ -289,7 +296,7 @@ export async function runCronJob(
       return;
     }
 
-    appendRunLog(job.id, {
+    record({
       timestamp: startedAt,
       sessionKey,
       sessionId: routeResult?.sessionId ?? null,
@@ -321,7 +328,7 @@ export async function runCronJob(
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    appendRunLog(job.id, {
+    record({
       timestamp: startedAt,
       sessionKey,
       status: "error",

@@ -1,4 +1,4 @@
-import type { CronAction, CronJob } from "../shared/types.js";
+import type { CronAction, CronCatchUp, CronJob } from "../shared/types.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { logger } from "../shared/logger.js";
 import { appendRunLog } from "./jobs.js";
@@ -52,6 +52,7 @@ export function setCronActionHandler(action: CronAction, handler: CronActionHand
 export interface RunActionJobOptions {
   trigger: CronActionTrigger;
   emit?: GatewayEmit;
+  catchUp?: CronCatchUp;
 }
 
 async function callHandler(job: CronJob & { action: CronAction }, trigger: CronActionTrigger): Promise<CronActionResult> {
@@ -80,6 +81,7 @@ export async function runActionJob(job: CronJob & { action: CronAction }, opts: 
     durationMs,
     error: result.status === "error" ? result.error ?? result.summary : null,
     trigger: opts.trigger,
+    ...(opts.catchUp ? { catchUp: opts.catchUp } : {}),
   });
   opts.emit?.("cron:run-finished", { jobId: job.id, status: result.status });
   const line = `Cron job "${job.name}" (${job.action}) ${result.status === "success" ? "completed" : "failed"} in ${durationMs}ms: ${result.summary}`;

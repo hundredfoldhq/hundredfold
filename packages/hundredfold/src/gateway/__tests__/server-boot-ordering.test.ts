@@ -86,6 +86,22 @@ describe('gateway boot ordering', () => {
     expect(serverSource.indexOf('holdForBootAttachArm();', hold + 1)).toBe(-1);
   });
 
+  it('lets cron jobs catch up only once the gateway can run a turn, after listen and the resume nudges', () => {
+    const ready = callIndex('  schedulerReady();');
+
+    expect(ready).toBeGreaterThan(callIndex('server.listen(port, host)'));
+    expect(ready).toBeGreaterThan(callIndex('  resumeRestartInterruptedSessions(restartRecordGateway);'));
+    expect(serverSource.indexOf('schedulerReady();', ready + 20)).toBe(-1);
+  });
+
+  it('stops the cron scheduler before shutdown interrupts sessions and kills engines', () => {
+    const stop = callIndex('stopScheduler();');
+
+    expect(stop).toBeLessThan(callIndex('interruptRunningSessionsForShutdown(restartRecordGateway'));
+    expect(stop).toBeLessThan(callIndex('interactiveClaudeEngine.killAll()'));
+    expect(serverSource.indexOf('stopScheduler();', stop + 1)).toBe(-1);
+  });
+
   it('retries persisted pending callback queues after engines/configuration reload', () => {
     const reloadStart = callIndex('const reloadConfig = (): void =>');
     const reloadEnd = callIndex('apiContext.reloadConfig = reloadConfig');

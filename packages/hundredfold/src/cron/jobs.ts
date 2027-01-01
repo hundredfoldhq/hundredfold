@@ -3,6 +3,7 @@ import path from "node:path";
 import type { CronJob } from "../shared/types.js";
 import { CRON_JOBS, CRON_RUNS } from "../shared/paths.js";
 import { logger } from "../shared/logger.js";
+import { unreadableJobs } from "./unreadable-jobs.js";
 
 export function loadJobs(): CronJob[] {
   let raw: string;
@@ -14,6 +15,7 @@ export function loadJobs(): CronJob[] {
       logger.error(
         `Failed to read cron jobs file ${CRON_JOBS}: ${err instanceof Error ? err.message : err}`,
       );
+      return unreadableJobs();
     }
     return [];
   }
@@ -31,7 +33,7 @@ export function loadJobs(): CronJob[] {
       `Failed to parse cron jobs file ${CRON_JOBS}: ${err instanceof Error ? err.message : err}. ` +
       `Corrupt copy saved to ${backupPath}; running with zero cron jobs.`,
     );
-    return [];
+    return unreadableJobs();
   }
 }
 

@@ -146,7 +146,7 @@ import { TelegramConnector } from "../connectors/telegram/index.js";
 import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import { loadJobs } from "../cron/jobs.js";
 import { removeRetiredExperimentCheckInJobs } from "../cron/retired-jobs.js";
-import { startScheduler, stopScheduler } from "../cron/scheduler.js";
+import { schedulerReady, startScheduler, stopScheduler } from "../cron/scheduler.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
 
 /** Operator alert for the hundredfold-attachment smoke gate (muted by `notifications.events.mcpAttach: false`). */
@@ -1471,6 +1471,8 @@ export async function startGateway(
   // is not resumed twice, and after the delivery sweep above so the fresh claims
   // keep the stagger they were planned with instead of being flushed at once.
   resumeRestartInterruptedSessions(restartRecordGateway);
+  // The gateway can run a turn, and any daemon this one replaced has let go of the port: cron jobs may catch up.
+  schedulerReady();
 
   // The replay and the nudge plan are done: from here a queue row counts toward a
   // Todo's in-flight evidence only while the live queue holds it (sessions/owed-turns.ts).
@@ -1510,6 +1512,7 @@ export async function startGateway(
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
     registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopMemorySweep(); void memoryRuntime.stop(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks(); apiContext.workGrants?.stop();
+    stopScheduler(); // before the engines are killed, so no cron time is claimed by a gateway that is going down
 
     // Stop caffeinate
     if (caffeinate && caffeinate.exitCode === null) {
@@ -1573,9 +1576,6 @@ export async function startGateway(
     } catch (err) {
       logger.warn(`Failed to remove ${GATEWAY_INFO_FILE}: ${err instanceof Error ? err.message : err}`);
     }
-
-    // Stop cron scheduler
-    stopScheduler();
 
     // Stop connectors
     for (const connector of connectorMap.values()) {

@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import type {
   CronAction,
+  CronCatchUp,
   CronJob,
   HundredfoldConfig,
   Connector,
@@ -13,7 +14,8 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import { loadJobs, saveJobs } from "./jobs.js";
 import { cronEngineError, validateCronSchedule } from "./validation.js";
 import { cronActionError } from "./actions.js";
-import { cronTodoProblem } from "./job-todo.js";
+import { cronFlagProblem, cronRunsIfMissed } from "./job-flags.js";
+import { checkMissedRun, startMissedRuns, stopMissedRuns, watchMissedRuns } from "./catch-up.js";
 
 type SchedulerDeps = {
   sessionManager: SessionManager;
@@ -51,6 +53,7 @@ export function reloadScheduler(jobs: CronJob[]): { scheduled: number; skipped: 
   // A built-in action is scheduled once: a second enabled job naming the same
   // action (a hand-edited copy) would tick it twice, so it is skipped.
   const armed = new Map<CronAction, CronJob>();
+  const armedJobs: CronJob[] = [];
   for (const job of jobs) {
     if (!job.enabled) continue;
     const first = job.action ? armed.get(job.action) : undefined;
@@ -63,6 +66,7 @@ export function reloadScheduler(jobs: CronJob[]): { scheduled: number; skipped: 
       const task = createTask(job);
       task.start();
       started.push(task);
+      armedJobs.push(job);
       if (job.action) armed.set(job.action, job);
       logger.info(`Scheduled cron job "${job.name}" (${job.schedule})`);
     } catch (err) {
@@ -73,10 +77,17 @@ export function reloadScheduler(jobs: CronJob[]): { scheduled: number; skipped: 
   for (const task of tasks) task.stop();
   tasks = started;
   armedActions = armed;
+  watchMissedRuns(jobs, armedJobs);
   return { scheduled: started.length, skipped };
 }
 
+/** The gateway can run a turn now: jobs with `runIfMissed` catch up, and fire from here on (catch-up.ts). */
+export function schedulerReady(): void {
+  if (deps) startMissedRuns(launchScheduled);
+}
+
 export function stopScheduler(): void {
+  stopMissedRuns();
   for (const task of tasks) {
     task.stop();
   }
@@ -94,10 +105,32 @@ function createTask(job: CronJob): cron.ScheduledTask {
   if (actionError) throw new Error(actionError);
   const engineError = cronEngineError(job.engine);
   if (engineError) throw new Error(engineError);
-  // A hand-edited `todo` that is neither true nor false skips this one job, with the reason in the log, as the checks above do.
-  const todoProblem = cronTodoProblem(job);
-  if (todoProblem) throw new Error(todoProblem);
-  return cron.schedule(job.schedule, scheduledFire(job), { timezone: job.timezone, scheduled: false, recoverMissedExecutions: true });
+  // A hand-edited `todo` or `runIfMissed` that is neither true nor false skips this one job, with the reason in the log.
+  const flagProblem = cronFlagProblem(job);
+  if (flagProblem) throw new Error(flagProblem);
+  const onTick = cronRunsIfMissed(job) ? wakeUp(job) : scheduledFire(job);
+  return cron.schedule(job.schedule, onTick, { timezone: job.timezone, scheduled: false, recoverMissedExecutions: true });
+}
+
+/** The tick of a job with `runIfMissed` only says to look: what is due, and whether it was run, is the record's to say. */
+function wakeUp(job: CronJob): (now: Date | "manual" | "init") => void {
+  return (scheduledFor) => {
+    // Kept as `scheduledFire` keeps it, so a job that stops asking in the second it fired is not fired again.
+    if (scheduledFor instanceof Date) {
+      const slot = Math.floor(scheduledFor.getTime() / 1000);
+      firedSlots.set(job.id, Math.max(slot, firedSlots.get(job.id) ?? slot));
+    }
+    checkMissedRun(job.id);
+  };
+}
+
+/** One run the schedule started. Nobody is behind it. */
+function launchScheduled(job: CronJob, fireIso: string, catchUp?: CronCatchUp): Promise<void> {
+  const live = deps;
+  if (!live) return Promise.resolve();
+  return runCronJob(job, live.sessionManager, live.getConfig(), live.connectors, {
+    fireIso, emit: live.emit, trigger: "schedule", behind: NOBODY_BEHIND, ...(catchUp ? { catchUp } : {}),
+  });
 }
 
 /** A node-cron tick handler that recovers and coalesces missed fires.
@@ -111,7 +144,8 @@ function createTask(job: CronJob): cron.ScheduledTask {
  *  across reloads, so a task re-armed in the same second cannot re-fire it. A burst
  *  of distinct missed slots inside one matchTime loop coalesces into a single fire,
  *  which warns. Fires missed while the process was down are not replayed: node-cron
- *  seeds `lastExecution` at start(). */
+ *  seeds `lastExecution` at start(). A job that wants them has `runIfMissed` and
+ *  does not come through here. */
 function scheduledFire(job: CronJob): (now: Date | "manual" | "init") => void {
   let pending = false;
   let coalesced = 0;
@@ -137,10 +171,7 @@ function scheduledFire(job: CronJob): (now: Date | "manual" | "init") => void {
       // Capture the fire identity once, at fire time, so it's owned by this fire
       // (not recomputed inside runCronJob) and names the same session/work-item/link
       // on any re-invocation of this fire (GRS-003b-1).
-      const fireIso = new Date().toISOString();
-      const live = deps;
-      if (!live) return;
-      runCronJob(job, live.sessionManager, live.getConfig(), live.connectors, { fireIso, emit: live.emit, trigger: "schedule", behind: NOBODY_BEHIND }).catch((err) => {
+      launchScheduled(job, new Date().toISOString()).catch((err) => {
         logger.error(`Cron job "${job.name}" crashed: ${err instanceof Error ? err.message : err}`);
       });
     });

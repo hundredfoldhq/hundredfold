@@ -12,7 +12,7 @@ import { reloadScheduler } from "../cron/scheduler.js";
 import { validateCronSchedule } from "../cron/validation.js";
 import { cronPersonalRefusal } from "../cron/job-target.js";
 import { cronTargetRefusal } from "../work-items/department-scope.js";
-import { cronTodoProblem } from "../cron/job-todo.js";
+import { cronFlagProblem } from "../cron/job-flags.js";
 import { runCronJob } from "../cron/runner.js";
 import { cronActionError } from "../cron/actions.js";
 import { readJsonlTail } from "./jsonl-tail.js";
@@ -22,6 +22,7 @@ import type { ApiContext } from "./api.js";
 import { behindRequestOf } from "./starter.js";
 
 function cronJobSummary(job: Record<string, unknown>, lastRun: unknown): Record<string, unknown> {
+  const problem = cronFlagProblem(job as unknown as CronJob);
   return {
     id: job.id,
     name: job.name,
@@ -33,7 +34,8 @@ function cronJobSummary(job: Record<string, unknown>, lastRun: unknown): Record<
     action: job.action ?? null,
     // Only a job that says so shows it, so a job as it always was reads as it always did.
     ...(typeof job.todo === "boolean" ? { todo: job.todo } : {}),
-    ...(cronTodoProblem(job as unknown as CronJob) ? { problem: cronTodoProblem(job as unknown as CronJob) } : {}),
+    ...(typeof job.runIfMissed === "boolean" ? { runIfMissed: job.runIfMissed } : {}),
+    ...(problem ? { problem } : {}),
     lastRun: lastRun ? summarizeCronRun(lastRun) : null,
   };
 }
@@ -84,7 +86,7 @@ function boardWalkRunnerError(job: CronJob, config: HundredfoldConfig): string |
 
 /** Why `job` cannot be stored, or null. */
 function jobError(job: CronJob, config: HundredfoldConfig): string | null {
-  return scheduleError(job) ?? cronActionError(job) ?? boardWalkRunnerError(job, config) ?? cronTargetRefusal(job.employee) ?? cronTodoProblem(job) ?? null;
+  return scheduleError(job) ?? cronActionError(job) ?? boardWalkRunnerError(job, config) ?? cronTargetRefusal(job.employee) ?? cronFlagProblem(job) ?? null;
 }
 
 /** `409 personal_employee`: a person's own employee on a job, said apart from a bad body (contracts/calendar-api.md). */
@@ -141,6 +143,7 @@ function jobFromBody(body: any): CronJob {
     delivery: body.delivery,
     ...(body.action !== undefined && body.action !== null ? { action: body.action } : {}),
     ...(body.todo !== undefined ? { todo: body.todo } : {}),
+    ...(body.runIfMissed !== undefined ? { runIfMissed: body.runIfMissed } : {}),
   };
 }
 
