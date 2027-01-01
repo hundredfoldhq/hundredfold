@@ -72,7 +72,8 @@ describe('the page in a browser’s frame', () => {
     expect(lost).toHaveBeenCalledExactlyOnceWith('late')
   })
 
-  it('is put in again when it loads and does not say that it is ready, a few times within the time it has', () => {
+  it('is put in again when it loads and does not say that it is ready, twice and no more', () => {
+    expect(AGAIN_MS).toHaveLength(2)
     for (const [times, ms] of AGAIN_MS.entries()) {
       watch.loaded()
       vi.advanceTimersByTime(ms - 1)
