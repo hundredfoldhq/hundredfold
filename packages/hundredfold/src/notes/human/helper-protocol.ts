@@ -135,7 +135,8 @@ export interface Results {
   repair: Seen & { made: Uint8Array[]; history?: Kept }
   /** By the id of each change that could be read. */
   close: { records: [string, Kept][] }
-  clean: { state: Uint8Array }
+  /** `words`: what the version says, unless that could not be read. */
+  clean: { state: Uint8Array; words?: SearchText }
   /**
    * `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be;
    * `gap`: one made since could not.

@@ -29,8 +29,8 @@ import type { NamedRead, NamedWrite } from "./helper-works.js"
 
 export { copyContent } from "./live-copy.js"
 export {
-  agentReadOfNote, agentSaveOfNote, agentStartOfNote, copyOfNote, markdownOfNote, startOfNote, titleOfNote,
-  type AgentRead, type AgentSave, type AgentStarted, type AgentWrote, type NamedRead, type NamedWrite,
+  agentReadOfNote, agentSaveOfNote, agentStartOfNote, contentOfNote, copyOfNote, markdownOfNote, startOfNote, titleOfNote,
+  type AgentRead, type AgentSave, type AgentStarted, type AgentWrote, type NoteContent, type NamedRead, type NamedWrite,
 } from "./helper-works.js"
 export type * from "./live-types.js"
 

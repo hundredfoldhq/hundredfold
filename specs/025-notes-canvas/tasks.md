@@ -91,7 +91,7 @@ Nothing shows a note until this stage is reviewed.
       as one action: it states the copies it makes (`ChangeRecorder`), or has none.
       An agent's save edits a block's text in place and never puts a new text object in a block, except in a block it
       makes.
-- [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
+- [x] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds. A chat with no agent's name can be stopped too, which `human_note_stops` has no key for yet.
       A list needs a helper in `access.ts` that works out the chat once and then answers as `noteAccess` does: one answer for a
       chat on a long Todo takes tens of milliseconds. Not `markedNoteReader`, which still answers for deleted and purged notes.

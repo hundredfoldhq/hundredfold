@@ -4,6 +4,7 @@
  */
 import * as Y from "yjs"
 import type { Named } from "./helper-protocol.js"
+import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
 import { rootOf } from "./markdown/note.js"
@@ -96,10 +97,10 @@ function agentStart(doc: Y.Doc, { noteId, title, markdown }: { noteId: string; t
 
 export const WORKS: Works = {
   reads: {
-    copy: (doc) => {
+    copy: (doc): NoteContent => {
       const afresh = new Y.Doc()
       copyContent(doc, afresh)
-      return Y.encodeStateAsUpdate(afresh)
+      return { state: Y.encodeStateAsUpdate(afresh), files: fileSources(afresh) }
     },
     markdown: (doc, noteId) => readNote(doc, filesOf(noteId as string)).markdown,
     agentRead: (doc, noteId) => agentRead(doc, noteId as string),
@@ -117,6 +118,11 @@ export const WORKS: Works = {
       retitle(doc, title as string)
       return { result: undefined }
     },
+    /** A note that holds nothing yet is given what `copyOfNote` read of another. */
+    fill: (doc, state) => {
+      Y.applyUpdate(doc, state as Uint8Array)
+      return { result: undefined }
+    },
   },
 }
 
@@ -124,8 +130,15 @@ export const WORKS: Works = {
 export type NamedRead<T> = Named & { readonly gives?: T }
 export type NamedWrite<T> = Named & { readonly gives?: T }
 
-/** The note's content as a new document, with none of its history: the way out for a note that is `worn`. */
-export const copyOfNote = (): NamedRead<Uint8Array> => ({ name: "copy" })
+export interface NoteContent {
+  /** A new document with none of the note's history, encoded. */
+  state: Uint8Array
+  /** The pictures and files it names. */
+  files: string[]
+}
+
+/** What a note holds now, and nothing of what it has held: what a copy of it starts with, the way out for a note that is `worn`. */
+export const copyOfNote = (): NamedRead<NoteContent> => ({ name: "copy" })
 /** The note as Markdown, as it is first drawn. */
 export const markdownOfNote = (noteId: string): NamedRead<string> => ({ name: "markdown", data: noteId })
 export const agentReadOfNote = (noteId: string): NamedRead<AgentRead> => ({ name: "agentRead", data: noteId })
@@ -134,3 +147,4 @@ export const agentStartOfNote = (noteId: string, title: string, markdown: string
   ({ name: "agentStart", data: { noteId, title, markdown } })
 export const startOfNote = (noteId: string, title: string): NamedWrite<undefined> => ({ name: "start", data: { noteId, title } })
 export const titleOfNote = (title: string): NamedWrite<undefined> => ({ name: "title", data: title })
+export const contentOfNote = (state: Uint8Array): NamedWrite<undefined> => ({ name: "fill", data: state })
