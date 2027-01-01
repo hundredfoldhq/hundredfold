@@ -342,3 +342,50 @@ describe("a delegate refused before its engine ever ran", () => {
     expect(again.body.error).not.toContain("send_to_session");
   });
 });
+
+describe("a keyed delegation sent again once its Todo left the caller's department", () => {
+  it("says nothing of the Todo and starts nothing", async () => {
+    const lead = registry.createSession({ engine: "claude", source: "web", sourceRef: "lead:keyed", connector: "web", employee: "lab-lead", prompt: "x" });
+    const db = (await import("../../shared/db.js")).initDb();
+    const send = () => call("/api/delegations", { employee: "lab-dev", task: "Errand that moves away", idempotencyKey: "moved" }, lead.id);
+    db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
+    expect((await send()).status).toBe(500);
+    db.exec("DROP TRIGGER test_no_sessions");
+    const id = db.prepare("SELECT id FROM work_items WHERE body = 'Errand that moves away'").pluck().get() as string;
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(id);
+
+    const again = await send();
+
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(again.body)).not.toContain(id);
+    expect(executeSessions(id)).toHaveLength(0);
+  });
+});
+
+describe("a keyed delegation sent again once its delegate may no longer hold the Todo", () => {
+  it.each([{ intent: undefined }, { intent: "review" }])("is refused before anything is started (intent: $intent)", async ({ intent }) => {
+    const delegateName = `walled-${intent ?? "dev"}`;
+    const task = `Errand of ${delegateName}`;
+    writeDepartmentFile("walled", "name: walled\nscope: dedicated\n");
+    const file = writeEmployeeFile("walled", delegateName, { department: "walled" });
+    refreshOrg();
+    const db = (await import("../../shared/db.js")).initDb();
+    const send = () => call("/api/delegations", { employee: delegateName, task, intent, idempotencyKey: delegateName });
+    db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
+    expect((await send()).status).toBe(500);
+    db.exec("DROP TRIGGER test_no_sessions");
+    const id = db.prepare("SELECT id FROM work_items WHERE body = ?").pluck().get(task) as string;
+    expect(workItems.getWorkItem(id)).toMatchObject({ department: "walled", assignee: delegateName, status: "backlog" });
+    fs.rmSync(file);
+    writeEmployeeFile("platform", delegateName, { department: "platform" });
+    refreshOrg();
+    const before = workItems.getWorkItem(id);
+
+    for (const again of [await send(), await send()]) {
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect(again.body.error).toContain(`${delegateName} is not one`);
+    }
+    expect(registry.listSessions().filter((session) => session.employee === delegateName)).toHaveLength(0);
+    expect(workItems.getWorkItem(id)).toEqual(before);
+  });
+});

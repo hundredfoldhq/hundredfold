@@ -42,6 +42,8 @@ export interface DecisionRow {
   answeredAt: string | null;
   /** The people behind the answer, as `session_people` keeps them (call C85); none for one recorded before they were kept. */
   answeredBehind: string[] | null;
+  /** The session the gateway's token named when it answered, whose private marks go wherever the answer does (FR-078). */
+  answeredMarksOf: string | null;
   deliveredTo: string | null;
   withdrawnReason: DecisionWithdrawReason | null;
   withdrawnAt: string | null;

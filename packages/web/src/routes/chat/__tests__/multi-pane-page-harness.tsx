@@ -57,7 +57,7 @@ const apiMocks = vi.hoisted(() => ({
       claude: { name: 'claude', available: true, defaultModel: 'opus', models: [], supportsPty: true },
     },
   })),
-  getFeatures: vi.fn(async () => ({ notesEnabled: false })),
+  getFeatures: vi.fn(async (): Promise<{ notesEnabled: boolean; memoryEnabled?: boolean }> => ({ notesEnabled: false })),
   getSkills: vi.fn(async () => []),
   getSessionQueue: vi.fn(async () => []),
   getSessionWaits: vi.fn(async (id: string): Promise<SessionWaitsResponse> => ({ sessionId: id, generatedAt: new Date().toISOString(), items: [] })),

@@ -65,17 +65,20 @@ interface Served {
   script?: { takes: number }
   /** By a server, and not by the browser's own tools. */
   really?: boolean
+  /** The path and query the dashboard is open at. */
+  address?: string
 }
 
 type Answer = { contentType: string; headers: Record<string, string>; body: string | Buffer }
 
 /** What is at each address of the stand-in, if anything is. */
-function answers(apps: TestApp[], without: Without, origin: string, slow?: { takes: number }): (at: string) => Promise<Answer | null> {
+function answers(apps: TestApp[], without: Without, origin: string, { script: slow, address = '/' }: Served): (at: string) => Promise<Answer | null> {
+  const dashboard = new URL(address, origin).pathname
   const policy = policies(origin)
   const withPolicy = (value?: string): Record<string, string> => (value ? { 'content-security-policy': value } : {})
   const built = (name: string, contentType: string, value?: string): Answer => ({ contentType, headers: withPolicy(value), body: fs.readFileSync(path.join(BUILT, name)) })
   return async (at) => {
-    if (at === '/') return { contentType: 'text/html', headers: withPolicy(policy.dashboard), body: html(apps) }
+    if (at === dashboard) return { contentType: 'text/html', headers: withPolicy(policy.dashboard), body: html(apps) }
     if (at === '/dashboard.js') return built('dashboard.js', 'text/javascript')
     if (at === '/app-frame.html') return built('app-frame.html', 'text/html', without.policy ? undefined : policy.frame)
     if (at !== '/app-frame.js' || without.script) return null
@@ -109,15 +112,16 @@ async function pretend(page: Page, origin: string, answer: ReturnType<typeof ans
 }
 
 /** Has the stand-in at an address, and returns that. */
-async function standIn(page: Page, apps: TestApp[], without: Without, { at = ORIGIN, script, really }: Served): Promise<string> {
-  if (really) return serve(page, (origin) => answers(apps, without, origin, script))
-  await pretend(page, at, answers(apps, without, at, script))
+async function standIn(page: Page, apps: TestApp[], without: Without, served: Served): Promise<string> {
+  const { at = ORIGIN, really } = served
+  if (really) return serve(page, (origin) => answers(apps, without, origin, served))
+  await pretend(page, at, answers(apps, without, at, served))
   return at
 }
 
 export async function openFramePage(page: Page, apps: TestApp[], without: Without = {}, served: Served = {}): Promise<void> {
   const origin = await standIn(page, apps, without, served)
-  await page.goto(`${origin}/`, { waitUntil: without.wait ? 'commit' : 'load' })
+  await page.goto(`${origin}${served.address ?? '/'}`, { waitUntil: without.wait ? 'commit' : 'load' })
   if (without.wait) await page.waitForFunction(() => 'framePage' in window)
   if (without.script || without.wait) return
   for (const { name } of apps) await expect.poll(() => said(page)).toContain(`${name} loaded`)
