@@ -371,13 +371,14 @@ describe("deleting, restoring and purging", () => {
     for (const [table, columns] of [
       ["human_note_reads", "revision, blocks, at) VALUES (?, 'r', '[]', 'then'"],
       ["human_note_departments", "department) VALUES (?, 'zoo'"],
-      ["human_note_unplaced", "id, person, text, at) VALUES (?, 'zebra', '@operator', 'stripes', 'then'"],
+      ["human_note_unplaced", "id, person, text, typist_known, at) VALUES (?, 'zebra', '@operator', 'stripes', 1, 'then'"],
       ["human_note_replaced", "at, part, data) VALUES (?, 'then', 0, x'00'"],
-    ]) w.h.db.prepare(`INSERT INTO ${table} (note_id, ${columns})`).run(id)
+      ["human_note_copies", "note_id) VALUES (?"],
+    ]) w.h.db.prepare(`INSERT INTO ${table} (${columns.startsWith("note_id") ? "" : "note_id, "}${columns})`).run(id)
     // Every table that keeps something by note is either emptied here or named as kept: a new one fails until it is.
     const byNote = w.h.db.prepare(`SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) p
       WHERE m.type = 'table' AND m.name LIKE 'human\\_note%' ESCAPE '\\' AND p.name = 'note_id' ORDER BY m.name`).pluck().all()
-    const emptied = ["changes", "departments", "docs", "files", "reads", "records", "replaced", "sources", "stops",
+    const emptied = ["changes", "copies", "departments", "docs", "files", "reads", "records", "replaced", "sources", "stops",
       "unplaced", "updates", "uploads", "versions"].map((name) => `human_note_${name}`)
     expect(byNote).toEqual([...emptied, "human_note_people"].sort())
     for (const table of emptied) expect(count(table, id), table).toBeGreaterThan(0)

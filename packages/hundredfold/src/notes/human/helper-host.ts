@@ -46,7 +46,8 @@ export function forkHelper(
   return () => {
     const child = fork(script, [String(cpuMs)], {
       env: environment(),
-      execArgv: [`--max-old-space-size=${heapMb}`],
+      // Reading Markdown makes much that is soon dropped: more room for the new saves collecting it again and again.
+      execArgv: [`--max-old-space-size=${heapMb}`, "--max-semi-space-size=32"],
       serialization: "advanced",
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     })

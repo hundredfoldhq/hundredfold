@@ -10,6 +10,7 @@ import { UNLIMITED } from "../change-record.js"
 import { newAfter } from "../change-shape.js"
 import { parentsRead, placeOf, type ChildRef } from "../change-tree.js"
 import { Places } from "../forward-places.js"
+import { restoreState } from "../restore.js"
 
 const cpu = (): number => {
   const { user, system } = process.cpuUsage()
@@ -136,6 +137,30 @@ describe("recording a very large change", () => {
     const erased = record(doc, () => textOf(doc, "b1").delete(3, LONG.length))
     expect(erased.record.steps[0].cuts).toHaveLength(1)
     expect(pasted.ms + erased.ms).toBeLessThan(500)
+  })
+
+  /** A text of `count` short words, and the change that makes every other five characters of it bold. */
+  function formatted(count: number) {
+    const doc = note(1, () => "word ".repeat(2 * count))
+    const plain = Y.encodeStateAsUpdate(doc)
+    const bold = Array.from({ length: count }, () => [{ retain: 5, attributes: { bold: true } }, { retain: 5 }]).flat()
+    return { doc, plain, made: record(doc, () => textOf(doc, "b0").applyDelta(bold)).record }
+  }
+
+  it("takes formatting off many stretches of one text in one pass", { timeout: 60_000 }, () => {
+    const { doc, made } = formatted(10_000)
+    const from = cpu()
+    expect(undoChange(doc, made, [], {}).exact).toBe(true)
+    expect(cpu() - from).toBeLessThan(6_000)
+    expect(textOf(doc, "b0").toDelta()).toHaveLength(1)
+  })
+
+  it("restores a text without the formatting of many stretches in one pass", { timeout: 60_000 }, () => {
+    const { doc, plain } = formatted(20_000)
+    const from = cpu()
+    doc.transact(() => restoreState(doc, plain))
+    expect(cpu() - from).toBeLessThan(6_000)
+    expect(textOf(doc, "b0").toDelta()).toHaveLength(1)
   })
 
   it("splits 4,000 paragraphs at once", () => {

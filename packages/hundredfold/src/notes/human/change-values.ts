@@ -364,7 +364,7 @@ export function insertTexts(text: Y.Text, lots: [index: number, items: Inserted]
   const delta: object[] = []
   let at = 0
   for (const [index, items] of lots) {
-    // With no attributes given, Yjs reads a plain object, whose own properties it takes for marks of those names.
+    // No marks, said outright: what stands between is left as it is.
     if (index > at) delta.push({ retain: index - at, attributes: bare({}) })
     append(delta, inserting(items))
     at = index + items.reduce((sum, { value }) => sum + (typeof value === "string" ? value.length : 1), 0)
@@ -373,6 +373,24 @@ export function insertTexts(text: Y.Text, lots: [index: number, items: Inserted]
 }
 
 export const insertText = (text: Y.Text, index: number, items: Inserted): void => insertTexts(text, [[index, items]])
+
+export interface Formatting {
+  at: number
+  length: number
+  attributes: Attributes
+}
+
+/** Formats each of `stretches`, which do not overlap. In one pass, for the reason `insertTexts` is. */
+export function formatTexts(text: Y.Text, stretches: Formatting[]): void {
+  const delta: object[] = []
+  let done = 0
+  for (const { at, length, attributes } of [...stretches].sort((a, b) => a.at - b.at)) {
+    if (at > done) delta.push({ retain: at - done, attributes: bare({}) })
+    delta.push({ retain: length, attributes: bare(attributes) })
+    done = at + length
+  }
+  if (delta.length) text.applyDelta(delta)
+}
 
 /** Where each stretch of `snap` is in what was built of it, the two being cut at different places. */
 function linkRuns(runs: Run[], made: Sequence, link: (from: UnitId, to: UnitId, length: number) => void): void {

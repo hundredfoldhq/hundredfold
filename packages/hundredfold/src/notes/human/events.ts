@@ -11,7 +11,16 @@ export const HUMAN_NOTES_CHANGED = "human-notes:changed"
 
 export type NoteAction = "made" | "updated" | "deleted" | "restored" | "purged"
 
+const watchers = new Set<(id: string) => void>()
+
+/** Told of every note that has changed, before anybody else is, so that an open page of it is judged again at once. */
+export function onNoteChanged(watch: (id: string) => void): () => void {
+  watchers.add(watch)
+  return () => void watchers.delete(watch)
+}
+
 export function tellNoteChanged(emit: GatewayEmit, id: string, action: NoteAction, had: readonly string[] = []): void {
+  for (const watch of watchers) watch(id)
   // `gone` is for the feeds alone: who is told that the note is gone, if they may no longer read it.
   emit(HUMAN_NOTES_CHANGED, { id, action, ...(had.length > 0 ? { gone: had } : {}) })
 }

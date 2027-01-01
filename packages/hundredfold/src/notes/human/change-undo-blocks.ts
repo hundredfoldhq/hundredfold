@@ -367,7 +367,7 @@ function placeIn(context: UndoContext, lists: Map<string, string[]>, parent: str
 
 /** Puts each block back, in turn. Those that go side by side are listed together (`addRefs`). */
 function putBack(context: UndoContext, going: Placement[], homes: Map<string, string>): void {
-  // Each list as it will be once the run in hand is written, read once however many go back into it.
+  // Each list as it will be once the run in hand is written.
   const lists = new Map<string, string[]>()
   let run: Run | undefined
   const write = (): void => {

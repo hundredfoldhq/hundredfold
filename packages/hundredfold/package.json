@@ -52,8 +52,9 @@
     "form-data": "^4.0.6",
     "fractional-indexing": "^3.2.0",
     "js-yaml": "^4.3.0",
+    "lib0": "^0.2.121",
     "lodash": "^4.18.0",
-    "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-gfm": "^3.1.0",
     "mdast-util-math": "^3.0.0",
     "micromark-extension-gfm": "^3.0.0",
@@ -68,6 +69,7 @@
     "sharp": "^0.35.0",
     "uuid": "^11.1.1",
     "ws": "^8.21.1",
+    "y-protocols": "^1.0.7",
     "yaml": "2.9.0",
     "yjs": "^13.6.33",
     "zod": "^4.4.3"

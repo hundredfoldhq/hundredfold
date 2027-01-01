@@ -1103,3 +1103,60 @@ describe("an undo of a change that took out what it had put in", () => {
     expect(left).toContainEqual({ block: "a", what: "back" })
   })
 })
+
+describe("blocks put back side by side", () => {
+  const paragraphs = (...made: string[]) => made.map((id) => block("affine:paragraph", id))
+  const remove = (doc: Y.Doc, parent: string, id: string): void => {
+    const list = (doc.getMap("blocks").get(parent) as Y.Map<unknown>).get("sys:children") as Y.Array<string>
+    list.delete(list.toArray().indexOf(id), 1)
+    doc.getMap("blocks").delete(id)
+  }
+
+  it("lists each in its own note, where its place follows on from one in another", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["one", "two"]),
+      block("affine:note", "one", ["a", "b", "c"]),
+      block("affine:note", "two", ["d", "e", "f"]),
+      ...paragraphs("a", "b", "c", "d", "e", "f"),
+    )
+    const setType = (value: string): void => void (doc.getMap("blocks").get("a") as Y.Map<unknown>).set("prop:type", value)
+    // `b` was second in its note and `f` third in the other. With a setting of the change's set again since, what it
+    // altered is not put back as it was.
+    const record = recorded(doc, () => { remove(doc, "one", "b"); remove(doc, "two", "f"); setType("quote") })
+    const later = recorded(doc, () => setType("h1"))
+    expect(undoChange(doc, record, [later], {})).toMatchObject({ exact: false, left: [{ block: "a", what: "setting" }] })
+    expect([listed(doc, "one"), listed(doc, "two")]).toEqual([["a", "b", "c"], ["d", "e", "f"]])
+  })
+
+  it("keeps their order where one whose note has gone joins them at the end of another", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["one", "two"]),
+      block("affine:note", "one", ["a", "b"]),
+      block("affine:note", "two", ["c"]),
+      ...paragraphs("a", "b", "c"),
+    )
+    const record = recorded(doc, () => { remove(doc, "one", "b"); remove(doc, "two", "c") })
+    const later = recorded(doc, () => remove(doc, "page", "two"))
+    expect(undoChange(doc, record, [later], {}).left).toEqual([{ block: "c", what: "moved" }])
+    expect(listed(doc, "one")).toEqual(["a", "b", "c"])
+  })
+})
+
+describe("formatting taken back by the rules", () => {
+  it("comes off the words it is on, where those stand apart in one text", () => {
+    const text = new Y.Text("one two three")
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", ["a"]),
+      block("affine:paragraph", "a", [], { text }),
+    )
+    const record = recorded(doc, () => {
+      text.format(0, 3, { bold: true })
+      text.format(8, 5, { bold: true })
+    })
+    // Something typed there since.
+    const later = recorded(doc, () => text.insert(5, "!"))
+    expect(undoChange(doc, record, [later], {}).exact).toBe(false)
+    expect(text.toDelta()).toEqual([{ insert: "one t!wo three" }])
+  })
+})

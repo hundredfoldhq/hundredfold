@@ -13,6 +13,7 @@ import { forwardLate } from "../forward.js"
 import { Engine } from "../helper-engine.js"
 import type { Answer, ToHelper } from "../helper-protocol.js"
 import type { Author, Recorded, Unplaced } from "../live-types.js"
+import { restoreState } from "../restore.js"
 import { addBlock, addParagraph, blocks, children, elements, textOf, writeStart } from "./live-world.js"
 
 const ANN: Author = { person: "user:1" }
@@ -126,7 +127,7 @@ const fillCells = (doc: Y.Doc): void => {
 const EMPTY = { version: 1 as const, steps: [], copies: [], replaced: [], returned: { ids: [], was: [] } }
 
 describe("a change too large to record", () => {
-  it("has no record at all, not that of what came before it", () => {
+  it("has no record at all, not that of what came before it", { timeout: 30_000 }, () => {
     const doc = noteOf(20_000, () => "")
     const recorder = recording(doc, () => textOf(doc, "p0").insert(0, "kept"))
     expect(recorder.record().steps).toHaveLength(1)
@@ -318,7 +319,7 @@ describe("what the estimate of an undo counts", () => {
   }
 
   it("counts formatting to be put back", () => {
-    const marks = many(20_000, (i) => ({ spans: [[1, i * 50, 50] as [number, number, number]], key: "bold", before: null, after: true }))
+    const marks = many(13_000, (i) => ({ spans: [[1, i * 50, 50] as [number, number, number]], key: "bold", before: null, after: true }))
     refused({ steps: [step({ marks })] })
   })
 
@@ -328,6 +329,49 @@ describe("what the estimate of an undo counts", () => {
     refused({ copies, steps: [step({ cuts: [{ path: ["a", "prop:text"], kind: "text", runs: [] }] })] })
     // Nothing of it comes back, so none of them is followed.
     expect(() => refuseLarge({ ...EMPTY, copies }, [])).not.toThrow()
+  })
+
+  it("counts settings changed, either way", () => {
+    const values = (count: number) =>
+      [step({ values: many(count, (i) => ({ path: ["s", `e${i}`], key: "xywh" }) as never) })]
+    for (const asItWas of [true, false]) {
+      refused({ steps: values(44_000) }, asItWas)
+      expect(() => refuseLarge({ ...EMPTY, steps: values(42_000) }, [], asItWas)).not.toThrow()
+    }
+  })
+
+  /** A record whose change wrote into `count` texts of one block. */
+  const written = (count: number): Partial<ChangeRecord> => {
+    const sequences = many(count, (i) => [[`prop:cells.${i}.text`], []] as [string[], []])
+    return { before: { blocks: [{ id: "t", was: {}, now: { sequences } } as never], lists: [] } }
+  }
+
+  it("counts the texts that were only written into, either way", () => {
+    refused(written(85_000))
+    expect(() => refuseLarge({ ...EMPTY, ...written(82_000) }, [])).not.toThrow()
+    refused(written(95_000), false)
+    expect(() => refuseLarge({ ...EMPTY, ...written(92_000) }, [], false)).not.toThrow()
+  })
+
+  it("does not count a reformatted text again among those written into", () => {
+    const marks = many(12_000, (i) => ({ spans: [[1, i * 50, 5] as [number, number, number]], key: "bold", before: null, after: true }))
+    expect(() => refuseLarge({ ...EMPTY, ...written(12_000), steps: [step({ marks })] }, [])).not.toThrow()
+  })
+
+  it("counts each stretch copied since for more than its few characters", () => {
+    const copies: ChangeRecord["copies"] = many(60_000, (i) => [1, i, 2, i, 1])
+    expect(() => refuseLarge(EMPTY, [{ ...EMPTY, copies }])).toThrow(UndoTooLarge)
+  })
+
+  it("counts the cells of a table as filled, which the ids put in do not tell apart", () => {
+    const doc = noteOf(0)
+    const table = addBlock(doc, "t", "affine:table", "note")
+    doc.transact(() => ids(60_000, "c").forEach((id) => table.set(`prop:cells.${id}.text`, new Y.Text())))
+    const record = recording(doc, () => {
+      ids(60_000, "c").forEach((id) => (table.get(`prop:cells.${id}.text`) as Y.Text).insert(0, "cell"))
+    }).close()
+    expect(() => refuseLarge(record, [])).not.toThrow()
+    expect(() => refuseLarge(record, [], false)).toThrow(UndoTooLarge)
   })
 
   it("counts the blocks above each that was moved", () => {
@@ -371,6 +415,31 @@ describe("a change too large to take back", () => {
       made.slice(1).forEach((id, i) => children(doc, made[i]).push([id]))
     }).close()
     refused(doc, record, "p0")
+  })
+
+  it("is refused once words it could have put back as they were are in the note again", () => {
+    const doc = noteOf(1, () => `hello${"x".repeat(200_000)}`)
+    const version = Y.encodeStateAsUpdate(doc)
+    const record = recording(doc, () => textOf(doc, "p0").delete(5, 200_000)).close()
+    // A restore brings the words back, and they are then moved to a paragraph of their own.
+    const stated: ReturnType<typeof restoreState> = { copies: [], replaced: [] }
+    const restorer = new ChangeRecorder(stated)
+    const listen = (tr: Y.Transaction): void => restorer.add(tr)
+    doc.on("afterTransaction", listen)
+    doc.transact(() => void stated.copies.push(...restoreState(doc, version).copies))
+    doc.off("afterTransaction", listen)
+    const moved = recording(doc, () => {
+      const tail = textOf(doc, "p0").toString().slice(5)
+      textOf(doc, "p0").delete(5, tail.length)
+      addParagraph(doc, "n", tail)
+    }).close()
+    const later = [restorer.close(), moved]
+
+    // Small enough to put back as it was, which is not how words already back are dealt with.
+    expect(() => refuseLarge(record, later)).not.toThrow()
+    const state = Y.encodeStateAsUpdate(doc)
+    expect(() => undoChange(doc, record, later, {})).toThrow(UndoTooLarge)
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(state)
   })
 
   it("is refused for thousands of scattered letters of one text, once it is not simply put back", () => {

@@ -37,7 +37,7 @@ async function lateTyping(): Promise<{ note: LiveNote; page: Page }> {
   return { note, page }
 }
 
-const offered = (note: LiveNote): string[] => note.unplaced(PERSON, yes)!.map((one) => one.text)
+const offered = (note: LiveNote): string[] => note.unplaced(PERSON, yes, "")!.map((one) => one.text)
 
 /** As the editor splits: what is after the cut leaves the block and is written again in a new one. */
 const splitAt = (at: number) => (doc: Y.Doc): void => doc.transact(() => {
