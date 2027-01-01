@@ -61,7 +61,7 @@ describe("a session named with the gateway's token", () => {
     for (const target of [messaged, later, renamed, filed]) expect(notesOf(db, target), target).toEqual([note]);
   });
 
-  it("starts a chat that no title model is sent, named or proven", async () => {
+  it("starts a marked chat that no title model is sent, named or proven", async () => {
     const proven = {
       [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: sender,
       [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sender),
@@ -73,8 +73,8 @@ describe("a session named with the gateway's token", () => {
       return { marks: notesOf(db, reply.body.id), titled: startTitleGeneration.mock.calls.length };
     };
     for (const headers of [named, proven]) expect(await start(headers)).toEqual({ marks: [note], titled: 0 });
-    // The same call from a chat that has read no note is titled, so the case above is the mark's doing.
-    expect(await start({ [identity.NAMED_SESSION_HEADER]: chat() })).toEqual({ marks: [], titled: 1 });
+    // The operator's own start is titled, so the count above is not one that can never rise.
+    expect(await start({})).toEqual({ marks: [], titled: 1 });
   });
 
   it("marks who it rewrites a waiting or a queued message for", async () => {

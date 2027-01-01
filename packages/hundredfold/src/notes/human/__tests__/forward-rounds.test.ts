@@ -242,10 +242,16 @@ function forgetLinks(round: Round, moved: string[]): void {
 function modelReplacedLate(round: Round, id: string, target: string, kind: Kind, saw: string): void {
   const { model } = round
   const entries = model.get(id)!
-  // Somebody erased a letter of it meanwhile: the copy still has it, and no link can be told.
-  const missed = [...saw].some((c) => entries.some((entry) => entry.c === c && entry.erased))
   const unseen = entries.filter((entry) => !saw.includes(entry.c) && !entry.erased)
-  const linked = !missed && (saw.length > 0 || kind === "turn")
+  // An empty block turned is known by its place; joined away, it says nothing of where its words would go. Nor does one
+  // of which every letter the sender saw has been erased: none can be read, to tell that the copy is of them.
+  const linked = saw.length ? entries.some((entry) => saw.includes(entry.c) && !entry.erased) : kind === "turn"
+  // A letter somebody erased meanwhile is back with the copy, and its erasure has been heard.
+  for (const entry of entries) {
+    if (!saw.includes(entry.c) || !entry.erased) continue
+    entry.erased = false
+    round.unlinked.add(entry.c)
+  }
   model.delete(id)
   if (linked) {
     if (kind === "turn") {
@@ -308,14 +314,17 @@ function openRound(seed: number): Round & { rng: Random } {
   return { rng, world, gateway: openGateway(world), model, renamed: new Map(), joined: new Map(), queues, sent: new Set(), made: new Map(world.people.map((person) => [person, [] as Held[]])), lost: new Set(), unlinked: new Set(), saw: new Map(), had: new Map(), unwanted: new Set(), log: [] }
 }
 
-/** Each character typed stands after all its typist saw to its left and before all they saw to its right. */
-function disordered(texts: string[], saw: Round["saw"]): string {
+/**
+ * Each character typed stands after all its typist saw to its left and before all they saw to its right. Not of a letter
+ * that a late copy brought back after it was erased: nothing says any more that it is the same.
+ */
+function disordered(texts: string[], { saw, unlinked }: Round): string {
   let wrong = ""
   for (const text of texts) {
     for (let at = 0; at < text.length; at++) {
       const [before, after] = saw.get(text[at]) ?? ["", ""]
-      const early = [...before].some((c) => text.indexOf(c) > at)
-      const late = [...after].some((c) => text.includes(c) && text.indexOf(c) < at)
+      const early = [...before].some((c) => !unlinked.has(c) && text.indexOf(c) > at)
+      const late = [...after].some((c) => !unlinked.has(c) && text.includes(c) && text.indexOf(c) < at)
       if (early || late) wrong += text[at]
     }
   }
@@ -376,7 +385,7 @@ function judgeBlocks(round: Round, final: ReturnType<typeof read>, shown: string
     if (content(want, seeded) !== content(got, seeded)) problems.push(`block ${id}: want ${JSON.stringify(want)} got ${JSON.stringify(got)}`)
   }
   const texts = [...final.blocks.values()].map((block) => (block.text ?? []).map((char) => char.c).join(""))
-  const wrong = disordered(texts, round.saw)
+  const wrong = disordered(texts, round)
   if (wrong) problems.push(`out of order ${wrong}`)
   const reported = reportedIn(round)
   const unreported = [...round.lost].filter((c) => !reported.includes(c) && expected.includes(c))
