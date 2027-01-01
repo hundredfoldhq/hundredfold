@@ -5,7 +5,10 @@
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { ChangeRecorder, NotRecorded, undoChange, UndoTooLarge, type ChangeRecord } from "../changes.js"
+import { refuseLarge } from "../change-cost.js"
 import { LIMITS } from "../change-record.js"
+import type { Step } from "../change-types.js"
+import { insertText } from "../change-values.js"
 import { forwardLate } from "../forward.js"
 import { Engine } from "../helper-engine.js"
 import type { Answer, ToHelper } from "../helper-protocol.js"
@@ -120,7 +123,7 @@ const fillCells = (doc: Y.Doc): void => {
   }
 }
 
-const EMPTY = { version: 1, steps: [], copies: [], replaced: [], returned: { ids: [], was: [] } }
+const EMPTY = { version: 1 as const, steps: [], copies: [], replaced: [], returned: { ids: [], was: [] } }
 
 describe("a change too large to record", () => {
   it("has no record at all, not that of what came before it", () => {
@@ -302,6 +305,52 @@ describe("an ordinary large act", () => {
     const redone = undoChange(doc, undone.record, [], {})
     expect(redone.exact).toBe(true)
     expect(shown(doc)).toEqual(after)
+  })
+})
+
+// Each by a record that holds little but the one thing, so that leaving it out of the count is noticed.
+describe("what the estimate of an undo counts", () => {
+  const step = (held: Partial<Step>): Step =>
+    ({ oneAction: true, removed: [], added: [], moves: [], values: [], cuts: [], puts: [], elements: [], marks: [], ...held })
+  const many = <T>(count: number, one: (i: number) => T): T[] => Array.from({ length: count }, (_, i) => one(i))
+  const refused = (record: Partial<ChangeRecord>, asItWas = true): void => {
+    expect(() => refuseLarge({ ...EMPTY, ...record }, [], asItWas)).toThrow(UndoTooLarge)
+  }
+
+  it("counts formatting to be put back", () => {
+    const marks = many(20_000, (i) => ({ spans: [[1, i * 50, 50] as [number, number, number]], key: "bold", before: null, after: true }))
+    refused({ steps: [step({ marks })] })
+  })
+
+  it("counts the change's own copies, by the rules and where something comes back to stand for them", () => {
+    const copies: ChangeRecord["copies"] = [[1, 0, 2, 0, 700_000]]
+    refused({ copies }, false)
+    refused({ copies, steps: [step({ cuts: [{ path: ["a", "prop:text"], kind: "text", runs: [] }] })] })
+    // Nothing of it comes back, so none of them is followed.
+    expect(() => refuseLarge({ ...EMPTY, copies }, [])).not.toThrow()
+  })
+
+  it("counts the blocks above each that was moved", () => {
+    const up = many(1_600, (i) => `above${i}`)
+    refused({ steps: [step({ moves: many(1_500, (i) => ({ id: `b${i}`, up })) })] })
+  })
+
+  it("counts what the change made", () => {
+    const entries = many(9, (i) => [`prop:${i}`, { kind: "json" as const, value: i }])
+    const added = many(30_000, (i) => ({ id: `b${i}`, snap: { kind: "map" as const, entries }, up: [] }))
+    refused({ steps: [step({ added: added as never })] })
+  })
+
+  it("puts marks named like an object's own properties back beside what it leaves alone", () => {
+    const doc = new Y.Doc()
+    const text = doc.getText("t")
+    text.insert(0, "abcd", { constructor: true } as unknown as object)
+    insertText(text, 2, [{ value: "X", attributes: {} }])
+    expect(text.toDelta()).toEqual([
+      { insert: "ab", attributes: { constructor: true } },
+      { insert: "X" },
+      { insert: "cd", attributes: { constructor: true } },
+    ])
   })
 })
 
