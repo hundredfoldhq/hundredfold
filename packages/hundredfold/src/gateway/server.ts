@@ -113,6 +113,7 @@ import { armHundredfoldAttachGate, holdForBootAttachArm } from "../mcp/attachmen
 import { createUnclaimedStopSync } from "./external-turns.js";
 import { claudeSpendLedger } from "./claude-spend-ledger.js";
 import { pickEncoding, isCompressibleExt, compressBuffer, compressStream, type Encoding } from "./compress.js";
+import { appFrameHeaders } from "./app-frame-page.js";
 import { MIME_TYPES } from "./static-mime.js";
 import { attachPtyWebSocket } from "./pty-ws.js";
 import { createShellTerminalEngine } from "../terminals/shell-engine.js";
@@ -276,7 +277,11 @@ export function serveStatic(
   const ext = path.extname(resolved);
   const contentType = MIME_TYPES[ext] || "application/octet-stream";
   const enc = isCompressibleExt(ext) ? pickEncoding(req.headers["accept-encoding"]) : null;
-  const headers: Record<string, string> = { "Content-Type": contentType, "Cache-Control": cacheControl };
+  const headers: Record<string, string> = {
+    "Content-Type": contentType,
+    "Cache-Control": cacheControl,
+    ...appFrameHeaders(webDir, resolved, req),
+  };
   if (enc) {
     headers["Content-Encoding"] = enc;
     headers["Vary"] = "Accept-Encoding";
