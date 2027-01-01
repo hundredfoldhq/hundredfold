@@ -23,10 +23,11 @@ describe("tone tags", () => {
     ["It broke. [tone:sad] I'm sorry.", "It broke. I'm sorry."],
     ["It broke.[tone:sad] I'm sorry.", "It broke. I'm sorry."],
     ["[tone:happy]\n\nIt worked.", "It worked."],
-    ["One.\n\n[Tone: Angry] Two.\n- [tone:sad] three", "One.\n\nTwo.\n- three"],
+    ["One.\n\n[tone:angry] Two.\n- [tone:sad] three", "One.\n\nTwo.\n- three"],
     ["**[tone:happy] Done**", "**Done**"],
     ["[tone:happy][tone:sad] Both.", "Both."],
-    ["An invented one: [tone:excited] wow.", "An invented one: wow."],
+    ["`npm test`[tone:happy] ok", "`npm test` ok"],
+    ["```\ncode\n```\n[tone:happy] Done.", "```\ncode\n```\nDone."],
   ];
 
   it("come out of the text wherever they stand, however it is streamed", () => {
@@ -37,7 +38,11 @@ describe("tone tags", () => {
   });
 
   it("leave alone what is not a tag, a tag being written about, and one never finished", () => {
-    for (const text of ["a [tone] b", "[to do] list", "x[t", "see [this](url)", "Write `[tone:happy]` first.", "```\n[tone:sad] x\n```\nEnd", "cut off [tone:hap"]) {
+    for (const text of [
+      "a [tone] b", "[to do] list", "x[t", "see [this](url)", "Write `[tone:happy]` first.", "Use `say [tone:sad] bye` here.", "Use ``a ` [tone:sad] b`` here.",
+      "```\n[tone:sad] x\n```\nEnd", "~~~\n```\n[tone:sad] x\n~~~\nEnd", "cut off [tone:hap", "Subject: Hello\n[Tone: formal] Dear team,",
+      "Template: [Tone: Friendly] [Audience: devs]", "[tone:formal] [Tone:happy] [tone: happy]",
+    ]) {
       expect(withoutToneTags(text)).toBe(text);
       for (const size of [1, 4]) expect(stream(text, size).shown).toBe(text);
     }

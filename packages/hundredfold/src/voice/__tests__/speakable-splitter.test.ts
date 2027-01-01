@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SpeakableSplitter, speakableSentence } from "../speakable-splitter.js";
+import { SpeakableSplitter, speakableSentence, takeTone } from "../speakable-splitter.js";
+import { isTone } from "../../shared/tone-tags.js";
 
 /** Feed a reply in pieces of `size` characters and collect everything spoken. */
 function speak(text: string, size: number): string[] {
@@ -73,5 +74,32 @@ describe("SpeakableSplitter", () => {
     splitter.push("Half a sent");
     splitter.reset();
     expect(splitter.flush()).toEqual([]);
+  });
+});
+
+describe("a tone in the text", () => {
+  /** Each sentence spoken of a reply with `<tone>` where its tone deltas came, as `tone: words`. */
+  function toned(reply: string, size: number): string[] {
+    const splitter = new SpeakableSplitter();
+    const out: string[] = [];
+    for (const piece of reply.split(/<(\w+)>/)) {
+      if (isTone(piece)) splitter.tone(piece);
+      else for (let i = 0; i < piece.length; i += size) out.push(...splitter.push(piece.slice(i, i + size)));
+    }
+    return [...out, ...splitter.flush()].map(takeTone).map(({ tone, text }) => (tone ? `${tone}: ${text}` : text));
+  }
+
+  it.each<[what: string, reply: string, spoken: string[]]>([
+    ["a code fence", "The fix.\n<happy>```js\nconst a = 1;\n```\nAll passed. Merge it.", ["The fix.", "All passed.", "Merge it."]],
+    ["a table row", "<sad>| a | b |\nDone.", ["Done."]],
+    ["a numbered item", "<happy>1. First one.\n2. <sad>Second one.", ["happy: First one.", "sad: Second one."]],
+    ["a bullet", "<happy>- First one.\n- <sad>Second one.\n", ["happy: First one.", "sad: Second one."]],
+    ["a heading", "<happy># Results\nFine.", ["happy: Results", "Fine."]],
+    ["a full stop with no space", "It broke.<sad> I'm sorry. Really.", ["It broke.", "sad: I'm sorry.", "Really."]],
+    ["a line of its own", "It is done.\n\n<happy>\nAll passed! Good.", ["It is done.", "happy: All passed!", "Good."]],
+    ["the middle of a sentence", "It is <happy>done. Good.", ["happy: It is done.", "Good."]],
+    ["the end of the reply", "It is done. <happy>", ["It is done."]],
+  ])("is given to the right words when it comes before or at %s", (_what, reply, spoken) => {
+    for (const size of [1, 3, reply.length]) expect(toned(reply, size)).toEqual(spoken);
   });
 });

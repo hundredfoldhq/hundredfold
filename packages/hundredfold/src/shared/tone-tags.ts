@@ -11,11 +11,34 @@ export type Tone = (typeof TONES)[number];
 
 export const isTone = (name: string): name is Tone => (TONES as readonly string[]).includes(name);
 
-const TAG = /\[tone: ?([a-z]{1,20}) ?\]/i;
-/** The end of a chunk that may be the start of a tag. */
-const OPENING = /\[(?:t(?:o(?:n(?:e(?:: ?[a-z]{0,20} ?)?)?)?)?)?$/i;
+/** Only what the model is told to write, letter for letter: every chat goes through here, and "[Tone: formal]" is somebody's text. */
+const TAGS = TONES.map((tone) => `[tone:${tone}]`);
+const TAG = new RegExp(`\\[tone:(${TONES.join("|")})\\]`);
+
+/** Where a chunk ends in what may be the start of a tag, or its length. */
+function openingAt(text: string): number {
+  const at = text.lastIndexOf("[");
+  return at !== -1 && TAGS.some((tag) => tag.startsWith(text.slice(at))) ? at : text.length;
+}
+
+/** Whether these marks, in order, leave one open: each opens, or closes the same one before it. */
+function leavesOpen(marks: Iterable<string>): boolean {
+  let open = "";
+  for (const mark of marks) {
+    if (!open) open = mark;
+    else if (open === mark) open = "";
+  }
+  return open !== "";
+}
+
+/** Whether what comes after `text` is in a code block, or in code on its last line. */
+function endsInCode(text: string): boolean {
+  const fences = Array.from(text.matchAll(/^[ \t]*(```|~~~)/gm), (match) => match[1]!);
+  const ticks = text.slice(text.lastIndexOf("\n") + 1).match(/`+/g) ?? [];
+  return leavesOpen(fences) || leavesOpen(ticks);
+}
 /** A tag straight after one of these leaves the space behind it, or two words would join. */
-const ENDS_WORD = /[\p{L}\p{N}.,!?;:…)\]]$/u;
+const ENDS_WORD = /[\p{L}\p{N}.,!?;:…)\]`]$/u;
 
 type Piece = { type: "text" | "tone"; content: string };
 
@@ -31,16 +54,17 @@ class ToneTagFilter {
     let text = this.held + chunk;
     for (let tag = TAG.exec(text); tag; tag = TAG.exec(text)) {
       this.show(text.slice(0, tag.index), out);
-      if (this.inCode()) this.show(tag[0], out);
+      // A tag in code is being written about, not used.
+      if (endsInCode(this.shown)) this.show(tag[0], out);
       else {
         this.afterTag = true;
-        out.push({ type: "tone", content: tag[1]!.toLowerCase() });
+        out.push({ type: "tone", content: tag[1]! });
       }
       text = text.slice(tag.index + tag[0].length);
     }
-    const opening = OPENING.exec(text);
-    this.held = opening ? opening[0] : "";
-    this.show(opening ? text.slice(0, opening.index) : text, out);
+    const opening = openingAt(text);
+    this.held = text.slice(opening);
+    this.show(text.slice(0, opening), out);
     return out;
   }
 
@@ -61,11 +85,6 @@ class ToneTagFilter {
     if (!rest) return;
     this.shown += rest;
     out.push({ type: "text", content: rest });
-  }
-
-  /** A tag in code is being written about, not used. */
-  private inCode(): boolean {
-    return this.shown.endsWith("`") || (this.shown.match(/^[ \t]*```/gm)?.length ?? 0) % 2 === 1;
   }
 }
 

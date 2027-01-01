@@ -22,8 +22,8 @@ export async function runTimed(engine: TimedEngine, opts: EngineRunOpts): Promis
   const startedAt = Date.now();
   // A held session's turn is held to the gateway's own tools however it is reached (sessions/held/central.ts).
   const shown = hidingToneTags(opts);
-  const result = (await runIfHeld(engine.name, shown.opts, (held) => engine.run(held))) ?? (await engine.run(shown.opts));
-  shown.finish();
+  const run = async (): Promise<EngineResult> => (await runIfHeld(engine.name, shown.opts, (held) => engine.run(held))) ?? (await engine.run(shown.opts));
+  const result = await run().finally(shown.finish);
   if (result.result) result.result = withoutToneTags(result.result);
   result.runMs = Math.max(0, Date.now() - startedAt);
   if (login) result.login = login;

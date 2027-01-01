@@ -84,15 +84,15 @@ class StreamResampler:
 
 
 class Leveller:
-    """Brings speech to one loudness as it is made. Ming speaks with an emotion up to 12 dB quieter than without one, which
-    next to plain sentences sounds like someone stepping away from the microphone."""
+    """Brings speech to one loudness as it is made. With an emotion Ming speaks anything from 12 dB quieter to 8 dB louder
+    than without one, which next to plain sentences sounds like someone walking about the microphone."""
 
-    # Until there is enough speech to measure, take it to be as much quieter as it is on average, with this much weight.
-    FRAME, PRIOR_FRAMES, PRIOR_GAIN, MAX_GAIN, PEAK = 882, 10, 1.5, 4.0, 0.95
+    # Until there is enough speech to measure, take it to be as loud as it should be, with this much weight.
+    FRAME, PRIOR_FRAMES, MIN_GAIN, MAX_GAIN, PEAK = 882, 3, 0.25, 4.0, 0.95
 
     def __init__(self, target: float) -> None:
         self.target, self.gain = target, None
-        self.energy, self.frames, self.loudest = (target / self.PRIOR_GAIN) ** 2 * self.PRIOR_FRAMES, self.PRIOR_FRAMES, 0.0
+        self.energy, self.frames, self.loudest = target**2 * self.PRIOR_FRAMES, self.PRIOR_FRAMES, 0.0
 
     @classmethod
     def voiced(cls, audio: torch.Tensor, loudest: float = 0.0) -> torch.Tensor:
@@ -106,10 +106,14 @@ class Leveller:
             self.loudest = max(self.loudest, power.max().item())
             self.energy, self.frames = self.energy + power.sum().item(), self.frames + power.numel()
         ceiling = self.PEAK / max(audio.abs().max().item(), 1e-4)
-        gain = min(max(self.target / (self.energy / self.frames) ** 0.5, 1.0), self.MAX_GAIN, ceiling)
-        start = gain if self.gain is None else min(self.gain, ceiling)
+        gain = min(max(self.target / (self.energy / self.frames) ** 0.5, self.MIN_GAIN), self.MAX_GAIN, ceiling)
+        start = gain if self.gain is None else self.gain
         self.gain = gain
-        return audio * torch.linspace(start, gain, audio.numel())
+        # Down at once, as a word gets loud, over 5 ms so that it does not click; up over the whole chunk.
+        ramp = torch.full((audio.numel(),), gain)
+        length = min(audio.numel(), 220) if gain < start else audio.numel()
+        ramp[:length] = torch.linspace(start, gain, length)
+        return audio * ramp
 
 
 def pcm16(audio: torch.Tensor) -> bytes:

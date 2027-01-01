@@ -36,6 +36,13 @@ describe("runTimed", () => {
     expect(shown).toEqual(["text:Well. ", "tone:happy", "text:It works. ", "text:["]);
   });
 
+  it("lets go of text held back as a possible tag when the run throws", async () => {
+    const shown: string[] = [];
+    const engine = { run: async ({ onStream }: EngineRunOpts): Promise<EngineResult> => { onStream?.({ type: "text", content: "See [t" }); throw new Error("gone"); } };
+    await expect(runTimed(engine, { ...opts, onStream: ({ content }) => shown.push(content) })).rejects.toThrow("gone");
+    expect(shown.join("")).toBe("See [t");
+  });
+
   it("times only the call: time spent before it is not in it", async () => {
     vi.useFakeTimers();
     try {
