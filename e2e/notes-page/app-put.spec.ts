@@ -9,9 +9,9 @@ import { ID, open, standIn, type Sample } from './notes-page'
 
 const APPS = [{ id: 'seed-box' }, { id: 'rain-log', name: 'Rain log', hasPage: false, hasPanel: true, icon: { svg: true } }, { id: 'old-one', name: 'Old one', enabled: false }]
 
-async function note(browser: Browser, { at, ...sample }: Partial<Sample> & { at?: number } = {}) {
+async function note(browser: Browser, { at, source, ...sample }: Partial<Sample> & { at?: number; source?: string } = {}) {
   const { context, page } = await open(browser)
-  await serveApps(page, APPS)
+  await serveApps(page, APPS, source)
   await page.route('**/api/apps/*/icon.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>' }))
   const gateway = await standIn(page, sample)
   if (at !== undefined) putApp(gateway, {}, at)
@@ -118,14 +118,16 @@ test('a note that can only be read takes none', async ({ browser }) => {
   await context.close()
 })
 
-test('the / menu has the apps last, puts one below the line, and in place of an empty one', async ({ browser }) => {
+test('the / menu has the apps before the dates, puts one below the line, and in place of an empty one', async ({ browser }) => {
   const { context, page, gateway, tab } = await note(browser)
   const before = order(gateway)
   await tab.getByText('Ask about the water butt.').click()
   await page.keyboard.press('End')
   await page.keyboard.type(' /')
   const groups = page.locator('.slash-menu-group-name')
-  await expect(groups.last()).toHaveText('Your apps')
+  const named = await groups.allTextContents()
+  expect(named.indexOf('Your apps')).toBe(named.indexOf('Content & Media') + 1)
+  expect(named.indexOf('Date')).toBeGreaterThan(named.indexOf('Your apps'))
   const entry = (name: string) => page.locator('.slash-menu').getByText(name, { exact: true })
   await expect(entry('Rain log')).toHaveCount(1)
   await expect(entry('Old one')).toHaveCount(0)
@@ -185,6 +187,26 @@ test('a selected block goes up and down by the keys, an app as well, each one st
     await expect.poll(() => order(gateway), words).toEqual(before)
   }
   await context.close()
+})
+
+test('the last card of an app goes on to the foot of its box, and a taller app scrolls', async ({ browser }) => {
+  const cards = (count: number) => `import { Card, React } from '@hundredfold/app'
+const e = React.createElement
+export default () => e('div', { style: { display: 'flex', flexDirection: 'column', gap: 16 } }, Array.from({ length: ${count} }, (_, at) => e(Card, { key: at }, 'Card ' + (at + 1))))`
+  for (const count of [1, 2, 12]) {
+    const { context, tab } = await note(browser, { at: 1, source: cards(count) })
+    const app = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame()
+    await expect(app.getByText(`Card ${count}`, { exact: true })).toBeVisible()
+    const frame = await box(tab.locator('iframe[data-app-frame]'))
+    const last = await box(app.locator('[data-slot=card]').last())
+    if (count < 12) expect(Math.abs(last.y + last.height - frame.y - frame.height), `${count}`).toBeLessThanOrEqual(1)
+    else {
+      expect(last.y).toBeGreaterThan(frame.y + frame.height)
+      await app.locator('[data-slot=card]').last().scrollIntoViewIfNeeded()
+      expect((await box(app.locator('[data-slot=card]').last())).y).toBeLessThan(frame.y + frame.height)
+    }
+    await context.close()
+  }
 })
 
 test('an app an agent writes in the text runs in the open note by itself, and goes when the agent takes it out', async ({ browser, browserName }) => {

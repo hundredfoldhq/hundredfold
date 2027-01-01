@@ -1,4 +1,4 @@
-/** The apps there are, as the last group of the `/` menu. */
+/** The apps there are, as a group of the `/` menu: after what else goes in a note, and before dates and actions. */
 import { SlashMenuConfigExtension, type SlashMenuActionItem } from '@blocksuite/affine/widgets/slash-menu'
 import { html } from 'lit'
 import { NoteAppsIdentifier, type NoteAppChoice } from './apps'
@@ -15,7 +15,7 @@ const entry = ({ name, place, icon }: NoteAppChoice, at: number): SlashMenuActio
   name,
   description: 'Put this app in the note.',
   icon: html`${pictureOf(icon)}`,
-  group: `9_Your apps@${at}`,
+  group: `5_Your apps@${at}`,
   searchAlias: [place.app, 'app'],
   action: ({ std, model }) => {
     // A line with nothing on it makes way, as for a picture.

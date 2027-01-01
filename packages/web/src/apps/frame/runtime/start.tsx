@@ -37,12 +37,18 @@ function usePath(): string {
   }, () => path)
 }
 
+/**
+ * In a note an app has a box of a set height, which its last card fills, so that its ground goes on to the foot of the box. One
+ * that is all there is has the box's corners.
+ */
+const IN_NOTE = '[&>:has(>[data-slot=card]:last-child)]:grow [&>[data-slot=card]:last-child]:grow [&>*>[data-slot=card]:last-child]:grow [&>[data-slot=card]:only-child]:rounded-none [&>*>[data-slot=card]:only-child]:rounded-none'
+
 function View({ load, module }: { load: Load; module: AppModule }) {
   const below = usePath()
   if (load.task.kind !== 'view') return null
   const part = load.task.part
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className={`flex min-h-0 flex-1 flex-col ${load.inNote ? IN_NOTE : ''}`}>
       <AppBody appId={load.appId} part={part} path={below} loaded={{ module }} name={load.name} />
     </div>
   )

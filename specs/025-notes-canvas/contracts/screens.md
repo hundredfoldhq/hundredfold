@@ -149,7 +149,7 @@ the help uses. On the canvas the same line is the first in More.
 | --- | --- |
 | Drag its sidebar icon between two lines | A line shows where it will go |
 | Drag it onto the canvas | It goes where it is let go, and is selected |
-| Type `/` and its name | It goes below that line, or in its place where nothing else is on it. Apps are the last group of the menu, **Your apps** |
+| Type `/` and its name | It goes below that line, or in its place where nothing else is on it. Apps are a group of the menu, **Your apps**, before the dates |
 | Drag it near the side or lower edge of the note, or onto the tabs | It opens beside the note, or as a tab, as today |
 
 **When it is not running**, the same frame and bar, with one line in the middle:
