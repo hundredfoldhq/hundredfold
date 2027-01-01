@@ -19,7 +19,7 @@ import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalSenderRefusal } from "../calendar/privacy/personal-employees.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { mayNameSession } from "./private-session-gate.js";
-import { behindOfComment, readerOfComment, starterOfComment } from "./starter.js";
+import { behindOfComment, markedWriterOf, readerOfComment, starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -64,6 +64,11 @@ export interface CommentWake {
 /** A comment's author as an agent should read them: a board member as "<name> (board member)", never as the operator. */
 function authorLabel(comment: WorkItemComment): string {
   return isMemberIdentity(comment.author) ? heldAuthorLabel(initDb(), comment.sessionId) ?? memberLabel(comment.author) : comment.author;
+}
+
+/** The session that wrote the comment, when one did, which is what may be written into is judged by; and whose private marks go with its words. */
+function writerOf(comment: WorkItemComment): { from: WorkItemComment["sessionId"]; wordsOf?: string } {
+  return { from: comment.sessionId, wordsOf: markedWriterOf(initDb(), comment) };
 }
 
 /** Whether the operator wrote the comment. The remote MCP connector is the operator's own door, though its comments carry its session. */
@@ -177,7 +182,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     userId: commentAccountOf(comment),
     by: starterOfComment(initDb(), comment),
     behind: behindOfComment(initDb(), comment),
-    from: comment.sessionId,
+    ...writerOf(comment),
     sourceAttempt: `mention:${comment.id}`,
     silencedFor: (session: Session) => silencedByDetachment(comment, session),
     deliveryKind: "todo-mention",
@@ -311,7 +316,7 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
     sourceAttempt: `reply:${comment.id}`,
     deliveryKind: comment.authorKind === "employee" ? "todo-agent-reply" : "todo-reply",
     behind: behindOfComment(initDb(), comment),
-    from: comment.sessionId,
+    ...writerOf(comment),
     message: replyPrompt(item, comment),
     displayMessage: `💬 ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
   }, comment.authorKind === "employee" ? MAX_AGENT_REPLIES_PER_TODO : undefined);
@@ -330,6 +335,21 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
   return outcome === "delivered";
 }
 
+/** A reply that could not be written is said on the thread, as a mention or a tag is. */
+function replyOrSayWhy(item: WorkItem, comment: WorkItemComment, session: Session): boolean {
+  try {
+    return deliverReply(item, comment, session);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    logger.warn(`Todo ${comment.workItemId}: could not deliver the reply for comment ${comment.id}: ${why}`);
+    addComment({
+      workItemId: item.id, parentCommentId: comment.id, author: "hundredfold", authorKind: "system",
+      body: `**Reply not delivered.** ${why}`, idempotencyKey: `reply-failed:${comment.id}`,
+    });
+    return false;
+  }
+}
+
 /** The reply to a session's comment, delivered where it may be: a personal employee's own reply into a chat with somebody else behind it is not, and the thread says why. */
 function repliedTo(item: WorkItem, comment: WorkItemComment, answered: Session | undefined, wakes: readonly CommentWake[]): CommentWake | undefined {
   if (!answered || wakes.some((wake) => wake.sessionId === answered.id)) return undefined;
@@ -341,7 +361,7 @@ function repliedTo(item: WorkItem, comment: WorkItemComment, answered: Session |
     });
     return undefined;
   }
-  return deliverReply(item, comment, answered) ? { employee: answered.employee ?? null, sessionId: answered.id, kind: "reply", started: false } : undefined;
+  return replyOrSayWhy(item, comment, answered) ? { employee: answered.employee ?? null, sessionId: answered.id, kind: "reply", started: false } : undefined;
 }
 
 export function routeTodoComment(context: ApiContext, comment: WorkItemComment): CommentWake[] {

@@ -327,7 +327,7 @@ import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
-import { namedSessionOf, withNamedSession } from "./named-session.js";
+import { marksSessionOf, namedSessionOf, withNamedSession } from "./named-session.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -712,7 +712,10 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
     return undefined;
   }
-  if (identity.kind === "operator") return { kind: 'operator', origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
+  if (identity.kind === "operator") {
+    const named = identity.namedSession;
+    return { kind: 'operator', origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]), ...(named ? { namedSession: named } : {}) };
+  }
   const session = getSession(identity.callerId);
   if (!session) {
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
@@ -1363,9 +1366,11 @@ function workItemCommentAuthor(caller: WorkItemCaller): { author: string; author
 }
 
 /** The session a comment came from, from the verified caller identity — the
- *  agent never supplies it. The operator's own surface has none. */
-function workItemCommentSession(caller: WorkItemCaller): { sessionId?: string } {
-  return caller.kind === 'session' ? { sessionId: caller.callerId } : {};
+ *  agent never supplies it. The operator's own surface has none; a session named
+ *  beside the gateway's token writes nothing as itself, and its marks go with it. */
+function workItemCommentSession(caller: WorkItemCaller): { sessionId?: string; marksOf?: string } {
+  if (caller.kind === 'session') return { sessionId: caller.callerId };
+  return caller.namedSession ? { marksOf: caller.namedSession } : {};
 }
 
 /** The account an operator-surface comment is written under: the signed-in owner, or the forwarded proxy identity when
@@ -3483,8 +3488,10 @@ export async function handleApiRequest(
       const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id), starterOfCaller(initDb(), req, context, caller));
       if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
       if (verdict.kind === "later") {
-        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId,
-          caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined);
+        const scheduled = scheduleDispatch(item, verdict, {
+          by: workItemActor(caller), userId: requesterUserId, marksOf: caller.kind === "operator" ? caller.namedSession : undefined,
+          person: caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined,
+        });
         emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
         return json(res, scheduled);
       }
@@ -3493,6 +3500,8 @@ export async function handleApiRequest(
       const press = itemForPress(item);
       const started = startTodoDispatcher(press.item, context, {
         actor: workItemActor(caller),
+        // The chat started carries the pressing session's private marks (FR-078).
+        wordsOf: marksSessionOf(caller),
         // Who is behind the press: a person's own employee is started only for that person or their other employees (call C83).
         by: starterOfCaller(initDb(), req, context, caller),
         behind: behindCaller(initDb(), req, context, caller),
@@ -4503,10 +4512,11 @@ export async function handleApiRequest(
         session = handOver(delegationCaller, () => {
           const created = createDelegate();
           if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
+          // The brief's own marks, in the write that stores it: a chat that cannot carry them is not made.
+          recordMarks(initDb(), created.id, project.boards);
+          new FileAccess(requestVisibility(req, context)).markGiven(attachments, created.id);
           return created;
         }, (created) => [created.id]);
-        recordMarks(initDb(), session.id, project.boards);
-        new FileAccess(requestVisibility(req, context)).markGiven(attachments, session.id);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
         rehomeAttachmentsToSession(attachments, session.id);

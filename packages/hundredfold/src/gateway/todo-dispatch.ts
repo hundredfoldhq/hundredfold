@@ -1,7 +1,6 @@
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { heldCreatorLabel } from "./held/annotation.js";
 import { projectBrief } from "./project-brief.js";
-import { recordMarks } from "../calendar/privacy/marks.js";
 import { dispatchRefusal, dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { BOARD_ONLY, employeeStanding, NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
@@ -33,6 +32,7 @@ import { TODO_DISPATCHER_NAME } from "./system-employees.js";
 import { takeDispatchClaim, TODO_ALREADY_EXECUTING, type RouteTodoClaim } from "./todo-claim.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import { wakeEmployeeOnTodo } from "./todo-employee-session.js";
+import { storeMarked } from "./hand-over.js";
 import { dispatchAssigneeMeta, todoDispatcherSessionKey } from "./work-item-authority.js";
 import type { ApiContext } from "./api.js";
 
@@ -89,7 +89,7 @@ export interface StartTodoDispatcherOptions {
   by?: Starter;
   /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
   behind?: Behind;
-  /** The session whose words the brief of a person's own employee carries: its private marks go with them (FR-078). */
+  /** The session whose words the start carries: its private marks go with them, to whichever chat is started or told (FR-078). */
   wordsOf?: string;
   /** Who asked for the start (`operator`, `session:<id>`, `board-walk`), recorded
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
@@ -249,11 +249,13 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   };
 }
 
-function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind">): Session {
+function createDispatcherSession(
+  item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind" | "wordsOf">,
+): Session {
   const { transportMeta, userId, behind } = opts;
   const sessionKey = todoDispatcherSessionKey(item.id);
   const pin: AccountPin = plan.boost ?? pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
-  const session = createSession({
+  const session = storeMarked({ wordsOf: opts.wordsOf, boards: plan.boards }, () => createSession({
     // The assignee as pressed binds the Dispatcher, whatever happens to the Todo while it routes.
     transportMeta: metaWithAccountPick({ ...transportMeta, ...dispatchAssigneeMeta(item) }, pin),
     ...(pin.claudeConfigDir ? { claudeConfigDir: pin.claudeConfigDir } : {}),
@@ -271,8 +273,7 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     prompt: plan.prompt,
     title: `Dispatch ${item.id}`,
     portalName: context.getConfig().portal?.portalName,
-  });
-  recordMarks(initDb(), session.id, plan.boards);
+  }), (made) => made.id);
   recordRequester(initDb(), session.id, dispatchRequester(item));
   chargeAccountStart(pin);
   return session;
@@ -348,13 +349,13 @@ function personalPrompt(item: WorkItem, project: readonly string[], suffix: stri
 
 /** The wake that starts a person's own employee on the Todo. */
 function personalWake(
-  item: WorkItem, employee: Employee, project: readonly string[], opts: StartTodoDispatcherOptions,
+  item: WorkItem, employee: Employee, project: ReturnType<typeof projectBrief>, opts: StartTodoDispatcherOptions,
 ): Parameters<typeof wakeEmployeeOnTodo>[1] {
   return {
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
     ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
-    sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch", ...(opts.wordsOf ? { wordsOf: opts.wordsOf } : {}),
-    message: personalPrompt(item, project, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
+    sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch", ...(opts.wordsOf ? { wordsOf: opts.wordsOf } : {}), boards: project.boards,
+    message: personalPrompt(item, project.paragraphs, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };
 }
 
@@ -383,7 +384,7 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
   const project = projectBrief(item.id);
   let woke: ReturnType<typeof wakeEmployeeOnTodo>;
   try {
-    woke = wakeEmployeeOnTodo(context, personalWake(item, employee, project.paragraphs, opts));
+    woke = wakeEmployeeOnTodo(context, personalWake(item, employee, project, opts));
   } catch (error) {
     // A wake that could not be written started nothing: the next try is not refused for this one's claim.
     claimed.claim.release();
@@ -394,8 +395,6 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
     return { ok: false, status: 409, body: { error: woke.error, workItemId: item.id } };
   }
   claimed.claim.bind(woke.session.id);
-  // Before its first turn: nothing has been awaited since the brief was claimed for delivery.
-  recordMarks(initDb(), woke.session.id, project.boards);
   // A session this Todo already had as a consultation (a mention woke it) becomes its executor: Dispatch gave it the work.
   becomeExecutor(item, woke.session, opts.actor, opts.actorSessionId);
   try {
@@ -455,7 +454,14 @@ export function startTodoDispatcher(
   if (!planned.ok) return planned.result;
   const { plan } = planned;
 
-  const session = createDispatcherSession(item, plan, context, opts);
+  let session: Session;
+  try {
+    session = createDispatcherSession(item, plan, context, opts);
+  } catch (error) {
+    // A session that could not be written started nothing: the next try is not refused for this one's claim.
+    plan.claim.release();
+    throw error;
+  }
   insertMessage(session.id, "user", plan.prompt);
   recordMessageEvent(session.id, incomingKindOf("user", undefined, "system"));
   try {
