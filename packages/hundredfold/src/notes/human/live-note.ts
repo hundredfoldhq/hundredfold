@@ -11,7 +11,7 @@ import type { DrawnVersion, NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
 import { fileKey } from "./file-sources.js"
 import { filesNow } from "./files.js"
-import { addVersion, endChange, endStale, newId, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
+import { addVersion, endChange, endStale, newId, reportsOf, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
 import { GUARD, type Guard } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
 import type { Applied, Arrival, Author, Listener, Refusal, Unplaced, WriteKind } from "./live-types.js"
@@ -129,7 +129,7 @@ export class Note {
   private tail: Promise<unknown> = Promise.resolve()
   protected readonly unwritten: Unwritten
   /** Words reported as put nowhere, for their typist to take back. */
-  private readonly reported = new Reported()
+  protected readonly reported = new Reported()
   protected readonly waiting = new Waiting()
   protected readonly open: OpenChanges
   /** Changes that are over, by id, whose end is not written yet. */
@@ -258,6 +258,7 @@ export class Note {
       throw new Refused("closed")
     }
     this.loadedIn = generation
+    if (!this.everLoaded) this.reported.load(reportsOf(this.shared.db, this.id))
     this.everLoaded = true
     this.reloadBy = undefined
     // Discarded while it was being loaded.
@@ -555,7 +556,7 @@ export class Note {
   }
 
   /** Holds what was accepted until it is written. */
-  private accept(made: Uint8Array[], by: string | undefined, committed?: () => void, rows?: Rows): void {
+  protected accept(made: Uint8Array[], by: string | undefined, committed?: () => void, rows?: Rows): void {
     const seq = ++this.seq
     this.unwritten.add({ made, by, seq, committed, ...rows })
     this.version.changed ||= made.length > 0
@@ -717,7 +718,7 @@ export class Note {
     let change = ""
     const result = await this.send<"apply">(() => ({
       kind: "apply", update, by, change: (change = this.open.idFor(by)), oneAction: how.oneAction ?? false,
-      watch: how.oneAction ? this.reported.watched(nameOf(by)) : undefined,
+      watch: this.reported.watched(nameOf(by)),
       room: this.room(person, how.from), heavy: this.loadMs > NEAR_LOAD_MS, words,
     }), person)
     if (this.gone) throw new Refused("gone")
@@ -753,7 +754,7 @@ export class Note {
     const late = result.late.flatMap((part) => part.made)
     const history = this.historyOf(result, by, change)
     let unplaced = result.unplaced.map((item) => ({ ...item, id: newId() }))
-    const retracted = this.reported.retract(nameOf(by), result.removed ?? [])
+    const retracted = this.reported.retract(nameOf(by), result.removed, result.found)
     this.reported.add(unplaced, nameOf)
     const before = this.stateVector
     if (!result.made.length && !late.length && !history.length && !unplaced.length && !retracted.length) {

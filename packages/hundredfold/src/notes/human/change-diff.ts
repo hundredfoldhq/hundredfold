@@ -1,8 +1,9 @@
 /** Reads what one closing transaction did to a note. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Cut, GoneText, Mark, Path, Snap, Span, Step, UnitId } from "./change-types.js"
+import type { Cut, GoneText, Mark, Path, Snap, Step, UnitId } from "./change-types.js"
 import type { TextRun } from "./change-match.js"
+import { orderOf } from "./kept-order.js"
 import {
   addSpan,
   append,
@@ -380,23 +381,6 @@ function homeOf(blocks: Blocks, struct: Y.Item): { block: string; path: string[]
   return item?.parentSub ? { block: item.parentSub, path } : null
 }
 
-/** The ids of `type` in their order, and which of them were gone before `tr` took the text out. */
-function orderOf(type: Y.Text, tr: Y.Transaction): Pick<GoneText, "order" | "erased"> {
-  const order: Span[] = []
-  const erased: [number, number][] = []
-  let at = 0
-  for (let one: Y.Item | null = type._start; one; one = one.right) {
-    addSpan(order, [one.id.client, one.id.clock], one.length)
-    if (one.deleted && !Y.isDeleted(tr.deleteSet, one.id)) {
-      const last = erased.at(-1)
-      if (last && last[0] + last[1] === at) last[1] += one.length
-      else erased.push([at, one.length])
-    }
-    at += one.length
-  }
-  return erased.length ? { order, erased } : { order }
-}
-
 /** The order of the ids in each text `tr` took out of the note. Read before Yjs drops it, as the rest is. */
 export function removedTexts(blocks: Blocks, tr: Y.Transaction): GoneText[] {
   const gone: GoneText[] = []
@@ -406,7 +390,7 @@ export function removedTexts(blocks: Blocks, tr: Y.Transaction): GoneText[] {
     // An empty one too: its id is all that says where words typed into it were going.
     if (!(type instanceof Y.Text)) return
     const home = homeOf(blocks, struct)
-    if (home) gone.push({ ...home, text: [struct.id.client, struct.id.clock], ...orderOf(type, tr) })
+    if (home) gone.push({ ...home, text: [struct.id.client, struct.id.clock], ...orderOf(type, (item) => item.deleted && !Y.isDeleted(tr.deleteSet, item.id)) })
   })
   return gone
 }
