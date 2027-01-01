@@ -158,6 +158,8 @@ async function onAPhone(browser: Browser, desk: Page, theme: string) {
   await tabOf(page).getByRole('button', { name: 'Show as canvas' }).tap()
   await expect(tabOf(page).getByText('View only on a phone')).toBeVisible()
   await expect(bar(page).getByRole('button')).toHaveCount(3)
+  // Nor does the bar above offer to undo what cannot have been done.
+  await expect(tabOf(page).getByRole('button', { name: 'Undo' })).toHaveCount(0)
   const card = page.getByText('Seeds to order.')
   await expect(card).toBeAttached()
   await bar(page).getByRole('button', { name: 'Fit everything' }).tap()

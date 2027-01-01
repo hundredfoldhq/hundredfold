@@ -72,7 +72,12 @@ function chooser(std: BlockStdScope, shape: () => ShapeKind): (tool: CanvasTool)
     select: () => tool.setTool(DefaultTool),
     hand: () => tool.setTool(PanTool, { panning: false }),
     card: () => tool.setTool(NoteTool, { childFlavour: 'affine:paragraph', childType: 'text', tip: 'Card' }),
-    shape: () => tool.setTool(ShapeTool, { shapeName: shape() as ShapeName }),
+    shape: () => {
+      tool.setTool(ShapeTool, { shapeName: shape() as ShapeName })
+      // The outline of what would be drawn follows the pointer, and stands in the corner until it has been here.
+      const { x, y } = tool.lastMouseViewPos$.peek()
+      if (!x && !y) tool.get(ShapeTool).clearOverlay()
+    },
     arrow: () => tool.setTool(ConnectorTool, { mode: ConnectorMode.Curve }),
     pen: () => tool.setTool(BrushTool),
     eraser: () => tool.setTool(EraserTool),

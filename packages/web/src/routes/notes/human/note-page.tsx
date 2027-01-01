@@ -194,7 +194,8 @@ function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) 
       </nav>
       <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{status}</span>
       <NotePeople people={link.people} you={link.you} />
-      <NoteUndoRedo editor={editor} />
+      {/* The canvas has its own, in its bar, and on a phone nothing to undo. */}
+      <NoteUndoRedo editor={canvas ? null : editor} />
       {/* Share goes after this once it has its dialog. */}
       <Button variant="ghost" size="icon-lg" aria-label={canvas ? "Show as page" : "Show as canvas"} aria-pressed={canvas} className="shrink-0 text-[var(--text-tertiary)]" onClick={onCanvas}>
         {canvas ? <FileText size={18} aria-hidden /> : <Shapes size={18} aria-hidden />}

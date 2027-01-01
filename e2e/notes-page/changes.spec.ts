@@ -119,6 +119,8 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   const page = first.page
   await first.context.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
   employ(first.chat)
+  // The theme is read as the app starts.
+  await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
   await sidebar(page).getByRole('button', { name: 'New note' }).click()
   await ready(page)
