@@ -1,0 +1,250 @@
+// A person's note in its own tab (specs/025-notes-canvas, contracts/screens.md "A human note"): its words first, from an
+// ordinary request, then the editor in the same place.
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { createPortal } from "react-dom"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "react-router-dom"
+import { Button } from "@/components/ui/button"
+import { useShellSection } from "@/components/shell/shell-section"
+import { TabHostContext } from "@/components/shell/tabs/tab-state"
+import { ChevronLeft } from "@/components/ui/icon"
+import { ApiError } from "@/lib/api"
+import type { NoteEditor } from "@/lib/notes-editor"
+import { markInput } from "@/lib/notes-live/input-marks"
+import { raiseNotice } from "@/lib/notices"
+import { noteHref } from "../note-address"
+import { useIsDark, useNotesShell } from "../note-shell"
+import { NoteUnavailable } from "../note-unavailable"
+import { HUMAN_NOTES_KEY } from "../people"
+import { NoteUndoRedo } from "../undo-redo"
+import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
+import { EditorHost } from "./editor-host"
+import { NoteMessages, savingLine } from "./messages"
+import { NoteOffers } from "./offers"
+import type { NoteSession, SessionView } from "./session"
+import { holdNote } from "./sessions"
+import { NoteTitle, useDocTitle } from "./title"
+import { NOTE_COLUMN, NoteWords } from "./words"
+
+const NOT_AVAILABLE = "This note is not available."
+const NOT_OPENED = "This note could not be opened."
+
+export interface NotePageProps {
+  id: string
+  tabId: string
+}
+
+function useSession(id: string): NoteSession | null {
+  const [session, setSession] = useState<NoteSession | null>(null)
+  useEffect(() => {
+    const { session, release } = holdNote(id)
+    setSession(session)
+    return release
+  }, [id])
+  return session?.noteId === id ? session : null
+}
+
+function useOpened(id: string) {
+  // Kept no longer than it is looked at: the text of a note is not left lying about.
+  return useQuery({ queryKey: [...HUMAN_NOTES_KEY, id], queryFn: () => openNote(id), gcTime: 0, retry: (count, error) => !(error instanceof ApiError) && count < 2 })
+}
+
+type Opened = ReturnType<typeof useOpened>
+
+export default function HumanNotePage({ id, tabId }: NotePageProps) {
+  const session = useSession(id)
+  const opened = useOpened(id)
+  if (!session) return <NoteUnavailable>Opening note…</NoteUnavailable>
+  return <Held id={id} tabId={tabId} session={session} opened={opened} />
+}
+
+/** A page with no note on it: why, what can be done, and any words that would be lost. */
+function Gone({ session, view, children, action }: { session: NoteSession; view: SessionView; children: ReactNode; action?: ReactNode }) {
+  const { showList } = useNotesShell()
+  return (
+    <div className="flex h-full min-w-0 flex-1 flex-col">
+      <div className="px-4 pt-3 empty:hidden">
+        <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
+      </div>
+      <NoteUnavailable onShowList={showList} action={action}>{children}</NoteUnavailable>
+    </div>
+  )
+}
+
+function Deleted({ id, session, view }: { id: string; session: NoteSession; view: SessionView }) {
+  const client = useQueryClient()
+  const restore = useMutation({
+    mutationFn: () => restoreNote(id),
+    // A new connection, since the last one was closed on the note.
+    onSuccess: () => {
+      session.again()
+      return client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+    },
+  })
+  return (
+    <Gone session={session} view={view} action={<Button disabled={restore.isPending} onClick={() => restore.mutate()}>Restore</Button>}>
+      {restore.isError ? "The note was not restored. Try again." : "This note is deleted."}
+    </Gone>
+  )
+}
+
+/** Why there is no note to draw, or null where there is one. */
+function without(id: string, session: NoteSession, view: SessionView, opened: Opened): ReactNode {
+  const note = opened.data?.note
+  const end = view.link.end
+  if ((end === "deleted" || note?.deletedAt) && note?.role === "owner") return <Deleted id={id} session={session} view={view} />
+  const why = goneBecause(view, opened)
+  return why ? <Gone session={session} view={view}>{why}</Gone> : null
+}
+
+function goneBecause(view: SessionView, opened: Opened): string | undefined {
+  const end = view.link.end
+  if (end === "denied") return "This note is no longer shared with you."
+  if (end === "deleted" || opened.data?.note.deletedAt) return "This note has been deleted."
+  if (end === "signed-out") return "You're signed out. Sign in again to go on."
+  if (opened.error instanceof ApiError && opened.error.status === 404) return NOT_AVAILABLE
+  if (opened.data || view.link.synced) return undefined
+  return opened.isError ? NOT_OPENED : "Opening note…"
+}
+
+function Held({ id, tabId, session, opened }: NotePageProps & { session: NoteSession; opened: Opened }) {
+  const view = useSyncExternalStore(session.subscribe, () => session.snapshot)
+  useEffect(() => markInput(session.actions), [session])
+  const gone = without(id, session, view, opened)
+  return gone ?? <Note id={id} tabId={tabId} session={session} view={view} data={opened.data} />
+}
+
+/** The copy of a note that takes no new writer, opened in its own tab. */
+function useCopy(id: string) {
+  const navigate = useNavigate()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => copyNote(id),
+    onSuccess: ({ note }) => {
+      void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+      void navigate(noteHref({ kind: "human", id: note.id }))
+    },
+    onError: () => raiseNotice({ key: "note-copy", level: "error", title: "The note was not copied. Try again." }),
+  })
+}
+
+interface NoteProps extends NotePageProps {
+  session: NoteSession
+  view: SessionView
+  data: OpenedNote | undefined
+}
+
+/** The folder it is in, or whose it is. */
+function where(data: OpenedNote | undefined): string {
+  if (!data) return ""
+  if (data.note.role !== "owner") return data.note.owner ? `Shared by ${data.note.owner.name}` : "Shared with you"
+  return ["My notes", ...data.note.folder.split("/").filter(Boolean)].join(" / ")
+}
+
+function Bar({ view, data, editor, waiting }: { view: SessionView; data: OpenedNote | undefined; editor: NoteEditor | null; waiting: number }) {
+  const { stacked } = useNotesShell()
+  const shell = useShellSection()
+  const navigate = useNavigate()
+  return (
+    <div className="flex min-h-11 items-center gap-2 px-3">
+      {stacked && (
+        <Button variant="ghost" size="sm" onClick={() => { void navigate(shell?.addressOf("/notes") ?? "/notes") }}>
+          <ChevronLeft size={18} aria-hidden />Notes
+        </Button>
+      )}
+      <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
+      <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{savingLine(view.link, waiting)}</span>
+      {/* Who else is here (T037). */}
+      <div data-note-presence />
+      <NoteUndoRedo editor={editor} />
+    </div>
+  )
+}
+
+/** Composed text a screen going away has yet to write is written while the editor still stands. */
+function useFinishing(session: NoteSession, editor: NoteEditor | null): void {
+  useEffect(() => (editor ? session.onFinish(() => editor.finish()) : undefined), [session, editor])
+}
+
+/** True once the editor has something to draw and may be asked to. */
+const editable = (view: SessionView): boolean => view.link.synced && view.link.end !== "new-app"
+
+function useTitle(view: SessionView, data: OpenedNote | undefined): string {
+  return useDocTitle(view.doc) ?? data?.note.title ?? ""
+}
+
+function Note({ id, tabId, session, view, data }: NoteProps) {
+  const host = useContext(TabHostContext)
+  const dark = useIsDark()
+  const [editor, setEditor] = useState<NoteEditor | null>(null)
+  const [drawn, setDrawn] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const words = useRef<HTMLDivElement>(null)
+  const header = useMemo(() => {
+    const element = document.createElement("div")
+    element.className = `${NOTE_COLUMN} pb-2 pt-4`
+    return element
+  }, [])
+  const copy = useCopy(id)
+  useFinishing(session, editor)
+  const title = useTitle(view, data)
+  const readOnly = view.link.edit === false || view.link.status === "ended"
+  const write = drawn && !readOnly ? editor : null
+  // Typing in a note keeps its tab, as sending in a chat does.
+  const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
+  const titleField = (
+    <NoteTitle
+      value={title}
+      onChange={write ? (next) => { keep(); write.setTitle(next) } : undefined}
+      onUndo={() => editor?.undo()}
+      onRedo={() => editor?.redo()}
+    />
+  )
+  const live = editable(view) && !failed
+  return (
+    <div data-note-tab={id} data-note-ready={drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
+      <Bar view={view} data={data} editor={drawn ? editor : null} waiting={session.files.waiting} />
+      <div data-note-messages className="flex flex-col gap-2 px-3 pb-2 empty:hidden">
+        <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => copy.mutate()} copying={copy.isPending} />
+        <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
+        {failed && <NoteFailed />}
+      </div>
+      <div className="relative min-h-0 flex-1" onBeforeInput={keep}>
+        {live && (
+          <EditorHost
+            key={view.doc.clientID}
+            doc={view.doc}
+            readOnly={readOnly}
+            dark={dark}
+            files={session.files}
+            header={header}
+            onUnplaced={session.unplaced}
+            onEditor={(next) => { setEditor(next); if (!next) setDrawn(false) }}
+            scrolledTo={() => words.current?.scrollTop ?? 0}
+            onDrawn={() => setDrawn(true)}
+            onFailed={() => setFailed(true)}
+          />
+        )}
+        {live && createPortal(<div className="pl-[9px]">{titleField}</div>, header)}
+        {!(live && drawn) && (
+          <div ref={words} data-note-words className="absolute inset-0 overflow-y-auto">
+            <div className={`${NOTE_COLUMN} pb-2 pt-4`}>
+              <div className="pl-[9px]">{live ? <NoteTitle value={title} /> : titleField}</div>
+            </div>
+            <div className={`${NOTE_COLUMN} pb-10`}>
+              <NoteWords markdown={data?.markdown ?? ""} />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function NoteFailed() {
+  return (
+    <p role="alert" className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+      The editor could not be loaded. <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>Reload</Button>
+    </p>
+  )
+}

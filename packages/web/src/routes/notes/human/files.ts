@@ -1,0 +1,71 @@
+// A note's pictures and files, for the editor: fetched from the gateway and sent to it, and held in memory only.
+import type { BlobSource } from "@blocksuite/affine/sync"
+import { fetchFile, sendFile } from "./api"
+
+/** One somebody else has just put in may be refused until the gateway has it on the note's list (T031). */
+const AGAIN_AFTER_MS = [1000, 3000, 8000, 20_000]
+
+export interface NoteFiles extends BlobSource {
+  /** Files put in here that the gateway has not got. */
+  readonly waiting: number
+  /** Sends what is waiting again. */
+  retry(): void
+}
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+export function noteFiles(noteId: string, changed: (failed?: string) => void): NoteFiles {
+  const held = new Map<string, Blob>()
+  const unsent = new Set<string>()
+  const sending = new Set<string>()
+
+  async function send(key: string): Promise<void> {
+    if (sending.has(key)) return
+    sending.add(key)
+    const answer = await sendFile(noteId, held.get(key)!).catch(() => null)
+    sending.delete(key)
+    // Refused for what it is, so that sending it again would not help.
+    const refused = answer && [400, 404, 413].includes(answer.status)
+    if (answer?.ok || refused) unsent.delete(key)
+    changed(answer?.ok ? undefined : refused && answer.status === 413 ? "A file may be 25 MB at most." : "A file was not saved.")
+  }
+
+  async function fetched(key: string): Promise<Blob | null> {
+    for (const after of [0, ...AGAIN_AFTER_MS]) {
+      await wait(after)
+      const answer = await fetchFile(noteId, key).catch(() => null)
+      if (answer?.ok) return answer.blob()
+      if (answer && answer.status !== 404) return null
+    }
+    return null
+  }
+
+  return {
+    name: "gateway",
+    readonly: false,
+    get waiting() {
+      return unsent.size
+    },
+    async get(key) {
+      const here = held.get(key)
+      if (here) return here
+      const blob = await fetched(key)
+      if (blob) held.set(key, blob)
+      return blob
+    },
+    async set(key, value) {
+      held.set(key, value)
+      unsent.add(key)
+      changed()
+      void send(key)
+      return key
+    },
+    async delete() {},
+    async list() {
+      return [...held.keys()]
+    },
+    retry() {
+      for (const key of unsent) void send(key)
+    },
+  }
+}

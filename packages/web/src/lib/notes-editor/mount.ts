@@ -12,6 +12,8 @@ import { installPdfPolyfills } from '@/lib/pdf/polyfills'
 import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
+import type { BlobSource } from '@blocksuite/affine/sync'
+import { keepCaret } from './caret'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
@@ -33,6 +35,10 @@ export interface NoteEditorOptions {
    * into another, or the note was locked. They are in the note nowhere, so the screen has to offer them.
    */
   onUnplaced?(words: string): void
+  /** Where the note's pictures and files are kept. Without it they stay in memory. */
+  files?: BlobSource
+  /** Shown above the page, and scrolled with it: the screen's title. Not used on the canvas. */
+  header?: HTMLElement
 }
 
 export interface NoteEditor {
@@ -47,6 +53,10 @@ export interface NoteEditor {
   canRedo(): boolean
   /** Told whenever either answer may have changed. Returns what stops the telling. */
   onHistory(listener: () => void): () => void
+  /** Renames the note, as one step of the history. A read-only note keeps its title. */
+  setTitle(title: string): void
+  /** Writes a word still being composed into the note, ahead of the page being left. */
+  finish(): void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
   unmount(): void
 }
@@ -180,6 +190,22 @@ function historyOf(store: Store, host: HTMLElement, readOnly: boolean, mounted: 
   }
 }
 
+/** Writes the difference alone, so that words somebody else is typing in the title are kept. */
+function retitle(store: Store, next: string): void {
+  const title = (store.root as { props?: { title?: Y.Text | { yText: Y.Text } } } | null)?.props?.title
+  const text = title && 'yText' in title ? title.yText : title
+  if (!text || store.readonly) return
+  const now = text.toString()
+  let start = 0
+  while (start < now.length && start < next.length && now[start] === next[start]) start++
+  let end = 0
+  while (end < now.length - start && end < next.length - start && now[now.length - 1 - end] === next[next.length - 1 - end]) end++
+  store.transact(() => {
+    if (now.length > start + end) text.delete(start, now.length - start - end)
+    if (next.length > start + end) text.insert(start, next.slice(start, next.length - end))
+  })
+}
+
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
@@ -187,7 +213,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   // Before the editor's widgets mount: each looks for it once.
   clipboardOverHttp()
   const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
-  const workspace = openWorkspace(options.doc, storeExtensions)
+  const workspace = openWorkspace(options.doc, storeExtensions, options.files)
   const { store } = workspace
   forgetImageProxy(store)
   store.readonly = options.readOnly
@@ -200,6 +226,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   const releaseStyles = useHeldStyles(themeStyleSheet())
   const { host, container } = frame(mode, options.dark)
   element.append(host)
+  if (options.header && mode === 'page') container.before(options.header)
 
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
   // either here would do it twice, and every tool would then act twice.
@@ -211,10 +238,13 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   render(std, host, container)
 
   const history = historyOf(store, host, options.readOnly, () => mounted)
+  const stopCaret = keepCaret(std, store.history.undoManager)
 
   let mounted = true
   return {
     ...history,
+    setTitle: (title) => { if (mounted) retitle(store, title) },
+    finish: () => writeComposed(options.doc),
     unmount() {
       if (!mounted) return
       mounted = false
@@ -224,6 +254,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       // that happened then.
       host.remove()
       stopUnplaced()
+      stopCaret()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
       releaseStyles()
