@@ -249,8 +249,10 @@ export function useStickToBottom({
         animatingRef.current = false
       }
       const follow = followAfterScroll(dist, prevDist, followRef.current, threshold, climbed)
-      // The arrow waits for the gap — see the note at the top of the file.
-      const showArrow = !shouldFollow(dist, threshold)
+      // A follower's gap closes at the next pin; only a detached reader's is offered the arrow.
+      const showArrow = !follow && !shouldFollow(dist, threshold)
+      // Catching up by hand starts the climb afresh, as a pin does.
+      if (follow && !followRef.current) climbRef.current = 0
       followRef.current = follow
       if (follow) seenCountRef.current = messageCountRef.current
       if (uiRaf.current != null) cancelAnimationFrame(uiRaf.current)

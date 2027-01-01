@@ -229,8 +229,28 @@ describe('useStickToBottom — a few pixels of drift at the bottom', () => {
     page.el.scrollTop -= 3
     page.relayout({ content: 1300 })
     page.deliver()
+    expect(page.view.getByTestId('jump').textContent).toBe('hide')
     act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
     expect(dist(page.el)).toBe(0)
+    expect(page.follows()).toBe(true)
+  })
+
+  it('keeps following when the drift settles back after content has arrived', () => {
+    const page = mount()
+    drift(page, 3)
+    page.relayout({ content: 1500 })
+    drift(page, 2)
+    drift(page, -1)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(page.follows()).toBe(true)
+  })
+
+  it('allows the same drift to a reader who has just scrolled back down', () => {
+    const page = mount()
+    drift(page, 300)
+    drift(page, -270)
+    drift(page, 1)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
     expect(page.follows()).toBe(true)
   })
 

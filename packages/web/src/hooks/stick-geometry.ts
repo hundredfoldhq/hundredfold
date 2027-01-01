@@ -34,10 +34,12 @@ export function shouldFollow(distance: number, threshold: number = STICK_THRESHO
  *
  * Releasing it takes more than `DETACH_SLOP_PX` of `climbed`, the reader's own
  * upward travel since the last pin. The gap alone would not do: it also holds
- * whatever content arrived in between.
+ * whatever content arrived in between, so a follower who has climbed no further
+ * than that keeps following whichever way the gap went.
  */
 export function followAfterScroll(dist: number, prevDist: number, following: boolean, threshold: number, climbed: number): boolean {
-  if (dist > prevDist) return following && climbed <= DETACH_SLOP_PX
+  if (following && climbed <= DETACH_SLOP_PX) return true
+  if (dist > prevDist) return false
   if (dist < prevDist) return shouldFollow(dist, threshold)
   return following
 }
