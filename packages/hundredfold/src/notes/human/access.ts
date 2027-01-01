@@ -14,6 +14,7 @@ import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js"
 import { sessionScopeDepartment } from "../../sessions/session-scope.js";
 import { wireHeader, wireHeaderAliases } from "../../shared/wire-names.js";
 import { departmentScope, scopeDepartmentOfItem } from "../../work-items/department-scope.js";
+import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { peopleBehindChat, peopleBehindTodo } from "./chat-people.js";
@@ -302,16 +303,19 @@ function ofChat(db: DatabaseType, chat: Chat, note: Note): Judged {
 
 /* ── The questions ──────────────────────────────────────────────────────────── */
 
+/** A deleted note is its owner's alone. */
+function ofPersonNow(db: DatabaseType, slots: readonly string[], note: Note): NoteAccess {
+  const access = ofPerson(db, slots, note);
+  return note.deleted && access !== "owner" ? "none" : access;
+}
+
 /**
  * What the reader may do with a note now. A deleted note is its owner's alone, to restore it, and a purged one is nobody's.
  */
 export function noteAccess(db: DatabaseType, reader: Reader, noteId: string): NoteAccess {
   const note = noteOf(db, noteId);
   if (!note || note.purged) return "none";
-  if (reader.kind === "person") {
-    const access = ofPerson(db, reader.slots, note);
-    return note.deleted && access !== "owner" ? "none" : access;
-  }
+  if (reader.kind === "person") return ofPersonNow(db, reader.slots, note);
   if (reader.kind !== "session" || note.deleted) return "none";
   const chat = chatOf(db, reader.sessionId);
   return chat ? ofChat(db, chat, note).access : "none";
@@ -442,6 +446,86 @@ export function whyClosed(db: DatabaseType, asker: Reader, subject: NoteSubject,
   if ("todoId" in subject) return todoClosedBy(db, subject.todoId, note);
   const chat = chatOf(db, subject.sessionId);
   return chat && ofChat(db, chat, note).closedBy;
+}
+
+/* ── Who can open a note ────────────────────────────────────────────────────── */
+
+/** One who can open a note: an account, or with none the operator at an app that is signed in to no account. */
+interface Identity { userId: string | undefined; slots: string[] }
+
+/** Everybody there is to ask about, each with the slots their own app would be given. */
+function identities(db: DatabaseType): Identity[] {
+  const users = db.prepare("SELECT id FROM users WHERE status = 'active' ORDER BY created_at, id").pluck().all() as string[];
+  const accounts = users.map((userId) => ({ userId, slots: personSlots(db, userId) }));
+  const stoodFor = operatorMode(db).closed || accounts.some((one) => one.slots.includes(OPERATOR_ASSIGNEE));
+  return stoodFor ? accounts : [...accounts, { userId: undefined, slots: [OPERATOR_ASSIGNEE] }];
+}
+
+export interface AudienceName { name: string; you?: true }
+export interface AudiencePerson extends AudienceName { role: "edit" | "read" }
+
+/** Who can read and edit a note, as `GET /api/human-notes/:id` tells it (contracts/gateway.md, "Who can open a note"). */
+export interface Audience {
+  /** Null where the account it was no longer opens it. */
+  owner: AudienceName | null;
+  people: AudiencePerson[];
+  /** Other instance owners who read the operator's note before the operator's account is confirmed. */
+  operators?: string[];
+  agents: "edit" | "read" | "theirs";
+  departments?: { count: number; names?: string[] };
+}
+
+/** The closed departments whose agents have what the company's agents have of a note open to them (FR-011). */
+function departmentsOpened(db: DatabaseType, note: Note): string[] {
+  return (db.prepare("SELECT department FROM human_note_departments WHERE note_id = ? ORDER BY department").pluck().all(note.id) as string[])
+    .filter((department) => departmentScope(department) !== "open" && openedToDepartments(db, [department], note));
+}
+
+/** Everybody `noteAccess` would let open the note now, each marked if it is who asked. */
+function openersOf(db: DatabaseType, asker: readonly string[], note: Note) {
+  const me = asker.find((slot) => slot.startsWith("user:"));
+  const all = identities(db);
+  // An app signed in to no account is the one owner's, where there is only one.
+  const standIns = all.filter((one) => one.slots.includes(OPERATOR_ASSIGNEE));
+  const isAsker = (slots: readonly string[]): boolean => me !== undefined
+    ? slots.includes(me)
+    : asker.includes(OPERATOR_ASSIGNEE) && standIns.length === 1 && slots.includes(OPERATOR_ASSIGNEE);
+  return all.flatMap((one) => {
+    const access = ofPersonNow(db, one.slots, note);
+    return access === "none" ? [] : [{ userId: one.userId, access, you: isAsker(one.slots) }];
+  });
+}
+
+/**
+ * Who can open a note and what its agents may do (FR-035). It asks the rules `noteAccess` is made of, about everybody, and
+ * has none of its own. `asker` is somebody who may read the note: they are told who else may, and of no other person,
+ * department or note. A department is named only to an instance owner, who may see that it exists.
+ */
+export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string): Audience | undefined {
+  const note = noteOf(db, noteId);
+  if (!note || note.purged) return undefined;
+  const openers = openersOf(db, asker, note);
+  const nameOf = (userId: string | undefined): string => (userId === undefined ? undefined : getUserById(db, userId)?.displayName) ?? operatorName;
+  const you = (is: boolean) => (is ? { you: true as const } : {});
+  const owners = openers.filter((one) => one.access === "owner");
+  const asOwner = owners.some((one) => one.you) || (note.owner === OPERATOR_ASSIGNEE && asker.includes(OPERATOR_ASSIGNEE));
+  const owner = owners.length === 0 ? null : {
+    name: note.owner === OPERATOR_ASSIGNEE ? operatorName : nameOf(memberIdOf(note.owner!)),
+    ...you(asOwner),
+  };
+  // Only the operator's note can have more than one. The one account there is, is the operator the note is of.
+  const others = owners.length > 1 ? owners.filter((one) => !one.you).map((one) => nameOf(one.userId)) : [];
+  const open = !note.deleted && note.openToCompany && isInstanceOwner(db, note.owner);
+  const departments = open ? departmentsOpened(db, note) : [];
+  const seesDepartments = asker.includes(OPERATOR_ASSIGNEE)
+    || asker.some((slot) => { const id = memberIdOf(slot); return id !== undefined && isActiveOwner(db, id); });
+  return {
+    owner,
+    people: openers.flatMap((one) => one.access === "owner" ? [] : [{ name: nameOf(one.userId), role: one.access, ...you(one.you) }]),
+    ...(others.length > 0 ? { operators: others } : {}),
+    agents: open ? (note.locked ? "read" : "edit") : "theirs",
+    ...(departments.length > 0 ? { departments: { count: departments.length, ...(seesDepartments ? { names: departments } : {}) } } : {}),
+  };
 }
 
 /* ── What only a person may do ──────────────────────────────────────────────── */
