@@ -512,11 +512,13 @@ describe("a long list", () => {
         words.run(made.lastInsertRowid, `Note ${n}`, "A line of words that a list shows the start of. ".repeat(40))
       }
     })()
+    // Processor time, which a busy machine does not stretch as it does the clock.
     const times: number[] = []
     for (let go = 0; go < 5; go++) {
-      const from = performance.now()
+      const from = process.cpuUsage()
       const list = await ask(w.eve.cookie, "GET", "/api/human-notes")
-      times.push(performance.now() - from)
+      const { user, system } = process.cpuUsage(from)
+      times.push((user + system) / 1000)
       expect(list.body.notes.length).toBeGreaterThanOrEqual(2000)
     }
     // The fastest of five: this is what the route costs, without what else the machine was doing.

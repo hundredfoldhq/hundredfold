@@ -100,7 +100,8 @@ const ROWS = `SELECT n.id, n.owner, n.title, n.folder, n.updated_at AS updatedAt
 /** Counted in code points, so that no character is cut in half. A list runs this once for every note. */
 const PREVIEW = new RegExp(`^[\\s\\S]{0,${PREVIEW_MAX}}`, "u")
 
-const previewOf = (body: string): string => PREVIEW.exec(body.replace(/\s+/g, " ").trim())![0]
+// A single space is left as it is: putting one for each takes several times as long as the rest of a list's rows.
+const previewOf = (body: string): string => PREVIEW.exec(body.replace(/\s{2,}|[^\S ]/g, " ").trim())![0]
 
 const ROLES = { owner: "owner", edit: "editor", read: "viewer" } as const
 
