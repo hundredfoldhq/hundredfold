@@ -1,9 +1,5 @@
 /** The history of a note through the live document: how typing becomes changes, undo, versions, restore and access. */
-import fs from "node:fs"
-import os from "node:os"
-import path from "node:path"
 import { inflateRawSync } from "node:zlib"
-import Database from "better-sqlite3"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
@@ -11,10 +7,9 @@ import { ChangeRecorder } from "../change-record.js"
 import type { ChangeRecord, Step } from "../change-types.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
-import { JOIN_AT, NoteHistory } from "../helper-history.js"
+import { NoteHistory } from "../helper-history.js"
 import { together } from "../helper-undo.js"
 import { GUARD } from "../live-guard.js"
-import { writeParts } from "../live-store.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
@@ -340,108 +335,28 @@ describe("taking a change back", () => {
     expect(await words(note)).toBe("first second after")
   })
 
-  it("has few records however long it was, and is taken back and brought back after the helper was lost", async () => {
+  it("is taken back as one where all it did was type, typos put right and all, after the helper was lost", async () => {
     const { note, page } = await fresh()
     joined(note, page)
-    // Past where its updates' records are joined a few at a time, and many at a time.
-    const keys = JOIN_AT.many + 3 * JOIN_AT.few + 5
-    const typed = Array.from({ length: keys }, (_, i) => "abcdefghij"[i % 10])
-    await say(note, page, ...typed.map((key) => type(key)))
+    let typed = ""
+    for (let i = 0; i < 70; i++) {
+      // Six keys, then the last one taken back.
+      const typo = i % 7 === 6
+      await say(note, page, typo ? erase(typed.length - 1, 1) : type("abcdef"[i % 7]))
+      typed = typo ? typed.slice(0, -1) : typed + "abcdef"[i % 7]
+    }
     await pass(250)
     const [change] = edits(note)
-    expect(recordsOf(change.id)).toBe(1 + 3 + 5)
+    expect(recordsOf(change.id)).toBe(70)
     helpers.at(-1)!.end("crash")
     await pass(0)
 
     const answer = await undone(note, change.id)
     expect(await words(note)).toBe("")
-    // All they did was type, so their records are taken back together, as one.
+    expect(answer.left).toEqual([])
     expect(recordsOf(answer.changeId!)).toBe(1)
     await undone(note, answer.changeId!)
-    expect(await words(note)).toBe(typed.join(""))
-  }, 60_000)
-
-  it("has one record once it ends, however its updates had been joined", async () => {
-    const { note, page } = await fresh()
-    const mine = joined(note, page)
-    await say(note, page, type("x"))
-    await pass(250)
-    const [change] = edits(note)
-    const where = db.prepare("SELECT min(coalesce(since, num)) AS first, count(since) AS joined FROM human_note_records WHERE change_id = ?")
-    const { first } = where.get(change.id) as { first: number }
-    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.few + 2 }, () => type("x")))
-    await pass(250)
-    expect(recordsOf(change.id)).toBe(2 + 3)
-    // A joined record stands where the last of its updates did, and remembers where the first did.
-    expect(where.get(change.id)).toEqual({ first, joined: 2 })
-    await mine.leave()
-    await pass(250)
-    expect(recordsOf(change.id)).toBe(1)
-    expect((await undone(note, change.id)).exact).toBe(true)
-    expect(await words(note)).toBe("")
-  })
-
-  it.each([
-    ["had it never stopped, takes out all that was typed", false],
-    ["keeps what was typed once joined records are all that is left, and says so", true],
-  ])("and an undo of it, %s", async (_, stops) => {
-    const { note, page } = await fresh()
-    await note.write(OTHER, writing((doc) => ({ result: addParagraph(doc, "other", "x y") })), yes, "made")
-    await pass(250)
-    await page.open(note)
-    joined(note, page)
-    const theirs = await Page.open(note, OTHER)
-    // Words with a space among them, and a space taken out of another block, in one stretch of the records.
-    await say(note, page, ...Array.from("ab cd", (key) => type(key)), (doc) => textOf(doc, "other").delete(1, 1))
-    await say(note, page, ...Array.from({ length: JOIN_AT.few - 6 }, () => type("e")))
-    // Then, past the join, some of what was typed is erased again.
-    await say(note, page, erase(2, 3))
-    await say(note, theirs, type("theirs ", 0))
-    await say(note, theirs, (doc) => {
-      blocks(doc).delete("other")
-      const listed = children(doc, "note")
-      listed.delete(listed.toArray().indexOf("other"))
-    })
-    await pass(250)
-    const [change] = edits(note).filter((one) => one.by === PERSON.person)
-    const before = await words(note)
-    if (stops) {
-      helpers.at(-1)!.end("crash")
-      await pass(0)
-    }
-
-    const answer = await undone(note, change.id)
-    const now = await words(note)
-    // Whatever stays of their own, nothing anybody else typed is gone.
-    expect(now).toContain("theirs ")
-    if (stops) {
-      // With what they had erased again, which the record of all of the change does not hold.
-      expect(now).toContain("ab cd")
-      expect(answer.left).toContainEqual({ block: "first", what: "kept" })
-      expect(answer.exact).toBe(false)
-    } else {
-      expect(now).toBe("theirs ")
-      expect(answer.left).not.toContainEqual({ block: "first", what: "kept" })
-    }
-    // The way back is to take the undo back.
-    await undone(note, answer.changeId!)
-    expect(await words(note)).toBe(before)
-  })
-
-  it("is never joined once part of it could not be recorded, which stays as unrecorded as it was", async () => {
-    const { note, page } = await fresh()
-    joined(note, page)
-    // As many as it takes for a join over everything, were what is recorded after the failure joined.
-    await say(note, page, ...Array.from({ length: JOIN_AT.few - 1 }, () => type("o")))
-    brokenRecorder()
-    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.few }, () => type("x")))
-    await pass(250)
-    const [change] = edits(note)
-    expect(change.undoable).toBe(false)
-    const marks = db.prepare("SELECT count(*) FROM human_note_records WHERE change_id = ? AND since IS NOT NULL").pluck()
-    expect(marks.get(change.id)).toBe(0)
-    helpers.at(-1)!.end("crash")
-    expect(await note.undo(change.id, PERSON, yes, FROM_THE_START)).toBeUndefined()
+    expect(await words(note)).toBe(typed)
   })
 
   it("is refused as large where it takes more than the helper has", async () => {
@@ -493,75 +408,6 @@ describe("taking a change back", () => {
   })
 })
 
-describe("the records of a change being typed", () => {
-  /** A history that joins every two updates, and what each update of one change leaves of it. */
-  function typist(joinAt = { few: 2, many: 100 }) {
-    const history = new NoteHistory([], () => {}, joinAt)
-    const doc = new Y.Doc()
-    const text = doc.getMap<Y.Map<unknown>>("blocks")
-    doc.transact(() => text.set("a", new Y.Map([["prop:text", new Y.Text()]])))
-    return (before?: (recorder: { beforeLate?(): void }) => void) => {
-      const { of, recorder } = history.recording("change", PERSON)
-      before?.(recorder)
-      const listen = (tr: Y.Transaction): void => recorder.add(tr, { oneAction: true })
-      doc.on("afterTransaction", listen)
-      try {
-        ;(text.get("a")!.get("prop:text") as Y.Text).insert(0, "x")
-      } finally {
-        doc.off("afterTransaction", listen)
-      }
-      return history.took("change", of)
-    }
-  }
-  const counts = (all: ReturnType<ReturnType<typeof typist>>[]) => all.map((one) => one.history?.joined?.count)
-
-  it("are joined every so many updates, each join over the loose ones only", () => {
-    const type = typist()
-    expect(counts([type(), type(), type(), type()])).toEqual([undefined, 2, undefined, 2])
-  })
-
-  it("are not joined over an update that may yet lose what was written for late words", () => {
-    const type = typist()
-    const all = [type(), type((recorder) => recorder.beforeLate?.()), type(), type()]
-    expect(all[1].plain).toBeDefined()
-    expect(counts(all)).toEqual([undefined, undefined, undefined, 2])
-  })
-
-  it("stand as they are where joining them fails, which costs the change nothing", () => {
-    const type = typist()
-    const all = [type(), type()]
-    const add = ChangeRecorder.prototype.add
-    const through = function (this: ChangeRecorder, ...args: Parameters<typeof add>) {
-      add.apply(this, args)
-    }
-    // Of the three that take the update, the last is the one that joins.
-    vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(through).mockImplementationOnce(through)
-      .mockImplementationOnce(() => {
-        throw new Error("broken recorder")
-      })
-    all.push(type(), type(), type())
-    expect(all.map((one) => one.history?.size).every(Boolean)).toBe(true)
-    expect(counts(all)).toEqual([undefined, 2, undefined, undefined, 2])
-  })
-
-  it("are joined many at a time over those since the last such join, and not over an update a stretch missed", () => {
-    const type = typist({ few: 2, many: 4 })
-    const all = [type(), type(), type(), type()]
-    expect(counts(all)).toEqual([undefined, 2, undefined, 3])
-    const add = ChangeRecorder.prototype.add
-    const through = function (this: ChangeRecorder, ...args: Parameters<typeof add>) {
-      add.apply(this, args)
-    }
-    vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(through).mockImplementationOnce(through)
-      .mockImplementationOnce(() => {
-        throw new Error("broken recorder")
-      })
-    const after = [type(), type(), type(), type(), type()]
-    // The four are counted from the one after it: what is joined holds nothing from before.
-    expect(counts(after)).toEqual([undefined, undefined, 2, undefined, 3])
-  })
-})
-
 describe("records taken back together", () => {
   const record = (did: Partial<Step>, more: Partial<ChangeRecord> = {}): ChangeRecord => ({
     version: 1,
@@ -569,26 +415,51 @@ describe("records taken back together", () => {
     copies: [], replaced: [], returned: { ids: [], was: [] }, ...more,
   })
   const put = (from: number, length = 1): ChangeRecord => record({ puts: [[1, from, length]] })
-  const cut = (from: number): ChangeRecord => record({ cuts: [{ path: ["a", "prop:text"], kind: "text", runs: [[1, from, "x"]] }] })
-  /** How many steps each has, the newest first, as they are given. */
+  const cut = (from: number, letters = "x"): ChangeRecord =>
+    record({ cuts: [{ path: ["a", "prop:text"], kind: "text", runs: [[1, from, letters]] }] })
+  /** What each one given back put in, the newest first, as they are given. */
+  const puts = (...records: ChangeRecord[]) => together(records).map((one) => one.steps.flatMap((step) => step.puts))
+  /** And how much: a step for each record that did not only type, and one for neighbours that did. */
   const steps = (...records: ChangeRecord[]) => together(records).map((one) => one.steps.length)
 
-  it("are the neighbours that only put in, or only took out, with their steps in the order they were made", () => {
-    expect(steps(put(2), put(1), put(0))).toEqual([3])
-    expect(steps(cut(1), cut(0))).toEqual([2])
-    expect(steps(put(3), cut(1), cut(0), put(1), put(0))).toEqual([1, 2, 2])
-    expect(together([put(1), put(0)])[0].steps.map((step) => step.puts[0][1])).toEqual([0, 1])
+  it("are the neighbours that only put in, or only took out, in the order they were made", () => {
+    // What was only typed is one step, looked up in its text once.
+    expect(steps(put(2), put(1), put(0))).toEqual([1])
+    expect(puts(put(2), put(1), put(0))).toEqual([[[1, 0, 3]]])
+    expect(steps(cut(91), cut(90))).toEqual([2])
+    expect(steps(put(3), cut(91), cut(90), put(1), put(0))).toEqual([1, 2, 1])
+    expect(puts(put(9), put(0))).toEqual([[[1, 0, 1], [1, 9, 1]]])
+  })
+
+  it("leave out what was typed and erased again among them", () => {
+    expect(puts(put(5), cut(2), put(0, 3))).toEqual([[[1, 0, 2], [1, 5, 1]]])
+    expect(puts(cut(1), put(0, 3))).toEqual([[[1, 0, 1], [1, 2, 1]]])
+    // With nothing left of what was typed there is nothing to take back.
+    expect(puts(cut(0), cut(1), put(0, 2))).toEqual([])
+    // Only what these typed: a character from before, alone or with one of theirs, is taken back as any other.
+    expect(steps(cut(9), put(0, 3))).toEqual([1, 1])
+    expect(steps(cut(2, "xx"), put(0, 3))).toEqual([1, 1])
+  })
+
+  it("leave in what a block was added with, though it is erased again", () => {
+    const added = record({
+      added: [{ id: "b", snap: { kind: "map", entries: [["prop:text", { kind: "text", runs: [[1, 0, "ab"]] }]] } }],
+      puts: [[1, 0, 2]],
+    } as unknown as Partial<Step>)
+    expect(steps(cut(1), added)).toEqual([1, 1])
   })
 
   it("are not those that did anything else, or more than one thing", () => {
     const moved = record({ puts: [[1, 9, 1]], moves: [{ id: "a" } as Step["moves"][number]] })
-    const both = record({ puts: [[1, 9, 1]], cuts: cut(0).steps[0].cuts })
+    const both = record({ puts: [[1, 9, 1]], cuts: cut(90).steps[0].cuts })
     const copied = record({ puts: [[1, 9, 1]] }, { copies: [[1, 0, 1, 9, 1]] })
     for (const other of [moved, both, copied]) expect(steps(put(1), other, other, put(0))).toEqual([1, 1, 1, 1])
   })
 
   it("are no more than can be taken back at once", () => {
-    expect(steps(put(3_000, 1_500), put(1_500, 1_500), put(0, 500))).toEqual([1, 2])
+    expect(puts(put(3_000, 1_500), put(1_500, 1_500), put(0, 500))).toEqual([[[1, 3_000, 1_500]], [[1, 0, 500], [1, 1_500, 1_500]]])
+    const many = Array.from({ length: 501 }, (_, i) => cut(i))
+    expect(steps(...many)).toEqual([1, 500])
   })
 })
 
@@ -1052,56 +923,6 @@ describe("ending a change", () => {
       endChange(db, "twice", new Date().toISOString(), row)
     }
     expect(held()).toEqual([{ num: expect.any(Number), since: first }])
-  })
-})
-
-describe("a gateway killed while records are joined", () => {
-  it("leaves the records and not the joined one, or the joined one and not them, with the update that brought it", async () => {
-    const { id } = await fresh()
-    const row = { record: Uint8Array.of(1), trace: Uint8Array.of(1), size: 1, blocks: [], shown: true }
-    const change = { id: "killed", by: PERSON, kind: "edit" as const, startedAt: new Date().toISOString() }
-    const update = Y.encodeStateAsUpdate(new Y.Doc())
-    const write = (joined?: Parameters<typeof writeHistory>[2][number]["joined"]) =>
-      writeParts(db, id, { updates: [update], history: [{ change, ...row, joined }] })
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "notes-killed-"))
-    const left: string[] = []
-    // The database and its log as they are on disk at this moment are what a process killed here leaves.
-    const kill = (): void => {
-      const copy = path.join(dir, `${left.length}.db`)
-      fs.copyFileSync(db.name, copy)
-      fs.copyFileSync(`${db.name}-wal`, `${copy}-wal`)
-      left.push(copy)
-    }
-    const found = (from: Database.Database) => ({
-      records: from.prepare("SELECT since IS NOT NULL FROM human_note_records WHERE change_id = 'killed'").pluck().all(),
-      updates: from.prepare("SELECT count(*) FROM human_note_updates WHERE note_id = ?").pluck().get(id) as number,
-    })
-    write()
-    write()
-    const before = found(db)
-    db.function("kill_here", () => void kill())
-    db.exec(`CREATE TEMP TRIGGER gone AFTER DELETE ON human_note_records BEGIN SELECT kill_here(); END;
-      CREATE TEMP TRIGGER joined AFTER INSERT ON human_note_records WHEN NEW.since IS NOT NULL BEGIN SELECT kill_here(); END`)
-    try {
-      write({ ...row, count: 3 })
-      kill()
-    } finally {
-      db.exec("DROP TRIGGER gone; DROP TRIGGER joined")
-    }
-    const after = { records: [1], updates: before.updates + 1 }
-    expect(found(db)).toEqual(after)
-    const states = left.map((file) => {
-      const copy = new Database(file)
-      try {
-        return found(copy)
-      } finally {
-        copy.close()
-      }
-    })
-    // Each of the three rows as it goes, the joined one going in, and once it is all written.
-    expect(states).toEqual([before, before, before, before, after])
-    expect(before.records).toEqual([0, 0])
-    fs.rmSync(dir, { recursive: true, force: true })
   })
 })
 

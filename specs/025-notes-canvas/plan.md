@@ -252,9 +252,9 @@ helper let the note go or stops, as the tree stands then.
 
 **What is kept, and when** (data-model.md "History"). The gateway decides when a change ends and writes its records; the
 helper makes them. Writing the whole record of an open change with every update would cost more with every key, so each
-update leaves a small record of its own, in its transaction, and the whole record replaces them when the change ends. In a
-long change they are joined as it goes, so that a stop never leaves many. Words and record are in the database together or
-neither is, and a stop in the middle of a change can cost that change its exact undo, never a word.
+update leaves a small record of its own, in its transaction, and the whole record replaces them when the change ends. Words
+and record are in the database together or neither is, and a stop in the middle of a change costs that change its exact
+undo, never a word. The records such a change is left as are taken back together where they can be (data-model.md).
 
 The helper is given at load only what late words read of the records kept, not the words in them: 90 days of whole records
 of a busy note could be more than a gateway has memory for, and every restart would read them again. An undo brings the

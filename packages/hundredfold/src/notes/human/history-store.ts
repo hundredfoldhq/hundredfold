@@ -130,25 +130,7 @@ function writeChange(db: Database, noteId: string, write: HistoryWrite): void {
     db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record) VALUES (?, ?, ?, ?, ?, ?)")
       .run(null, noteId, change.id, size, bytes(trace), bytes(record))
   }
-  if (write.joined) joinNewest(db, noteId, change.id, write.joined)
   if (undoes) takeBack(db, undoes, change.id)
-}
-
-/**
- * One record of several updates in place of theirs, which are the newest of the change. It stands where the last of them
- * did and remembers where the first did.
- */
-function joinNewest(db: Database, noteId: string, changeId: string, joined: NonNullable<Kept["joined"]>): void {
-  const newest = db.prepare(`SELECT num, coalesce(since, num) AS since FROM human_note_records
-    WHERE change_id = ? ORDER BY num DESC LIMIT ?`).all(changeId, joined.count) as { num: number; since: number }[]
-  if (newest.length < joined.count) return
-  const [{ num: last }] = newest
-  const first = newest.at(-1)!
-  db.prepare("DELETE FROM human_note_records WHERE change_id = ? AND num >= ?").run(changeId, first.num)
-  db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record, since) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(last, noteId, changeId, joined.size, bytes(joined.trace), bytes(joined.record), first.since)
-  const { blocks } = db.prepare("SELECT blocks FROM human_note_changes WHERE id = ?").get(changeId) as { blocks: string }
-  db.prepare("UPDATE human_note_changes SET blocks = ? WHERE id = ?").run(together(blocks, joined.blocks), changeId)
 }
 
 /** Inside the caller's transaction, with the updates these belong to. */

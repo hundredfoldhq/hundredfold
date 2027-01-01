@@ -30,8 +30,6 @@ export interface Kept {
   blocks: string[]
   /** It holds something to list and undo. */
   shown: boolean
-  /** Written over the newest `count` records of its change, this one among them: one record of all those updates. */
-  joined?: Omit<Kept, "joined"> & { count: number }
 }
 
 /** What late words read of one change that is over. */

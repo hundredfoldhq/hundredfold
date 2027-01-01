@@ -61,8 +61,7 @@ In all about 305 kB for a note of 1,000 blocks, a little over four times its Mar
 Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_copies`** (`note_id`): the copies of notes being made. One still here when the gateway starts was stopped part
-way. Where its document had been stored the note is whole, as its files are linked before that, and it stays; otherwise it
-is cleared with everything kept for it.
+way, and the new note is cleared with everything kept for it.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in
 `<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file. One that was taken out of
@@ -89,27 +88,10 @@ keeps but never lists.
 
 **`human_note_records`** (`num`, `note_id`, `change_id`, `size`, `trace`, `record`, `since`): the records of a change, in the order
 `num`. While a change is open each update leaves a small record of its own, written with it: what that update did, without
-`before`. A long change never has many, as each is read with the whole note to take it back:
-
-- The records of every 32 updates are joined into one, and those of every 1,024 updates into one in turn, which
-  nothing is joined to afterwards. So a join reads 1,024 updates at most, and typing costs the same however long the
-  change has been.
-- The joined record goes in, and those it replaces go out, in the transaction that writes the update that brought it:
-  a stop at any moment leaves one or the other. It stands where the last of them did, with `since` for the first.
-- The helper's recorder makes it, as it does the record of a whole change. An update whose record may yet lose what was
-  written for late words keeps its 32 from being joined; the join of the 1,024 takes them in.
-- Where a joined record cannot be made, the records stand as they are and the change is recorded as before.
-- It is taken back by the same rules as any record, with more of the change in view than one update's has. That is
-  mostly nearer to how the whole change would have been taken back, though not every time: it takes back no less where
-  that and one record for each update agree, except that it may leave in place some of the change's own words, where a
-  deletion of its own has nowhere to go back, and its answer names those as kept.
-
-When the
-change ends, the one record of all of it replaces them, in one transaction, keeps the place of the
+`before`. When the change ends, the one record of all of it replaces them, in one transaction, keeps the place of the
 last of them, and notes in `since` where the first stood. An undo reads every other record from there on: what others did
-to the change's words while it was still being typed is among them. So a gateway or a helper that stops in the middle of a change leaves it as the records it had by then, which an undo
-takes back newest first, neighbouring ones that only add or only delete taken as one: it is shown
-and undone like any other, as fast, but not always put back exactly, and the answer to its undo says which. A refused or discarded update leaves no
+to the change's words while it was still being typed is among them. So a gateway or a helper that stops in the middle of a change leaves it as its small records: it is shown and
+undone like any other, but not put back exactly, and the answer to its undo says so. A refused or discarded update leaves no
 record. `size` is the record's, unpacked. `trace` is the same record with every word and value taken out, which is what
 late words read: who typed which ids, what was taken out, where copies went, and the elements drawn.
 
@@ -150,9 +132,6 @@ shown in the history and it cannot be undone.
 - A block moved in two steps, out and then in, into or within a block whose kind also changed, stays where the change put it, and undo does not say so.
 - Where a change too large to record split a paragraph, words that arrive late for the part that moved stay where it was
   cut, and their typist is not told.
-
-One that is told: where somebody else removed a block you had typed in, undoing a long change that a stop interrupted may
-leave some of what you typed, and its answer says it was kept.
 
 **Large changes.** A change too large to record is kept, and history says it cannot be undone by itself. Taking back a
 change that is too large is refused, with nothing written. Words that arrive late for a block that such a change removed

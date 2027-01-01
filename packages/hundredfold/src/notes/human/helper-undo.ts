@@ -1,7 +1,7 @@
 /** Takes a change back, by its records (`changes.ts`), and lets what that wrote into the note as one write. */
 import type * as Y from "yjs"
 import { undoChange } from "./changes.js"
-import type { ChangeRecord, Left } from "./change-types.js"
+import type { ChangeRecord, Left, Snap, Span, Step } from "./change-types.js"
 import type { Log, NoteDoc } from "./helper-note.js"
 import type { Refusal } from "./live-types.js"
 import { unpack } from "./record-codec.js"
@@ -22,7 +22,7 @@ interface Records {
 }
 
 /** What a record did, where that is one thing that several records can be taken back for together. */
-function sortOf({ steps, copies, replaced, returned, gone, carried, stated }: ChangeRecord): string | undefined {
+function sortOf({ steps, copies, replaced, returned, gone, carried, stated }: ChangeRecord): "into" | "out" | undefined {
   if (copies.length || replaced.length || returned.was.length || gone?.length || carried?.length || stated) return undefined
   const more = steps.some((step) => step.removed.length || step.moves.length || step.values.length || step.marks.length)
   const out = steps.some((step) => step.cuts.length)
@@ -31,31 +31,175 @@ function sortOf({ steps, copies, replaced, returned, gone, carried, stated }: Ch
 }
 
 /** How much one record may hold that was made of several, far under what may be taken back at once. */
-const TOGETHER = 2_000
+const TOGETHER = { into: 2_000, out: 500 }
+
+const length = (spans: readonly Span[]): number => spans.reduce((sum, [, , one]) => sum + one, 0)
 
 const holds = ({ steps }: ChangeRecord): number =>
-  steps.reduce((sum, { added, cuts, puts }) =>
-    sum + added.length + cuts.length + puts.reduce((length, [, , one]) => length + one, 0), 0)
+  steps.reduce((sum, { added, cuts, puts }) => sum + added.length + cuts.length + length(puts), 0)
+
+const key = (client: number, clock: number): string => `${client} ${clock}`
+
+/** Every character, and entry, a block was added with. */
+function within(snap: Snap, found: Set<string>): void {
+  if (snap.kind === "map") {
+    for (const [, one] of snap.entries) within(one, found)
+  } else if (snap.kind !== "json") {
+    for (const [client, clock, items] of snap.runs) {
+      for (let i = 0; i < items.length; i++) {
+        found.add(key(client, clock + i))
+        const one = items[i]!
+        if (typeof one !== "string") within(one, found)
+      }
+    }
+  }
+}
+
+/** The characters `steps` put in, but for those a block came with: erasing one of these leaves nothing to take back. */
+function typedIn(steps: readonly Step[]): Set<string> {
+  const typed = new Set<string>()
+  for (const { puts } of steps) {
+    for (const [client, clock, length] of puts) for (let i = 0; i < length; i++) typed.add(key(client, clock + i))
+  }
+  const came = new Set<string>()
+  for (const { added } of steps) for (const { snap } of added) within(snap, came)
+  for (const one of came) typed.delete(one)
+  return typed
+}
+
+function withoutIds(spans: readonly Span[], gone: ReadonlySet<string>): Span[] {
+  const left: Span[] = []
+  for (const [client, clock, length] of spans) {
+    for (let i = 0; i < length; i++) {
+      if (gone.has(key(client, clock + i))) continue
+      const last = left.at(-1)
+      if (last && last[0] === client && last[1] + last[2] === clock + i) last[2]++
+      else left.push([client, clock + i, 1])
+    }
+  }
+  return left
+}
+
+interface Group {
+  sort: "into" | "out" | undefined
+  size: number
+  record: ChangeRecord
+  /** Its record is one made here, whose steps may be added to. */
+  made?: true
+  /** The step of it made here too, whose list of what was put in may be altered. */
+  typing?: Step
+  /** The characters it typed that are still there, once that has been asked. */
+  typed?: Set<string>
+}
+
+/** The characters a record took out of texts, or nothing where it took out anything else. */
+function charactersOut({ steps }: ChangeRecord): string[] | undefined {
+  const gone: string[] = []
+  for (const { cuts } of steps) {
+    for (const { kind, runs } of cuts) {
+      if (kind !== "text") return undefined
+      for (const [client, clock, items] of runs) {
+        if (typeof items !== "string") return undefined
+        for (let i = 0; i < items.length; i++) gone.push(key(client, clock + i))
+      }
+    }
+  }
+  return gone
+}
+
+const putsNothing = ({ added, puts, elements }: Step): boolean => !added.length && !puts.length && !elements.length
+
+const onlyPuts = ({ added, cuts, puts, elements }: Step): boolean =>
+  puts.length > 0 && !added.length && !cuts.length && !elements.length
+
+/**
+ * Adds to `steps`. One that only typed goes into the one before where that did too: each step is looked up in its text
+ * by itself, and taking typing back is deleting it, in any order.
+ */
+function append(group: Group, steps: Step[], more: readonly Step[]): void {
+  for (const step of more) {
+    const last = steps.at(-1)
+    if (!last || last.oneAction !== step.oneAction || !onlyPuts(last) || !onlyPuts(step)) {
+      steps.push(step)
+      continue
+    }
+    if (last !== group.typing) steps[steps.length - 1] = group.typing = { ...last, puts: [...last.puts] }
+    for (const [client, clock, count] of step.puts) {
+      const into = group.typing!.puts
+      const end = into.at(-1)!
+      if (end[0] === client && end[1] + end[2] === clock) into[into.length - 1] = [client, end[1], end[2] + count]
+      else into.push([client, clock, count])
+    }
+  }
+}
+
+/** The group's record as one made here, which may then be altered. */
+function ownSteps(group: Group): Step[] {
+  if (!group.made) {
+    const { steps, returned } = group.record
+    // Without what was there before: taken back by the rules, which for these ends the same.
+    group.record = { version: 1, steps: [], copies: [], replaced: [], returned }
+    append(group, group.record.steps, steps)
+    group.made = true
+  }
+  return group.record.steps
+}
+
+/** Takes `taken` out of `spans`, from the last back, and answers with how many of them were there. */
+function takeOut(spans: Span[], taken: ReadonlySet<string>): number {
+  let found = 0
+  for (let i = spans.length - 1; i >= 0 && found < taken.size; i--) {
+    const left = withoutIds([spans[i]], taken)
+    const gone = spans[i][2] - length(left)
+    if (!gone) continue
+    found += gone
+    spans.splice(i, 1, ...left)
+  }
+  return found
+}
+
+/** Where `record` only erased characters that `group` typed, takes them out of what the group put in, and says so. */
+function erased(group: Group, record: ChangeRecord): boolean {
+  const gone = charactersOut(record)
+  if (!gone) return false
+  const typed = (group.typed ??= typedIn(group.record.steps))
+  if (!gone.every((one) => typed.has(one))) return false
+  const taken = new Set(gone)
+  const steps = ownSteps(group)
+  group.size -= taken.size
+  // From the last step back: what is erased was most often typed just before.
+  for (let i = steps.length - 1, left = taken.size; left; i--) {
+    if (!steps[i].puts.length) continue
+    if (steps[i] !== group.typing) steps[i] = { ...steps[i], puts: [...steps[i].puts] }
+    left -= takeOut(steps[i].puts, taken)
+    if (putsNothing(steps[i])) steps.splice(i, 1)
+  }
+  for (const one of taken) typed.delete(one)
+  return true
+}
+
+/** Adds what `record` did to the group, which is of the same sort. */
+function add(group: Group, record: ChangeRecord, size: number): void {
+  append(group, ownSteps(group), record.steps)
+  group.size += size
+  if (group.typed) for (const one of typedIn(record.steps)) group.typed.add(one)
+}
 
 /**
  * `records`, the newest first, with those next to each other that only put characters or blocks in, or only took
- * characters out, as one record with the steps of all of them. It is taken back as they are one by one, and each one
- * read by itself would read the whole note.
+ * characters out, as one record with the steps of all of them, and without what was typed and then erased again among
+ * them. That is taken back as they are one by one, and each one read by itself would read the whole note.
  */
 export function together(records: readonly ChangeRecord[]): ChangeRecord[] {
-  const joined: { sort: string | undefined; size: number; record: ChangeRecord }[] = []
+  const groups: Group[] = []
   for (const record of [...records].reverse()) {
-    const [sort, size, last] = [sortOf(record), holds(record), joined.at(-1)]
-    if (sort && last?.sort === sort && last.size + size <= TOGETHER) {
-      last.size += size
-      const { steps, returned } = last.record
-      // Without what was there before: taken back by the rules, which for these ends the same.
-      last.record = { version: 1, steps: [...steps, ...record.steps], copies: [], replaced: [], returned }
-    } else {
-      joined.push({ sort, size, record })
-    }
+    const [sort, size, last] = [sortOf(record), holds(record), groups.at(-1)]
+    if (sort === "out" && last?.sort === "into" && erased(last, record)) continue
+    if (sort && last?.sort === sort && last.size + size <= TOGETHER[sort]) add(last, record, size)
+    else groups.push({ sort, size, record })
   }
-  return joined.map((one) => one.record).reverse()
+  // One that had all it typed erased again has nothing to be taken back.
+  return groups.filter(({ sort, record }) => sort !== "into" || record.steps.length).map((one) => one.record).reverse()
 }
 
 const read = (records: readonly Uint8Array[]): ChangeRecord[] => records.flatMap((data) => unpack(data) ?? [])
