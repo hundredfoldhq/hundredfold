@@ -631,14 +631,6 @@ interface Leaving {
   told: Unit[]
 }
 
-/** What the action itself wrote elsewhere, by its record and by what was put together. */
-function movedBy({ added }: Erasing, moved: readonly Copy[], copies: readonly Copy[]): IdRanges {
-  const from = new IdRanges()
-  for (const [client, clock, , , length] of moved) from.add([client, clock], length)
-  for (const [client, clock, toClient, toClock, length] of copies) if (within(added, [toClient, toClock])) from.add([client, clock], length)
-  return from
-}
-
 /** For each character the update names whose sender had not seen it moved: the copies still to be seen, but for its own. */
 function* unseenCopies(places: Places, given: Erasing): Generator<{ id: UnitId; copies: UnitId[] }> {
   const { added } = given
@@ -656,18 +648,14 @@ function* unseenCopies(places: Places, given: Erasing): Generator<{ id: UnitId; 
 }
 
 /** `first`: of each character that was erased, the copy by which it is offered to its typist. */
-interface Found {
-  again: Map<string, UnitId>
-  erased: Map<string, UnitId>
-  first: UnitId[]
-}
+type Found = Record<"again" | "erased" | "first", Map<string, UnitId>>
 
-function addUnseen(into: Found, { places, moved }: Plan, given: Erasing, copied: readonly Copy[]): void {
-  const elsewhere = movedBy(given, moved, copied)
+function addUnseen({ again, erased, first }: Found, { places, moved }: Plan, given: Erasing): void {
+  const elsewhere = new IdRanges()
+  for (const [client, clock, , , length] of moved) elsewhere.add([client, clock], length)
   for (const { id, copies } of unseenCopies(places, given)) {
-    if (!copies.some((one) => into.erased.has(unitKey(one)))) into.first.push(...copies.slice(0, 1))
-    const list = elsewhere.has(id) ? into.again : into.erased
-    for (const copy of copies) list.set(unitKey(copy), copy)
+    for (const copy of copies.slice(0, 1)) first.set(unitKey(copy), copy)
+    for (const copy of copies) (elsewhere.has(id) ? again : erased).set(unitKey(copy), copy)
   }
 }
 
@@ -675,36 +663,38 @@ function addUnseen(into: Found, { places, moved }: Plan, given: Erasing, copied:
  * The copies, still to be seen, of what the update erased without its sender having seen it moved, and of what it wrote
  * elsewhere. A deletion counts once: what is known to be erased already deletes nothing again, however often it is named.
  */
-function leaving(plan: Plan, given: Erasing, recorded: () => readonly Recorded[]): Leaving {
+function leaving(plan: Plan, given: Erasing): Leaving {
   const { places } = plan
   // An ordinary key moves nothing and brings nothing back, and looks nothing up.
   const replaced = mayMove(given) ? standIns(places, given.added) : []
-  const found: Found = { again: new Map(replaced.map((id) => [unitKey(id), id])), erased: new Map(), first: [] }
-  if (given.deletes.size && !sentAgain(given)) addUnseen(found, plan, given, recorded().at(-1)?.record.copies ?? [])
+  const found: Found = { again: new Map(replaced.map((id) => [unitKey(id), id])), erased: new Map(), first: new Map() }
+  if (given.deletes.size && !sentAgain(given)) addUnseen(found, plan, given)
   const goes = (id: UnitId): boolean => found.erased.has(unitKey(id)) && !found.again.has(unitKey(id))
   return {
     again: [...found.again.values()],
     erased: [...found.erased.values()].filter(goes),
-    told: given.oneAction ? [] : notBrought(given, goneFrom(places, found.first, goes)),
+    told: given.oneAction ? [] : notBrought(given, goneFrom(places, [...found.first.values()], goes)),
   }
 }
 
 /** Those of `ids` that `goes` holds for and that are nowhere else in the note. */
 const goneFrom = (places: Places, ids: UnitId[], goes: (id: UnitId) => boolean): Unit[] =>
   ids.filter((id) => goes(id) && !places.other(id, (other) => !goes(other) && !!places.inView(other))).map((id) => unitAt(places, id))
+    // What an embed is compared by is nothing to offer anybody.
+    .filter(({ char }) => char?.length === 1)
 
-/** Without the stretches whose words the update brings as well: nothing ties those to these, and they may be the same. */
+/** Without the letters the update brings as well, one for one: nothing ties those to these, and they may be the same. */
 function notBrought({ added, sent }: Erasing, units: Unit[]): Unit[] {
-  if (!added.length || !units.length) return units
-  const brought = decodedOnce(sent).structs.flatMap((one) =>
-    (one instanceof Y.Item && one.content instanceof Y.ContentString && within(added, [one.id.client, one.id.clock]) ? one.content.str : [])).join("")
-  const stretches: Unit[][] = []
-  for (const unit of units) {
-    const [client, clock] = stretches.at(-1)?.at(-1)?.id ?? []
-    if (client === unit.id[0] && clock === unit.id[1] - 1) stretches.at(-1)!.push(unit)
-    else stretches.push([unit])
+  const brought = new Map<string, number>()
+  for (const one of added.length && units.length ? decodedOnce(sent).structs : []) {
+    if (!(one instanceof Y.Item && one.content instanceof Y.ContentString && within(added, [one.id.client, one.id.clock]))) continue
+    for (const char of one.content.str.split("")) brought.set(char, (brought.get(char) ?? 0) + 1)
   }
-  return stretches.filter((stretch) => !brought.includes(stretch.map(({ char }) => char ?? "").join(""))).flat()
+  return units.filter(({ char }) => {
+    const left = brought.get(char!) ?? 0
+    brought.set(char!, left - 1)
+    return left <= 0
+  })
 }
 
 const unitAt = (places: Places, id: UnitId): Unit =>
@@ -783,9 +773,9 @@ function accountFor({ places, authors, unplaced, writes }: Plan, units: Unit[], 
   const decided = new IdRanges()
   for (const [client, clock, length] of unplaced.flatMap((one) => one.units ?? [])) decided.add([client, clock], length)
   for (const { id } of writes.flatMap((one) => one.units)) decided.add(id)
-  const there = (id: UnitId): boolean => !goes.has(unitKey(id)) && !!places.inView(id)
+  const there = (id: UnitId): boolean => !goes.has(unitKey(id)) && (isPlanned(id) || !!places.inView(id))
   const nowhere = units.filter(({ id, char, erased: out }) =>
-    char !== undefined && !out && !decided.has(id) && (goes.has(unitKey(id)) || !places.shown(id)) && !places.other(id, there))
+    char !== undefined && !out && !decided.has(id) && !places.shown(id) && !places.other(id, there))
   report(unplaced, authors, nowhere, null)
 }
 
@@ -922,7 +912,7 @@ export function forwardLate({ doc, update, sent, added, taken, by, watch, oneAct
   plan.spare = spareMarks(plan, units)
   // What the update took out unseen is in the order it stood in.
   planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
-  const goes = leavingIfRead(plan, { deletes, added, sent, oneAction, taken }, recorded)
+  const goes = leavingIfRead(plan, { deletes, added, sent, oneAction, taken })
   report(plan.unplaced, plan.authors, goes.told, null)
   accountFor(plan, [...(taken.late as Unit[]), ...units.values()], goes)
   append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))

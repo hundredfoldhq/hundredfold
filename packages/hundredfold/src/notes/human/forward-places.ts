@@ -674,7 +674,7 @@ export class Places {
   }
 
   /** For a text with nothing in it to go by: the one in the block that a change of kind put in its place. */
-  successor(gone: Sequenced, found = false): Spot | null {
+  successor(gone: Sequenced): Spot | null {
     const renames = new Map(this.records().flatMap(({ record }) => record.replaced))
     const seen = new Set<string>()
     let block = gone.block
@@ -684,20 +684,20 @@ export class Places {
     }
     if (!seen.size || gone.path.length !== 1) return null
     const text = blocksOf(this.doc).get(block)?.get(gone.path[0])
-    return text instanceof Y.Text && (!found || this.onShow(text)) ? { text, side: "after" } : null
+    return text instanceof Y.Text ? { text, side: "after" } : null
   }
 
   /** The same for a text whose words all went elsewhere first and were erased there: of the text they were in last. */
-  successorOfCopies(gone: Sequenced, seen = new Set<Sequenced>(), found = false): Spot | null {
+  successorOfCopies(gone: Sequenced, seen = new Set<Sequenced>()): Spot | null {
     if (seen.has(gone)) return null
     seen.add(gone)
-    const here = this.successor(gone, found)
+    const here = this.successor(gone)
     if (here) return here
     for (const id of gone.ids.all()) {
       this.look()
       for (const copy of this.copiesOf(id)) {
         const next = this.goneHolding(copy)
-        const spot = next && this.successorOfCopies(next, seen, true)
+        const spot = next && this.successorOfCopies(next, seen)
         if (spot) return spot
       }
     }

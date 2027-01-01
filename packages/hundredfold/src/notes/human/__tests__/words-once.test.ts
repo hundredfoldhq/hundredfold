@@ -410,15 +410,66 @@ describe("a page that has seen everything and only connects again", () => {
     note.release()
   })
 
-  it("has it offered too where it typed as well, but for what it brings again itself", async () => {
+  const typedBeside: Edit = (doc) => {
+    type("one", 4, "X")(doc)
+    drag("two", 6, 1, "one", 5)(doc)
+    erase("two", 5)(doc)
+  }
+  const splitAfter: Edit = (doc) => {
+    type("two", 6, "X")(doc)
+    split("two", 5, "late")(doc)
+  }
+  const draggedOut: Edit = (doc) => {
+    drag("two", 2, 3, "one", 4)(doc)
+    erase("two", 2)(doc)
+  }
+
+  it.each([
+    ["erased a letter beside one it put elsewhere", typedBeside, split("two", 4, "new"), ["f"]],
+    ["typed within what it then split off", splitAfter, split("two", 4, "new"), []],
+    ["typed within what it then split off, of a list now", splitAfter, turn("two", "list"), []],
+    ["erased a letter beside some it put elsewhere", draggedOut, split("two", 4, "new"), ["f"]],
+    ["erased a letter beside some it put elsewhere, of a list now", draggedOut, turn("two", "list"), ["f"]],
+  ])("has offered what it erased, and nothing that it brings again itself, where it %s", async (_, mine, others, told) => {
     const { note, ann, ben } = await open("one ", "abcdefgh")
-    await ann.send(note, split("two", 4, "new"))
-    ben.make(erase("two", 5))
-    ben.make(type("one", 4, "X"))
-    ben.make(drag("two", 6, 1, "one", 5))
+    await ann.send(note, others)
+    ben.make(mine)
     await resend(note, ben, [])
-    expect((await said(note)).sort()).toEqual(["new: eg", "one: one Xh", "two: abcd"])
-    expect([offered(note, ANN), offered(note, BEN)]).toEqual([["f"], []])
+    const all = (await said(note)).map((line) => line.split(": ")[1]).join("")
+    for (const letter of "abcdefgh") expect(all.includes(letter), letter).toBe(!told.includes(letter))
+    expect([offered(note, ANN), offered(note, BEN)]).toEqual([told, []])
+    note.release()
+  })
+
+  it("has nothing offered that it erased and that two people's splits have left in another place", async () => {
+    const { note, ann, ben } = await open("12", "abcdefgh")
+    const heard = new Y.Doc()
+    Y.applyUpdate(heard, Y.encodeStateAsUpdate(ann.doc))
+    let left = 3
+    note.listen({ changed: (update) => void (left-- > 0 && Y.applyUpdate(heard, update)) }, CAM)
+    const made = [[ann, ann.make(split("two", 0, "ann-new"))], [ben, ben.make(split("two", 2, "ben-new"))],
+      [ann, ann.make(turn("ann-new", "ann-kind"))], [ben, ben.make(split("ben-new", 1, "ben-more"))]] as const
+    for (const [page, updates] of made) await sendAll(note, page, updates)
+    const paragraphs = (blocks(heard).get("note")!.get("sys:children") as Y.Array<string>).toArray()
+    const longest = paragraphs.reduce((one, other) => (textOf(heard, other).length > textOf(heard, one).length ? other : one))
+    const gone = textOf(heard, longest).toString()[2]
+    erase(longest, 2)(heard)
+    await note.apply(Y.encodeStateAsUpdate(heard, await stateVector(note)), CAM, { oneAction: false })
+    expect((await said(note)).map((line) => line.split(": ")[1]).join("")).toContain(gone)
+    expect([ANN, BEN, CAM].flatMap((who) => offered(note, who))).toEqual([])
+    note.release()
+  })
+
+  it("has an embed it erased offered to nobody as text", async () => {
+    const { note, ann, ben } = await open("one ", "abcdefgh")
+    await ann.send(note, turn("two", "list"))
+    await ben.send(note, (doc) => textOf(doc, "two").insertEmbed(5, { date: "today" }))
+    const list = async (): Promise<number> => textOf(await loaded(note), "list").length
+    expect(await list()).toBe(9)
+    ben.make(erase("two", 5))
+    await resend(note, ben, [])
+    expect(await list()).toBe(8)
+    expect([offered(note, ANN), offered(note, BEN)]).toEqual([[], []])
     note.release()
   })
 })
@@ -458,6 +509,17 @@ describe("a page that did something while it was away, and was closed since", ()
 })
 
 describe("the other copy of a word", () => {
+  it("is not offered where it is about to be written", async () => {
+    const { note, ann, ben } = await open("one ", "abcdefgh")
+    const cam = await Page.open(note, CAM)
+    await ann.send(note, drag("two", 2, 1, "one", 1))
+    await ben.send(note, drag("two", 2, 1, "one", 3))
+    await cam.send(note, turn("one", "list"))
+    expect((await said(note)).join("")).toContain("c")
+    expect([ANN, BEN, CAM].flatMap((who) => offered(note, who))).toEqual([])
+    note.release()
+  })
+
   it("is taken out only where the first is in the note once all is written", async () => {
     const { note, ann, ben } = await open("one ", "abcdefgh")
     await ann.send(note, split("two", 0, "new"))
@@ -470,7 +532,10 @@ describe("the other copy of a word", () => {
   })
 })
 
-it("words typed late into a block whose parent is being changed are put where the block has gone", async () => {
+it.each([
+  ["at its end", 3, "kidXY"],
+  ["within it", 1, "kXYid"],
+])("words typed late into a block whose parent is being changed are put where the block has gone: %s", async (_, at, now) => {
   const { note, ann, ben } = await open("parent", "kid")
   const under = (doc: Y.Doc, id: string): Y.Array<string> => blocks(doc).get(id)!.get("sys:children") as Y.Array<string>
   const nest = (id: string, parent: string): Edit => (doc) => doc.transact(() => {
@@ -492,12 +557,12 @@ it("words typed late into a block whose parent is being changed are put where th
   ann.receive(await diff(note, Y.encodeStateVector(ann.doc)))
   // The parent goes in one update and is there again, as another block, in the next. Between them nothing lists the other.
   await ann.send(note, remove("one"))
-  await cam.send(note, type("two", 3, "XY"))
+  await cam.send(note, type("two", at, "XY"))
   await ann.send(note, (doc) => doc.transact(() => {
     put(doc, "parent", "parent", undefined, ["affine:list", "bulleted"])
     under(doc, "parent").insert(0, ["kid"])
   }))
-  expect(textOf(await loaded(note), "kid").toString()).toBe("kidXY")
+  expect(textOf(await loaded(note), "kid").toString()).toBe(now)
   expect(offered(note, CAM)).toEqual([])
   note.release()
 })
