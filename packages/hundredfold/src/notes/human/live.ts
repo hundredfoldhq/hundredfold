@@ -186,6 +186,19 @@ const telling = (changed: LiveOptions["changed"], log: (message: string) => void
   }
 }
 
+/** Writes and lets go of every note, then ends the helper. One still busy after the grace is ended first. */
+async function closeAll(notes: ReadonlyMap<string, Note>, host: HelperHost): Promise<void> {
+  // What it has not answered was never told as saved.
+  const overdue = setTimeout(() => {
+    host.mayStart = false
+    host.shutdown()
+  }, STOP_GRACE_MS)
+  await Promise.all([...notes.values()].map((note) => note.close()))
+  clearTimeout(overdue)
+  host.shutdown()
+  host.mayStart = true
+}
+
 export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
   const notes = new Map<string, HistoryNote>()
   const log = (message: string): void => void logger.warn(message)
@@ -226,17 +239,9 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       purgeHistory(db, noteId)
     },
     async close() {
-      // A helper still busy by then is ended. What it has not answered was never told as saved.
-      const overdue = setTimeout(() => {
-        host.mayStart = false
-        host.shutdown()
-      }, STOP_GRACE_MS)
-      await Promise.all([...notes.values()].map((note) => note.close()))
-      clearTimeout(overdue)
+      await closeAll(notes, host)
       clearTimeout(idle)
       stopSweeping()
-      host.shutdown()
-      host.mayStart = true
     },
   }
 }
