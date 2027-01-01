@@ -641,7 +641,7 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
       return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false }) ?? base;
     }).immediate());
     const started = startPuttingInProgress(target, held.context, {
-      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), wordsOf: held.session.id, ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);

@@ -75,6 +75,26 @@ async function chatThatRead(todo: string, title: string): Promise<string> {
 }
 
 const mine = (method: string, url: string, body?: unknown) => h.as(cleo, method, url, body);
+/** What is kept of these words, in any place a session is handed them. */
+const stored = (words: string): number[] => [
+  "SELECT COUNT(*) FROM sessions WHERE prompt_excerpt LIKE ?", "SELECT COUNT(*) FROM messages WHERE content LIKE ?",
+  "SELECT COUNT(*) FROM queue_items WHERE prompt LIKE ?", "SELECT COUNT(*) FROM callback_deliveries WHERE payload LIKE ?",
+].map((sql) => h.db.prepare(sql).pluck().get(`%${words}%`) as number);
+/** `act`, while no session can be marked with `board`. */
+async function withNoMarksOf<T>(board: string, act: () => Promise<T>): Promise<T> {
+  h.db.exec(`CREATE TRIGGER test_no_marks BEFORE INSERT ON session_private_marks WHEN NEW.department = '${board.replaceAll("'", "''")}' BEGIN SELECT RAISE(ABORT, 'no marks'); END`);
+  try {
+    return await act();
+  } finally {
+    h.db.exec("DROP TRIGGER test_no_marks");
+  }
+}
+async function ownTodo(title: string): Promise<string> {
+  const own = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+  const made = await h.as(cleo, "POST", `/api/member/boards/${own}/todos`, { title });
+  expect(made.status, made.text).toBeLessThan(300);
+  return made.body.workItem.id as string;
+}
 /** A chat this one started: its reply and its sends go back to its parent. */
 function childOf(parent: string, title: string): string {
   const child = heldChat(title);
@@ -233,6 +253,76 @@ describe("a member's own chat and the private boards it read", () => {
     expect(marks.boardsOfSession(h.db, started.body.id)).toContain(board);
     await remove(board);
     await expectClosed(started.body.id);
+  });
+
+  it("starts no chat where its marks cannot be written", async () => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "starting with no marks");
+    const before = stored("take this on unmarked");
+    const refused = await withNoMarksOf(board, () => tool(chat, "POST", "/api/sessions", { prompt: "take this on unmarked", employee: PLANNER }));
+    expect(refused.status, refused.text).toBe(500);
+    expect(stored("take this on unmarked")).toEqual(before);
+  });
+
+  it("hands its marks to the delegate in the write that makes it", async () => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "delegating");
+    const delegate = (task: string) => tool(chat, "POST", "/api/delegations", { task, employee: PLANNER });
+    const before = stored("hand this over unmarked");
+    const refused = await withNoMarksOf(board, () => delegate("hand this over unmarked"));
+    expect(refused.status, refused.text).toBe(500);
+    // The Todo is made, as on the ordinary route; no session holds the words.
+    expect(stored("hand this over unmarked")).toEqual(before);
+    const made = await delegate("hand this over");
+    expect(made.status, made.text).toBe(201);
+    expect(marks.boardsOfSession(h.db, made.body.sessionId)).toContain(board);
+    await remove(board);
+    await expectClosed(made.body.sessionId);
+  });
+
+  it("can delegate a Todo again once a refused start has let it go", async () => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "delegating a todo again");
+    const errand = await ownTodo("Errand to retry");
+    const delegate = () => tool(chat, "POST", "/api/delegations", { task: "retry this", employee: PLANNER, workItemId: errand });
+    expect((await withNoMarksOf(board, delegate)).status).toBe(500);
+    const made = await delegate();
+    expect(made.status, made.text).toBe(201);
+    expect(marks.boardsOfSession(h.db, made.body.sessionId)).toContain(board);
+  });
+
+  it("hands its marks to the delegate's chat already on the Todo, in the write that stores the brief", async () => {
+    const { board, todo } = await privateBoard();
+    await pointDeliveriesHere();
+    const errand = await ownTodo("Errand taken up twice");
+    const delegate = (from: string, task: string) => tool(from, "POST", "/api/delegations", { task, employee: PLANNER, workItemId: errand });
+    const first = await delegate(heldChat("first to delegate"), "start on it");
+    expect(first.status, first.text).toBe(201);
+    const theirs = first.body.sessionId as string;
+    // The delegate finished and the Todo came back for review: the next brief goes into the chat they already have on it.
+    registry.updateSession(theirs, { status: "idle" });
+    h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(errand);
+    h.db.prepare("DELETE FROM work_item_claims WHERE work_item_id = ?").run(errand);
+    const chat = await chatThatRead(todo, "delegating into it");
+    const before = stored("carry this on");
+    expect((await withNoMarksOf(board, () => delegate(chat, "carry this on"))).status).toBe(500);
+    expect(stored("carry this on")).toEqual(before);
+    const landed = await delegate(chat, "carry this on");
+    expect(landed.status, landed.text).toBe(201);
+    expect(landed.body.sessionId).toBe(theirs);
+    expect(marks.boardsOfSession(h.db, theirs)).toContain(board);
+    await remove(board);
+    await expectClosed(theirs);
+  });
+
+  it("hands its marks to a chat its agent writes into", async () => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "writing into another");
+    const other = heldChat("written to");
+    await pointDeliveriesHere();
+    const sent = await tool(chat, "POST", `/api/sessions/${other}/message`, { message: "news for you" });
+    expect(sent.status, sent.text).toBe(200);
+    expect(marks.boardsOfSession(h.db, other)).toContain(board);
   });
 
   it("carrying only the member's personal board is never closed to them", async () => {
