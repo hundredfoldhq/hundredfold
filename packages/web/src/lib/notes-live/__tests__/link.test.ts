@@ -568,6 +568,30 @@ describe('captions and names, which the gateway hands back none of', () => {
     expect(adrift).toEqual([])
   })
 
+  it('offers nothing for one in a block this page then removed', () => {
+    const { gateway, doc, link, adrift, caption } = captioned()
+    gateway.drop()
+    caption('Taken out again')
+    link.act()
+    blocks(doc).delete('a')
+    link.settle()
+    expect(link.unconfirmed()).toEqual([])
+    link.close()
+    expect(adrift).toEqual([])
+  })
+
+  it('judges only those a `saved` covers', () => {
+    const { gateway, link, adrift, caption } = captioned()
+    gateway.commits = false
+    caption('First')
+    gateway.run()
+    caption('Second')
+    gateway.commit()
+    while (gateway.connection.toPage.length) gateway.step(true)
+    expect(adrift).toEqual([])
+    expect(link.state.unsaved).toBe(true)
+  })
+
   it('offers one the gateway never had, a name too, and one in a block that arrives whole', () => {
     const { gateway, doc, link, caption } = captioned()
     gateway.drop()
