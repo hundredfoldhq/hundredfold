@@ -487,11 +487,11 @@ Tried in the real app, with real custom apps from a sandbox gateway ([research.m
 
 | Property | What it holds |
 | --- | --- |
-| `app` | the app's id, by the rule the apps have: 2 to 39 small letters, digits and hyphens |
+| `app` | the app's id, by the rule the apps have: 2 to 39 small letters, digits and hyphens, the first a letter or a digit |
 | `path` | `/`, or names of letters, digits, `.`, `_`, `~` and `-` parted by `/`. No name starts with a dot. 200 characters at most. No `?`, `#` or `%` |
 | `part` | `page` or `panel` |
 | `width`, `height` | on the page, in pixels. A width of 0 is as wide as the note |
-| `xywh`, `index` and `lockedBySelf` | on the canvas, as for any block there |
+| `xywh`, `index` and `lockedBySelf` | on the canvas, as for any block there. On the page `xywh` is `[0,0,0,0]`, as a picture's is: a size there is how the repair tells a block of the canvas |
 
 One module in `packages/gateway-events` says what a plain app, path and part are, and reads and writes the Markdown line.
 The gateway's check, the converter and the page all ask it, so they cannot come to differ.
@@ -500,11 +500,12 @@ The gateway's check, the converter and the page all ask it, so they cannot come 
 
 | Part | What changes |
 | --- | --- |
-| The check (`live-check.ts`) | `prop:app`, `prop:path` and `prop:part` hold only what the module allows, whatever block they are in, and an app block's `width` and `height` are finite numbers from 0 to 10,000. An update that says otherwise is refused, as for a bad id. A block with no path is at `/`, and one with no part is the page, everywhere they are read |
-| The converter (`markdown/`) | one more kind of block, and one more kind of line in the canvas block |
-| The change recorder, undo, versions, restore, copy, repair | nothing. They go by blocks and properties, not by kinds. Undo of a removal, a move and a new size is exact in tests |
-| The helper | nothing |
-| The first draw (`routes.ts`) | the note's text comes with the size of each app on the page, in the order of their `app` blocks, since Markdown leaves it out. Apps straight on the canvas are not among them, as the first draw shows the page |
+| The check (`live-check.ts`) | `prop:app`, `prop:path` and `prop:part` hold only what the module allows, whatever block they are in, and an app block's `width` and `height` are finite numbers from 0 to 10,000. The block is judged whole, as it stands after the update, whenever its flavour or any of these five is written, because its flavour and its size can come in two updates. An update that leaves it otherwise is refused, as for a bad id. A stored note is not: one that holds such a block still opens. With a bad app, path or part the block is drawn as "can't be shown", and a bad size is brought within the limits ("Size", below). A block with no path is at `/`, and one with no part is the page, everywhere they are read |
+| The converter (`markdown/`) | one more kind of block, and one more kind of line in the canvas block. A block whose app, path or part is not plain is left out of the text and kept in the note, as a kind it does not know is |
+| The change recorder, undo, versions, restore, copy | nothing. They go by blocks and properties, not by kinds. Undo of a removal, a move and a new size is exact in tests |
+| The repair | nothing, as long as an app on the page is stored with `xywh` `[0,0,0,0]`. With a size there, one that was cut off would be put back on the canvas |
+| The helper | its `markdown` read, which gives the text for the first draw, gives the sizes of the apps with it. Only the helper opens a note |
+| The first draw (`routes.ts`) | the note's text comes with the size of each app on the page, in the order of their `app` blocks, since Markdown leaves it out. Both come from one read, so they cannot be of two states of the note. Apps straight on the canvas are not among them, as the first draw shows the page |
 | Search | nothing is added to the words. A note counts as having a canvas if an app stands straight on it |
 | Tables and routes | one of each, for who pressed Start ("Starting", below) |
 | The access rules | nothing. A custom app still reaches no note (FR-031) |
@@ -587,8 +588,9 @@ would open, and has Start. The gateway keeps the press for that person, note, ap
 - *On the page* a press in the app goes to the app, straight after typing in the note too. Its bar, and the handle the
   editor has for every block, are the note's.
 - *The keyboard stays in the note's words* until the reader presses in an app or goes in with Enter, wherever the pointer
-  rests. A focus an app takes is handed back at once, to the words or to the other app that had it, and one that goes on
-  taking it is stopped. This is the rule of the installed apps' frames (`docs/internals/app-frames.md`, "Who has the
+  rests. A Tab the editor uses, to indent a line or go to the next cell, is the note's and never counts. One it leaves to
+  the browser goes into an app as into any control. A focus an app takes is handed back at once, to the words or to the
+  other app that had it, and one that goes on taking it is stopped. This is the rule of the installed apps' frames (`docs/internals/app-frames.md`, "Who has the
   keyboard"), and a note uses the same code.
 - *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card.
   While it is in use it stands in front of everything on the canvas. If somebody else, or an agent, moves, resizes or changes
