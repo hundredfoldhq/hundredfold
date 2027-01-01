@@ -8,7 +8,7 @@ import type { ChangeRecord, Step } from "../change-types.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
 import { NoteHistory } from "../helper-history.js"
-import { MOST_TOGETHER, together } from "../helper-undo.js"
+import { MOST_TOGETHER, thatCopied, together } from "../helper-undo.js"
 import { GUARD } from "../live-guard.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
@@ -372,7 +372,7 @@ describe("taking a change back", () => {
     await pass(11 * MINUTE)
     await page.open(note)
     joined(note, page)
-    // Typing at the end and erasing from the start by turns, which leaves nothing to put together.
+    // Records of a sort that is not put together.
     for (let i = 0; i <= most; i++) await say(note, page, i % 2 ? erase(0, 1) : type("k"))
     await pass(250)
     const before = await words(note)
@@ -482,6 +482,13 @@ describe("records taken back together", () => {
     const both = record({ puts: [[1, 9, 1]], cuts: cut(90).steps[0].cuts })
     const copied = record({ puts: [[1, 9, 1]] }, { copies: [[1, 0, 1, 9, 1]] })
     for (const other of [moved, both, copied]) expect(steps(put(1), other, other, put(0))).toEqual([1, 1, 1, 1])
+  })
+
+  it("read of the records made before only those that say words were copied, by the change or after it", () => {
+    const nothing = record({ puts: [[1, 0, 1]] })
+    const copied = record({}, { copies: [[1, 0, 1, 9, 1]] })
+    const carried = record({}, { carried: [[1, 0, 1, 9, 1]] })
+    expect(thatCopied([nothing, copied, nothing, carried])).toEqual([copied, carried])
   })
 
   it("are no more than can be taken back at once", () => {

@@ -1,7 +1,7 @@
 /** Takes a change back, by its records (`changes.ts`), and lets what that wrote into the note as one write. */
 import type * as Y from "yjs"
 import { UndoTooLarge } from "./change-cost.js"
-import { undoChange } from "./changes.js"
+import { undoChange, type Copied } from "./changes.js"
 import type { ChangeRecord, Left, Snap, Span, Step } from "./change-types.js"
 import type { Log, NoteDoc } from "./helper-note.js"
 import type { Refusal } from "./live-types.js"
@@ -32,9 +32,9 @@ function sortOf({ steps, copies, replaced, returned, gone, carried, stated }: Ch
 }
 
 /**
- * How much one change may still be once its records are put together. Each is taken back with reads of every block of the
- * note, and undoing that reads them about three times as often again: past this the helper's time can run out. So no more
- * than `records` of them, and no more than `reads` of them times the blocks of the note.
+ * How much one change may still be once its records are put together, so that taking it back, and that back again, is
+ * over in the time the helper has: no more than `records` of them, and no more than `reads` of them times the blocks of
+ * the note.
  */
 export const MOST_TOGETHER = { records: 600, reads: 150_000 }
 
@@ -210,6 +210,13 @@ export function together(records: readonly ChangeRecord[]): ChangeRecord[] {
   return groups.filter(({ sort, record }) => sort !== "into" || record.steps.length).map((one) => one.record).reverse()
 }
 
+/**
+ * Those that say anything was copied, which is all that is read of a record made before the change. A long history has
+ * many that say nothing, and each record taken back would go through them.
+ */
+export const thatCopied = <T extends Copied>(records: readonly T[]): T[] =>
+  records.filter(({ copies, carried }) => copies.length || carried?.length)
+
 const read = (records: readonly Uint8Array[]): ChangeRecord[] => records.flatMap((data) => unpack(data) ?? [])
 
 /**
@@ -225,9 +232,8 @@ export function undoRecords(
   if (written.length !== target.length) return { refused: "unreadable" }
   const own = together(written)
   const others = read(later)
-  // One of these that cannot be read costs only knowing that words are in the note again. Only what they copied is read
-  // of them, and a long history has many that copied nothing, which each record taken back would go through.
-  const before = read(earlier).filter(({ copies, carried }) => copies.length || carried?.length)
+  // One of these that cannot be read costs only knowing that words are in the note again.
+  const before = thatCopied(read(earlier))
   // Without one of those, what became of the change's words cannot be known.
   if (others.length !== later.length) return { gap: true }
   const records: ChangeRecord[] = []
