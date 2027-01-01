@@ -113,6 +113,7 @@ import { armHundredfoldAttachGate, holdForBootAttachArm } from "../mcp/attachmen
 import { createUnclaimedStopSync } from "./external-turns.js";
 import { claudeSpendLedger } from "./claude-spend-ledger.js";
 import { pickEncoding, isCompressibleExt, compressBuffer, compressStream, type Encoding } from "./compress.js";
+import { APP_FRAME_FILE, asksForAppFrame } from "../shared/app-frame-policy.js";
 import { appFrameHeaders } from "./app-frame-page.js";
 import { MIME_TYPES } from "./static-mime.js";
 import { attachPtyWebSocket } from "./pty-ws.js";
@@ -233,7 +234,8 @@ export function serveStatic(
   if (!fs.existsSync(webDir)) return false;
 
   // Strip query string before resolving file path
-  const urlPath = (req.url || "/").split("?")[0];
+  const asked = (req.url || "/").split("?")[0];
+  const urlPath = asksForAppFrame(asked) ? `/${APP_FRAME_FILE}` : asked;
   let filePath = path.join(webDir, urlPath);
   if (filePath.endsWith("/")) filePath = path.join(filePath, "index.html");
 

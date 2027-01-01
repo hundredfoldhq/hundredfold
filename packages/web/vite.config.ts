@@ -214,6 +214,8 @@ export const appAliases: Record<string, string> = {
   '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
   // Another pure leaf: the chain editor refuses a chain in the config loader's words.
   '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),
+  // And another: where the page of an app's frame can be framed, by the rule its policy is made by.
+  '@hundredfold/app-frame-policy': path.resolve(__dirname, '../hundredfold/src/shared/app-frame-policy.ts'),
   // A pure leaf again: what the token analytics screen asks for and is answered.
   '@hundredfold/usage-analytics-wire': path.resolve(__dirname, '../hundredfold/src/shared/usage-analytics-wire.ts'),
   // The same leaf treatment as the line above, and for the same reason: the

@@ -172,6 +172,40 @@ test.describe('the page of the frames', () => {
   })
 })
 
+const moveBlock = (page: Page, name: string) => page.evaluate((app) => document.body.append(document.querySelector(`[data-app="${app}"]`)!), name)
+
+for (const [what, act] of [
+  ['closed', (page: Page) => page.evaluate(() => document.querySelector('[data-app="one"]')!.remove())],
+  ['moved', (page: Page) => moveBlock(page, 'one')],
+] as const) {
+  test(`an app that is starting starts, as the one beside it is ${what}`, async ({ page }) => {
+    test.skip(test.info().project.metadata.inBrowser !== true, 'only there is the page watched')
+    await openFramePage(page, [app('one'), app('two')], { wait: true }, { really: true, script: { takes: 800 } })
+    await page.waitForTimeout(400)
+    await act(page)
+    await expect.poll(() => said(page), { timeout: 5_000 }).toContain('two loaded')
+    if (what === 'moved') await expect.poll(() => said(page), { timeout: 5_000 }).toContain('one loaded')
+    await expect(appPage(page, 'two').getByText('The app')).toBeVisible()
+  })
+}
+
+test('a block that is moved on a slow connection has as long as a new one', async ({ page }) => {
+  const script = { takes: 0 }
+  await openFramePage(page, [app('one')], {}, { script })
+  script.takes = 3_000
+  await moveBlock(page, 'one')
+  await expect.poll(async () => (await said(page)).filter((each) => each === 'one loaded').length, { timeout: 8_000 }).toBe(2)
+  await expect(appPage(page, 'one').getByText('The app')).toBeVisible()
+  expect((await said(page)).filter((each) => each.includes('stopped'))).toEqual([])
+})
+
+test('an app is given up at once where no browser would show it', async ({ page }) => {
+  test.skip(test.info().project.metadata.inBrowser !== true, 'an installed app has an address of its own')
+  await openFramePage(page, [app('one')], { wait: true }, { at: 'http://my_box:7777' })
+  await expect.poll(() => said(page), { timeout: 2_000 }).toEqual(['one stopped: address'])
+  await expect(page.locator('iframe')).toHaveCount(0)
+})
+
 test.describe('in a note', () => {
   test.beforeEach(() => test.skip(test.info().project.metadata.inBrowser !== true, 'as for an installed app, whose links its shell opens'))
 
@@ -199,6 +233,27 @@ export default () => React.createElement('nav', null, React.createElement('p', n
     expect(await opened.evaluate(() => [window.opener, document.referrer])).toEqual([null, ''])
     await expect(app.getByText('At /freezer')).toBeVisible()
     expect((await said(page)).filter((each) => each.startsWith('dashboard went'))).toEqual(['dashboard went to /todos'])
+  })
+
+  test('an app is no longer in use once its block is moved, until it is pressed in again', async ({ page }) => {
+    await openFramePage(page, [{ ...app('one'), note: true }])
+    const went = async () => (await said(page)).filter((each) => each.startsWith('dashboard went')).length
+    const follow = async () => {
+      await run(page, 'one', `const link = document.body.appendChild(Object.assign(document.createElement('a'), { href: '/todos' })); link.click()`)
+      await page.waitForTimeout(200)
+    }
+    const text = appPage(page, 'one').getByText('The app')
+    await text.click()
+    await moveBlock(page, 'one')
+    await expect.poll(async () => (await said(page)).filter((each) => each === 'one loaded').length).toBe(2)
+    // Longer than any press counts.
+    await page.waitForTimeout(1_200)
+    await page.keyboard.press('k')
+    await follow()
+    expect(await went()).toBe(0)
+    await text.click()
+    await follow()
+    expect(await went()).toBe(1)
   })
 })
 

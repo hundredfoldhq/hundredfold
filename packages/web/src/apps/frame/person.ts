@@ -343,6 +343,12 @@ export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask, 
       settle()
     },
     left,
+    /** Its page is a new one, which the person has yet to use. */
+    renewed(): void {
+      if (holder === frame) holder = null
+      if (pressedIn?.frame === frame) pressedIn = null
+      left()
+    },
     tabbed(): void {
       // A press in another frame, heard of just before, is what moved it.
       const byPress = pressedIn !== null && pressedIn.frame !== frame && pressedLately(pressedIn.frame)

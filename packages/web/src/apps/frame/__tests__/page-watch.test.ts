@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BACK_MS, FIRST_MS, watchPage, type PageWatch } from '../page-watch'
+import { AGAIN_MS, BACK_MS, FIRST_MS, noPlace, watchPage, type PageWatch } from '../page-watch'
 
 const show = vi.fn<(shown: boolean) => void>()
 const ask = vi.fn<() => void>()
+const again = vi.fn<() => void>()
 const lost = vi.fn<(reason: 'late' | 'left') => void>()
 let watch: PageWatch
 
 beforeEach(() => {
   vi.useFakeTimers()
-  for (const each of [show, ask, lost]) each.mockReset()
-  watch = watchPage({ show, ask, lost })
+  for (const each of [show, ask, again, lost]) each.mockReset()
+  watch = watchPage({ show, ask, again, lost })
   watch.awaited()
 })
 afterEach(() => vi.useRealTimers())
@@ -59,6 +60,54 @@ describe('the page in a browser’s frame', () => {
       vi.advanceTimersByTime(BACK_MS)
       expect(lost).toHaveBeenCalledExactlyOnceWith('left')
     }
+  })
+
+  it('has as long as a new one when it was moved, and is not said to have left', () => {
+    watch.ready()
+    watch.loaded()
+    watch.awaited()
+    vi.advanceTimersByTime(FIRST_MS - 1)
+    expect(lost).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(lost).toHaveBeenCalledExactlyOnceWith('late')
+  })
+
+  it('is put in again when it loads and does not say that it is ready, a few times within the time it has', () => {
+    for (const [times, ms] of AGAIN_MS.entries()) {
+      watch.loaded()
+      vi.advanceTimersByTime(ms - 1)
+      expect(again).toHaveBeenCalledTimes(times)
+      vi.advanceTimersByTime(1)
+      expect(again).toHaveBeenCalledTimes(times + 1)
+    }
+    watch.loaded()
+    vi.advanceTimersByTime(FIRST_MS)
+    expect(again).toHaveBeenCalledTimes(AGAIN_MS.length)
+    expect(lost).toHaveBeenCalledExactlyOnceWith('late')
+  })
+
+  it('is shown once it is ready after that, and not put in again when it says so a little late', () => {
+    watch.loaded()
+    vi.advanceTimersByTime(AGAIN_MS[0]!)
+    watch.loaded()
+    vi.advanceTimersByTime(AGAIN_MS[0]!)
+    watch.ready()
+    expect(shown()).toBe(true)
+    vi.advanceTimersByTime(60_000)
+    expect(again).toHaveBeenCalledTimes(1)
+    expect(lost).not.toHaveBeenCalled()
+  })
+
+  it('is given up at once where no browser would show it, unless it is taken away first', () => {
+    const never = vi.fn<() => void>()
+    const nowhere = noPlace(never)
+    nowhere.awaited()
+    nowhere.stop()
+    vi.advanceTimersByTime(1)
+    expect(never).not.toHaveBeenCalled()
+    nowhere.awaited()
+    vi.advanceTimersByTime(1)
+    expect(never).toHaveBeenCalledTimes(1)
   })
 
   it('stays when a browser says that something loaded which it had refused', () => {

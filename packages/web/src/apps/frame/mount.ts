@@ -13,7 +13,7 @@ import { createAppBroker, forThePerson, type BrokerDeps } from './broker'
 import { cannotNotice, noteLink, OTHER_APP, type FrameGuest } from './guest'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameAsk, type FrameKey, type FrameLook, type FrameReport, type FrameTask, type ToFrame } from './protocol'
-import { noWatch, watchPage, type PageWatch } from './page-watch'
+import { noPlace, noWatch, watchPage, type PageWatch } from './page-watch'
 import type { Seat } from './seat'
 
 export interface FrameSpec {
@@ -31,15 +31,16 @@ export interface FrameSpec {
 
 /**
  * `keyboard`: its app kept taking the keyboard. `exposed`: the shell's own objects were in it, so it was given no app.
- * `left`: it went to another page. `late`: its page never came.
+ * `left`: it went to another page. `late`: its page never came. `address`: no browser frames it where the dashboard is open.
  */
-export type StopReason = 'keyboard' | 'exposed' | 'left' | 'late'
+export type StopReason = 'keyboard' | 'exposed' | 'left' | 'late' | 'address'
 
 const STOPPED: Record<StopReason, string> = {
   keyboard: 'it kept taking the keyboard',
   exposed: 'this app cannot run it safely',
   left: 'it left its own page',
   late: 'it did not load',
+  address: 'no app can run at this address',
 }
 
 export interface MountedFrame {
@@ -175,11 +176,15 @@ function heedFrame(frame: HTMLIFrameElement, person: Person, watch: PageWatch, g
 
 /**
  * Put in again, a frame has a new window and a new document, which no app code has run in: only such a one is given ports.
- * That drops the focus, which is the person's still if they were using it.
  */
-function putInAgain(seat: Seat, person: Person, inUse: boolean): void {
+function putInAgain(seat: Seat): void {
   const page = seat.page()
   page?.parentNode?.insertBefore(page, page.nextSibling)
+}
+
+/** A page starts itself again: that drops the focus, which is the person's still if they were using it. */
+function startAgain(seat: Seat, person: Person, inUse: boolean): void {
+  putInAgain(seat)
   if (inUse) person.giveBack()
 }
 
@@ -228,6 +233,12 @@ function personAt(seat: Seat, line: ReturnType<typeof lineTo>, grabbing: () => v
   })
 }
 
+function watchOver(seat: Seat, line: ReturnType<typeof lineTo>, stop: (reason: StopReason) => void): PageWatch {
+  if (!seat.possible) return noPlace(() => stop('address'))
+  if (!seat.held) return noWatch
+  return watchPage({ show: (shown) => showPage(seat.element, shown), ask: () => line.ask('here'), again: () => putInAgain(seat), lost: stop })
+}
+
 export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { seated(): void; loaded(): void } {
   const frame = seat.element
   const line = lineTo(seat, spec)
@@ -243,16 +254,15 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     spec.onStopped?.(reason)
     spec.onDone?.(STOPPED[reason])
   }
-  const watch = seat.held ? watchPage({ show: (shown) => showPage(frame, shown), ask: () => line.ask('here'), lost: stop }) : noWatch
+  const watch = watchOver(seat, line, stop)
   const person = personAt(seat, line, () => stop('keyboard'))
-  const heed = heedFrame(frame, person, watch, spec.guest)
   const restart = () => {
     const inUse = person.holds()
     line.close()
     person.left()
     if (line.spent()) return window.removeEventListener('message', ready)
     watch.awaited()
-    putInAgain(seat, person, inUse)
+    startAgain(seat, person, inUse)
   }
   const ready = (event: MessageEvent) => {
     const page = seat.page()?.contentWindow
@@ -260,7 +270,7 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     if (event.data?.type === EXPOSED_MESSAGE) return stop('exposed')
     if (event.data?.type !== READY_MESSAGE) return
     if (line.up()) return restart()
-    line.open(person, heed)
+    line.open(person, heedFrame(frame, person, watch, spec.guest))
     watch.ready()
   }
   window.addEventListener('message', ready)
@@ -272,6 +282,7 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     seated() {
       line.afresh()
       line.close()
+      person.renewed()
       watch.awaited()
     },
     loaded: watch.loaded,
