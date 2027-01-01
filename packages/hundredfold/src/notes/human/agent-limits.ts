@@ -35,7 +35,7 @@ export const TOO_LONG_TO_CHANGE = "This note is too long for its text to be chan
 const cellsOf = (line: string): number => (line.trimStart().startsWith("|") ? line.split("|").length - 2 : 0)
 
 /** The start of a line of the canvas block, before what it says. A line break in what it says is written as `\\n`. */
-const CANVAS = /^\s*(?:(?:card|text)\s+[\w-]+\s*:|arrow\s+[\w-]+\s*->)\s*/
+const CANVAS = /^\s*(?:(?:card|text|app)\s+[\w-]+\s*:|arrow\s+[\w-]+\s*->)\s*/
 
 interface Size {
   lines: number

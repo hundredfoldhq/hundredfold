@@ -148,11 +148,12 @@ arrow a7 -> b2: if they say yes
 - Changing a card's text changes the card. Removing a line removes that card, app or arrow.
 - A body with no `canvas` block at all leaves the canvas as it is.
 - A line it cannot read refuses the whole save with that line's number, and nothing changes.
+- So does a line that gives the name of a card, an app or a text to another of these kinds.
 - Shapes, frames and pen strokes that hold text are listed as `text <name>: ...`, and can be reworded. So is the label of an
   arrow with a loose end.
 - Cards and texts come in the order a reader sees them, row by row from the top and along a row from the left, then the
   arrows. So moving one can change the text, and its revision, with no word changed.
-- A note has one canvas block. A second one with a card, text or arrow line in it refuses the save, whether or not its other
+- A note has one canvas block. A second one with a card, app, text or arrow line in it refuses the save, whether or not its other
   lines can be read. A `canvas` code sample the page already held stays code, as does one inside a list item or a quote, and
   so does one followed by an empty block. Anywhere else, a longer fence around it keeps it as code.
 

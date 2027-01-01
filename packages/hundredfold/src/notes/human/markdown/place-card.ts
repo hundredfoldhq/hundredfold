@@ -136,10 +136,10 @@ const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w
 export const heightFor = (text: string): number =>
   60 + 30 * text.split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 45)), 0)
 
-export function freeBox(doc: Y.Doc, beside: string | undefined, height: number): Box {
+export function freeBox(doc: Y.Doc, beside: string | undefined, height: number, width = CARD_WIDTH): Box {
   const taken = boxes(doc)
   const near = (beside === undefined ? undefined : taken.get(beside)) ?? taken.values().next().value
-  const box: Box = { x: near ? near.x + near.w + GAP : 0, y: near?.y ?? 0, w: CARD_WIDTH, h: height }
+  const box: Box = { x: near ? near.x + near.w + GAP : 0, y: near?.y ?? 0, w: width, h: height }
   for (let hit = [...taken.values()].find((other) => overlaps(box, other)); hit; ) {
     box.y = hit.y + hit.h + GAP / 2
     hit = [...taken.values()].find((other) => overlaps(box, other))

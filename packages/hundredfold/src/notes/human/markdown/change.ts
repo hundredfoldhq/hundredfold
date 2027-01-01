@@ -107,6 +107,11 @@ const PROPS: { [K in Block["kind"]]?: (set: Put, before: Block & { kind: K }, af
     set("prop:order", before.order, after.order)
   },
   code: (set, before, after) => set("prop:language", before.language, after.language),
+  // The same app opened elsewhere: another app is another block (merge.ts).
+  app: (set, before, after) => {
+    set("prop:path", before.path, after.path)
+    set("prop:part", before.part, after.part)
+  },
 }
 
 /** A caption or a file's name, which somebody else may have changed too. */

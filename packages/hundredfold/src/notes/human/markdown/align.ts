@@ -105,7 +105,10 @@ function probably(was: Side, is: Side, inPlace: boolean): number {
   // A divider or an empty line, moved.
   if (was.item.key === is.item.key && was.item.words === "") return 0.01
   const same = was.item.kind === is.item.kind
-  const least = same ? 0.4 : 0.6
+  // An app's family is the one app: wherever it went and wherever it now opens, its block and size are kept. Of two of
+  // one app, the one that opened at the most alike page, then the one that stood there.
+  const app = was.item.kind === "app"
+  const least = app ? 0 : same ? 0.4 : 0.6
   const like = likeness(was.words, is.words, least)
   // Of two that say as much, the one that still has a neighbour of the old one's.
   if (like < least) return 0

@@ -1,5 +1,6 @@
-/** What is drawn on the canvas and has words: shapes, frames, loose text, groups, and the arrows between things. */
+/** What is on the canvas itself: shapes, frames, loose text, groups, custom apps, and the arrows between things. */
 import * as Y from "yjs"
+import { APP_BLOCK, appPlace, type AppPlace } from "../../../shared/gateway-events.js"
 import { childrenOf, flavourOf, idOf, surfaceOf, textOf, type YBlock } from "./note.js"
 
 export type YElement = Y.Map<unknown>
@@ -72,3 +73,24 @@ function blockWords(doc: Y.Doc): Words[] {
 }
 
 export const canvasWords = (doc: Y.Doc): Words[] => [...blockWords(doc), ...elementWords(doc)]
+
+/** Custom apps put straight on the canvas, whatever they name. */
+export function appBlocks(doc: Y.Doc): YBlock[] {
+  const surface = surfaceOf(doc)
+  return (surface ? childrenOf(doc, surface) : []).filter((block) => flavourOf(block) === APP_BLOCK)
+}
+
+export interface CanvasApp {
+  id: string
+  block: YBlock
+  place: AppPlace
+}
+
+/** Those the canvas block has a line for: one whose app, path or part is not plain has none. */
+export function canvasApps(doc: Y.Doc): CanvasApp[] {
+  const found = appBlocks(doc).flatMap((block) => {
+    const place = appPlace(block.get("prop:app"), block.get("prop:path"), block.get("prop:part"))
+    return place ? [{ id: idOf(block), block, place }] : []
+  })
+  return sorted(found)
+}
