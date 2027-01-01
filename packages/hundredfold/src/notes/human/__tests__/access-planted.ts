@@ -192,6 +192,8 @@ function writeHome(port: number): void {
     },
     portal: { portalName: "Note access", setupComplete: true }, connectors: {}, mcp: {}, sessions: {}, voice: { enabled: true },
     calendar: { enabled: true, timeZone: "Europe/London" }, // At the level that writes the most, since the log is searched for the words.
+    // So that its routes are asked as the others are. Nothing answers at the backend: a recall is a word search alone.
+    memory: { enabled: true, backend: { type: "mem0", url: "http://127.0.0.1:1", apiKey: "test-key" } },
     logging: { level: "debug", stdout: false, file: true },
   }));
 }

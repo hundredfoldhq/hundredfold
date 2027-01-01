@@ -4,6 +4,8 @@
  * specs/009-voice-mode/contracts/providers.md.
  */
 
+import type { Tone } from "../shared/tone-tags.js";
+
 /** Readiness reported by `GET /api/voice/config`, with no secret in it. */
 export interface VoiceProviderStatus {
   available: boolean;
@@ -79,6 +81,8 @@ export interface TtsSynthesisOptions {
   voice?: string;
   speed?: number;
   language: string;
+  /** How to say it, for a provider that can. */
+  tone?: Tone;
   /** Aborting stops synthesis and ends the iterator. */
   signal: AbortSignal;
 }

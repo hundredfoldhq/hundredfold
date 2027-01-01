@@ -59,7 +59,7 @@ type AccessWatch = (db: DatabaseType) => () => void;
 
 const accessWatches = new Set<AccessWatch>();
 
-/** Watch every write of a grant or an account, so that what the write changed can be told from before and after it. */
+/** Watch every write of a grant, an account or who the operator is, so that what the write changed can be told from before and after it. */
 export function watchAccessWrites(watch: AccessWatch): () => void {
   accessWatches.add(watch);
   return () => { accessWatches.delete(watch); };
@@ -70,7 +70,7 @@ function unfailing<T>(run: () => T): T | undefined {
   try { return run(); } catch { return undefined; }
 }
 
-/** Make a write of a grant or an account where the watchers see it. */
+/** Make a write of a grant, an account or who the operator is where the watchers see it. */
 export function accessWrite<T>(db: DatabaseType, write: () => T): T {
   const after = [...accessWatches].map((watch) => unfailing(() => watch(db)));
   const result = write();
@@ -78,11 +78,16 @@ export function accessWrite<T>(db: DatabaseType, write: () => T): T {
   return result;
 }
 
+/** Write the grant and tell nobody: for a caller whose own `accessWrite` it is part of. Any other uses {@link upsertGrant}. */
+export function writeGrant(db: DatabaseType, grant: { userId: string; department: string; role: BoardRole; grantedBy: string; now?: number }): void {
+  db.prepare(`INSERT INTO board_members (user_id, department, role, granted_by, granted_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, department) DO UPDATE SET role = excluded.role, granted_by = excluded.granted_by, granted_at = excluded.granted_at`)
+    .run(grant.userId, grant.department, grant.role, grant.grantedBy, isoNow(grant.now ?? Date.now()));
+}
+
 /** Add the grant, or change its role when the person is already on the board. */
 export function upsertGrant(db: DatabaseType, grant: { userId: string; department: string; role: BoardRole; grantedBy: string; now?: number }): BoardGrant {
-  accessWrite(db, () => db.prepare(`INSERT INTO board_members (user_id, department, role, granted_by, granted_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(user_id, department) DO UPDATE SET role = excluded.role, granted_by = excluded.granted_by, granted_at = excluded.granted_at`)
-    .run(grant.userId, grant.department, grant.role, grant.grantedBy, isoNow(grant.now ?? Date.now())));
+  accessWrite(db, () => writeGrant(db, grant));
   notifyGrantChanged(grant.userId);
   return getGrant(db, grant.userId, grant.department)!;
 }

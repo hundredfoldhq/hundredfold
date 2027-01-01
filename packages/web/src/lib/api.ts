@@ -796,7 +796,7 @@ export const api = {
     put<NoteDocumentResponse>("/api/notes", input),
   listHumanNotes: () => get<{ notes: HumanNote[] }>("/api/human-notes"),
   restoreHumanNote: (id: string) => post<unknown>(`/api/human-notes/${encodeURIComponent(id)}/restore`),
-  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; workGrantsEnabled?: boolean }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; memoryEnabled: boolean; workGrantsEnabled?: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),

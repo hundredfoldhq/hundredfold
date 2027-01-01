@@ -120,6 +120,12 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/member/todos/:/deadline-fixes /api/member/todos/:/person /api/member/todos/:/project /api/member/todos/:/schedule
     /api/member/todos/:/start /api/member/todos/:/status /api/member/todos/:/tree`),
   ...list("nothing", "whether a file's path would open: one of a chat kept from the reader answers as one that is not there", `/api/files/probe`),
+  ...list("nothing", "agents' memory, which a chat that has read a note cannot save to (routes.ts); an entry names its chat only to whoever may read that chat (provenance.ts)", `
+    /api/memory/activity /api/memory/adopt /api/memory/entries /api/memory/entries/: /api/memory/entries/:/archive
+    /api/memory/entries/:/move /api/memory/entries/:/pin /api/memory/entries/:/restore /api/memory/recall /api/memory/reindex
+    /api/memory/scope /api/memory/status /api/memory/stores`),
+  ...list("nothing", "the start of the addresses under memory, each of which is listed", `/api/memory/ /api/member/memory/`),
+  ...list("nothing", "what the log writes in place of a webhook's secret address", `/hooks/…`),
   ...list("nothing", "agent notes and knowledge files, which no human note is kept in (FR-012)", `
     /api/notes /api/notes/read /api/knowledge/read /api/knowledge/search`),
   ...list("nothing", "answers before the gateway's sign-in: the remote connector's door, app links and webhooks", `
@@ -198,7 +204,7 @@ export const NOT_REACHED: Readonly<Record<string, string>> = Object.fromEntries(
     /api/auth/bootstrap /api/auth/login /api/auth/pair /api/internal/held/tools-served /api/internal/hook /mcp`),
   ...because("it answers only a chat that proves which it is, in a turn, a run, a walk or a call of its own", `
     /api/board-walk/turn/: /api/calendar/run-turn/context /api/calendar/run-turn/submit /api/compactions /api/decisions
-    /api/decisions/:/withdraw /api/heartbeats /api/heartbeats/: /api/voice/end /api/member/decisions/:/answer`),
+    /api/decisions/:/withdraw /api/heartbeats /api/heartbeats/: /api/voice/end /api/member/decisions/:/answer /api/memory/scope`),
   ...because("the board member here may not: their role on that board does not allow it, or it is done on their own board only", `
     /api/member/boards/:/employees /api/member/boards/:/employees/: /api/member/boards/:/invites
     /api/member/boards/:/invites/: /api/member/boards/:/members /api/member/boards/:/members/: /api/member/boards/:/privacy
@@ -213,7 +219,8 @@ export const NOT_REACHED: Readonly<Record<string, string>> = Object.fromEntries(
     /api/personal-employees/: /api/projects/: /api/projects/:/archive /api/projects/:/unarchive /api/sprints/:
     /api/sprints/:/start /api/work-items/:/attachments/:`),
   ...because("starting a shell would be its one answer, so no write is sent to it", "/api/terminals"),
-  ...because("the start of the addresses under it, and nothing of its own", "/api/auto-dispatch"),
+  ...because("the start of the addresses under it, and nothing of its own", "/api/auto-dispatch /api/memory/ /api/member/memory/"),
+  ...because("no address: what the log writes in place of a webhook's secret one", "/hooks/…"),
 ]);
 
 /** Events a long or a slow run stays up long enough to hear, and a short one does not. */

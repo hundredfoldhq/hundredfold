@@ -147,6 +147,22 @@ program
     await runUnpair(deviceId, opts);
   });
 
+const memory = program.command("memory").description("The operator's commands for agent memory");
+memory.command("adopt <file.jsonl>").description("Adopt an existing memory bank, one entry a line, into a store")
+  .requiredOption("--namespace <key>", "The bank's own key on the memory server")
+  .option("--store <store>", "The store to adopt into", "company")
+  .option("--dry-run", "Say what would happen, and change nothing")
+  .action(async (file: string, opts: { namespace: string; store: string; dryRun?: boolean }) => {
+    const { runMemoryAdopt } = await import("../src/cli/memory.js");
+    await runMemoryAdopt(file, opts);
+  });
+memory.command("reindex").description("Put entries into the memory server again, after it lost its data")
+  .option("--store <store>", "One store; every store without it")
+  .action(async (opts: { store?: string }) => {
+    const { runMemoryReindex } = await import("../src/cli/memory.js");
+    await runMemoryReindex(opts);
+  });
+
 const operatorAccount = program.command("operator-account").description("Show or change which account is the operator's, from the gateway's machine");
 const operatorAccountAction = (run: () => void | Promise<void>) => async () => {
   try {
@@ -178,6 +194,17 @@ program
   .action(async (opts: { engine?: string; json?: boolean; clear?: string }) => {
     const { runLimits } = await import("../src/cli/limits.js");
     await runLimits(opts);
+  });
+
+program
+  .command("ming-server")
+  .description("Run the Ming speech server for voice mode, on a Linux machine with an NVIDIA card (installs it the first time)")
+  .option("--host <address>", "Address to listen on; 0.0.0.0 to serve other machines (there is no key)", "127.0.0.1")
+  .option("-p, --port <port>", "Port to listen on", "8791")
+  .option("--dir <path>", "Where Ming is installed (default: models/ming in the instance home)")
+  .action(async (opts: { host: string; port: string; dir?: string }) => {
+    const { runMingServer } = await import("../src/cli/ming-server.js");
+    process.exitCode = await runMingServer(opts);
   });
 
 program

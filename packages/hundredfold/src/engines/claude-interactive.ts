@@ -62,6 +62,7 @@ import {
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { CallsInMessage } from "./claude-calls-in-message.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { assertClaudeSignedIn } from "./claude-sign-in.js";
 import { CLAUDE_ALTERNATE_AUTH_ENV } from "../shared/claude-cli-control.js";
 import { ClaudeSignedOutError } from "../shared/login-refusal.js";
@@ -2785,6 +2786,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           reverseTunnel: false,
           allocateTty: false,
           remoteCwd: opts.remoteCwd!,
+          sessionId: null,
           remoteEnv: claudeConfigDir ? { CLAUDE_CONFIG_DIR: claudeConfigDir } : {},
           unsetRemoteEnv: InteractiveClaudeEngine.remoteEnvDeny(claudeConfigDir),
           pathPrepend: [remoteNodeDir(facts)],
@@ -3528,7 +3530,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // Auto-compact at the model's real ceiling instead of claude's default budget.
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow();
     // A held session takes nothing from its employee's file but name, persona, engine and model: not its environment either.
-    if (sessionId) Object.assign(env, { HUNDREDFOLD_SESSION_ID: sessionId }, departmentSessionEnv(sessionId), opts.held ? {} : employeeSessionEnv(sessionId));
+    if (sessionId) Object.assign(env, sessionIdentityEnv(sessionId, { held: opts.held }), departmentSessionEnv(sessionId), opts.held ? {} : employeeSessionEnv(sessionId));
     if (opts.held) applyHeldClaudeEnv(env, sessionId ? currentProcessToken(sessionId) : undefined);
     if (proxyPort) {
       env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${proxyPort}`;
@@ -3687,7 +3689,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       : [...InteractiveClaudeEngine.REMOTE_ENV_DENY, "CLAUDE_CONFIG_DIR"];
   }
 
-  /** Environment for the REMOTE claude process.
+  /** Environment for the REMOTE claude process. The session's identity is not here: it is in the staged env file.
    *
    *  `env` handed to `pty.spawn` reaches only the local ssh client — it never
    *  crosses to the other host — so everything the engine needs there is
@@ -3696,7 +3698,6 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  remote session) and minus the inherited process env (the remote user's
    *  login environment plays that role). */
   private buildRemoteEnv(
-    hundredfoldSessionId: string,
     staging: RemoteClaudeStaging,
     claudeConfigDir: string | undefined,
   ): Record<string, string> {
@@ -3713,7 +3714,6 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // than at a `~/.hundredfold` that may not exist there, or at a home shared with
       // another session whose tunnel port is not this one's.
       HUNDREDFOLD_HOME: staging.sessionHome,
-      HUNDREDFOLD_SESSION_ID: hundredfoldSessionId,
       CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1",
       CLAUDE_CODE_RESUME_TOKEN_THRESHOLD: "999999999",
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: claudeAutoCompactWindow(),
@@ -3824,7 +3824,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       tunnelPort: staging.tunnelPort,
       gatewayPort: this.readGatewayPort(),
       remoteCwd: opts.remoteCwd!,
-      remoteEnv: this.buildRemoteEnv(hundredfoldSessionId, staging, claudeConfigDir),
+      sessionId: hundredfoldSessionId,
+      remoteEnv: this.buildRemoteEnv(staging, claudeConfigDir),
       envFile: staging.envFilePath,
       unsetRemoteEnv: InteractiveClaudeEngine.remoteEnvDeny(claudeConfigDir),
       // Claude Code runs every hook as bare `node`; without the resolved node
@@ -3999,7 +4000,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
             tunnelPort: staging.tunnelPort,
             gatewayPort: this.readGatewayPort(),
             remoteCwd: remoteTarget.remoteCwd!,
-            remoteEnv: this.buildRemoteEnv(hundredfoldSessionId, staging, claudeConfigDir),
+            sessionId: hundredfoldSessionId,
+            remoteEnv: this.buildRemoteEnv(staging, claudeConfigDir),
             envFile: staging.envFilePath,
             unsetRemoteEnv: InteractiveClaudeEngine.remoteEnvDeny(claudeConfigDir),
             pathPrepend: [remoteNodeDir(facts), remoteSessionBinDir(staging.sessionHome)],

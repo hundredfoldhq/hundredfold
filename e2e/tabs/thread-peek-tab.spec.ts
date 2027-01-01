@@ -49,8 +49,9 @@ async function delegationChat(page: Page): Promise<{ source: string; reviewer: s
   return { source: source!, reviewer: reviewer!, writer: writer! }
 }
 
-const reviewerCard = (page: Page) => page.getByRole('button', { name: /^Reviewer, .*Open preview\.$/ })
-const writerCard = (page: Page) => page.getByRole('button', { name: /^Writer, .*Open preview\.$/ })
+/** Each handoff's card opens its chat from the button beside that chat's title. */
+const reviewerCard = (page: Page) => page.getByRole('button', { name: 'Open Design pass in a tab' })
+const writerCard = (page: Page) => page.getByRole('button', { name: 'Open Release notes in a tab' })
 
 test('a delegation card opens the child chat as a preview tab beside the chat, with no overlay', async ({ browser }) => {
   const context = await newContext(browser, DESKTOP)

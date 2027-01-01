@@ -9,7 +9,7 @@ import { DICTATION_SAMPLE_RATE, MAX_DICTATION_BYTES, dictationUnavailableReason,
 import { BodyTooLargeError, readBodyRaw } from "./http-helpers.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { listeningWarning, resolveVoiceConfig, voiceOffReason, type ResolvedVoiceConfig } from "../shared/voice-config.js";
+import { MING_VOICES, listeningWarning, resolveVoiceConfig, voiceOffReason, type ResolvedVoiceConfig } from "../shared/voice-config.js";
 import type { VoiceProviderStatus } from "../voice/provider.js";
 import type { LocalSpeech } from "../voice/providers/local.js";
 import { createSttProvider, createTtsProvider, onVoiceInstallChange, sharedLocalSpeech, type ProviderDeps } from "../voice/providers/registry.js";
@@ -57,8 +57,9 @@ function installView(resolved: ResolvedVoiceConfig, local: LocalSpeech): Install
   return status.state === "failed" ? { state: "failed", progress: status.progress, reason: status.reason } : { state: status.state, progress: status.progress };
 }
 
-/** The voice names `tts.voice` may take: the Kokoro file's for local, else unknown. */
+/** The voice names there are to choose from: the Kokoro file's for local, the Ming server's for ming, else unknown. */
 function ttsVoices(resolved: ResolvedVoiceConfig, home?: string): string[] {
+  if (resolved.tts.provider === "ming") return [...MING_VOICES];
   if (resolved.tts.provider !== "local") return [];
   const models = helloModels(voicePaths(home), resolveDevice(resolved.local.device)).tts as { voices: string };
   return readKokoroVoices(models.voices);

@@ -8,7 +8,8 @@
 import { logger } from "../shared/logger.js";
 import { engineHealthForTarget, exhaustedEngineReturnsAt, isEngineExhausted, readEngineHealth, type EngineHealthReading } from "../shared/engine-health.js";
 import { accountForEmployee } from "../shared/engine-account.js";
-import { ownClaudeAccountOf } from "./session-account.js";
+import { claudeSignedInAgain } from "./claude-auth-watch.js";
+import { ownClaudeAccountOf, withoutAccountOverride } from "./session-account.js";
 import { healthKeys } from "../shared/fallback-chain-health.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import type { Employee, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
@@ -125,23 +126,35 @@ function stillSpentUntil(
   return spent === undefined ? undefined : exhaustedEngineReturnsAt(health, spent);
 }
 
+/** Whether the login a swap left refused has a new pair on disk. Asked here since nothing launches on it meanwhile, so nothing else may look for hours. */
+function signedInAgain(session: Session, override: Record<string, unknown>, employee: Employee | undefined): boolean {
+  return typeof override.signedOutPair === "string"
+    && claudeSignedInAgain(sessionEmployee(session, employee), withoutAccountOverride(session), override.signedOutPair);
+}
+
 /**
  * Whether the session's own target has been positively cleared since the swap:
  * no key of it is exhausted, and one has a record cleared after the override's
- * sync point (any clear, when the override carries none). A record that merely
+ * sync point (any clear, when the override carries none), or after the refusal
+ * when it left a signed-out login, whose sync point is the message that moved.
+ * Such a login also counts as cleared once someone has signed in on it again. A record that merely
  * lapsed carries no clear, so a stand-in whose window named no reset keeps its
  * own timing; a target exhausted again after the clear is held again.
  */
 export function ownTargetClearedSince(
   session: Session, override: Record<string, unknown>, own: OwnTarget, reader: { employee?: Employee; config?: Partial<Pick<HundredfoldConfig, "engines">> },
 ): boolean {
+  // First, as it clears the login's own record: what is left exhausted after it is a usage limit.
+  const signedIn = signedInAgain(session, override, reader.employee);
   const { health, keys } = ownHealthOf(session, override, own, reader);
   if (keys.some((key) => isEngineExhausted(health, key))) return false;
-  const syncMs = typeof override.syncSince === "string" ? Date.parse(override.syncSince) : NaN;
+  if (signedIn) return true;
+  const since = override.signedOutAt ?? override.syncSince;
+  const sinceMs = typeof since === "string" ? Date.parse(since) : NaN;
   return keys.some((key) => {
     const record = health[key];
     const clearedMs = record?.state === "ok" && record.clearedAt !== undefined ? Date.parse(record.clearedAt) : NaN;
-    return Number.isFinite(clearedMs) && (Number.isNaN(syncMs) || clearedMs > syncMs);
+    return Number.isFinite(clearedMs) && (Number.isNaN(sinceMs) || clearedMs > sinceMs);
   });
 }
 

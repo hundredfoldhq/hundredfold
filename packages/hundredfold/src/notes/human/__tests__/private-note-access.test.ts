@@ -224,7 +224,7 @@ describe("a private note, asked for on a real gateway", () => {
 
   it("is given by no agent tool to a chat that may not read it", async () => {
     const belts = [
-      ...(await import("../../../mcp/server.js")).buildTools({ notesEnabled: true, calendarEnabled: true }),
+      ...(await import("../../../mcp/server.js")).buildTools({ notesEnabled: true, calendarEnabled: true, memoryEnabled: true }),
       ...(await import("../../../mcp/held-chat-tools.js")).buildHeldChatTools(),
       ...(await import("../../../mcp/board-walk-tools.js")).buildBoardWalkTools(),
       ...(await import("../../../mcp/calendar-run-tools.js")).buildCalendarRunTools(),

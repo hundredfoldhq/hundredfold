@@ -74,6 +74,10 @@ export const CALLER_SESSION_HEADER = wireHeader("caller-session");
 /** Header carrying the per-session capability on gateway requests. */
 export const CALLER_SESSION_CAPABILITY_HEADER = wireHeader("session-capability");
 
+/** Header a session's own shell or command names itself with, beside the gateway's token and without proof. It widens
+ *  nothing: what it is for is said in `gateway/named-session.ts`. */
+export const NAMED_SESSION_HEADER = wireHeader("session-id");
+
 /** Header marking a gateway request as originating from a hundredfold MCP TOOL call
  *  (sent unconditionally by the toolkit's gatewayRequest). Presence is the
  *  signal; the value is documentation. */

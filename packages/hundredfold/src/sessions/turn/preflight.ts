@@ -7,6 +7,7 @@ import { refuseScopedTurn } from "./scoped-turn.js";
 import { attachmentDisplayName } from "../../shared/remote-attachments.js";
 import { isRemoteTarget, sshDestination } from "../../shared/remote-target.js";
 import { refuseClaudeLogin } from "./claude-login-refusal.js";
+import { signedOutTurnCanMove } from "../signed-out-fallback.js";
 import { resolveEffort } from "../../shared/effort.js";
 import { isCompactCommand, isRawEngineCommand } from "../../shared/skill-commands.js";
 import { opencodeMode } from "../../engines/opencode-server.js";
@@ -34,7 +35,9 @@ import { readUnseenInterrupted, unseenInterruptedAttachments, unseenInterruptedT
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { withInterruptedPrompts } from "../../shared/interrupted-prompts.js";
 import { resolveBoardReminder } from "./board-reminder.js";
-import { takeTurnPause } from "../pause-notice.js";
+import { isSlashPrompt, takeTurnPause } from "../pause-notice.js";
+import { memoryOn } from "../../shared/memory-config.js";
+import { TurnMemory } from "../../memory/told.js";
 import { findBuiltinMcp } from "../../mcp/builtin-name.js";
 import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
@@ -184,7 +187,14 @@ function contextOptionsFor(
  */
 export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
-  if (refusal) return { ok: false, ...refusal };
+  if (!refusal) return planTurn(input);
+  // A refused login with somewhere else to go is planned all the same: the chain runs the plan.
+  if (!refusal.signedOut || !signedOutTurnCanMove(input)) return { ok: false, ...refusal };
+  const plan = planTurn(input);
+  return plan.ok ? { ...plan, signInRefusal: refusal.error } : plan;
+}
+
+function planTurn(input: TurnInput): TurnPreflight {
   const held = heldTurnGate(input.session, input.employee, input.config);
   if (!held.held || !held.ok) return quickPreflight(input);
   const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });
@@ -218,6 +228,7 @@ function preflightPlan(input: TurnInput): TurnPreflight {
 
   const baseContextOptions = contextOptionsFor(input, effortLevel, resolvedMcp, runtimeSource);
   const rawCommand = isRawEngineCommand(engineName, input.prompt);
+  const memory = turnMemory(input, baseContextOptions.hundredfoldMcpAttached === true, compaction || rawCommand || isSlashPrompt(input.prompt));
   const turnPrompt = rawCommand
     ? verbatimTurnPrompt(input.prompt)
     : withHeldFiles(session, input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id))));
@@ -237,7 +248,8 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
     ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
     compaction,
-    prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
+    memory,
+    prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand, memory),
   };
 }
 
@@ -299,6 +311,11 @@ function commandRefusal(input: TurnInput, engineName: string, compaction: boolea
     + `and \`${command}\` works after that. Nothing was sent to the model.`;
 }
 
+/** None while memory is off, so nothing about the turn changes (FR-046). */
+function turnMemory(input: TurnInput, attached: boolean, command: boolean): TurnMemory | undefined {
+  return memoryOn(input.config) ? new TurnMemory({ sessionId: input.session.id, config: input.config, attached, command }) : undefined;
+}
+
 /** The plan's pause fields: the notice the turn carries and the pause it was made from. */
 function pauseFields(pause: ReturnType<typeof takeTurnPause>): Pick<TurnPlan, "pauseNotice" | "pauseStamp"> {
   return { pauseNotice: pause.notice, pauseStamp: pause.stamp };
@@ -321,8 +338,11 @@ function contextPreparer(
   baseContextOptions: BuildContextOptions,
   resumeRef: EngineSessionRef,
   rawCommand: boolean,
+  memory: TurnMemory | undefined,
 ): TurnPlan["prepareContext"] {
   return (modelForAttempt) => {
+    // Just ahead of the prompt it speaks for, with nothing awaited between.
+    memory?.prompted();
     const contextOptions: BuildContextOptions = { ...baseContextOptions, model: modelForAttempt };
     const snapshot = buildPlatformContextSnapshot(contextOptions);
     const fingerprint = fingerprintPlatformContext(snapshot);
