@@ -90,11 +90,13 @@ export type FromFrame =
   | { type: 'notify'; notice: HostNotice }
   | { type: 'navigate'; path: string }
   | { type: 'open'; url: string }
-  | { type: 'pointer' }
   | { type: 'storage'; change: StorageChange }
   | ({ type: 'key' } & FrameKey)
   | { type: 'loaded' }
   | { type: 'done'; error?: string }
+
+/** What the person did in a frame, said on a port of its own by the frame's script and by nothing else (runtime/presses.ts). */
+export type PersonReport = 'press' | 'came' | 'left' | 'tabbed'
 
 /** What a `call` or a `write` answers: the gateway's status and body, as the page would have had them. */
 export interface FrameResponse {

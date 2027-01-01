@@ -90,18 +90,9 @@ export function joinDashboard(link: FrameLink, page: () => string): void {
   document.addEventListener('click', (event) => followClick(link, event, page()))
   followDetachedClicks(link, page)
   window.addEventListener('keydown', (event) => forwardKey(link, event))
-  // The dashboard believes a press only from the frame the pointer is over, and a finger is over nothing until its touch
-  // has become a click. So a touch is told of then, before the app's own handlers hear it; one that scrolls is no press.
-  let touched = false
   let down: PointerEvent | null = null
   document.addEventListener('pointerdown', (event) => {
     down = event
-    touched = event.pointerType === 'touch'
-    if (!touched) link.send({ type: 'pointer' })
-  }, true)
-  document.addEventListener('click', () => {
-    if (touched) link.send({ type: 'pointer' })
-    touched = false
   }, true)
   // A press whose `pointerdown` was prevented has no mouse events. Android's web view forgets that when the focus leaves the
   // frame during the press, as it does when the dashboard takes it back, and the press would then move the focus itself.
