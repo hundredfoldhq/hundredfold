@@ -10,8 +10,11 @@ import type { Author, Listener, LiveNote, LiveNotes } from "../live-types.js"
 import { testNotes, writing, type Running } from "./in-process.js"
 import { addNoteRow, diff, onDisk, PERSON, stateVector, writeStart, yes } from "./live-world.js"
 
-/** `alone`: nobody else does anything. `turns`: the other removes and turns blocks. `types`: they type as well. */
-export type Mode = "alone" | "turns" | "types"
+/**
+ * `alone`: nobody else does anything. `turns`: the other removes and turns blocks. `types`: they type as well. `both`: each
+ * does all there is to do, and a third page reads along and changes nothing.
+ */
+export type Mode = "alone" | "turns" | "types" | "both"
 
 export interface Copy {
   id: string
@@ -39,6 +42,11 @@ export interface Outcome {
   listed: Set<string>
   acts: Act[]
   log: string[]
+  /**
+   * What the note said once every page had everything, after each of them had answered a sync again, and after somebody had
+   * who wrote nothing and last heard of it at any moment of its past.
+   */
+  answered: [before: string, again: string, past: string]
 }
 
 const FIRST_KEY = 0x4e00
@@ -240,8 +248,12 @@ class Round {
   private readonly helpers: Running[] = []
   private typist!: Editor
   private other!: Editor
+  private reader!: Editor
   private made = 0
   private seq = 0
+  /** The note as it was after each change of it. */
+  private readonly past: Uint8Array[] = []
+  private readonly following = new Y.Doc()
 
   constructor(
     private readonly db: Database, private readonly mode: Mode, seed: number,
@@ -254,6 +266,8 @@ class Round {
     this.other = new Editor("other", { person: "user:ben" }, this.acts, next)
     // Which of two writers' words come first where both wrote goes by their numbers, so these are the seed's too.
     for (const page of [this.typist, this.other]) page.doc.clientID = 1 + this.rng.below(2 ** 31 - 2)
+    this.reader = new Editor("reader", { person: "user:cam" }, this.acts, next)
+    this.reader.doc.clientID = 1 + random(seed + 2_000_003).below(2 ** 31 - 2)
     const writers = random(seed + 1_000_003)
     this.writer = () => 1 + writers.below(2 ** 31 - 2)
   }
@@ -263,6 +277,11 @@ class Round {
   private open(): void {
     this.live = testNotes(this.db, { writer: this.writer }, this.helpers)
     this.note = this.live.open(this.noteId)
+    const changed = (update: Uint8Array): void => {
+      Y.applyUpdate(this.following, update)
+      this.past.push(Y.encodeStateAsUpdate(this.following))
+    }
+    this.note.listen({ changed }, this.reader.by)
   }
 
   private newId = (): string => `b${++this.made}`
@@ -330,6 +349,28 @@ class Round {
     this.log.push(`${page.name} turns ${id} into ${fresh}`)
   }
 
+  /** Takes some letters out of one place and puts them into another, in the same text or not. */
+  private drag(page: Editor): void {
+    const ids = texts(page.doc).filter((id) => textOf(page.doc, id).length)
+    if (!ids.length) return
+    const from = this.rng.one(ids)
+    const into = this.rng.one(texts(page.doc))
+    const at = this.rng.below(textOf(page.doc, from).length)
+    const length = Math.min(1 + this.rng.below(5), textOf(page.doc, from).length - at)
+    let past = 0
+    const words = wordsFrom(textOf(page.doc, from), at).flatMap((one) => {
+      const insert = one.insert.slice(0, Math.max(0, length - past))
+      past += one.insert.length
+      return insert ? [{ ...one, insert }] : []
+    })
+    page.act("drag", () => {
+      textOf(page.doc, from).delete(at, length)
+      const to = this.rng.below(textOf(page.doc, into).length + 1)
+      textOf(page.doc, into).applyDelta([...(to ? [{ retain: to }] : []), ...words])
+      this.log.push(`${page.name} drags ${words.map(({ insert }) => insert).join("")} from ${from} into ${into} at ${to}`)
+    })
+  }
+
   private remove(page: Editor): void {
     const ids = texts(page.doc)
     if (ids.length < 2) return
@@ -351,8 +392,7 @@ class Round {
   }
 
   private async restart(): Promise<void> {
-    this.typist.cut()
-    this.other.cut()
+    for (const page of this.pages) page.cut()
     await this.live.close()
     this.open()
     this.log.push("the gateway restarts")
@@ -386,14 +426,54 @@ class Round {
       [rich && shared ? 1.5 : 0, () => this.erase(other)],
       [0.2, () => this.killHelper()],
       [0.3, () => this.restart()],
+      ...(mode === "both" ? this.stepsOfBoth() : []),
     ]
   }
 
-  private async settle(): Promise<void> {
-    for (const page of [this.typist, this.other, this.typist, this.other]) {
+  private stepsOfBoth(): Step[] {
+    const { typist, other, reader, rich } = this
+    return [
+      [2, () => this.drag(typist)],
+      [2, () => this.drag(other)],
+      [2, () => this.split(other)],
+      [1.5, () => this.join(other)],
+      [1.5, () => this.turn(typist)],
+      [0.5, () => this.remove(typist)],
+      [2, () => this.back(other)],
+      [3, () => this.type(other)],
+      [rich ? 1.5 : 0, () => this.erase(other)],
+      [5, () => reader.hear()],
+      [1.5, () => this.cut(reader)],
+    ]
+  }
+
+  private get pages(): Editor[] {
+    return this.mode === "both" ? [this.typist, this.other, this.reader] : [this.typist, this.other]
+  }
+
+  private async connectAll(): Promise<void> {
+    for (const page of this.pages) {
       await page.connect(this.note)
-      for (const one of [this.typist, this.other]) await this.catchUp(one)
+      for (const one of this.pages) await this.catchUp(one)
     }
+  }
+
+  private async says(): Promise<string> {
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, await diff(this.note))
+    return texts(doc).map((id) => `${id}: ${textOf(doc, id).toString()}`).join("\n")
+  }
+
+  /** Once everybody has told and heard everything, whoever connects again changes nothing. */
+  private async settle(): Promise<Outcome["answered"]> {
+    await this.connectAll()
+    const before = await this.says()
+    await this.connectAll()
+    const again = await this.says()
+    for (const had of this.past.splice(0)) {
+      await this.note.apply(Y.diffUpdate(had, await stateVector(this.note)), this.reader.by, { oneAction: false })
+    }
+    return [before, again, await this.says()]
   }
 
   private async catchUp(page: Editor): Promise<void> {
@@ -409,8 +489,9 @@ class Round {
     await this.note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
     await this.typist.connect(this.note)
     await this.other.connect(this.note)
+    if (this.mode === "both") await this.reader.connect(this.note)
     const { spy } = this
-    if (spy) for (const page of [this.typist, this.other]) {
+    if (spy) for (const page of this.pages) {
       page.sentAgain = () => spy([...this.log.splice(0), `${page.name} sends again`], this.note, this.acts)
     }
     const steps = this.steps()
@@ -420,9 +501,8 @@ class Round {
       await steps.find(([weight]) => (roll -= weight) < 0)![1]()
       if (this.spy) await this.spy(this.log.splice(0), this.note, this.acts)
     }
-    await this.settle()
-    this.typist.cut()
-    this.other.cut()
+    const answered = await this.settle()
+    for (const page of this.pages) page.cut()
     await this.live.close()
     const rows = this.db.prepare("SELECT text FROM human_note_unplaced WHERE note_id = ?").pluck().all(this.noteId) as string[]
     const writers = new Set([this.typist.doc.clientID, this.other.doc.clientID])
@@ -432,6 +512,7 @@ class Round {
       listed: new Set(keysIn(rows.join(""))),
       acts: this.acts,
       log: this.log,
+      answered,
     }
   }
 }
