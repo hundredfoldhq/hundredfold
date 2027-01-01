@@ -10,7 +10,7 @@ import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { openAppStorage } from './app-storage'
 import { createAppBroker, type BrokerDeps } from './broker'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
-import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
+import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type PersonReport, type ToFrame } from './protocol'
 
 export interface FrameSpec {
   appId: string
@@ -37,7 +37,7 @@ export interface MountedFrame {
   dispose(): void
 }
 
-/** A frame that reloads is connected again, but not for ever: app code can send the ready message too. */
+/** A frame that reloads is started again, but not for ever: app code can send the ready message too. */
 const MAX_CONNECTS = 5
 
 export function readLook(): FrameLook {
@@ -72,7 +72,7 @@ function press(key: FrameKey): void {
   document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
 }
 
-function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<typeof watchPerson>, refocus: () => void): Omit<BrokerDeps, 'store'> {
+function depsFor(spec: FrameSpec, person: Person): Omit<BrokerDeps, 'store'> {
   return {
     request: (path, init) => authFetch(path, init),
     openSocket: (path) => gatewayTransport().openSocket(path),
@@ -82,44 +82,63 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<t
     openExternal: openThroughShell,
     gatewayOrigin: () => gatewayTransport().profile.origin,
     focused: person.holds,
-    underPointer: person.under,
     claimOpen,
     claimNavigation,
     claimKey,
     activated: () => navigator.userActivation?.isActive === true,
     pressKey: press,
-    // A click inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus.
-    pointerDown: () => {
-      frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
-      if (person.pressed()) refocus()
-    },
     onLoaded: () => spec.onLoaded?.(),
     onDone: (error) => spec.onDone?.(error),
   }
 }
 
-/** Gives the frame's document a port with a broker at the other end, and the app to run. */
-function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 'store'>, task: FrameTask) {
+/** Gives the frame's document a port with a broker at the other end and one to tell of the person by, and the app to run. */
+function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 'store'>, task: FrameTask, heed: (report: PersonReport) => void) {
   const channel = new MessageChannel()
+  const reports = new MessageChannel()
+  reports.port1.onmessage = (event: MessageEvent<PersonReport>) => heed(event.data)
   const post = (message: ToFrame) => channel.port1.postMessage(message)
   const storage = openAppStorage(spec.appId, (change) => post({ type: 'storage', change }))
   const broker = createAppBroker(spec.appId, post, { ...deps, store: storage.write })
   channel.port1.onmessage = (event) => broker.receive(event.data)
-  // `*` because the frame's origin is its own and unnameable. The port reaches that one document and nothing else.
-  target.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2])
+  // `*` because the frame's origin is its own and unnameable. The ports reach that one document and nothing else.
+  target.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2, reports.port2])
   post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook(), storage: storage.read() })
   const stopState = subscribeHostState((state) => post({ type: 'state', state }))
   const stopLook = watchLook((look) => post({ type: 'look', look }))
   return {
     post,
+    ask: () => reports.port1.postMessage('inner'),
     close(): void {
       stopState()
       stopLook()
       storage.close()
       broker.dispose()
       channel.port1.close()
+      reports.port1.close()
     },
   }
+}
+
+type Person = ReturnType<typeof watchPerson>
+
+/** What the frame's own script says the person did in it. */
+function heedPerson(frame: HTMLIFrameElement, person: Person): (report: PersonReport) => void {
+  return (report) => {
+    // A press inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus. First,
+    // as that may move the focus, which is the frame's after it.
+    if (report === 'press') frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    person[report]()
+  }
+}
+
+/**
+ * Put in again, a frame has a new window and a new document, which no app code has run in: only such a one is given ports.
+ * That drops the focus, which is the person's still if they were using it.
+ */
+function putInAgain(frame: HTMLIFrameElement, person: Person, held: boolean): void {
+  frame.parentNode?.insertBefore(frame, frame.nextSibling)
+  if (held) person.giveBack()
 }
 
 export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): MountedFrame {
@@ -133,21 +152,28 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
   const stop = (reason: StopReason) => {
     window.removeEventListener('message', ready)
     disconnect()
+    person.dispose()
     frame.remove()
     spec.onStopped?.(reason)
     spec.onDone?.(STOPPED[reason])
   }
-  const person = watchPerson(frame, () => stop('keyboard'))
+  const person = watchPerson(frame, { grabbing: () => stop('keyboard'), refocus: () => connected?.post({ type: 'refocus' }), ask: () => connected?.ask() })
+  const heed = heedPerson(frame, person)
   const connect = () => {
-    disconnect()
-    if (++connects > MAX_CONNECTS || !frame.contentWindow) return
+    connects += 1
     const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
-    connected = connectFrame(frame.contentWindow, spec, depsFor(frame, spec, person, () => connected?.post({ type: 'refocus' })), task)
+    connected = connectFrame(frame.contentWindow!, spec, depsFor(spec, person), task, heed)
   }
-
+  const restart = () => {
+    const held = person.holds()
+    disconnect()
+    person.left()
+    if (connects < MAX_CONNECTS) putInAgain(frame, person, held)
+    else window.removeEventListener('message', ready)
+  }
   const ready = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return
-    if (event.data?.type === READY_MESSAGE) connect()
+    if (event.data?.type === READY_MESSAGE) (connected ? restart : connect)()
     else if (event.data?.type === EXPOSED_MESSAGE) stop('exposed')
   }
   window.addEventListener('message', ready)

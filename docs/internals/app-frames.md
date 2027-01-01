@@ -51,7 +51,8 @@ Not protected, by design:
 
 ## The only way out
 
-The frame gets a `MessagePort` from the dashboard, and then the app's source over it. `apps/frame/broker.ts` answers,
+The frame gets two `MessagePort`s from the dashboard. One only [says what the person does in the frame](#who-has-the-keyboard).
+The app's source comes over the other, and everything the app asks for goes back over it. `apps/frame/broker.ts` answers,
 and is made for one app id that no message can change. A message names an operation, never a gateway address or a method.
 
 | Message | What the dashboard does |
@@ -67,25 +68,46 @@ and is made for one app id that no message can change. A message names an operat
 | `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
 | `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
-| `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut. A touch is reported when it becomes a click: before that the frame does not count as under it |
 
 The dashboard also loads the app's source, its icon and its row, as it does in the browser.
 
-**The frame the person is using** is one they gave the focus to (`person.ts`). The dashboard hears nothing that happens
-inside a frame, and WebKit lets a frame that has been used focus itself again, so focus that arrives with no pointer over
-the frame and no Tab is handed back to where it was, unless the dashboard gave it (a closing palette does). A frame that
-takes it a third time in ten seconds while something is being typed in the dashboard is taken down, with a notice naming
-the app. With nothing being typed that is the twenty-first time: a drag may move the focus a few times and be harmless, but
-an app taking it in a tight loop would freeze the window and keep the first key from ever arriving.
+A document is connected once. A frame whose page starts again is put in again, up to four times, so that only a document no
+app code has run in is ever given the ports.
 
-A finger is not over the frame as it lands: Android says so once the touch is a click, or after it has been held for a fifth
-of a second, and never for a drag or a scroll. So a focus an app moves as it is touched is handed back like any other, and
-the dashboard gives it again when the frame reports the press and is then under it. A frame that was not touched has
-nothing to report that would be believed. A touch whose `touchstart` the app cancels never becomes a click, so a focus
-moved in one is not given again.
+## Who has the keyboard
 
-The press is replayed on the `<iframe>` element, without a place. No real press is ever heard there, so a gesture that reads
-where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+**What is typed goes where it was being typed until the person presses in the app.** The frame the person is using is one they gave
+the focus to (`person.ts`): by a press in it, by Tab, or by something of the dashboard's that gives it back, as a closing palette
+does. A focus that arrives any other way goes back to where it was, in the dashboard or in another app's frame. Where the pointer
+is does not matter.
+
+The dashboard hears nothing that happens inside a frame, so the frame's own script tells it (`runtime/presses.ts`), on the port
+that is for nothing else:
+
+| Report | When |
+|---|---|
+| `press` | a mouse or pen goes down, or a finger is lifted or held for a menu. A scroll is not a press |
+| `came` | the frame has the keyboard |
+| `left` | it has it no longer |
+| `tabbed` | the same, by Tab. A Tab the app used, to indent, is not one |
+| `inner`, `innerUsed` | asked by the dashboard: a frame inside this one has the keyboard, and was perhaps just pressed in |
+
+The script starts before any app code, reports only what the browser itself raised, reads that as the browser has it, and keeps that port
+to itself. A press gives its frame a focus that comes within a second of it, before or after, unless the person has been back in the
+dashboard since. What only a press may do, such as opening a link, waits a moment for word of one: the two come by different ports, in
+either order. An app that starts again while it is in use keeps the keyboard.
+
+A press is also replayed on the `<iframe>` element, so its pane comes forward and open menus shut. It is replayed without a place, as no
+real press is ever heard there, so a gesture that reads where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+
+**A press in a frame inside an app's page does not give the app the keyboard.** No browser tells the page of
+one. Pressed in first, the app has the keyboard, and a frame inside it has it from there, as a field would. Such presses count toward taking the app down only as they do with nothing being typed.
+
+A frame that takes the focus a third time in ten seconds while something is being typed is taken down, with a notice naming the app.
+With nothing being typed that is the twenty-first time: a touch that turns into a scroll may move the focus a few times and be
+harmless, but an app taking it in a tight loop would freeze the window and keep the first key from ever arriving.
+
+`playwright.app-frame.config.ts` runs this in Chromium, Firefox and WebKit, with no gateway or shell.
 
 ## Storage
 
@@ -158,6 +180,5 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
 - The gateway's own address is refused as this computer knows it, loopback spellings included. It can still be reached by
   another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
   runs the app's page with full authority.
-- The focus check reads the pointer. On a phone that is where the last tap or held press was. An app under a resting pointer can take the keyboard, and any other can hold it for the
-  moment before it is handed back, twice while something is being typed, before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
-  keyboard from another's frame.
+- A frame that takes the keyboard has it for the few milliseconds until it is handed back, and a key pressed in them is lost to
+  where it was meant for, and can reach the app. It can do so twice in ten seconds while something is being typed before it is taken down.
