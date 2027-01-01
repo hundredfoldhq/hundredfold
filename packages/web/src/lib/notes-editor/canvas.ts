@@ -200,6 +200,29 @@ export function framesKeepStillForUndo(std: BlockStdScope): () => void {
   }
 }
 
+/** The letters the editor takes for the canvas's tools and what is selected on it. */
+const CANVAS_LETTERS = new Set(['v', 't', 'c', 'h', 'n', 'p', 's', 'e', 'k', 'f'])
+
+/**
+ * While the canvas hears keys, its letters are its own: the app binds some of them too, and `N` would leave the note
+ * for a new chat. The editor listens on the document and the app further out, so this, on the document after the
+ * editor, runs between the two. It also makes good two keys: `S` picks the shape, which the editor leaves to a bar of
+ * tools that is not registered, and the highlighter Shift-P picks is not offered, so the pointer comes back.
+ */
+export function canvasKeys(std: BlockStdScope, controls: CanvasControls): () => void {
+  const gfx = std.get(GfxControllerIdentifier)
+  const typing = () => gfx.selection.editing || (document.activeElement as HTMLElement | null)?.isContentEditable === true
+  const heard = (event: KeyboardEvent) => {
+    const letter = event.key.toLowerCase()
+    if (!std.event.active || typing() || event.ctrlKey || event.metaKey || event.altKey || !CANVAS_LETTERS.has(letter)) return
+    event.stopPropagation()
+    if (letter === 's' && !event.shiftKey) controls.choose('shape')
+    if (gfx.tool.currentToolName$.peek() === 'highlighter') controls.choose('select')
+  }
+  document.addEventListener('keydown', heard)
+  return () => document.removeEventListener('keydown', heard)
+}
+
 /** A double click on nothing makes a card to type in: there is no loose text to make. */
 export function cardOnDoubleClick(std: BlockStdScope, host: HTMLElement): () => void {
   const gfx = std.get(GfxControllerIdentifier)

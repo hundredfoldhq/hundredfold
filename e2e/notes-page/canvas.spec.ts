@@ -376,3 +376,39 @@ test('each action on the canvas goes as one marked update, and undo of it on the
   await expect(tabOf(page).locator('[data-note-offers]')).toHaveCount(0)
   await first.context.close()
 })
+
+test('the keys the bar names pick their tools, and the highlighter has none', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(bar(page)).toBeVisible()
+  await page.waitForTimeout(1500)
+  await page.mouse.click(1300, 780)
+  const chosen = () => bar(page).locator('[aria-pressed="true"]').getAttribute('aria-label')
+  for (const [key, name] of [['h', 'Move around'], ['n', 'Card'], ['s', 'Shape'], ['c', 'Arrow'], ['p', 'Pen'], ['e', 'Eraser'], ['f', 'Frame'], ['v', 'Select']]) {
+    await page.keyboard.press(key!)
+    await expect.poll(chosen, { message: key }).toBe(name)
+    // And the app's own keys, `N` for a new chat among them, have not taken the person elsewhere.
+    await expect(bar(page)).toBeVisible()
+  }
+  await page.keyboard.press('Shift+P')
+  await page.waitForTimeout(500)
+  // The bar shows a tool it does not know as Select, so the editor is asked which it holds.
+  const held = () => page.evaluate(() => {
+    const host = document.querySelector('[data-note-tab] editor-host') as unknown as { std: { getOptional(of: unknown): unknown }; querySelector(of: string): { gfx: { tool: { currentToolName$: { peek(): string } } } } }
+    return host.querySelector('affine-edgeless-root').gfx.tool.currentToolName$.peek()
+  })
+  expect(await held()).toBe('default')
+  // In a card, the same keys are letters.
+  await page.mouse.dblclick(900, 600)
+  await page.waitForTimeout(500)
+  await page.keyboard.type('sP vase')
+  await expect(tabOf(page).locator('affine-edgeless-note').filter({ hasText: 'sP vase' })).toBeVisible()
+  expect(await chosen()).toBe('Select')
+  await first.context.close()
+})
