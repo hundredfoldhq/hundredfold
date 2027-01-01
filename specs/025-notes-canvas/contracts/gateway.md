@@ -69,3 +69,10 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or
 removed, and every 5 seconds besides (SC-010).
+
+An upgrade that passes the origin check is taken up, and whoever may not have the note is then closed with the reason's
+code, since a browser shows a page nothing of a refused upgrade. A chat, a token and a person without the note are
+answered as for a note that is not there.
+
+One person may have 32 pages open and one note 64, and one more is closed with 4420. A frame past twice the largest update
+ends the connection (1009) before it is read. A page that stops reading what it is sent is dropped.
