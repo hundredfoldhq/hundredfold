@@ -264,6 +264,35 @@ describe("who may not have it", () => {
     }
   }, 30_000)
 
+  it("lets a new reader in through the history's cut, sends them nothing from before it, and closes them at once", async () => {
+    const note = await w.make(w.op)
+    const mine = await w.open(w.op, note)
+    type(mine, "kept removed-before-you-came")
+    mine.type((doc) => paragraph(doc).delete(4, 24))
+    // A link given again: nothing shows the first address, and the document keeps it until it is tidied.
+    mine.type((doc) => paragraph(doc).format(0, 4, { link: "https://gone.example/removed-link-address" }))
+    mine.type((doc) => paragraph(doc).format(0, 4, { link: "https://kept.example/" }))
+    await mine.saved(4)
+    const held = gateway.notes!.open(note)
+    const cut = await held.cut({ person: w.op.slot }, (since) => {
+      w.db.prepare("INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, ?, 'read', ?)").run(note, w.mo.slot, since)
+    })
+    held.release()
+    expect(cut).toEqual({ since: expect.any(String) })
+
+    const theirs = await w.open(w.mo, note)
+    expect(wordsIn(theirs)).toBe("kept")
+    expect(theirs.bytes()).not.toContain("removed-before-you-came")
+    expect(theirs.bytes()).not.toContain("removed-link-address")
+
+    const { tellNoteChanged } = await import("../events.js")
+    const taken = Date.now()
+    w.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(note)
+    tellNoteChanged(() => {}, note, "updated")
+    expect(await theirs.closed).toBe(NOTE_CLOSE.denied)
+    expect(Date.now() - taken).toBeLessThan(1_000)
+  })
+
   it("sends nobody words that were removed before they had access", async () => {
     const note = await w.make(w.op)
     const mine = await w.open(w.op, note)
