@@ -18,6 +18,8 @@ async function holdEditor(page: Page): Promise<() => void> {
 test('a click and words typed while the editor loads go where the click was', async ({ browser }) => {
   const { context, page, errors } = await open(browser)
   const release = await holdEditor(page)
+  const theme = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
+  await context.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), theme)
   const gateway = await standIn(page)
   await page.goto(`/notes/people/${ID}`)
   await note(page).getByText('Beans go by the south wall.').click()
@@ -25,6 +27,8 @@ test('a click and words typed while the editor loads go where the click was', as
   await expect(note(page).getByText('Getting ready to edit')).toBeVisible()
   await page.keyboard.type(' Early words')
   await expect(page.locator('[data-note-waiting]')).toContainText('Early words')
+  const shots = process.env.HUNDREDFOLD_VERIFY_SHOTS
+  if (shots) await page.screenshot({ path: `${shots}/loading-${process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'}-1440.png` })
   release()
   await expect(note(page)).toHaveAttribute('data-note-ready', 'true')
   await expect(page.locator('[data-note-waiting]')).toHaveCount(0)
@@ -47,8 +51,12 @@ test('words typed while the note is loaded afresh are in it or offered, every on
   await page.keyboard.type('uince jelly', { delay: 20 })
   await expect(note(page)).toHaveAttribute('data-note-ready', 'true')
   await expect(page.locator('[data-note-waiting]')).toHaveCount(0)
-  const everywhere = async () =>
-    `${await page.locator('[data-note-offers] li span').allInnerTexts()}|${JSON.stringify(gateway.live.doc.getMap('blocks').toJSON())}`
-  for (const part of ['Q', 'uince jelly']) await expect.poll(everywhere).toContain(part)
+  // Where the one ends and the other begins depends on when the refusal landed. Together they are what was typed.
+  const everywhere = async () => {
+    const offered = (await page.locator('[data-note-offers] li span').allInnerTexts()).join('')
+    const noted = /water butt\.([^"]*)/.exec(JSON.stringify(gateway.live.doc.getMap('blocks').toJSON()))?.[1] ?? ''
+    return `${offered}${noted}`.replace(/\s/g, '')
+  }
+  await expect.poll(everywhere).toBe('Quincejelly')
   await context.close()
 })
