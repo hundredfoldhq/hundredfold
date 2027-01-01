@@ -197,6 +197,17 @@ describe("renaming and filing", () => {
     expect((await ask(w.mo.cookie, "PATCH", `/api/human-notes/${id}`, { title: "Mine now" })).status).toBe(403)
     expect(row(id).title).toBe("New name")
   })
+
+  it("does not answer a rename as done when the name did not reach the list", async () => {
+    const id = await make(w.op.cookie, { title: "Before" })
+    faults.dies = (message) => (message.kind === "words" ? { how: "crash" } : undefined)
+    try {
+      const renamed = await ask(w.op.cookie, "PATCH", `/api/human-notes/${id}`, { title: "After" })
+      expect(renamed.status, renamed.text).toBe(503)
+    } finally {
+      delete faults.dies
+    }
+  })
 })
 
 /** Every route on one note, with a body that would be taken from somebody let in. */
@@ -334,6 +345,17 @@ describe("deleting, restoring and purging", () => {
     expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "editor", title: "Draft" })
   })
 
+  it("deletes for good only what is in Deleted", async () => {
+    const id = await make(w.op.cookie, { title: "Kept" })
+    const forever = () => ask(w.op.cookie, "DELETE", `/api/human-notes/${id}?forever=1`)
+    expect((await forever()).status).toBe(409)
+    // As from a page still showing it in Deleted after it was restored elsewhere.
+    await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}`)
+    await ask(w.op.cookie, "POST", `/api/human-notes/${id}/restore`)
+    expect((await forever()).status).toBe(409)
+    expect(row(id)).toMatchObject({ title: "Kept", deleted_at: null, purged_at: null })
+  })
+
   it("leaves of a purged note its row and people, and nothing it held, under an id that never opens again", async () => {
     const id = await make(w.op.cookie, { title: "Zebra", folder: "Zoo" })
     share(id, w.moSlot, "read")
@@ -345,6 +367,7 @@ describe("deleting, restoring and purging", () => {
     expect((await w.h.request("POST", `/api/human-notes/${id}/files`, { cookie: w.op.cookie, rawBody: form })).status).toBe(201)
     await ask(w.op.cookie, "PUT", `/api/human-notes/${id}/stops/scribe`)
 
+    await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}`)
     expect((await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}?forever=1`)).body).toEqual({ status: "purged" })
     expect(row(id)).toMatchObject({ title: "", folder: "", owner: "@operator", has_canvas: 0 })
     expect(row(id).purged_at).toBeTruthy()
@@ -370,9 +393,24 @@ describe("deleting, restoring and purging", () => {
     w.h.db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id = ?").run(when(30.1), old)
     w.h.db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id = ?").run(when(29.9), recent)
     const purged = purging.purgeExpiredNotes({ db: w.h.db, home: w.h.home, notes: w.h.context.humanNotes })
-    expect(purged).toEqual([{ id: old, had: expect.arrayContaining(["@operator", w.moSlot]) }])
+    // Whoever it was shared with was told it had gone when it was deleted, so is not told again.
+    expect(purged).toEqual([{ id: old, had: ["@operator"] }])
     expect(row(recent).purged_at).toBeNull()
     expect(row(live).deleted_at).toBeNull()
+  })
+
+  it("purges the others when one cannot be purged", async () => {
+    const [stuck, other] = [await make(w.op.cookie), await make(w.op.cookie)]
+    for (const id of [stuck, other]) await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}`)
+    w.h.db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id IN (?, ?)").run(new Date(Date.now() - 31 * DAY).toISOString(), stuck, other)
+    w.h.db.exec(`CREATE TRIGGER stuck_note BEFORE UPDATE OF purged_at ON human_notes WHEN OLD.id = '${stuck}' BEGIN SELECT RAISE(ABORT, 'stuck'); END`)
+    try {
+      const purged = purging.purgeExpiredNotes({ db: w.h.db, home: w.h.home, notes: w.h.context.humanNotes })
+      expect(purged.map((one) => one.id)).toEqual([other])
+      expect(row(stuck).purged_at).toBeNull()
+    } finally {
+      w.h.db.exec("DROP TRIGGER stuck_note")
+    }
   })
 })
 
@@ -412,12 +450,17 @@ describe("who hears that a note changed", () => {
     expect(frames.map((frame) => frame.payload)).toContainEqual({ id, action: "gone" })
     // Only the id and what happened: never whom else it was for.
     for (const frame of frames) expect(Object.keys(frame.payload).sort()).toEqual(["action", "id"])
+    // Deleting it for good tells its owner, and nobody who was told at the delete.
+    await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}?forever=1`)
+    expect(hearing(since)(["@operator"])).toContain(`gone ${id}`)
+    expect(hearing(since)([w.moSlot]).filter((one) => one === `gone ${id}`)).toHaveLength(1)
   })
 
   it("tells a board member nothing of a note they cannot read", async () => {
     const member = memberSocket()
     const id = await make(w.op.cookie)
     await ask(w.op.cookie, "PATCH", `/api/human-notes/${id}`, { title: "Private" })
+    await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}`)
     await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}?forever=1`)
     member.close()
     expect(member.sent).toEqual([])

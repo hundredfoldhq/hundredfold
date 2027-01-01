@@ -85,8 +85,10 @@ const ROWS = `SELECT n.id, n.owner, n.title, n.folder, n.updated_at AS updatedAt
   FROM human_notes n LEFT JOIN human_notes_fts f ON f.rowid = n.num
   WHERE n.purged_at IS NULL AND n.id IN (SELECT value FROM json_each(?))`
 
-const previewOf = (body: string): string =>
-  Array.from(body.replace(/\s+/g, " ").trim()).slice(0, PREVIEW_MAX).join("")
+/** Counted in code points, so that no character is cut in half. A list runs this once for every note. */
+const PREVIEW = new RegExp(`^[\\s\\S]{0,${PREVIEW_MAX}}`, "u")
+
+const previewOf = (body: string): string => PREVIEW.exec(body.replace(/\s+/g, " ").trim())![0]
 
 const ROLES = { owner: "owner", edit: "editor", read: "viewer" } as const
 
@@ -131,6 +133,8 @@ export function listedNotes(
     }
   })
 }
+
+export const storedTitle = (db: Database, noteId: string): unknown => db.prepare("SELECT title FROM human_notes WHERE id = ?").pluck().get(noteId)
 
 export const setFolder = (db: Database, noteId: string, folder: string): void =>
   void db.prepare("UPDATE human_notes SET folder = ? WHERE id = ?").run(folder, noteId)

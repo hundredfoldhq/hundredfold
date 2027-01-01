@@ -13,7 +13,7 @@ remote connector.
 | `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
 | `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
-| `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges |
+| `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
 | `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }` |
 | `PUT /api/human-notes/:id/access` | owner, person | `{ locked?, openToCompany?, departments? }`. The last two only for an instance owner |
 | `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit | cut at the caller's `since` |

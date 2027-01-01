@@ -48,7 +48,10 @@ async function seedPeople(browser: Browser): Promise<void> {
     }
     // What an earlier test left of the person's own. What somebody shared with them is not theirs to delete.
     const left = (await send('GET', '/api/human-notes')).notes as Array<{ id: string; role: string }>
-    for (const note of left.filter((one) => one.role === 'owner')) await send('DELETE', `/api/human-notes/${note.id}?forever=1`)
+    for (const note of left.filter((one) => one.role === 'owner')) {
+      await send('DELETE', `/api/human-notes/${note.id}`)
+      await send('DELETE', `/api/human-notes/${note.id}?forever=1`)
+    }
     const made: string[] = []
     for (const asked of [{ title: 'Garden plan', folder: 'Home' }, { title: 'Reading list' }, { title: 'Boat shed rota' }]) {
       made.push((await send('POST', '/api/human-notes', asked)).note.id)

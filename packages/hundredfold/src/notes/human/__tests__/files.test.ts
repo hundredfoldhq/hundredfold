@@ -557,8 +557,8 @@ describe("what two notes hold, and what goes", () => {
     const bytes = Buffer.from("%PDF-1.7 the same words")
     await upload(w.op.cookie, note, bytes, "minutes.pdf")
     const again = await upload(editor, note, bytes, "something else.pdf")
-    // The sender's own block is told of the sender's own name, and of nobody else's.
-    expect(again.body.file.name).toBe("something else.pdf")
+    // Answered with the name the download has, so the block says the same.
+    expect(again.body.file.name).toBe("minutes.pdf")
     await storeWith(note, sourceOf(bytes))
     expect((await open(w.op.cookie, note, sourceOf(bytes))).header("content-disposition")).toBe(`attachment; filename="minutes.pdf"`)
   })

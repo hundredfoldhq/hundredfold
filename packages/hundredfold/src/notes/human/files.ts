@@ -142,19 +142,21 @@ export function storeNoteFile(db: Database, home: string, upload: Upload, now = 
   const key = hash.toString("hex")
   const type = kindOf(bytes)
   askRoom(db, upload, key, now)
+  let kept = name
   try {
     writeBytes(pathOf(home, noteId, key), bytes)
     db.transaction(() => {
       // The first name stays: the same bytes sent again must not rename the download for whoever has the file already.
       db.prepare("INSERT OR IGNORE INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)")
         .run(noteId, key, name, type, bytes.length)
+      kept = db.prepare("SELECT name FROM human_note_files WHERE note_id = ? AND sha256 = ?").pluck().get(noteId, key) as string
       awaitFile(db, noteId, key, person, now)
     }).immediate()
   } catch (error) {
     dropUnnamed(db, home, noteId, key)
     throw error
   }
-  return { source: sourceOfHash(hash), name, type, size: bytes.length }
+  return { source: sourceOfHash(hash), name: kept, type, size: bytes.length }
 }
 
 /** A file of this note, whoever may have it. Undefined if the note has no such file, or its bytes are not whole. */

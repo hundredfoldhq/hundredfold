@@ -25,10 +25,12 @@ const HELD = [
   "human_note_stops", "human_note_departments",
 ]
 
-/** Answers with everybody who had the note, to be told it is gone. */
+/** Answers with everybody who still had the note, to be told it is gone. */
 export function purgeNote({ db, home, notes }: Purging, noteId: string): string[] {
+  // Of a note in Deleted that is its owner alone: the others were told when it went there.
   const had = db.prepare(`SELECT owner FROM human_notes WHERE id = @noteId AND owner IS NOT NULL
-    UNION SELECT person FROM human_note_people WHERE note_id = @noteId`).pluck().all({ noteId }) as string[]
+    UNION SELECT p.person FROM human_note_people p JOIN human_notes n ON n.id = p.note_id
+      WHERE p.note_id = @noteId AND n.deleted_at IS NULL`).pluck().all({ noteId }) as string[]
   const at = new Date().toISOString()
   db.transaction(() => {
     db.prepare(`UPDATE human_notes SET title = '', folder = '', made_from = NULL, has_canvas = 0, words_behind = 0,
@@ -51,5 +53,13 @@ export function purgeExpiredNotes(purging: Purging, now = Date.now()): { id: str
   const before = new Date(now - NOTE_DELETED_DAYS * 24 * 60 * 60 * 1000).toISOString()
   const due = purging.db.prepare("SELECT id FROM human_notes WHERE purged_at IS NULL AND deleted_at <= ?")
     .pluck().all(before) as string[]
-  return due.map((id) => ({ id, had: purgeNote(purging, id) }))
+  return due.flatMap((id) => {
+    try {
+      return [{ id, had: purgeNote(purging, id) }]
+    } catch (error) {
+      // It is still due the next hour, and the others are not held up by it.
+      logger.warn(`Note ${id} was not purged: ${error instanceof Error ? error.message : String(error)}`)
+      return []
+    }
+  })
 }

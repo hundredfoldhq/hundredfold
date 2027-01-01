@@ -19,7 +19,7 @@ import type { NoteFileGateway } from "./file-routes.js"
 import { markdownOfNote, startOfNote, titleOfNote, type LiveNote, type LiveNotes, type Refusal } from "./live.js"
 import {
   addNote, departmentsOf, dropNewNote, isDeleted, letAgentBack, listedNotes, markDeleted, markRestored, setFolder, stopAgent,
-  stopsOf, writeSettings, type ListedNote, type NoteSettings,
+  stopsOf, storedTitle, writeSettings, type ListedNote, type NoteSettings,
 } from "./note-rows.js"
 import { purgeNote } from "./purge.js"
 
@@ -233,8 +233,9 @@ async function retitle(ask: NoteAsk, title: string): Promise<Refusal | undefined
     const written = await note.write(by, titleOfNote(title), () => mayEdit(ask) && !isDeleted(ask.gateway.db, ask.noteId))
     if ("refused" in written) return written.refused
     // A list is read again as soon as this answers, so the row has the title by then.
-    await note.recordFiles(by)
-    return undefined
+    const recorded = await note.recordFiles(by)
+    // Refused too while somebody types, with the title stored all the same: only a row without it is a failure.
+    return "refused" in recorded && storedTitle(ask.gateway.db, ask.noteId) !== title ? recorded.refused : undefined
   })
 }
 
@@ -276,12 +277,14 @@ function refusedAction(ask: NoteAsk, action: PersonAction): boolean {
   return true
 }
 
-/** `?forever=1` purges. */
+/** `?forever=1` purges a note in Deleted. */
 function remove(ask: NoteAsk): void {
   if (refusedAction(ask, "delete")) return
   const { db, home, notes, emit } = ask.gateway
   const forever = new URL(ask.req.url ?? "/", "http://localhost").searchParams.get("forever") === "1"
   if (forever) {
+    // A page left showing a note as deleted must not destroy one that has been restored since.
+    if (!isDeleted(db, ask.noteId)) return json(ask.res, { error: "Delete this note first. Only a deleted note can be deleted for good." }, 409)
     tellNoteChanged(emit, ask.noteId, "purged", purgeNote({ db, home, notes: notes() }, ask.noteId))
     return json(ask.res, { status: "purged" })
   }
