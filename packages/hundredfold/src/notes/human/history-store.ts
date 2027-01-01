@@ -156,10 +156,12 @@ export function writeHistory(db: Database, noteId: string, writes: HistoryWrite[
   for (const write of writes) writeChange(db, noteId, write)
   if (!unplaced.length) return
   // Under the id the page was told, by which it is dismissed.
-  const insert = db.prepare(
-    "INSERT INTO human_note_unplaced (id, note_id, person, session_id, block, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+  const insert = db.prepare(`INSERT INTO human_note_unplaced
+    (id, note_id, person, session_id, block, text, typist_known, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
   const at = new Date().toISOString()
-  for (const { id = newId(), by, block, text } of unplaced) insert.run(id, noteId, ...stored(by), block, text, at)
+  for (const { id = newId(), by, block, text, unknownTypist } of unplaced) {
+    insert.run(id, noteId, ...stored(by), block, text, unknownTypist ? 0 : 1, at)
+  }
 }
 
 /**
@@ -329,16 +331,20 @@ export function versionsAt(db: Database, noteId: string): { at?: number; changed
   return { at: Date.parse(newest), changed: note.updated_at > newest }
 }
 
-export function unplacedFor(db: Database, noteId: string, by: Author): Returned[] {
-  const [person, session] = stored(by)
+/**
+ * Which of somebody's rows are there for them: what they are known to have typed whenever that was, and what is only put
+ * down to them from their `since` on, as the rest of the note's past is. It takes the person, session and `since`.
+ */
+const THEIRS = "person = ? AND session_id IS ? AND (typist_known = 1 OR at >= ?)"
+
+export function unplacedFor(db: Database, noteId: string, by: Author, since: string): Returned[] {
   return db.prepare(`SELECT id, block, text, at FROM human_note_unplaced
-    WHERE note_id = ? AND person = ? AND session_id IS ? ORDER BY at, rowid`).all(noteId, person, session) as Returned[]
+    WHERE note_id = ? AND ${THEIRS} ORDER BY at, rowid`).all(noteId, ...stored(by), since) as Returned[]
 }
 
-export function dismissUnplaced(db: Database, noteId: string, id: string, by: Author): boolean {
-  const [person, session] = stored(by)
-  return db.prepare("DELETE FROM human_note_unplaced WHERE id = ? AND note_id = ? AND person = ? AND session_id IS ?")
-    .run(id, noteId, person, session).changes > 0
+export function dismissUnplaced(db: Database, noteId: string, id: string, by: Author, since: string): boolean {
+  return db.prepare(`DELETE FROM human_note_unplaced WHERE id = ? AND note_id = ? AND ${THEIRS}`)
+    .run(id, noteId, ...stored(by), since).changes > 0
 }
 
 export const documentNumber = (db: Database, noteId: string): number =>

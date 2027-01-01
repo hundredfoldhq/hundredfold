@@ -800,7 +800,7 @@ describe("late words that could not be put anywhere", () => {
     const id = await make(w.op.cookie)
     await share(w.op.cookie, id, ids.mo, "edit")
     const item = (itemId: string, person: string): void => void w.h.db.prepare(
-      "INSERT INTO human_note_unplaced (id, note_id, person, session_id, block, text, at) VALUES (?, ?, ?, NULL, NULL, 'late', ?)",
+      "INSERT INTO human_note_unplaced (id, note_id, person, session_id, block, text, typist_known, at) VALUES (?, ?, ?, NULL, NULL, 'late', 1, ?)",
     ).run(itemId, id, person, new Date().toISOString())
     item("mine", w.moSlot)
     item("theirs", "@operator")

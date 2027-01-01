@@ -1141,3 +1141,22 @@ describe("blocks put back side by side", () => {
     expect(listed(doc, "one")).toEqual(["a", "b", "c"])
   })
 })
+
+describe("formatting taken back by the rules", () => {
+  it("comes off the words it is on, where those stand apart in one text", () => {
+    const text = new Y.Text("one two three")
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", ["a"]),
+      block("affine:paragraph", "a", [], { text }),
+    )
+    const record = recorded(doc, () => {
+      text.format(0, 3, { bold: true })
+      text.format(8, 5, { bold: true })
+    })
+    // Something typed there since.
+    const later = recorded(doc, () => text.insert(5, "!"))
+    expect(undoChange(doc, record, [later], {}).exact).toBe(false)
+    expect(text.toDelta()).toEqual([{ insert: "one t!wo three" }])
+  })
+})

@@ -364,7 +364,7 @@ export function insertTexts(text: Y.Text, lots: [index: number, items: Inserted]
   const delta: object[] = []
   let at = 0
   for (const [index, items] of lots) {
-    // With no attributes given, Yjs reads a plain object, whose own properties it takes for marks of those names.
+    // No marks, said outright: what stands between is left as it is.
     if (index > at) delta.push({ retain: index - at, attributes: bare({}) })
     append(delta, inserting(items))
     at = index + items.reduce((sum, { value }) => sum + (typeof value === "string" ? value.length : 1), 0)

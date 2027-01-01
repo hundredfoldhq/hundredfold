@@ -96,8 +96,9 @@ export async function restoreVersion(ask: NoteAsk, versionId: string): Promise<v
 
 /** Only whoever typed them: to anybody else they are an id that names nothing. */
 export async function dismiss(ask: NoteAsk, item: string): Promise<void> {
-  const dismissed = await holding(ask, async (note) =>
-    ask.slots().some((person) => note.dismiss(item, { person }, mayRead(ask))))
+  const from = since(ask)
+  const dismissed = from !== undefined && await holding(ask, async (note) =>
+    ask.slots().some((person) => note.dismiss(item, { person }, mayRead(ask), from)))
   if (!dismissed) return notFound(ask.res)
   json(ask.res, { status: "dismissed" })
 }

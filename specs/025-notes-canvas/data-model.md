@@ -167,9 +167,10 @@ is given comes from that.
 `files` are the hashes of the files the version holds, read off its document with the words; for one made of stored bytes,
 which nothing can read them off, those the note is recorded as having. Whoever may see a version may have its files.
 
-**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `at`): late words that could not be
-put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while they may read the
-note, until they dismiss it. They go when the note is purged.
+**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `typist_known`, `at`): late words
+that could not be put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while
+they may read the note, until they dismiss it. Where nothing says who typed it (`typist_known` 0) it is whoever sent the
+update's, and is theirs only while it is no older than their `since`. They go when the note is purged.
 
 **`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
 a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would

@@ -74,7 +74,8 @@ interface JoinedRow extends SessionRow {
   u_disabled_at: string | null; u_password_set_at: string | null;
 }
 
-function sessionLive(session: UserSession, now: number): boolean {
+/** Not revoked, not past its day, and used within the idle limit. */
+export function sessionLive(session: UserSession, now: number): boolean {
   return session.revokedAt === null
     && Date.parse(session.expiresAt) > now
     && Date.parse(session.lastSeenAt) + SESSION_IDLE_MS > now;
