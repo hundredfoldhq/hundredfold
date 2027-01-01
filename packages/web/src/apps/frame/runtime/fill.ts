@@ -19,7 +19,7 @@ function growing(box: HTMLElement): HTMLElement[] {
 
 function covers(card: HTMLElement, box: HTMLElement): boolean {
   const [a, b] = [card.getBoundingClientRect(), box.getBoundingClientRect()]
-  return Math.abs(a.left - b.left) < 1 && Math.abs(a.right - b.right) < 1 && Math.abs(a.top - b.top) < 1
+  return Math.abs(a.left - b.left) < 1 && Math.abs(a.right - b.right) < 1 && Math.abs(a.top - b.top) < 1 && a.bottom > b.bottom - 1
 }
 
 const same = (a: readonly Element[], b: readonly Element[]) => a.length === b.length && a.every((one, at) => one === b[at])
@@ -28,7 +28,13 @@ const same = (a: readonly Element[], b: readonly Element[]) => a.length === b.le
 export function fillBox(box: HTMLElement | null): (() => void) | undefined {
   if (!box) return undefined
   let grown: HTMLElement[] = []
+  let last: Element | null = null
   const fit = () => {
+    if (box.lastElementChild !== last) {
+      last = box.lastElementChild
+      turned.disconnect()
+      if (last) turned.observe(last, { attributeFilter: ['class', 'style'] })
+    }
     const now = growing(box)
     if (!same(now, grown)) {
       for (const element of grown) element.removeAttribute('data-fills-box')
@@ -44,9 +50,12 @@ export function fillBox(box: HTMLElement | null): (() => void) | undefined {
   sizes.observe(box)
   const drawn = new MutationObserver(fit)
   drawn.observe(box, { childList: true, subtree: true })
+  // A column may turn into a row with nothing added to it and no change of size.
+  const turned = new MutationObserver(fit)
   fit()
   return () => {
     drawn.disconnect()
+    turned.disconnect()
     sizes.disconnect()
   }
 }
