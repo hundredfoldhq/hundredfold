@@ -444,7 +444,7 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
   // never reached the API, so it is no evidence the login works.
   if (!result.error && !result.result?.trim() && !wasCharged(result)) return;
   noteAnswer(run, result);
-  if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session);
+  if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session, run.turnStartedAt);
   // Every other engine's login: a refusal opens its outage, a served turn closes it.
   else observeEngineLoginOutcome(run.plan.engineName, run.input.employee, result.error);
 }

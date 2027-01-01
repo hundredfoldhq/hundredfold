@@ -117,17 +117,24 @@ export function recordEngineServed(key: string, turnStartedAtMs: number, servedM
   clearRecord(store, key, "a turn was served", now);
 }
 
+/** Whether the record holds a signed-out login, and not one on a machine other than `host`. */
+function isSignedOutOn(record: EngineHealth, host: string): boolean {
+  if (record.host !== undefined && record.host !== host) return false;
+  return record.failureClass === "auth" || (record.failureClass === undefined && record.host !== undefined);
+}
+
 /**
  * Clear `key` when what it holds is a signed-out login on `host`, and nothing else: a usage limit recorded under the
  * same key stands. Two writers record one: opencode's carries `failureClass: "auth"`, and the Claude auth watch's is
- * the only record about one machine with no failure class.
+ * the only record about one machine with no failure class. `turnStartedAtMs`: the evidence is a turn that was served, which
+ * counts only if it began after the refusal; absent, the evidence is of now.
  */
-export function clearSignedOutHealth(key: string, host: string, now: Date = new Date()): void {
+export function clearSignedOutHealth(key: string, host: string, now: Date = new Date(), turnStartedAtMs?: number): void {
   const store = readStore();
   const record = store[key];
-  if (!record || record.state === "ok" || (record.host !== undefined && record.host !== host)) return;
-  const signedOut = record.failureClass === "auth" || (record.failureClass === undefined && record.host !== undefined);
-  if (signedOut) clearRecord(store, key, "signed in again", now);
+  if (!record || record.state === "ok" || !isSignedOutOn(record, host)) return;
+  if (turnStartedAtMs !== undefined && !newerThanRecord(record, turnStartedAtMs)) return;
+  clearRecord(store, key, "signed in again", now);
 }
 
 /** Write a clear over `key`'s record whatever it holds, for the operator. Returns what it replaced; a key with no record is left alone (a mistyped key must not leave a stray record behind). */

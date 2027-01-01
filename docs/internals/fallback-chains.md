@@ -300,14 +300,17 @@ held sessions, board walk turns and engine commands do not move.
 A stand-in for a refused login that hits a limit waits out that limit. The hour
 does not hand the turn back: it proves nothing about the login, and a turn
 handed back to one still refused fails. Only a positive clear of the login's
-health record, newer than the refusal (`engineOverride.signedOutAt`), does, and
-it also ends the stand-in at the next turn inside the hour. A served turn, a
-retry from the Engines page, `hundredfold limits --clear` and a new credential
-pair on disk each write one. The wait looks for that pair itself once a minute
-(`noticeClaudeSignIn`), since nothing launches on the login meanwhile. A remote
-login, and a macOS one kept in the Keychain, cannot be read that way, and a
-remote one has no health record either, so its wait runs to the stand-in's
-reset. The wait's notice carries no hop and names no own target, because the
+health record, newer than the refusal (`engineOverride.signedOutAt`), or a live
+credential pair on disk other than the one that was refused
+(`engineOverride.signedOutPair`) does, and either also ends the stand-in at the
+next turn inside the hour. The record is cleared by a served turn that began
+after the refusal (one already running held its token, and proves nothing), a
+retry from the Engines page and `hundredfold limits --clear`. A named profile
+with no credentials is refused before it has a record or an outage, so only the
+pair speaks for it. The wait looks at the disk once a minute, since nothing
+launches on the login meanwhile. A remote login, and a macOS one kept in the
+Keychain, cannot be read that way, and a remote one has no record either, so its
+wait runs to the stand-in's reset. The wait's notice carries no hop and names no own target, because the
 session is not waiting for one to reset.
 
 Other failures (network, terminal errors) end the turn as before. A turn on

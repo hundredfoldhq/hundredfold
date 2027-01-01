@@ -13,10 +13,7 @@
 
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { getSession } from "./registry.js";
-import { noticeClaudeSignIn } from "./claude-auth-watch.js";
 import { ownTargetCleared } from "./engine-override.js";
-import { standingOverride } from "./engine-override-revert.js";
-import { withoutAccountOverride } from "./session-account.js";
 
 /** Why a wait on a stand-in should hand back now: the override's window has closed, or the own target was cleared. */
 export type HandBackDue = "window" | "own-target-cleared";
@@ -27,14 +24,10 @@ export interface OwnClearInput {
   config?: HundredfoldConfig;
 }
 
-/** The own-target check for a wait, read off the live row: its override is the one the hand-back's revert acts on. False when none stands. A refused login is looked at first: nothing else may notice a sign-in for hours. */
+/** The own-target check for a wait, read off the live row: its override is the one the hand-back's revert acts on. False when none stands. */
 export function ownTargetClearedCheck(input: OwnClearInput): () => boolean {
   const { session, employee, config } = input;
-  return () => {
-    const live = getSession(session.id) ?? session;
-    if (standingOverride(live)?.signedOutAt !== undefined) noticeClaudeSignIn(employee, withoutAccountOverride(live));
-    return ownTargetCleared(live, employee, config);
-  };
+  return () => ownTargetCleared(getSession(session.id) ?? session, employee, config);
 }
 
 /** Whether the wait should hand the turn back now, and why. */

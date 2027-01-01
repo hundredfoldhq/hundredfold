@@ -47,8 +47,9 @@ import { ClaudeSignedOutError } from "../../shared/login-refusal.js";
 import { activeClaudeAuthOutage, CLAUDE_AUTH_RECHECK_MS, LOCAL_CLAUDE_AUTH_SCOPE } from "../../shared/claude-auth-outage.js";
 import {
   claudeAuthScope,
+  claudePairOnDisk,
+  claudeSignedInAgain,
   isClaudeAuthFailure,
-  noticeClaudeSignIn,
   observeClaudeCredentialsValid,
   observeClaudeTurnOutcome,
   refuseClaudeLaunch,
@@ -292,46 +293,51 @@ describe("observeClaudeCredentialsValid", () => {
   });
 });
 
-describe("noticeClaudeSignIn", () => {
+describe("claudeSignedInAgain", () => {
   const pair = (fingerprint: string): ClaudeCredentialStatus => ({ state: "ok", fingerprint });
   const onProfile = { claudeConfigDir: "/home/o/.claude-work" };
 
   it.each([
     ["the default login", {}, /^claude$/],
     ["a named profile", onProfile, /^claude:[0-9a-f]{8}$/],
-  ])("clears the health record of %s and closes its outage once a new pair is on disk", (_name, own, key) => {
+  ])("sees a new pair on %s, clears its health record and closes its outage", (_name, own, key) => {
     hoisted.status = pair("pair-A");
     const employee = { name: "dev", ...own } as Employee;
     observeClaudeTurnOutcome(employee, AUTH_FAILED, NOW);
-    noticeClaudeSignIn(employee, {}, at(60_000));
+    const refused = claudePairOnDisk(employee, {})!;
+    expect(claudeSignedInAgain(employee, {}, refused, at(60_000))).toBe(false);
     expect(clearSignedOutHealth).not.toHaveBeenCalled();
 
     hoisted.status = pair("pair-B");
-    noticeClaudeSignIn(employee, {}, at(120_000));
+    expect(claudeSignedInAgain(employee, {}, refused, at(120_000))).toBe(true);
 
-    expect(clearSignedOutHealth).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(key), os.hostname(), at(120_000));
+    expect(clearSignedOutHealth).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(key), os.hostname(), at(120_000), undefined);
     expect(activeClaudeAuthOutage(claudeAuthScope(employee))).toBeUndefined();
   });
 
-  it("does not take the first pair refused after a missing login for a sign-in", () => {
+  it("sees a first sign-in on a login that had no credentials and never opened an outage", () => {
     hoisted.status = { state: "missing" };
+    const refused = claudePairOnDisk(onProfile as Employee, {})!;
+    expect(claudeSignedInAgain(onProfile as Employee, {}, refused)).toBe(false);
+
+    hoisted.status = pair("pair-A");
+    expect(claudeSignedInAgain(onProfile as Employee, {}, refused)).toBe(true);
+  });
+
+  it("does not take a pair another turn was refused on since for a sign-in", () => {
+    hoisted.status = { state: "missing" };
+    const refused = claudePairOnDisk(undefined, {})!;
     observeClaudeTurnOutcome(undefined, AUTH_FAILED, NOW);
     hoisted.status = pair("pair-A");
     observeClaudeTurnOutcome(undefined, AUTH_FAILED, at(60_000));
 
-    noticeClaudeSignIn(undefined, {}, at(120_000));
-
+    expect(claudeSignedInAgain(undefined, {}, refused, at(120_000))).toBe(false);
     expect(clearSignedOutHealth).not.toHaveBeenCalled();
   });
 
-  it("says nothing of a remote login, which cannot be read here", () => {
+  it("knows no pair for a remote login, which cannot be read here", () => {
     hoisted.status = pair("pair-A");
-    observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, NOW);
-    hoisted.status = pair("pair-B");
-
-    noticeClaudeSignIn(remoteDev, {}, at(60_000));
-
-    expect(clearSignedOutHealth).not.toHaveBeenCalled();
-    expect(activeClaudeAuthOutage("dev@buildbox")).toBeDefined();
+    expect(claudePairOnDisk(remoteDev, {})).toBeUndefined();
+    expect(claudeSignedInAgain(remoteDev, {}, "pair-B")).toBe(false);
   });
 });

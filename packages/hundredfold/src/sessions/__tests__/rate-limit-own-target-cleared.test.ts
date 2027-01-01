@@ -55,8 +55,7 @@ import { handleRateLimit, type RateLimitHandlerOpts } from "../rate-limit-handle
 import { handBackDue, withOwnClearWake } from "../rate-limit-own-clear.js";
 import { logger } from "../../shared/logger.js";
 import { clearSignedOutHealth, readEngineHealth, recordEngineServed, recordEngineUnavailable } from "../../shared/engine-health.js";
-import { readClaudeCredentialStatus } from "../../shared/claude-auth.js";
-import { LOCAL_CLAUDE_AUTH_SCOPE, noteClaudeAuthFailure, noteClaudeAuthOk } from "../../shared/claude-auth-outage.js";
+import { claudePairOnDisk } from "../claude-auth-watch.js";
 import type { UsageSample } from "../../shared/claude-usage-history.js";
 import type { EngineResult, Session } from "../../shared/types.js";
 
@@ -264,7 +263,9 @@ describe("handleRateLimit — a wait on the stand-in for a refused login", () =>
     const movedAt = Date.now() - agoMinutes * MIN;
     recordEngineUnavailable("claude", "authentication failed", secs(movedAt + 60 * MIN), new Date(movedAt), { host: os.hostname() });
     const session = standingIn("account", movedAt + 60 * MIN, movedAt - 60 * MIN);
-    (session.transportMeta as unknown as { engineOverride: Record<string, unknown> }).engineOverride.signedOutAt = new Date(movedAt).toISOString();
+    Object.assign((session.transportMeta as unknown as { engineOverride: Record<string, unknown> }).engineOverride, {
+      signedOutAt: new Date(movedAt).toISOString(), signedOutPair: claudePairOnDisk(undefined, {}),
+    });
     getSessionMock.mockImplementation(() => ({ ...session, status: "waiting" }));
     return session;
   }
@@ -278,7 +279,6 @@ describe("handleRateLimit — a wait on the stand-in for a refused login", () =>
   afterEach(() => {
     vi.unstubAllEnvs();
     fs.rmSync(profile, { recursive: true, force: true });
-    noteClaudeAuthOk(LOCAL_CLAUDE_AUTH_SCOPE);
   });
 
   it("hands back at once when the login was signed in again before the wait began", async () => {
@@ -306,9 +306,8 @@ describe("handleRateLimit — a wait on the stand-in for a refused login", () =>
   });
 
   it("notices a new login on disk by itself, and not the pair that was refused", async () => {
-    const session = movedAgo(5);
     writeLogin(Date.now() + 8 * 60 * MIN);
-    noteClaudeAuthFailure(LOCAL_CLAUDE_AUTH_SCOPE, "authentication_failed", readClaudeCredentialStatus().fingerprint);
+    const session = movedAgo(5);
     const run = vi.fn().mockResolvedValue(answer);
 
     const { value, minutes } = await drive(handleRateLimit(opts(session, run)), { 40: () => writeLogin(Date.now() + 9 * 60 * MIN) });
