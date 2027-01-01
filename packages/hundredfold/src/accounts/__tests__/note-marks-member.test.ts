@@ -273,3 +273,68 @@ describe("a member's own agent", () => {
     expect(stored()).toBe(before);
   });
 });
+
+describe("a member's own agent handing its chat's words to another chat", () => {
+  const WORDS = "Bittern words";
+  const holding = (table: string, column: string): number =>
+    h.db.prepare(`SELECT COUNT(*) FROM ${table} WHERE ${column} LIKE ?`).pluck().get(`%${WORDS}%`) as number;
+  const kept = () => [h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get(), holding("messages", "content"),
+    holding("queue_items", "prompt"), holding("callback_deliveries", "payload")];
+  function marked(): { chat: string; note: string } {
+    const note = makeNote(h.db, { sharedWith: [person] });
+    const chat = heldChat();
+    markNote(h.db, chat, note);
+    return { chat, note };
+  }
+  /** Refused, with nothing of the words kept, where no chat but the writer's can be marked. */
+  async function storesNothingUnmarked(chat: string, send: () => Promise<{ status: number }>): Promise<void> {
+    const before = kept();
+    h.db.exec(`CREATE TRIGGER test_no_note_mark BEFORE INSERT ON session_note_marks WHEN NEW.session_id != '${chat}' BEGIN SELECT RAISE(ABORT, 'no mark'); END`);
+    try {
+      expect((await send()).status).toBe(500);
+    } finally {
+      h.db.exec("DROP TRIGGER test_no_note_mark");
+    }
+    expect(kept()).toEqual(before);
+  }
+
+  it("marks the chat it starts", async () => {
+    const { chat, note } = marked();
+    const start = () => as(chat, "POST", "/api/sessions", { prompt: WORDS, employee: SCRIBE });
+    await storesNothingUnmarked(chat, start);
+    const started = await start();
+    expect(started.status, started.text).toBe(201);
+    expect(notesOf(h.db, started.body.id)).toEqual([note]);
+  });
+
+  it("marks the delegate's new chat", async () => {
+    const { chat, note } = marked();
+    const delegate = () => as(chat, "POST", "/api/delegations", { task: WORDS, employee: SCRIBE });
+    await storesNothingUnmarked(chat, delegate);
+    const made = await delegate();
+    expect(made.status, made.text).toBe(201);
+    expect(notesOf(h.db, made.body.sessionId)).toEqual([note]);
+  });
+
+  /** A Todo whose delegate finished and that came back for review, with the chat the delegate already has on it. */
+  async function cameBack(): Promise<{ sessionId: string; workItemId: string }> {
+    const first = await as(heldChat(), "POST", "/api/delegations", { task: "start on it", employee: SCRIBE });
+    expect(first.status, first.text).toBe(201);
+    const { sessionId, workItemId } = first.body as { sessionId: string; workItemId: string };
+    h.db.prepare("UPDATE sessions SET status = 'idle' WHERE id = ?").run(sessionId);
+    h.db.prepare("DELETE FROM queue_items WHERE session_id = ?").run(sessionId);
+    h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(workItemId);
+    return { sessionId, workItemId };
+  }
+  const carryOn = (chat: string, workItemId: string) => () => as(chat, "POST", "/api/delegations", { workItemId, task: WORDS, employee: SCRIBE });
+
+  it("marks the delegate's chat already on the Todo, when the next brief goes into it", async () => {
+    const { chat, note } = marked();
+    await storesNothingUnmarked(chat, carryOn(chat, (await cameBack()).workItemId));
+    const todo = await cameBack();
+    const landed = await carryOn(chat, todo.workItemId)();
+    expect(landed.status, landed.text).toBe(201);
+    expect(landed.body.sessionId).toBe(todo.sessionId);
+    expect(notesOf(h.db, todo.sessionId)).toEqual([note]);
+  });
+});
