@@ -3,7 +3,7 @@
  * These hold it to the plain walk from the root, which it replaces.
  */
 import type { Store } from '@blocksuite/affine/store'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { storeExtensions } from '../notes-editor/extensions'
 import { openWorkspace } from '../notes-editor/workspace'
@@ -109,6 +109,29 @@ describe('a block’s parent', () => {
     agrees()
     childrenOf(doc, ids.body)!.push(['gone'])
     agrees()
+  })
+
+  it('is the same for a block that is also listed under its own child', () => {
+    childrenOf(doc, ids.nested)!.push([ids.first])
+    expect(store.getParent(ids.first)?.id).toBe(ids.body)
+    expect(store.getParent(ids.nested)?.id).toBe(ids.first)
+    expect(store.getParent(ids.second)?.id).toBe(ids.body)
+  })
+
+  it('is read from the blocks once until the next change', () => {
+    const reads = vi.spyOn(blocksOf(doc).get(ids.body)!, 'get')
+    const childReads = () => reads.mock.calls.filter(([key]) => key === 'sys:children').length
+    blocksOf(doc).get(ids.second)!.set('prop:type', 'h1')
+    store.getParent(ids.nested)
+    const once = childReads()
+    expect(once).toBeGreaterThan(0)
+    store.getParent(ids.second)
+    store.getParent(ids.nested)
+    expect(childReads()).toBe(once)
+    blocksOf(doc).get(ids.second)!.set('prop:type', 'text')
+    store.getParent(ids.nested)
+    expect(childReads()).toBeGreaterThan(once)
+    reads.mockRestore()
   })
 
   it('and the root are none where the page is removed', () => {
