@@ -1,0 +1,488 @@
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import * as Y from "yjs"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
+import type { AccessWorld } from "./access-world.js"
+import type { Faults, Running } from "./in-process.js"
+
+/**
+ * T024 (specs/025-notes-canvas, FR-017, FR-030, FR-032): sharing a note, what whoever it is shared with sees of its
+ * history, and the copy they may take, asked on a real gateway with the notes helper run in the test's process.
+ */
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-share-routes-"))
+
+let w: AccessWorld
+let helper: typeof import("./in-process.js")
+let blocks: typeof import("./live-world.js")
+let access: typeof import("../access.js")
+let events: typeof import("../events.js")
+
+const faults: Faults = {}
+const helpers: Running[] = []
+/** Whoever is not the operator, by account. */
+const ids = { op: "", eve: "", mo: "" }
+
+beforeAll(async () => {
+  const world = await import("./access-world.js")
+  w = await world.startAccessWorld()
+  helper = await import("./in-process.js")
+  blocks = await import("./live-world.js")
+  access = await import("../access.js")
+  events = await import("../events.js")
+  w.h.context.humanNotes = helper.testNotes(w.h.db, {
+    dies: (message) => faults.dies?.(message),
+    changed: (id) => events.tellNoteChanged(w.h.context.emit, id, "updated"),
+  }, helpers)
+  const idOf = (email: string): string => w.h.db.prepare("SELECT id FROM users WHERE email = ?").pluck().get(email) as string
+  Object.assign(ids, { op: idOf("olive@example.test"), eve: idOf("eve@example.test"), mo: w.mo.userId })
+}, 120_000)
+
+afterAll(async () => {
+  await w?.h.context.humanNotes?.close()
+  await w?.h.close()
+})
+
+const UNKNOWN = "n999999999999999"
+
+const ask = (cookie: string | undefined, method: string, url: string, body?: unknown): Promise<BoardReply> =>
+  w.h.request(method, url, { cookie, body, headers: { "sec-fetch-site": "same-origin" } })
+
+const at = (id: string, rest = ""): string => `/api/human-notes/${id}${rest}`
+
+async function make(cookie: string, body: Record<string, unknown> = {}): Promise<string> {
+  const made = await ask(cookie, "POST", "/api/human-notes", body)
+  expect(made.status, made.text).toBe(201)
+  return made.body.note.id
+}
+
+async function share(cookie: string, id: string, userId: string, role: "read" | "edit"): Promise<BoardReply> {
+  const given = await ask(cookie, "PUT", at(id, `/people/${userId}`), { role })
+  expect(given.status, given.text).toBe(200)
+  return given
+}
+
+async function unshare(cookie: string, id: string, userId: string): Promise<BoardReply> {
+  const taken = await ask(cookie, "DELETE", at(id, `/people/${userId}`))
+  expect(taken.status, taken.text).toBe(200)
+  return taken
+}
+
+const drawn = async (cookie: string, id: string): Promise<string> => (await ask(cookie, "GET", at(id))).body.markdown
+const changesOf = async (cookie: string, id: string): Promise<Array<Record<string, any>>> =>
+  (await ask(cookie, "GET", at(id, "/changes"))).body.changes
+const versionsOf = async (cookie: string, id: string): Promise<Array<{ id: string; at: string }>> =>
+  (await ask(cookie, "GET", at(id, "/versions"))).body.versions
+const rowsOf = (table: string, id: string): Array<Record<string, any>> =>
+  w.h.db.prepare(`SELECT * FROM ${table} WHERE note_id = ?`).all(id) as Array<Record<string, any>>
+
+const open = (id: string) => w.h.context.humanNotes!.open(id)
+
+/** A change to a note, by a person or by an agent's chat, as a page or a save makes one. */
+async function write(id: string, work: (doc: Y.Doc) => void, by: Parameters<ReturnType<typeof open>["write"]>[0] = { person: "@operator" }) {
+  const note = open(id)
+  const written = await note.write(by, helper.writing((doc) => ({ result: work(doc) })), () => true)
+  await note.recordFiles(by)
+  note.release()
+  expect(written).toHaveProperty("seq")
+}
+
+function paragraph(doc: Y.Doc): Y.Text {
+  const block = [...blocks.blocks(doc).values()].find((one) => one.get("sys:flavour") === "affine:paragraph")!
+  return block.get("prop:text") as Y.Text
+}
+
+const types = (words: string) => (doc: Y.Doc): void => void paragraph(doc).insert(paragraph(doc).length, words)
+const erases = (words: string) => (doc: Y.Doc): void => {
+  const text = paragraph(doc)
+  text.delete(text.toString().indexOf(words), words.length)
+}
+
+const upload = async (cookie: string, id: string, words: string): Promise<string> => {
+  const form = new FormData()
+  form.set("file", new Blob([words]), `${words}.txt`)
+  const added = await w.h.request("POST", at(id, "/files"), { cookie, rawBody: form, headers: { "sec-fetch-site": "same-origin" } })
+  expect(added.status, added.text).toBe(201)
+  return added.body.file.source
+}
+
+/** A block that shows a file, on the page. */
+const attaches = (source: string) => (doc: Y.Doc): void => {
+  const page = blocks.blocks(doc)
+  const parent = [...page.values()].find((one) => one.get("sys:flavour") === "affine:note")!
+  const id = `file-${page.size}`
+  const block = new Y.Map<unknown>([
+    ["sys:id", id], ["sys:flavour", "affine:attachment"], ["sys:version", 1], ["sys:children", new Y.Array()],
+    ["prop:sourceId", source],
+  ])
+  page.set(id, block)
+  ;(parent.get("sys:children") as Y.Array<string>).push([id])
+}
+const detaches = (source: string) => (doc: Y.Doc): void => {
+  const page = blocks.blocks(doc)
+  const [id] = [...page.entries()].find(([, one]) => one.get("prop:sourceId") === source)!
+  const parent = [...page.values()].find((one) => one.get("sys:flavour") === "affine:note")!
+  const children = parent.get("sys:children") as Y.Array<string>
+  children.delete(children.toArray().indexOf(id), 1)
+  page.delete(id)
+}
+
+const fileStatus = async (cookie: string, id: string, source: string): Promise<number> =>
+  (await ask(cookie, "GET", at(id, `/files/${encodeURIComponent(source)}`))).status
+
+/** The helper cannot load a note until it is let off, so the note is closed to everybody. */
+async function close(id: string): Promise<void> {
+  faults.dies = (message) => (message.kind === "load" ? { how: "slow" } : undefined)
+  helpers.at(-1)!.end("crash")
+  const note = open(id)
+  for (let i = 0; i < 3; i++) await note.stateVector({ person: "@operator" })
+  expect(await note.stateVector({ person: "@operator" })).toEqual({ refused: "closed" })
+  note.release()
+  faults.dies = undefined
+}
+
+/** What the feeds would tell these person slots of the events of one note. */
+function heard(id: string, slots: () => readonly string[]) {
+  const emit = vi.spyOn(w.h.context, "emit")
+  return {
+    actions: (): string[] => emit.mock.calls.flatMap(([event, payload]) => {
+      if (event !== events.HUMAN_NOTES_CHANGED || (payload as { id: string }).id !== id) return []
+      return events.noteEventFor(w.h.db, slots(), payload)?.action ?? []
+    }),
+    done: () => emit.mockRestore(),
+  }
+}
+
+describe("sharing a note", () => {
+  it("gives a person it, changes what they may do without moving where their history starts, and takes it back", async () => {
+    const id = await make(w.op.cookie, { title: "Plan" })
+    expect((await ask(w.mo.cookie, "GET", at(id))).status).toBe(404)
+    const given = await share(w.op.cookie, id, ids.mo, "read")
+    expect(given.body.people).toEqual([{ id: ids.mo, name: "Pat Member", role: "read" }])
+    expect((await ask(w.mo.cookie, "GET", at(id))).body.note).toMatchObject({ role: "viewer" })
+    expect((await ask(w.op.cookie, "GET", at(id))).body.people).toEqual(given.body.people)
+    const since = rowsOf("human_note_people", id)[0]!.since
+
+    expect((await share(w.op.cookie, id, ids.mo, "edit")).body.people).toMatchObject([{ role: "edit" }])
+    expect(rowsOf("human_note_people", id)).toMatchObject([{ person: w.moSlot, role: "edit", since }])
+    // Only the owner is told who else has it.
+    expect(Object.keys((await ask(w.mo.cookie, "GET", at(id))).body)).not.toContain("people")
+
+    const mo = heard(id, () => [w.moSlot])
+    try {
+      expect((await unshare(w.op.cookie, id, ids.mo)).body.people).toEqual([])
+      expect(mo.actions()).toEqual(["gone"])
+      // Taking back what they no longer have tells them nothing, which would tell them the note is still there.
+      await unshare(w.op.cookie, id, ids.mo)
+      expect(mo.actions()).toEqual(["gone"])
+    } finally {
+      mo.done()
+    }
+    expect((await ask(w.mo.cookie, "GET", at(id))).status).toBe(404)
+  })
+
+  it("is the owner's alone, with a role, to somebody else who has an account", async () => {
+    const id = await make(w.mo.cookie)
+    const to = (cookie: string, userId: string, body: unknown) => ask(cookie, "PUT", at(id, `/people/${userId}`), body)
+    for (const body of [{}, { role: "owner" }, { role: 1 }]) expect((await to(w.mo.cookie, ids.eve, body)).status).toBe(400)
+    expect((await to(w.mo.cookie, "usr_nobody", { role: "read" })).status).toBe(404)
+    expect((await to(w.mo.cookie, "@operator", { role: "read" })).status).toBe(404)
+    expect((await to(w.mo.cookie, ids.mo, { role: "read" })).status).toBe(409)
+    // A note shared with the operator is shared with their account.
+    await share(w.mo.cookie, id, ids.op, "edit")
+    for (const method of ["PUT", "DELETE"]) {
+      expect((await ask(w.op.cookie, method, at(id, `/people/${ids.eve}`), { role: "read" })).status, method).toBe(403)
+    }
+    expect(rowsOf("human_note_people", id).map((row) => row.person)).toEqual([`user:${ids.op}`])
+    // Somebody who may not read it is answered as for no note, whatever they send.
+    const hidden = await ask(w.eve.cookie, "PUT", at(id, `/people/${ids.eve}`), { role: "read" })
+    expect(hidden).toMatchObject({ status: 404, text: (await ask(w.eve.cookie, "PUT", at(UNKNOWN, `/people/${ids.eve}`), {})).text })
+    // The operator owns the operator's notes, by their account too.
+    const theirs = await make(w.op.cookie)
+    expect((await ask(w.op.cookie, "PUT", at(theirs, `/people/${ids.op}`), { role: "read" })).status).toBe(409)
+  })
+
+  it("waits for a note to be put right that cannot be opened, and takes access back from it at once", async () => {
+    const id = await make(w.op.cookie)
+    await share(w.op.cookie, id, ids.eve, "read")
+    await close(id)
+    const refused = await ask(w.op.cookie, "PUT", at(id, `/people/${ids.mo}`), { role: "read" })
+    expect(refused.status).toBe(422)
+    expect(refused.body).toMatchObject({ refused: "closed", error: expect.stringContaining("Restore an earlier version") })
+    expect(rowsOf("human_note_people", id).map((row) => row.person)).toEqual([`user:${ids.eve}`])
+    await unshare(w.op.cookie, id, ids.eve)
+    expect(rowsOf("human_note_people", id)).toEqual([])
+  })
+
+  it.each([
+    ["taken back", async (id: string) => void await unshare(w.op.cookie, id, ids.mo), []],
+    ["asked for again, as less", async (id: string) => void await share(w.op.cookie, id, ids.mo, "read"), [{ role: "read" }]],
+    ["overtaken by the note's deletion", async (id: string) => void await ask(w.op.cookie, "DELETE", at(id)), []],
+  ])("gives nothing for a share that is %s while it waits for the note", async (_name, meanwhile, then) => {
+    const id = await make(w.op.cookie)
+    const notes = w.h.context.humanNotes!
+    const real = notes.open.bind(notes)
+    let waiting = (): void => {}
+    const asked = new Promise<void>((resolve) => { waiting = resolve })
+    let go = (): void => {}
+    const gate = new Promise<void>((resolve) => { go = resolve })
+    // The first share waits; what is asked for meanwhile does not.
+    const spy = vi.spyOn(notes, "open").mockImplementationOnce((noteId) => {
+      const hold = real(noteId)
+      const cut = hold.cut.bind(hold)
+      vi.spyOn(hold, "cut").mockImplementation(async (by, give) => {
+        waiting()
+        await gate
+        return cut(by, give)
+      })
+      return hold
+    })
+    try {
+      const first = ask(w.op.cookie, "PUT", at(id, `/people/${ids.mo}`), { role: "edit" })
+      await asked
+      await meanwhile(id)
+      go()
+      await first
+      expect(rowsOf("human_note_people", id)).toMatchObject(then)
+      expect(rowsOf("human_note_people", id)).toHaveLength(then.length)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+describe("what somebody who is given a note again sees of it", () => {
+  it("is nothing of what was removed before then, in the note, its changes, versions, files and a copy", async () => {
+    const id = await make(w.op.cookie, { title: "Notes" })
+    await write(id, types("kept. "))
+    await share(w.op.cookie, id, ids.mo, "edit")
+    const first = await changesOf(w.mo.cookie, id)
+    expect(first).toEqual([])
+    await write(id, types("between-one. "))
+    await unshare(w.op.cookie, id, ids.mo)
+
+    await write(id, types("between-two. "))
+    const file = await upload(w.op.cookie, id, "hidden-file")
+    await write(id, attaches(file))
+    // Somebody else is given the note now, which keeps a version that holds all of it.
+    await share(w.op.cookie, id, ids.eve, "read")
+    const ownersView = await versionsOf(w.op.cookie, id)
+    await write(id, erases("between-one. "))
+    await write(id, erases("between-two. "))
+    await write(id, detaches(file))
+    await share(w.op.cookie, id, ids.mo, "edit")
+
+    expect(await drawn(w.mo.cookie, id)).toContain("kept.")
+    expect(await drawn(w.mo.cookie, id)).not.toContain("between")
+    expect(await changesOf(w.mo.cookie, id)).toEqual([])
+    const versions = await versionsOf(w.mo.cookie, id)
+    expect(versions).toHaveLength(1)
+    const older = (await versionsOf(w.op.cookie, id)).filter((one) => one.id !== versions[0]!.id)
+    expect(older.length).toBeGreaterThanOrEqual(ownersView.length)
+    const unknown = (await ask(w.mo.cookie, "POST", at(id, "/versions/nothing/restore"))).text
+    for (const version of older) {
+      expect(await ask(w.mo.cookie, "POST", at(id, `/versions/${version.id}/restore`))).toMatchObject({ status: 404, text: unknown })
+    }
+    for (const change of await changesOf(w.op.cookie, id)) {
+      expect((await ask(w.mo.cookie, "POST", at(id, `/changes/${change.id}/undo`))).status).toBe(404)
+    }
+    expect(await fileStatus(w.op.cookie, id, file)).toBe(200)
+    expect(await fileStatus(w.mo.cookie, id, file)).toBe(404)
+    // Restoring the one version they see brings nothing back either.
+    expect((await ask(w.mo.cookie, "POST", at(id, `/versions/${versions[0]!.id}/restore`))).status).toBe(200)
+    expect(await drawn(w.mo.cookie, id)).not.toContain("between")
+
+    const copied = await ask(w.mo.cookie, "POST", at(id, "/copy"))
+    expect(copied.status, copied.text).toBe(201)
+    const copy = copied.body.note.id
+    expect(await drawn(w.mo.cookie, copy)).not.toContain("between")
+    expect(await fileStatus(w.mo.cookie, copy, file)).toBe(404)
+    const stored = [...rowsOf("human_note_docs", copy), ...rowsOf("human_note_updates", copy)]
+    expect(Buffer.concat(stored.map((row) => (row.state ?? row.data) as Buffer)).toString("latin1")).not.toContain("between")
+  })
+
+  it("starts its versions no earlier than the share, whatever the clock has done", async () => {
+    const id = await make(w.op.cookie)
+    await write(id, types("removed-later. "))
+    await share(w.op.cookie, id, ids.eve, "read")
+    // A version from a clock that has since been put back.
+    const ahead = new Date(Date.now() + 60 * 60_000).toISOString()
+    w.h.db.prepare("UPDATE human_note_versions SET at = ? WHERE note_id = ?").run(ahead, id)
+    await write(id, erases("removed-later. "))
+    await share(w.op.cookie, id, ids.mo, "read")
+    const since = rowsOf("human_note_people", id).find((row) => row.person === w.moSlot)!.since as string
+    expect(since > ahead).toBe(true)
+  })
+})
+
+describe("a note's changes and versions", () => {
+  it("names who made each, and a chat only to somebody who may open it", async () => {
+    const id = await make(w.op.cookie)
+    await share(w.op.cookie, id, ids.mo, "read")
+    const registry = await import("../../../sessions/registry.js")
+    const chat = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${id}`, employee: "alice", noteBehind: ["@operator"] } as never).id
+    await write(id, types("by me. "))
+    await write(id, types("by an agent. "), { agent: "alice", sessionId: chat })
+
+    const owners = await changesOf(w.op.cookie, id)
+    // Made by the operator's account, then written as the slot, then by the agent.
+    expect(owners.map((change) => [change.by, change.agent])).toEqual([["olive", false], ["Operator", false], ["alice", true]])
+    expect(owners.map((change) => change.sessionId)).toEqual([undefined, undefined, chat])
+    const theirs = await changesOf(w.mo.cookie, id)
+    expect(theirs.map((change) => change.by)).toEqual(["Operator", "alice"])
+    expect(theirs.map((change) => "sessionId" in change)).toEqual([false, false])
+  })
+
+  it("lets whoever may edit take a change back and restore a version, and nobody else", async () => {
+    const id = await make(w.op.cookie)
+    await share(w.op.cookie, id, ids.mo, "read")
+    await write(id, types("first. "))
+    const [change] = (await changesOf(w.mo.cookie, id)).slice(-1)
+    const [version] = await versionsOf(w.mo.cookie, id)
+    const undo = at(id, `/changes/${change!.id}/undo`)
+    const restore = at(id, `/versions/${version!.id}/restore`)
+    for (const url of [undo, restore]) expect((await ask(w.mo.cookie, "POST", url)).status).toBe(403)
+    for (const url of [undo, restore]) expect((await ask(w.eve.cookie, "POST", url)).status).toBe(404)
+
+    await share(w.op.cookie, id, ids.mo, "edit")
+    const undone = await ask(w.mo.cookie, "POST", undo)
+    expect(undone.status, undone.text).toBe(200)
+    expect(undone.body).toMatchObject({ changeId: expect.any(String), left: [], exact: true })
+    expect(await drawn(w.op.cookie, id)).not.toContain("first.")
+    const restored = await ask(w.mo.cookie, "POST", restore)
+    expect(restored.status, restored.text).toBe(200)
+    expect((await ask(w.mo.cookie, "POST", at(id, "/changes/nothing/undo"))).status).toBe(404)
+    expect((await ask(w.mo.cookie, "POST", at(id, "/versions/nothing/restore"))).status).toBe(404)
+
+    await ask(w.op.cookie, "DELETE", at(id))
+    for (const url of [undo, restore]) expect((await ask(w.op.cookie, "POST", url)).status).toBe(409)
+    expect((await ask(w.op.cookie, "GET", at(id, "/changes"))).status).toBe(200)
+    expect((await ask(w.mo.cookie, "GET", at(id, "/changes"))).status).toBe(404)
+  })
+
+  it.each([
+    ["unrecorded", (change: string) => void w.h.db.prepare("UPDATE human_note_records SET record = x'09', trace = x'09' WHERE change_id = ?").run(change)],
+    ["large", (change: string) => void w.h.db.prepare("UPDATE human_note_records SET size = ? WHERE change_id = ?").run(65 * 1024 * 1024, change)],
+  ] as const)("says why a change cannot be taken back (%s), and which version is the way", async (why, spoil) => {
+    const id = await make(w.op.cookie)
+    await write(id, types("first. "))
+    await write(id, types("second. "))
+    const [first, second] = (await changesOf(w.op.cookie, id)).slice(-2)
+    spoil(why === "large" ? first!.id : second!.id)
+    const refused = await ask(w.op.cookie, "POST", at(id, `/changes/${first!.id}/undo`))
+    expect(refused.status, refused.text).toBe(409)
+    expect(refused.body).toMatchObject({ refused: why, error: expect.any(String) })
+    expect(refused.body).toHaveProperty("version")
+    if (refused.body.version !== null) {
+      expect((await versionsOf(w.op.cookie, id)).map((version) => version.id)).toContain(refused.body.version)
+    }
+  })
+})
+
+describe("copying a note", () => {
+  it("makes the reader's own, with what it holds now and its files, and no history", async () => {
+    const id = await make(w.op.cookie, { title: "Recipe", folder: "Food" })
+    const file = await upload(w.op.cookie, id, "shopping")
+    await write(id, types("flour. "))
+    await write(id, attaches(file))
+    await share(w.op.cookie, id, ids.mo, "read")
+
+    const copied = await ask(w.mo.cookie, "POST", at(id, "/copy"))
+    expect(copied.status, copied.text).toBe(201)
+    const copy = copied.body.note
+    expect(copy).toMatchObject({ title: "Recipe", folder: "", role: "owner", closedToAgents: true, preview: "flour." })
+    expect(copy.id).not.toBe(id)
+    expect(await fileStatus(w.mo.cookie, copy.id, file)).toBe(200)
+    expect(await fileStatus(w.op.cookie, copy.id, file)).toBe(404)
+    expect((await ask(w.op.cookie, "GET", at(copy.id))).status).toBe(404)
+    expect((await changesOf(w.mo.cookie, copy.id)).map((change) => change.kind)).toEqual(["made"])
+    // The copy is its own: a change to one is not a change to the other.
+    await write(copy.id, types("eggs."), { person: w.moSlot })
+    expect(await drawn(w.op.cookie, id)).not.toContain("eggs.")
+
+    await unshare(w.op.cookie, id, ids.mo)
+    expect((await ask(w.mo.cookie, "POST", at(id, "/copy"))).status).toBe(404)
+    expect(await fileStatus(w.mo.cookie, copy.id, file)).toBe(200)
+  })
+
+  it("is open to agents only where the note was, and then only as the operator's own new notes are", async () => {
+    const copyOf = async (cookie: string, id: string): Promise<Record<string, any>> => {
+      const copied = await ask(cookie, "POST", at(id, "/copy"))
+      expect(copied.status, copied.text).toBe(201)
+      return copied.body.note
+    }
+    const opened = await make(w.op.cookie, { folder: "Work" })
+    expect(await copyOf(w.op.cookie, opened)).toMatchObject({ closedToAgents: false, folder: "Work" })
+    await ask(w.op.cookie, "PUT", at(opened, "/access"), { openToCompany: false, locked: true })
+    expect(await copyOf(w.op.cookie, opened)).toMatchObject({ closedToAgents: true, locked: false })
+    await ask(w.op.cookie, "PUT", at(opened, "/access"), { openToCompany: true })
+    await share(w.op.cookie, opened, ids.mo, "read")
+    expect(await copyOf(w.mo.cookie, opened)).toMatchObject({ closedToAgents: true })
+    // Somebody's closed note does not become one the company's agents read by the operator copying it.
+    const theirs = await make(w.mo.cookie)
+    await share(w.mo.cookie, theirs, ids.op, "read")
+    expect(await copyOf(w.op.cookie, theirs)).toMatchObject({ closedToAgents: true })
+
+    await ask(w.op.cookie, "DELETE", at(opened))
+    expect((await ask(w.op.cookie, "POST", at(opened, "/copy"))).status).toBe(409)
+  })
+
+  it("leaves nothing of a copy that could not be made", async () => {
+    const id = await make(w.op.cookie)
+    const file = await upload(w.op.cookie, id, "kept-file")
+    await write(id, attaches(file))
+    const count = (): number => w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get() as number
+    const before = count()
+    const folders = fs.readdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "human-notes"))
+    const files = w.h.db.prepare("SELECT count(*) FROM human_note_files").pluck().get()
+    // The note is read, and the write of it into the new note is not done.
+    faults.dies = (message) => (message.kind === "save" ? { how: "crash" } : undefined)
+    const refused = await ask(w.op.cookie, "POST", at(id, "/copy"))
+    faults.dies = undefined
+    expect(refused.status, refused.text).toBe(503)
+    expect(count()).toBe(before)
+    expect(w.h.db.prepare("SELECT count(*) FROM human_note_files").pluck().get()).toBe(files)
+    expect(fs.readdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "human-notes"))).toEqual(folders)
+  })
+})
+
+describe("late words that could not be put anywhere", () => {
+  it("are dismissed by whoever typed them, and are nothing to anybody else", async () => {
+    const id = await make(w.op.cookie)
+    await share(w.op.cookie, id, ids.mo, "edit")
+    const item = (itemId: string, person: string): void => void w.h.db.prepare(
+      "INSERT INTO human_note_unplaced (id, note_id, person, session_id, block, text, at) VALUES (?, ?, ?, NULL, NULL, 'late', ?)",
+    ).run(itemId, id, person, new Date().toISOString())
+    item("mine", w.moSlot)
+    item("theirs", "@operator")
+    const url = (itemId: string): string => at(id, `/unplaced/${itemId}`)
+    const nothing = (await ask(w.mo.cookie, "DELETE", url("nothing"))).text
+    expect(await ask(w.mo.cookie, "DELETE", url("theirs"))).toMatchObject({ status: 404, text: nothing })
+    expect(await ask(w.op.cookie, "DELETE", url("mine"))).toMatchObject({ status: 404, text: nothing })
+    expect(await ask(w.eve.cookie, "DELETE", url("mine"))).toMatchObject({ status: 404 })
+    expect(rowsOf("human_note_unplaced", id)).toHaveLength(2)
+    expect((await ask(w.mo.cookie, "DELETE", url("mine"))).body).toEqual({ status: "dismissed" })
+    expect((await ask(w.mo.cookie, "DELETE", url("mine"))).status).toBe(404)
+    // The operator's own, typed before their account was known, by their account's app.
+    expect((await ask(w.op.cookie, "DELETE", url("theirs"))).status).toBe(200)
+    expect(rowsOf("human_note_unplaced", id)).toEqual([])
+  })
+})
+
+describe("where access is asked", () => {
+  it("is the same answer for every route of a note somebody may not read as for no note at all", async () => {
+    const id = await make(w.op.cookie)
+    const routes: Array<[string, string]> = [
+      ["PUT", `/people/${ids.eve}`], ["DELETE", `/people/${ids.eve}`], ["GET", "/changes"], ["GET", "/versions"],
+      ["POST", "/changes/x/undo"], ["POST", "/versions/x/restore"], ["POST", "/copy"], ["DELETE", "/unplaced/x"],
+    ]
+    for (const [method, rest] of routes) {
+      const body = method === "GET" ? undefined : {}
+      const [real, none] = [await ask(w.eve.cookie, method, at(id, rest), body), await ask(w.eve.cookie, method, at(UNKNOWN, rest), body)]
+      expect(real, `${method} ${rest}`).toMatchObject({ status: 404, text: none.text })
+    }
+    expect(access.noteAccess(w.h.db, { kind: "person", slots: [`user:${ids.eve}`] }, id)).toBe("none")
+  })
+})
