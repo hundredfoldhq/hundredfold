@@ -11,8 +11,11 @@ function pictureOf(icon: Element | null): Node | undefined {
   return copy
 }
 
+/** The menu finds an entry on the screen by a selector with its name in double quotes. */
+const plain = (name: string) => name.replace(/"/g, "'").replace(/\\/g, '/')
+
 const entry = ({ name, place, icon }: NoteAppChoice, at: number): SlashMenuActionItem => ({
-  name,
+  name: plain(name),
   description: 'Put this app in the note.',
   icon: html`${pictureOf(icon)}`,
   group: `5_Your apps@${at}`,

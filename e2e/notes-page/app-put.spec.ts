@@ -4,16 +4,17 @@ import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
-import { order, putApp, serveApps } from './app-notes'
+import { emptyPage, onCanvas, order, putApp, serveApps } from './app-notes'
 import { ID, open, standIn, type Sample } from './notes-page'
 
-const APPS = [{ id: 'seed-box' }, { id: 'rain-log', name: 'Rain log', hasPage: false, hasPanel: true, icon: { svg: true } }, { id: 'old-one', name: 'Old one', enabled: false }]
+const APPS = [{ id: 'seed-box' }, { id: 'rain-log', name: 'Rain log', hasPage: false, hasPanel: true, icon: { svg: true } }, { id: 'old-one', name: 'Old one', enabled: false }, { id: 'big-list', name: 'The "big" list' }, { id: 'pdf-maker', name: 'PDF' }, { id: 'no-name', name: '' }]
 
-async function note(browser: Browser, { at, source, ...sample }: Partial<Sample> & { at?: number; source?: string } = {}) {
+async function note(browser: Browser, { at, source, empty, ...sample }: Partial<Sample> & { at?: number; source?: string; empty?: boolean } = {}) {
   const { context, page } = await open(browser)
   await serveApps(page, APPS, source)
   await page.route('**/api/apps/*/icon.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>' }))
   const gateway = await standIn(page, sample)
+  if (empty) emptyPage(gateway)
   if (at !== undefined) putApp(gateway, {}, at)
   await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
   const tab = page.locator(`[data-note-tab="${ID}"]`)
@@ -120,6 +121,8 @@ test('a note that can only be read takes none', async ({ browser }) => {
 
 test('the / menu has the apps before the dates, puts one below the line, and in place of an empty one', async ({ browser }) => {
   const { context, page, gateway, tab } = await note(browser)
+  const errors: string[] = []
+  page.on('pageerror', (error) => { if (!error.message.includes('sandboxed')) errors.push(error.message) })
   const before = order(gateway)
   await tab.getByText('Ask about the water butt.').click()
   await page.keyboard.press('End')
@@ -131,6 +134,9 @@ test('the / menu has the apps before the dates, puts one below the line, and in 
   const entry = (name: string) => page.locator('.slash-menu').getByText(name, { exact: true })
   await expect(entry('Rain log')).toHaveCount(1)
   await expect(entry('Old one')).toHaveCount(0)
+  for (const name of ["The 'big' list", 'PDF', 'no-name']) await expect(entry(name), name).toHaveCount(1)
+  for (let down = 0; down < await page.locator('.slash-menu icon-button').count(); down += 1) await page.keyboard.press('ArrowDown')
+  expect(errors).toEqual([])
   for (const name of ['Seed box', 'Rain log']) {
     const icon = page.locator('.slash-menu icon-button', { has: page.getByText(name, { exact: true }) }).locator('svg, [data-app-icon]').first()
     await icon.scrollIntoViewIfNeeded()
@@ -189,24 +195,47 @@ test('a selected block goes up and down by the keys, an app as well, each one st
   await context.close()
 })
 
-test('the last card of an app goes on to the foot of its box, and a taller app scrolls', async ({ browser }) => {
-  const cards = (count: number) => `import { Card, React } from '@hundredfold/app'
+const DRAWN = `import { Card, React } from '@hundredfold/app'
 const e = React.createElement
-export default () => e('div', { style: { display: 'flex', flexDirection: 'column', gap: 16 } }, Array.from({ length: ${count} }, (_, at) => e(Card, { key: at }, 'Card ' + (at + 1))))`
-  for (const count of [1, 2, 12]) {
-    const { context, tab } = await note(browser, { at: 1, source: cards(count) })
-    const app = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame()
-    await expect(app.getByText(`Card ${count}`, { exact: true })).toBeVisible()
-    const frame = await box(tab.locator('iframe[data-app-frame]'))
-    const last = await box(app.locator('[data-slot=card]').last())
-    if (count < 12) expect(Math.abs(last.y + last.height - frame.y - frame.height), `${count}`).toBeLessThanOrEqual(1)
-    else {
-      expect(last.y).toBeGreaterThan(frame.y + frame.height)
-      await app.locator('[data-slot=card]').last().scrollIntoViewIfNeeded()
-      expect((await box(app.locator('[data-slot=card]').last())).y).toBeLessThan(frame.y + frame.height)
-    }
-    await context.close()
+const cards = (count, width) => Array.from({ length: count }, (_, at) => e(Card, { key: at, style: { width } }, 'Card ' + (at + 1)))
+const inside = (style, children) => e('div', { style: { display: 'flex', ...style } }, children)
+export default () => `
+const COLUMN = "{ flexDirection: 'column', gap: 16 }"
+for (const [what, drawn, foot, corners] of [
+  ['a card alone', "e(Card, null, 'Card 1')", true, false],
+  ['one card in a column', `inside(${COLUMN}, cards(1))`, true, false],
+  ['two cards in a column', `inside(${COLUMN}, cards(2))`, true, true],
+  ['a card with room round it', "inside({ flexDirection: 'column', padding: 16 }, cards(1))", 16, true],
+  ['cards in a row', "inside({}, cards(2, 120))", false, true],
+  ['more cards than there is room for', `inside(${COLUMN}, cards(12))`, false, true],
+] as const) test(`the last card of an app in a note: ${what}`, async ({ browser }) => {
+  const { context, tab } = await note(browser, { at: 1, source: DRAWN + drawn })
+  const last = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame().locator('[data-slot=card]').last()
+  await expect(last).toBeVisible()
+  const frame = await box(tab.locator('iframe[data-app-frame]'))
+  const below = async () => { const { y, height } = await box(last); return Math.round(frame.y + frame.height - y - height) }
+  if (foot === false) await expect.poll(below).not.toBe(0)
+  else await expect.poll(below).toBe(foot === true ? 0 : foot)
+  await expect.poll(() => last.evaluate((card) => getComputedStyle(card).borderRadius !== '0px')).toBe(corners)
+  if (what === 'cards in a row') expect(Math.round((await box(last)).width)).toBe(120)
+  if (what.startsWith('more')) {
+    await last.scrollIntoViewIfNeeded()
+    expect((await box(last)).y).toBeLessThan(frame.y + frame.height)
   }
+  await context.close()
+})
+
+test('a page with nothing left on it shows a line and takes an app there, and not into a card of the canvas', async ({ browser }) => {
+  const { context, page, gateway, item, body, line } = await note(browser, { empty: true })
+  const room = await box(body)
+  await hold(page, item, { x: room.x + room.width / 2, y: room.y + 300 })
+  await expect(line).toHaveCount(1)
+  const shown = await box(line)
+  expect(shown.y).toBeGreaterThan(room.y)
+  await page.mouse.up()
+  await expect.poll(() => order(gateway)).toContain('seed-box')
+  expect(onCanvas(gateway)).toEqual([])
+  await context.close()
 })
 
 test('an app an agent writes in the text runs in the open note by itself, and goes when the agent takes it out', async ({ browser, browserName }) => {
@@ -263,7 +292,7 @@ export default Page
   await expect(tab.locator('iframe[data-app-frame]')).toHaveCount(0)
   await expect(tab.getByText('Then order more.')).toBeVisible()
   agent.stop()
-  // What the tests themselves run in every page, which an app's own may not do.
-  expect(errors.filter((error) => !error.includes('sandboxed'))).toEqual([])
+  // What the tests themselves run in every page, which an app's own may not do, and WebKit's word for a request cut off as its page is left.
+  expect(errors.filter((error) => !error.includes('sandboxed') && !/^\S*\/api\/\S+ due to access control checks\.$/.test(error))).toEqual([])
   await context.close()
 })

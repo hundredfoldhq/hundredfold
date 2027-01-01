@@ -3,8 +3,9 @@ import { DropIndicator, FileDropExtension } from '@blocksuite/affine/components/
 import { Point, Rect } from '@blocksuite/affine/global/gfx'
 import { calcDropTarget, getClosestBlockComponentByPoint } from '@blocksuite/affine/shared/utils'
 import type { BlockComponent, BlockStdScope } from '@blocksuite/affine/std'
+import type { BlockModel } from '@blocksuite/affine/store'
 import type { AppPlace } from '@hundredfold/gateway-events'
-import { goToApp, putAppOnPage } from './insert'
+import { goToApp, putAppOnPage, type Where } from './insert'
 
 export interface Spot {
   x: number
@@ -20,6 +21,9 @@ export interface NoteAppDrop {
   drop(at: Spot, place: AppPlace): void
 }
 
+/** As thick as the editor's own. */
+const LINE = 3
+
 const isCard = (block: BlockComponent) => block.model.flavour === 'affine:note'
 
 /** How far a height is from a block. */
@@ -31,16 +35,26 @@ const away = (block: Element, y: number) => {
 const nearest = <T extends Element>(blocks: readonly T[], y: number): T | undefined => [...blocks].sort((a, b) => away(a, y) - away(b, y))[0]
 
 /** The block it would stand beside: the one under it, or the nearest in height where it is in the margin or below the words. */
-function blockAt(host: HTMLElement, { x, y }: Spot): BlockComponent | undefined {
-  const card = nearest([...host.querySelectorAll<BlockComponent>('affine-note')], y)
-  if (!card) return undefined
+function blockAt(card: BlockComponent, { x, y }: Spot): BlockComponent | undefined {
   const found = getClosestBlockComponentByPoint(new Point(x, y), { container: card, rect: Rect.fromDOM(card) })
   return found && card.contains(found) && !isCard(found) ? found : nearest(card.childBlocks, y)
 }
 
-function targetAt(host: HTMLElement, at: Spot) {
-  const block = blockAt(host, at)
-  return block && calcDropTarget(new Point(at.x, at.y), block.model, block, [], 1, false)
+interface Target {
+  line: Rect
+  beside: BlockModel
+  where: Where
+}
+
+function targetAt(host: HTMLElement, at: Spot): Target | undefined {
+  const card = nearest([...host.querySelectorAll<BlockComponent>('affine-note')], at.y)
+  const block = card && blockAt(card, at)
+  if (card && !block) {
+    const { left, top, width } = card.getBoundingClientRect()
+    return { line: new Rect(left, top, left + width, top + LINE), beside: card.model, where: 'inside' }
+  }
+  const target = block && calcDropTarget(new Point(at.x, at.y), block.model, block, [], 1, false)
+  return target ? { line: target.rect, beside: target.modelState.model, where: target.placement === 'before' ? 'before' : 'after' } : undefined
 }
 
 /** The editor draws a line under whatever is dragged over it, as if it would take it. It takes files, in a note that can be edited. */
@@ -57,13 +71,13 @@ function appDrop(std: BlockStdScope, host: HTMLElement): NoteAppDrop & { stop():
   const out = () => { line.rect = null }
   return {
     over(at) {
-      line.rect = targetAt(host, at)?.rect ?? null
+      line.rect = targetAt(host, at)?.line ?? null
     },
     out,
     drop(at, place) {
       const target = targetAt(host, at)
       out()
-      const made = putAppOnPage(std, place, target?.modelState.model ?? null, target?.placement === 'before' ? 'before' : 'after')
+      const made = target && putAppOnPage(std, place, target.beside, target.where)
       if (made) void goToApp(std, made)
     },
     stop: () => line.remove(),

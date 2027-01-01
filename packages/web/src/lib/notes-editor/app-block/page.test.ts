@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { storeExtensions } from '../extensions'
 import { openWorkspace } from '../workspace'
+import { moveBlocks } from '../move-keys'
 import { putAppOnPage } from './insert'
 import { step } from './move'
 
@@ -42,6 +43,14 @@ describe('an app put on the page', () => {
     const after = put(a)
     const last = put(null)
     expect(under(one)).toEqual([a, after, before, b, last])
+  })
+
+  it('goes on to the page, and into no card that is only on the canvas', () => {
+    const one = card()
+    const canvas = card('edgeless')
+    const made = put(null)
+    const inside = putAppOnPage({ store } as BlockStdScope, SEED_BOX, model(one), 'inside')
+    expect([under(one), under(canvas)]).toEqual([[made, inside], []])
   })
 
   it('is never seen without its app, and is one step to undo', () => {
@@ -107,5 +116,22 @@ describe('a step up or down the page', () => {
     const app = put(a)
     expect([go(app, 1), under(one), under(canvas), under(two)]).toEqual([true, [a], [], [app, b]])
     expect([go(app, -1), under(one), under(two)]).toEqual([true, [a, app], [b]])
+  })
+})
+
+describe('blocks moved together', () => {
+  it('go past the one above or below as they stand, and stay where they are not next to each other or there is none', () => {
+    const one = card()
+    const [a, b, c, d, e] = [words(one), words(one), words(one), words(one), words(one)]
+    const move = (ids: string[], by: -1 | 1) => moveBlocks(store, ids.map(model), by)
+    move([d, b, c], -1)
+    expect(under(one)).toEqual([b, c, d, a, e])
+    move([b, c, d], -1)
+    move([b, d], 1)
+    expect(under(one)).toEqual([b, c, d, a, e])
+    move([c, d], 1)
+    expect(under(one)).toEqual([b, a, c, d, e])
+    store.undo()
+    expect(under(one)).toEqual([b, c, d, a, e])
   })
 })
