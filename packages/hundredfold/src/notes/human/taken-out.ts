@@ -4,7 +4,7 @@
  */
 import * as Y from "yjs"
 import type { UnitId } from "./change-types.js"
-import { unitKey } from "./change-values.js"
+import { append, unitKey } from "./change-values.js"
 
 /** The formatting on a character, by name. */
 export type Marks = Record<string, unknown>
@@ -44,9 +44,17 @@ export interface Taken {
 
 export type Deletes = Map<number, { clock: number; len: number }[]>
 
+/** `update` decoded, once for all that reads it: a large one is not decoded for each question asked of it. */
+const read = new WeakMap<Uint8Array, ReturnType<typeof Y.decodeUpdate>>()
+export function decodedOnce(update: Uint8Array): ReturnType<typeof Y.decodeUpdate> {
+  let decoded = read.get(update)
+  if (!decoded) read.set(update, (decoded = Y.decodeUpdate(update)))
+  return decoded
+}
+
 /** An update's list of deletions, each client's ranges in order and apart: a page's answer to a sync lists thousands. */
 export function deletesIn(update: Uint8Array): Deletes {
-  const listed = Y.decodeUpdate(update).ds.clients as Deletes
+  const listed = decodedOnce(update).ds.clients as Deletes
   const sorted: Deletes = new Map()
   for (const [client, ranges] of listed) {
     const apart: { clock: number; len: number }[] = []
@@ -180,7 +188,7 @@ export function takenOut(tr: Y.Transaction, update: Uint8Array): Taken {
     const thing = goneThing(blocks, struct)
     if (thing) taken.removed.push(thing)
     const type: unknown = struct.content instanceof Y.ContentType ? struct.content.type : null
-    if (type instanceof Y.Text) late.push(...unseenIn(type, tr, named, taken.unseen))
+    if (type instanceof Y.Text) append(late, unseenIn(type, tr, named, taken.unseen))
   })
   writtenBeside(tr, taken.unseen)
   return taken

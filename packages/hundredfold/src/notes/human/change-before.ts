@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Altered, Before, IdRun, Listing, Print, Prior, PriorRun, Snap, Step } from "./change-types.js"
+import type { Altered, Before, IdRun, Listing, Print, Prior, PriorRun, Run, Snap, Step } from "./change-types.js"
 import type { Unlisted, UnitId } from "./change-types.js"
 import {
   append,
@@ -15,7 +15,6 @@ import {
   live,
   snapshot,
   unitKey,
-  unitsIn,
   visibleBefore,
   type Visible,
 } from "./change-values.js"
@@ -47,8 +46,35 @@ function note(places: Places, id: string, paths: string[][]): void {
 
 const placesIn = (places: Places, id: string): string[][] => [...(places.get(id)?.values() ?? [])]
 
-/** Whether one of the two places holds the other. */
-export const meets = (a: string[], b: string[]): boolean => a.every((key, i) => i >= b.length || key === b[i])
+/** Places in a block's content by the keys that lead to each, so that one is asked of without going through all. */
+interface Written {
+  /** One of the places ends here, and so holds all that is under it. */
+  whole: boolean
+  under: Map<string, Written>
+}
+
+function writtenAt(paths: string[][]): Written {
+  const top: Written = { whole: false, under: new Map() }
+  for (const path of paths) {
+    let at = top
+    for (const key of path) {
+      let next = at.under.get(key)
+      if (!next) at.under.set(key, (next = { whole: false, under: new Map() }))
+      at = next
+    }
+    at.whole = true
+  }
+  return top
+}
+
+/** What there is of the places at and under `key`, if any of them holds it or is in it. */
+const under = (written: Written, key: string): Written | undefined => (written.whole ? written : written.under.get(key))
+
+/** Whether one of the places holds `path`, or `path` holds one of them. */
+function meets(written: Written, path: string[]): boolean {
+  const at = path.reduce<Written | undefined>((from, key) => from && under(from, key), written)
+  return !!at && (at.whole || at.under.size > 0)
+}
 
 /** The block that `type` is in, and what was written there. */
 function holder(blocks: Blocks, type: Y.AbstractType<unknown>, keys: Set<string | null>): [string, Touch] | null {
@@ -126,8 +152,6 @@ function listAfter(tr: Y.Transaction, id: string): ChildList {
   return listOn(tr, list instanceof Y.Array ? (list as Y.Array<unknown>) : null, "is")
 }
 
-const entryOf = (snap: MapSnap | null | undefined, key: string): Snap | undefined =>
-  snap?.entries.find(([name]) => name === key)?.[1]
 
 /** A block's content, which is all of it but the list of its children. */
 export const contentOf = (snap: MapSnap): MapSnap => ({
@@ -153,18 +177,28 @@ function split(snap: Snap, path: string[], sequences: Print["sequences"]): unkno
   return ["map", byKey.map(([key, value]) => [key, split(value, [...path, key], sequences)])]
 }
 
-const valueAt = (snap: Snap, path: string[]): Snap | undefined =>
-  path.reduce<Snap | undefined>((at, key) => (at?.kind === "map" ? entryOf(at, key) : undefined), snap)
+/** The value at a path in a block. A canvas, a table and a database hold thousands, so each map is indexed once. */
+function valuesIn(snap: MapSnap): (path: string[]) => Snap | undefined {
+  const maps = new Map<MapSnap, Map<string, Snap>>()
+  const held = (map: MapSnap): Map<string, Snap> => {
+    let entries = maps.get(map)
+    if (!entries) maps.set(map, (entries = new Map(map.entries)))
+    return entries
+  }
+  return (path) =>
+    path.reduce<Snap | undefined>((at, key) => (at?.kind === "map" ? held(at).get(key) : undefined), snap)
+}
 
 /** `parts` are the places to look at, and left out, everything. */
 export function printOf(snap: MapSnap, parts?: string[][]): Print {
   const sequences: Print["sequences"] = []
   const content = contentOf(snap)
+  const valueAt = valuesIn(content)
   const at = (path: string[]): unknown => {
-    const value = valueAt(content, path)
+    const value = valueAt(path)
     if (value) return [path, split(value, path, sequences)]
     // Not there is one thing, and what would hold it being gone too is another: nothing can be put back in that.
-    return [path, valueAt(content, path.slice(0, -1)) ? null : "no holder"]
+    return [path, valueAt(path.slice(0, -1)) ? null : "no holder"]
   }
   const rest = JSON.stringify(parts ? parts.map(at) : split(content, [], sequences))
   return { rest: createHash("sha1").update(rest).digest("base64"), sequences, ...(parts && { parts }) }
@@ -177,40 +211,94 @@ const nests = (snap: Snap): boolean => {
   return snap.runs.some(([, , items]) => typeof items !== "string" && items.some((item) => item.kind !== "json"))
 }
 
-const nested = (block: MapSnap, part: string[]): boolean => {
-  const value = valueAt(block, part)
-  return !!value && nests(value)
+function holdsNested(block: MapSnap, parts: string[][]): boolean {
+  const valueAt = valuesIn(block)
+  return parts.some((part) => {
+    const value = valueAt(part)
+    return !!value && nests(value)
+  })
 }
 
-/** By id, everything the steps of a record took out, replaced or removed. */
-export function piecesOf(steps: Step[]): Map<string, string | Snap> {
-  const pieces = new Map<string, string | Snap>()
+/** Hands `each` the sequences of all that the steps of a record took out, replaced or removed. */
+function takenBy(steps: Step[], each: (runs: Run[]) => void): void {
   const take = (snap: Snap): void => {
     if (snap.kind === "map") return snap.entries.forEach(([, value]) => take(value))
-    if (snap.kind === "json") return
-    for (const { id, value } of unitsIn(snap)) pieces.set(unitKey(id), value)
+    if (snap.kind !== "json") each(snap.runs)
   }
   for (const step of steps) {
-    for (const { kind, runs } of step.cuts) take({ kind, runs })
+    for (const { runs } of step.cuts) each(runs)
     for (const { snap } of step.removed) take(snap)
     for (const { before } of step.values) if (before) take(before)
   }
-  return pieces
 }
 
-/** The ids of what `piecesOf` would hold, as stretches: all that a record being made asks of them. */
+/** Characters by client, in the runs they are in: something for each would take longer than putting them back. */
+type Texts = Map<number, [clock: number, text: string][]>
+
+/** In clock order, and each character once: what has an id is the same wherever it was read. */
+function ordered(runs: [clock: number, text: string][]): [clock: number, text: string][] {
+  const out: [clock: number, text: string][] = []
+  let end = 0
+  for (const [clock, text] of runs.sort(([a], [b]) => a - b)) {
+    const from = Math.max(clock, end)
+    if (from >= clock + text.length) continue
+    out.push([from, text.slice(from - clock)])
+    end = clock + text.length
+  }
+  return out
+}
+
+/** What the steps of a record took out, by id. */
+export class Pieces {
+  private readonly texts: Texts = new Map()
+  /** Whatever a sequence holds besides characters. */
+  private readonly others = new Map<string, Snap>()
+
+  constructor(steps: Step[]) {
+    takenBy(steps, (runs) => {
+      for (const [client, clock, items] of runs) this.add(client, clock, items)
+    })
+    for (const [client, runs] of this.texts) this.texts.set(client, ordered(runs))
+  }
+
+  private add(client: number, clock: number, items: string | Snap[]): void {
+    if (typeof items !== "string") {
+      items.forEach((item, i) => this.others.set(unitKey([client, clock + i]), item))
+      return
+    }
+    const runs = this.texts.get(client)
+    if (runs) runs.push([clock, items])
+    else this.texts.set(client, [[clock, items]])
+  }
+
+  get(id: UnitId): string | Snap | undefined {
+    return this.others.get(unitKey(id)) ?? (this.text(id[0], id[1], 1) || undefined)
+  }
+
+  /** The `length` characters from `clock` on, as far as they are held. */
+  text(client: number, clock: number, length: number): string {
+    const runs = this.texts.get(client) ?? []
+    let low = 0
+    for (let high = runs.length; low < high; ) {
+      const middle = (low + high) >> 1
+      if (runs[middle][0] <= clock) low = middle + 1
+      else high = middle
+    }
+    let text = ""
+    for (let i = Math.max(low - 1, 0); i < runs.length && runs[i][0] < clock + length; i++) {
+      const [start, run] = runs[i]
+      text += run.slice(Math.max(clock - start, 0), clock + length - start)
+    }
+    return text
+  }
+}
+
+/** The ids of what `Pieces` would hold, as stretches: all that a record being made asks of them. */
 function heldBy(steps: Step[]): IdRanges {
   const held = new IdRanges()
-  const take = (snap: Snap): void => {
-    if (snap.kind === "map") return snap.entries.forEach(([, value]) => take(value))
-    if (snap.kind === "json") return
-    for (const [client, clock, items] of snap.runs) held.add([client, clock], items.length)
-  }
-  for (const step of steps) {
-    for (const { kind, runs } of step.cuts) take({ kind, runs })
-    for (const { snap } of step.removed) take(snap)
-    for (const { before } of step.values) if (before) take(before)
-  }
+  takenBy(steps, (runs) => {
+    for (const [client, clock, items] of runs) held.add([client, clock], items.length)
+  })
   return held
 }
 
@@ -268,7 +356,7 @@ function priorEntry(
   [a, b]: [Snap | undefined, Snap | undefined],
   path: string[],
   pieces: IdRanges,
-  wrote?: string[][],
+  wrote?: Written,
 ): { prior: Prior | null; parts: string[][] } | null {
   if (wrote && a?.kind === "map" && b?.kind === "map") {
     const { entries, parts } = priorEntries(a, b, pieces, wrote, path)
@@ -285,7 +373,7 @@ function priorEntries(
   was: MapSnap,
   now: MapSnap | null,
   pieces: IdRanges,
-  wrote?: string[][],
+  wrote?: Written,
   at: string[] = [],
 ): Priors {
   const out: Priors = { entries: [], parts: [] }
@@ -294,11 +382,12 @@ function priorEntries(
   for (const key of new Set([...old.keys(), ...fresh.keys()])) {
     const sides: [Snap | undefined, Snap | undefined] = [old.get(key), fresh.get(key)]
     const path = [...at, key]
-    if ((now && isDeepStrictEqual(...sides)) || (wrote && !wrote.some((one) => meets(one, path)))) continue
-    const found = priorEntry(sides, path, pieces, wrote)
+    const inside = wrote && under(wrote, key)
+    if ((now && isDeepStrictEqual(...sides)) || (wrote && !inside)) continue
+    const found = priorEntry(sides, path, pieces, inside)
     if (!found) continue
     out.entries.push([key, found.prior])
-    out.parts.push(...found.parts)
+    append(out.parts, found.parts)
   }
   return out
 }
@@ -312,7 +401,7 @@ function alteredBlock(
   wrote: string[][],
 ): { block: Altered; parts: string[][] } | null {
   if (!was) return { block: { id, now: printOf(now as MapSnap) }, parts: [[]] }
-  const { entries, parts } = priorEntries(contentOf(was), now && contentOf(now), pieces, now ? wrote : undefined)
+  const { entries, parts } = priorEntries(contentOf(was), now && contentOf(now), pieces, now ? writtenAt(wrote) : undefined)
   const prior = { kind: "map" as const, entries }
   if (!now) return { block: { id, was: prior }, parts: [[]] }
   return entries.length ? { block: { id, was: prior, now: printOf(now, parts) }, parts } : null
@@ -491,7 +580,8 @@ export class BeforeWatch {
       const wrote = placesIn(this.wrote, id)
       // Before asking what differs: where the change took out what it had put in, nothing does, and what somebody
       // else had written in that went with it.
-      if (placesIn(theirs, id).some((path) => wrote.some((one) => meets(path, one)))) return null
+      const written = writtenAt(wrote)
+      if (placesIn(theirs, id).some((path) => meets(written, path))) return null
       const map = blocks.get(id)
       const now = map ? blockContent(map, live) : null
       const old = was && was.content
@@ -499,7 +589,7 @@ export class BeforeWatch {
       const found = alteredBlock(id, old, now, pieces, wrote)
       if (!found) continue
       // What it altered may hold things an id does not fix.
-      if ([old, now].some((side) => side && found.parts.some((part) => nested(side, part)))) return null
+      if ([old, now].some((side) => side && holdsNested(side, found.parts))) return null
       altered.push(found.block)
     }
     return altered

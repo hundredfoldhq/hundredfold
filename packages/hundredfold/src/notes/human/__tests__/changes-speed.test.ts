@@ -5,10 +5,12 @@
  */
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
-import { ChangeRecorder, type ChangeRecord } from "../changes.js"
+import { ChangeRecorder, undoChange, type ChangeRecord } from "../changes.js"
+import { UNLIMITED } from "../change-record.js"
 import { newAfter } from "../change-shape.js"
 import { parentsRead, placeOf, type ChildRef } from "../change-tree.js"
 import { Places } from "../forward-places.js"
+import { restoreState } from "../restore.js"
 
 const cpu = (): number => {
   const { user, system } = process.cpuUsage()
@@ -63,7 +65,8 @@ function take(doc: Y.Doc, gone: string[]): void {
 
 /** The record of the transactions `works`, and the CPU time the recorder took over them. */
 function record(doc: Y.Doc, ...works: (() => void)[]): { record: ChangeRecord; ms: number } {
-  const recorder = new ChangeRecorder()
+  // Far past what one change is recorded at: this is about how long the recorder takes where it does go on.
+  const recorder = new ChangeRecorder(undefined, UNLIMITED)
   let ms = 0
   const listen = (tr: Y.Transaction) => {
     const from = cpu()
@@ -134,6 +137,30 @@ describe("recording a very large change", () => {
     const erased = record(doc, () => textOf(doc, "b1").delete(3, LONG.length))
     expect(erased.record.steps[0].cuts).toHaveLength(1)
     expect(pasted.ms + erased.ms).toBeLessThan(500)
+  })
+
+  /** A text of `count` short words, and the change that makes every other five characters of it bold. */
+  function formatted(count: number) {
+    const doc = note(1, () => "word ".repeat(2 * count))
+    const plain = Y.encodeStateAsUpdate(doc)
+    const bold = Array.from({ length: count }, () => [{ retain: 5, attributes: { bold: true } }, { retain: 5 }]).flat()
+    return { doc, plain, made: record(doc, () => textOf(doc, "b0").applyDelta(bold)).record }
+  }
+
+  it("takes formatting off many stretches of one text in one pass", { timeout: 60_000 }, () => {
+    const { doc, made } = formatted(10_000)
+    const from = cpu()
+    expect(undoChange(doc, made, [], {}).exact).toBe(true)
+    expect(cpu() - from).toBeLessThan(6_000)
+    expect(textOf(doc, "b0").toDelta()).toHaveLength(1)
+  })
+
+  it("restores a text without the formatting of many stretches in one pass", { timeout: 60_000 }, () => {
+    const { doc, plain } = formatted(20_000)
+    const from = cpu()
+    doc.transact(() => restoreState(doc, plain))
+    expect(cpu() - from).toBeLessThan(6_000)
+    expect(textOf(doc, "b0").toDelta()).toHaveLength(1)
   })
 
   it("splits 4,000 paragraphs at once", () => {
@@ -279,4 +306,75 @@ describe("recording a very large change", () => {
     }
     expect(ms).toBeLessThan(2_500)
   }, 60_000)
+})
+
+// A canvas, a table and a database are one block each, however much is in them.
+describe("a very large change to one block, or to blocks deep in one another", () => {
+  /** A note with one block that holds `entries` maps or settings. */
+  function holding(made: (map: Y.Map<unknown>) => void): Y.Doc {
+    const doc = note(1, () => "")
+    doc.transact(() => made(block(doc, "held", null, "affine:surface")))
+    return doc
+  }
+
+  it("moves 20,000 shapes of a canvas", () => {
+    const shapes = new Y.Map<Y.Map<unknown>>()
+    const doc = holding((map) => {
+      map.set("prop:elements", shapes)
+      for (const id of ids(20_000, "e")) shapes.set(id, new Y.Map<unknown>([["xywh", "[0,0,1,1]"]]))
+    })
+    const { ms } = record(doc, () => ids(20_000, "e").forEach((id) => shapes.get(id)!.set("xywh", "[0,1,1,1]")))
+    expect(ms).toBeLessThan(8_000)
+  }, 120_000)
+
+  it("fills 40,000 cells of a table", () => {
+    const cells: Y.Text[] = []
+    const doc = holding((map) => {
+      for (const id of ids(40_000, "c")) cells.push(map.set(`prop:cells.${id}.text`, new Y.Text()))
+    })
+    const { ms } = record(doc, () => cells.forEach((cell) => cell.insert(0, "cell")))
+    expect(ms).toBeLessThan(10_000)
+  }, 120_000)
+
+  it("takes out a chain of 3,000 blocks, each in the one before", () => {
+    const chain = ids(3_000)
+    const doc = note(1, () => "")
+    doc.transact(() => {
+      for (const [i, id] of chain.slice(1).entries()) {
+        block(doc, id, "x")
+        listOf(doc, chain[i]).push([id])
+      }
+    })
+    const { ms } = record(doc, () => take(doc, chain))
+    expect(ms).toBeLessThan(6_000)
+  }, 120_000)
+})
+
+describe("taking back a very large change", () => {
+  it("puts 20,000 scattered letters back into one text", () => {
+    const doc = note(1, () => "ab".repeat(20_000))
+    const text = textOf(doc, "b0")
+    const { record: made } = record(doc, () => {
+      for (let i = 19_999; i >= 0; i--) text.delete(2 * i, 1)
+    })
+    const from = cpu()
+    expect(undoChange(doc, made, [], {}).exact).toBe(true)
+    expect(cpu() - from).toBeLessThan(8_000)
+    expect(text.toString()).toBe("ab".repeat(20_000))
+  }, 120_000)
+
+  // By the rules, as somebody has typed in it since: each word goes back by itself.
+  it("puts 1,000 words back into a long text that somebody has typed in since", () => {
+    const words = "word ".repeat(10_000)
+    const doc = note(1, () => words)
+    const text = textOf(doc, "b0")
+    const { record: made } = record(doc, () => {
+      for (let i = 999; i >= 0; i--) text.delete(i * 50, 4)
+    })
+    const { record: since } = record(doc, () => text.insert(1, "Q"))
+    const from = cpu()
+    undoChange(doc, made, [since], {})
+    expect(cpu() - from).toBeLessThan(6_000)
+    expect(text.toString().replace("Q", "")).toBe(words)
+  }, 120_000)
 })

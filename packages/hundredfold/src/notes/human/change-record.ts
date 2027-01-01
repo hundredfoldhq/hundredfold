@@ -1,6 +1,6 @@
 /** Builds a change record, one transaction at a time. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
-import type * as Y from "yjs"
+import * as Y from "yjs"
 import type { Added, ChangeRecord, Copy, GoneText, Mark, Move, Place, Removed, Run, Snap, Span, Step, UnitId } from "./change-types.js"
 import { addCopy, addSpan, append, filtered, unitKey, unitsIn, without } from "./change-values.js"
 import { BeforeWatch } from "./change-before.js"
@@ -10,6 +10,7 @@ import { takenBack, type Renamed } from "./change-readded.js"
 import { inPlace, tookPlace } from "./change-shape.js"
 import { ChildList } from "./change-list.js"
 import { blocksOf, parentsRead, placeOf, type Blocks, type ChildRef, type Parents } from "./change-tree.js"
+import { OutOfWork, spend, within } from "./change-work.js"
 import { IdRanges } from "./id-ranges.js"
 
 export function entryOf(snap: Snap, key: string): Snap | undefined {
@@ -86,12 +87,14 @@ function madePlace(reading: Reading, id: string): Place | undefined {
 
 /** The parents above `from` as they were before the transaction. */
 function ancestorsBefore(reading: Reading, parents: Parents, from: string): string[] {
-  const up: string[] = []
+  const up = new Set<string>()
   let current = from
   for (;;) {
     const next = reading.lost.get(current)?.parent ?? (reading.made.has(current) ? undefined : parents(current))
-    if (!next || next === from || up.includes(next)) return up
-    up.push(next)
+    if (!next || next === from || up.has(next)) return [...up]
+    up.add(next)
+    // Kept for each block, which for blocks deep in one another is the square of their depth.
+    if (up.size % 16 === 0) spend()
     current = next
   }
 }
@@ -325,6 +328,60 @@ export interface Adding {
   copied?: Copy[]
 }
 
+/**
+ * The record of a change is not to be had: recording it would have taken too much, or it would have been wrong.
+ * Nothing of it is kept, so that no half of a change is ever undone.
+ */
+export class NotRecorded extends Error {
+  override name = "NotRecorded"
+}
+
+/**
+ * `work` is what one transaction may take to record (`change-work.ts`), and `size` what one change may hold: all that
+ * is done with a record afterwards takes as long as it is large.
+ */
+export interface Limits {
+  work: number
+  size: number
+}
+
+export const LIMITS: Limits = { work: 150_000, size: 250_000 }
+export const UNLIMITED: Limits = { work: Infinity, size: Infinity }
+
+const emptyRecord = (): ChangeRecord =>
+  ({ version: 1, steps: [], copies: [], replaced: [], returned: { ids: [], was: [] } })
+
+/** What a transaction wrote and deleted, in items, a long one counting for what it holds. */
+function sizeOf(tr: Y.Transaction): number {
+  let size = 0
+  const count = ({ length }: { length: number }) => void (size += 1 + (length >> 6))
+  for (const [client, end] of tr.afterState) {
+    const from = tr.beforeState.get(client) ?? 0
+    if (end <= from) continue
+    const structs = tr.doc.store.clients.get(client)!
+    for (let i = Y.findIndexSS(structs, from); i < structs.length; i++) count(structs[i])
+  }
+  Y.iterateDeletedStructs(tr, tr.deleteSet, count)
+  return size
+}
+
+/**
+ * Whether Yjs has already joined something `tr` wrote or deleted to what stands beside it, which it can do where `tr`
+ * was written while an earlier transaction was still being finished. What it joined cannot be told apart again.
+ */
+function joinedAlready(tr: Y.Transaction): boolean {
+  const { doc, beforeState, afterState, deleteSet } = tr
+  if (doc._transactionCleanups.indexOf(tr) < 1) return false
+  const within = (client: number, clock: number): boolean =>
+    clock < Y.getState(doc.store, client) && Y.getItem(doc.store, Y.createID(client, clock)).id.clock !== clock
+  const wrote = [...afterState].some(([client, end]) => {
+    const from = beforeState.get(client) ?? 0
+    return end > from && (within(client, from) || within(client, end))
+  })
+  return wrote || [...deleteSet.clients].some(([client, ranges]) =>
+    ranges.some(({ clock, len }) => within(client, clock) || within(client, clock + len)))
+}
+
 /** Snapshots of removed blocks as their remover saw them, where that is not all they held. */
 type Saw = WeakMap<Removed, Snap>
 
@@ -367,8 +424,14 @@ export class ChangeRecorder {
   private readonly gone: GoneText[] = []
   private readonly carried: Copy[] = []
   private readonly saw: Saw = new WeakMap()
+  private size = 0
+  /** Why there is no record of this change, if there is none. */
+  private lost?: string
 
-  constructor(private readonly stated?: Stated) {}
+  constructor(
+    private readonly stated?: Stated,
+    private readonly limits: Limits = LIMITS,
+  ) {}
 
   /**
    * `oneAction` claims that the transaction holds what one thing a person did made, and nothing else. Only then
@@ -378,8 +441,38 @@ export class ChangeRecorder {
    * `copied` are the copies that code made in this one transaction and says it made, such as one that carries words
    * of this change to where their block went. They are the change's own, and none is looked for.
    */
-  add(tr: Y.Transaction, { oneAction = false, unseen, copied }: Adding = {}): void {
+  add(tr: Y.Transaction, adding: Adding = {}): void {
+    if (this.lost) throw new NotRecorded(this.lost)
     if (this.closed) throw new Error("This change is closed")
+    // Asked first: it is about what Yjs is doing now, and a record of it would be of something else.
+    if (joinedAlready(tr)) this.giveUp("It was written while an earlier write was still being finished")
+    try {
+      within(this.limits.work, () => {
+        const size = sizeOf(tr)
+        spend(size)
+        if ((this.size += size) > this.limits.size) throw new OutOfWork()
+        this.take(tr, adding)
+      })
+    } catch (error) {
+      if (!(error instanceof OutOfWork)) throw error
+      this.giveUp("It is too large to record")
+    }
+  }
+
+  /** What was recorded of the change goes, all of it. Throws `NotRecorded`. */
+  private giveUp(why: string): never {
+    this.lost = why
+    this.watch.stop()
+    for (const list of [this.steps, this.copies, this.replaced, this.relinks, this.gone, this.carried, this.removed, this.added]) {
+      list.length = 0
+    }
+    for (const held of [this.paired, this.sources, this.trails, this.atRemoval, this.lists, this.returnedBlocks]) {
+      held.clear()
+    }
+    throw new NotRecorded(why)
+  }
+
+  private take(tr: Y.Transaction, { oneAction = false, unseen, copied }: Adding): void {
     const blocks = blocksOf(tr.doc)
     this.watch.add(tr)
     const reading = readTransaction(blocks, tr, this.own, unseen)
@@ -419,22 +512,26 @@ export class ChangeRecorder {
    * code said it made. A record with nothing but this is kept like any other.
    */
   complete({ copies = [], gone = [] }: Completion): void {
+    if (this.lost) return
     if (this.closed) throw new Error("This change is closed")
     append(this.carried, copies)
     append(this.gone, gone)
   }
 
-  /** The change as it stands, which may still be being made. */
+  /** The change as it stands, which may still be being made. Empty for one that was not recorded. */
   record(): ChangeRecord {
     return structuredClone(this.standing())
   }
 
-  /** The record as it stands, not copied: it shares what this holds, so it is read at once and not altered. */
+  /**
+   * The same, sharing what this holds, for a reader that is done with it before the recorder is given anything more:
+   * never to be altered or kept. Copying a large record takes longer than making it.
+   */
   standing(): ChangeRecord {
+    if (this.lost) return emptyRecord()
     return this.closed ?? this.asItStands()
   }
 
-  /** The record, still sharing what this holds. */
   private asItStands(): ChangeRecord {
     const { steps, replaced } = this
     const copies = [...this.copies, ...(this.stated?.copies ?? [])]
@@ -458,13 +555,15 @@ export class ChangeRecorder {
    * record itself, which a large change takes long to copy. Ask `record` for it first if it is to be altered.
    */
   close(): ChangeRecord {
-    if (this.closed) return this.record()
+    if (this.closed || this.lost) return this.record()
     this.closed = this.asItStands()
     this.watch.stop()
     return this.closed
   }
 
   private trace(relink: Relink): void {
+    // Each of its characters is followed by itself.
+    spend(relink.length >> 3)
     this.relinks.push(relink)
     if (relink.from) this.sources.add(relink.from)
     if (relink.at && this.sources.has(relink.at)) this.cameBack = true

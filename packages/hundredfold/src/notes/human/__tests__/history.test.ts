@@ -7,6 +7,7 @@ import { ChangeRecorder } from "../change-record.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
 import { NoteHistory } from "../helper-history.js"
+import { GUARD } from "../live-guard.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
@@ -14,6 +15,17 @@ import { testNotes, writing, type Faults, type Running } from "./in-process.js"
 import {
   addBlock, addNoteRow, addParagraph, elements, AGENT, blocks, children, loaded, Page, PERSON, textOf, writeStart, yes,
 } from "./live-world.js"
+
+/** Makes the helper fail at reading what a change took out unseen. */
+const unseen = vi.hoisted(() => ({ fails: false }))
+vi.mock("../taken-out.js", async (original) => {
+  const real = await original<typeof import("../taken-out.js")>()
+  const takenOut: typeof real.takenOut = (...args) => {
+    if (unseen.fails) throw new Error("unseen words could not be read")
+    return real.takenOut(...args)
+  }
+  return { ...real, takenOut }
+})
 
 const OTHER: Author = { person: "user:2" }
 const MINUTE = 60_000
@@ -37,6 +49,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  unseen.fails = false
   await live.close()
   vi.useRealTimers()
 })
@@ -670,7 +683,7 @@ describe("giving somebody access", () => {
 
   it("is refused to somebody past their time", async () => {
     const { note, page } = await written()
-    faults.takes = (message) => (message.kind === "apply" ? 11_000 : undefined)
+    faults.takes = (message) => (message.kind === "apply" ? GUARD.budgetMs + 1 : undefined)
     await say(note, page, type("x"))
     const give = vi.fn()
     expect(await note.cut(PERSON, give)).toEqual({ refused: "spent" })
@@ -884,11 +897,10 @@ describe("when something fails", () => {
     const { note, page } = await fresh()
     await say(note, page, (doc) => addParagraph(doc, "second", "x"))
     const stale = await Page.open(note, OTHER)
-    faults.takes = () => 1
-    // More of it unseen than can be listed in one go.
-    await say(note, page, (doc) => textOf(doc, "second").insert(1, "abcdefghij".repeat(13_000)))
+    await say(note, page, (doc) => textOf(doc, "second").insert(1, "abcdefghij"))
     await pass(6 * MINUTE)
     const before = edits(note).length
+    unseen.fails = true
     await say(note, stale, (doc) => doc.transact(() => {
       blocks(doc).delete("second")
       children(doc, "note").delete(1, 1)
@@ -972,6 +984,62 @@ describe("when something fails", () => {
     }
     await note.cut(PERSON, () => {})
     expect(db.prepare("SELECT count(*) FROM human_note_versions WHERE note_id = ?").pluck().get(id)).toBe(0)
+  })
+})
+
+describe("a change too large", () => {
+  const LINE = "Some ordinary words of a paragraph in a note, about a hundred characters long, as people write them."
+  const paste = (count: number, words = LINE) => (doc: Y.Doc) => doc.transact(() => {
+    for (let i = 0; i < count; i++) addParagraph(doc, `pasted${i}`, words)
+  })
+  const state = async (note: LiveNote): Promise<unknown> => blocks(await loaded(note)).toJSON()
+
+  /** A note with words typed a sitting ago, so that a version is kept before what comes next. */
+  async function typedBefore() {
+    // However busy the machine, nobody's minute is used up by what is done here.
+    faults.takes = () => 1
+    const made = await fresh()
+    await say(made.note, made.page, type("before "))
+    await pass(11 * MINUTE)
+    return made
+  }
+
+  it("is not recorded, names the version from just before it, and stops an earlier one being undone", { timeout: 120_000 }, async () => {
+    const { note, page } = await typedBefore()
+    const before = await state(note)
+    // Enough blocks to be past what is recorded, with few enough words for the note to hold them.
+    await say(note, page, paste(30_000, "x"))
+    await pass(6 * MINUTE)
+    const [typed, pasted] = edits(note)
+    expect(pasted).toMatchObject({ undoable: false, version: expect.any(String) })
+    const after = await state(note)
+    // There is nothing of it to take back, and what came before cannot be worked out past it.
+    expect(await note.undo(pasted.id, PERSON, yes, FROM_THE_START)).toBeUndefined()
+    const gap = { refused: "unrecorded", version: pasted.version }
+    expect(await note.undo(typed.id, PERSON, yes, FROM_THE_START)).toEqual(gap)
+    expect(await state(note)).toEqual(after)
+    await note.restore(pasted.version!, PERSON, yes, FROM_THE_START)
+    expect(await state(note)).toEqual(before)
+  })
+
+  it("is not taken back, where that is too much: the note stays and so does the helper", { timeout: 120_000 }, async () => {
+    const { note, page } = await typedBefore()
+    await say(note, page, paste(4_000))
+    await pass(6 * MINUTE)
+    // Somebody else has written in it since, so it cannot simply be put back.
+    const other = await Page.open(note, OTHER)
+    await say(note, other, (doc) => textOf(doc, "pasted7").insert(0, "since "))
+    await pass(6 * MINUTE)
+    const pasted = edits(note)[1]
+    expect(pasted.undoable).toBe(true)
+    const before = await state(note)
+    const running = helpers.length
+    const answer = await note.undo(pasted.id, PERSON, yes, FROM_THE_START)
+    expect(answer).toEqual({ refused: "large", version: expect.any(String) })
+    expect(await state(note)).toEqual(before)
+    expect(helpers).toHaveLength(running)
+    await say(note, page, type("and on"))
+    expect(await words(note)).toBe("before and on")
   })
 })
 
