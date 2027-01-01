@@ -26,12 +26,17 @@ export function drawnSize(width: unknown, height: unknown): Size {
   }
 }
 
-/** The size to store once an edge has been dragged `by` so much, from how large it was drawn in a note with `room` across. */
-export function resized(edge: Edge, drawn: Size, by: { x: number; y: number }, room: number): Partial<Size> {
+/**
+ * The size to store once an edge has been dragged `by` so much, from how large it was drawn in a note with `room` across. A note
+ * narrower than the width `stored` draws it smaller, and that alone changes nothing: it is as wide as it was on a wider screen.
+ */
+export function resized(edge: Edge, drawn: Size, by: { x: number; y: number }, room: number, stored: number): Partial<Size> {
   const width = within(LEAST.width, drawn.width + by.x, MOST.width)
   const height = within(LEAST.height, drawn.height + by.y, MOST.height)
+  const full = width >= room - SNAP
+  const sameWidth = edge === 'bottom' || by.x === 0 || (full && stored > room)
   return {
-    ...(edge === 'bottom' ? {} : { width: width >= room - SNAP ? 0 : width }),
+    ...(sameWidth ? {} : { width: full ? 0 : width }),
     ...(edge === 'right' ? {} : { height }),
   }
 }

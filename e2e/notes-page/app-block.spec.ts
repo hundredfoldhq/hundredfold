@@ -379,6 +379,11 @@ test('what is chosen in its menu can be undone by the keyboard at once', async (
   await expect.poll(size).toEqual([0, 300])
   await choose('Remove from the note')
   await expect(block).toHaveCount(0)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  // A letter is no shortcut of the dashboard's.
+  await page.keyboard.press('n')
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(new RegExp(ID))
   await page.keyboard.press('Control+z')
   await expect(field).toBeVisible()
   // Closed with nothing chosen, its button has the focus again.
@@ -389,10 +394,60 @@ test('what is chosen in its menu can be undone by the keyboard at once', async (
   await context.close()
 })
 
-test('somebody who can only read the note uses the app, and is offered no edge and no menu', async ({ browser }) => {
+test('Escape in the title, or in another field of the dashboard, stays there, and Backspace leaves the app in the note', async ({ browser }) => {
+  const { context, page, gateway, note, block, field } = await noteWithApp(browser)
+  const before = order(gateway)
+  for (const other of [note.getByRole('textbox', { name: 'Title' }), page.getByPlaceholder('Search all notes')]) {
+    await field.click()
+    await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+    await other.click()
+    await page.keyboard.type('xy')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => document.activeElement?.closest('editor-host') === null)).toBe(true)
+    await page.keyboard.press('Backspace')
+    await page.waitForTimeout(200)
+    expect(order(gateway)).toEqual(before)
+  }
+  await expect(block).toHaveCount(1)
+  await context.close()
+})
+
+test('an app that could not be read says so and why, and Start reads it again', async ({ browser }) => {
+  const { context, page, block, field } = await noteWithApp(browser)
+  let fails = true
+  await page.route('**/api/apps/*/client*', (route) => (fails ? route.abort() : route.fallback()))
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(block.getByText('This app could not load.')).toBeVisible()
+  await expect(block.locator('[data-note-app-box] span')).toHaveCount(2)
+  fails = false
+  await block.getByRole('button', { name: 'Start' }).click()
+  await expect(field).toBeVisible()
+  await context.close()
+})
+
+test('the corner pulled straight down in a narrow window keeps the width it has on a wider one', async ({ browser }) => {
+  const { context, page, gateway, block, id, field } = await noteWithApp(browser, { props: { width: 640 } })
+  await page.setViewportSize({ width: 600, height: 900 })
+  await expect.poll(async () => (await block.locator('.note-app-place').boundingBox())?.width ?? Infinity).toBeLessThan(630)
+  const at = await box(block.locator('[data-edge=corner]'))
+  await drag(page, { x: at.x + at.width / 2, y: at.y + at.height / 2 }, { x: 0, y: 60 })
+  await expect.poll(() => kept(gateway, id)?.['prop:height']).toBe(360)
+  expect(kept(gateway, id)?.['prop:width']).toBe(640)
+  await expect(field).toBeVisible()
+  await context.close()
+})
+
+test('somebody who can only read the note uses the app, by the keyboard as well, and is offered no edge and no menu', async ({ browser }) => {
   const { context, page, block, field } = await noteWithApp(browser, { role: 'viewer' })
   await field.click()
-  await page.keyboard.type('mine')
+  await page.keyboard.type('mi')
+  await page.keyboard.press('Escape')
+  await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '')
+  await page.keyboard.press('Enter')
+  await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+  await page.waitForTimeout(100)
+  await page.keyboard.type('ne')
   await expect(field).toHaveValue('mine')
   await expect(block.locator('.note-app-edge')).toHaveCount(0)
   await expect(block.getByRole('button', { name: /^More/ })).toHaveCount(0)

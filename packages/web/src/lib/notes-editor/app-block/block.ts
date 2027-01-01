@@ -85,6 +85,8 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
       move: (by) => void this.move(by),
       remove: () => {
         this.edit(() => this.store.deleteBlock(this.model))
+        // The menu it was chosen from is gone with it, and what is typed next is the note's.
+        this.std.host.focus({ preventScroll: true })
         this.std.event.active = true
       },
     }
@@ -144,7 +146,9 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
 
   /** Into the app, from its selected block. */
   private enter(): boolean {
-    if (!this.selected$.peek() || !this.frame) return false
+    if (!this.selected$.peek()) return false
+    // In a note that can only be read, Enter is for this alone.
+    if (!this.frame) return this.store.readonly
     // Not within the key press, when Firefox moves no focus into a frame.
     setTimeout(() => this.frame?.focus())
     return true
@@ -159,9 +163,10 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
     handle.setPointerCapture(event.pointerId)
     const drawn = this.place.getBoundingClientRect()
     const room = this.getBoundingClientRect().width
+    const stored = drawnSize(this.model.props.width, this.model.props.height).width
     const move = (now: PointerEvent) => {
       const by = { x: now.clientX - event.clientX, y: now.clientY - event.clientY }
-      this.dragged$.value = by.x || by.y ? resized(edge, drawn, by, room) : null
+      this.dragged$.value = by.x || by.y ? resized(edge, drawn, by, room, stored) : null
     }
     const cancel = () => { this.dragged$.value = null }
     const end = () => {

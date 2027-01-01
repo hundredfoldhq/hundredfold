@@ -38,4 +38,4 @@ const STOPPED: Record<StopReason, Why> = {
   address: { says: "This app can’t run at this address.", more: "Open the dashboard at a name of letters, digits, dots and hyphens, or at an address such as 192.168.0.10." },
 }
 
-export const whyStopped = (reason: StopReason): Why => STOPPED[reason]
+export const whyStopped = (reason: StopReason, more?: string): Why => ({ ...STOPPED[reason], ...(more ? { more } : {}) })
