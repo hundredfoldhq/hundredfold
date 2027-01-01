@@ -1,7 +1,8 @@
 /** Takes a change back, by its records (`changes.ts`), and lets what that wrote into the note as one write. */
+import type * as Y from "yjs"
 import { undoChange } from "./changes.js"
 import type { ChangeRecord, Left } from "./change-types.js"
-import type { NoteDoc } from "./helper-note.js"
+import type { Log, NoteDoc } from "./helper-note.js"
 import type { Refusal } from "./live-types.js"
 import { unpack } from "./record-codec.js"
 
@@ -19,10 +20,10 @@ const read = (records: readonly Uint8Array[]): ChangeRecord[] => records.flatMap
 /**
  * `target` is the change's records, the newest first: more than one where it was left by a stop as what each of its updates
  * did. `later` is every other record made since the first of them. A change one of whose records cannot be read is not
- * undone at all.
+ * undone at all. Where the taking back itself gives up, the note has not been touched: it is refused as `large`.
  */
 export function undoRecords(
-  doc: NoteDoc, target: readonly Uint8Array[], later: readonly Uint8Array[],
+  doc: NoteDoc, target: readonly Uint8Array[], later: readonly Uint8Array[], log: Log,
 ): Undone | { refused: Refusal } {
   const own = read(target)
   if (own.length !== target.length) return { refused: "unreadable" }
@@ -30,8 +31,7 @@ export function undoRecords(
   const records: ChangeRecord[] = []
   const left = new Map<string, Left>()
   let exact = true
-  // Never refused for size: it takes back what the note was given.
-  const { admitted } = doc.commit({ unbounded: true }, (copy) => {
+  const takeBack = (copy: Y.Doc): void => {
     own.forEach((record, i) => {
       // Those of the change made after this one are later too, and so is what was done in taking them back.
       const since = [...others, ...own.slice(0, i).reverse(), ...records]
@@ -40,7 +40,25 @@ export function undoRecords(
       for (const one of undone.left) left.set(`${one.block} ${one.what}`, one)
       exact &&= undone.exact
     })
-  }, true)
+  }
+  let gaveUp = false
+  let admitted
+  try {
+    // Never refused for size: it takes back what the note was given.
+    ;({ admitted } = doc.commit({ unbounded: true }, (copy) => {
+      try {
+        takeBack(copy)
+      } catch (error) {
+        gaveUp = true
+        throw error
+      }
+    }, true))
+  } catch (error) {
+    // What was written was a copy.
+    if (!gaveUp) throw error
+    log(`A change could not be taken back: ${String(error)}`)
+    return { refused: "large" }
+  }
   if (!("made" in admitted)) return { refused: "refused" in admitted ? admitted.refused : "unreadable" }
   return { made: admitted.made, records, left: [...left.values()], exact }
 }

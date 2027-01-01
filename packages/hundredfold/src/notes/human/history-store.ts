@@ -155,6 +155,12 @@ export function endStale(db: Database, noteId: string): void {
 export const lastStart = (db: Database, noteId: string): string | undefined =>
   (db.prepare("SELECT max(started_at) FROM human_note_changes WHERE note_id = ?").pluck().get(noteId) as string | null) ?? undefined
 
+/** The newest version from before the change began that a reader with this `since` may see. */
+export const versionBefore = (db: Database, noteId: string, changeId: string, since = ""): string | undefined =>
+  db.prepare(`SELECT v.id FROM human_note_versions v JOIN human_note_changes c ON c.id = ? AND c.note_id = v.note_id
+    WHERE v.note_id = ? AND v.at <= c.started_at AND v.at >= ? ORDER BY v.at DESC, v.rowid DESC LIMIT 1`)
+    .pluck().get(changeId, noteId, since) as string | undefined
+
 /** What late words read of the changes kept, oldest first. */
 export function traces(db: Database, noteId: string): Traced[] {
   const rows = db.prepare(`SELECT r.trace, c."by", c.session_id, c.kind FROM human_note_records r

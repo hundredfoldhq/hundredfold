@@ -297,9 +297,24 @@ describe("taking a change back", () => {
     await say(note, page, type("words"))
     const [change] = edits(note)
     faults.dies = (message) => (message.kind === "undo" ? { how: "slow" } : undefined)
-    expect(await note.undo(change.id, PERSON, yes)).toEqual({ refused: "large" })
+    const answer = await note.undo(change.id, PERSON, yes)
+    expect(answer).toEqual({ refused: "large", version: expect.any(String) })
     faults.dies = undefined
     expect(await words(note)).toBe("words")
+  })
+
+  it("is refused where the recorder gives up on the taking back, with the note untouched and a version to go to", async () => {
+    const { note, page } = await fresh()
+    joined(note, page)
+    await say(note, page, type("words"))
+    const [change] = edits(note)
+    brokenRecorder()
+    const answer = await note.undo(change.id, PERSON, yes) as { refused: string; version: string }
+    expect(answer).toEqual({ refused: "large", version: expect.any(String) })
+    expect(await words(note)).toBe("words")
+    expect(edits(note)).toEqual([expect.objectContaining({ id: change.id, undoneBy: null })])
+    await note.restore(answer.version, PERSON, yes)
+    expect(await words(note)).toBe("")
   })
 
   it("is not offered for a record of a shape this gateway does not know, and the note loads all the same", async () => {

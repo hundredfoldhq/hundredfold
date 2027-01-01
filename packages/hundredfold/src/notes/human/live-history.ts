@@ -6,11 +6,11 @@
 import { logger } from "../../shared/logger.js"
 import {
   dismissUnplaced, documentNumber, lastStart, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
-  unplacedFor, versionState, type HistoryWrite, type Kind, type VersionState,
+  unplacedFor, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
 } from "./history-store.js"
 import { allowed, nameOf, Note } from "./live-note.js"
 import type { Kept } from "./helper-protocol.js"
-import type { Author, ChangeEntry, Refusal, Returned, Undid, Unrecorded, VersionEntry } from "./live-types.js"
+import type { Author, ChangeEntry, Refusal, Returned, Undid, NotUndone, VersionEntry } from "./live-types.js"
 import { isUnrecorded, UNRECORDED } from "./record-codec.js"
 
 /** What an undo may bring the helper, unpacked. */
@@ -120,15 +120,18 @@ export class HistoryNote extends Note {
   /* ── Taking a change back ───────────────────────────────────────────────── */
 
   async undo(changeId: string, by: Author, may: () => boolean, since?: string):
-    Promise<Undid | Refused | Unrecorded | undefined> {
+    Promise<Undid | Refused | NotUndone | undefined> {
     if (!listedChange(this.shared.db, this.id, changeId, since)) return undefined
     if (this.gone) return { refused: "gone" }
     const answer = await this.whenSettled(nameOf(by), async () => ({ undid: await this.undoNow(changeId, by, may, since) }))
-    return "refused" in answer ? answer : answer.undid
+    const result = "refused" in answer ? answer : answer.undid
+    if (!result || !("refused" in result) || result.refused !== "large") return result
+    // Too much to take back is not too much to restore: the version from before it is the way.
+    return { refused: "large", version: versionBefore(this.shared.db, this.id, changeId, since) ?? null }
   }
 
   private async undoNow(changeId: string, by: Author, may: () => boolean, since?: string):
-    Promise<Undid | Refused | Unrecorded | undefined> {
+    Promise<Undid | Refused | NotUndone | undefined> {
     // A change still being typed is over once it is to be taken back.
     await this.endChanges(this.open.has(changeId) ? [changeId] : [])
     if (this.open.has(changeId) || !this.flush()) return { refused: "busy" }

@@ -23,7 +23,7 @@ import { HistoryNote } from "./live-history.js"
 import { nameOf, type Note, type Shared } from "./live-note.js"
 import { noteExists } from "./live-store.js"
 import type {
-  Applied, Arrival, Author, ChangeEntry, Listener, LiveNote, LiveNotes, Refusal, Returned, Undid, Unrecorded, VersionEntry, WriteKind,
+  Applied, Arrival, Author, ChangeEntry, Listener, LiveNote, LiveNotes, Refusal, Returned, Undid, NotUndone, VersionEntry, WriteKind,
 } from "./live-types.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 
@@ -107,7 +107,7 @@ class Hold implements LiveNote {
   dismiss = (id: string, by: Author, may: () => boolean): boolean => this.note.dismiss(id, by, may)
 
   undo = async (changeId: string, by: Author, may: () => boolean, since?: string):
-    Promise<Undid | { refused: Refusal } | Unrecorded | undefined> => {
+    Promise<Undid | { refused: Refusal } | NotUndone | undefined> => {
     this.check()
     return this.held.gone ? { refused: "gone" } : this.held.undo(changeId, by, may, since)
   }

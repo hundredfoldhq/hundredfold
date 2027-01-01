@@ -252,10 +252,10 @@ export interface LiveHistory {
   /**
    * Takes one change back, itself a change that can be taken back. Waits for a sound tree, 2 seconds at most, and goes
    * ahead either way, leaving a break alone. Undefined for a change that is not there for this reader or cannot be
-   * undone. `large`: it takes more than the helper has for one thing, and a version is the way back.
+   * undone. Refused as `NotUndone`, the note is untouched and a version is the way back.
    */
   undo(changeId: string, by: Author, may: () => boolean, since?: string):
-    Promise<Undid | { refused: Refusal } | Unrecorded | undefined>
+    Promise<Undid | { refused: Refusal } | NotUndone | undefined>
   versions(may: () => boolean, since?: string): VersionEntry[] | undefined
   /**
    * Makes the note hold what the version held, as one change. Keeps a version first. Never refused for size. A note that
@@ -298,11 +298,12 @@ export interface ChangeEntry {
 }
 
 /**
- * An undo of an earlier change that needs a record there is none of. `version` is the one kept before what is missing,
- * null where there is none for this reader.
+ * An undo that cannot be done, with the version that is the way back instead, null where there is none for this reader.
+ * `unrecorded`: it needs a record there is none of, and the version is the one kept before what is missing. `large`: it
+ * is more than can be taken back at once, and the version is the newest from before the change.
  */
-export interface Unrecorded {
-  refused: "unrecorded"
+export interface NotUndone {
+  refused: "unrecorded" | "large"
   version: string | null
 }
 

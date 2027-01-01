@@ -103,6 +103,8 @@ One such version is kept for an open change, and one mark in `human_note_records
 with each further part. An undo of an earlier change needs every record made since; where one is marked missing, or cannot
 be read, it is refused and names the version kept before that. The same mark is left by a restore over a note that cannot
 be opened, so that nothing from before it is taken back.
+An undo that is more than can be taken back at once, or that the recorder gives up on, is refused as `large` with the
+note untouched, and names the newest version from before the change.
 
 A record is what undo needs: ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
 and text that was taken out and came back. To put a change back exactly, it also holds `before`: what the change altered as it

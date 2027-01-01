@@ -148,7 +148,7 @@ export class Engine {
   }
 
   private undo({ doc, history }: Held, { by, target, later, words }: Of<"undo">): Results["undo"] {
-    const undone = undoRecords(doc, target, later)
+    const undone = undoRecords(doc, target, later, this.log)
     if ("refused" in undone) return undone
     const { made, records, left, exact } = undone
     const kept = records.flatMap((record) => history.made(record, by, true) ?? [])
