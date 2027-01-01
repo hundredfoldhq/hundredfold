@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivacy } from "../../calendar/__tests__/private-boards-fixture.js";
 import { clearNotes, makeNote, markNote, notesOf } from "../../calendar/__tests__/note-marks-fixture.js";
 import { call, context, home, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
@@ -11,6 +11,9 @@ import { call, context, home, startRouteHarness, stopRouteHarness, type Registry
  * (specs/025-notes-canvas, P8; named-session.ts). Beside it, the one ordering the shared write does not give: a pushed
  * file's chat is marked before the file is stored.
  */
+
+const startTitleGeneration = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("../../sessions/title-generation.js", () => ({ startTitleGeneration }));
 
 fs.writeFileSync(path.join(home, "org", "insider.yaml"),
   "name: insider\ndisplayName: insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
@@ -56,6 +59,22 @@ describe("a session named with the gateway's token", () => {
     await ok("PATCH", `/api/sessions/${renamed}`, { title: "words" });
     await ok("POST", `/api/sessions/${filed}/attachments`, file);
     for (const target of [messaged, later, renamed, filed]) expect(notesOf(db, target), target).toEqual([note]);
+  });
+
+  it("starts a chat that no title model is sent, named or proven", async () => {
+    const proven = {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: sender,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sender),
+    };
+    const start = async (headers: Record<string, string>) => {
+      startTitleGeneration.mockClear();
+      const reply = await call("POST", "/api/sessions", { prompt: "words", employee: "insider" }, headers);
+      expect(reply.status, JSON.stringify(reply.body)).toBe(201);
+      return { marks: notesOf(db, reply.body.id), titled: startTitleGeneration.mock.calls.length };
+    };
+    for (const headers of [named, proven]) expect(await start(headers)).toEqual({ marks: [note], titled: 0 });
+    // The same call from a chat that has read no note is titled, so the case above is the mark's doing.
+    expect(await start({ [identity.NAMED_SESSION_HEADER]: chat() })).toEqual({ marks: [], titled: 1 });
   });
 
   it("marks who it rewrites a waiting or a queued message for", async () => {
