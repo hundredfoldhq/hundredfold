@@ -12,8 +12,10 @@ const chunk = vi.hoisted(() => {
     state.open = false
     state.loaded = new Promise<void>(resolve => { state.release = () => { state.open = true; resolve() } })
   }
+  // The field comes later than the palette: its dialog is a chunk of its own, and a few renders.
+  const field = { shown: true, show: () => {} }
   hold()
-  return { state, hold }
+  return { state, hold, field }
 })
 const newChat = vi.fn()
 const nextSession = vi.fn()
@@ -23,12 +25,25 @@ vi.mock("@/lib/api", () => ({
   api: { getOnboarding: (...args: unknown[]) => getOnboarding(...args) },
 }))
 
-vi.mock("../global-search", () => ({
-  GlobalSearch: ({ initialQuery, initialMode }: { initialQuery?: string; initialMode?: string }) => {
-    if (!chunk.state.open) throw chunk.state.loaded
-    return <div data-testid="global-search" data-initial-query={initialQuery ?? ""} data-initial-mode={initialMode ?? ""} />
-  },
-}))
+vi.mock("../global-search", async () => {
+  const { useState } = await import("react")
+  function Field({ seed, take }: { seed: string; take: () => string }) {
+    const [value, setValue] = useState(seed)
+    return <input aria-label="palette field" autoFocus value={value} readOnly onFocus={() => setValue(current => current + take())} />
+  }
+  return {
+    GlobalSearch: ({ initialQuery, initialMode, takeTypedAhead }: { initialQuery?: string; initialMode?: string; takeTypedAhead: () => string }) => {
+      const [shown, setShown] = useState(chunk.field.shown)
+      chunk.field.show = () => setShown(true)
+      if (!chunk.state.open) throw chunk.state.loaded
+      return (
+        <div data-testid="global-search" data-initial-mode={initialMode ?? ""}>
+          {shown ? <Field seed={initialQuery ?? ""} take={takeTypedAhead} /> : null}
+        </div>
+      )
+    },
+  }
+})
 
 vi.mock("../live-stream-widget", () => ({ LiveStreamWidget: () => null }))
 vi.mock("../onboarding-wizard", () => ({ OnboardingWizard: () => null }))
@@ -54,12 +69,14 @@ function renderLayout() {
 }
 
 const type = (text: string) => { for (const key of text) fireEvent.keyDown(window, { key }) }
+const fieldValue = async () => (await screen.findByLabelText<HTMLInputElement>("palette field")).value
 
 beforeEach(() => {
   localStorage.clear()
   getOnboarding.mockReset()
   getOnboarding.mockResolvedValue({ onboarded: true, needed: false })
   chunk.hold()
+  chunk.field.shown = true
   resetCommandRegistry()
   resetCommandPressMemory()
   newChat.mockReset()
@@ -83,10 +100,27 @@ describe("keys typed between opening the palette and its chunk arriving", () => 
     expect(deleteSession).not.toHaveBeenCalled()
 
     await act(async () => { chunk.state.release() })
-    const search = await screen.findByTestId("global-search")
     // F1 seeds the command list with >; the text follows it, the Backspace having taken the k back, and e being typed after.
-    expect(search.getAttribute("data-initial-query")).toBe(">new e")
-    expect(search.getAttribute("data-initial-mode")).toBe("commands")
+    expect(await fieldValue()).toBe(">new e")
+    expect(screen.getByTestId("global-search").getAttribute("data-initial-mode")).toBe("commands")
+    // The field has the keyboard now: the keys are its own, and none is held back from it.
+    expect(fireEvent.keyDown(screen.getByLabelText("palette field"), { key: "x" })).toBe(true)
+  })
+
+  it("are still held after the palette has mounted, until its field takes the focus", async () => {
+    chunk.field.shown = false
+    renderLayout()
+    const draft = screen.getByLabelText("draft")
+    draft.focus()
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    type("ab")
+    await act(async () => { chunk.state.release() })
+    await screen.findByTestId("global-search")
+    // The palette is here but its field is not: these two letters used to go to the page, or nowhere.
+    expect(fireEvent.keyDown(draft, { key: "c" })).toBe(false)
+    expect(fireEvent.keyDown(draft, { key: "d" })).toBe(false)
+    await act(async () => { chunk.field.show() })
+    expect(await fieldValue()).toBe("abcd")
   })
 
   it("are kept out of a page field that has the focus: they belong to the palette", async () => {
@@ -101,7 +135,7 @@ describe("keys typed between opening the palette and its chunk arriving", () => 
     expect(fireEvent.keyDown(draft, { key: "Enter" })).toBe(true)
     expect(fireEvent.keyDown(draft, { key: "v", metaKey: true })).toBe(true)
     await act(async () => { chunk.state.release() })
-    expect((await screen.findByTestId("global-search")).getAttribute("data-initial-query")).toBe(">")
+    expect(await fieldValue()).toBe(">")
   })
 
   it("leave the key that opened the palette closing it, and Escape closing it, while it loads", async () => {
