@@ -30,7 +30,7 @@ export interface EditorHostProps extends Omit<NoteEditorOptions, "mode"> {
   onFailed(): void
 }
 
-export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark, files, header, onUnplaced, onEditor, onLeaving, scrolledTo, onDrawn, onFailed }: EditorHostProps) {
+export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark, files, header, footer, onUnplaced, onEditor, onLeaving, scrolledTo, onDrawn, onFailed }: EditorHostProps) {
   const element = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
   // Kept over a mount that replaces another, as when the right to edit changes: the reader stays where they were.
@@ -46,7 +46,7 @@ export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark,
     loadNoteEditor().then(({ mountNoteEditor }) => {
       const host = element.current
       if (gone || !host) return
-      editor = mountNoteEditor(host, { doc, mode, readOnly, canvasViewOnly, dark, files, header, onUnplaced: (words) => calls.current.onUnplaced?.(words) })
+      editor = mountNoteEditor(host, { doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, onUnplaced: (words) => calls.current.onUnplaced?.(words) })
       stop = whenDrawn(host, () => {
         const view = scroller(host)
         if (view) view.scrollTop = at.current ?? calls.current.scrolledTo()
@@ -64,7 +64,7 @@ export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark,
       if (place) calls.current.onLeaving(place)
       editor?.unmount()
     }
-  }, [doc, mode, readOnly, canvasViewOnly, dark, files, header])
+  }, [doc, mode, readOnly, canvasViewOnly, dark, files, header, footer])
 
   return <div ref={element} className={shown ? "absolute inset-0" : "invisible absolute inset-0"} />
 }

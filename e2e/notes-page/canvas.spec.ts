@@ -90,9 +90,47 @@ for (const theme of ['dark', 'light']) {
     await bar(page).getByRole('button', { name: 'Frame' }).click()
     await drag(page, [380, 470], [640, 660])
     await listed('frame')
+    await page.mouse.click(1200, 700)
+    await entries(page, theme)
     await onAPhone(browser, page, theme)
     await first.context.close()
   })
+}
+
+/** The ways between the page and the canvas, and what each says of the other. */
+async function entries(page: Page, theme: string) {
+  const more = tabOf(page).locator('button[aria-label="More"]')
+  await more.click()
+  // On the canvas the line of who can read is first, and pressing it lists everybody.
+  const line = page.getByRole('menuitem').first()
+  await expect(line).toContainText('can read and edit this')
+  await shot(page, `more-canvas-${theme}`)
+  await line.click()
+  await expect(page.getByRole('dialog', { name: 'Who can read and edit this note' })).toContainText('What this does not stop')
+  await page.keyboard.press('Escape')
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Show as page' }).click()
+  const row = tabOf(page).getByRole('button', { name: /On the canvas/ })
+  await expect(row).toContainText('Seeds to order.')
+  // A card that is on the canvas alone is in the row, and not among the page's words.
+  await expect(tabOf(page).getByText('Seeds to order.')).toHaveCount(1)
+  // It follows the words, and its parts are on one line.
+  const last = (await tabOf(page).getByText('Beds along the south wall.').boundingBox())!
+  expect((await row.boundingBox())!.y - last.y).toBeLessThan(140)
+  const middles = await row.locator('> *').evaluateAll((parts) => parts.map((part) => {
+    // Of what is drawn, which a part stretched over the row does not have at its middle.
+    const drawn = document.createRange()
+    drawn.selectNodeContents(part)
+    const box = part.tagName === 'SPAN' ? drawn.getBoundingClientRect() : part.getBoundingClientRect()
+    return Math.round(box.y + box.height / 2)
+  }))
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(3)
+  await shot(page, `page-canvas-row-${theme}`)
+  await row.click()
+  await expect(bar(page)).toBeVisible()
+  await more.click()
+  await expect(page.getByRole('menuitem', { name: 'Show as page' })).toBeVisible()
+  await page.keyboard.press('Escape')
 }
 
 /** A finger, which `page.mouse` is not. */

@@ -21,6 +21,7 @@ import { CanvasBar } from "./canvas-bar"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
+import { CanvasRow } from "./canvas-row"
 import { NoteMore } from "./more"
 import { NoteOffers } from "./offers"
 import { useInternetPictures } from "./pictures"
@@ -198,7 +199,7 @@ function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) 
       <Button variant="ghost" size="icon-lg" aria-label={canvas ? "Show as page" : "Show as canvas"} aria-pressed={canvas} className="shrink-0 text-[var(--text-tertiary)]" onClick={onCanvas}>
         {canvas ? <FileText size={18} aria-hidden /> : <Shapes size={18} aria-hidden />}
       </Button>
-      {data && <NoteMore note={data.note} stopped={data.stopped ?? []} />}
+      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} />}
     </div>
   )
 }
@@ -253,6 +254,7 @@ interface BodyProps {
   waiting: Waiting
   onKeep(): void
   canvas: boolean
+  onCanvas(): void
 }
 
 function useTitleField({ view, data, state, onKeep }: BodyProps) {
@@ -279,11 +281,16 @@ function useTitleField({ view, data, state, onKeep }: BodyProps) {
 
 /** Where the editor shows the title, above the page and scrolled with it. */
 function useHeader(): HTMLElement {
+  return usePart(`${NOTE_COLUMN} pb-2 pt-4`)
+}
+
+/** An element the editor puts in its page, for the screen to draw into. */
+function usePart(className: string): HTMLElement {
   return useMemo(() => {
     const element = document.createElement("div")
-    element.className = `${NOTE_COLUMN} pb-2 pt-4`
+    element.className = className
     return element
-  }, [])
+  }, [className])
 }
 
 /** The first drawing: what the reader has until the editor has drawn the note itself. */
@@ -322,6 +329,25 @@ function useKeeping(onKeep: () => void): Ref<HTMLDivElement> {
   return holder
 }
 
+interface AroundProps {
+  field: ReactNode
+  header: HTMLElement
+  footer: HTMLElement
+  drawn: boolean
+  doc: SessionView["doc"]
+  onCanvas(): void
+}
+
+/** What the screen draws inside the editor's page: the title above it, and what it ends with. */
+function Around({ field, header, footer, drawn, doc, onCanvas }: AroundProps) {
+  return (
+    <>
+      {createPortal(field, header)}
+      {drawn && createPortal(<CanvasRow doc={doc} onOpen={onCanvas} />, footer)}
+    </>
+  )
+}
+
 /** What agents changed, marked once the editor has drawn the note. */
 function Agents({ session, view, data, state, canvas }: BodyProps) {
   const stopped = (data?.stopped ?? []).map((one) => one.employee)
@@ -342,6 +368,7 @@ function Body(props: BodyProps) {
   const words = useRef<HTMLDivElement>(null)
   const holder = useKeeping(onKeep)
   const header = useHeader()
+  const footer = usePart(`${NOTE_COLUMN} pb-10`)
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
@@ -357,6 +384,7 @@ function Body(props: BodyProps) {
           dark={dark}
           files={session.files}
           header={header}
+          footer={footer}
           onUnplaced={session.unplaced}
           onEditor={(editor) => { state.setEditor(editor); if (!editor) state.setStanding(null) }}
           onLeaving={waiting.start}
@@ -365,7 +393,7 @@ function Body(props: BodyProps) {
           onFailed={() => state.setFailed(true)}
         />
       )}
-      {live && !canvas && createPortal(field, header)}
+      {live && !canvas && <Around field={field} header={header} footer={footer} drawn={drawn} doc={view.doc} onCanvas={props.onCanvas} />}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
           <FirstDraw at={words} markdown={data?.markdown} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
@@ -383,17 +411,19 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   // Typing in a note keeps its tab, as sending in a chat does.
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
   const waiting = useWaiting(state.ready, state.closed, session.unplaced)
+  // A note opens as its page.
   const [canvas, setCanvas] = useState(false)
+  const onCanvas = useCallback(() => setCanvas((was) => !was), [])
   const title = useDocTitle(view.doc) || data?.note.title || "Untitled"
   const gettingReady = waiting.active && !state.ready
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={() => setCanvas((was) => !was)} title={title} />
+      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={onCanvas} title={title} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
       {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} />
-        <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} />
+        <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
+        <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
       </div>
     </div>
   )

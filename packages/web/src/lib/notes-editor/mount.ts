@@ -47,6 +47,8 @@ export interface NoteEditorOptions {
   files?: BlobSource
   /** Shown above the page, and scrolled with it: the screen's title. Not used on the canvas. */
   header?: HTMLElement
+  /** The same below the page: what the screen ends it with. */
+  footer?: HTMLElement
 }
 
 export interface NoteEditor {
@@ -120,6 +122,12 @@ function frame(mode: 'page' | 'edgeless', dark: boolean) {
   viewport.append(container)
   host.append(viewport)
   return { host, container }
+}
+
+/** What the screen draws above and below the page, and is scrolled with it. */
+function around(container: HTMLElement, { header, footer }: NoteEditorOptions): void {
+  if (header) container.before(header)
+  if (footer) container.after(footer)
 }
 
 /** Puts the editor in the page, with what a phone's keyboard and clipboard need of it. */
@@ -272,7 +280,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   const releaseStyles = useHeldStyles(themeStyleSheet())
   const { host, container } = frame(mode, options.dark)
   element.append(host)
-  if (options.header && mode === 'page') container.before(options.header)
+  if (mode === 'page') around(container, options)
 
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
   // either here would do it twice, and every tool would then act twice.

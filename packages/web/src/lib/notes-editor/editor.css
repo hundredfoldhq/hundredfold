@@ -41,6 +41,12 @@
   border-width: 0;
 }
 
+/* A page that ends with a row of the screen's is as tall as its words, so that the row follows them. */
+.human-note .page-editor:has(+ div:not(:empty)) {
+  height: auto;
+  --affine-editor-bottom-padding: 48px;
+}
+
 /* A card on the canvas has our edge and corners, in light as in dark. */
 .human-note edgeless-note-background {
   border: 1px solid var(--note-rule, var(--separator-opaque)) !important;

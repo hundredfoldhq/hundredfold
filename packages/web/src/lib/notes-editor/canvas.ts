@@ -9,7 +9,7 @@ import { ConnectorTool } from '@blocksuite/affine/gfx/connector'
 import { NoteTool } from '@blocksuite/affine/gfx/note'
 import { PanTool } from '@blocksuite/affine/gfx/pointer'
 import { ShapeTool } from '@blocksuite/affine/gfx/shape'
-import { ConnectorMode, LineWidth, ShapeStyle, type ShapeName } from '@blocksuite/affine/model'
+import { ConnectorMode, LineWidth, NoteDisplayMode, ShapeStyle, type ShapeName } from '@blocksuite/affine/model'
 import { focusTextModel } from '@blocksuite/affine/rich-text'
 import { EditPropsStore } from '@blocksuite/affine/shared/services'
 import type { BlockStdScope } from '@blocksuite/affine/std'
@@ -133,7 +133,7 @@ export function cardOnDoubleClick(std: BlockStdScope, host: HTMLElement): () => 
     event.stopPropagation()
     std.store.captureSync()
     const page = std.store.root!.id
-    const card = std.get(EdgelessCRUDIdentifier).addBlock('affine:note', { xywh: `[${x - 24},${y - 32},448,92]` }, page)
+    const card = std.get(EdgelessCRUDIdentifier).addBlock('affine:note', { xywh: `[${x - 24},${y - 32},448,92]`, displayMode: NoteDisplayMode.EdgelessOnly }, page)
     const line = std.store.addBlock('affine:paragraph', {}, card)
     // Once the card is drawn, and no longer masked.
     requestAnimationFrame(() => {
