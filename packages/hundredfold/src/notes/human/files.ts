@@ -145,8 +145,9 @@ export function storeNoteFile(db: Database, home: string, upload: Upload, now = 
   try {
     writeBytes(pathOf(home, noteId, key), bytes)
     db.transaction(() => {
-      db.prepare(`INSERT INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (note_id, sha256) DO UPDATE SET name = excluded.name`).run(noteId, key, name, type, bytes.length)
+      // The first name stays: the same bytes sent again must not rename the download for whoever has the file already.
+      db.prepare("INSERT OR IGNORE INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)")
+        .run(noteId, key, name, type, bytes.length)
       awaitFile(db, noteId, key, person, now)
     }).immediate()
   } catch (error) {
@@ -187,6 +188,15 @@ export interface FileCopy {
 export function copyNoteFile(db: Database, home: string, { from, to, source, person }: FileCopy, now = Date.now()): boolean {
   const file = openNoteFile(db, home, from, source)
   return !!file && !!storeNoteFile(db, home, { noteId: to, bytes: fs.readFileSync(file.path), name: file.name, person }, now)
+}
+
+/** What cannot be removed is left for the next sweep, and does not stop the rest of this one. */
+function attempt(what: string, work: () => void): void {
+  try {
+    work()
+  } catch (error) {
+    logger.warn(`${what} was not removed: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 /** For a purged note: its files, and everything said of them. */
@@ -267,7 +277,7 @@ function dropUnused(db: Database, home: string, before: string): void {
   const forget = db.prepare("DELETE FROM human_note_files WHERE note_id = ? AND sha256 = ?")
   for (const { noteId, key } of unused) {
     forget.run(noteId, key)
-    fs.rmSync(pathOf(home, noteId, key), { force: true })
+    attempt(`A file of note ${noteId}`, () => fs.rmSync(pathOf(home, noteId, key), { force: true }))
   }
 }
 
@@ -277,7 +287,9 @@ function dropLeftovers(db: Database, home: string, noteId: string, before: numbe
   for (const name of entriesOf(folderOf(home, noteId))) {
     const file = path.join(folderOf(home, noteId), name)
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-    if (!named.has(name) && stat?.isFile() && stat.mtimeMs <= before) fs.rmSync(file, { force: true })
+    if (!named.has(name) && stat?.isFile() && stat.mtimeMs <= before) {
+      attempt(`A leftover of note ${noteId}`, () => fs.rmSync(file, { force: true }))
+    }
   }
 }
 
@@ -291,7 +303,7 @@ export function sweepNoteFiles(db: Database, home: string, now = Date.now()): vo
   const purged = db.prepare("SELECT purged_at IS NOT NULL FROM human_notes WHERE id = ?").pluck()
   for (const noteId of entriesOf(path.join(home, FOLDER))) {
     const gone = NOTE_ID.test(noteId) ? purged.get(noteId) as number | undefined : undefined
-    if (gone === 1) removeNoteFiles(db, home, noteId)
+    if (gone === 1) attempt(`The files of note ${noteId}`, () => removeNoteFiles(db, home, noteId))
     else if (gone === 0) dropLeftovers(db, home, noteId, before)
   }
 }
