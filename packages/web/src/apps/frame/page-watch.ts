@@ -3,14 +3,10 @@
  * page that loads says at once that it is ready, if it is the app's. One that only starts again is back in time.
  */
 
+import { FIRST_MS, oneTimer, patience, retries, watchStart } from './starting'
+
 /** How long a frame whose page went has to have the app's page again. */
 export const BACK_MS = 2000
-/** How long a new frame has to have it. One that was moved is as new: it loads all of it again. */
-export const FIRST_MS = 10_000
-/**
- * How long a new frame that has loaded, without saying that it is ready, is left before it is put in again, and how often.
- */
-export const AGAIN_MS = [250, 1000]
 
 export interface PageWatch {
   /** A new frame is on its way, at first and each time it is put in again. */
@@ -31,44 +27,6 @@ interface WatchDeps {
   again(): void
   /** `late`: it never came. `left`: it went, and another is there perhaps. */
   lost(reason: 'late' | 'left'): void
-}
-
-/** A timer that is set anew each time. */
-function oneTimer() {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const stop = () => clearTimeout(timer)
-  return {
-    stop,
-    set(ms: number, then: () => void): void {
-      stop()
-      timer = setTimeout(then, ms)
-    },
-  }
-}
-
-/** Puts a new frame in again, twice at most. Nothing is lost by it, as no app has begun in one that never said it was ready. */
-function retries(again: () => void) {
-  const timer = oneTimer()
-  let tries = 0
-  return {
-    stop: timer.stop,
-    afresh(): void {
-      timer.stop()
-      tries = 0
-    },
-    next(): void {
-      if (tries === AGAIN_MS.length) return timer.stop()
-      timer.set(AGAIN_MS[tries]!, again)
-      tries += 1
-    },
-  }
-}
-
-/** Gives a frame so long, and then gives it up. A window out of sight runs its timers late, and its frames later still. */
-function patience(lost: WatchDeps['lost']) {
-  const timer = oneTimer()
-  const wait = (ms: number, reason: 'late' | 'left') => timer.set(ms, () => (document.hidden ? wait(ms, reason) : lost(reason)))
-  return { wait, stop: timer.stop }
 }
 
 export function watchPage({ show, ask, again, lost }: WatchDeps): PageWatch {
@@ -128,5 +86,19 @@ export function noPlace(lost: () => void): PageWatch {
   return { ...noWatch, awaited: () => timer.set(0, lost), stop: timer.stop }
 }
 
-/** An installed app's own policy keeps its frames on the page they were given. */
-export const noWatch: PageWatch = { awaited() {}, ready() {}, loaded() {}, gone() {}, here() {}, stop() {} }
+const noWatch: PageWatch = { awaited() {}, ready() {}, loaded() {}, gone() {}, here() {}, stop() {} }
+
+/** An installed app's own policy keeps its frames on the page they were given, so there only the start is watched. */
+export function watchInstalled(frame: HTMLIFrameElement, { again, lost }: { again(): void; lost(): void }): PageWatch {
+  let start: ReturnType<typeof watchStart> | undefined
+  const stop = () => start?.stop()
+  return {
+    ...noWatch,
+    awaited() {
+      stop()
+      start = watchStart(frame, { again, lost })
+    },
+    ready: () => start?.ready(),
+    stop,
+  }
+}

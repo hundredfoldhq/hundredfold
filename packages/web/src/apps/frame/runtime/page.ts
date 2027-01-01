@@ -1,8 +1,7 @@
 /** What a browser does for a page in the dashboard that a frame has to do by hand: the look, links and keys. */
-import type { FrameLook, FromFrame } from '../protocol'
+import { matchesKeyStroke } from '@/lib/commands/keys'
+import type { FrameKeys, FrameLook, FromFrame } from '../protocol'
 import type { FrameLink } from './link'
-
-const TEXT_KEYS = new Set(['a', 'c', 'v', 'x', 'y', 'z'])
 
 let linked: HTMLElement[] = []
 
@@ -63,11 +62,10 @@ function followDetachedClicks(link: FrameLink, page: () => string): void {
   }
 }
 
-function forwardKey(link: FrameLink, event: KeyboardEvent): void {
-  if (event.defaultPrevented) return
-  const held = event.ctrlKey || event.metaKey
-  if (!held && event.key !== 'F1') return
-  if (held && !event.shiftKey && !event.altKey && TEXT_KEYS.has(event.key.toLowerCase())) return
+/** A key that is the dashboard's goes to it, and the browser does nothing of its own with it, as in the dashboard. */
+function forwardKey(link: FrameLink, event: KeyboardEvent, { strokes, platform }: FrameKeys): void {
+  if (event.defaultPrevented || !strokes.some((stroke) => matchesKeyStroke(event, stroke, platform))) return
+  event.preventDefault()
   const { key, code, ctrlKey, metaKey, shiftKey, altKey } = event
   link.send({ type: 'key', key, code, ctrlKey, metaKey, shiftKey, altKey })
 }
@@ -101,10 +99,10 @@ export function followFocus(): () => void {
   }
 }
 
-export function joinDashboard(link: FrameLink, page: () => string): void {
+export function joinDashboard(link: FrameLink, page: () => string, keys: () => FrameKeys): void {
   document.addEventListener('click', (event) => followClick(link, event, page()))
   followDetachedClicks(link, page)
-  window.addEventListener('keydown', (event) => forwardKey(link, event))
+  window.addEventListener('keydown', (event) => forwardKey(link, event, keys()))
   let down: PointerEvent | null = null
   document.addEventListener('pointerdown', (event) => {
     down = event
