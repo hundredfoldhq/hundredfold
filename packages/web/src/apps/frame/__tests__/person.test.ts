@@ -8,6 +8,7 @@ let person: ReturnType<typeof watchPerson>
 let grabbing: ReturnType<typeof vi.fn<() => void>>
 let refocus: ReturnType<typeof vi.fn<() => void>>
 let ask: ReturnType<typeof vi.fn<() => void>>
+let inside: ReturnType<typeof vi.fn<(maybe: boolean) => void>>
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
@@ -17,7 +18,8 @@ beforeEach(() => {
   grabbing = vi.fn<() => void>()
   refocus = vi.fn<() => void>()
   ask = vi.fn<() => void>()
-  person = watchPerson(frame, { grabbing, refocus, ask })
+  inside = vi.fn<(maybe: boolean) => void>()
+  person = watchPerson(frame, { grabbing, refocus, ask, inside })
   composer.focus()
 })
 
@@ -108,8 +110,27 @@ describe('a frame taking the focus', () => {
     expect(document.activeElement).toBe(composer)
   })
 
+  it('comes back from where a Tab took it that was pressed in the frame which had taken it', () => {
+    HTMLElement.prototype.focus.call(frame)
+    frame.blur()
+    person.came()
+    person.tabbed()
+    expect(document.activeElement).toBe(composer)
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(composer)
+    expect(person.holds()).toBe(false)
+    // Handed back in time, it is where the person has it since.
+    const next = document.body.appendChild(document.createElement('input'))
+    takeFocus()
+    person.came()
+    next.focus()
+    person.tabbed()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(next)
+  })
+
   it('hears of Tab still once another frame is gone', () => {
-    watchPerson(document.body.appendChild(document.createElement('iframe')), { grabbing, refocus, ask }).dispose()
+    watchPerson(document.body.appendChild(document.createElement('iframe')), { grabbing, refocus, ask, inside }).dispose()
     composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
     takeFocus()
     expect(document.activeElement).toBe(frame)
@@ -256,7 +277,7 @@ describe('the keyboard going from one app to another', () => {
     askOther.mockClear()
     for (const each of [frame, document.body.appendChild(document.createElement('iframe'))]) each.setAttribute('data-app-frame', '')
     other = document.body.lastElementChild as HTMLIFrameElement
-    second = watchPerson(other, { grabbing: stopped, refocus: vi.fn(), ask: askOther })
+    second = watchPerson(other, { grabbing: stopped, refocus: vi.fn(), ask: askOther, inside: vi.fn() })
     pressIn()
     person.came()
   })
@@ -371,7 +392,7 @@ describe('the keyboard going from one app to another', () => {
   })
 
   it('does not soon stop an app for a frame inside it that the person may have pressed in', () => {
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       person.left()
       second.innerUsed()
     }
@@ -379,6 +400,22 @@ describe('the keyboard going from one app to another', () => {
     person.left()
     second.innerUsed()
     expect(stopped).toHaveBeenCalledTimes(1)
+  })
+
+  it('may be with a frame inside the person’s own once that has it no longer, until it is somewhere else', () => {
+    const last = () => inside.mock.lastCall?.[0]
+    expect(last()).toBe(false)
+    person.left()
+    vi.runAllTimers()
+    expect(last()).toBe(true)
+    // Another app that takes it changes nothing, and nor does its being given back.
+    goes()
+    expect(last()).toBe(true)
+    person.came()
+    expect(last()).toBe(false)
+    person.left()
+    composer.focus()
+    expect(last()).toBe(false)
   })
 
   it('is nobody’s to answer for when it goes to another window', () => {

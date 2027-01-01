@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AGAIN_MS, BACK_MS, FIRST_MS, noPlace, watchPage, type PageWatch } from '../page-watch'
+import { BACK_MS, noPlace, watchPage, type PageWatch } from '../page-watch'
+import { AGAIN_MS, FIRST_MS } from '../starting'
 
 const show = vi.fn<(shown: boolean) => void>()
 const ask = vi.fn<() => void>()

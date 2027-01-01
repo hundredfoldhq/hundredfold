@@ -16,6 +16,8 @@ function reader<Of extends object, Name extends keyof Of>(of: { prototype: Of },
 
 /** Tab moves the focus as it is pressed: the keyboard leaving later than this leaves for something else. */
 const TAB_MS = 300
+/** How soon a second Escape comes out of an app whatever it does with the key. */
+const ESCAPE_MS = 1000
 const { AT_TARGET } = Event
 
 type Listen = <Type extends keyof WindowEventMap>(type: Type, heard: (event: WindowEventMap[Type]) => void) => void
@@ -77,6 +79,33 @@ function watchTab(listen: Listen): (left: Event) => boolean {
   }
 }
 
+/**
+ * Escape, as the way out by keyboard, which an app cannot close: pressed once where the app had no use for it, as a dialog has, and
+ * twice always. It is heard on its way in, and what the app made of it is known once every handler has had it.
+ */
+function reportEscape(tell: (report: FrameReport) => void, listen: Listen): void {
+  const [key, composing, repeated] = [reader(KeyboardEvent, 'key'), reader(KeyboardEvent, 'isComposing'), reader(KeyboardEvent, 'repeat')]
+  const [prevented, time] = [reader(Event, 'defaultPrevented'), reader(Event, 'timeStamp')]
+  const later = setTimeout.bind(window)
+  // The browser's own dialogs and popovers close by it, and prevent nothing.
+  const find = document.querySelector.bind(document)
+  const open = (kind: string) => {
+    try {
+      return find(kind) !== null
+    } catch {
+      return false // An older web view has no such kind.
+    }
+  }
+  let last = -Infinity
+  listen('keydown', (event) => {
+    if (key(event) !== 'Escape' || composing(event) || repeated(event)) return
+    const twice = time(event) - last < ESCAPE_MS
+    last = time(event)
+    if (twice) tell('leave')
+    else if (!open(':modal') && !open(':popover-open')) later(() => !prevented(event) && tell('leave'))
+  })
+}
+
 export function reportPerson(port: MessagePort, listen = listenToPerson): void {
   const tell = port.postMessage.bind(port) as (report: FrameReport) => void
   const phase = reader(Event, 'eventPhase')
@@ -93,6 +122,7 @@ export function reportPerson(port: MessagePort, listen = listenToPerson): void {
   }
   reportPresses(tell, listen)
   const byTab = watchTab(listen)
+  reportEscape(tell, listen)
   // The window getting and losing the keyboard, and not one field of it. A page starting again may have it already.
   let has = hasFocus()
   if (has) tell('came')
