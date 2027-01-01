@@ -37,6 +37,8 @@ export interface ChooseSubstituteInput {
   remoteTarget: SessionRemoteTarget;
   /** Where the walk stands when the caller is partway along it; else read from the session's `fallbackRun`. */
   run?: FallbackRunCursor;
+  /** A Claude account whose login was just refused: no link on it can serve the turn. */
+  signedOutAccount?: string;
 }
 
 /** What the choice came to: the substitute and where it sits on the chain, or why there is none. */
@@ -108,7 +110,10 @@ function labelledAsStanding(input: ChooseSubstituteInput, chain: SubstituteChain
 /** The next link of the chain after where the session stands, as the walk takes it. */
 function chainDecision(input: ChooseSubstituteInput, chain: SubstituteChain, health: EngineHealthReading): SubstituteDecision {
   const position = chainPosition(chain, input);
-  const tried = [...(input.run?.tried ?? readFallbackRun(metaOf(input.session))?.tried ?? []), chain.links[0]!.key, chain.links[position]!.key];
+  const tried = [
+    ...(input.run?.tried ?? readFallbackRun(metaOf(input.session))?.tried ?? []), chain.links[0]!.key, chain.links[position]!.key,
+    ...chain.links.filter((link) => link.engine === "claude" && link.account === input.signedOutAccount).map((link) => link.key),
+  ];
   const cursor = { position, tried };
   const next = nextFallbackLink(chain.links, cursor, health);
   const standing = labelledAsStanding(input, chain, position);

@@ -1,3 +1,4 @@
+import { CLAUDE_AUTH_RECHECK_MS } from "../shared/claude-auth-outage.js";
 import { awaitEffortLevels } from "../shared/effort-wait.js";
 import type { FallbackChainSource, FallbackHop, FallbackHopReason, ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
 import { logger } from "../shared/logger.js";
@@ -113,6 +114,7 @@ function choose(w: Walk): SubstituteDecision {
   return chooseSubstituteOrReason({
     config: opts.config, engines: opts.engines, session: sessionForChoice(w), employee: opts.employee,
     account: w.failure.account, remote, remoteTarget, ...(run ? { run } : {}),
+    ...(opts.rateLimit.signedOut ? { signedOutAccount: w.input.limited.account } : {}),
   });
 }
 
@@ -141,7 +143,7 @@ function startWalk(input: WalkInput): Walk {
   return {
     input, metaBefore, runAtStart: readFallbackRun(metaOf({ transportMeta: metaBefore })), tried: new Set(), cursor: 0, source: undefined,
     hops: [], written: 0, flipped: false, failedOver: false, triedLabels: [], signedOut: [], links: [], ownLabel: "", startedAt: new Date().toISOString(), carried: [],
-    failure: { engine: input.limited.engine, account: input.limited.account, reason: limitReason(originalResult), resetsAt: rateLimit.resetsAt },
+    failure: { engine: input.limited.engine, account: input.limited.account, reason: rateLimit.signedOut ? "auth" : limitReason(originalResult), resetsAt: rateLimit.resetsAt },
   };
 }
 
@@ -199,25 +201,40 @@ function labelOf(choice: Found["choice"]): string {
   return account + (choice.model ? ` (${choice.model})` : "");
 }
 
+/**
+ * How a swap made now is recorded. It holds to the limit's reset or, off a refused login, until that login is due
+ * another try; the target it leaves has missed what was said from now, or from the message it never read.
+ */
+function swapTerms({ rateLimit, unseenSince }: RateLimitHandlerOpts): { resumeAt: Date | undefined; until: Date; syncSince: string; signedOut?: true } {
+  const syncSince = unseenSince ?? new Date().toISOString();
+  if (!rateLimit.signedOut) return { ...windowOf(rateLimit.resetsAt), syncSince };
+  return { resumeAt: undefined, until: new Date(Date.now() + CLAUDE_AUTH_RECHECK_MS), syncSince, signedOut: true };
+}
+
+/** What the session's status line says it left its target for. */
+function causeOf({ input, failure }: Walk): string {
+  return `${rateLimitEngineLabel(failure.engine)} ${input.opts.rateLimit.signedOut && failure.reason === "auth" ? "is signed out" : "usage limit"}`;
+}
+
 /** Announce the hop, then flip the session onto the link: the run, the hops and the override go in one write. Undefined when the attempt fence was lost. */
 async function flipOnto(w: Walk, found: Found, hop: FallbackHop): Promise<EngineSubstitution | undefined> {
   const { opts } = w.input;
   const { session, attemptToken, config, employee, hooks } = opts;
   const { choice, next, chain } = found;
-  const { resumeAt, until } = windowOf(opts.rateLimit.resetsAt);
+  const { resumeAt, ...terms } = swapTerms(opts);
   const current = w.flipped ? (getSession(session.id) ?? session) : session;
   await hooks.onFallbackStart?.(startInfo(w, choice, hop));
 
   // A swap made while another stands keeps that swap's window, so the session stays on the substitute until then.
   const backAt = standingOverrideUntil(current) ?? resumeAt;
-  const engineLabel = rateLimitEngineLabel(w.failure.engine);
+  const cause = causeOf(w);
   await awaitEffortLevels(config, choice.engine, current, employee);
   const run: FallbackRunState = { source: chain.source, position: next.index, at: next.link.key, tried: [...w.tried], startedAt: w.runAtStart?.startedAt ?? w.startedAt };
   const substitution = beginEngineSubstitution({
-    session: current, attemptToken, config, employee, substitute: choice.engine, model: choice.model, accounts: choice.accounts, until, syncSince: new Date().toISOString(),
+    session: current, attemptToken, config, employee, substitute: choice.engine, model: choice.model, accounts: choice.accounts, ...terms,
     lastError: backAt
-      ? `${engineLabel} usage limit — using ${labelOf(choice)} until ${backAt.toISOString()}`
-      : `${engineLabel} usage limit — using ${labelOf(choice)} temporarily`,
+      ? `${cause} — using ${labelOf(choice)} until ${backAt.toISOString()}`
+      : `${cause} — using ${labelOf(choice)} temporarily`,
     target: targetOfLink(next.link),
     fallback: { run, hops: w.hops.slice(w.written) },
   });
@@ -267,7 +284,7 @@ async function launch(w: Walk, found: Found, hop: FallbackHop): Promise<WalkOutc
   if (!substitution) return { kind: "cancelled" };
   const startedMs = Date.now();
   const result = await runOnThread(w, choice, substitution, cwd);
-  const failure = linkFailure(result, choice.engine);
+  const failure = linkFailure(result, choice.engine, opts.rateLimit.signedOut);
   if (!failure) return await served(w, found, substitution.model ?? substitution.engineConfig.model, { result, startedMs });
   recordCutOffSpend(opts.session.id, result, { engine: choice.engine, model: substitution.model ?? substitution.engineConfig.model });
   await opts.hooks.onFallbackFailed?.(result);

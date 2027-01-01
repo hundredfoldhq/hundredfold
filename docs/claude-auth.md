@@ -61,7 +61,8 @@ signed in. This signs in the gateway's main Claude account, not the extra ones.
 
 ## What happens while Claude is signed out
 
-- Turns fail with a message that says how to sign in. Cron runs are recorded as failed.
+- A chat whose account is signed out moves to another account or engine in its [fallback chain](fallback-chains.md#when-an-account-is-signed-out).
+  With nowhere to move to, the turn fails with a message that says how to sign in, and cron runs are recorded as failed.
 - New chats start on the next engine in the [fallback chain](fallback-chains.md), if there is one.
 - On the gateway's main account, cron jobs and messages from chat connectors stop trying Claude. They try again once an hour, or
   as soon as you sign in. A message you send in the app is always tried.

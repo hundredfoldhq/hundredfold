@@ -13,6 +13,11 @@ vi.mock("../../shared/models.js", async (original) => {
   return { ...actual, engineAvailable: () => true, getModelRegistry };
 });
 vi.mock("../../sessions/availability-registry.js", async (original) => ({ ...await original<object>(), engineInstalledWhereRun: () => true }));
+// The host's own Claude login is never asked about: a test says when preflight refuses it.
+const login = vi.hoisted(() => ({ refusal: undefined as string | undefined }));
+vi.mock("../../sessions/claude-auth-watch.js", async (original) => ({
+  ...await original<object>(), refuseClaudeLaunch: () => login.refusal, observeClaudeTurnOutcome: () => {},
+}));
 vi.mock("../../shared/claude-profile-signin.js", async (original) => ({ ...await original<object>(), verifyLocalClaudeProfile: () => undefined }));
 
 let w: MemoryWorld;
@@ -28,6 +33,7 @@ beforeAll(async () => {
 afterAll(async () => { await w?.h.close(); });
 beforeEach(() => {
   w.reset();
+  login.refusal = undefined;
   driver.move("support");
   for (const engine of Object.keys(driver.engines)) delete driver.engines[engine];
 });
@@ -247,6 +253,38 @@ describe("a usage limit", () => {
     backOnOwn();
     const third = await hop();
     expect(notice(third.prompt)).toBeUndefined();
+  }, 30_000);
+});
+
+describe("a refused Claude login", () => {
+  const refused = (_opts: unknown, engine: string) => (engine === "claude" ? { error: "Interactive turn failed: authentication_failed", result: "", sessionId: "" } : {});
+  const ran = () => driver.runs.map((run) => [run.engine, run.opts.resumeSessionId, notice(run.opts.prompt)]);
+  beforeEach(() => { driver.engines.claude = { fallback: ["codex"] }; });
+
+  it("gives the target that takes the turn the section alone, and leaves the refused conversation owed its change", async () => {
+    const registry = await import("../../sessions/registry.js");
+    const { session } = await started("claude");
+    driver.move("platform");
+    await driver.turn(session, "carry on", refused);
+    expect(ran()).toEqual([["claude", "claude-conversation", moved], ["codex", undefined, undefined]]);
+    expect(driver.runs[1]!.opts.systemPrompt).toContain("You write to **Platform**");
+    expect(JSON.parse(told(session)!)).toHaveProperty("codex-conversation");
+
+    registry.updateSession(session, { engine: "claude", engineSessionId: "claude-conversation", transportMeta: null });
+    expect(await next(session)).toBe(moved);
+    expect(await next(session)).toBeUndefined();
+  }, 30_000);
+
+  it("tells the target the same when preflight refuses the login, without launching on it", async () => {
+    const { session } = await started("claude");
+    driver.move("platform");
+    login.refusal = "Claude is not logged in on this host";
+    await driver.turn(session, "carry on");
+    expect(ran()).toEqual([["codex", undefined, undefined]]);
+    expect(driver.runs[0]!.opts.systemPrompt).toContain("You write to **Platform**");
+
+    driver.move("vault");
+    expect(await next(session)).toContain("You now write to Vault");
   }, 30_000);
 });
 

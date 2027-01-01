@@ -9,6 +9,9 @@ import type { RateLimitHandlerOpts, RateLimitOutcome } from "./rate-limit-contra
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { maybeRevertEngineOverride, standingOverrideUntil } from "./engine-override.js";
+import { standingOverride } from "./engine-override-revert.js";
+import type { FallbackHop } from "../shared/fallback-chain-wire.js";
+import type { ChainExhausted } from "./fallback-hop.js";
 import { accountOverride } from "./session-account.js";
 import { updateSessionForAttempt, type UpdateSessionFields } from "./registry.js";
 
@@ -17,6 +20,22 @@ import { updateSessionForAttempt, type UpdateSessionFields } from "./registry.js
  *  inside the window and ran past it), or undefined when no account override stands. */
 export function handBackAt(session: Session): Date | undefined {
   return accountOverride(session) ? standingOverrideUntil(session) : undefined;
+}
+
+/** What a wait says of the walk before it: why nothing took the turn, the hop that records it, and what ran out. */
+interface WaitStory { reason?: string; hop?: FallbackHop; exhausted?: ChainExhausted }
+
+/**
+ * When a wait on a stand-in hands the turn back by the clock, and what it says. A stand-in for a refused login has no
+ * such time: no clock signs a login in again, so its wait ends at the stand-in's own reset, or once the login is
+ * positively back (`handBackDue`). It also says nothing of a chain that ran out, since each way of saying that
+ * (reason, hop card, notice) says the session waits for its own target to reset.
+ */
+export function standInWait(session: Session, walk: WaitStory & { walked: boolean }): WaitStory & { handBackAt?: Date } {
+  const { reason, hop, exhausted } = walk;
+  if (standingOverride(session)?.signedOutAt !== undefined) return exhausted ? {} : { reason };
+  // A stand-in whose chain just ran out waits for its own target too, which is when the override ends.
+  return { handBackAt: handBackAt(session) ?? (walk.walked ? standingOverrideUntil(session) : undefined), reason, hop, exhausted };
 }
 
 /**
