@@ -23,7 +23,7 @@ import type { ApiContext } from "./api.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER, UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/identity.js";
 import { resolveCallerIdentity, type CallerIdentity } from "./session-comm-guards.js";
 import { handOver } from "./hand-over.js";
-import { markStoredFile } from "./stored-file-marks.js";
+import { markStoredFile, storedFileRefusal } from "./stored-file-marks.js";
 import { verifyGatewayAuth } from "./auth.js";
 import { badRequest, clientGone, json, notFound, serverError, type ParsedRoute } from "./route-helpers.js";
 import { streamFile } from "./byte-range.js";
@@ -666,6 +666,13 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
     throw new FileRequestError("custom upload paths are disabled or outside managed storage");
   }
 
+  const stored = {
+    id: result.id, into: result.sessionId ? sanitizeSessionId(result.sessionId) : undefined, named: result.sessionId || undefined,
+    copied: !!customPath,
+  };
+  const refusedOutright = result.seen && storedFileRefusal(result.seen, stored);
+  if (refusedOutright) throw new FileRequestError(refusedOutright.error, refusedOutright.status);
+
   // Session-scoped uploads land in date-bucketed dirs; everything else stays in FILES_DIR/<id>/.
   const sessionScoped = !!result.sessionId;
   const storageDir = sessionScoped
@@ -682,8 +689,7 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   let mimetype: string;
   try {
     // Once the name is claimed, so a name that cannot be stored marks nothing, and before a byte of the file is written.
-    const into = result.sessionId ? sanitizeSessionId(result.sessionId) : undefined;
-    const refused = result.seen && markStoredFile(result.seen, { id: result.id, into, copied: !!customPath });
+    const refused = result.seen && markStoredFile(result.seen, stored);
     if (refused) throw new FileRequestError(refused.error, refused.status);
     await fs.promises.writeFile(storagePath, result.buffer);
 
