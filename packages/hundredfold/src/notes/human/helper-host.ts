@@ -47,7 +47,8 @@ export function forkHelper(
   return () => {
     const child = fork(script, [String(cpuMs)], {
       env: environment(),
-      execArgv: [`--max-old-space-size=${heapMb}`],
+      // Reading Markdown makes much that is soon dropped: more room for the new saves collecting it again and again.
+      execArgv: [`--max-old-space-size=${heapMb}`, "--max-semi-space-size=32"],
       serialization: "advanced",
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     })
@@ -109,8 +110,8 @@ export class HelperHost {
   private slow = false
   /** It has said that it is up. One that ends before that was at nothing anybody asked. */
   private up = false
-  /** The gateway is stopping: no other is started. */
-  private over = false
+  /** Not while a stop that has ended one still has messages waiting: none of those is to start another. */
+  mayStart = true
 
   constructor(private readonly start: StartHelper, private readonly log: (message: string) => void) {}
 
@@ -122,7 +123,7 @@ export class HelperHost {
   /** The number of the helper that would answer next, one being started if none runs. */
   current(): number {
     if (this.link) return this.generation
-    if (this.over) throw new HelperDied(false, "killed", false)
+    if (!this.mayStart) throw new HelperDied(false, "killed", false)
     const generation = ++this.generation
     const link = this.start()
     this.link = link
@@ -156,16 +157,11 @@ export class HelperHost {
 
   /** Ends the helper, if nothing is being asked of it. */
   stop(): void {
-    if (!this.asked.size) this.release()
+    if (!this.asked.size) this.shutdown()
   }
 
-  /** Ends the helper for good, whatever it is doing. What is still being asked is lost with it, and is nobody's doing. */
+  /** Ends the helper whatever it is doing. What is still being asked is lost with it, and is nobody's doing. */
   shutdown(): void {
-    this.over = true
-    this.release()
-  }
-
-  private release(): void {
     const link = this.link
     if (!link) return
     this.link = undefined

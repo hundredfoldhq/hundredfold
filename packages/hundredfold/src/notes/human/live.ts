@@ -28,7 +28,7 @@ import type {
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 
 export { copyContent } from "./live-copy.js"
-export { copyOfNote, markdownOfNote, startOfNote, titleOfNote, type NamedRead, type NamedWrite } from "./helper-works.js"
+export { contentOfNote, copyOfNote, markdownOfNote, startOfNote, titleOfNote, type NoteContent, type NamedRead, type NamedWrite } from "./helper-works.js"
 export type * from "./live-types.js"
 
 /** What the documents one person's connections hold open may take, as stored. */
@@ -227,12 +227,16 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     },
     async close() {
       // A helper still busy by then is ended. What it has not answered was never told as saved.
-      const overdue = setTimeout(() => host.shutdown(), STOP_GRACE_MS)
+      const overdue = setTimeout(() => {
+        host.mayStart = false
+        host.shutdown()
+      }, STOP_GRACE_MS)
       await Promise.all([...notes.values()].map((note) => note.close()))
       clearTimeout(overdue)
       clearTimeout(idle)
       stopSweeping()
       host.shutdown()
+      host.mayStart = true
     },
   }
 }

@@ -24,6 +24,10 @@ interface Counting {
   copy(length: number): number
   /** What a reformatted stretch counts for, as a part of one taken out. */
   reformatted: number
+  /** What a setting counts for, beside what it held and holds. */
+  setting: number
+  /** And a text that something was only put into, which is gone to by itself however little that was. */
+  written: number
 }
 
 /** Put back as it was, a text goes in a run at a time. */
@@ -36,6 +40,8 @@ const AS_IT_WAS: Counting = {
   copy: (length) => length / 4,
   // As much as bringing it back: every text is gone to either way.
   reformatted: 1,
+  setting: 3.5,
+  written: 1.8,
 }
 
 /** Taken back by the rules, something is done for each character: where it is now, and what has become of it. */
@@ -48,6 +54,8 @@ const BY_RULES: Counting = {
   copy: (length) => (length * 2) / 3,
   // Less to do than bringing it back, as it is still there.
   reformatted: 2 / 3,
+  setting: 3.5,
+  written: 1.6,
 }
 
 /** A block to be moved is looked for, taken out and listed again. */
@@ -100,11 +108,23 @@ function blocksIn({ removed, moves }: Step, counting: Counting): number {
 function wordsIn({ values, cuts, marks }: Step, counting: Counting): number {
   let size = 0
   for (const { before, after } of values) {
-    size += 1 + (before ? held(before, counting) : 0) + (after ? held(after, counting) : 0)
+    size += counting.setting + (before ? held(before, counting) : 0) + (after ? held(after, counting) : 0)
   }
   for (const { runs } of cuts) size += counting.stretch + held({ kind: "text", runs }, counting)
   for (const { spans } of marks) size += counting.reformatted * (inSpans(spans, counting) + counting.text * spans.length)
   return size
+}
+
+/**
+ * How many texts the change only wrote into. The ids it put in run on from one text to the next, so they do not say; the
+ * state kept for putting it back as it was does. Those with something taken out or reformatted are counted there.
+ */
+function writtenIn({ steps, before }: ChangeRecord): number {
+  const texts = (before?.blocks ?? []).reduce((sum, { was, now }) => sum + (was && now ? now.sequences.length : 0), 0)
+  const counted = steps.reduce((sum, { cuts, marks }) => {
+    return marks.reduce((spans, mark) => spans + mark.spans.length, sum + cuts.length)
+  }, 0)
+  return Math.max(0, texts - counted)
 }
 
 /** What the change made: the blocks it added and what it put in. */
@@ -193,6 +213,7 @@ export function refuseLarge(record: ChangeRecord, later: readonly ChangeRecord[]
   }
   for (const step of record.steps) size += blocksIn(step, counting) + wordsIn(step, counting)
   size += counting.made * madeIn(record, counting) + Math.floor(depths(record) / ANCESTORS)
+  size += counting.written * writtenIn(record)
   for (const cuts of cutsByText(record)) size += counting.text + (asItWas ? 0 : cuts ** 2 / SCATTERED)
   if (size > UNDO_SIZE) tooLarge()
 }

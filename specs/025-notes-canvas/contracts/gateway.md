@@ -11,15 +11,17 @@ remote connector.
 | `GET /api/human-notes` | person | own notes, and those shared with them |
 | `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
 | `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
-| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw |
+| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
-| `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }` |
+| `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
 | `PUT /api/human-notes/:id/access` | owner, person | `{ locked?, openToCompany?, departments? }`. The last two only for an instance owner |
-| `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit | cut at the caller's `since` |
-| `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit | cut at the caller's `since` |
+| `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit; a person | cut at the caller's `since`. See History |
+| `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit; a person | cut at the caller's `since`. See History |
+| `POST .../copy` | who may read; a person | a note of the caller's own with what this one holds now, its files, and nothing of its history. See Copy |
+| `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
-| `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now |
+| `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now, and neither does how often a note is copied, or how much |
 | `GET .../export` | who may read | a zip: Markdown, and the pictures in the note now |
 | `GET /api/instruction-authors` | operator, person | jobs and hooks whose author is unrecorded or somebody else, with their names, prompts and each text's fingerprint |
 | `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
@@ -31,6 +33,31 @@ real Notes setting.
 **Refused to every agent**, whatever it can read: every route marked "person". A test sends each of them as every kind of
 chat.
 
+## Sharing
+
+`userId` is an account's id, and `people` is `[{ id, name, role }]`. Access is given only through the note's `cut`, so
+somebody new sees history from then on. Changing a role keeps that point; taking access back and giving it again does not.
+Taking it back waits for nothing, and a share that is still waiting for the note is then not given. Such a share, and one
+whose note was deleted or whose account was disabled while it waited, is answered 409, saying it was not shared. An account that is not
+there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
+with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
+
+## History
+
+- `changes`: `{ changes }`, oldest first, each `{ id, by, agent, sessionId?, startedAt, endedAt, kind, blocks, undoneBy,
+  undoable, version }`. `by` is a name. `sessionId` is the agent's chat, given only to somebody who may open it.
+- `versions`: `{ versions: [{ id, at }] }`.
+- Undo and restore answer `{ changeId, left, exact }`. A change or version from before the caller's point is answered as
+  one that does not exist. A deleted note is answered 409.
+- An undo that cannot be done is answered 409 `{ error, refused, version }`, where `refused` is `large` or `unrecorded`
+  and `version` is the way back, null where there is none for this caller.
+
+## Copy
+
+The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
+not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
+original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts. Copies have no limit. A deleted note is answered 409.
+
 ## Events
 
 `human-notes:changed` `{ id, action }` goes to people who may read the note, through the feeds that already sort by reader. A
@@ -40,18 +67,25 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 `GET /ws/human-notes/:id`, checked for sign-in, origin and access as it opens. A person only.
 
-- **Frames**: `y-protocols` sync and awareness, binary, holding an update of 8 MB at most. The gateway sends the document's
-  state, never stored changes.
+- **Frames**: binary, one byte for the kind and then `y-protocols` sync, a marked update or a notice, holding an update of
+  8 MB at most. The gateway sends the document's state, never stored changes. The frames, the notices and the close codes
+  are written once, in `packages/gateway-events/src/human-note-frames.ts`, which both ends build on.
 - **One action**: the page marks an update that holds what one input event did, and only that (P5). The updates it kept
   while offline go each with its mark. The usual sync that follows them is never marked.
-- **Names**: the gateway replaces the name and kind in awareness with who the connection is.
-- **Viewers**: their changes to the document are dropped, and answered with a notice.
-- **Agents**: a save shows as an awareness entry with the agent's name and the blocks it touched, for 6 seconds. The marks in
-  the note come from the change itself.
+- **Saved**: the gateway says how many of the connection's updates are committed. Sync alone cannot say it, since a deletion
+  moves no state vector. Before a close of its own it commits what it had accepted and says so.
+- **Words with no place**: told in `unplaced` before the `saved` that covers the update they came in. The page offers
+  nothing of a saved update by itself, so that no word is offered twice. The exception is a caption or a name, which
+  `unplaced` does not carry: the page offers one the note does not hold when its `saved` arrives.
+- **Who is here**: no awareness goes over. The gateway knows who is connected, and sends the whole list when the page opens
+  and at each change. An agent's save shows there with the agent's name and the blocks it touched, for 6 seconds. The marks
+  in the note come from the change itself.
+- **Viewers**: their changes to the document are dropped, and answered with a notice. A page whose person gains or loses
+  the right to edit is told.
 - **Too large**: a change that makes a note bigger, past 2 MB of text or 8 MB stored, is refused with a notice, and the page
   says so.
 - **Unreadable**: an update past what one may be made of (plan.md, P4) is refused like any other: the connection is closed
-  and the page reloads. An update past 8 MB, as much as a note may be stored, is refused as too large.
+  (4400) and the page reloads. An update past 8 MB, as much as a note may be stored, is refused as too large.
 - **Busy**: the database or the notes helper failed as the note was read or written. The connection is closed, and the page
   keeps its document, connects again and sends what the note lacks.
 - **Worn**: a note takes 20,000 writers, one for each time a page loads it and types. The next is refused, though reading,
@@ -59,13 +93,15 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 | Close code | Meaning | The page |
 | --- | --- | --- |
+| 1009 | an update too large for the socket to read | as 4400, and says the change was too large |
+| 4400 | an update was refused | loads the note afresh before it writes |
 | 4401 | signed out | as everywhere in the app |
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
 | 4404 | deleted | the owner is told so and offered Restore. Everybody else is told what 4403 tells them |
-| 4409 | the gateway has a newer version | reloads before it writes |
-| 4420 | this person, or this note, is past the time the helper gives in a minute, or this person past what it gives in ten, or their changes keep ending it | keeps the unsent words, and connects again after a minute |
+| 4409 | the gateway speaks another version, or the note's document was replaced | reloads the app, or the note, before it writes |
+| 4420 | this person, or this note, is past the time the helper gives in a minute, or this person past what it gives in ten, or their changes keep ending it | keeps the unsent words, and connects again after a minute, as often as it takes |
 | 4422 | the note cannot be opened just now | says so. The saved words can still be read by search, and an earlier version restored |
-| 4429 | the note can take no new writer | keeps showing it, offers a copy of the note and the person's unsent words to copy |
+| 4429 | the note can take no new writer | keeps showing it, offers a copy of the note (`POST /api/human-notes/:id/copy`) and the person's unsent words to copy |
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or
 removed, and every 5 seconds besides (SC-010).

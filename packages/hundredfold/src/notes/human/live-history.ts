@@ -9,6 +9,7 @@ import {
   undoneBy, unplacedFor, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
 } from "./history-store.js"
 import { allowed, countedAs, nameOf, Note } from "./live-note.js"
+import { storeWords } from "./live-store.js"
 import type { Kept, Results } from "./helper-protocol.js"
 import type { Author, ChangeEntry, Refusal, Returned, Undid, NotUndone, VersionEntry } from "./live-types.js"
 import { isUnrecorded, UNRECORDED } from "./record-codec.js"
@@ -130,7 +131,8 @@ export class HistoryNote extends Note {
     const rows = this.toUndo(changeId, since)
     if (!rows || "refused" in rows) return rows
     const person = countedAs(by)
-    const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), words: this.askWords() }, person)
+    // With the words, whenever they were last read: the title and search are stored with what is taken back.
+    const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), words: true }, person)
     if ("gap" in result) return this.unrecorded(versionBefore(this.shared.db, this.id, changeId, since))
     // `unreadable`: a record of the change is of a shape this gateway does not know.
     if ("refused" in result) return result.refused === "unreadable" ? undefined : result
@@ -186,7 +188,7 @@ export class HistoryNote extends Note {
     const person = countedAs(by)
     const earlier = this.flush() ? await this.keepVersion(person, true) : undefined
     if (!earlier) return { refused: "busy" }
-    const result = await this.send<"restore">({ kind: "restore", by, ...version, words: this.askWords() }, person)
+    const result = await this.send<"restore">({ kind: "restore", by, ...version, words: true }, person)
     if ("refused" in result) return result
     if (!allowed(may)) this.deny(person)
     const { id, writes } = made(by, "restore", result.history ? [result.history] : [])
@@ -205,15 +207,18 @@ export class HistoryNote extends Note {
     if (!allowed(may)) return { refused: "denied" }
     if (this.shared.guard.isTurnedAway(countedAs(by), this.id)) return { refused: "spent" }
     // It becomes what is stored, so what marks nothing goes first, as it would have from a note that could be opened.
-    const state = await this.cleaned(version, countedAs(by))
-    if (!state) return { refused: "busy" }
+    const clean = await this.cleaned(version, countedAs(by))
+    if (!clean) return { refused: "busy" }
     if (this.gone) return { refused: "gone" }
     if (!allowed(may)) return { refused: "denied" }
     // Nothing of what was there can be read, so nothing from before this can be taken back.
     const { id, writes } = made(by, "restore", [UNRECORDED])
-    replaceStored(this.shared.db, this.id, { state: Buffer.from(state) }, writes[0])
+    const { state, words } = clean
+    replaceStored(this.shared.db, this.id, { state: Buffer.from(state) }, writes[0],
+      () => words && storeWords(this.shared.db, this.id, words))
     this.startAfresh()
     await this.listFiles(countedAs(by))
+    this.shared.changed(this.id)
     return { changeId: id, left: [], exact: true }
   }
 
