@@ -4,9 +4,11 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest"
+import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { logger } from "../../../shared/logger.js"
-import { forkHelper } from "../helper-host.js"
+import { forkHelper, HelperHost } from "../helper-host.js"
+import type { ToHelper } from "../helper-protocol.js"
 import { createLiveNotes, type LiveNote, type LiveNotes, type NamedRead } from "../live.js"
 import { addNoteRow, PERSON, yes } from "./live-world.js"
 
@@ -77,6 +79,52 @@ describe("the helper as a process", () => {
     })
     expect(warn.mock.calls.filter(([line]) => String(line).includes(`ended at note ${good}`))).toEqual([])
   }, 60_000)
+
+  // A long list put back takes memory in line with its length, of which the helper has only so much.
+  it("takes back a move of 15,000 blocks within its own heap", async () => {
+    const ids = Array.from({ length: 15_000 }, (_, i) => `b${i}`)
+    const server = new Y.Doc()
+    const blocks = server.getMap<Y.Map<unknown>>("blocks")
+    const block = (id: string, flavour: string, children: string[] = [], words?: string) => {
+      const text = words === undefined ? [] : [["prop:type", "text"], ["prop:text", new Y.Text(words)]] as const
+      blocks.set(id, new Y.Map<unknown>([
+        ["sys:id", id], ["sys:flavour", `affine:${flavour}`], ["sys:version", 1],
+        ["sys:children", Y.Array.from(children)], ...text,
+      ]))
+    }
+    server.transact(() => {
+      for (const id of ids) block(id, "paragraph", [], "words")
+      block("from", "note", ids)
+      block("to", "note")
+      block("page", "page", ["from", "to"])
+    })
+    const page = new Y.Doc()
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(server))
+    let update!: Uint8Array
+    page.on("update", (made: Uint8Array) => void (update = made))
+    const childrenOf = (id: string) => page.getMap<Y.Map<unknown>>("blocks").get(id)!.get("sys:children") as Y.Array<string>
+    page.transact(() => {
+      childrenOf("from").delete(0, ids.length)
+      childrenOf("to").insert(0, ids)
+    })
+
+    const host = new HelperHost(forkHelper(child), () => {})
+    onTestFinished(() => host.shutdown())
+    const generation = host.current()
+    const ask = async (message: ToHelper): Promise<any> => {
+      const answer: any = await host.ask(message as never, generation)
+      expect(answer.failed).toBeUndefined()
+      return answer.result
+    }
+    const note = "n"
+    await ask({ kind: "load", note, parts: [Y.encodeStateAsUpdate(server)], traces: [], words: false })
+    const by = { person: "user:1" }
+    await ask({ kind: "apply", note, update, by, change: "c", oneAction: true, room: 100, heavy: false, words: false })
+    const closed = await ask({ kind: "close", note, changes: ["c"] })
+    const target = [closed.records[0][1].record]
+    const undone = await ask({ kind: "undo", note, by, target, later: [], earlier: [], words: false })
+    expect(undone).toHaveProperty("made")
+  }, 120_000)
 
   it("is given none of the gateway's environment", async () => {
     process.env.NOTES_TEST_SECRET = "not for the helper"

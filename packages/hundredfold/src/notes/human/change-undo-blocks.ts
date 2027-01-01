@@ -16,6 +16,7 @@ import {
 } from "./change-values.js"
 import {
   addRef,
+  addRefs,
   childList,
   childRefs,
   indexFor,
@@ -117,7 +118,10 @@ function swapBack(
   }
   removeRefs(blocks, came.id, parents.get(came.id))
   blocks.delete(came.id)
-  for (const { child, ref } of children) context.restored(ref, addRef(blocks, gone.id, child))
+  if (children.length) {
+    const refs = addRefs(blocks, gone.id, children.map(({ child }) => child))
+    refs.forEach((ref, i) => context.restored(children[i].ref, ref))
+  }
   handOver(
     parents,
     came.id,
@@ -340,13 +344,55 @@ function takeOut(context: UndoContext, going: Placement[]): void {
   }
 }
 
-function putBack(context: UndoContext, { id, place }: Placement, home: string): void {
-  // With its note gone the nearest block above is the page, which holds no content of its own.
-  const parent = mayStand(context.blocks, id, home) ? home : (homeFor(context.blocks, id) ?? home)
-  if (parent !== context.block(place.parent)) context.leave(id, "moved")
-  const children = childList(context.blocks, parent)?.toArray() ?? []
+/** Blocks that go side by side under `parent`, from `at`, not yet listed. */
+interface Run {
+  parent: string
+  at: number
+  blocks: Placement[]
+}
+
+function list(context: UndoContext, { parent, at, blocks }: Run): void {
+  const refs = addRefs(context.blocks, parent, blocks.map(({ id }) => id), at)
+  refs.forEach((ref, i) => context.restored(blocks[i].place.ref, ref))
+}
+
+/** Lists the block in `lists`, which read each list of `parent` once, and answers with where it went. */
+function placeIn(context: UndoContext, lists: Map<string, string[]>, parent: string, { id, place }: Placement): number {
+  let children = lists.get(parent)
+  if (!children) lists.set(parent, (children = childList(context.blocks, parent)?.toArray() ?? []))
   const index = parent === context.block(place.parent) ? indexFor(children, place) : children.length
-  context.restored(place.ref, addRef(context.blocks, parent, id, index))
+  children.splice(index, 0, id)
+  return index
+}
+
+/** Puts each block back, in turn. Those that go side by side are listed together (`addRefs`). */
+function putBack(context: UndoContext, going: Placement[], homes: Map<string, string>): void {
+  // Each list as it will be once the run in hand is written, read once however many go back into it.
+  const lists = new Map<string, string[]>()
+  let run: Run | undefined
+  const write = (): void => {
+    if (run) list(context, run)
+    run = undefined
+  }
+  for (const placement of going) {
+    const { id, place } = placement
+    let parent = homes.get(id) as string
+    // With its note gone the nearest block above is the page, which holds no content of its own.
+    if (!mayStand(context.blocks, id, parent)) {
+      // This reads the page's list, and may add a note to it.
+      write()
+      lists.clear()
+      parent = homeFor(context.blocks, id) ?? parent
+    }
+    if (parent !== context.block(place.parent)) context.leave(id, "moved")
+    const index = placeIn(context, lists, parent, placement)
+    if (run?.parent === parent && index === run.at + run.blocks.length) run.blocks.push(placement)
+    else {
+      write()
+      run = { parent, at: index, blocks: [placement] }
+    }
+  }
+  write()
 }
 
 /**
@@ -450,7 +496,7 @@ export function undoTree(context: UndoContext, swapped: Swapped): void {
     .filter(({ id }) => homes.has(id))
     .sort((a, b) => away(a) - away(b) || family(a, b) || a.place.index - b.place.index)
   takeOut(context, going)
-  for (const placement of going) putBack(context, placement, homes.get(placement.id) as string)
+  putBack(context, going, homes)
 }
 
 /** Removes the blocks the change added, unless somebody has put something of theirs in them. */

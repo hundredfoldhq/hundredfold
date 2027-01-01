@@ -25,7 +25,7 @@ import {
   type Sequence,
 } from "./change-values.js"
 import {
-  addRef,
+  addRefs,
   blocksOf,
   childList,
   childRefs,
@@ -321,6 +321,21 @@ interface Listed extends ChildRef {
   key: string
   /** The change made it, so it comes out at the end and says nothing of where anything stood. */
   mine: boolean
+  /** Listed again here and not yet written: the reference it had. */
+  was?: UnitId
+}
+
+/** Writes those `refs` has listed again, each stretch of neighbours in one insert (`addRefs`). */
+function writeAgain(refs: Listed[], parent: string, { blocks, stated }: Writing): void {
+  for (let from = 0; from < refs.length; from++) {
+    if (!refs[from].was) continue
+    let end = from + 1
+    while (refs[end]?.was) end++
+    const run = refs.slice(from, end)
+    const fresh = addRefs(blocks, parent, run.map(({ child }) => child), from)
+    fresh.forEach((ref, i) => addCopy(stated.copies, run[i].was!, ref))
+    from = end - 1
+  }
 }
 
 /**
@@ -367,11 +382,10 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   const there = new Set(refs.flatMap((ref) => (ref.mine ? [] : [ref.child])))
   const standing = new Set(refs.flatMap((ref) => (ref.mine ? [ref.key] : [])))
   let last = 0
-  const again = (entry: Unlisted, index: number): void => {
-    const ref = addRef(to.blocks, parent, entry.child, index)
-    addCopy(to.stated.copies, entry.ref, ref)
-    refs.splice(index, 0, listed({ child: entry.child, ref }))
-    there.add(entry.child)
+  // Its place now, and written once all have theirs. Nothing is looked for by what its reference will be.
+  const again = ({ child, ref }: Unlisted, index: number): void => {
+    refs.splice(index, 0, { child, ref, key: "", mine: false, was: ref })
+    there.add(child)
     last = index
   }
   // First those with a reference in their place, as a change of kind and the editor's own undo leave: they go
@@ -383,6 +397,7 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
     return at < 0
   })
   for (const entry of rest) again(entry, placeAgain(refs, there, entry, last))
+  writeAgain(refs, parent, to)
   const stay = new Set(refs.flatMap((entry, i) => (entry.mine ? [] : [i])))
   takeOut(list as unknown as Sequence, refs.length, stay)
 }
