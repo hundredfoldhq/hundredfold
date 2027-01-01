@@ -1,6 +1,6 @@
 // A person's note in its own tab (specs/025-notes-canvas, contracts/screens.md "A human note"): its words first, from an
 // ordinary request, then the editor in the same place.
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from "react"
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
@@ -22,6 +22,7 @@ import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
 import { NoteOffers } from "./offers"
 import { useInternetPictures } from "./pictures"
+import type { LinkEnd } from "@/lib/notes-live/link"
 import type { NoteSession, SessionView } from "./session"
 import { holdNote } from "./sessions"
 import { NoteTitle, useDocTitle } from "./title"
@@ -100,11 +101,16 @@ function without(id: string, session: NoteSession, view: SessionView, opened: Op
   return why ? <Gone session={session} view={view}>{why}</Gone> : null
 }
 
+const GONE: Partial<Record<LinkEnd, string>> = {
+  denied: "This note is no longer shared with you.",
+  deleted: "This note has been deleted.",
+  "signed-out": "You're signed out. Sign in again to go on.",
+}
+
 function goneBecause(view: SessionView, opened: Opened): string | undefined {
-  const end = view.link.end
-  if (end === "denied") return "This note is no longer shared with you."
-  if (end === "deleted" || opened.data?.note.deletedAt) return "This note has been deleted."
-  if (end === "signed-out") return "You're signed out. Sign in again to go on."
+  const ended = view.link.end && GONE[view.link.end]
+  if (ended) return ended
+  if (opened.data?.note.deletedAt) return GONE.deleted
   if (opened.error instanceof ApiError && opened.error.status === 404) return NOT_AVAILABLE
   if (opened.data || view.link.synced) return undefined
   return opened.isError ? NOT_OPENED : "Opening note…"
@@ -172,79 +178,127 @@ function useFinishing(session: NoteSession, editor: NoteEditor | null): void {
 /** True once the editor has something to draw and may be asked to. */
 const editable = (view: SessionView): boolean => view.link.synced && view.link.end !== "new-app"
 
-function useTitle(view: SessionView, data: OpenedNote | undefined): string {
-  return useDocTitle(view.doc) ?? data?.note.title ?? ""
-}
+const readOnlyIn = ({ link }: SessionView): boolean => link.edit === false || link.status === "ended"
 
-function Note({ id, tabId, session, view, data }: NoteProps) {
-  const host = useContext(TabHostContext)
-  const dark = useIsDark()
+/** The editor over one document, and how far it has got. */
+function useEditor(session: NoteSession, view: SessionView) {
   const [editor, setEditor] = useState<NoteEditor | null>(null)
   // By document: an editor mounted anew over the same one, as when the right to edit changes, is no first drawing.
   const [drawnDoc, setDrawnDoc] = useState<SessionView["doc"]>()
-  const drawn = drawnDoc === view.doc
   const [failed, setFailed] = useState(false)
-  const words = useRef<HTMLDivElement>(null)
-  const header = useMemo(() => {
+  useFinishing(session, editor)
+  const drawn = drawnDoc === view.doc
+  const live = editable(view) && !failed
+  return {
+    editor, setEditor, setDrawnDoc, failed, setFailed, drawn, live,
+    /** The one to write with, where something may be written. */
+    write: drawn && !readOnlyIn(view) ? editor : null,
+  }
+}
+
+function Messages({ id, session, view, failed }: { id: string; session: NoteSession; view: SessionView; failed: boolean }) {
+  const copy = useCopy(id)
+  return (
+    <div data-note-messages className="flex flex-col gap-2 px-3 pb-2 empty:hidden">
+      <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => copy.mutate()} copying={copy.isPending} />
+      <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
+      {failed && <NoteFailed />}
+    </div>
+  )
+}
+
+interface BodyProps {
+  session: NoteSession
+  view: SessionView
+  data: OpenedNote | undefined
+  state: ReturnType<typeof useEditor>
+  onKeep(): void
+}
+
+function useTitleField({ view, data, state, onKeep }: BodyProps) {
+  const { editor, write } = state
+  const title = useDocTitle(view.doc) ?? data?.note.title ?? ""
+  return {
+    title,
+    field: (
+      <div className="pl-[9px]">
+        <NoteTitle
+          value={title}
+          onChange={write ? (next) => { onKeep(); write.setTitle(next) } : undefined}
+          onUndo={() => editor?.undo()}
+          onRedo={() => editor?.redo()}
+        />
+      </div>
+    ),
+  }
+}
+
+/** Where the editor shows the title, above the page and scrolled with it. */
+function useHeader(): HTMLElement {
+  return useMemo(() => {
     const element = document.createElement("div")
     element.className = `${NOTE_COLUMN} pb-2 pt-4`
     return element
   }, [])
-  const copy = useCopy(id)
+}
+
+/** The first drawing: what the reader has until the editor has drawn the note itself. */
+function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string; at: Ref<HTMLDivElement> }) {
+  return (
+    <div ref={at} data-note-words className="absolute inset-0 overflow-y-auto">
+      <div className={`${NOTE_COLUMN} pb-2 pt-4`}>{title}</div>
+      <div className={`${NOTE_COLUMN} pb-10`}>
+        <NoteWords markdown={markdown} />
+      </div>
+    </div>
+  )
+}
+
+function Body(props: BodyProps) {
+  const { session, view, data, state, onKeep } = props
+  const { live, drawn } = state
+  const dark = useIsDark()
   const pictures = useInternetPictures()
-  useFinishing(session, editor)
-  const title = useTitle(view, data)
-  const readOnly = view.link.edit === false || view.link.status === "ended"
-  const write = drawn && !readOnly ? editor : null
+  const words = useRef<HTMLDivElement>(null)
+  const header = useHeader()
+  const { title, field } = useTitleField(props)
+  return (
+    // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
+    <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none" onBeforeInput={onKeep} onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
+      {pictures.shown}
+      {live && (
+        <EditorHost
+          key={view.doc.clientID}
+          doc={view.doc}
+          readOnly={readOnlyIn(view)}
+          dark={dark}
+          files={session.files}
+          header={header}
+          onUnplaced={session.unplaced}
+          onEditor={state.setEditor}
+          scrolledTo={() => words.current?.scrollTop ?? 0}
+          onDrawn={() => state.setDrawnDoc(view.doc)}
+          onFailed={() => state.setFailed(true)}
+        />
+      )}
+      {live && createPortal(field, header)}
+      {!(live && drawn) && (
+        <FirstDraw at={words} markdown={data?.markdown ?? ""} title={live ? <div className="pl-[9px]"><NoteTitle value={title} /></div> : field} />
+      )}
+    </div>
+  )
+}
+
+function Note({ id, tabId, session, view, data }: NoteProps) {
+  const host = useContext(TabHostContext)
+  const state = useEditor(session, view)
   // Typing in a note keeps its tab, as sending in a chat does.
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
-  const titleField = (
-    <NoteTitle
-      value={title}
-      onChange={write ? (next) => { keep(); write.setTitle(next) } : undefined}
-      onUndo={() => editor?.undo()}
-      onRedo={() => editor?.redo()}
-    />
-  )
-  const live = editable(view) && !failed
   return (
-    <div data-note-tab={id} data-note-ready={drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar view={view} data={data} editor={drawn ? editor : null} waiting={session.files.waiting} />
-      <div data-note-messages className="flex flex-col gap-2 px-3 pb-2 empty:hidden">
-        <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => copy.mutate()} copying={copy.isPending} />
-        <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
-        {failed && <NoteFailed />}
-      </div>
-      {/* Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts. */}
-      <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none" onBeforeInput={keep} onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
-        {pictures.shown}
-        {live && (
-          <EditorHost
-            key={view.doc.clientID}
-            doc={view.doc}
-            readOnly={readOnly}
-            dark={dark}
-            files={session.files}
-            header={header}
-            onUnplaced={session.unplaced}
-            onEditor={setEditor}
-            scrolledTo={() => words.current?.scrollTop ?? 0}
-            onDrawn={() => setDrawnDoc(view.doc)}
-            onFailed={() => setFailed(true)}
-          />
-        )}
-        {live && createPortal(<div className="pl-[9px]">{titleField}</div>, header)}
-        {!(live && drawn) && (
-          <div ref={words} data-note-words className="absolute inset-0 overflow-y-auto">
-            <div className={`${NOTE_COLUMN} pb-2 pt-4`}>
-              <div className="pl-[9px]">{live ? <NoteTitle value={title} /> : titleField}</div>
-            </div>
-            <div className={`${NOTE_COLUMN} pb-10`}>
-              <NoteWords markdown={data?.markdown ?? ""} />
-            </div>
-          </div>
-        )}
-      </div>
+    <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
+      <Bar view={view} data={data} editor={state.drawn ? state.editor : null} waiting={session.files.waiting} />
+      <Messages id={id} session={session} view={view} failed={state.failed} />
+      <Body session={session} view={view} data={data} state={state} onKeep={keep} />
     </div>
   )
 }

@@ -26,6 +26,8 @@ export interface Sample {
 export interface Gateway {
   live: StandIn
   note: { id: string; title: string; folder: string; role: string; deletedAt?: string; hasCanvas: boolean; preview: string; updatedAt: string; owner?: { id: string; name: string } }
+  /** Set, and the next connection is closed with this as soon as it opens. */
+  refuse?: number
   /** False, and no connection is answered, as when the network is gone. */
   up: boolean
   /** Drops the network until `up` is set again. */
@@ -40,6 +42,10 @@ export interface Gateway {
 function connect(gateway: Gateway, route: WebSocketRoute): void {
   if (!gateway.up) return void route.close({ code: 1006 as never })
   const socket = gateway.live.open(route.url())
+  if (gateway.refuse) {
+    const queued = gateway.live.connection.toPage
+    queued.splice(0, queued.length, { close: gateway.refuse })
+  }
   let closed = false
   socket.onmessage = ({ data }) => { if (!closed) route.send(Buffer.from(data)) }
   socket.onclose = ({ code }) => {

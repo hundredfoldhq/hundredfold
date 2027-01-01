@@ -84,12 +84,7 @@ for (const [where, viewport] of [['wide', DESKTOP], ['narrow', PHONE]] as const)
       gateway.cut()
       await typeAtEnd(page, ' Lanterns')
       gateway.up = true
-      gateway.live.open = ((open) => (url: string) => {
-        const socket = open(url)
-        gateway.live.connection.toPage.length = 0
-        gateway.live.connection.toPage.push({ close: NOTE_CLOSE.denied })
-        return socket
-      })(gateway.live.open)
+      gateway.refuse = NOTE_CLOSE.denied
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
       await expect(page.getByText('This note is no longer shared with you.')).toBeVisible()
       await expect(page.getByText('Beans go by the south wall.')).toHaveCount(0)

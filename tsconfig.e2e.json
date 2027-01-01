@@ -8,7 +8,11 @@
     "types": ["node"],
     // Specs import pure helpers from the web source, which uses the web package's alias.
     "paths": {
-      "@/*": ["./packages/web/src/*"]
+      "@/*": ["./packages/web/src/*"],
+      "@hundredfold/gateway-events": ["./packages/gateway-events/src/index.ts"],
+      "yjs": ["./packages/web/node_modules/yjs/dist/src/index.d.ts"],
+      // Yjs's own types import these, which only a package that depends on it can find.
+      "lib0/*": ["./packages/web/node_modules/lib0/*.d.ts"]
     }
   },
   "include": [

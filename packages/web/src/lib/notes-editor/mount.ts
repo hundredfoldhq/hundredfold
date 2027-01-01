@@ -190,20 +190,37 @@ function historyOf(store: Store, host: HTMLElement, readOnly: boolean, mounted: 
   }
 }
 
+/** How many characters two strings share from the start, or from the end, of at most `limit`. */
+function shared(a: string, b: string, limit: number, from: 'start' | 'end'): number {
+  const at = (text: string, k: number) => text[from === 'start' ? k : text.length - 1 - k]
+  let count = 0
+  while (count < limit && at(a, count) === at(b, count)) count++
+  return count
+}
+
 /** Writes the difference alone, so that words somebody else is typing in the title are kept. */
 function retitle(store: Store, next: string): void {
-  const title = (store.root as { props?: { title?: Y.Text | { yText: Y.Text } } } | null)?.props?.title
-  const text = title && 'yText' in title ? title.yText : title
+  const text = (store.root as { props?: { title?: { yText: Y.Text } } } | null)?.props?.title?.yText
   if (!text || store.readonly) return
   const now = text.toString()
-  let start = 0
-  while (start < now.length && start < next.length && now[start] === next[start]) start++
-  let end = 0
-  while (end < now.length - start && end < next.length - start && now[now.length - 1 - end] === next[next.length - 1 - end]) end++
+  const start = shared(now, next, Math.min(now.length, next.length), 'start')
+  const end = shared(now, next, Math.min(now.length, next.length) - start, 'end')
   store.transact(() => {
     if (now.length > start + end) text.delete(start, now.length - start - end)
     if (next.length > start + end) text.insert(start, next.slice(start, next.length - end))
   })
+}
+
+/** The note as the editor's own, ready to be drawn. */
+function openNote(options: NoteEditorOptions) {
+  const workspace = openWorkspace(options.doc, storeExtensions, options.files)
+  forgetImageProxy(workspace.store)
+  workspace.store.readonly = options.readOnly
+  if (!workspace.store.root) {
+    workspace.close()
+    throw new Error('This document holds no page to edit')
+  }
+  return workspace
 }
 
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
@@ -213,14 +230,8 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   // Before the editor's widgets mount: each looks for it once.
   clipboardOverHttp()
   const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
-  const workspace = openWorkspace(options.doc, storeExtensions, options.files)
+  const workspace = openNote(options)
   const { store } = workspace
-  forgetImageProxy(store)
-  store.readonly = options.readOnly
-  if (!store.root) {
-    workspace.close()
-    throw new Error('This document holds no page to edit')
-  }
 
   // The theme first, so that the rest can set a variable of it anew.
   const releaseStyles = useHeldStyles(themeStyleSheet())

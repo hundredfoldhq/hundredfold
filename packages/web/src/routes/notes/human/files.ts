@@ -17,31 +17,41 @@ export interface NoteFiles extends BlobSource {
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
+/** What of a file is still here and not there. */
+interface Held {
+  held: Map<string, Blob>
+  unsent: Set<string>
+  sending: Set<string>
+}
+
+/** Says why the gateway has not got it, or nothing once it has. */
+const problem = (answer: Response | null): string | undefined =>
+  answer?.ok ? undefined : answer?.status === 413 ? "A file may be 25 MB at most." : "A file was not saved."
+
+async function send(noteId: string, { held, unsent, sending }: Held, key: string, changed: (failed?: string) => void): Promise<void> {
+  if (sending.has(key)) return
+  sending.add(key)
+  const answer = await sendFile(noteId, held.get(key)!).catch(() => null)
+  sending.delete(key)
+  // Refused for what it is, so that sending it again would not help.
+  if (answer && (answer.ok || [400, 404, 413].includes(answer.status))) unsent.delete(key)
+  changed(problem(answer))
+}
+
+async function fetched(noteId: string, key: string): Promise<Blob | null> {
+  for (const after of [0, ...AGAIN_AFTER_MS]) {
+    await wait(after)
+    const answer = await fetchFile(noteId, key).catch(() => null)
+    if (answer?.ok) return answer.blob()
+    if (answer && answer.status !== 404) return null
+  }
+  return null
+}
+
 export function noteFiles(noteId: string, changed: (failed?: string) => void): NoteFiles {
-  const held = new Map<string, Blob>()
-  const unsent = new Set<string>()
-  const sending = new Set<string>()
-
-  async function send(key: string): Promise<void> {
-    if (sending.has(key)) return
-    sending.add(key)
-    const answer = await sendFile(noteId, held.get(key)!).catch(() => null)
-    sending.delete(key)
-    // Refused for what it is, so that sending it again would not help.
-    const refused = answer && [400, 404, 413].includes(answer.status)
-    if (answer?.ok || refused) unsent.delete(key)
-    changed(answer?.ok ? undefined : refused && answer.status === 413 ? "A file may be 25 MB at most." : "A file was not saved.")
-  }
-
-  async function fetched(key: string): Promise<Blob | null> {
-    for (const after of [0, ...AGAIN_AFTER_MS]) {
-      await wait(after)
-      const answer = await fetchFile(noteId, key).catch(() => null)
-      if (answer?.ok) return answer.blob()
-      if (answer && answer.status !== 404) return null
-    }
-    return null
-  }
+  const files: Held = { held: new Map(), unsent: new Set(), sending: new Set() }
+  const { held, unsent } = files
+  const upload = (key: string) => void send(noteId, files, key, changed)
 
   return {
     name: "gateway",
@@ -54,7 +64,7 @@ export function noteFiles(noteId: string, changed: (failed?: string) => void): N
       if (here) return here
       // Never fetched for the editor: it is shown when clicked, and asked for by the picture itself (FR-020).
       if (fromInternet(key)) return null
-      const blob = await fetched(key)
+      const blob = await fetched(noteId, key)
       if (blob) held.set(key, blob)
       return blob
     },
@@ -62,15 +72,13 @@ export function noteFiles(noteId: string, changed: (failed?: string) => void): N
       held.set(key, value)
       unsent.add(key)
       changed()
-      void send(key)
+      upload(key)
       return key
     },
     async delete() {},
     async list() {
       return [...held.keys()]
     },
-    retry() {
-      for (const key of unsent) void send(key)
-    },
+    retry: () => unsent.forEach(upload),
   }
 }
