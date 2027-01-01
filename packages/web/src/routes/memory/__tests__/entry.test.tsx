@@ -152,7 +152,7 @@ describe("an entry's details", () => {
   })
 
   it("say where it came from and what happened to it, newest first, leaving out what the viewer may not read", async () => {
-    held.set("one", detail(entry("one", { todoId: "SUP-7", recallCount: 2, lastUsedAt: "2026-01-07T09:00:00.000Z" }), {
+    held.set("one", detail(entry("one", { todoId: "SUP-7", recallCount: 2, lastUsedAt: `${new Date().getFullYear()}-01-07T09:00:00.000Z` }), {
       history: [line("write", { actor: { kind: "employee", id: "ada", name: "Ada" } }), line("edit", { detail: { before: "old words", after: "fact one" } })],
     }))
     open()
