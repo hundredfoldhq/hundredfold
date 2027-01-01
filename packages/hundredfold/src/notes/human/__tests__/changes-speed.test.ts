@@ -5,7 +5,7 @@
  */
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
-import { ChangeRecorder, type ChangeRecord } from "../changes.js"
+import { ChangeRecorder, undoChange, type ChangeRecord } from "../changes.js"
 import { UNLIMITED } from "../change-record.js"
 import { newAfter } from "../change-shape.js"
 import { parentsRead, placeOf, type ChildRef } from "../change-tree.js"
@@ -281,4 +281,60 @@ describe("recording a very large change", () => {
     }
     expect(ms).toBeLessThan(2_500)
   }, 60_000)
+})
+
+// A canvas, a table and a database are one block each, however much is in them.
+describe("a very large change to one block, or to blocks deep in one another", () => {
+  /** A note with one block that holds `entries` maps or settings. */
+  function holding(made: (map: Y.Map<unknown>) => void): Y.Doc {
+    const doc = note(1, () => "")
+    doc.transact(() => made(block(doc, "held", null, "affine:surface")))
+    return doc
+  }
+
+  it("moves 20,000 shapes of a canvas", () => {
+    const shapes = new Y.Map<Y.Map<unknown>>()
+    const doc = holding((map) => {
+      map.set("prop:elements", shapes)
+      for (const id of ids(20_000, "e")) shapes.set(id, new Y.Map<unknown>([["xywh", "[0,0,1,1]"]]))
+    })
+    const { ms } = record(doc, () => ids(20_000, "e").forEach((id) => shapes.get(id)!.set("xywh", "[0,1,1,1]")))
+    expect(ms).toBeLessThan(8_000)
+  }, 120_000)
+
+  it("fills 40,000 cells of a table", () => {
+    const cells: Y.Text[] = []
+    const doc = holding((map) => {
+      for (const id of ids(40_000, "c")) cells.push(map.set(`prop:cells.${id}.text`, new Y.Text()))
+    })
+    const { ms } = record(doc, () => cells.forEach((cell) => cell.insert(0, "cell")))
+    expect(ms).toBeLessThan(10_000)
+  }, 120_000)
+
+  it("takes out a chain of 3,000 blocks, each in the one before", () => {
+    const chain = ids(3_000)
+    const doc = note(1, () => "")
+    doc.transact(() => {
+      for (const [i, id] of chain.slice(1).entries()) {
+        block(doc, id, "x")
+        listOf(doc, chain[i]).push([id])
+      }
+    })
+    const { ms } = record(doc, () => take(doc, chain))
+    expect(ms).toBeLessThan(6_000)
+  }, 120_000)
+})
+
+describe("taking back a very large change", () => {
+  it("puts 20,000 scattered letters back into one text", () => {
+    const doc = note(1, () => "ab".repeat(20_000))
+    const text = textOf(doc, "b0")
+    const { record: made } = record(doc, () => {
+      for (let i = 19_999; i >= 0; i--) text.delete(2 * i, 1)
+    })
+    const from = cpu()
+    expect(undoChange(doc, made, [], {}).exact).toBe(true)
+    expect(cpu() - from).toBeLessThan(8_000)
+    expect(text.toString()).toBe("ab".repeat(20_000))
+  }, 120_000)
 })
