@@ -728,7 +728,8 @@ Firefox.
 
 Throwaway code over the note page of T031, on a branch that is not to be merged: the example app `examples/apps/meal-prep`,
 run by a real sandbox gateway, in a note whose live connection was the page's own test stand-in. What plan.md P12 says was
-decided from this.
+decided from this. The journeys on the page and on the canvas passed in Chromium, Firefox and WebKit; the rest ran in
+Chromium.
 
 | Check | Result |
 | --- | --- |
@@ -742,6 +743,8 @@ decided from this.
 | The note opened to read only; an app that is not there; a reader with no apps | as in screens.md |
 | The Markdown block: read, saved back, moved, removed, another page, another app | nothing changes that was not asked for; a move keeps the block and its size |
 | A removal, a move and a new size undone by the recorder | exact, with no change to it |
+| A note with twelve apps and the same note with none, six openings each, until it can be typed in | medians 2.8 s and 3.0 s, on a machine busy with other work |
+| Somebody else changes the block while it is in use on the canvas | it is no longer in use |
 | Patches to the editor | none |
 
 **Found on the way**
@@ -755,3 +758,7 @@ decided from this.
   focus into a frame during a key press, only after it.
 - The editor's stylesheet has a class `truncate`, which moved the app's name in its bar.
 - While a block is dragged the editor scrolls the page by itself, so where the pointer was aimed is not where it ends.
+- A block that is selected on the canvas gets a grey tint from the editor, over the app too. The ring is enough.
+
+**Not tried:** a real phone and the installed apps; the `app` line of the canvas block; the box before the editor has
+loaded, and the one on a phone's canvas; a size outside the limits; copying an app as text.
