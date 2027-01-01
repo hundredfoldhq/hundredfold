@@ -17,7 +17,11 @@ eval "$(node "$REPO/scripts/legacy-names.mjs" unset HOME PORT HOST INSTANCE GATE
 PORT="${HUNDREDFOLD_APPS_PORT:-8431}"
 AUTH="${HUNDREDFOLD_APPS_AUTH:-on}"
 HELPER="$REPO/scripts/hundredfold-sandbox.sh"
-HOST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/apps-e2e.XXXXXX")"
+# In the user's cache rather than a shared temporary folder, unless TMPDIR names one: the app bundler lists every folder
+# above an app, and a crowded one adds seconds to each rebuild, past the two seconds an edit has to reach the page.
+SCRATCH="${TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}}"
+mkdir -p "$SCRATCH"
+HOST_HOME="$(mktemp -d "$SCRATCH/apps-e2e.XXXXXX")"
 HOME_DIR="$HOST_HOME/.hundredfold-apps"
 NODE_BIN="$(command -v node)"
 
