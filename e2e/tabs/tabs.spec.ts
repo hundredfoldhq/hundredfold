@@ -354,6 +354,8 @@ test('the Notes section lists notes in the sidebar, which resizes and keeps its 
   await handle.focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(async () => (await column.boundingBox())!.width).toBeGreaterThan(before)
+  // The column eases to its new width: read it once that transition has finished, not part-way there.
+  await column.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
   const widened = (await column.boundingBox())!.width
   await page.reload({ waitUntil: 'networkidle' })
   await expect.poll(async () => (await column.boundingBox())!.width).toBe(widened)
