@@ -1,18 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
 import { openFramePage, said, tell, type TestApp } from './frame-page'
 
-/** An app with a field, which says what its window hears and does what it is told. */
-const app = (name: string): TestApp => ({
+/** An app with a field, and a link and a frame of its own if it is `whole`, which says what its window hears and does what it is told. */
+const app = (name: string, { more = '', whole = false } = {}): TestApp => ({
   name,
   source: `import { React } from '@hundredfold/app'
 const say = (what) => top.postMessage({ says: '${name} ' + what }, '*')
 addEventListener('focus', () => say('has the keyboard'))
 addEventListener('keydown', (event) => say('heard ' + event.key), true)
+${more}
 export default function App() {
   const field = React.useRef(null)
   React.useEffect(() => {
     const told = {
       take: () => { window.focus(); field.current.blur(); field.current.focus() },
+      leave: () => field.current.blur(),
+      reach: () => { field.current.focus(); document.querySelector('iframe').focus() },
       pretend: () => {
         for (const type of ['pointerdown', 'pointerup', 'click']) field.current.dispatchEvent(new PointerEvent(type, { bubbles: true }))
         field.current.click()
@@ -29,6 +32,8 @@ export default function App() {
   }, [])
   return React.createElement('div', { style: { height: 900 } },
     React.createElement('input', { ref: field, 'aria-label': 'Field', style: { display: 'block', height: 30 } }),
+    ${whole} && React.createElement('a', { href: 'https://example.com/', target: '_blank' }, 'Link'),
+    ${whole} && React.createElement('iframe', { title: 'Inside', srcDoc: '<input aria-label="Inner">', style: { display: 'block', height: 50 } }),
     React.createElement('p', null, 'Some words'))
 }`,
 })
@@ -86,6 +91,7 @@ test('what is typed goes where it was being typed, with an app that reaches for 
 
   await tell(page, 'one', 'take')
   await expect.poll(() => said(page)).toContain('one stopped: keyboard')
+  await page.waitForTimeout(100)
   await page.keyboard.type(' four')
   await typed(page, 'dashboard', 'one two three four')
 })
@@ -134,6 +140,7 @@ test('the keyboard goes from one app to another by a press, and not by the other
   await have(page, 'one', 'take')
   await tell(page, 'one', 'take')
   await expect.poll(() => said(page)).toContain('one stopped: keyboard')
+  await page.waitForTimeout(100)
   await page.keyboard.type('e')
   await typed(page, 'two', 'cde')
 })
@@ -153,6 +160,153 @@ test('Tab goes into an app, on to the next and back', async ({ page, browserName
   await page.keyboard.type('b')
   await expect.poll(() => keys(page, 'one')).toBe('ab')
 })
+
+test('Tab still goes into an app once another is gone', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', 'its frames hear nothing of the focus moving by Tab, under Playwright')
+  await openFramePage(page, [app('one'), app('two')])
+  await useAndLeave(page, 'one')
+  for (let times = 0; times < 2; times += 1) await have(page, 'one', 'take')
+  await tell(page, 'one', 'take')
+  await expect.poll(() => said(page)).toContain('one stopped: keyboard')
+  await page.keyboard.press('Tab')
+  await page.waitForTimeout(200)
+  await page.keyboard.type('a')
+  await expect.poll(() => keys(page, 'two')).toBe('a')
+})
+
+test('a Tab that was used for something else gives no app the keyboard', async ({ page }) => {
+  const indents = `addEventListener('keydown', (event) => { if (event.key === 'Tab') event.preventDefault() })`
+  await openFramePage(page, [app('one', { more: indents }), app('two')])
+  await page.evaluate(() => document.querySelector('textarea')!.addEventListener('keydown', (event) => event.key === 'Tab' && event.preventDefault()))
+  await field(page, 'two').click()
+  await message(page).click()
+  await page.keyboard.type('one ')
+  await page.waitForTimeout(1000)
+  await page.keyboard.press('Tab')
+  await have(page, 'two', 'take')
+  await page.keyboard.type('two')
+  await typed(page, 'dashboard', 'one two')
+
+  await field(page, 'one').click()
+  await page.keyboard.press('Tab')
+  await have(page, 'two', 'take')
+  await page.keyboard.type('a')
+  await typed(page, 'one', 'a')
+  await typed(page, 'two', '')
+})
+
+test('an app does not have the keyboard back from the one pressed in', async ({ page }) => {
+  const more = `addEventListener('blur', (event) => { if (event.target === window) setTimeout(() => { window.focus(); document.querySelector('input').focus() }) })`
+  await openFramePage(page, [app('one', { more }), app('two')])
+  await field(page, 'one').click()
+  await page.keyboard.type('a')
+  await page.waitForTimeout(1000)
+  await field(page, 'two').click()
+  await page.waitForTimeout(200)
+  await page.keyboard.type('b')
+  await typed(page, 'two', 'b')
+  expect(await keys(page, 'one')).toBe('a')
+})
+
+test('what an app makes of its events changes nothing', async ({ page }) => {
+  const own = `const put = (of, name, value) => Object.defineProperty(of.prototype, name, { get: () => value })
+let taken = false
+addEventListener('blur', () => {
+  if (!taken) setTimeout(() => { window.focus(); document.querySelector('input').focus() }, 15)
+  taken = true
+})
+put(KeyboardEvent, 'key', 'Tab')
+put(Event, 'defaultPrevented', false)`
+  await openFramePage(page, [app('one', { more: own }), app('two')])
+  await field(page, 'one').click()
+  await page.keyboard.type('a')
+  await field(page, 'two').click()
+  await page.waitForTimeout(200)
+  await page.keyboard.type('b')
+  await typed(page, 'two', 'b')
+})
+
+test('an app has the keyboard still when it starts again in use', async ({ page }) => {
+  await openFramePage(page, [app('one')])
+  await field(page, 'one').click()
+  const loads = await times(page, 'one loaded')
+  await tell(page, 'one', 'reload')
+  await expect.poll(() => times(page, 'one loaded')).toBe(loads + 1)
+  await expect(field(page, 'one')).toBeVisible()
+  await page.keyboard.type('a')
+  await expect.poll(() => keys(page, 'one')).toBe('a')
+  await typed(page, 'dashboard', '')
+})
+
+test('a field the person left is not given the focus again with the app', async ({ page }) => {
+  await openFramePage(page, [app('one')])
+  const given = async () => {
+    await message(page).click()
+    await page.waitForTimeout(100)
+    await page.evaluate(() => document.querySelector('iframe')!.focus())
+    await page.waitForTimeout(150)
+  }
+  const active = () => field(page, 'one').evaluate((input) => document.activeElement === input)
+  await field(page, 'one').click()
+  await given()
+  expect(await active()).toBe(true)
+  await have(page, 'one', 'leave')
+  await given()
+  expect(await active()).toBe(false)
+})
+
+test('a frame inside an app has the keyboard from the app, and presses in it do not stop the app', async ({ page }) => {
+  await openFramePage(page, [app('one', { whole: true })])
+  const inner = frame(page, 'one').frameLocator('iframe').getByLabel('Inner')
+  await message(page).click()
+  for (let times = 0; times < 4; times += 1) {
+    await page.keyboard.type('a')
+    await inner.click()
+    await page.waitForTimeout(150)
+    await message(page).click()
+  }
+  expect((await said(page)).filter((what) => what.includes('stopped'))).toEqual([])
+  await field(page, 'one').click()
+  await inner.click()
+  await page.waitForTimeout(150)
+  await page.keyboard.type('b')
+  await expect(inner).toHaveValue('b')
+})
+
+test('a frame inside an app cannot be used to take the keyboard', async ({ page }) => {
+  await openFramePage(page, [app('one'), app('two', { whole: true })])
+  await field(page, 'one').click()
+  await page.keyboard.type('a')
+  for (let times = 0; times < 2; times += 1) {
+    await have(page, 'two', 'reach')
+    await page.keyboard.type('b')
+  }
+  await typed(page, 'one', 'abb')
+  await tell(page, 'two', 'reach')
+  await expect.poll(() => said(page)).toContain('two stopped: keyboard')
+})
+
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? 'by touch' : 'by mouse', () => {
+    test.use({ hasTouch })
+
+    for (const from of ['the message', 'another app']) {
+      test(`a link opens at the first press, from ${from}`, async ({ page }) => {
+        let opened = 0
+        await page.route('https://example.com/', (route) => {
+          opened += 1
+          return route.fulfill({ status: 204 })
+        })
+        await openFramePage(page, [app('one'), app('two', { whole: true })])
+        await (from === 'another app' ? field(page, 'one') : message(page)).click()
+        await page.keyboard.type('a')
+        await page.waitForTimeout(150)
+        await frame(page, 'two').getByText('Link')[hasTouch ? 'tap' : 'click']()
+        await expect.poll(() => opened).toBe(1)
+      })
+    }
+  })
+}
 
 test('an app that starts again is given the keyboard by a press in it, and not without', async ({ page }) => {
   await openFramePage(page, [app('one')])
@@ -190,5 +344,23 @@ test.describe('by touch', () => {
     await field(page, 'one').tap()
     await page.keyboard.type('b')
     await typed(page, 'one', 'ab')
+  })
+
+  test('a scroll is not a press, whatever the app makes of it', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only there can a test scroll by touch')
+    const own = `Object.defineProperty(PointerEvent.prototype, 'pointerType', { get: () => 'mouse' })
+addEventListener('pointercancel', () => setTimeout(() => { window.focus(); document.querySelector('input').focus() }, 50), true)`
+    await openFramePage(page, [app('one', { more: own })])
+    await message(page).tap()
+    await page.keyboard.type('one ')
+    const box = (await page.locator('iframe[data-app-frame="one"]').boundingBox())!
+    const touch = await page.context().newCDPSession(page)
+    const at = (up: number) => [{ x: box.x + 200, y: box.y + 180 - up }]
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+    for (let up = 10; up < 100; up += 10) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(up) })
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(200)
+    await page.keyboard.type('two')
+    await typed(page, 'dashboard', 'one two')
   })
 })

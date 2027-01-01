@@ -54,6 +54,7 @@ const FUNCTION_NAME = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u
 
 const MAX_SOCKETS = 4
 const MAX_EVENT_TYPES = 50
+const PRESS_HEARD_MS = 50
 
 /** A string that goes into an address as one segment: encoding it leaves `.` and `..` able to climb out. */
 function segment(value: unknown): string {
@@ -196,6 +197,15 @@ function listenersFor(post: Send) {
   }
 }
 
+/** What only a click or a key in the frame may do. The browser can bring the asking before word of the press that led to it. */
+function forThePerson(deps: BrokerDeps, act: () => void): void {
+  const ifTheirs = () => {
+    if (deps.focused() && deps.activated()) act()
+  }
+  if (deps.focused()) ifTheirs()
+  else setTimeout(ifTheirs, PRESS_HEARD_MS)
+}
+
 /** The messages that ask the dashboard to do something in itself. */
 function dashboardMessages(deps: BrokerDeps): Record<string, (message: Message) => void> {
   return {
@@ -205,14 +215,18 @@ function dashboardMessages(deps: BrokerDeps): Record<string, (message: Message) 
       if (deps.claimNavigation()) deps.navigate(path)
     },
     open: (message) => {
-      if (!deps.focused() || !deps.activated()) return
       const url = webAddress(message.url, deps.gatewayOrigin())
-      if (deps.claimOpen()) deps.openExternal(url)
-      else deps.notify({ title: 'One link at a time', description: 'Wait a few seconds, then click it again.', level: 'info' })
+      forThePerson(deps, () => {
+        if (deps.claimOpen()) deps.openExternal(url)
+        else deps.notify({ title: 'One link at a time', description: 'Wait a few seconds, then click it again.', level: 'info' })
+      })
     },
     key: (message) => {
       const pressed = dashboardKey(message)
-      if (pressed && deps.focused() && deps.activated() && deps.claimKey(pressed.changes)) deps.pressKey(pressed.key)
+      if (!pressed) return
+      forThePerson(deps, () => {
+        if (deps.claimKey(pressed.changes)) deps.pressKey(pressed.key)
+      })
     },
     storage: (message) => deps.store(storageChange(message.change)),
     loaded: () => deps.onLoaded(),

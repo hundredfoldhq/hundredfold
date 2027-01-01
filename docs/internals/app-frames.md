@@ -89,12 +89,19 @@ that is for nothing else:
 | `press` | a mouse or pen goes down, or a finger is lifted or held for a menu. A scroll is not a press |
 | `came` | the frame has the keyboard |
 | `left` | it has it no longer |
-| `tabbed` | the same, by Tab |
+| `tabbed` | the same, by Tab. A Tab the app used, to indent, is not one |
+| `inner`, `innerUsed` | asked by the dashboard: a frame inside this one has the keyboard, and was perhaps just pressed in |
 
-The script starts before any app code, reports only what the browser itself raised, and keeps that port to itself. A press gives its
-frame a focus that comes within a second of it, before or after, unless the person has been back in the dashboard since. Such a press is
-also replayed on the `<iframe>` element, so its pane comes forward and open menus shut. It is replayed without a place, as no real
-press is ever heard there, so a gesture that reads where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+The script starts before any app code, reports only what the browser itself raised, reads that as the browser has it, and keeps that port
+to itself. A press gives its frame a focus that comes within a second of it, before or after, unless the person has been back in the
+dashboard since. What only a press may do, such as opening a link, waits a moment for word of one: the two come by different ports, in
+either order. An app that starts again while it is in use keeps the keyboard.
+
+A press is also replayed on the `<iframe>` element, so its pane comes forward and open menus shut. It is replayed without a place, as no
+real press is ever heard there, so a gesture that reads where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+
+**A press in a frame inside an app's page does not give the app the keyboard.** No browser tells the page of
+one. Pressed in first, the app has the keyboard, and a frame inside it has it from there, as a field would. Such presses count toward taking the app down only as they do with nothing being typed.
 
 A frame that takes the focus a third time in ten seconds while something is being typed is taken down, with a notice naming the app.
 With nothing being typed that is the twenty-first time: a touch that turns into a scroll may move the focus a few times and be
