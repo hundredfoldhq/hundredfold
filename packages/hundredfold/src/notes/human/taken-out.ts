@@ -45,8 +45,16 @@ export interface Taken {
 export type Deletes = Map<number, { clock: number; len: number }[]>
 
 /** An update's list of deletions, each client's ranges in order and apart: a page's answer to a sync lists thousands. */
+/** `update` decoded, once for all that reads it: a large one is not decoded for each question asked of it. */
+const read = new WeakMap<Uint8Array, ReturnType<typeof Y.decodeUpdate>>()
+export function decodedOnce(update: Uint8Array): ReturnType<typeof Y.decodeUpdate> {
+  let decoded = read.get(update)
+  if (!decoded) read.set(update, (decoded = Y.decodeUpdate(update)))
+  return decoded
+}
+
 export function deletesIn(update: Uint8Array): Deletes {
-  const listed = Y.decodeUpdate(update).ds.clients as Deletes
+  const listed = decodedOnce(update).ds.clients as Deletes
   const sorted: Deletes = new Map()
   for (const [client, ranges] of listed) {
     const apart: { clock: number; len: number }[] = []

@@ -30,7 +30,6 @@ import {
   childList,
   childRefs,
   flavourOf,
-  indexFor,
   parentsOf,
   type Blocks,
   type ChildRef,
@@ -126,11 +125,11 @@ function placed(blocks: Blocks, parents: Map<string, string[]>, child: string): 
 function wouldBreak(blocks: Blocks, { blocks: altered, lists }: Before): boolean {
   const parents = parentsAfter(blocks, lists)
   const goes = new Set(altered.filter((block) => !block.was).map((block) => block.id))
-  const back = altered.filter((block) => block.was && !block.now).map((block) => block.id)
+  const back = new Set(altered.filter((block) => block.was && !block.now).map((block) => block.id))
   const listed = lists.flatMap(({ made, gone }) => [...made.map(([child]) => child), ...gone.map((one) => one.child)])
   // A block the change made may have been listed by others, and must then stay.
   return [...back, ...goes, ...listed].some((id) => {
-    const there = back.includes(id) || (blocks.has(id) && !goes.has(id))
+    const there = back.has(id) || (blocks.has(id) && !goes.has(id))
     return there ? !placed(blocks, parents, id) : !!parents.get(id)?.length
   })
 }
@@ -301,16 +300,42 @@ function recreate({ id, was }: Altered, to: Writing): void {
   linkCopies(block, to.blocks.get(id), (from, fresh) => addCopy(to.stated.copies, from, fresh))
 }
 
+/** A child reference as `relist` holds it while it fills the list. */
+interface Listed extends ChildRef {
+  key: string
+  /** The change made it, so it comes out at the end and says nothing of where anything stood. */
+  mine: boolean
+}
+
+/**
+ * The place of one that `is`, looked for outwards from `from`. What is listed again mostly stands by what was listed
+ * just before it, so this keeps a long list from being gone through once for each of its entries.
+ */
+function near(refs: Listed[], from: number, is: (ref: Listed) => boolean): number {
+  for (let step = 0; from - step >= 0 || from + step < refs.length; step++) {
+    if (from - step >= 0 && from - step < refs.length && is(refs[from - step])) return from - step
+    if (from + step < refs.length && is(refs[from + step])) return from + step
+  }
+  return -1
+}
+
 /**
  * Where to list `entry` again, by the rule both ways keep: after the nearest earlier sibling it had that is
- * there, else before the nearest later one, else first or last as it was. `mine` are the references the change
- * made, which say nothing of where anything stood. For one person alone the nearest earlier sibling is the one
- * that stood directly before, which has stayed or is back already, so that each lands exactly.
+ * there, else before the nearest later one, else first or last as it was. For one person alone the nearest earlier
+ * sibling is the one that stood directly before, which has stayed or is back already, so that each lands exactly.
+ * `there` holds the children of every reference that is not the change's.
  */
-function placeAgain(refs: ChildRef[], entry: Unlisted, mine: Set<string>): number {
-  const others = refs.flatMap((ref, at) => (mine.has(unitKey(ref.ref)) ? [] : [{ child: ref.child, at }]))
-  const index = indexFor(others.map((other) => other.child), entry)
-  return index < others.length ? others[index].at : refs.length
+function placeAgain(refs: Listed[], there: Set<string>, entry: Unlisted, from: number): number {
+  const at = (sibling: string): number => near(refs, from, (ref) => !ref.mine && ref.child === sibling)
+  const past = (index: number): number => {
+    while (index < refs.length && refs[index].mine) index++
+    return index
+  }
+  const prev = entry.prev.find((sibling) => there.has(sibling))
+  if (prev !== undefined) return past(at(prev) + 1)
+  const next = entry.next.find((sibling) => there.has(sibling))
+  if (next !== undefined) return at(next)
+  return entry.prev.length === 0 ? past(0) : refs.length
 }
 
 /** Lists again what the change took out, and takes out the references it made. */
@@ -318,20 +343,31 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   const list = childList(to.blocks, parent)
   if (!list) return
   const mine = new Set(made.map((one) => unitKey(to.follow(refOf(one)))))
+  const listed = ({ child, ref }: ChildRef): Listed => {
+    const key = unitKey(ref)
+    return { child, ref, key, mine: mine.has(key) }
+  }
+  const refs = childRefs(list).map(listed)
+  const there = new Set(refs.flatMap((ref) => (ref.mine ? [] : [ref.child])))
+  const standing = new Set(refs.flatMap((ref) => (ref.mine ? [ref.key] : [])))
+  let last = 0
   const again = (entry: Unlisted, index: number): void => {
-    addCopy(to.stated.copies, entry.ref, addRef(to.blocks, parent, entry.child, index))
+    const ref = addRef(to.blocks, parent, entry.child, index)
+    addCopy(to.stated.copies, entry.ref, ref)
+    refs.splice(index, 0, listed({ child: entry.child, ref }))
+    there.add(entry.child)
+    last = index
   }
   // First those with a reference in their place, as a change of kind and the editor's own undo leave: they go
   // there, whatever is beside them by now.
   const rest = gone.filter((entry) => {
     const taken = entry.at ? unitKey(to.follow(entry.at)) : ""
-    const at = mine.has(taken) ? childRefs(list).findIndex((ref) => unitKey(ref.ref) === taken) : -1
+    const at = standing.has(taken) ? near(refs, last, (ref) => ref.key === taken) : -1
     if (at >= 0) again(entry, at)
     return at < 0
   })
-  for (const entry of rest) again(entry, placeAgain(childRefs(list), entry, mine))
-  const refs = childRefs(list)
-  const stay = new Set(refs.flatMap((entry, i) => (mine.has(unitKey(entry.ref)) ? [] : [i])))
+  for (const entry of rest) again(entry, placeAgain(refs, there, entry, last))
+  const stay = new Set(refs.flatMap((entry, i) => (entry.mine ? [] : [i])))
   takeOut(list as unknown as Sequence, refs.length, stay)
 }
 

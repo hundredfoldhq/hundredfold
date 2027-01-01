@@ -7,7 +7,7 @@
  */
 import * as Y from "yjs"
 import type { AppliedUpdate, Part, Seen } from "./helper-protocol.js"
-import { ChangeRecorder } from "./change-record.js"
+import { ChangeRecorder, NotRecorded } from "./change-record.js"
 import type { Copy, Span } from "./change-types.js"
 import { applyUpdate } from "./live-apply.js"
 import {
@@ -17,7 +17,7 @@ import { addedIsSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } fr
 import type { AfterUpdate, Aftermath, Author, Recorded, Refusal, Unplaced, Written } from "./live-types.js"
 import { searchText, type SearchText } from "./live-words.js"
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
-import { takenOut, type Taken } from "./taken-out.js"
+import { decodedOnce, takenOut, type Taken } from "./taken-out.js"
 
 /** What a note's words may grow to. The whole document as it is stored, settings and all, has its own bound. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
@@ -172,7 +172,7 @@ function leftOver(doc: Y.Doc): Refusal | undefined {
   return [...doc.share.keys()].some((name) => name !== "blocks") ? "id" : undefined
 }
 
-const namesDeletions = (update: Uint8Array): boolean => Y.decodeUpdate(update).ds.clients.size > 0
+const namesDeletions = (update: Uint8Array): boolean => decodedOnce(update).ds.clients.size > 0
 
 /** Nothing for what is not an update, or is past the bounds. */
 function decode(update: Uint8Array): Decoded | undefined {
@@ -330,12 +330,11 @@ export class NoteDoc {
       const own = first
       first = false
       if (late.failed) return
-      late.failed = true
-      this.guard("Recording an update for words that arrive late", () => {
-        if (own) late.taken = takenOut(tr, update)
+      this.record(late, "Recording an update for words that arrive late", () => {
+        // The list of deletions is the same in what `late` holds, which is decoded once for the whole step.
+        if (own) late.taken = takenOut(tr, late.update)
         const options: RecordOptions = { oneAction: own && marked, unseen: own ? late.taken.unseen : undefined }
         late.recorder.add(tr, options)
-        late.failed = false
       })
     })
   }
@@ -349,12 +348,25 @@ export class NoteDoc {
     return integrate(this.doc, update, decoded, (tr) => {
       const options: RecordOptions = { copied: first ? copied : [] }
       first = false
-      if (late.failed) return
-      late.failed = true
-      this.guard("Recording words that arrived late", () => {
-        late.recorder.add(tr, options)
-        late.failed = false
-      })
+      if (!late.failed) this.record(late, "Recording words that arrived late", () => late.recorder.add(tr, options))
+    })
+  }
+
+  /**
+   * Gives the recorder one transaction. A fault gives up the step for late words. A change that is not recorded keeps
+   * that step, which then reads an empty record of it: what arrives for what it moved is reported, and is still its
+   * typist's.
+   */
+  private record(late: Late, what: string, work: () => void): void {
+    late.failed = true
+    this.guard(what, () => {
+      try {
+        work()
+      } catch (error) {
+        if (!(error instanceof NotRecorded)) throw error
+        this.log(`A change to note ${this.id} was not recorded: ${error.message}`)
+      }
+      late.failed = false
     })
   }
 
@@ -467,7 +479,7 @@ export class NoteDoc {
     by: Author, added: Span[], late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
   ): void {
     const { update, taken, recorder } = late
-    const records = (): Recorded[] => [{ by, record: recorder.record() }]
+    const records = (): Recorded[] => [{ by, record: recorder.standing() }]
     const aftermath: Aftermath | undefined = afterUpdate(
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return

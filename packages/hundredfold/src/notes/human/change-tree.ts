@@ -118,7 +118,10 @@ export function addRef(blocks: Blocks, parent: string, child: string, index?: nu
   const list = childList(blocks, parent) as Y.Array<string>
   const at = index ?? list.length
   list.insert(at, [child])
-  return childRefs(list)[at].ref
+  // One entry, written by this document, so its id is the last the document has given out. Reading the list for it
+  // would take a long list's length squared where many are listed.
+  const doc = blocks.doc as Y.Doc
+  return [doc.clientID, Y.getState(doc.store, doc.clientID) - 1]
 }
 
 /**

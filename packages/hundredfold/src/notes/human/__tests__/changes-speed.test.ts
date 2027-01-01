@@ -6,6 +6,7 @@
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { ChangeRecorder, type ChangeRecord } from "../changes.js"
+import { UNLIMITED } from "../change-record.js"
 import { newAfter } from "../change-shape.js"
 import { parentsRead, placeOf, type ChildRef } from "../change-tree.js"
 import { Places } from "../forward-places.js"
@@ -63,7 +64,8 @@ function take(doc: Y.Doc, gone: string[]): void {
 
 /** The record of the transactions `works`, and the CPU time the recorder took over them. */
 function record(doc: Y.Doc, ...works: (() => void)[]): { record: ChangeRecord; ms: number } {
-  const recorder = new ChangeRecorder()
+  // Far past what one change is recorded at: this is about how long the recorder takes where it does go on.
+  const recorder = new ChangeRecorder(undefined, UNLIMITED)
   let ms = 0
   const listen = (tr: Y.Transaction) => {
     const from = cpu()

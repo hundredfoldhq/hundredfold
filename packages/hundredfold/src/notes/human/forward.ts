@@ -46,7 +46,7 @@ import { IdRanges } from "./id-ranges.js"
 import { isPlainId } from "./live-refs.js"
 import type { Aftermath, Arrived, Author, Recorded, Unplaced } from "./live-types.js"
 import { stranded, type Authors } from "./stranded.js"
-import { deletesIn, hasId, inText, unitsOfItem, type Deletes, type Marks, type Unit } from "./taken-out.js"
+import { decodedOnce, deletesIn, hasId, inText, unitsOfItem, type Deletes, type Marks, type Unit } from "./taken-out.js"
 
 /** The parts of `item` that are among the units the update added. */
 function addedUnits(item: Y.Item, added: Span[], deletes: Deletes): Unit[] {
@@ -112,7 +112,7 @@ function arrivedUnits(places: Places, update: Uint8Array, added: Span[], deletes
     for (const unit of addedUnits(struct, added, deletes)) units.set(unitKey(unit.id), unit)
   }
   const here: Y.Item[] = []
-  for (const struct of Y.decodeUpdate(update).structs) {
+  for (const struct of decodedOnce(update).structs) {
     // Deleted content still links a chain.
     if (!(struct instanceof Y.Item) || !(inText(struct.content) || struct.content instanceof Y.ContentDeleted)) continue
     if (inPlace(places, struct)) here.push(struct)
