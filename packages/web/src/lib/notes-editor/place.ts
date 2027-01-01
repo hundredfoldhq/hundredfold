@@ -1,0 +1,67 @@
+/**
+ * Where typing goes. A screen asks for the caret before it takes an editor away, or notes where the words were
+ * clicked while there was none, and has the next editor type there.
+ */
+import { TextSelection } from '@blocksuite/affine/std'
+import type { BlockStdScope } from '@blocksuite/affine/std'
+
+/** A block and how far into its text, or a point on the screen. */
+export type NotePlace = { block: string; index: number } | { x: number; y: number }
+
+interface InlineRoot extends HTMLElement {
+  inlineEditor?: { toInlineRange(range: Range): { index: number } | null }
+}
+
+export function caretPlace(std: BlockStdScope): NotePlace | undefined {
+  const at = std.selection.find(TextSelection)
+  return at ? { block: at.from.blockId, index: at.from.index + at.from.length } : undefined
+}
+
+const textOf = (std: BlockStdScope, block: string) => std.store.getBlock(block)?.model.text
+
+/** The text nearest a point, for a click beside the words or between two lines. */
+function nearest(host: HTMLElement, y: number): InlineRoot | undefined {
+  const away = (element: Element) => {
+    const { top, bottom } = element.getBoundingClientRect()
+    return Math.max(top - y, y - bottom, 0)
+  }
+  return [...host.querySelectorAll<InlineRoot>('rich-text')].sort((a, b) => away(a) - away(b))[0]
+}
+
+function rangeAt(x: number, y: number): Range | null {
+  const position = document.caretPositionFromPoint?.(x, y)
+  if (!position) return document.caretRangeFromPoint?.(x, y) ?? null
+  const range = document.createRange()
+  range.setStart(position.offsetNode, position.offset)
+  return range
+}
+
+/** The text a point is in, and how far into it. */
+function clickedAt(host: HTMLElement, x: number, y: number): { text: InlineRoot; index: number } | undefined {
+  const range = rangeAt(x, y)
+  const element = range?.startContainer.parentElement
+  const text = element && host.contains(element) ? element.closest<InlineRoot>('rich-text') : null
+  const index = range && text?.inlineEditor?.toInlineRange(range)?.index
+  return text && typeof index === 'number' ? { text, index } : undefined
+}
+
+function atPoint(std: BlockStdScope, host: HTMLElement, { x, y }: { x: number; y: number }) {
+  const clicked = clickedAt(host, x, y)
+  const text = clicked?.text ?? nearest(host, y)
+  const block = text?.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+  return block ? { block, index: clicked?.index ?? textOf(std, block)?.length ?? 0 } : undefined
+}
+
+/** Puts the caret at a place and types `words` there. False where the place has no text to take them. */
+export function typeAt(std: BlockStdScope, host: HTMLElement, place: NotePlace, words: string): boolean {
+  const found = 'block' in place ? place : atPoint(std, host, place)
+  const text = found && textOf(std, found.block)
+  if (!found || !text || std.store.readonly) return false
+  const index = Math.min(found.index, text.length)
+  if (words) std.store.transact(() => text.insert(words, index))
+  // Now, so that no key pressed before the editor has drawn its caret is taken for one of the app's shortcuts.
+  host.querySelector<HTMLElement>('affine-page-root')?.focus({ preventScroll: true })
+  const at = { blockId: found.block, index: index + words.length, length: 0 }
+  std.selection.setGroup('note', [std.selection.create(TextSelection, { from: at, to: null })])
+  return true
+}

@@ -20,6 +20,7 @@ import { forgetImageProxy } from './outside'
 import { keepPastedAddresses } from './pasted-address'
 import { tellOfSlash } from './phone-keys'
 import { copyAndCut } from './copy-fallback'
+import { caretPlace, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
 import { useHeldStyles } from './styles/registry'
 import { openWorkspace } from './workspace'
@@ -55,6 +56,10 @@ export interface NoteEditor {
   onHistory(listener: () => void): () => void
   /** Renames the note, as one step of the history. A read-only note keeps its title. */
   setTitle(title: string): void
+  /** Where the caret is, for an editor that replaces this one. */
+  place(): NotePlace | undefined
+  /** Puts the caret at a place and types `words` there. False where nothing there takes text. */
+  typeAt(place: NotePlace, words: string): boolean
   /** Writes a word still being composed into the note, ahead of the page being left. */
   finish(): void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
@@ -223,6 +228,13 @@ function openNote(options: NoteEditorOptions) {
   return workspace
 }
 
+function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean): Pick<NoteEditor, 'place' | 'typeAt'> {
+  return {
+    place: () => (mounted() ? caretPlace(std) : undefined),
+    typeAt: (place, words) => mounted() && typeAt(std, host, place, words),
+  }
+}
+
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
@@ -255,6 +267,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   return {
     ...history,
     setTitle: (title) => { if (mounted) retitle(store, title) },
+    ...placeOf(std, host, () => mounted),
     finish: () => writeComposed(options.doc),
     unmount() {
       if (!mounted) return

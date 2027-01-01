@@ -27,7 +27,7 @@ export interface SessionView {
 }
 
 /** The note is loaded afresh after these: the document here cannot be written from again. */
-const AFRESH = new Set<LinkEnd>(["refused", "large", "read-only", "replaced"])
+export const AFRESH = new Set<LinkEnd>(["refused", "large", "read-only", "replaced"])
 /** After these the reader may not have the note, so nothing of it is held. */
 const FORGET = new Set<LinkEnd>(["denied", "deleted", "signed-out"])
 

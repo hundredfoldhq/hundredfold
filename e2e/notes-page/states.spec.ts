@@ -73,9 +73,12 @@ for (const [where, viewport] of [['wide', DESKTOP], ['narrow', PHONE]] as const)
     test('a change that is too large is not kept, and is offered back', async ({ browser }) => {
       const { page, gateway, done } = await openNote(browser, { viewport })
       gateway.live.refuses = { type: 'refused', why: 'large' }
-      await typeAtEnd(page, ' Overflowing')
+      await note(page).getByText('Ask about the water butt.').click()
+      await page.keyboard.press('End')
+      // As a paste is: one change, refused whole.
+      await page.keyboard.insertText(' Overflowing')
       await expect(note(page).getByText('larger than a note may be', { exact: false })).toBeVisible()
-      await expect(offers(page)).toContainText('O')
+      await expect(offers(page)).toContainText('Overflowing')
       await expect(note(page)).toHaveAttribute('data-note-ready', 'true')
       await picture(page, 'too-large')
       await offers(page).getByRole('button', { name: 'Dismiss' }).first().click()

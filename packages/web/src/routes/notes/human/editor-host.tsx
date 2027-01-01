@@ -1,6 +1,6 @@
 // The editor, in the place of the first drawing once it has drawn the note itself.
-import { useEffect, useRef, useState } from "react"
-import { loadNoteEditor, type NoteEditor, type NoteEditorOptions } from "@/lib/notes-editor"
+import { useLayoutEffect, useRef, useState } from "react"
+import { loadNoteEditor, type NoteEditor, type NoteEditorOptions, type NotePlace } from "@/lib/notes-editor"
 
 /** Whether the editor has drawn the note's blocks. */
 const drawn = (host: HTMLElement): boolean => host.querySelector("affine-note, affine-page-root [data-block-id]") !== null
@@ -20,21 +20,25 @@ const scroller = (host: HTMLElement | null) => host?.querySelector<HTMLElement>(
 export interface EditorHostProps extends Omit<NoteEditorOptions, "mode"> {
   /** Told of the editor while it stands, and of null when it is taken away. */
   onEditor(editor: NoteEditor | null): void
+  /** The editor is going while the caret is in it. */
+  onLeaving(place: NotePlace): void
   /** Where the first drawing was scrolled to. */
   scrolledTo(): number
-  onDrawn(): void
+  /** Told of the editor once it has drawn the note. */
+  onDrawn(editor: NoteEditor): void
   onFailed(): void
 }
 
-export function EditorHost({ doc, readOnly, dark, files, header, onUnplaced, onEditor, scrolledTo, onDrawn, onFailed }: EditorHostProps) {
+export function EditorHost({ doc, readOnly, dark, files, header, onUnplaced, onEditor, onLeaving, scrolledTo, onDrawn, onFailed }: EditorHostProps) {
   const element = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
   // Kept over a mount that replaces another, as when the right to edit changes: the reader stays where they were.
   const at = useRef<number | undefined>(undefined)
-  const calls = useRef({ onEditor, scrolledTo, onDrawn, onFailed, onUnplaced })
-  calls.current = { onEditor, scrolledTo, onDrawn, onFailed, onUnplaced }
+  const calls = useRef({ onEditor, onLeaving, scrolledTo, onDrawn, onFailed, onUnplaced })
+  calls.current = { onEditor, onLeaving, scrolledTo, onDrawn, onFailed, onUnplaced }
 
-  useEffect(() => {
+  // Torn down before the page is redrawn, while the caret can still be asked for.
+  useLayoutEffect(() => {
     let editor: NoteEditor | undefined
     let stop = () => {}
     let gone = false
@@ -46,7 +50,7 @@ export function EditorHost({ doc, readOnly, dark, files, header, onUnplaced, onE
         const view = scroller(host)
         if (view) view.scrollTop = at.current ?? calls.current.scrolledTo()
         setShown(true)
-        calls.current.onDrawn()
+        calls.current.onDrawn(editor!)
       })
       calls.current.onEditor(editor)
     }).catch(() => calls.current.onFailed())
@@ -55,10 +59,9 @@ export function EditorHost({ doc, readOnly, dark, files, header, onUnplaced, onE
       stop()
       at.current = scroller(element.current)?.scrollTop ?? at.current
       calls.current.onEditor(null)
-      const host = element.current
-      const focused = host?.contains(document.activeElement)
+      const place = element.current?.contains(document.activeElement) ? editor?.place() : undefined
+      if (place) calls.current.onLeaving(place)
       editor?.unmount()
-      if (focused) host!.closest<HTMLElement>("[data-note-body]")?.focus({ preventScroll: true })
     }
   }, [doc, readOnly, dark, files, header])
 

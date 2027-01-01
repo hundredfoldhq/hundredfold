@@ -1,6 +1,6 @@
 // A person's note in its own tab (specs/025-notes-canvas, contracts/screens.md "A human note"): its words first, from an
 // ordinary request, then the editor in the same place.
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from "react"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react"
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
@@ -23,9 +23,10 @@ import { NoteMessages, savingLine } from "./messages"
 import { NoteOffers } from "./offers"
 import { useInternetPictures } from "./pictures"
 import type { LinkEnd } from "@/lib/notes-live/link"
-import type { NoteSession, SessionView } from "./session"
+import { AFRESH, type NoteSession, type SessionView } from "./session"
 import { holdNote } from "./sessions"
 import { NoteTitle, useDocTitle } from "./title"
+import { useWaiting, WaitingWords, type Waiting } from "./waiting"
 import { NOTE_COLUMN, NoteWords } from "./words"
 
 const NOT_AVAILABLE = "This note is not available."
@@ -150,7 +151,14 @@ function where(data: OpenedNote | undefined): string {
   return ["My notes", ...data.note.folder.split("/").filter(Boolean)].join(" / ")
 }
 
-function Bar({ view, data, editor, waiting }: { view: SessionView; data: OpenedNote | undefined; editor: NoteEditor | null; waiting: number }) {
+interface BarProps {
+  data: OpenedNote | undefined
+  editor: NoteEditor | null
+  /** What is said of saving, or of the editor still being got ready. */
+  status: string
+}
+
+function Bar({ data, editor, status }: BarProps) {
   const { stacked } = useNotesShell()
   const shell = useShellSection()
   const navigate = useNavigate()
@@ -162,7 +170,7 @@ function Bar({ view, data, editor, waiting }: { view: SessionView; data: OpenedN
         </Button>
       )}
       <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
-      <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{savingLine(view.link, waiting)}</span>
+      <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{status}</span>
       {/* Who else is here (T037). */}
       <div data-note-presence />
       <NoteUndoRedo editor={editor} />
@@ -178,7 +186,8 @@ function useFinishing(session: NoteSession, editor: NoteEditor | null): void {
 /** True once the editor has something to draw and may be asked to. */
 const editable = (view: SessionView): boolean => view.link.synced && view.link.end !== "new-app"
 
-const readOnlyIn = ({ link }: SessionView): boolean => link.edit === false || link.status === "ended"
+/** An end the note is loaded afresh from passes in a moment, and the editor is left as it is until then. */
+const readOnlyIn = ({ link }: SessionView): boolean => link.edit === false || (link.status === "ended" && !(link.end && AFRESH.has(link.end)))
 
 /** The editor over one document, and how far it has got. */
 function useEditor(session: NoteSession, view: SessionView) {
@@ -186,11 +195,15 @@ function useEditor(session: NoteSession, view: SessionView) {
   // By document: an editor mounted anew over the same one, as when the right to edit changes, is no first drawing.
   const [drawnDoc, setDrawnDoc] = useState<SessionView["doc"]>()
   const [failed, setFailed] = useState(false)
+  const [standing, setStanding] = useState<NoteEditor | null>(null)
   useFinishing(session, editor)
   const drawn = drawnDoc === view.doc
   const live = editable(view) && !failed
+  const closed = failed || readOnlyIn(view)
+  // Drawn now, and not merely standing: what may be typed into.
+  const ready = editor && standing === editor && !closed ? editor : null
   return {
-    editor, setEditor, setDrawnDoc, failed, setFailed, drawn, live,
+    editor, setEditor, setDrawnDoc, setStanding, failed, setFailed, drawn, live, closed, ready,
     /** The one to write with, where something may be written. */
     write: drawn && !readOnlyIn(view) ? editor : null,
   }
@@ -212,6 +225,7 @@ interface BodyProps {
   view: SessionView
   data: OpenedNote | undefined
   state: ReturnType<typeof useEditor>
+  waiting: Waiting
   onKeep(): void
 }
 
@@ -254,8 +268,16 @@ function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string
   )
 }
 
+/** A click in the words while there is no editor to take it. */
+function clickedWords(state: BodyProps["state"], waiting: Waiting, scrolled: number) {
+  return (event: MouseEvent) => {
+    if (state.ready || state.closed || (event.target as Element).closest("a, input, button, textarea")) return
+    waiting.start({ x: event.clientX, y: event.clientY }, scrolled)
+  }
+}
+
 function Body(props: BodyProps) {
-  const { session, view, data, state, onKeep } = props
+  const { session, view, data, state, waiting, onKeep } = props
   const { live, drawn } = state
   const dark = useIsDark()
   const pictures = useInternetPictures()
@@ -275,16 +297,20 @@ function Body(props: BodyProps) {
           files={session.files}
           header={header}
           onUnplaced={session.unplaced}
-          onEditor={state.setEditor}
+          onEditor={(editor) => { state.setEditor(editor); if (!editor) state.setStanding(null) }}
+          onLeaving={waiting.start}
           scrolledTo={() => words.current?.scrollTop ?? 0}
-          onDrawn={() => state.setDrawnDoc(view.doc)}
+          onDrawn={(editor) => { state.setDrawnDoc(view.doc); state.setStanding(editor) }}
           onFailed={() => state.setFailed(true)}
         />
       )}
       {live && createPortal(field, header)}
       {!(live && drawn) && (
-        <FirstDraw at={words} markdown={data?.markdown ?? ""} title={live ? <div className="pl-[9px]"><NoteTitle value={title} /></div> : field} />
+        <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
+          <FirstDraw at={words} markdown={data?.markdown ?? ""} title={live ? <div className="pl-[9px]"><NoteTitle value={title} /></div> : field} />
+        </div>
       )}
+      <WaitingWords {...waiting} />
     </div>
   )
 }
@@ -294,11 +320,13 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const state = useEditor(session, view)
   // Typing in a note keeps its tab, as sending in a chat does.
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
+  const waiting = useWaiting(state.ready, state.closed, session.unplaced)
+  const gettingReady = waiting.active && !state.ready
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar view={view} data={data} editor={state.drawn ? state.editor : null} waiting={session.files.waiting} />
+      <Bar data={data} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
-      <Body session={session} view={view} data={data} state={state} onKeep={keep} />
+      <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
     </div>
   )
 }

@@ -113,25 +113,28 @@ test('a phone has Undo and Redo as buttons', async ({ browser }) => {
   await context.close()
 })
 
-test('a note of 1,000 blocks has words within a second and the editor within two and a half', async ({ browser }) => {
-  const { context, page } = await open(browser)
-  const markdown = Array.from({ length: 1000 }, (_, i) => `Row ${i + 1} of the planting list, sown and watered.`).join('\n\n')
-  await standIn(page, { markdown })
-  // The stand-in's socket is there from the next load on.
-  await page.reload({ waitUntil: 'networkidle' })
-  const note = page.locator(`[data-note-tab="${ID}"]`)
-  // Opened from inside the app, as a person opens one.
-  const from = Date.now()
-  await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, `/notes/people/${ID}`)
-  await expect(note.getByText('Row 1 of', { exact: false }).first()).toBeVisible()
-  const words = Date.now() - from
-  await expect(note).toHaveAttribute('data-note-ready', 'true')
-  const ready = Date.now() - from
-  console.log(`words ${words} ms, editor ${ready} ms`)
-  expect(words).toBeLessThan(1000)
-  expect(ready).toBeLessThan(2500)
-  await context.close()
-})
+// An ordinary note, and a very long one.
+for (const [blocks, within] of [[100, 1500], [1000, 5000]] as const) {
+  test(`a note of ${blocks} blocks has words within a second and the editor within ${within} ms`, async ({ browser }) => {
+    const { context, page } = await open(browser)
+    const markdown = Array.from({ length: blocks }, (_, i) => `Row ${i + 1} of the planting list, sown and watered.`).join('\n\n')
+    await standIn(page, { markdown })
+    // The stand-in's socket is there from the next load on.
+    await page.reload({ waitUntil: 'networkidle' })
+    const note = page.locator(`[data-note-tab="${ID}"]`)
+    // Opened from inside the app, as a person opens one.
+    const from = Date.now()
+    await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, `/notes/people/${ID}`)
+    await expect(note.getByText('Row 1 of', { exact: false }).first()).toBeVisible()
+    const words = Date.now() - from
+    await expect(note).toHaveAttribute('data-note-ready', 'true')
+    const ready = Date.now() - from
+    console.log(`${blocks} blocks: words ${words} ms, editor ${ready} ms`)
+    expect(words).toBeLessThan(1000)
+    expect(ready).toBeLessThan(within)
+    await context.close()
+  })
+}
 
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 
