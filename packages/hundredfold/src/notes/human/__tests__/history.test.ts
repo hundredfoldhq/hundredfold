@@ -178,6 +178,28 @@ describe("what a change is", () => {
     expect(change).toMatchObject({ by: "scribe", sessionId: "session-1", endedAt: expect.any(String) })
     expect(recordsOf(change.id)).toBe(1)
   })
+  it("says of an edit that all it did was take out, and of no other", async () => {
+    const { note, page } = await fresh()
+    const edit = [
+      type("hello brave new world"),
+      erase(5, 6),
+      (doc: Y.Doc) => textOf(doc, "first").format(0, 5, { bold: true }),
+      (doc: Y.Doc) => addParagraph(doc, "second", "another line"),
+      (doc: Y.Doc) => doc.transact(() => {
+        blocks(doc).delete("second")
+        children(doc, "note").delete(1, 1)
+      }),
+    ]
+    for (const one of edit) {
+      await say(note, page, one)
+      await pass(6 * MINUTE)
+    }
+    await say(note, page, erase(0, 2), type("and typed"))
+    await pass(6 * MINUTE)
+    await say(note, page, erase(0, 1), (doc) => textOf(doc, "first").format(0, 2, { italic: true }))
+    await pass(250)
+    expect(edits(note).map((change) => change.removedOnly ?? false)).toEqual([false, true, false, false, true, false, false])
+  })
 })
 
 describe("taking a change back", () => {
