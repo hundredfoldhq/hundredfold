@@ -35,10 +35,15 @@ export function keepSeen(account: string, note: string, change: string): void {
 /** An agent's own change that is still in effect. */
 const counts = (change: NoteChange): boolean => change.agent && change.kind === "edit" && change.undoneBy === null
 
-/** The agents' changes after the last one seen, oldest first. */
+/**
+ * The agents' changes after the last one seen, oldest first. What an agent did before a restore that still stands is
+ * not counted: the restore took the note back past it.
+ */
 export function unseen(changes: readonly NoteChange[], seen: string | undefined, now: number): NoteChange[] {
   const at = changes.findIndex((change) => change.id === seen)
-  const after = at >= 0 ? changes.slice(at + 1) : changes.filter((change) => now - Date.parse(change.startedAt) < FRESH_MS)
+  const restored = changes.findLastIndex((change) => change.kind === "restore" && change.undoneBy === null)
+  const from = Math.max(at, restored) + 1
+  const after = at >= 0 ? changes.slice(from) : changes.slice(from).filter((change) => now - Date.parse(change.startedAt) < FRESH_MS)
   return after.filter(counts)
 }
 
@@ -69,6 +74,8 @@ export interface Touched {
   /** Lines that are there, as the note orders them. */
   lines: string[]
   removed: number
+  /** Lines that are gone, where it cannot be told whether the agent or somebody else took them out. */
+  gone: number
   /** Something was changed that is no line: the title, or the canvas. */
   other: "title" | "canvas" | null
 }
@@ -88,23 +95,47 @@ export function inOrder(doc: Y.Doc): string[] {
   return order
 }
 
-export function touched(doc: Y.Doc, changes: readonly NoteChange[]): Touched {
-  const blocks = doc.getMap<Block>("blocks")
-  const ids = new Set(changes.flatMap((change) => change.blocks))
-  const flavours = new Set([...ids].map((id) => blocks.get(id)?.get("sys:flavour")))
-  const lines = inOrder(doc).filter((id) => ids.has(id) && !FRAMES.has(blocks.get(id)!.get("sys:flavour") as string))
-  const removed = [...ids].filter((id) => !blocks.has(id)).length
-  const other = flavours.has("affine:surface") ? "canvas" : flavours.has("affine:page") ? "title" : null
-  return { lines, removed, other }
+/**
+ * Who took out a block that is gone: the agent, somebody else, or either. A change says which blocks it altered and not
+ * when, so one of somebody else's that was still open as the agent saved may have done it before or after.
+ */
+function takenBy(block: string, agents: NoteChange, all: readonly NoteChange[]): "agent" | "other" | "either" {
+  const others = all.filter((one) => (!one.agent || one.by !== agents.by) && one.blocks.includes(block))
+  if (others.some((one) => one.startedAt > agents.startedAt)) return "other"
+  return others.some((one) => one.endedAt === null || one.endedAt >= agents.startedAt) ? "either" : "agent"
 }
+
+/** What `changes`, of one agent, did to the note as it now is. `all` is the whole history, and `order` the note's blocks. */
+export function touched(doc: Y.Doc, changes: readonly NoteChange[], all: readonly NoteChange[], order: readonly string[]): Touched {
+  const blocks = doc.getMap<Block>("blocks")
+  const flavour = (id: string) => blocks.get(id)?.get("sys:flavour") as string | undefined
+  // By block, the last of the changes that names it.
+  const named = new Map(changes.flatMap((change) => change.blocks.map((block) => [block, change] as const)))
+  const lines = order.filter((id) => named.has(id) && !FRAMES.has(flavour(id)!))
+  const taken = [...named].filter(([id]) => !blocks.has(id)).map(([id, change]) => takenBy(id, change, all))
+  const flavours = new Set([...named.keys()].map(flavour))
+  const other = flavours.has("affine:surface") ? "canvas" : flavours.has("affine:page") ? "title" : null
+  return { lines, removed: taken.filter((by) => by === "agent").length, gone: taken.filter((by) => by === "either").length, other }
+}
+
+/** False where nothing is left to tell of: what it did, somebody else has since taken out. */
+export const anything = ({ lines, removed, gone, other }: Touched): boolean => lines.length + removed + gone > 0 || other !== null
 
 const lines = (count: number) => `${count} ${count === 1 ? "line" : "lines"}`
 
+/** "1 line it touched is gone", or the whole of what is said where that is all. */
+function goneLine(gone: number, said: string): string {
+  const are = gone === 1 ? "is" : "are"
+  if (!said) return `touched ${lines(gone)} that ${are} gone`
+  return `${said}. ${gone} ${gone === 1 ? "line" : "lines"} it touched ${are} gone`
+}
+
 /** "changed 3 lines, removed 1". */
-export function did({ lines: changed, removed, other }: Touched): string {
+export function did({ lines: changed, removed, gone, other }: Touched): string {
   const parts = [changed.length && `changed ${lines(changed.length)}`, removed && `removed ${changed.length ? removed : lines(removed)}`].filter(Boolean)
-  if (parts.length) return parts.join(", ")
-  return other ? `changed the ${other}` : "changed the note"
+  const said = parts.join(", ") || (other ? `changed the ${other}` : "")
+  if (gone) return goneLine(gone, said)
+  return said || "changed the note"
 }
 
 const selector = (note: string, id: string) => `[data-note-tab="${CSS.escape(note)}"] .human-note [data-block-id="${CSS.escape(id)}"]`

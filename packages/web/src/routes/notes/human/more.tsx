@@ -13,6 +13,9 @@ import { HUMAN_NOTES_KEY } from "../people"
 import type { HumanNote } from "../types"
 import { deleteNote, letAgentBack, moveNote, setNoteAccess } from "./api"
 
+/** What a stop holds for agents whose chats have no name. */
+const UNNAMED_AGENT = "@unnamed"
+
 function useChange() {
   const client = useQueryClient()
   return useMutation({
@@ -54,7 +57,8 @@ function MoveDialog({ folder, onMove, onClose }: { folder: string; onMove(folder
  */
 export function NoteMore({ note, stopped }: { note: HumanNote; stopped: ReadonlyArray<{ employee: string }> }) {
   const member = useMember()
-  const name = useEmployeeNamer()
+  const named = useEmployeeNamer()
+  const name = (employee: string) => (employee === UNNAMED_AGENT ? "unnamed agents" : named(employee))
   const change = useChange()
   const [moving, setMoving] = useState(false)
   const owner = note.role === "owner"

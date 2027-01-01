@@ -9,7 +9,7 @@ export interface Outcome {
   stopped?: { why: string; version: string | null }
   /** Said of what was taken back and is not as it was. */
   notes: string[]
-  /** A version was restored instead: the change that made, and when the version is from. */
+  /** A version was restored instead, and that can still be taken back: the change it made, and the version's time. */
   restored?: { changeId: string | null; at: string }
   /** What was asked to be taken back was that restore. */
   ofRestore?: true
@@ -58,8 +58,9 @@ export async function takeBack(note: string, changes: ReadonlyArray<Pick<NoteCha
 export const versionTime = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
 export function outcomeLine({ taken, total, stopped, restored, ofRestore }: Outcome): string {
-  if (restored) return `The note was restored to how it was at ${versionTime(restored.at)}.`
   if (ofRestore) return stopped ? "The restore was not taken back." : "The restore was taken back."
+  // With nothing taken back since, it is the restore that is being told of.
+  if (restored && !total) return `The note was restored to how it was at ${versionTime(restored.at)}.`
   if (!stopped) return total === 1 ? "The change was taken back." : `All ${total} changes were taken back.`
   return total === 1 ? "The change was not taken back." : `Took back ${taken.length} of ${total} changes.`
 }

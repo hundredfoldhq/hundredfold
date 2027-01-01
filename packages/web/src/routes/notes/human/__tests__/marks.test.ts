@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import type { NoteChange } from "../api"
-import { byAgent, did, keepSeen, lastSeen, markStyles, runStarts, SEEN_MOST, seenUpTo, touched, unseen } from "../marks"
+import { anything, byAgent, did, inOrder, keepSeen, lastSeen, markStyles, runStarts, SEEN_MOST, seenUpTo, touched, unseen } from "../marks"
 
 const NOW = Date.parse("2030-03-02T12:00:00.000Z")
 
@@ -53,6 +53,12 @@ describe("which changes are new", () => {
     expect(ids(unseen([old, change("a")], "gone", NOW))).toEqual(["a"])
   })
 
+  it("is nothing from before a restore that stands", () => {
+    const restore = change("r", { agent: false, by: "Ada Fox", kind: "restore" })
+    expect(ids(unseen([change("a"), restore, change("b")], undefined, NOW))).toEqual(["b"])
+    expect(ids(unseen([change("a"), { ...restore, undoneBy: "u" }, change("b")], undefined, NOW))).toEqual(["a", "b"])
+  })
+
   it("remembers no further than the first change still to be seen", () => {
     expect(seenUpTo(changes, new Set())).toBe("c")
     expect(seenUpTo(changes, new Set(["c"]))).toBe("made")
@@ -65,18 +71,39 @@ describe("which changes are new", () => {
   })
 })
 
+const of = (changes: NoteChange[], all: NoteChange[] = changes) => {
+  const doc = note()
+  return touched(doc, changes, all, inOrder(doc))
+}
+
 describe("what was changed", () => {
   it("counts the lines that are there, in the order of the note, and those that are not", () => {
-    const found = touched(note(), [change("a", { blocks: ["card", "three", "gone"] }), change("b", { blocks: ["one", "three"] })])
-    expect(found).toEqual({ lines: ["one", "three"], removed: 1, other: null })
+    const found = of([change("a", { blocks: ["card", "three", "gone"] }), change("b", { blocks: ["one", "three"] })])
+    expect(found).toEqual({ lines: ["one", "three"], removed: 1, gone: 0, other: null })
     expect(did(found)).toBe("changed 2 lines, removed 1")
   })
 
   it("says so of a title, the canvas, and removals alone", () => {
-    expect(did(touched(note(), [change("a", { blocks: ["page"] })]))).toBe("changed the title")
-    expect(did(touched(note(), [change("a", { blocks: ["surface"] })]))).toBe("changed the canvas")
-    expect(did(touched(note(), [change("a", { blocks: ["x"] })]))).toBe("removed 1 line")
-    expect(did(touched(note(), [change("a", { blocks: ["one"] })]))).toBe("changed 1 line")
+    expect(did(of([change("a", { blocks: ["page"] })]))).toBe("changed the title")
+    expect(did(of([change("a", { blocks: ["surface"] })]))).toBe("changed the canvas")
+    expect(did(of([change("a", { blocks: ["x"] })]))).toBe("removed 1 line")
+    expect(did(of([change("a", { blocks: ["one"] })]))).toBe("changed 1 line")
+  })
+
+  it("does not lay somebody else's removal on the agent", () => {
+    const mine = change("a", { blocks: ["x", "card"] })
+    const person = (more: Partial<NoteChange>) => change("p", { agent: false, by: "Ada Fox", blocks: ["x"], ...more })
+    // Taken out by a change begun after the agent's.
+    const after = of([mine], [mine, person({ startedAt: "2030-03-02T11:30:00.000Z", endedAt: null })])
+    expect(after).toMatchObject({ removed: 0, gone: 0 })
+    expect(anything(after)).toBe(false)
+    // By one that was open across it, either may have.
+    const across = of([mine], [person({ startedAt: "2030-03-02T10:59:00.000Z", endedAt: null }), mine])
+    expect(across).toMatchObject({ removed: 0, gone: 1 })
+    expect(did(across)).toBe("touched 1 line that is gone")
+    // One that was over before it cannot have.
+    expect(of([mine], [person({ startedAt: "2030-03-02T09:00:00.000Z", endedAt: "2030-03-02T09:05:00.000Z" }), mine])).toMatchObject({ removed: 1, gone: 0 })
+    expect(did(of([change("a", { blocks: ["one", "x"] })], [person({ startedAt: "2030-03-02T10:59:00.000Z", endedAt: null }), change("a", { blocks: ["one", "x"] })]))).toBe("changed 1 line. 1 line it touched is gone")
   })
 
   it("puts the agent's picture beside the first of each run", () => {

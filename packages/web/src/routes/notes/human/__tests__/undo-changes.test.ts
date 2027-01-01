@@ -46,7 +46,7 @@ describe("taking back what a notice counted", () => {
     const base = { taken: [], total: 1, notes: [] }
     expect(outcomeLine({ ...base, taken: ["a"] })).toBe("The change was taken back.")
     expect(outcomeLine({ ...base, total: 3, taken: ["a"], stopped: { why: "no", version: null } })).toBe("Took back 1 of 3 changes.")
-    expect(outcomeLine({ ...base, restored: { changeId: "r", at: "2030-03-02T11:00:00.000Z" } })).toMatch(/restored to how it was at .*2030/)
+    expect(outcomeLine({ ...base, total: 0, restored: { changeId: "r", at: "2030-03-02T11:00:00.000Z" } })).toMatch(/restored to how it was at .*2030/)
     expect(outcomeLine({ ...base, ofRestore: true })).toBe("The restore was taken back.")
     expect(outcomeLine({ ...base, ofRestore: true, stopped: { why: "no", version: null } })).toBe("The restore was not taken back.")
   })

@@ -39,47 +39,57 @@ interface Taking {
   total: number
 }
 
+/** What came of the last thing asked, and the agent's changes that were known then. */
+type Held = Outcome & { had: readonly string[] }
+
+/** True where the agent has saved since: that is told of in the outcome's place, and can be acted on. */
+const since = (outcome: Held, waiting: WaitingChanges | undefined): boolean =>
+  !!waiting?.changes.some((change) => !outcome.had.includes(change.id))
+
+const without = <T,>(record: Record<string, T>, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
+
 /** What has been asked of each agent's changes, and what came of it. */
 function useUndo(id: string, state: AgentChangesState) {
   const client = useQueryClient()
   const [taking, setTaking] = useState<Record<string, Taking>>({})
-  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
-  const busy = useRef(false)
-  const without = <T,>(record: Record<string, T>, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
-  const undo = async ({ agent, changes }: WaitingChanges) => {
-    // One at a time: each change is taken back from the note the one before it left.
-    if (busy.current) return
-    busy.current = true
-    setOutcomes((was) => without(was, agent))
-    const outcome = await takeBack(id, changes, (step, total) => setTaking((was) => ({ ...was, [agent]: { step, total } })))
-    busy.current = false
-    setTaking((was) => without(was, agent))
-    setOutcomes((was) => ({ ...was, [agent]: outcome }))
-    state.close(outcome.taken)
+  const [outcomes, setOutcomes] = useState<Record<string, Held>>({})
+  const [busy, setBusy] = useState(false)
+  const held = useRef(false)
+  // One at a time: each is done to the note the one before it left.
+  const alone = async (work: () => Promise<void>) => {
+    if (held.current) return
+    held.current = true
+    setBusy(true)
+    await work()
+    held.current = false
+    setBusy(false)
     void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
   }
+  const keep = (agent: string, outcome: Outcome) => setOutcomes((was) => ({ ...was, [agent]: { ...outcome, had: state.known(agent) } }))
+  const undo = ({ agent, changes }: WaitingChanges) => alone(async () => {
+    // A restore that can still be taken back stays so.
+    const restored = outcomes[agent]?.restored
+    const outcome = await takeBack(id, changes, (step, total) => setTaking((was) => ({ ...was, [agent]: { step, total } })))
+    setTaking((was) => without(was, agent))
+    keep(agent, { ...outcome, restored })
+    state.close(outcome.taken)
+  })
   /** The way back where a change could not be taken back: the version from before it. */
-  const restore = async (agent: string, version: string, at: string) => {
-    if (busy.current) return
-    busy.current = true
+  const restore = (agent: string, version: string, at: string) => alone(async () => {
     try {
       const { changeId } = await restoreVersion(id, version)
-      setOutcomes((was) => ({ ...was, [agent]: { taken: [], total: 0, notes: [], restored: { changeId, at } } }))
+      keep(agent, { taken: [], total: 0, notes: [], restored: { changeId, at } })
     } catch {
       raiseNotice({ key: "note-restore", level: "error", title: "The version was not restored. Try again." })
     }
-    busy.current = false
-    void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
-  }
-  const unrestore = async (agent: string, changeId: string) => {
-    if (busy.current) return
-    busy.current = true
-    const outcome = await takeBack(id, [{ id: changeId }], () => {})
-    busy.current = false
-    setOutcomes((was) => ({ ...was, [agent]: { ...outcome, ofRestore: true } }))
-    void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
-  }
-  return { taking, outcomes, undo, restore, unrestore, forget: (agent: string) => setOutcomes((was) => without(was, agent)), busy: Object.keys(taking).length > 0 }
+  })
+  const unrestore = (agent: string) => alone(async () => {
+    const restored = outcomes[agent]?.restored
+    if (!restored?.changeId) return
+    const outcome = await takeBack(id, [{ id: restored.changeId }], () => {})
+    keep(agent, { ...outcome, ofRestore: true, restored: outcome.stopped ? restored : undefined })
+  })
+  return { taking, outcomes, undo, restore, unrestore, forget: (agent: string) => setOutcomes((was) => without(was, agent)), busy }
 }
 
 function useStopping(id: string, name: (agent: string) => string) {
@@ -177,27 +187,37 @@ function Actions(props: NoticeProps & { waiting: WaitingChanges }) {
 interface SaidProps {
   name: string
   taking: Taking | undefined
-  outcome: Outcome | undefined
+  outcome: Held | undefined
   waiting: WaitingChanges | undefined
 }
 
 function said({ name, taking, outcome, waiting }: SaidProps): string {
   if (taking) return `Taking back ${taking.step} of ${taking.total}…`
-  if (outcome) return [outcomeLine(outcome), outcome.stopped?.why, ...outcome.notes].filter(Boolean).join(" ")
+  if (outcome && !since(outcome, waiting)) return [outcomeLine(outcome), outcome.stopped?.why, ...outcome.notes].filter(Boolean).join(" ")
   return waiting ? `${name} ${did(waiting.touched)}` : ""
+}
+
+/** The two ways back beside Undo: to the version from before a refused change, and from that restore again. */
+function Back({ id, agent, undo, canEdit, waiting }: NoticeProps) {
+  const outcome = undo.outcomes[agent]
+  if (!canEdit || !outcome) return null
+  if (outcome.restored?.changeId) {
+    return <Button variant="ghost" size="sm" className="ml-auto" disabled={undo.busy} onClick={() => void undo.unrestore(agent)}>Take back the restore</Button>
+  }
+  const version = since(outcome, waiting) ? null : outcome.stopped?.version
+  return version ? <Restore id={id} version={version} onRestore={(at) => void undo.restore(agent, version, at)} /> : null
 }
 
 /** What can be done once nothing is being taken back. */
 function Ways(props: NoticeProps) {
-  const { id, agent, undo, canEdit, waiting } = props
+  const { agent, undo, waiting } = props
   const outcome = undo.outcomes[agent]
-  const restored = outcome?.restored?.changeId
-  const version = outcome?.stopped?.version
-  if (restored) return canEdit ? <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void undo.unrestore(agent, restored)}>Take back the restore</Button> : null
+  // After a restore there is nothing to act on until the agent saves again.
+  const acting = waiting && (!outcome?.restored || since(outcome, waiting))
   return (
     <>
-      {waiting && <Actions {...props} waiting={waiting} />}
-      {canEdit && version && <Restore id={id} version={version} onRestore={(at) => void undo.restore(agent, version, at)} />}
+      {acting && <Actions {...props} waiting={waiting} />}
+      <Back {...props} />
     </>
   )
 }

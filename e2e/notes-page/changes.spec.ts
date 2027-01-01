@@ -132,6 +132,12 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await expect(words(page)).not.toContainText('Hire the urn.')
   await expect(words(page)).toContainText('Order the chairs.')
   await shot(page, 'changes-undone')
+  // Saved to again with that still on screen: the new change is told of, not the old undo.
+  await add('Air the room.')
+  await expect(notice(page)).toContainText('Release agent changed 1 line')
+  await expect(tabOf(page).locator('[data-note-agent-said]')).toHaveText('Release agent changed 1 line')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(notice(page)).toContainText('The change was taken back.')
   await notice(page).getByRole('button', { name: 'Close' }).click()
 
   // A refusal part way through several, with a version to go back to: the refusal is made up here, the version and the
@@ -163,6 +169,18 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await expect(notice(page)).toContainText('The note was restored to how it was at')
   await expect(words(page)).not.toContainText('Test the microphone.')
   await shot(page, 'changes-restored')
+  // Saved to after the restore, the agent is told of again, and the restore can still be taken back.
+  await add('Sweep the floor.')
+  await expect(notice(page)).toContainText('Release agent changed 1 line')
+  await expect(notice(page).getByRole('button', { name: 'Undo' })).toBeVisible()
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(notice(page)).toContainText('The change was taken back.')
+
+  // A take-back of the restore that fails can be tried again.
+  await page.route('**/api/human-notes/*/changes/*/undo', (request) => request.fulfill({ status: 503, json: { error: 'The note is busy. Try again.' } }))
+  await notice(page).getByRole('button', { name: 'Take back the restore' }).click()
+  await expect(notice(page)).toContainText('The restore was not taken back. The note is busy.')
+  await page.unroute('**/api/human-notes/*/changes/*/undo')
   await notice(page).getByRole('button', { name: 'Take back the restore' }).click()
   await expect(notice(page)).toContainText('The restore was taken back.')
   await expect(tabOf(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Launch list')
@@ -201,5 +219,39 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
 
   agent.stop()
   expect(first.errors).toEqual([])
+  await first.context.close()
+})
+
+test('lines below the screen keep their marks until they have been looked at', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  employ(first.chat)
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await ready(page)
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Long list')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Start here.')
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  const address = new URL(page.url()).pathname
+  const note = `people/${address.split('/').at(-1)}.md`
+  const agent = noteTools(first.chat)
+  await agent.start()
+  const read = await agent.call('read_note', { path: note })
+  const lines = Array.from({ length: 60 }, (_, index) => `Item ${index + 1}.`)
+  const saved = await agent.call('update_note', { path: note, expectedRevision: JSON.parse(read.text).note.revision, append: lines.join('\n\n') })
+  expect(saved.refused, saved.text).toBe(false)
+  await expect(notice(page)).toContainText('changed 60 lines')
+  await expect.poll(() => marked(page)).toHaveLength(60)
+  // Those on the screen go; the ones below it do not, and nothing is remembered as seen.
+  await expect.poll(async () => (await marked(page)).includes('Item 1.'), { timeout: 40_000 }).toBe(false)
+  expect(await marked(page)).toContain('Item 60.')
+  await page.reload({ waitUntil: 'networkidle' })
+  await ready(page)
+  await expect(notice(page)).toContainText('changed 60 lines')
+  await expect.poll(() => marked(page)).toContain('Item 60.')
+  agent.stop()
   await first.context.close()
 })
