@@ -14,14 +14,15 @@ import type { Stated } from "./change-record.js"
 import {
   addCopy,
   build,
+  formatTexts,
   insertTexts,
   linkStretches,
   live,
-  bare,
   markOn,
   snapshot,
   unitKey,
   units,
+  type Formatting,
   type Sequence,
 } from "./change-values.js"
 import {
@@ -271,12 +272,14 @@ function formatting(want: Attributes, now: Attributes): Attributes {
 /** Formats what stayed as it was formatted, neighbours that need the same together. */
 function reformat(text: Y.Text, want: Wanted[]): void {
   const changes = [...units(text, live)].map((unit, i) => formatting(want[i].attributes, unit.attributes))
+  const stretches: Formatting[] = []
   for (let i = 0; i < changes.length; ) {
     let end = i + 1
     while (end < changes.length && isDeepStrictEqual(changes[end], changes[i])) end++
-    if (Object.keys(changes[i]).length) text.format(i, end - i, bare(changes[i]))
+    if (Object.keys(changes[i]).length) stretches.push({ at: i, length: end - i, attributes: changes[i] })
     i = end
   }
+  formatTexts(text, stretches)
 }
 
 function putUnits(seq: Sequence, runs: PriorRun[], to: Writing): void {

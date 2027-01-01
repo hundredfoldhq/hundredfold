@@ -14,6 +14,7 @@ import { forwardLate } from "../forward.js"
 import { Engine } from "../helper-engine.js"
 import type { Answer, ToHelper } from "../helper-protocol.js"
 import type { Author, Recorded, Unplaced } from "../live-types.js"
+import { restoreState } from "../restore.js"
 import { addBlock, addParagraph, blocks, children, elements, textOf, writeStart } from "./live-world.js"
 
 const ANN: Author = { person: "user:1" }
@@ -320,7 +321,7 @@ describe("what the estimate of an undo counts", () => {
   }
 
   it("counts formatting to be put back", () => {
-    const marks = many(20_000, (i) => ({ spans: [[1, i * 50, 50] as [number, number, number]], key: "bold", before: null, after: true }))
+    const marks = many(13_000, (i) => ({ spans: [[1, i * 50, 50] as [number, number, number]], key: "bold", before: null, after: true }))
     refused({ steps: [step({ marks })] })
   })
 
@@ -373,6 +374,31 @@ describe("a change too large to take back", () => {
       made.slice(1).forEach((id, i) => children(doc, made[i]).push([id]))
     }).close()
     refused(doc, record, "p0")
+  })
+
+  it("is refused once words it could have put back as they were are in the note again", () => {
+    const doc = noteOf(1, () => `hello${"x".repeat(200_000)}`)
+    const version = Y.encodeStateAsUpdate(doc)
+    const record = recording(doc, () => textOf(doc, "p0").delete(5, 200_000)).close()
+    // A restore brings the words back, and they are then moved to a paragraph of their own.
+    const stated: ReturnType<typeof restoreState> = { copies: [], replaced: [] }
+    const restorer = new ChangeRecorder(stated)
+    const listen = (tr: Y.Transaction): void => restorer.add(tr)
+    doc.on("afterTransaction", listen)
+    doc.transact(() => void stated.copies.push(...restoreState(doc, version).copies))
+    doc.off("afterTransaction", listen)
+    const moved = recording(doc, () => {
+      const tail = textOf(doc, "p0").toString().slice(5)
+      textOf(doc, "p0").delete(5, tail.length)
+      addParagraph(doc, "n", tail)
+    }).close()
+    const later = [restorer.close(), moved]
+
+    // Small enough to put back as it was, which is not how words already back are dealt with.
+    expect(() => refuseLarge(record, later)).not.toThrow()
+    const state = Y.encodeStateAsUpdate(doc)
+    expect(() => undoChange(doc, record, later, {})).toThrow(UndoTooLarge)
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(state)
   })
 
   it("is refused for thousands of scattered letters of one text, once it is not simply put back", () => {

@@ -540,7 +540,7 @@ describe("what may refuse", () => {
   it("takes nothing that adds to a note that takes long to load, from a page or from code", async () => {
     const { id, note } = await fresh()
     await live.close()
-    live = testNotes(db, { takes: (message) => (message.kind === "load" ? CPU_ALLOWANCE_MS * 0.6 : 0) }, started)
+    live = testNotes(db, { takes: (message) => (message.kind === "load" ? 4_100 : 0) }, started)
     const again = live.open(id)
     const { page } = await connect(again)
     expect(await page.send(again, type("more "))).toEqual([{ refused: "large" }])

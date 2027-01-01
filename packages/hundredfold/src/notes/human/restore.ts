@@ -9,7 +9,7 @@ import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { Attributes, Copy, Snap } from "./change-types.js"
 import {
-  addCopy, bare, build, insertText, linkCopies, live, markOn, snapshot, unitKey, units, unitsIn, type Sequence,
+  addCopy, build, formatTexts, insertText, linkCopies, live, markOn, snapshot, unitKey, units, unitsIn, type Formatting, type Sequence,
 } from "./change-values.js"
 import { applyUpdate } from "./live-apply.js"
 
@@ -122,12 +122,14 @@ function formatting(want: Attributes, now: Attributes): Attributes {
 /** Formats every unit as it was, neighbours that need the same together. */
 function reformat(text: Y.Text, want: Wanted): void {
   const changes = [...units(text, live)].map((unit, i) => formatting(want[i].attributes, unit.attributes))
+  const stretches: Formatting[] = []
   for (let from = 0; from < changes.length;) {
     let to = from + 1
     while (to < changes.length && isDeepStrictEqual(changes[to], changes[from])) to++
-    if (Object.keys(changes[from]).length) text.format(from, to - from, bare(changes[from]))
+    if (Object.keys(changes[from]).length) stretches.push({ at: from, length: to - from, attributes: changes[from] })
     from = to
   }
+  formatTexts(text, stretches)
 }
 
 function intoSequence(seq: Sequence, snap: SequenceSnap, copies: Copy[]): void {
