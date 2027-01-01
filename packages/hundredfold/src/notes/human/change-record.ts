@@ -426,7 +426,12 @@ export class ChangeRecorder {
 
   /** The change as it stands, which may still be being made. */
   record(): ChangeRecord {
-    return structuredClone(this.closed ?? this.asItStands())
+    return structuredClone(this.standing())
+  }
+
+  /** The record as it stands, not copied: it shares what this holds, so it is read at once and not altered. */
+  standing(): ChangeRecord {
+    return this.closed ?? this.asItStands()
   }
 
   /** The record, still sharing what this holds. */
@@ -446,11 +451,6 @@ export class ChangeRecorder {
     if (this.gone.length) record.gone = this.gone
     if (this.carried.length) record.carried = this.carried
     if (this.stated) record.stated = true
-  }
-
-  /** The record as it stands, not copied: it shares what this holds, so it is read at once and not altered. */
-  peek(): ChangeRecord {
-    return this.closed ?? this.asItStands()
   }
 
   /**

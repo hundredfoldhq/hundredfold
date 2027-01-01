@@ -144,7 +144,7 @@ class OfUpdate implements Recorder {
 
   /** This update is over, and the change may not be: its record, to be read at once. */
   close(): ChangeRecord {
-    return this.part ? this.part.close() : this.change.peek()
+    return this.part ? this.part.close() : this.change.standing()
   }
 }
 
