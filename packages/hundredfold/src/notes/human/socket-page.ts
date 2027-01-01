@@ -13,17 +13,13 @@ import {
 } from "../../shared/gateway-events.js"
 import { logger } from "../../shared/logger.js"
 import type { Applied, Author, Listener, LiveNote, LiveNotes, Refusal, Unplaced } from "./live-types.js"
+import type { Load } from "./socket-load.js"
 import { answerFrame, askFrame, readSync, updateFrame } from "./socket-frames.js"
 import type { Presence, Present } from "./socket-presence.js"
 import { Receipts, type Receipt } from "./socket-receipts.js"
 import { BUSY_CLOSE, standingOf, type Judging, type Standing } from "./socket-standing.js"
 import type { Who } from "./socket-who.js"
 
-/** What one connection may have sent and not been answered, before it is read no further. */
-const MAX_UNANSWERED_BYTES = 16 * 1024 * 1024
-const MAX_UNANSWERED = 256
-/** A page this far behind in reading is let go: it connects again and is sent the note as it then is. */
-export const MAX_UNSENT_BYTES = 32 * 1024 * 1024
 /**
  * How long a close waits for the last `saved`: as long as a page waits for one before it gives the connection up itself
  * and keeps its words, so that none is told to offer back what is still being applied. Less where access is gone, which
@@ -32,9 +28,10 @@ export const MAX_UNSENT_BYTES = 32 * 1024 * 1024
  */
 const SETTLE_MS = NOTE_SILENCE_MS
 const SETTLE_WHEN_BARRED_MS = 500
-const SETTLE_WHEN_STOPPING_MS = 10_000
+/** A gateway told to stop has 5 seconds for all of it. */
+const SETTLE_WHEN_STOPPING_MS = 2_000
 /** How long the other end has to answer a close. */
-const CLOSE_WITHIN_MS = 5_000
+const CLOSE_WITHIN_MS = 2_000
 
 const BARRED: ReadonlySet<number> = new Set([NOTE_CLOSE.denied, NOTE_CLOSE.deleted, NOTE_CLOSE.signedOut])
 /** "Service restart": the page keeps its document and connects again. */
@@ -68,12 +65,12 @@ export interface PageGateway extends Judging {
   notes: () => LiveNotes
   presence: Presence
   nameOf: (writer: string) => string
-  /** Whether this person and this note may have one more connection. */
-  hasRoom: (writer: string, noteId: string) => boolean
+  load: Load
+  /** The page's connection is gone, and counts no longer. */
   left: (page: NotePage) => void
 }
 
-const settleWithin = async (ms: number, settled: Promise<void>): Promise<void> => {
+export const settleWithin = async (ms: number, settled: Promise<void>): Promise<void> => {
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<void>((resolve) => void (timer = setTimeout(resolve, ms)))
   await Promise.race([settled.catch((error: unknown) => logger.warn(`A note was not settled: ${String(error)}`)), late])
@@ -87,8 +84,8 @@ export class NotePage implements Present {
   private edit = false
   private closing?: Promise<void>
   private gone = false
-  private unanswered = 0
-  private unansweredBytes = 0
+  /** Of the document the page was told of at opening. */
+  private document = 0
   private readonly receipts = new Receipts()
 
   private readonly listener: Listener = {
@@ -106,7 +103,7 @@ export class NotePage implements Present {
   }
 
   constructor(
-    private readonly gateway: PageGateway, private readonly ws: WebSocket, readonly noteId: string, private readonly asker: Who,
+    private readonly gateway: PageGateway, readonly ws: WebSocket, readonly noteId: string, private readonly asker: Who,
   ) {}
 
   /** The person this page is counted against, once it has been let in. */
@@ -118,8 +115,26 @@ export class NotePage implements Present {
     return { person: this.who.id }
   }
 
+  /**
+   * Where the page stands now. It is one person's from its opening and holds one document: where either has become
+   * another, it is closed and begins again.
+   */
   standing(): Standing {
-    return standingOf(this.gateway, this.asker, this.noteId)
+    const now = standingOf(this.gateway, this.asker, this.noteId)
+    if ("close" in now || !this.note) return now
+    if (now.writer !== this.who.id) return { close: GOING_AWAY }
+    // A restore of a note that could not be opened replaces the document, and may do so while a page waits for it.
+    if (this.replaced()) return { close: NOTE_CLOSE.newer }
+    return now
+  }
+
+  private replaced(): boolean {
+    try {
+      return this.note!.document !== this.document
+    } catch (error) {
+      logger.warn(`The document number of note ${this.noteId} could not be read: ${String(error)}`)
+      return true
+    }
   }
 
   /**
@@ -129,11 +144,10 @@ export class NotePage implements Present {
   open(query: URLSearchParams): void {
     const standing = this.standing()
     if ("close" in standing) return void this.finish(standing)
-    if (!this.gateway.hasRoom(standing.writer, this.noteId)) return void this.finish({ close: NOTE_CLOSE.spent })
     this.edit = standing.edit
     this.who = { id: standing.writer, name: this.gateway.nameOf(standing.writer), kind: "person" }
     this.note = this.gateway.notes().open(this.noteId)
-    const { document } = this.note
+    const document = (this.document = this.note.document)
     this.tell({ type: "hello", version: NOTE_PROTOCOL_VERSION, document, you: this.who.id, edit: this.edit })
     // A page that has not had the document names none.
     const had = query.get(NOTE_QUERY.document)
@@ -200,11 +214,9 @@ export class NotePage implements Present {
     return !("close" in standing) && standing.edit
   }
 
-  /** Counts what is asked of the note until it is answered, and stops reading a page that is far ahead. */
+  /** Counts what is asked of the note until it is answered, and stops reading a person who is far ahead. */
   private async answering(bytes: number, work: (note: LiveNote) => Promise<void>): Promise<void> {
-    this.unanswered++
-    this.unansweredBytes += bytes
-    if (this.isAhead()) this.ws.pause()
+    const answered = this.gateway.load.take(this, bytes)
     try {
       await work(this.note!)
     } catch (error) {
@@ -214,14 +226,8 @@ export class NotePage implements Present {
         this.refused("busy")
       }
     } finally {
-      this.unanswered--
-      this.unansweredBytes -= bytes
-      if (!this.isAhead() && this.ws.isPaused) this.ws.resume()
+      answered()
     }
-  }
-
-  private isAhead(): boolean {
-    return this.unanswered > MAX_UNANSWERED || this.unansweredBytes > MAX_UNANSWERED_BYTES
   }
 
   /**
@@ -236,8 +242,8 @@ export class NotePage implements Present {
 
   private send(frame: Uint8Array): void {
     if (this.ws.readyState !== this.ws.OPEN) return
-    if (this.ws.bufferedAmount > MAX_UNSENT_BYTES) return this.ws.terminate()
-    this.ws.send(frame)
+    this.gateway.load.lighten(this.writer)
+    if (this.ws.readyState === this.ws.OPEN) this.ws.send(frame)
   }
 
   private tell(notice: NoteNotice): void {
@@ -314,17 +320,22 @@ export class NotePage implements Present {
     this.ws.close(close)
     const ws = this.ws
     setTimeout(() => ws.terminate(), CLOSE_WITHIN_MS).unref()
-    this.left()
+    this.detach()
   }
 
-  /** The connection is over, whoever ended it. */
-  left(): void {
+  /** Lets the note go. The connection may still be there, and counts until it is not. */
+  private detach(): void {
     if (this.gone) return
     this.gone = true
     this.closing ??= Promise.resolve()
     this.off?.()
     this.note?.release()
     this.gateway.presence.leave(this)
+  }
+
+  /** The connection is over, whoever ended it. */
+  left(): void {
+    this.detach()
     this.gateway.left(this)
   }
 }

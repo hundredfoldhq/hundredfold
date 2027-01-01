@@ -26,14 +26,21 @@ export interface SignIn {
   sameOriginBrowser: (req: IncomingMessage) => boolean
 }
 
-const request = (signIn: SignIn, req: IncomingMessage): ActionRequest => ({
+const request = (signIn: SignIn, req: IncomingMessage, sameOriginBrowser: boolean): ActionRequest => ({
   req, home: signIn.home, gatewayAuthToken: signIn.gatewayAuthToken, accounts: signIn.accounts,
-  signInRequired: signIn.signInRequired(), sameOriginBrowser: signIn.sameOriginBrowser(req), upgrade: true,
+  signInRequired: signIn.signInRequired(), sameOriginBrowser, upgrade: true,
 })
 
-function slotsNow(signIn: SignIn, req: IncomingMessage): readonly string[] {
-  const reader = appReader(signIn.db(), request(signIn, req))
-  return reader.kind === "person" ? reader.slots : []
+/**
+ * Who the upgrade request is from, as of now. Whether a browser of this origin made it is asked at once and held: part
+ * of the answer is read off the connection, which is gone when what was last typed is still being applied.
+ */
+function asking(signIn: SignIn, req: IncomingMessage): () => readonly string[] {
+  const sameOrigin = signIn.sameOriginBrowser(req)
+  return () => {
+    const reader = appReader(signIn.db(), request(signIn, req, sameOrigin))
+    return reader.kind === "person" ? reader.slots : []
+  }
 }
 
 /** Whether a request that is nobody's came with nothing that says who it is. */
@@ -41,16 +48,19 @@ const isSignedOut = (signIn: SignIn, { headers }: IncomingMessage): boolean => s
   && verifiedAuthDeviceId(headers, signIn.home) === undefined && !hasGatewayBearerAuth(headers, signIn.gatewayAuthToken)
 
 /** Anybody but a board member: their sign-in is read again each time. */
-export const operatorSide = (signIn: SignIn, req: IncomingMessage): Who => ({
-  slots() {
-    const slots = slotsNow(signIn, req)
-    return slots.length === 0 && isSignedOut(signIn, req) ? null : slots
-  },
-})
+export function operatorSide(signIn: SignIn, req: IncomingMessage): Who {
+  const slotsNow = asking(signIn, req)
+  return {
+    slots() {
+      const slots = slotsNow()
+      return slots.length === 0 && isSignedOut(signIn, req) ? null : slots
+    },
+  }
+}
 
 /** A board member, by the session that opened the socket. */
 export function member(signIn: SignIn, req: IncomingMessage, sessionId: string): Who {
-  const atTheApp = slotsNow(signIn, req).length > 0
+  const atTheApp = asking(signIn, req)().length > 0
   return {
     slots() {
       if (!atTheApp) return []

@@ -11,6 +11,7 @@ import { GUARD } from "../live-guard.js"
 import type { LiveNotes } from "../live-types.js"
 import type { Faults } from "./in-process.js"
 import type { NoteSockets } from "../socket.js"
+import { MAX_UNSENT_BYTES } from "../socket-load.js"
 import { stepOne, updateOf, type Page } from "./socket-client.js"
 import type { SocketWorld } from "./socket-world.js"
 
@@ -46,6 +47,19 @@ vi.mock("../helper-host.js", async (original) => ({
   forkHelper: (): StartHelper => () => helper.start!(),
 }))
 
+/** Where a test has it, whoever is at a page has become somebody else. */
+const became = vi.hoisted(() => ({ writer: undefined as undefined | string }))
+vi.mock("../socket-standing.js", async (original) => {
+  const standing = await original<typeof import("../socket-standing.js")>()
+  return {
+    ...standing,
+    standingOf: (...asked: Parameters<typeof standing.standingOf>) => {
+      const now = standing.standingOf(...asked)
+      return became.writer === undefined || "close" in now ? now : { ...now, writer: became.writer }
+    },
+  }
+})
+
 /** No sweeps but a test's own, so that one cannot fall between two of them. */
 vi.mock("../../../gateway/ws-heartbeat.js", async (original) => ({
   ...(await original<typeof import("../../../gateway/ws-heartbeat.js")>()),
@@ -72,6 +86,7 @@ afterEach(() => {
   faults.dies = undefined
   faults.takes = undefined
   faults.lasts = undefined
+  became.writer = undefined
   w.closePages()
 })
 
@@ -204,6 +219,60 @@ describe("who may not have it", () => {
     await refusedWith({ authorization: `Bearer ${w.token}`, cookie: w.op.cookie }, note, NOTE_CLOSE.denied)
     await refusedWith({}, note, NOTE_CLOSE.signedOut)
     await refusedWith({ cookie: "nonsense=1" }, note, NOTE_CLOSE.signedOut)
+  })
+
+  it("does not take up among the pages a connection it will not let in", async () => {
+    const note = await w.make(w.op)
+    const before = new Set(serverSide.wss!.clients)
+    const nobody = w.page({}, note)
+    expect(await nobody.closed).toBe(NOTE_CLOSE.signedOut)
+    const chat = w.page({ authorization: `Bearer ${w.token}` }, note)
+    expect(await chat.closed).toBe(NOTE_CLOSE.denied)
+    expect([...serverSide.wss!.clients].filter((one) => !before.has(one))).toEqual([])
+  })
+
+  it("is not a member's app where their cookie comes with what only an agent or the gateway sends", async () => {
+    const note = await w.make(w.mo)
+    const alsoSent: Record<string, string>[] = [{ authorization: `Bearer ${w.token}` }, { "x-hundredfold-session-id": "session-1" }]
+    for (const extra of alsoSent) {
+      expect(await w.page({ cookie: w.mo.cookie, ...extra }, note).closed).toBe(NOTE_CLOSE.denied)
+    }
+    await w.open(w.mo, note)
+  })
+
+  it("closes a member's page once their sign-in has gone unused past its limit", async () => {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "edit")
+    const page = await w.open(w.mo, note)
+    const seen = (at: Date) => w.db.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE user_id = ?")
+      .run(at.toISOString(), w.mo.id)
+    seen(new Date(Date.now() - 31 * 86_400_000))
+    try {
+      expect(await page.closed).toBe(NOTE_CLOSE.signedOut)
+      expect(await w.page(w.mo, note).closed).toBe(NOTE_CLOSE.signedOut)
+    } finally {
+      seen(new Date())
+    }
+  }, 30_000)
+
+  it("closes a page that is somebody else's by now, to begin again, and takes nothing more under the old name", async () => {
+    const note = await w.make(w.op)
+    const page = await w.open(w.op, note)
+    became.writer = "user:somebody-else"
+    type(page, "typed-as-another")
+    expect(await page.closed).toBe(1001)
+    expect(await drawn(note)).not.toContain("typed-as-another")
+    became.writer = undefined
+    await w.open(w.op, note)
+  })
+
+  it("closes a page whose document has been replaced, and takes nothing of the old one", async () => {
+    const note = await w.make(w.op)
+    const page = await w.open(w.op, note)
+    w.db.prepare("UPDATE human_notes SET doc_number = doc_number + 1 WHERE id = ?").run(note)
+    type(page, "from-the-old-document")
+    expect(await page.closed).toBe(NOTE_CLOSE.newer)
+    expect(await drawn(note)).not.toContain("from-the-old-document")
   })
 
   it("refuses the upgrade of a page of another origin, before anything is asked", async () => {
@@ -576,12 +645,12 @@ describe("who is here, and the limits", () => {
     expect(over.heard).toEqual([])
   }, 30_000)
 
-  it("does not read a frame past twice the largest update, and keeps what it had taken", async () => {
+  it("does not read a frame much past the largest update, and keeps what it had taken", async () => {
     const note = await w.make(w.op)
     const page = await w.open(w.op, note)
     type(page, "kept-before-the-flood")
     await page.saved(1)
-    page.send(new Uint8Array(2 * NOTE_MAX_UPDATE_BYTES + 1))
+    page.send(new Uint8Array(NOTE_MAX_UPDATE_BYTES + 128 * 1024))
     expect(await page.closed).toBe(NOTE_CLOSE.tooBig)
     expect(await drawn(note)).toContain("kept-before-the-flood")
   }, 30_000)
@@ -605,6 +674,44 @@ describe("who is here, and the limits", () => {
     type(filler, "z")
     await filler.saved(2)
   }, 60_000)
+
+  it("counts what one person's pages have not read over all of them", async () => {
+    const note = await w.make(w.op)
+    const filler = await w.open(w.op, note)
+    type(filler, "y".repeat(1_500_000))
+    await filler.saved(1)
+    const before = new Set(serverSide.wss!.clients)
+    const theirs = () => [...serverSide.wss!.clients].filter((one) => !before.has(one))
+    // Four pages with 30 MB each on the way: none too much by itself.
+    const slow: Page[] = []
+    for (let made = 0; made < 4; made++) {
+      const page = await w.open(w.op, note)
+      page.socket.pause()
+      for (let asked = 0; asked < 20; asked++) page.send(stepOne(new Y.Doc()))
+      slow.push(page)
+    }
+    await pause(4_000)
+    expect(theirs().length).toBeLessThan(slow.length)
+    // What they may have, and the one answer that takes them past it.
+    expect(theirs().reduce((sum, one) => sum + one.bufferedAmount, 0)).toBeLessThan(MAX_UNSENT_BYTES + 2_000_000)
+    for (const page of slow) page.socket.resume()
+  }, 60_000)
+
+  it("reads one person no further once their pages together are far ahead, and then reads all of it", async () => {
+    const note = await w.make(w.op)
+    const pages = [await w.open(w.op, note), await w.open(w.op, note)]
+    let slow = true
+    faults.lasts = (message) => {
+      if (message.kind !== "apply" || !slow) return undefined
+      slow = false
+      return 3_000
+    }
+    // Neither alone is past what one may have unanswered.
+    for (const page of pages) for (let typed = 0; typed < 200; typed++) type(page, "a")
+    while (![...serverSide.wss!.clients].some((one) => one.isPaused)) await pause(10)
+    for (const page of pages) await page.saved(200)
+    expect([...serverSide.wss!.clients].filter((one) => one.isPaused)).toEqual([])
+  }, 30_000)
 
   it("does not take a page for dead while it has stopped reading it", async () => {
     const note = await w.make(w.op)
@@ -655,14 +762,20 @@ describe("who is here, and the limits", () => {
     expect(await page.closed).toBe(NOTE_CLOSE.signedOut)
   })
 
-  it("says what is saved, then closes, when the gateway stops", async () => {
+  it("says what is saved, then closes, when the gateway stops, and soon whatever a page does", async () => {
     const note = await w.make(w.op)
     const page = await w.open(w.op, note)
+    // One that reads nothing, so that its close is never answered.
+    const asleep = await w.open(w.op, note)
+    asleep.socket.pause()
     type(page, "just-before-the-stop")
     // Read by the gateway, and not yet on the disk.
     await page.until(() => page.socket.bufferedAmount === 0)
     await pause(20)
+    const stopped = Date.now()
     await w.stopGateway()
+    // A gateway that takes 5 seconds to stop is ended where it is, and other things stop before and after the pages.
+    expect(Date.now() - stopped).toBeLessThan(1_800)
     expect(await page.closed).toBe(1012)
     expect(page.notices("saved").at(-1)?.upTo).toBe(1)
     expect(stored(note)).toContain("just-before-the-stop")

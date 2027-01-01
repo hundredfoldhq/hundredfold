@@ -16,8 +16,10 @@ import { logger } from "../../shared/logger.js"
 import { onNoteChanged } from "./events.js"
 import type { LiveNotes } from "./live-types.js"
 import { nameOfWriter } from "./note-rows.js"
-import { NotePage, RESTART_CLOSE, type PageGateway } from "./socket-page.js"
+import { Load } from "./socket-load.js"
+import { NotePage, RESTART_CLOSE, settleWithin, type PageGateway } from "./socket-page.js"
 import { Presence } from "./socket-presence.js"
+import { standingOf } from "./socket-standing.js"
 import { member, operatorSide, type SignIn, type Who } from "./socket-who.js"
 
 /** Access is asked again this often besides, which with what a close takes is within the 5 seconds of SC-010. */
@@ -28,7 +30,13 @@ const MAX_PER_NOTE = 64
  * Past the largest update, so that one a little over is refused as too large and the page is told so. Anything larger
  * still ends the connection before it is read.
  */
-const MAX_FRAME_BYTES = 2 * NOTE_MAX_UPDATE_BYTES
+const MAX_FRAME_BYTES = NOTE_MAX_UPDATE_BYTES + 64 * 1024
+/** Whoever is turned away is read no further than this, and their connection is not kept waiting on them. */
+const TURNED_AWAY_FRAME_BYTES = 1024
+const TURNED_AWAY_MS = 1_000
+/** What a stop gives the pages: to be told what is saved, then to answer the close. */
+const STOP_SETTLE_MS = 2_000
+const STOP_CLOSE_MS = 500
 
 export interface NoteSocketGateway extends SignIn {
   notes: () => LiveNotes
@@ -72,6 +80,17 @@ function guard(gateway: NoteSocketGateway, ws: WebSocket, page: NotePage, sessio
 
 const queryOf = (url: string): URLSearchParams => new URL(url, "http://localhost").searchParams
 
+/**
+ * Closes a connection that is not let in, with the reason's code, and reads next to nothing from it.
+ */
+function turnAway(ws: WebSocket, close: number): void {
+  ws.on("error", () => {})
+  ws.close(close)
+  const timer = setTimeout(() => ws.terminate(), TURNED_AWAY_MS)
+  timer.unref()
+  ws.on("close", () => clearTimeout(timer))
+}
+
 function accept(page: NotePage, ws: WebSocket, url: string): void {
   trackHeartbeat(ws)
   ws.on("message", (data, binary) => page.receive(data as Buffer, binary))
@@ -112,8 +131,19 @@ function watch(pages: ReadonlySet<NotePage>): () => void {
   }
 }
 
+/** Ends every connection of these servers, once each has had a moment to answer its close. */
+async function endAll(servers: readonly WebSocketServer[]): Promise<void> {
+  const open = () => servers.flatMap((server) => [...server.clients])
+  const closed = open().map((ws) => new Promise<void>((resolve) => void ws.once("close", () => resolve())))
+  await settleWithin(STOP_CLOSE_MS, Promise.all(closed).then(() => {}))
+  // The HTTP server waits for every connection it has.
+  for (const ws of open()) ws.terminate()
+}
+
 export function createNoteSockets(gateway: NoteSocketGateway): NoteSockets {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES })
+  const refused = new WebSocketServer({ noServer: true, maxPayload: TURNED_AWAY_FRAME_BYTES })
+  let stopping = false
   const pages = new Set<NotePage>()
   const shared: PageGateway = {
     db: gateway.db,
@@ -121,14 +151,24 @@ export function createNoteSockets(gateway: NoteSocketGateway): NoteSockets {
     notesEnabled: gateway.notesEnabled,
     presence: new Presence(),
     nameOf: (writer) => nameOfWriter(gateway.db(), writer, gateway.operatorName()),
-    hasRoom: (writer, noteId) => hasRoom(pages, writer, noteId),
+    load: new Load(() => pages),
     left: (page) => void pages.delete(page),
   }
   const stop = watch(pages)
+  /** The close code for whoever is not to be let in. */
+  const refusal = (who: Who, noteId: string): number | undefined => {
+    const standing = standingOf(shared, who, noteId)
+    if ("close" in standing) return standing.close
+    return hasRoom(pages, standing.writer, noteId) ? undefined : NOTE_CLOSE.spent
+  }
   return {
     wss,
     upgrade(req, socket, head, noteId, sessionId) {
+      // The notes may be closing.
+      if (stopping) return void socket.destroy()
       const who: Who = sessionId === undefined ? operatorSide(gateway, req) : member(gateway, req, sessionId)
+      const close = refusal(who, noteId)
+      if (close !== undefined) return void refused.handleUpgrade(req, socket, head, (ws) => turnAway(ws, close))
       wss.handleUpgrade(req, socket, head, (ws) => {
         const page = new NotePage(shared, ws, noteId, who)
         pages.add(page)
@@ -137,8 +177,12 @@ export function createNoteSockets(gateway: NoteSocketGateway): NoteSockets {
       })
     },
     async close() {
+      stopping = true
       stop()
-      await Promise.all([...pages].map((page) => page.finish({ close: RESTART_CLOSE })))
+      // A page already closing for another reason may be waiting longer than the gateway has.
+      const told = Promise.all([...pages].map((page) => page.finish({ close: RESTART_CLOSE })))
+      await settleWithin(STOP_SETTLE_MS, told.then(() => {}))
+      await endAll([wss, refused])
     },
   }
 }

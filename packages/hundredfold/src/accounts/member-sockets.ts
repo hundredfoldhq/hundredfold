@@ -8,7 +8,7 @@ import { listGrantsForUser } from "./board-members.js";
 import { chatFrameFor, readChatEvent } from "./member-chat-feed.js";
 import { memberFrameFor, readCalendarChange, readTodoChange, type TodoChange } from "./member-feed.js";
 import { Viewer } from "./member-serialise.js";
-import { getUserSession } from "./user-sessions.js";
+import { getUserSession, sessionLive } from "./user-sessions.js";
 import { getUserById } from "./users.js";
 
 /** Closed with this code when the member's session is no longer valid, or accounts stop being honoured. */
@@ -66,7 +66,7 @@ function validUser(deps: RegistryDeps, sessionId: string): string | undefined {
 /** Whose a member's session is, while it is valid. Asking does not count as use of it. */
 export function sessionUser(db: DatabaseType, sessionId: string, now = Date.now()): string | undefined {
   const session = getUserSession(db, sessionId);
-  if (!session || session.revokedAt !== null || Date.parse(session.expiresAt) <= now) return undefined;
+  if (!session || !sessionLive(session, now)) return undefined;
   return getUserById(db, session.userId)?.status === "active" ? session.userId : undefined;
 }
 
