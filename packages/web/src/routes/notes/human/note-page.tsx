@@ -107,8 +107,15 @@ const GONE: Partial<Record<LinkEnd, string>> = {
   "signed-out": "You're signed out. Sign in again to go on.",
 }
 
+/** What the connection's end says of the note. */
+function endedBecause({ link }: SessionView, opened: Opened): string | undefined {
+  // The connection is refused alike for a note taken back and for one that was never this reader's, or is not there.
+  const neverHere = link.end === "denied" && !link.synced && !opened.data
+  return link.end && !neverHere ? GONE[link.end] : undefined
+}
+
 function goneBecause(view: SessionView, opened: Opened): string | undefined {
-  const ended = view.link.end && GONE[view.link.end]
+  const ended = endedBecause(view, opened)
   if (ended) return ended
   if (opened.data?.note.deletedAt) return GONE.deleted
   if (opened.error instanceof ApiError && opened.error.status === 404) return NOT_AVAILABLE

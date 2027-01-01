@@ -100,6 +100,17 @@ for (const [where, viewport] of [['wide', DESKTOP], ['narrow', PHONE]] as const)
       await done()
     })
 
+    test('a link to a note that was never theirs, or is not there: only that it is not available', async ({ browser }) => {
+      const { context, page } = await open(browser, { viewport })
+      const gateway = await standIn(page)
+      gateway.refuse = NOTE_CLOSE.denied
+      await page.route(`**/api/human-notes/${ID}`, (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }))
+      await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+      await expect(page.getByText('This note is not available.')).toBeVisible()
+      await expect(page.getByText('This note is no longer shared with you.')).toHaveCount(0)
+      await context.close()
+    })
+
     for (const [role, name] of [['owner', 'deleted-owner'], ['editor', 'deleted-other']] as const) {
       test(`deleted, for the ${role}`, async ({ browser }) => {
         const { page, gateway, done } = await openNote(browser, { viewport, sample: { role } })
