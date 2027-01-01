@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { fetchAppSource } from '../loader'
 import { Notice, type AppPart } from '../view-parts'
 import { createAppFrame } from './create-frame'
@@ -36,7 +37,7 @@ const STOPPED: Record<StopReason, { title: (name: string) => string; text: strin
   exposed: { title: (name) => `${name} can\u2019t run in this app`, text: 'This version of the app can\u2019t keep it apart from your sign-in. Open it in a browser instead.' },
   left: { title: (name) => `${name} was stopped`, text: 'It left its own page for another.' },
   address: { title: (name) => `${name} can\u2019t run at this address`, text: 'Open the dashboard at a name of letters, digits, dots and hyphens, or at an address such as 192.168.0.10.' },
-  late: { title: (name) => `${name} could not load`, text: 'Its page did not come. Open it again to try once more.' },
+  late: { title: (name) => `${name} could not load`, text: 'Its page did not come.' },
 }
 
 interface FrameProps {
@@ -68,6 +69,11 @@ function Frame({ appId, part, path, name, source, guest }: FrameProps & { source
   latestPath.current = path
   const inNote = useLatestGuest(guest)
   const [stopped, setStopped] = useState<StopReason | null>(null)
+  const [tries, setTries] = useState(0)
+  const tryAgain = () => {
+    setStopped(null)
+    setTries(tries + 1)
+  }
 
   useEffect(() => {
     if (!container.current) return
@@ -78,8 +84,8 @@ function Frame({ appId, part, path, name, source, guest }: FrameProps & { source
       mounted.current = null
       frame.dispose()
     }
-    // A new source, part or app is a new frame. The path is sent to the one there is.
-  }, [appId, part, name, source, inNote])
+    // A new source, part, app or try is a new frame. The path is sent to the one there is.
+  }, [appId, part, name, source, inNote, tries])
 
   useEffect(() => mounted.current?.setPath(path), [path])
 
@@ -88,6 +94,7 @@ function Frame({ appId, part, path, name, source, guest }: FrameProps & { source
       {stopped && (
         <Notice testId="app-stopped" tone="error" title={STOPPED[stopped].title(name)}>
           {STOPPED[stopped].text}
+          {stopped === 'late' && <div className="mt-3"><Button variant="secondary" onClick={tryAgain}>Try again</Button></div>}
         </Notice>
       )}
       <div ref={container} className="relative flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped !== null} />

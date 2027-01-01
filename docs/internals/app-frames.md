@@ -60,9 +60,7 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
 - The frame stands in a **holder** (`seat.ts`): an empty frame of the dashboard's whose policy allows `/app-frame.html` and nothing
   else. The dashboard's own page has no such policy, because an app in a tab of its own may show other sites.
 - Only the document the dashboard put there is given the app. `page-watch.ts` hides the frame when that page goes, and takes it down
-  if the page is not back in 2 seconds. A new frame has 10 seconds to have it, and so does one whose block was moved, which loads all of
-  it again. One that has loaded and does not say it is ready is put in again, twice at most. What keeps other sites out is the holder's
-  policy, and the watch comes after it.
+  if the page is not back in 2 seconds. What keeps other sites out is the holder's policy, and the watch comes after it.
 - An app whose block was moved is no longer in use, until the person presses in it again.
 - The holder is as light or as dark as the dashboard, so what is behind an app shows through it.
 - The web build, the npm package and `pnpm dev` have the page, which is the same one in each. The service worker leaves it alone.
@@ -108,6 +106,9 @@ The dashboard also loads the app's source, its icon and its row, as it does in t
 
 A document is connected once. A frame whose page starts again is put in again, up to four times, so that only a document no
 app code has run in is ever given the ports.
+
+A new frame has 10 seconds for its page to say that it is ready (`starting.ts`). One that has loaded and does not say so is put in again,
+twice at most: no app has begun in it, so nothing is lost. After that the app says that it could not load, with **Try again**.
 
 ## Who has the keyboard
 

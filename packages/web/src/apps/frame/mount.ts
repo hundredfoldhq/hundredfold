@@ -15,7 +15,7 @@ import { frameKeys } from './forwarded-keys'
 import { cannotNotice, noteLink, OTHER_APP, type FrameGuest } from './guest'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameAsk, type FrameKey, type FrameLook, type FrameReport, type FrameTask, type ToFrame } from './protocol'
-import { noPlace, noWatch, watchPage, type PageWatch } from './page-watch'
+import { noPlace, watchInstalled, watchPage, type PageWatch } from './page-watch'
 import type { Seat } from './seat'
 
 export interface FrameSpec {
@@ -247,8 +247,9 @@ function personAt(seat: Seat, line: ReturnType<typeof lineTo>, name: string, gra
 
 function watchOver(seat: Seat, line: ReturnType<typeof lineTo>, stop: (reason: StopReason) => void): PageWatch {
   if (!seat.possible) return noPlace(() => stop('address'))
-  if (!seat.held) return noWatch
-  return watchPage({ show: (shown) => showPage(seat.element, shown), ask: () => line.ask('here'), again: () => putInAgain(seat), lost: stop })
+  const again = () => putInAgain(seat)
+  if (!seat.held) return watchInstalled(seat.element, { again, lost: () => stop('late') })
+  return watchPage({ show: (shown) => showPage(seat.element, shown), ask: () => line.ask('here'), again, lost: stop })
 }
 
 export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { seated(): void; loaded(): void } {
