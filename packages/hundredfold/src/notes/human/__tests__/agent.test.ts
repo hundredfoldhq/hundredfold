@@ -755,6 +755,54 @@ describe("a save that meets something else", () => {
   })
 })
 
+describe("how much one save may add", () => {
+  const save = (sessionId: string, path: string, revision: string, change: Record<string, unknown>) =>
+    call(sessionId, "update_note", { path, expectedRevision: revision, ...change })
+  const lines = (n: number, word = "item") => Array.from({ length: n }, (_, i) => `- ${word} ${i}`).join("\n")
+  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB and 3000 table cells/
+
+  it("takes 500 new lines or 50 KB, and refuses more in words that say to send it in parts", async () => {
+    const owner = await chat("for the operator")
+    const made = (body: string) => call(owner, "create_note", { title: "Big", body, folder: "people:" })
+    const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
+    const before = notes()
+
+    expect((await made(lines(501))).refused).toMatch(REFUSED)
+    expect((await made("x".repeat(51 * 1024))).refused).toMatch(REFUSED)
+    const row = `|${" c |".repeat(50)}`
+    expect((await made([row, `|${" --- |".repeat(50)}`, ...Array.from({ length: 59 }, () => row)].join("\n"))).refused).toMatch(REFUSED)
+    expect(notes()).toBe(before)
+    const note = (await made(lines(500))).note
+    expect(note.path).toMatch(/^people\//)
+
+    expect((await save(owner, note.path, note.revision, { append: lines(501, "more") })).refused).toMatch(REFUSED)
+    expect((await save(owner, note.path, note.revision, { body: `${note.body}\n${lines(501, "more")}` })).refused).toMatch(REFUSED)
+    const longer = (await save(owner, note.path, note.revision, { append: lines(500, "more") })).note
+    expect(longer.body).toContain("more 499")
+    // A note longer than one save may add is still changed: only what differs counts.
+    const changed = await save(owner, note.path, longer.revision, { body: longer.body.replace("item 7\n", "item seven\n") })
+    expect(changed.note.body).toContain("item seven")
+  }, 60_000)
+
+  it.each([
+    ["a long note", lines(499), /\(413 too large\).*too long.*Do not send the same save again/, 2],
+    ["a short note", "Start", /HTTP 503.*Try again/, 0],
+  ])("says of a save that could not be made to %s whether to send it again", async (_which, body, answer, more) => {
+    const owner = await chat("for the operator")
+    let note = (await call(owner, "create_note", { title: "Slow", body, folder: "people:" })).note
+    for (let n = 0; n < more; n++) note = (await save(owner, note.path, note.revision, { append: lines(499, `part ${n}`) })).note
+    const real = w.h.context.humanNotes!
+    w.h.context.humanNotes = {
+      ...real, open: (noteId: string) => Object.assign(real.open(noteId), { write: async () => ({ refused: "busy" as const }) }),
+    }
+    try {
+      expect((await save(owner, note.path, note.revision, { append: "x" })).refused).toMatch(answer)
+    } finally {
+      w.h.context.humanNotes = real
+    }
+  }, 60_000)
+})
+
 describe("the folder for a person's note", () => {
   const filed = () => fs.readdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "knowledge"), { recursive: true }).map(String)
     .filter((name) => /people:/i.test(name))

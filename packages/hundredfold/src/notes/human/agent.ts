@@ -15,6 +15,7 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
+import { addsTooMuch, isLong, TOO_LONG, TOO_MUCH } from "./agent-limits.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
@@ -249,6 +250,7 @@ export async function createForAgent(
   if (!person) return json(res, { error: NOBODY }, 403)
   const title = titled(res, given.title)
   if (title === undefined) return
+  if (addsTooMuch(given.body)) return json(res, { error: TOO_MUCH }, 413)
   // As a person's own new note is given its owner.
   const owner = personalSlots(at.db, person).includes(OPERATOR_ASSIGNEE) ? OPERATOR_ASSIGNEE : person
   const noteId = addNote(at.db, { owner, title, folder: "" })
@@ -327,6 +329,13 @@ function newTitle(res: ServerResponse, sent: string | undefined, titleWas: strin
   return title === undefined ? undefined : { title }
 }
 
+/** Whether what the save adds is no more than one save may: appended text is all new, a body only where it differs. */
+function fits(res: ServerResponse, { append, body }: AgentUpdate, had: string): boolean {
+  const over = append === undefined ? addsTooMuch(body ?? "", had) : addsTooMuch(append)
+  if (over) json(res, { error: TOO_MUCH }, 413)
+  return !over
+}
+
 /**
  * A save that may be made: by a chat that may change the note, against a text still held, of a new title that is one. A
  * title sent back as it was given changes nothing, so that it cannot undo a rename made since.
@@ -336,6 +345,7 @@ function toSave(res: ServerResponse, at: AgentNotes, asked: AgentUpdate): Save |
   if (!mayChange(res, at, noteId, asked.path)) return undefined
   const read = recordOf(res, at, noteId, asked.expectedRevision)
   if (!read) return undefined
+  if (!fits(res, asked, read.markdown)) return undefined
   const titleWas = read.given?.[at.sessionId] ?? read.title
   const changed = newTitle(res, asked.title, titleWas)
   return changed && { ...asked, title: changed.title, titleWas, noteId, read }
@@ -354,7 +364,10 @@ async function make(at: AgentNotes, asked: Save, sent: string): Promise<AgentWro
   return wrote
 }
 
-function saved(res: ServerResponse, at: AgentNotes, noteId: string, wrote: AgentWrote | Refusal, sent: string): void {
+function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was }: Save, wrote: AgentWrote | Refusal, sent: string): void {
+  // A save that ran out of time leaves the note as busy as anything else does, and would run out again: a long note's is
+  // taken for that.
+  if (wrote === "busy" && isLong(was.markdown)) return json(res, { error: TOO_LONG }, 413)
   if (typeof wrote === "string") return notSaved(res, at, noteId, wrote)
   if ("line" in wrote) return json(res, { error: wrote.line }, 400)
   if ("renamed" in wrote) return json(res, { error: RENAMED }, 409)
@@ -374,9 +387,9 @@ export async function updateForAgent(res: ServerResponse, at: AgentNotes, asked:
   if (ready.read.saved?.[sent] !== undefined) return readForAgent(res, at, ready.path, sent)
   const key = JSON.stringify([ready.noteId, ready.expectedRevision, sent])
   const first = making.get(key)
-  if (first) return saved(res, at, ready.noteId, await first, sent)
+  if (first) return saved(res, at, ready, await first, sent)
   if (!withinLimit(res, at, ready.noteId)) return
   const writing = make(at, ready, sent).finally(() => making.delete(key))
   making.set(key, writing)
-  saved(res, at, ready.noteId, await writing, sent)
+  saved(res, at, ready, await writing, sent)
 }
