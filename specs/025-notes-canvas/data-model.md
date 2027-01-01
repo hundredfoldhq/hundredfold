@@ -95,14 +95,16 @@ history, and cannot be undone. A repair is the gateway mending a broken block tr
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
-**Known limits of undo.** In both, nobody's words are lost and only the warning is missing:
+**Known limits.** In each, nobody's words are lost and only the warning is missing:
 
 - Where a change took a block out and brought it back while others were typing in it, undoing it can bring back letters somebody has erased since, without saying so.
 - A block moved in two steps, out and then in, into or within a block whose kind also changed, stays where the change put it, and undo does not say so.
+- Where a change too large to record split a paragraph, words that arrive late for the part that moved stay where it was
+  cut, and their typist is not told.
 
 **Large changes.** A change too large to record is kept, and history says it cannot be undone by itself. Taking back a
 change that is too large is refused, with nothing written. Words that arrive late for a block that such a change removed
-are reported to their typist; where it split a paragraph, words typed into the part that moved stay where it was cut.
+are reported to their typist.
 
 A record keeps `undefined`, `NaN`, the infinities and `-0` as they were, which plain JSON would change: the editor
 writes `undefined`, and a number typed into a database can be an infinity. An undo compares exactly. Bytes and big
