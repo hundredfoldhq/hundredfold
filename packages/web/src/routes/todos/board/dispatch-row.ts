@@ -40,7 +40,7 @@ function dispatcherRow(item: WorkItemCompactWire, pending: boolean, now: number,
     return { disabled: false, label: "Dispatch now", reason: `Dispatches ${formatDispatch(item, item.scheduledDispatch.at, zone, new Date(now))}` }
   }
   if (item.status === "backlog" && item.startAt && startsLater(item.startAt, item.startDateOnly === true, zone, now)) {
-    return { disabled: true, reason: `Starts ${formatTodoDate(item.startAt, item.startDateOnly === true, zone)}` }
+    return { disabled: true, reason: `Starts ${formatTodoDate(item.startAt, item.startDateOnly === true, zone, now)}` }
   }
   return { disabled: false }
 }
