@@ -5,9 +5,11 @@ import WebSocket from "ws"
 import * as Y from "yjs"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { NOTE_CLOSE, NOTE_FRAME, NOTE_MAX_UPDATE_BYTES, noteFrame } from "@hundredfold/gateway-events"
+import { sweepHeartbeat, type HeartbeatSocket } from "../../../gateway/ws-heartbeat.js"
 import type { StartHelper } from "../helper-host.js"
 import type { LiveNotes } from "../live-types.js"
 import type { Faults } from "./in-process.js"
+import type { NoteSockets } from "../socket.js"
 import { stepOne, updateOf, type Page } from "./socket-client.js"
 import type { SocketWorld } from "./socket-world.js"
 
@@ -25,9 +27,28 @@ vi.mock("../live.js", async (original) => {
   const live = await original<typeof import("../live.js")>()
   return { ...live, createLiveNotes: (...made: Parameters<typeof live.createLiveNotes>) => (gateway.notes = live.createLiveNotes(...made)) }
 })
+/** The gateway's own ends of the live connections. */
+const serverSide = vi.hoisted(() => ({ wss: undefined as undefined | NoteSockets["wss"] }))
+vi.mock("../socket.js", async (original) => {
+  const socket = await original<typeof import("../socket.js")>()
+  return {
+    ...socket,
+    createNoteSockets: (...made: Parameters<typeof socket.createNoteSockets>) => {
+      const sockets = socket.createNoteSockets(...made)
+      serverSide.wss = sockets.wss
+      return sockets
+    },
+  }
+})
 vi.mock("../helper-host.js", async (original) => ({
   ...(await original<typeof import("../helper-host.js")>()),
   forkHelper: (): StartHelper => () => helper.start!(),
+}))
+
+/** No sweeps but a test's own, so that one cannot fall between two of them. */
+vi.mock("../../../gateway/ws-heartbeat.js", async (original) => ({
+  ...(await original<typeof import("../../../gateway/ws-heartbeat.js")>()),
+  startWsHeartbeat: () => () => {},
 }))
 
 /** What the helper is made to do, for the tests that need it to. */
@@ -38,6 +59,7 @@ let blocks: typeof import("./live-world.js")
 beforeAll(async () => {
   helper.start = (await import("./in-process.js")).inProcess({
     dies: (message) => faults.dies?.(message), takes: (message) => faults.takes?.(message),
+    lasts: (message) => faults.lasts?.(message),
   })
   blocks = await import("./live-world.js")
   w = await (await import("./socket-world.js")).startSocketWorld()
@@ -48,6 +70,7 @@ afterAll(async () => { await w?.stopGateway() }, 60_000)
 afterEach(() => {
   faults.dies = undefined
   faults.takes = undefined
+  faults.lasts = undefined
   w.closePages()
 })
 
@@ -537,6 +560,31 @@ describe("who is here, and the limits", () => {
     type(filler, "z")
     await filler.saved(2)
   }, 60_000)
+
+  it("does not take a page for dead while it has stopped reading it", async () => {
+    const note = await w.make(w.op)
+    const page = await w.open(w.op, note)
+    let slow = true
+    faults.lasts = (message) => {
+      if (message.kind !== "apply" || !slow) return undefined
+      slow = false
+      return 8_000
+    }
+    // Further ahead than the gateway reads, so that what the page answers a ping with waits behind the rest.
+    for (let typed = 0; typed < 300; typed++) type(page, "a")
+    const held = () => [...serverSide.wss!.clients].find((one) => one.isPaused)
+    await page.until(() => page.socket.bufferedAmount === 0)
+    while (!held()) await pause(10)
+    const end = held()!
+    expect(sweepHeartbeat([end]).terminated).toBe(0)
+    // Heard from again before the next sweep is due, though nothing it sends is being read.
+    await page.until(() => page.socket.bufferedAmount === 0)
+    while (!(end as HeartbeatSocket).isAlive && end.isPaused) await pause(50)
+    expect(end.isPaused).toBe(true)
+    expect(sweepHeartbeat([end]).terminated).toBe(0)
+    await page.saved(300)
+    expect(page.code()).toBeUndefined()
+  }, 30_000)
 
   it("closes a removed account's page", async () => {
     const note = await w.make(w.mo)

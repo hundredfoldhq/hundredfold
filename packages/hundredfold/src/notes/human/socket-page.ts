@@ -211,6 +211,14 @@ export class NotePage implements Present {
     return this.unanswered > MAX_UNANSWERED || this.unansweredBytes > MAX_UNANSWERED_BYTES
   }
 
+  /**
+   * A page that is not being read cannot have its answer to the heartbeat's ping heard, and is not dead for that. How
+   * long it goes unread is as long as the helper takes, which is limited.
+   */
+  liveWhileUnread(): void {
+    if (this.ws.isPaused) (this.ws as WebSocket & { isAlive?: boolean }).isAlive = true
+  }
+
   /* ── What the page is sent ──────────────────────────────────────────────── */
 
   private send(frame: Uint8Array): void {

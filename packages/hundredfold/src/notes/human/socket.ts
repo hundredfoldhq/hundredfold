@@ -101,7 +101,11 @@ function watch(pages: ReadonlySet<NotePage>): () => void {
   const notes = onNoteChanged((id) => recheck(pages, id))
   // In the next turn: whatever ends sessions may have more of them still to end.
   const sessions = onUserSessionsRevoked(() => void setImmediate(() => recheck(pages)))
-  const timer = setInterval(() => recheck(pages), RECHECK_MS)
+  const timer = setInterval(() => {
+    // Far more often than the heartbeat sweeps.
+    for (const page of pages) page.liveWhileUnread()
+    recheck(pages)
+  }, RECHECK_MS)
   timer.unref()
   return () => {
     notes()
