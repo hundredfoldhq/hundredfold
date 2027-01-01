@@ -11,7 +11,7 @@ export const FIRST_MS = 10_000
  * How long a new frame that has loaded, without saying that it is ready, is left before it is put in again, and how often. WebKit
  * gives two frames the same load of the page's script, and drops it for both when one of them goes.
  */
-export const AGAIN_MS = [250, 1000, 3000]
+export const AGAIN_MS = [250, 1000]
 
 export interface PageWatch {
   /** A new frame is on its way, at first and each time it is put in again. */
@@ -47,7 +47,7 @@ function oneTimer() {
   }
 }
 
-/** Puts a new frame in again a few times, each after longer than the last. */
+/** Puts a new frame in again, twice at most. Nothing is lost by it, as no app has begun in one that never said it was ready. */
 function retries(again: () => void) {
   const timer = oneTimer()
   let tries = 0
