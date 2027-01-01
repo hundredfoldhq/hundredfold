@@ -108,6 +108,7 @@ function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 's
   const stopLook = watchLook((look) => post({ type: 'look', look }))
   return {
     post,
+    ask: () => reports.port1.postMessage('inner'),
     close(): void {
       stopState()
       stopLook()
@@ -131,6 +132,15 @@ function heedPerson(frame: HTMLIFrameElement, person: Person): (report: PersonRe
   }
 }
 
+/**
+ * Put in again, a frame has a new window and a new document, which no app code has run in: only such a one is given ports.
+ * That drops the focus, which is the person's still if they were using it.
+ */
+function putInAgain(frame: HTMLIFrameElement, held: boolean): void {
+  frame.parentNode?.insertBefore(frame, frame.nextSibling)
+  if (held) frame.focus()
+}
+
 export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): MountedFrame {
   let path = spec.task.kind === 'view' ? spec.task.path : '/'
   let connected: ReturnType<typeof connectFrame> | null = null
@@ -147,21 +157,20 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     spec.onStopped?.(reason)
     spec.onDone?.(STOPPED[reason])
   }
-  const person = watchPerson(frame, { grabbing: () => stop('keyboard'), refocus: () => connected?.post({ type: 'refocus' }) })
+  const person = watchPerson(frame, { grabbing: () => stop('keyboard'), refocus: () => connected?.post({ type: 'refocus' }), ask: () => connected?.ask() })
   const heed = heedPerson(frame, person)
   const connect = () => {
     connects += 1
     const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
     connected = connectFrame(frame.contentWindow!, spec, depsFor(spec, person), task, heed)
   }
-  // Put in again, a frame has a new window and a new document, which no app code has run in: only such a one is given ports.
   const restart = () => {
+    const held = person.holds()
     disconnect()
     person.left()
-    if (connects < MAX_CONNECTS) frame.parentNode?.insertBefore(frame, frame.nextSibling)
+    if (connects < MAX_CONNECTS) putInAgain(frame, held)
     else window.removeEventListener('message', ready)
   }
-
   const ready = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return
     if (event.data?.type === READY_MESSAGE) (connected ? restart : connect)()

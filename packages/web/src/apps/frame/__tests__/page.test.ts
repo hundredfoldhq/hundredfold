@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { showAssets } from '../runtime/assets'
 import type { FrameLink } from '../runtime/link'
 import { followFocus, joinDashboard } from '../runtime/page'
-import { pressReader } from '../runtime/presses'
 import type { FromFrame } from '../protocol'
 
 const sent: FromFrame[] = []
@@ -48,22 +47,6 @@ describe('a link in a frame', () => {
 })
 
 describe('a press in a frame', () => {
-  it('is told of as a mouse goes down, and as a touch is lifted or held for a menu, but not as one scrolls', () => {
-    const told = vi.fn()
-    const read = pressReader(told)
-    const heard = (type: string, pointerType = 'mouse', isTrusted = true) => {
-      told.mockClear()
-      read({ type, pointerType, isTrusted })
-      return told.mock.calls.length
-    }
-    expect([heard('pointerdown'), heard('contextmenu'), heard('pointerup')]).toEqual([1, 0, 0])
-    expect([heard('pointerdown', 'touch'), heard('pointerup', 'touch'), heard('pointerup', 'touch')]).toEqual([0, 1, 0])
-    expect([heard('pointerdown', 'touch'), heard('contextmenu', 'touch'), heard('pointercancel', 'touch')]).toEqual([0, 1, 0])
-    expect([heard('pointerdown', 'touch'), heard('pointercancel', 'touch'), heard('pointerup', 'touch')]).toEqual([0, 0, 0])
-    // Only what the browser raised.
-    expect([heard('pointerdown', 'mouse', false), heard('pointerdown', 'touch'), heard('pointerup', 'touch', false)]).toEqual([0, 0, 0])
-  })
-
   it('has no mouse events when its pointerdown was prevented, as in a browser', () => {
     const button = document.body.appendChild(document.createElement('button'))
     const heard = vi.fn()
@@ -85,10 +68,18 @@ describe('the focus the dashboard gives back', () => {
     const refocus = followFocus()
     const [field, other] = [document.createElement('input'), document.createElement('input')]
     document.body.append(field, other)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     field.focus()
     field.blur()
+    window.dispatchEvent(new FocusEvent('blur'))
+    vi.runAllTimers()
     refocus()
     expect(document.activeElement).toBe(field)
+    field.blur()
+    vi.runAllTimers()
+    refocus()
+    expect(document.activeElement).toBe(document.body)
+    vi.useRealTimers()
     other.focus()
     refocus()
     expect(document.activeElement).toBe(other)

@@ -286,8 +286,11 @@ describe('the broker of an app frame', () => {
   it('opens a web link only for a click in the focused frame', () => {
     const b = broker()
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.useFakeTimers()
     focused = false
     b.receive({ type: 'open', url: 'https://example.com/' })
+    vi.runAllTimers()
+    vi.useRealTimers()
     focused = true
     activated = false
     b.receive({ type: 'open', url: 'https://example.com/' })
@@ -298,13 +301,27 @@ describe('the broker of an app frame', () => {
     expect(deps.openExternal).toHaveBeenCalledWith('https://example.com/a')
   })
 
+  it('opens a link whose press is heard of only after it', () => {
+    vi.useFakeTimers()
+    focused = false
+    broker().receive({ type: 'open', url: 'https://example.com/a' })
+    expect(deps.openExternal).not.toHaveBeenCalled()
+    focused = true
+    vi.runAllTimers()
+    vi.useRealTimers()
+    expect(deps.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/a')
+  })
+
   it('presses only held keys, and only for the focused frame', () => {
     const b = broker()
     const press = (key: string, more: object = {}) => b.receive({ type: 'key', key, code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more })
     for (const key of ['Backspace', 'Delete', 'Enter', 'n', 'c']) press(key)
     for (const key of ['Backspace', 'Delete', 'Enter']) press(key, { ctrlKey: true })
+    vi.useFakeTimers()
     focused = false
     press('p', { ctrlKey: true })
+    vi.runAllTimers()
+    vi.useRealTimers()
     expect(deps.pressKey).not.toHaveBeenCalled()
     focused = true
     press('p', { ctrlKey: true })

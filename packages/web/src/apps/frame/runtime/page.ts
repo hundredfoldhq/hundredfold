@@ -80,6 +80,15 @@ export function followFocus(): () => void {
   document.addEventListener('focusin', (event) => {
     last = event.target instanceof HTMLElement ? event.target : null
   }, true)
+  // Left for nothing else in here, it is not to have it back. Nor is it then the whole frame that loses the focus, which its window
+  // says at once after the field does.
+  let forget: ReturnType<typeof setTimeout> | undefined
+  document.addEventListener('focusout', () => {
+    forget = setTimeout(() => {
+      if (document.activeElement !== last) last = null
+    })
+  }, true)
+  window.addEventListener('blur', () => clearTimeout(forget))
   return () => {
     // Not if the app has moved it since.
     if (last?.isConnected && (!document.activeElement || document.activeElement === document.body)) last.focus({ preventScroll: true })
