@@ -11,7 +11,16 @@ function open(gateway = new StandIn(), settle = true) {
   const adrift: string[] = []
   /** What the gateway said it could not put anywhere. */
   const unplaced: string[] = []
+  /** A word an editor is composing, which it writes when asked. */
+  let composed = ''
+  const compose = (word: string): void => void (composed = word)
   const link = linkNote({
+    onEnding: () => {
+      if (!composed) return
+      const word = composed
+      composed = ''
+      press(word)
+    },
     doc, url: 'ws://note', openSocket: gateway.open, onState: (state) => states.push(state), onAdrift: (words) => adrift.push(...words),
     onUnplaced: (items) => unplaced.push(...items.map((item) => item.text)),
   })
@@ -28,7 +37,7 @@ function open(gateway = new StandIn(), settle = true) {
     vi.advanceTimersByTime(20_000)
     gateway.run()
   }
-  return { gateway, doc, link, states, adrift, unplaced, type, press, reconnect }
+  return { gateway, doc, link, states, adrift, unplaced, type, press, reconnect, compose }
 }
 
 beforeEach(() => void vi.useFakeTimers())
@@ -568,6 +577,30 @@ describe('captions and names, which the gateway hands back none of', () => {
     expect(adrift).toEqual([])
   })
 
+  it('offers nothing for one in a block this page then removed', () => {
+    const { gateway, doc, link, adrift, caption } = captioned()
+    gateway.drop()
+    caption('Taken out again')
+    link.act()
+    blocks(doc).delete('a')
+    link.settle()
+    expect(link.unconfirmed()).toEqual([])
+    link.close()
+    expect(adrift).toEqual([])
+  })
+
+  it('judges only those a `saved` covers', () => {
+    const { gateway, link, adrift, caption } = captioned()
+    gateway.commits = false
+    caption('First')
+    gateway.run()
+    caption('Second')
+    gateway.commit()
+    while (gateway.connection.toPage.length) gateway.step(true)
+    expect(adrift).toEqual([])
+    expect(link.state.unsaved).toBe(true)
+  })
+
   it('offers one the gateway never had, a name too, and one in a block that arrives whole', () => {
     const { gateway, doc, link, caption } = captioned()
     gateway.drop()
@@ -780,5 +813,61 @@ describe('sending', () => {
     gateway.run()
     expect(link.state.unsaved).toBe(false)
     expect(adrift).toEqual([])
+  })
+})
+
+describe('a word still being composed', () => {
+  it.each([false, true])('is offered when the page comes back and may only read, with more unsaved: %s', (more) => {
+    const { gateway, adrift, press, compose, reconnect } = open()
+    gateway.drop()
+    if (more) press(' Early.')
+    compose(' Composed.')
+    gateway.edit = false
+    reconnect()
+    expect(adrift.join('')).toContain('Composed.')
+    if (more) expect(adrift.join('')).toContain('Early.')
+  })
+
+  it('goes into the note when the page is told it may only read', () => {
+    const { gateway, compose } = open()
+    compose(' Composed.')
+    gateway.notice({ type: 'access', edit: false })
+    gateway.run()
+    expect(allText(gateway.doc)).toContain('Composed.')
+  })
+})
+
+describe('a caption and the removal of its block', () => {
+  const picture = () => {
+    const world = open()
+    world.gateway.drop()
+    const act = (write: () => void): void => {
+      world.link.act()
+      write()
+      world.link.settle()
+    }
+    const add = (caption: string): void => {
+      paragraph(world.doc, 'n', '')
+      blocks(world.doc).get('n')!.set('prop:caption', caption)
+    }
+    return { ...world, act, add }
+  }
+
+  it('is not offered when both were one action', () => {
+    const { doc, link, act, add } = picture()
+    act(() => {
+      add('Gone at once')
+      blocks(doc).delete('n')
+    })
+    expect(link.unconfirmed()).toEqual([])
+  })
+
+  it('is offered for a block removed and then brought back', () => {
+    const { doc, link, act, add, press } = picture()
+    act(() => add('First'))
+    act(() => blocks(doc).delete('n'))
+    act(() => add('Back again'))
+    press(' More.')
+    expect(link.unconfirmed()).toContain('Back again')
   })
 })
