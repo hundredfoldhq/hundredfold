@@ -78,7 +78,7 @@ waiting (contracts/gateway.md).
 ## History
 
 **`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `shown`,
-`undone_by`, `version_id`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
+`undone_by`, `version_id`, `undoes`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
 the same transaction as its updates. `kind` is edit, undo, restore, made, repair or late. `shown` is 0 for what the history
 keeps but never lists.
 
@@ -145,6 +145,10 @@ a version was restored over it. No version can be made of what cannot be loaded,
 lose it. Nothing reads these yet: they are there so that a wrong restore can be put right by hand. They are never sent to
 anybody and never searched, and go after 90 days, or at once when the note is purged.
 
+**Taking a change back** is done once: while `undone_by` names an undo that stands, asking again writes nothing and
+answers with that one. An undo of an undo puts the first change in effect again and clears its `undone_by`, and so on down
+the chain by `undoes`. An undo with nothing left to take back makes no change.
+
 **Who sees what**: the owner sees everything. Anybody else sees versions kept, and changes started, from their `since` on;
 an older one is answered as one that does not exist. Records are never sent to anybody.
 
@@ -153,12 +157,15 @@ that none has text in its record from before, formatting that marks nothing is t
 character in between keeps its value, a link's address say), and a version is kept of what is left. Only then is the
 `since` stored. If the helper has failed or is starting, it is tried once more and then refused as `busy`, and nobody is
 given access; if the person sharing or the note is past its time, it is refused as `spent`. The last thing before the
-`since` is stored is bringing the note's list of files up to date. A note that is closed has no document anybody can open:
-its open changes are ended in the database and the access is given, unless its list of files is behind, when it is refused
-as `closed` until a version is restored, which brings the list up to date before it answers. Taking access away waits for
-none of this.
+`since` is stored is bringing the note's list of files up to date. A note that is closed has no document anybody can open,
+so nothing can take out of it what the new reader must not get: it is refused as `closed` until the note opens again, by
+itself or by a version being restored over it. That version has its marks that mark nothing taken out before it is stored,
+and the restore brings the list of files up to date before it answers. The `since` is later than every change's start and
+every version made so far, whatever the clock says. Taking access away waits for none of this.
 
-**Dropping**: changes and versions go after 90 days, except the newest 50 versions of each note.
+**Dropping**: changes and versions go after 90 days, except the newest 50 versions of each note. A change past its time is
+listed no more; records of it that an undo of a newer change reads are kept until that one goes, so that nothing is taken
+back without every record made since.
 
 ## Who wrote the instructions
 
