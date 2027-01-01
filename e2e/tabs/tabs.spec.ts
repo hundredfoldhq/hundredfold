@@ -22,7 +22,6 @@ const RAIL_PAGES = [
   { label: 'Hooks', tab: 'app:hooks', address: '/hooks' },
   { label: 'Activity', tab: 'app:logs', address: '/logs' },
   { label: 'Skills', tab: 'app:skills', address: '/skills' },
-  { label: 'Notes', tab: 'app:notes', address: '/notes' },
   { label: 'Settings', tab: 'app:settings', address: '/settings' },
 ]
 
@@ -520,21 +519,23 @@ test.describe('on a phone (390x844)', () => {
   test('the More sheet opens over the tab in front, and closes back to it', async ({ browser }) => {
     const { context, page } = await openPhone(browser)
     await page.goto('/settings', { waitUntil: 'networkidle' })
-    await expect(page.locator('[data-phone-tab="app:settings"]')).toBeVisible()
+    // Visible only: the back gesture keeps a hidden copy of the view before this one underneath.
+    const inFront = page.locator('[data-phone-tab="app:settings"]:visible')
+    await expect(inFront).toHaveCount(1)
 
     await bottomBar(page, 'More').click()
     const sheet = page.getByRole('dialog', { name: 'More' })
     await expect(sheet).toBeVisible()
     await expect.poll(() => address(page)).toBe('/more')
     // The tab in front stays drawn under the sheet: the sheet is no page of its own.
-    await expect(page.locator('[data-phone-tab="app:settings"]')).toBeAttached()
+    await expect(inFront).toHaveCount(1)
     await settledAnimations(page)
     await page.screenshot({ path: artifactPath('phone-03-more-sheet.png') })
 
     await page.keyboard.press('Escape')
     await expect(sheet).toBeHidden()
     await expect.poll(() => address(page)).toBe('/settings')
-    await expect(page.locator('[data-phone-tab="app:settings"]')).toBeVisible()
+    await expect(inFront).toHaveCount(1)
     await context.close()
   })
 

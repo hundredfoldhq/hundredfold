@@ -11,10 +11,11 @@ process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfol
 type Api = typeof import("../api.js");
 let api: Api;
 let calendar: { enabled?: boolean } | undefined;
+let memory: Record<string, unknown> | undefined;
 let notes: { notesEnabled?: boolean } = {};
 
 const apiContext = {
-  getConfig: () => ({ gateway: notes, engines: { default: "codex" }, sessions: {}, ...(calendar ? { calendar } : {}) }),
+  getConfig: () => ({ gateway: notes, engines: { default: "codex" }, sessions: {}, ...(calendar ? { calendar } : {}), ...(memory ? { memory } : {}) }),
   connectors: new Map(),
   startTime: Date.now(),
   emit: () => {},
@@ -66,5 +67,23 @@ describe("GET /api/features calendarEnabled", () => {
 
   it("is a top-level config key a save may carry", () => {
     expect(validateConfigShape({ gateway: {}, engines: { claude: {} }, calendar: { enabled: true } })).toEqual([]);
+  });
+});
+
+describe("GET /api/features memoryEnabled", () => {
+  const backend = { url: "http://127.0.0.1:8888", apiKey: "k" };
+
+  it.each([
+    ["missing", undefined, false],
+    ["off", { enabled: false, backend }, false],
+    ["on without a backend", { enabled: true }, false],
+    ["on and configured", { enabled: true, backend }, true],
+  ])("is true only when memory can run: the block %s", async (_label, block, expected) => {
+    memory = block;
+    expect(await features()).toMatchObject({ memoryEnabled: expected });
+  });
+
+  it("is a top-level config key a save may carry", () => {
+    expect(validateConfigShape({ gateway: {}, engines: { claude: {} }, memory: { enabled: true } })).toEqual([]);
   });
 });

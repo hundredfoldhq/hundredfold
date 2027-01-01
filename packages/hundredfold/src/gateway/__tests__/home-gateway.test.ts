@@ -108,7 +108,8 @@ describe.each(runningBeside)("a running gateway with %s", (_name, seed) => {
     expect(getStatus(PORT)).toEqual({ running: true, pid });
     expect(await listedStatus()).toBe("running");
     expect(await removed()).toBe(false);
-    expect(printed.join("\n")).toContain("still running");
+    // "may still be running" where it cannot be shown to be the gateway, as on Windows before its port is up.
+    expect(printed.join("\n")).toMatch(/still (be )?running/);
   });
 });
 
@@ -163,6 +164,41 @@ describe("a gateway whose record holds no identity", () => {
     writePidFile(pid);
 
     expect(isHomeGatewayRunning(home, { ifUnreadable: true })).toBe(false);
+  });
+});
+
+describe("what remove says to do about a running gateway", () => {
+  const said = (): string => printed.join("\n");
+
+  itReadsCommands("lets it finish once followed, when the record names a gateway that cannot be shown to be the instance's", async () => {
+    // Another instance's foreground gateway, holding the number a stale record of a released build names.
+    const pid = await startStandInForeground(path.join(root, "shell-home"));
+    writeRecord({ pid });
+
+    expect(await removed()).toBe(false);
+    expect(said()).toContain(`Process ${pid}, named by ${recordFile}, cannot be shown to be its gateway`);
+    expect(said()).toContain(`If it is not, delete ${recordFile}`);
+    expect(said()).not.toContain(`hundredfold -i ${NAME} stop`);
+
+    fs.rmSync(recordFile);
+    expect(await removed()).toBe(true);
+    expect(() => process.kill(pid, 0)).not.toThrow();
+  });
+
+  it("is to run stop, for one shown to be its gateway", async () => {
+    writeGatewayInfo(recordFile, { port: PORT, pid: await startStandInGateway(home) });
+
+    expect(await removed()).toBe(false);
+    expect(said()).toContain(`Stop it first with: hundredfold -i ${NAME} stop`);
+  });
+
+  it("is to stop it as its owner, for another user's", async () => {
+    const pid = await startStandInGateway(home);
+    writeGatewayInfo(recordFile, { port: PORT, pid });
+    vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); });
+
+    expect(await removed()).toBe(false);
+    if (process.platform !== "win32") expect(said()).toContain(`process ${pid} belongs to another user`);
   });
 });
 

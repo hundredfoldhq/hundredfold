@@ -23,6 +23,26 @@ describe("runTimed", () => {
     }
   });
 
+  it("takes the tags for the speech provider off what is streamed and off the result", async () => {
+    const shown: string[] = [];
+    const engine = {
+      run: async ({ onStream }: EngineRunOpts): Promise<EngineResult> => {
+        for (const content of ["Well. [to", "ne:happy] It works. ["]) onStream?.({ type: "text", content });
+        return { sessionId: "s", result: "Well. [tone:happy] It works. [" };
+      },
+    };
+    const { result } = await runTimed(engine, { ...opts, onStream: ({ type, content }) => shown.push(`${type}:${content}`) });
+    expect(result).toBe("Well. It works. [");
+    expect(shown).toEqual(["text:Well. ", "tone:happy", "text:It works. ", "text:["]);
+  });
+
+  it("lets go of text held back as a possible tag when the run throws", async () => {
+    const shown: string[] = [];
+    const engine = { run: async ({ onStream }: EngineRunOpts): Promise<EngineResult> => { onStream?.({ type: "text", content: "See [t" }); throw new Error("gone"); } };
+    await expect(runTimed(engine, { ...opts, onStream: ({ content }) => shown.push(content) })).rejects.toThrow("gone");
+    expect(shown.join("")).toBe("See [t");
+  });
+
   it("times only the call: time spent before it is not in it", async () => {
     vi.useFakeTimers();
     try {

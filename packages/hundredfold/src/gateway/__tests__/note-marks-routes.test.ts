@@ -143,6 +143,19 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       expect(await status(`/api/sessions/${id}`, id)).toBe(200);
     });
 
+    it("follows the note's rules in the notice on a reply", async () => {
+      const told = async (note: string, from: string) => {
+        const reply = await call("POST", `/api/sessions/${marked(note, { parent: from })}/stop`, {}, asSession(from));
+        expect(reply.status).toBe(200);
+        return reply.body.privateNotice ?? "";
+      };
+      expect(await told(makeNote(db, { owner: OTHER }), chat({ employee: "lead" }))).not.toContain("PRIVATE NOTE");
+      // One that may read it, and one already marked with it though it may not.
+      expect(await told(makeNote(db), chatOf("@operator", { employee: "lead" }))).toContain("PRIVATE NOTE");
+      const theirs = makeNote(db, { owner: OTHER });
+      expect(await told(theirs, marked(theirs, { employee: "lead" }))).toContain("PRIVATE NOTE");
+    });
+
     it("says so on a reply that carries it, and never the note's title", async () => {
       const note = makeNote(db, { title: "Heron merger" });
       const reply = await call("GET", `/api/sessions/${marked(note)}`, undefined, asSession(chatOf("@operator")));
@@ -330,17 +343,18 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
 
     it("marks every chat that gets a delegation's words: the delegate, and another chat named as parent", async () => {
       const parent = chat();
-      db.exec("CREATE TEMP TABLE seen (marks INTEGER)");
-      db.exec(`CREATE TEMP TRIGGER see AFTER INSERT ON messages WHEN NEW.session_id = '${parent}'
-        BEGIN INSERT INTO seen SELECT COUNT(*) FROM session_note_marks WHERE session_id = NEW.session_id; END`);
+      const made = await call("POST", "/api/delegations", { task: "from the note", employee: "insider", parentSessionId: parent }, asSession(sender));
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      for (const target of [parent, made.body.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
+      // The card that quotes the task is stored with the mark or not at all.
+      const unmarkable = chat();
+      db.exec(`CREATE TEMP TRIGGER refuse BEFORE INSERT ON session_note_marks WHEN NEW.session_id = '${unmarkable}'
+        BEGIN SELECT RAISE(ABORT, 'the mark cannot be written'); END`);
       try {
-        const made = await call("POST", "/api/delegations", { task: "from the note", employee: "insider", parentSessionId: parent }, asSession(sender));
-        expect(made.status, JSON.stringify(made.body)).toBe(201);
-        for (const target of [parent, made.body.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
-        expect(db.prepare("SELECT marks FROM seen").pluck().all()).toEqual([1]);
+        await call("POST", "/api/delegations", { task: "from the note", employee: "insider", parentSessionId: unmarkable }, asSession(sender));
+        expect(db.prepare("SELECT content FROM messages WHERE session_id = ?").pluck().all(unmarkable)).toEqual([]);
       } finally {
-        db.exec("DROP TRIGGER see");
-        db.exec("DROP TABLE seen");
+        db.exec("DROP TRIGGER refuse");
       }
       const live = await liveDelegate();
       const again = chat();

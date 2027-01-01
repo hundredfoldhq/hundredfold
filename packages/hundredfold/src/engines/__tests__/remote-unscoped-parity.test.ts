@@ -66,7 +66,7 @@ const FIXED_FACTS = {
 
 function spawnArgv(): string[] {
   return buildSshSpawnArgs({
-    destination: "builder@build-box", tunnelPort: 44321, gatewayPort: 8722, remoteCwd: "/srv/root/work",
+    destination: "builder@build-box", tunnelPort: 44321, gatewayPort: 8722, remoteCwd: "/srv/root/work", sessionId: "sess-1",
     remoteEnv: { HUNDREDFOLD_HOME: "/mnt/hundredfold-home/.hundredfold-remote-stage", HUNDREDFOLD_SESSION_ID: "sess-1", CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1" },
     unsetRemoteEnv: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"],
     bin: "/usr/local/bin/claude",

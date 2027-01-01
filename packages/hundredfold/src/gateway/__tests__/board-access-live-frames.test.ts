@@ -267,3 +267,81 @@ describe("the operator's live socket when who owns a member's private board chan
     expect(await todoIds(ada)).toContain(left);
   });
 });
+
+describe("the owners' live sockets when who the operator is changes", () => {
+  const OPERATORS = "quay-lease";
+  const BENS = "plover-plans";
+  /** Whoever holds the gateway's own token, who is always the operator. */
+  let gate: Person;
+  let operators: string;
+  let bens: string;
+  let adas: string;
+
+  const choose = (person: Person, body: Record<string, unknown>) => as(person, "PATCH", "/api/calendar/operator-account", body);
+  /** As `during`, with the gateway's own socket, and the department frames alone: a calendar's readers change with the operator too. */
+  const ofBoards = async (act: () => Promise<unknown>) => {
+    gate.heard.length = 0;
+    const heard = { ...await during(act), gate: changesHeard(gate) };
+    return Object.fromEntries(Object.entries(heard).map(([name, frames]) => [name, frames.filter((frame: any) => frame.payload.entity === "department")]));
+  };
+  /** Which of the three boards' Todos each owner's list gives. */
+  const reads = async (person: Person) => {
+    const ids = await todoIds(person);
+    return { operators: ids.includes(operators), adas: ids.includes(adas), bens: ids.includes(bens) };
+  };
+  const byToken = async (url: string, body: unknown) => (await call("POST", url, { authorization: `Bearer ${token}` }, body)).body;
+
+  beforeAll(async () => {
+    adas = todo;
+    await byToken("/api/boards", { name: OPERATORS });
+    operators = (await byToken("/api/work-items", { title: "The operator's alone", department: OPERATORS })).workItem.id;
+    await as(ben, "POST", "/api/boards", { name: BENS });
+    bens = (await as(ben, "POST", "/api/work-items", { title: "Ben's alone", department: BENS })).workItem.id;
+    gate = { id: "", email: "", cookie: "", heard: [] };
+    gate.socket = new WebSocket(`${base.replace("http", "ws")}/ws`, { headers: { authorization: `Bearer ${token}` }, origin: base });
+    gate.socket.on("message", (data) => gate.heard.push(String(data)));
+    await new Promise((resolve, reject) => { gate.socket!.on("open", resolve); gate.socket!.on("error", reject); });
+  }, 30_000);
+  afterAll(() => { gate?.socket?.close(); });
+
+  it("tells both sides of a hand-over once, and no one else", async () => {
+    expect(await reads(ada)).toEqual({ operators: true, adas: true, bens: false });
+    expect(await reads(ben)).toEqual({ operators: false, adas: false, bens: true });
+
+    const heard = await ofBoards(() => choose(ada, { accountId: ben.id, confirm: true }));
+
+    // The operator is off the board ada made and on the one ben made, so the gateway's own socket is told too.
+    expect(heard).toEqual({ ada: [REFRESH], ben: [REFRESH], cat: [], mel: [], gate: [REFRESH] });
+    expect(await reads(ada)).toEqual({ operators: false, adas: true, bens: false });
+    expect(await reads(ben)).toEqual({ operators: true, adas: false, bens: true });
+    expect(await reads(cat)).toEqual({ operators: false, adas: false, bens: false });
+  });
+
+  it("says nothing when the operator confirms again, or is refused", async () => {
+    const heard = await ofBoards(async () => {
+      await choose(ben, { accountId: ben.id, confirm: true });
+      expect((await call("PATCH", "/api/calendar/operator-account", { cookie: cat.cookie }, { accountId: cat.id, confirm: true })).status).toBe(403);
+    });
+    expect(heard).toEqual({ ada: [], ben: [], cat: [], mel: [], gate: [] });
+  });
+
+  it("tells every owner once when the choice is unset, which shares everything again", async () => {
+    const heard = await ofBoards(() => choose(ben, { accountId: null, share: true }));
+
+    expect(heard).toEqual({ ada: [REFRESH], ben: [REFRESH], cat: [REFRESH], mel: [], gate: [REFRESH] });
+    for (const owner of [ada, ben, cat]) expect(await reads(owner)).toEqual({ operators: true, adas: true, bens: true });
+  });
+
+  it("says nothing of a choice nobody has confirmed, which closes nothing", async () => {
+    expect(await ofBoards(() => choose(ada, { accountId: ada.id }))).toEqual({ ada: [], ben: [], cat: [], mel: [], gate: [] });
+  });
+
+  it("tells every owner whose boards close when an account is confirmed", async () => {
+    const heard = await ofBoards(() => choose(ada, { accountId: ada.id, confirm: true }));
+
+    expect(heard).toEqual({ ada: [REFRESH], ben: [REFRESH], cat: [REFRESH], mel: [], gate: [REFRESH] });
+    expect(await reads(ada)).toEqual({ operators: true, adas: true, bens: false });
+    expect(await reads(ben)).toEqual({ operators: false, adas: false, bens: true });
+    expect(await reads(cat)).toEqual({ operators: false, adas: false, bens: false });
+  });
+});

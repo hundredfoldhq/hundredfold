@@ -11,7 +11,8 @@
 import type { TtsProvider } from "./provider.js";
 import { VOICE_OUTPUT_SAMPLE_RATE, type VoiceServerFrame } from "../shared/gateway-events.js";
 import { audioFrameHeader, pcmDurationMs, Pcm16Resampler, pcmPieces } from "./pcm.js";
-import { SpeakableSplitter, speakableSentence } from "./speakable-splitter.js";
+import { SpeakableSplitter, speakableSentence, takeTone } from "./speakable-splitter.js";
+import type { Tone } from "../shared/tone-tags.js";
 import { errorField, silentTracer, type Tracer } from "./trace.js";
 
 export interface SpeechSink {
@@ -25,6 +26,8 @@ export type SegmentState = "queued" | "synthesising" | "sent" | "played" | "cut"
 export interface Segment {
   id: number;
   text: string;
+  /** How it is to be spoken, when the reply said. */
+  tone?: Tone;
   state: SegmentState;
   /** A line that is no part of any reply: a holding line, a decision's read-out, or a tool call's summary. */
   holding?: boolean;
@@ -152,6 +155,11 @@ export class SpeechPipeline {
   feed(delta: string): void {
     this.fedKey = this.replyKey;
     for (const sentence of this.splitter.push(delta)) this.enqueue(sentence);
+  }
+
+  /** The sentence that the next delta starts or goes on with is spoken in this tone. */
+  tone(tone: Tone): void {
+    this.splitter.tone(tone);
   }
 
   /** The reply ended: its last, unfinished sentence is spoken too. */
@@ -397,13 +405,18 @@ export class SpeechPipeline {
       const segment = this.newSegment(text);
       const messageId = messageIds[i];
       if (messageId) segment.messageId = messageId;
-      if (unheard[i]?.text === text) segment.replaces = unheard[i].id;
+      const was = unheard[i];
+      if (was?.text === text) {
+        segment.replaces = was.id;
+        segment.tone = was.tone;
+      }
       return segment;
     });
     const rest = others.flatMap(({ key, segments: old }) => old.map((was) => {
       const segment = this.newSegment(was.text, false, key);
       if (was.messageId) segment.messageId = was.messageId;
       segment.replaces = was.id;
+      segment.tone = was.tone;
       return segment;
     }));
     this.queue = [...segments, ...rest, ...this.queue];
@@ -494,9 +507,11 @@ export class SpeechPipeline {
     return { result, wholeIds, unheard: unheardSegments };
   }
 
-  private enqueue(text: string, holding = false, messageId?: string): void {
+  private enqueue(sentence: string, holding = false, messageId?: string): void {
     if (this.closed || this.options.tts.off) return;
+    const { text, tone } = takeTone(sentence);
     const segment = this.newSegment(text, holding);
+    if (tone) segment.tone = tone;
     if (messageId) segment.messageId = messageId;
     this.queue.push(segment);
     this.trace.info("segment_queued", {
@@ -588,7 +603,7 @@ export class SpeechPipeline {
     const speed = this.speed();
     this.traceSynthStart(segment, job, { rate: tts.sampleRate, speed, voice });
     try {
-      const request = { ...(voice ? { voice } : {}), speed, language, signal };
+      const request = { ...(voice ? { voice } : {}), speed, language, signal, ...(segment.tone ? { tone: segment.tone } : {}) };
       for await (const chunk of tts.synthesize(segment.text, request)) {
         if (signal.aborted) return;
         this.noteProviderChunk(segment, job, chunk);
@@ -610,7 +625,7 @@ export class SpeechPipeline {
 
   private traceSynthStart(segment: Segment, job: Job, how: { rate: number; speed: number; voice: string | null }): void {
     this.trace.info("synth_start", {
-      segment: segment.id, chars: segment.text.length, provider_rate: how.rate, wire_rate: VOICE_OUTPUT_SAMPLE_RATE,
+      segment: segment.id, chars: segment.text.length, tone: segment.tone, provider_rate: how.rate, wire_rate: VOICE_OUTPUT_SAMPLE_RATE,
       speed: how.speed, voice: how.voice ?? "default", queue_wait_ms: Date.now() - (segment.enqueuedAt ?? job.startedAt),
     });
   }

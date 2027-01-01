@@ -164,12 +164,17 @@ describe("a home that shares a machine with another instance", { timeout: PORT_P
   itNeedsProcessEnvReads("attributes a port's listener to this home only when it is this home's", async () => {
     const { port: foreignPort } = await foreignGateway();
     const ownPort = await freePort();
-    const own = spawnListeningGatewayChild(ownPort, { hundredfoldHome: tmpHome });
-    children.push(own);
-    await waitForSpawn(own);
-    await waitForListening(ownPort);
+    const scripts = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-daemon-lookalike-"));
+    tempDirs.push(scripts);
+    const programPort = await freePort();
+    const own = spawnDaemonLookalike(ownPort, tmpHome, scripts);
+    const program = spawnListeningGatewayChild(programPort, { hundredfoldHome: tmpHome });
+    children.push(own, program);
+    await Promise.all([waitForSpawn(own), waitForSpawn(program)]);
+    await Promise.all([waitForListening(ownPort), waitForListening(programPort)]);
 
     expect(portOwnedByThisInstance(ownPort)).toBe(true);
+    expect(portOwnedByThisInstance(programPort)).toBe(false);
     expect(portOwnedByThisInstance(foreignPort)).toBe(false);
     expect(portOwnedByThisInstance(await freePort())).toBe(false);
   });

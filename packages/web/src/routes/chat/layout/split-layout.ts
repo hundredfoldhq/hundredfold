@@ -68,6 +68,8 @@ export interface SplitLayout {
   focusHistory: string[]
   /** The pinned tabs, of any kind (pinned-tabs.ts). Each group keeps its pinned tabs first. */
   pinned: string[]
+  /** The tab a voice call is holding pinned (call-pin.ts). `added` is false for a pin that is the person's own. */
+  callPin?: { tabId: string; added: boolean }
   /** Next id suffix. Ids are allocated from the layout so the ops stay pure and replayable. */
   nextId: number
   /** Each tab's inner state (a Settings section, a cron job), by tab id. Dropped with its tab. */

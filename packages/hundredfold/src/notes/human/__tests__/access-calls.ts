@@ -18,7 +18,6 @@ const SRC = path.join(PACKAGE, "src");
 /** The one function that writes a mark, and the one that sets off a hand-on the route has been given. */
 export const STARTS: ReadonlyArray<[file: string, name: string]> = [
   ["calendar/privacy/marks.ts", "recordNoteMarks"],
-  ["gateway/private-mark-recorder.ts", "handOnNoteMarks"],
 ];
 
 const ROUTE = "a route: nothing chooses whether to call it but the request";

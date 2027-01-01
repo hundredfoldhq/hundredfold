@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_REMINDER_LABEL, DEFAULT_BOARD_REMINDER } from "../board-reminder.js";
 import { compactionHookOutput, rememberCompactionReminder, resetCompactionRemindersForTests } from "../compaction-reminder.js";
 
@@ -35,6 +35,16 @@ describe("the reminder a compacted Claude session is given back", () => {
     rememberCompactionReminder("s1", "Board: one.");
     rememberCompactionReminder("s1", undefined);
     expect(compactionHookOutput("s1", compact)).toBeUndefined();
+  });
+
+  it("adds the line about the session's memory, or gives that alone, and asks for it only after a compaction", () => {
+    const memory = vi.fn(() => "[Memory changed] You now write to Support.");
+    expect(compactionHookOutput("s1", { hook_event_name: "SessionStart", source: "clear" }, memory)).toBeUndefined();
+    expect(memory).not.toHaveBeenCalled();
+    expect(compactionHookOutput("s1", compact, memory)?.hookSpecificOutput.additionalContext).toBe("[Memory changed] You now write to Support.");
+    rememberCompactionReminder("s1", "Board: one.");
+    expect(compactionHookOutput("s1", compact, memory)?.hookSpecificOutput.additionalContext)
+      .toBe(`${BOARD_REMINDER_LABEL} Board: one.\n[Memory changed] You now write to Support.`);
   });
 
   it("keeps each session's own reminder, and the newest turn's for a session", () => {

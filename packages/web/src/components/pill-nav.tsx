@@ -16,7 +16,7 @@ import { commandKeyLabel } from "@/lib/commands"
 import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
 import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, NOTES_SECTION, isAppSection, useShellSection, type ShellSection } from "@/components/shell/shell-section"
-import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, NOTES_NAV_ITEM, type NavItem } from "@/lib/nav"
+import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, NOTES_NAV_ITEM, switchedPages, type NavItem } from "@/lib/nav"
 import { customAppDragId, matchCustomAppPath } from "@/apps/app-tabs"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { NotesSidebar } from "@/routes/notes/chunks"
@@ -299,7 +299,7 @@ export function NavRibbon({
 }) {
   const features = useNavigationFeatures()
   const calendarEnabled = features.calendarEnabled
-  const navItems = useNavigation(features.notesEnabled, calendarEnabled, features.workGrantsEnabled).sidebarItems
+  const navItems = useNavigation(features.notesEnabled, calendarEnabled, switchedPages(features)).sidebarItems
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()

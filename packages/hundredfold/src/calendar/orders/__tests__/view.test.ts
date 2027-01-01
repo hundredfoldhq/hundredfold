@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sessionHeaders, writeScopedOrg } from "../../../gateway/__tests__/department-scope-harness.js";
 import { clearPrivacy, grantEmployee, makePrivate } from "../../__tests__/private-boards-fixture.js";
 import { call, expectStatus, startCalendar, stopCalendar } from "../../__tests__/placement-harness.js";
+import { NAMED_SESSION_HEADER } from "../../../mcp/identity.js";
 import { boardsOfSession } from "../../privacy/marks.js";
 import {
   afters, clean, close, link, order, patchRepeat, repeat, repeatBody, repeatOrder, scheduleOf, set, todo, write,
@@ -230,6 +231,29 @@ describe("a session that reads a private title", () => {
       { expectedVersion: current.version, orders: [{ do: "set", earlier: b, kind: "after" }] }, sessionHeaders(reader));
     expect(refused.body.error).toContain("zebrafish ledger");
     expect(boardsOfSession(db, reader)).toEqual(["home"]);
+  });
+
+  it("takes it from a refusal where the gateway's token only names it, for a Todo and for a repeat", async () => {
+    makePrivate(db, "home");
+    const named = (id: string) => ({ [NAMED_SESSION_HEADER]: id });
+    const [a, b, c] = [await todo("Write"), await secret(), await todo("Send")];
+    await order(b, a);
+    await order(c, b);
+    const ofTodo = session("route-worker");
+    // Read as nobody in particular first: a read that named the session would mark it, and hide a refusal that does not.
+    const { version } = await scheduleOf(a);
+    const refused = await call("PATCH", `/api/work-items/${a}/schedule`,
+      { expectedVersion: version, orders: [{ do: "set", earlier: c, kind: "after" }] }, named(ofTodo));
+    expect(refused.body.error).toContain("zebrafish ledger");
+    expect(boardsOfSession(db, ofTodo)).toEqual(["home"]);
+
+    const [run, walk, swim] = [await repeat("Run"), await repeat("Walk", { board: "home", template: { title: "zebrafish walk" } }), await repeat("Swim")];
+    await repeatOrder(walk.id, run.id);
+    await repeatOrder(swim.id, walk.id);
+    const ofRepeat = session("route-worker");
+    const loop = await patchRepeat(run.id, { orders: [{ do: "set", earlier: swim.id, kind: "after" }] }, named(ofRepeat));
+    expect(loop.body.error).toContain("zebrafish walk");
+    expect(boardsOfSession(db, ofRepeat)).toEqual(["home"]);
   });
 });
 

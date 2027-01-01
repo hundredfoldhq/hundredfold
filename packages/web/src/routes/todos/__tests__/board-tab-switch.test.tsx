@@ -5,6 +5,9 @@ import { MemoryRouter } from "react-router-dom"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { DocView } from "@/components/chat/doc-view"
 import type { WorkItemCompactWire } from "@/lib/api"
+// DocView loads the board in its own chunk. Under a loaded host that first import takes about as long as the
+// query wait below allows, and its cost is paid only by the first test; load it before the tests run instead.
+import "../board/board-tab-view"
 import { clearBoardScrollCache } from "../board/board-route"
 
 /* Two board tabs shown in one place, as a pane shows its tabs: each is its own view and comes back where it was
