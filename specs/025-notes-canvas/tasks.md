@@ -244,11 +244,11 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       over, handed back, recovered, unset, and an owner made a board member and an owner again while nobody is
       confirmed. An owner the note is also shared with keeps their press, as does a disabled account that is enabled
       again, in its own and shared notes.
-- [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by
+- [x] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by
       the table in P12, "The frame, in a browser", and the fonts for a page with no origin. The app's frame stands in
       the holder. The frame's two files are in the web build, the npm package and `pnpm dev`, and the service worker
-      does not fetch them at start. No referrer, the dashboard's styles alone and no events about people's notes are
-      done, with their tests; the list of `<html>` attributes is not. For a frame in a note, all of P12, "What is
+      does not fetch them at start. No referrer, the dashboard's styles alone, a list of the `<html>` attributes it is given
+      and no events about people's notes. For a frame in a note, all of P12, "What is
       different for a frame in a note", with the messages `leave` and `gone`. Who has the keyboard (FR-049) is settled
       for every frame in `person.ts`, and is made to hold for one in a holder and beside the editor. It can be two pull
       requests: the page, its policy and the holder, then the keyboard. Each
