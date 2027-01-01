@@ -13,7 +13,6 @@ test('shows the words, then the editor, and saves what is typed', async ({ brows
   await expect(note).toHaveAttribute('data-note-ready', 'true')
   await expect(note.getByRole('textbox', { name: 'Title' })).toHaveValue('Garden plan')
   await expect(note.locator('[data-note-saving]')).toHaveText('Saved')
-  await page.screenshot({ path: '/tmp/lon8198/page.png' })
 
   await note.getByText('Ask about the water butt.').click()
   await page.keyboard.press('End')
