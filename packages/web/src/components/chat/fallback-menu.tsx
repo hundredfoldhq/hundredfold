@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from '@/components/ui/dropdown-menu'
-import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { PickerSurface } from './picker-surface'
 import { FallbackTargetPicker } from './fallback-target-picker'
 import { FallbackModeMenu } from './fallback-mode-menu'
 import { FallbackChildrenDialog } from './fallback-children-dialog'
@@ -107,12 +108,12 @@ export function FallbackMenu({ menu, local, trigger }: { menu: FallbackMenuState
     <>
       <span ref={focus.frame} className="contents">
         {open && panel === 'pick' ? (
-          // The model picker holds a search combobox, which a menu may not: it is a popover over the same trigger.
+          // The model picker holds a search combobox, which a menu may not: it is a popover over the same trigger, or a phone's sheet.
           <Popover open onOpenChange={(next) => { if (!next) menu.closeAll() }}>
             {trigger(PopoverTrigger)}
-            <PopoverContent aria-label="Fallback model" side="top" align="start" sideOffset={8} collisionPadding={16} className={`max-h-[70vh] overflow-y-auto ${SURFACE}`}>
+            <PickerSurface label="Fallback model" open onClose={menu.closeAll} side="top" align="start" collisionPadding={16} className={SURFACE}>
               <FallbackTargetPicker view={local} onBack={() => menu.setPanel('mode')} onChoose={menu.applyTarget} />
-            </PopoverContent>
+            </PickerSurface>
           </Popover>
         ) : (
           <DropdownMenu open={open} onOpenChange={(next) => { menu.setOpen(next); if (next) menu.setPanel('mode') }}>
