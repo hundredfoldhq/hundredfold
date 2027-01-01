@@ -77,6 +77,19 @@ describe("taking out marks that mark nothing", () => {
     }
   })
 
+  it("leaves the end of a mark, so what was typed after it elsewhere arrives without it", () => {
+    const a = note()
+    texts(a)[0].format(0, texts(a)[0].length, { bold: true })
+    const b = new Y.Doc()
+    sync(a, b)
+    texts(b)[0].insert(texts(b)[0].length, " more", {})
+
+    dropEmptyMarks(a)
+    sync(a, b)
+
+    expect(texts(a)[0].toDelta()).toEqual([{ insert: "a word here", attributes: { bold: true } }, { insert: " more" }])
+  })
+
   it("leaves a note that has nothing to tidy untouched", () => {
     const doc = merged(link("kept"), (text) => text.insert(0, "so ", { bold: true }))
     let changed = false
