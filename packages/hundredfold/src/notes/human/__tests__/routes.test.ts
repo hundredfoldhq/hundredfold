@@ -125,10 +125,10 @@ describe("making and reading a note", () => {
     const drawn = await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)
     expect(drawn.status).toBe(200)
     // Only whoever may edit is told of stopped agents, and only the owner of departments.
-    expect(Object.keys(drawn.body).sort()).toEqual(["markdown", "note"])
+    expect(Object.keys(drawn.body).sort()).toEqual(["audience", "markdown", "note"])
     share(id, w.moSlot, "edit")
     expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "editor" })
-    expect(Object.keys((await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)).body).sort()).toEqual(["markdown", "note", "stopped"])
+    expect(Object.keys((await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)).body).sort()).toEqual(["audience", "markdown", "note", "stopped"])
   })
 
   it("says a note has a canvas while something is on it that is not the page", async () => {

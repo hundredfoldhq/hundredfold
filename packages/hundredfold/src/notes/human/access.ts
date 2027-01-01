@@ -496,35 +496,50 @@ function openersOf(db: DatabaseType, asker: readonly string[], note: Note) {
   });
 }
 
+type Openers = ReturnType<typeof openersOf>;
+type NameOf = (userId: string | undefined) => string;
+
+const asYou = (is: boolean) => (is ? { you: true as const } : {});
+
+/** Whose note it is, and who else has an owner's hand on it: only the operator's can have more than one. */
+function owning(asker: readonly string[], note: Note, openers: Openers, nameOf: NameOf): Pick<Audience, "owner" | "operators"> {
+  const owners = openers.filter((one) => one.access === "owner");
+  if (owners.length === 0) return { owner: null };
+  const operators = note.owner === OPERATOR_ASSIGNEE;
+  const asOwner = owners.some((one) => one.you) || (operators && asker.includes(OPERATOR_ASSIGNEE));
+  const name = nameOf(operators ? undefined : memberIdOf(note.owner!));
+  // The one account there is, is the operator the note is of.
+  const others = owners.length > 1 ? owners.filter((one) => !one.you).map((one) => nameOf(one.userId)) : [];
+  return { owner: { name, ...asYou(asOwner) }, ...(others.length > 0 ? { operators: others } : {}) };
+}
+
+const isInstanceOwnerAsking = (db: DatabaseType, asker: readonly string[]): boolean => asker.includes(OPERATOR_ASSIGNEE)
+  || asker.some((slot) => { const id = memberIdOf(slot); return id !== undefined && isActiveOwner(db, id); });
+
+/** What the agents have of it. A department is named only to an instance owner, who may see that it exists. */
+function agentsOf(db: DatabaseType, asker: readonly string[], note: Note): Pick<Audience, "agents" | "departments"> {
+  const open = !note.deleted && note.openToCompany && isInstanceOwner(db, note.owner);
+  if (!open) return { agents: "theirs" };
+  const agents = note.locked ? "read" : "edit";
+  const names = departmentsOpened(db, note);
+  if (names.length === 0) return { agents };
+  return { agents, departments: { count: names.length, ...(isInstanceOwnerAsking(db, asker) ? { names } : {}) } };
+}
+
 /**
  * Who can open a note and what its agents may do (FR-035). It asks the rules `noteAccess` is made of, about everybody, and
  * has none of its own. `asker` is somebody who may read the note: they are told who else may, and of no other person,
- * department or note. A department is named only to an instance owner, who may see that it exists.
+ * department or note.
  */
 export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string): Audience | undefined {
   const note = noteOf(db, noteId);
   if (!note || note.purged) return undefined;
   const openers = openersOf(db, asker, note);
-  const nameOf = (userId: string | undefined): string => (userId === undefined ? undefined : getUserById(db, userId)?.displayName) ?? operatorName;
-  const you = (is: boolean) => (is ? { you: true as const } : {});
-  const owners = openers.filter((one) => one.access === "owner");
-  const asOwner = owners.some((one) => one.you) || (note.owner === OPERATOR_ASSIGNEE && asker.includes(OPERATOR_ASSIGNEE));
-  const owner = owners.length === 0 ? null : {
-    name: note.owner === OPERATOR_ASSIGNEE ? operatorName : nameOf(memberIdOf(note.owner!)),
-    ...you(asOwner),
-  };
-  // Only the operator's note can have more than one. The one account there is, is the operator the note is of.
-  const others = owners.length > 1 ? owners.filter((one) => !one.you).map((one) => nameOf(one.userId)) : [];
-  const open = !note.deleted && note.openToCompany && isInstanceOwner(db, note.owner);
-  const departments = open ? departmentsOpened(db, note) : [];
-  const seesDepartments = asker.includes(OPERATOR_ASSIGNEE)
-    || asker.some((slot) => { const id = memberIdOf(slot); return id !== undefined && isActiveOwner(db, id); });
+  const nameOf: NameOf = (userId) => (userId === undefined ? undefined : getUserById(db, userId)?.displayName) ?? operatorName;
   return {
-    owner,
-    people: openers.flatMap((one) => one.access === "owner" ? [] : [{ name: nameOf(one.userId), role: one.access, ...you(one.you) }]),
-    ...(others.length > 0 ? { operators: others } : {}),
-    agents: open ? (note.locked ? "read" : "edit") : "theirs",
-    ...(departments.length > 0 ? { departments: { count: departments.length, ...(seesDepartments ? { names: departments } : {}) } } : {}),
+    ...owning(asker, note, openers, nameOf),
+    people: openers.flatMap((one) => one.access === "owner" ? [] : [{ name: nameOf(one.userId), role: one.access, ...asYou(one.you) }]),
+    ...agentsOf(db, asker, note),
   };
 }
 
