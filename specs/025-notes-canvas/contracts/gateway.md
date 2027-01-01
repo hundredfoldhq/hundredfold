@@ -105,3 +105,21 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or
 removed, and every 5 seconds besides (SC-010).
+
+An upgrade that passes the origin check is taken up, and whoever may not have the note is then closed with the reason's
+code, since a browser shows a page nothing of a refused upgrade. A chat, a token and a person without the note are
+answered as for a note that is not there.
+
+One person may have 32 pages open and one note 64, and one more is closed with 4420. A frame much past the largest update
+ends the connection (1009) before it is read. A person is read no further while their pages together have too much
+unanswered, and those of theirs furthest behind are dropped while together they hold too much unread. A connection turned
+away at the upgrade is read next to nothing of.
+
+A page is one person's from its opening and holds one document. One that has become somebody else's is closed to begin
+again, and one whose document a restore has replaced is closed with 4409, before anything more is sent or taken.
+
+An `unplaced` item is an id, a block's id where it is known, and letters its person typed, and nothing else of the note:
+a person is sent their own waiting items whatever `since` they now have, and as a page of theirs closes. Letters whose
+typist the records no longer name are told to whoever sent the update that found them, and kept as of no known typist:
+such an item from before that person's `since` is not listed to them and cannot be dismissed by them, and no route or
+notice says that anything was left out.
