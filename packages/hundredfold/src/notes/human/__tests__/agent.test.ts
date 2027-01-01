@@ -939,9 +939,18 @@ describe("how much one save may add", () => {
     const owner = await heavy()
     const table = (word: string, rows: number) =>
       ["| n | what |", "| --- | --- |", ...Array.from({ length: rows }, (_, i) => `| ${i} | ${word} ${i} |`)].join("\n")
-    const { note } = await call(owner, "create_note", { title: "Rows", body: table("item", 600), folder: "people:" })
-    const body = table("the thing numbered", 601)
-    expect((await save(owner, note.path, note.revision, { body })).refused).toMatch(/\(413 too large\).*too much of the note at once/)
+    const page = (...held: string[]) => held.join("\n\n")
+    const was = page("First line of the page.", "Second line of the page.", table("item", 600), "Last line of the page.")
+    const { note } = await call(owner, "create_note", { title: "Rows", body: was, folder: "people:" })
+    const id = note.path.slice("people/".length, -".md".length)
+    const before = (await read(owner, id)).note
+    // Lines above and below the table are changed and added to, and none of that may be written either.
+    const body = page("First line of the page, changed.", "A new line.", "Second line of the page, changed.",
+      table("the thing numbered", 601), "Last line of the page, changed.")
+    expect((await save(owner, note.path, before.revision, { body })).refused).toMatch(/\(413 too large\).*too much of the note at once/)
+    const now = (await read(owner, id)).note
+    expect(now.body).toBe(before.body)
+    expect(now.revision).toBe(before.revision)
   }, 60_000)
 
   it("says to try again where a save was stopped by no doing of its own, however long the note", async () => {

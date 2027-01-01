@@ -31,6 +31,16 @@ describe("what a table counts for", () => {
     expect(addsTooMuch(many(1900, "- a \\\\| b").join("\n"))).toBe(true)
   })
 
+  it("is told apart from other lines in time that grows with the line", () => {
+    const space = " ".repeat(90_000)
+    const from = performance.now()
+    for (const line of [space, `${space}x`, `-${space}`, `|${space}-${space}x`]) {
+      addsTooMuch(`a\n${line}`)
+      isLong(`a\n${line}`)
+    }
+    expect(performance.now() - from).toBeLessThan(2000)
+  })
+
   it("makes a note long by its cells", () => {
     expect(isLong(table(20, ...many(300, "|c|")))).toBe(true)
     expect(isLong(table(2, ...many(300, "|c|")))).toBe(false)

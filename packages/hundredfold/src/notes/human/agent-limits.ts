@@ -56,8 +56,22 @@ function cellsOf(line: string): number {
   return Math.max(1, pipes + 1 - (row.startsWith("|") ? 1 : 0) - (/(?<!\\)\|$/.test(row) ? 1 : 0))
 }
 
-/** The line under a table's first row, which makes the two of them a table. */
-const DIVIDER = /^\s*(?=.*[|:])\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
+/** One cell of the line under a table's first row. */
+const RULE = /^:?-+:?$/
+
+/**
+ * Whether the line is the one under a table's first row, which makes the two of them a table. Asked cell by cell, in time
+ * that grows with the line: this runs on the gateway's own thread, on whatever it was sent.
+ */
+function isDivider(line: string): boolean {
+  const row = line.trim()
+  if (!row.includes("|") && !row.includes(":")) return false
+  const cells = row.split("|").map((cell) => cell.trim())
+  if (cells[0] === "") cells.shift()
+  if (cells.at(-1) === "") cells.pop()
+  return cells.length > 0 && cells.every((cell) => RULE.test(cell))
+}
+
 /** What ends a table besides an empty line: the start of another kind of block. */
 const OTHER_BLOCK = /^\s*(?:#{1,6}\s|>|```|~~~|[-*+]\s|\d+[.)]\s|<)/
 
@@ -69,7 +83,7 @@ function tablesIn(lines: readonly string[]): { widths: Array<number | undefined>
   const widths: Array<number | undefined> = []
   let area = 0
   for (let at = 1; at < lines.length; at++) {
-    if (!DIVIDER.test(lines[at]!) || !lines[at - 1]!.trim()) continue
+    if (!isDivider(lines[at]!) || !lines[at - 1]!.trim()) continue
     let end = at + 1
     while (end < lines.length && lines[end]!.trim() && !OTHER_BLOCK.test(lines[end]!)) end++
     const rows = lines.slice(at - 1, end)
@@ -122,6 +136,8 @@ const LINE_END = /\r\n?|\n/
 
 /** Whether `text` holds more that is not in `had`, line for line, than one save may add. */
 export function addsTooMuch(text: string, had = ""): boolean {
+  // Asked first, before any line is looked at: what is not in `had` is at least what `text` has over it.
+  if (Buffer.byteLength(text) - Buffer.byteLength(had) > ADDED_BYTES + 1) return true
   const before = had.split(LINE_END)
   const known = new Map<string, number>()
   for (const line of before) known.set(line, (known.get(line) ?? 0) + 1)

@@ -31,9 +31,15 @@ export interface Alignment {
 
 /**
  * A writer's text changes too much at once for its blocks, rows or columns to be told apart, so what somebody else is
- * typing could be left with other words than theirs. Nothing is to be written.
+ * typing could be left with other words than theirs. Nothing is to be written. Only its message gets from the helper to
+ * the gateway.
  */
-export class RewrittenTooMuch extends Error {}
+export const REWRITTEN_TOO_MUCH = "rewritten too much to be told apart"
+export class RewrittenTooMuch extends Error {
+  constructor() {
+    super(REWRITTEN_TOO_MUCH)
+  }
+}
 
 const END = (old: Item[], next: Item[]) => ({ a0: old.length, a1: old.length, b0: next.length, b1: next.length })
 

@@ -7,7 +7,6 @@ import type { Named } from "./helper-protocol.js"
 import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
-import { RewrittenTooMuch } from "./markdown/align.js"
 import { rootOf } from "./markdown/note.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
 import { ensureRoot } from "./markdown/build.js"
@@ -62,7 +61,7 @@ export interface AgentSave {
 /** What came of an agent's save or its new note: the note as it then is, or why nothing was made of it. */
 export type AgentStarted = ({ read: AgentRead } & Saved) | { line: string }
 /** As a new note's, or a save refused because somebody has renamed the note since it was read. */
-export type AgentWrote = AgentStarted | { renamed: true } | { rewritten: true }
+export type AgentWrote = AgentStarted | { renamed: true }
 
 /** A line of a `canvas` block that cannot be read refuses the whole save, and is found before anything is changed. */
 function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Written<AgentStarted> {
@@ -81,18 +80,14 @@ function agentSave(doc: Y.Doc, { noteId, read, title, titleWas, body, append }: 
   // A new title over one somebody has changed since would lose theirs: asked before anything is written.
   if (title !== undefined && titleIn(doc) !== titleWas && titleIn(doc) !== title) return { result: { renamed: true } }
   const files = filesOf(noteId)
-  try {
-    return unlessALineIsWrong(doc, noteId, () => {
-      const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, body, files)
-      if (append !== undefined) appendToNote(doc, append, files)
-      if (title !== undefined) retitle(doc, title)
-      return saved
-    })
-  } catch (error) {
-    // The helper writes a copy of the note, which is dropped with what was half written.
-    if (error instanceof RewrittenTooMuch) return { result: { rewritten: true } }
-    throw error
-  }
+  // A save that rewrites too much throws part of the way through. It is left to leave the work: only then is the copy the
+  // work writes dropped, with what was half written.
+  return unlessALineIsWrong(doc, noteId, () => {
+    const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, body, files)
+    if (append !== undefined) appendToNote(doc, append, files)
+    if (title !== undefined) retitle(doc, title)
+    return saved
+  })
 }
 
 function agentStart(doc: Y.Doc, { noteId, title, markdown }: { noteId: string; title: string; markdown: string }): Written<AgentStarted> {
