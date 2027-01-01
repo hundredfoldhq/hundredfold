@@ -13,6 +13,7 @@ const asked = vi.hoisted(() => ({
 vi.mock("../api", async (original) => ({ ...await original<typeof import("../api")>(), ...asked }))
 vi.mock("@/routes/calendar/use-employee-namer", () => ({ useEmployeeNamer: () => (name: string) => name }))
 vi.mock("@/components/ui/employee-avatar", () => ({ EmployeeAvatar: () => null }))
+vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { operatorEmoji: "🦊" } }) }))
 
 const AT = new Date().toISOString()
 const change = (id: string, more: Partial<NoteChange> = {}): NoteChange => ({
@@ -22,10 +23,11 @@ const change = (id: string, more: Partial<NoteChange> = {}): NoteChange => ({
 
 const view = vi.fn()
 const close = vi.fn()
+const mark = vi.fn()
 
 function open(canEdit: boolean, viewing: HistoryShown["viewing"] = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const shown: HistoryShown = { open: true, viewing, show: () => {}, view, close }
+  const shown: HistoryShown = { open: true, viewing, marked: null, mark, show: () => {}, view, close }
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -41,6 +43,7 @@ beforeAll(async () => { await preloadDialogPopup() })
 
 beforeEach(() => {
   view.mockReset()
+  mark.mockReset()
   close.mockReset()
   for (const one of Object.values(asked)) one.mockReset()
   asked.noteChanges.mockResolvedValue({ changes: [change("c1")] })
@@ -48,11 +51,29 @@ beforeEach(() => {
 })
 
 describe("a note's history", () => {
-  it("gives somebody who may only read nothing to press on a change", async () => {
+  it("gives somebody who may only read nothing to press on a change with no line to show", async () => {
     open(false)
     await screen.findByText("Ada Fox")
     expect(screen.queryByRole("button", { name: /Ada Fox/ })).toBeNull()
     expect(screen.getByRole("button", { name: /View the note at/ })).toBeTruthy()
+  })
+
+  it("gives the reader no initials, only their own picture", async () => {
+    asked.noteChanges.mockResolvedValue({ changes: [change("c1", { you: true, by: "Kit Reed" })] })
+    open(true)
+    await screen.findByText("You")
+    expect(screen.queryByTestId("human-avatar")).toBeNull()
+    expect(document.querySelector("[data-note-own-picture]")?.textContent).toBe("🦊")
+  })
+
+  it("offers one undo for changes made in a row, newest first", async () => {
+    asked.noteChanges.mockResolvedValue({ changes: [change("c1"), change("c2")] })
+    asked.undoChange.mockResolvedValue({ changeId: "u", left: [], exact: true })
+    open(true)
+    fireEvent.click(await row(/Ada Fox/))
+    fireEvent.click(screen.getByRole("button", { name: "Undo these 2 changes" }))
+    await waitFor(() => expect(screen.getAllByText("All 2 changes were taken back.").length).toBeGreaterThan(0))
+    expect(asked.undoChange.mock.calls.map(([, id]) => id)).toEqual(["c2", "c1"])
   })
 
   it("takes one change back and says what came of it", async () => {

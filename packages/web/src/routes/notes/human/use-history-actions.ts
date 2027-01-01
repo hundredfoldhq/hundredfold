@@ -7,13 +7,13 @@ import { HUMAN_NOTES_KEY } from "../people"
 import { restoreVersion } from "./api"
 import { takeBack, type Outcome } from "./undo-changes"
 
-/** Which change is being asked of, or the restore made from here. */
+/** The key of the restore made from here. */
 export const RESTORE = "restore"
 
 export function useHistoryActions(id: string) {
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
-  /** By change id, and under `RESTORE`. */
+  /** By the id of the row asked of, and under `RESTORE`. */
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
   const held = useRef(false)
   // One at a time: each is done to the note the one before it left.
@@ -27,7 +27,8 @@ export function useHistoryActions(id: string) {
     void client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
   }
   const keep = (key: string, outcome: Outcome) => setOutcomes((was) => ({ ...was, [key]: outcome }))
-  const undo = (change: string) => alone(async () => keep(change, await takeBack(id, [{ id: change }], () => {})))
+  /** `changes` of one row, oldest first. */
+  const undo = (row: string, changes: ReadonlyArray<{ id: string }>) => alone(async () => keep(row, await takeBack(id, changes, () => {})))
   /** True once the note is as the version was. */
   const restore = async (version: string, at: string): Promise<boolean> => {
     let done = false

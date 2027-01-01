@@ -24,6 +24,8 @@ export interface AgentChangesProps {
   canEdit: boolean
   /** The agents stopped in this note. */
   stopped: readonly string[]
+  /** The note's history is open, which says the same: the notices are out of sight, and not closed. */
+  quiet?: boolean
 }
 
 function useAgentLook() {
@@ -250,7 +252,7 @@ function Notice(props: NoticeProps) {
   )
 }
 
-export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: AgentChangesProps) {
+export function AgentChanges({ id, doc, account, ready, canEdit, stopped, quiet }: AgentChangesProps) {
   const state = useAgentChanges(id, doc, account, ready)
   const look = useAgentLook()
   const undo = useUndo(id, state)
@@ -264,7 +266,7 @@ export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: Agen
       <p data-note-agent-said aria-live="polite" className="sr-only">{spoken}</p>
       <style>{markStyles(id, state.order, state.agents.map((one) => ({ ids: one.marked, emoji: look.emoji(one.agent) })))}</style>
       {/* A row of its own under the words, never over them: what is typed at the end of a note stays in sight. */}
-      <div data-note-agent-notices className="flex max-h-[40%] shrink-0 flex-col items-center gap-2 overflow-y-auto p-3 empty:hidden">
+      <div data-note-agent-notices className={`flex max-h-[40%] shrink-0 flex-col items-center gap-2 overflow-y-auto p-3 empty:hidden ${quiet ? "hidden" : ""}`}>
         {shown.map((agent) => (
           <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(stopKey(agent))} look={look} />
         ))}

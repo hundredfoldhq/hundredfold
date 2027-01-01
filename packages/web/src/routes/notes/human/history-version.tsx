@@ -7,7 +7,7 @@ import { ChevronLeft } from "@/components/ui/icon"
 import { HUMAN_NOTES_KEY } from "../people"
 import { noteVersion, type NoteVersion } from "./api"
 import { RestoreDialog } from "./restore-dialog"
-import { versionTime } from "./undo-changes"
+import { whenWas } from "./history-words"
 import { NOTE_COLUMN, NoteWords } from "./words"
 
 interface HistoryVersionProps {
@@ -62,7 +62,7 @@ export function HistoryVersion({ id, version, canEdit, busy, onBack, onRestore }
       <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--separator)] bg-[var(--fill-quaternary)] px-3 py-1">
         <Button variant="ghost" size="sm" onClick={onBack}><ChevronLeft size={16} aria-hidden />Back</Button>
         <h2 ref={heading} tabIndex={-1} className="m-0 min-w-0 flex-1 text-[length:var(--text-footnote)] font-[var(--weight-regular)] text-[var(--text-secondary)] outline-none focus-visible:!shadow-none focus-visible:!outline-none">
-          The note at {versionTime(version.at)}
+          <span className="sr-only">The note as it was: </span>{whenWas(version.at)}
         </h2>
         {canEdit && <Button size="sm" disabled={busy} onClick={() => setAsking(true)}>Restore this version…</Button>}
       </div>

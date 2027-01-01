@@ -44,6 +44,11 @@ const panel = (page: Page) => tabOf(page).getByRole('complementary', { name: 'Hi
 const version = (page: Page) => tabOf(page).getByRole('region', { name: 'Earlier version' })
 const change = (page: Page, said: RegExp) => panel(page).locator('[data-change]').filter({ hasText: said })
 const versions = (page: Page) => panel(page).getByRole('button', { name: /^View the note at/ })
+const notice = (page: Page) => tabOf(page).locator('[data-note-agent-notice]')
+const line = (page: Page, said: string) => words(page).locator('[data-block-id]').filter({ hasText: said }).last()
+/** The mark beside a line, as the stylesheet draws it. */
+const mark = (page: Page, said: string) => () => line(page, said).evaluate((element) => getComputedStyle(element, '::before').content)
+const toggle = (row: ReturnType<typeof change>) => row.getByRole('button').first()
 
 const registry = () => {
   const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
@@ -145,6 +150,7 @@ async function openHistory(page: Page) {
   await tabOf(page).getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'History' }).click()
   await expect(panel(page).locator('[data-change], [data-version]').first().or(panel(page).getByText('No changes to show.'))).toBeVisible()
+  await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
 /** An instance owner, made by an invitation and signed in on a browser of their own. */
@@ -178,26 +184,48 @@ test('the history says who changed what, takes one change back, shows a version 
   const first = await open(browser)
   employ(first.chat)
   const note = await newNote(first.page, 'Launch list', 'Book the hall.')
+  // Long enough that what the agent adds at the end is out of sight from the top.
+  for (let index = 0; index < 30; index++) await first.page.keyboard.press('Enter')
+  await saved(first.page)
   const page = await writtenWhileAway(first.page, first.chat, note, first.errors)
   await addLine(page, 'Ring the florist.')
+  await expect(notice(page)).toBeVisible()
+
+  // The history says what the agents' notice says, which is out of sight while it is open, and not closed.
+  await openHistory(page)
+  await expect(notice(page)).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(notice(page)).toBeVisible()
 
   await openHistory(page)
   await expect(panel(page)).toBeFocused()
   await expect(panel(page).getByRole('heading', { name: 'Today' })).toBeVisible()
-  await expect(change(page, /Release agent changed 1 line/)).toHaveCount(2)
+  // The agent's two saves, made in a row, are one row.
+  const agents = change(page, /Release agent changed 2 lines/)
+  await expect(agents).toHaveCount(1)
   await expect(change(page, /You/).first()).toBeVisible()
   await expect(versions(page).first()).toBeVisible()
 
-  // The older of the agent's two changes is the posters: one change is taken back, and the others stand.
-  const posters = change(page, /Release agent changed/).last()
-  await posters.getByRole('button').first().click()
-  await posters.getByRole('button', { name: 'Undo this change' }).click()
-  await expect(posters).toContainText('The change was taken back.')
+  // An open row marks its lines in the note, and brings them into view.
+  const own = change(page, /You changed 1 line/).first()
+  await toggle(own).click()
+  await expect.poll(mark(page, 'Ring the florist.')).toBe('""')
+  await expect(line(page, 'Ring the florist.')).toBeInViewport()
+  await toggle(own).click()
+  await expect.poll(mark(page, 'Ring the florist.')).toBe('none')
+  await line(page, 'Book the hall.').scrollIntoViewIfNeeded()
+  await expect(line(page, 'Print the posters.')).not.toBeInViewport()
+  await toggle(agents).click()
+  await expect(line(page, 'Print the posters.')).toBeInViewport()
+
+  // One undo takes both back, and what a person wrote stands.
+  await agents.getByRole('button', { name: 'Undo these 2 changes' }).click()
+  await expect(agents).toContainText('All 2 changes were taken back.')
   await expect(words(page)).not.toContainText('Print the posters.')
-  await expect(words(page)).toContainText('Order the chairs.')
+  await expect(words(page)).not.toContainText('Order the chairs.')
   await expect(words(page)).toContainText('Ring the florist.')
-  await expect(change(page, /You took back Release agent’s change/)).toHaveCount(1)
-  await expect(posters).toContainText('taken back')
+  await expect(change(page, /You took back 2 of Release agent’s changes/)).toHaveCount(1)
+  await expect(agents).toContainText('taken back')
 
   // The newest version is from before the agent wrote. Looking at it changes nothing.
   const before = versions(page).first()
@@ -205,11 +233,11 @@ test('the history says who changed what, takes one change back, shows a version 
   await page.keyboard.press('Enter')
   await expect(version(page).getByRole('heading')).toBeFocused()
   await expect(version(page)).toContainText('Book the hall.')
-  await expect(version(page)).not.toContainText('Order the chairs.')
+  await expect(version(page)).not.toContainText('Ring the florist.')
   await page.keyboard.press('Escape')
   await expect(version(page)).toHaveCount(0)
   await expect(before).toBeFocused()
-  await expect(words(page)).toContainText('Order the chairs.')
+  await expect(words(page)).toContainText('Ring the florist.')
 
   // Restoring asks first, says what goes, and is itself a change that can be taken back.
   await before.click()
@@ -220,12 +248,11 @@ test('the history says who changed what, takes one change back, shows a version 
   await asked.getByRole('button', { name: 'Restore', exact: true }).click()
   await expect(version(page)).toHaveCount(0)
   await expect(panel(page).locator('[data-note-restored]')).toContainText('The note was restored to how it was at')
-  await expect(words(page)).not.toContainText('Order the chairs.')
+  await expect(words(page)).not.toContainText('Ring the florist.')
   await expect(words(page)).toContainText('Book the hall.')
   await expect(change(page, /You restored an earlier version/)).toHaveCount(1)
   await panel(page).locator('[data-note-restored]').getByRole('button', { name: 'Take back the restore' }).click()
   await expect(panel(page).locator('[data-note-restored]')).toContainText('The restore was taken back.')
-  await expect(words(page)).toContainText('Order the chairs.')
   await expect(words(page)).toContainText('Ring the florist.')
 
   await page.keyboard.press('Escape')
@@ -236,6 +263,16 @@ test('the history says who changed what, takes one change back, shows a version 
   await page.setViewportSize(PHONE)
   await openHistory(page)
   await expect(words(page)).toBeHidden()
+  // An open row's lines are shown above the history, which takes the lower part meanwhile.
+  await toggle(change(page, /You changed 1 line/).first()).click()
+  await expect(words(page)).toBeVisible()
+  await expect(line(page, 'Ring the florist.')).toBeInViewport()
+  await expect.poll(async () => {
+    const [shown, list] = [await line(page, 'Ring the florist.').boundingBox(), await panel(page).boundingBox()]
+    return shown!.y + shown!.height <= list!.y
+  }).toBe(true)
+  await toggle(change(page, /You changed 1 line/).first()).click()
+  await expect(words(page)).toBeHidden()
   await versions(page).first().click()
   await expect(version(page)).toBeVisible()
   await expect(panel(page)).toBeHidden()
@@ -243,6 +280,17 @@ test('the history says who changed what, takes one change back, shows a version 
   await expect(panel(page)).toBeVisible()
   await panel(page).getByRole('button', { name: 'Close history' }).click()
   await expect(words(page)).toBeVisible()
+
+  // Words taken out in the editor, and nothing put in, are said as that.
+  await page.setViewportSize(DESKTOP)
+  await page.reload({ waitUntil: 'networkidle' })
+  await ready(page)
+  await line(page, 'Ring the florist.').locator('v-line').click()
+  await page.keyboard.press('End')
+  for (let index = 0; index < 8; index++) await page.keyboard.press('Backspace')
+  await saved(page)
+  await openHistory(page)
+  await expect(change(page, /You took words out of 1 line/)).toHaveCount(1)
   // WebKit says this where the list narrows the editor, which watches its own size: nothing is lost by it.
   expect(first.errors.filter((error) => !error.startsWith('ResizeObserver loop'))).toEqual([])
   await first.context.close()
@@ -348,7 +396,9 @@ test('somebody the note is shared with sees it from the share on, and may only u
   await ada.page.reload({ waitUntil: 'networkidle' })
   await openHistory(ada.page)
   await expect(change(ada.page, /changed/)).toHaveCount(2)
-  await expect(panel(ada.page).locator('[data-change] button')).toHaveCount(0)
+  // A row still opens to its lines, with nothing to press in it.
+  await toggle(change(ada.page, /changed/).first()).click()
+  await expect(change(ada.page, /changed/).first().getByRole('button')).toHaveCount(1)
   await versions(ada.page).last().click()
   await expect(version(ada.page)).toContainText('Before the share.')
   await expect(version(ada.page).getByRole('button', { name: /Restore/ })).toHaveCount(0)
@@ -359,6 +409,40 @@ test('somebody the note is shared with sees it from the share on, and may only u
   await expect(hers).toContainText('The change was taken back.')
   await expect(words(owner)).not.toContainText('Ada brings bread.')
   await expect(words(owner)).toContainText('Olive brings plums.')
+
+  if (SHOTS) {
+    await share('edit')
+    // So that the agent at the device's chat may write here too: the note is opened to agents, and Olive is who is behind it.
+    await send(owner, 'PUT', `/api/human-notes/${note}/access`, { openToCompany: true })
+    const db = registry()
+    db.prepare('DELETE FROM session_note_people WHERE session_id = ?').run(device.chat)
+    db.prepare('INSERT INTO session_note_people (session_id, person, at) VALUES (?, ?, ?)').run(device.chat, `user:${olive.id}`, new Date().toISOString())
+    db.close()
+    await ada.page.reload({ waitUntil: 'networkidle' })
+    await ready(ada.page)
+    employ(device.chat)
+    const agent = await agentAt(device.chat, note)
+    await agent.add('Print the posters.')
+    await agent.add('Order the chairs.')
+    agent.stop()
+    await expect(words(ada.page)).toContainText('Order the chairs.')
+    await addLine(ada.page, 'Ada brings cups.')
+    await expect(words(owner)).toContainText('Ada brings cups.')
+    await owner.reload({ waitUntil: 'networkidle' })
+    await ready(owner)
+    for (const [width, viewport] of [['wide', DESKTOP], ['phone', PHONE]] as const) {
+      await owner.setViewportSize(viewport)
+      await openHistory(owner)
+      await owner.screenshot({ path: `${SHOTS}/history-people-${width}.png` })
+      await toggle(change(owner, /Release agent changed 2 lines/)).click()
+      await expect(line(owner, 'Order the chairs.')).toBeInViewport()
+      await expect(change(owner, /Release agent changed 2 lines/)).toContainText('Undo these 2 changes')
+      // What the note scrolls to it scrolls to smoothly.
+      await owner.waitForTimeout(800)
+      await owner.screenshot({ path: `${SHOTS}/history-people-open-${width}.png` })
+      await panel(owner).getByRole('button', { name: 'Close history' }).click()
+    }
+  }
   await ada.context.close()
   await olive.context.close()
   await device.context.close()

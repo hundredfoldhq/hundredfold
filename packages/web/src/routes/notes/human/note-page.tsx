@@ -312,9 +312,9 @@ function useKeeping(onKeep: () => void): Ref<HTMLDivElement> {
 }
 
 /** What agents changed, marked once the editor has drawn the note. */
-function Agents({ session, view, data, state }: BodyProps) {
+function Agents({ session, view, data, state, quiet }: BodyProps & { quiet: boolean }) {
   const stopped = (data?.stopped ?? []).map((one) => one.employee)
-  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} />
+  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} quiet={quiet} />
 }
 
 function Body(props: BodyProps) {
@@ -357,8 +357,13 @@ function Body(props: BodyProps) {
   )
 }
 
-/** What the note's words give up to its history: everything while a version is in their place, or where it covers them. */
-const underHistory = ({ open, viewing }: HistoryShown): string => (!open ? "" : viewing ? "invisible" : "@max-[720px]/row:invisible")
+/** What the note's words give up to its history: everything while a version is in their place, or where it covers them,
+ *  where they keep the upper part while there are lines to show in it. */
+function underHistory({ open, viewing, marked }: HistoryShown): string {
+  if (!open) return ""
+  if (viewing) return "invisible"
+  return marked ? "@max-[720px]/row:max-h-[45%]" : "@max-[720px]/row:invisible"
+}
 
 const focusMore = (id: string) => () => document.querySelector<HTMLElement>(`[data-note-tab="${CSS.escape(id)}"] [data-note-more]`)?.focus()
 
@@ -378,7 +383,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
       <div className={`relative flex min-h-0 flex-1 ${history.open ? "@container/row" : ""}`}>
         <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${underHistory(history)}`}>
           <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
-          <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
+          <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} quiet={history.open} />
         </div>
         {history.open && <NoteHistory id={id} doc={view.doc} canEdit={view.link.edit === true} shown={history} onClosed={focusMore(id)} />}
       </div>

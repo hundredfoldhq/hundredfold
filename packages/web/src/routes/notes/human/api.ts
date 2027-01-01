@@ -65,6 +65,8 @@ export interface NoteChange {
   undoneBy: string | null
   undoable: boolean
   version: string | null
+  /** An edit that only took words or lines out. */
+  removedOnly?: true
 }
 
 export interface Undone {

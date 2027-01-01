@@ -1,18 +1,20 @@
 // A note's history, from its More menu (specs/025-notes-canvas: FR-008, FR-017, User Story 6): a list beside the note,
 // over it where there is no room, and an earlier version in the note's place while it is looked at.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type * as Y from "yjs"
+import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
 import { X } from "@/components/ui/icon"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { HUMAN_NOTES_KEY } from "../people"
 import { noteChanges, noteVersions, type NoteChange } from "./api"
-import { HistoryList } from "./history-list"
+import { HistoryList, type Marked } from "./history-list"
 import { HistoryVersion } from "./history-version"
 import { byDay, historyItems, type Words } from "./history-words"
-import { did, inOrder, touched, UNNAMED } from "./marks"
+import { did, hadDone, inOrder, markStyles, touched, UNNAMED, type Touched } from "./marks"
 import { outcomeLine } from "./undo-changes"
+import { blockElement } from "./use-agent-changes"
 import { RESTORE, useHistoryActions, type HistoryActions } from "./use-history-actions"
 
 export interface Version {
@@ -20,14 +22,22 @@ export interface Version {
   at: string
 }
 
-/** Whether a note's history is shown, and the version being looked at. */
+interface Open {
+  viewing: Version | null
+  marked: Marked | null
+}
+
+/** Whether a note's history is shown, the version being looked at, and the lines the open row points at. */
 export function useHistoryShown() {
-  const [shown, setShown] = useState<{ viewing: Version | null } | null>(null)
+  const [shown, setShown] = useState<Open | null>(null)
+  const mark = useCallback((marked: Marked | null) => setShown((was) => was && { ...was, marked }), [])
   return {
     open: !!shown,
     viewing: shown?.viewing ?? null,
-    show: () => setShown({ viewing: null }),
-    view: (viewing: Version | null) => setShown({ viewing }),
+    marked: shown?.marked ?? null,
+    mark,
+    show: () => setShown({ viewing: null, marked: null }),
+    view: (viewing: Version | null) => setShown((was) => ({ marked: was?.marked ?? null, viewing })),
     close: () => setShown(null),
   }
 }
@@ -56,19 +66,42 @@ function useHistory(id: string) {
   }
 }
 
-/** Each edit is looked up in the note once for each reading of the history, and only if its row is drawn. */
+/** Each row is looked up in the note once for each reading of the history, and only if it is drawn. */
 function useWords(doc: Y.Doc, changes: readonly NoteChange[] | undefined): Words {
   const named = useEmployeeNamer()
-  const edited = useMemo(() => {
+  const { found, order } = useMemo(() => {
     const order = inOrder(doc)
-    const held = new Map<string, string>()
-    return (change: NoteChange) => {
-      let words = held.get(change.id)
-      if (words === undefined) held.set(change.id, words = did(touched(doc, [change], changes ?? [], order)))
-      return words
+    const held = new Map<string, Touched>()
+    const found = (of: readonly NoteChange[]) => {
+      const key = of.map((change) => change.id).join(" ")
+      let touches = held.get(key)
+      if (!touches) held.set(key, touches = touched(doc, of, changes ?? [], order))
+      return touches
     }
+    return { found, order }
   }, [doc, changes])
-  return { name: (change) => (change.agent && change.by !== UNNAMED ? named(change.by) : change.by), edited }
+  return {
+    name: (change) => (change.agent && change.by !== UNNAMED ? named(change.by) : change.by),
+    edited: (of) => {
+      const takenOut = of.every((change) => change.removedOnly)
+      return of[0]!.undoneBy === null ? did(found(of), takenOut) : hadDone(doc, of, order, takenOut)
+    },
+    lines: (of) => found(of).lines,
+  }
+}
+
+/**
+ * The open row's lines are marked in the note, as the agents' notice marks them, and the first brought into view. Where
+ * the history covers the note, it makes room for this, and the row stays in sight.
+ */
+function Marks({ id, doc, marked, panel }: { id: string; doc: Y.Doc; marked: Marked; panel: RefObject<HTMLElement | null> }) {
+  const emoji = useAgentEmoji()
+  useEffect(() => {
+    panel.current?.querySelector("[data-open]")?.scrollIntoView?.({ block: "nearest" })
+    const frame = requestAnimationFrame(() => blockElement(id, marked.lines[0]!)?.scrollIntoView?.({ block: "center", behavior: "smooth" }))
+    return () => cancelAnimationFrame(frame)
+  }, [id, marked, panel])
+  return <style>{markStyles(id, inOrder(doc), [{ ids: marked.lines, emoji: marked.agent ? emoji(marked.agent) : "" }])}</style>
 }
 
 /** What came of the restore made from here, and the way back from it. */
@@ -93,9 +126,10 @@ interface PanelProps extends Pick<NoteHistoryProps, "doc" | "canEdit"> {
   actions: HistoryActions
   history: ReturnType<typeof useHistory>
   onView(version: Version): void
+  onMark(marked: Marked | null): void
 }
 
-function Listed({ doc, canEdit, actions, history: { changes, versions, failed }, onView }: PanelProps) {
+function Listed({ doc, canEdit, actions, history: { changes, versions, failed }, onView, onMark }: PanelProps) {
   const words = useWords(doc, changes)
   const days = useMemo(() => (changes && versions ? byDay(historyItems(changes, versions), new Date()) : undefined), [changes, versions])
   const times = useMemo(() => new Map(versions?.map((one) => [one.id, one.at])), [versions])
@@ -103,7 +137,7 @@ function Listed({ doc, canEdit, actions, history: { changes, versions, failed },
   if (failed) return <p role="alert" className={quiet}>The history could not be loaded. Close it and try again.</p>
   if (!days) return <p role="status" className={quiet}>Loading history…</p>
   if (!days.length) return <p className={quiet}>No changes to show.</p>
-  return <HistoryList days={days} changes={changes!} words={words} canEdit={canEdit} actions={actions} versions={times} onView={onView} />
+  return <HistoryList days={days} changes={changes!} words={words} canEdit={canEdit} actions={actions} versions={times} onView={onView} onMark={onMark} />
 }
 
 /** A button that is pressed and then goes takes the focus with it, and with that the keys: the list takes it back. */
@@ -136,7 +170,7 @@ function useFocusInList(viewing: Version | null) {
 export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryProps) {
   const actions = useHistoryActions(id)
   const history = useHistory(id)
-  const { viewing } = shown
+  const { viewing, marked } = shown
   const panel = useFocusInList(viewing)
   useHeldFocus(panel, actions.busy, actions.outcomes)
   const close = () => {
@@ -158,8 +192,9 @@ export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryPr
   }
   return (
     <div className="contents" onKeyDown={escape}>
+      {marked && <Marks id={id} doc={doc} marked={marked} panel={panel} />}
       {viewing && <HistoryVersion id={id} version={viewing} canEdit={canEdit} busy={actions.busy} onBack={() => shown.view(null)} onRestore={() => void restore(viewing)} />}
-      <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none focus-visible:!shadow-none focus-visible:!outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
+      <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none focus-visible:!shadow-none focus-visible:!outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${marked ? "@max-[720px]/row:top-[45%] @max-[720px]/row:border-t" : ""} ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
         <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-2">
           <h2 className="m-0 min-w-0 flex-1 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">History</h2>
           <Button variant="ghost" size="icon-lg" aria-label="Close history" className="text-[var(--text-tertiary)]" onClick={close}><X size={16} aria-hidden /></Button>
@@ -167,7 +202,7 @@ export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryPr
         <Announced actions={actions} />
         <Restored actions={actions} />
         <div data-note-history-rows data-scrollable className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          <Listed doc={doc} canEdit={canEdit} actions={actions} history={history} onView={shown.view} />
+          <Listed doc={doc} canEdit={canEdit} actions={actions} history={history} onView={shown.view} onMark={shown.mark} />
         </div>
       </aside>
     </div>

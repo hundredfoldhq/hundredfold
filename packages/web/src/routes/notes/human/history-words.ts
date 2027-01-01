@@ -4,12 +4,40 @@ import { dayLabel } from "@/routes/todos/task-page/activity-feed"
 import type { NoteChange } from "./api"
 
 export type HistoryItem =
-  | { kind: "change"; id: string; at: string; change: NoteChange }
+  /** One author's changes, made in a row a few minutes apart, are one item: oldest first, and named by the oldest. */
+  | { kind: "change"; id: string; at: string; changes: NoteChange[] }
   | { kind: "version"; id: string; at: string }
 
 export interface HistoryDay {
   label: string
   items: HistoryItem[]
+}
+
+/** This far apart at most, from one ending to the next beginning. */
+export const TOGETHER_MS = 5 * 60_000
+
+const sameAuthor = (one: NoteChange, other: NoteChange): boolean =>
+  one.by === other.by && one.agent === other.agent && one.you === other.you
+
+/** Edits go together, and undos. A restore and a made note are each told by themselves. */
+function together(older: NoteChange, newer: NoteChange): boolean {
+  if (newer.kind !== older.kind || (newer.kind !== "edit" && newer.kind !== "undo")) return false
+  // Taken back and standing are said apart, so that what is offered is all that stands.
+  if (!sameAuthor(older, newer) || (older.undoneBy === null) !== (newer.undoneBy === null)) return false
+  const [end, start] = [new Date(older.endedAt ?? older.startedAt), new Date(newer.startedAt)]
+  return start.getTime() - end.getTime() <= TOGETHER_MS && end.toDateString() === start.toDateString()
+}
+
+/** Newest first in, and out. A saved version between two changes keeps them apart. */
+function folded(items: readonly HistoryItem[]): HistoryItem[] {
+  const out: HistoryItem[] = []
+  for (const item of items) {
+    const last = out.at(-1)
+    if (item.kind === "change" && last?.kind === "change" && together(item.changes[0]!, last.changes[0]!)) {
+      out[out.length - 1] = { ...last, id: item.id, changes: [...item.changes, ...last.changes] }
+    } else out.push(item)
+  }
+  return out
 }
 
 /**
@@ -19,10 +47,10 @@ export interface HistoryDay {
 export function historyItems(changes: readonly NoteChange[], versions: ReadonlyArray<{ id: string; at: string }>): HistoryItem[] {
   const items: HistoryItem[] = [
     ...versions.map(({ id, at }): HistoryItem => ({ kind: "version", id, at })),
-    ...changes.map((change): HistoryItem => ({ kind: "change", id: change.id, at: change.startedAt, change })),
+    ...changes.map((change): HistoryItem => ({ kind: "change", id: change.id, at: change.startedAt, changes: [change] })),
   ]
   // Turned round first, so that of two at one moment the one listed later comes first.
-  return items.reverse().sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(a.kind === "version") - Number(b.kind === "version"))
+  return folded(items.reverse().sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(a.kind === "version") - Number(b.kind === "version")))
 }
 
 export function byDay(items: readonly HistoryItem[], now: Date): HistoryDay[] {
@@ -37,29 +65,54 @@ export function byDay(items: readonly HistoryItem[], now: Date): HistoryDay[] {
 
 export const timeOf = (at: string): string => new Date(at).toLocaleTimeString(undefined, { timeStyle: "short" })
 
+/** "Today at 7:41 PM", "Tuesday at 7:41 PM", and the date once it is a week old. */
+export function whenWas(at: string, now = new Date()): string {
+  const date = new Date(at)
+  const startOfDay = (of: Date) => new Date(of.getFullYear(), of.getMonth(), of.getDate()).getTime()
+  const back = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
+  const year = date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" as const }
+  const day = back === 0 ? "Today"
+    : back === 1 ? "Yesterday"
+      : date.toLocaleDateString("en-GB", back < 7 ? { weekday: "long" } : { day: "numeric", month: "short", ...year })
+  return `${day} at ${timeOf(at)}`
+}
+
 export interface Words {
   /** Who made a change, by name: never asked for the reader's own. */
   name(change: NoteChange): string
-  /** What an edit did to the note, as the agents' notice says it. */
-  edited(change: NoteChange): string
+  /** What edits did to the note, as the agents' notice says it. */
+  edited(changes: readonly NoteChange[]): string
+  /** The lines of the note, as it now is, that the changes altered. */
+  lines(changes: readonly NoteChange[]): string[]
 }
 
 export const who = (change: NoteChange, words: Words): string => (change.you ? "You" : words.name(change))
 
-/** The change an undo took back, while that undo stands. */
-function takenBy(undo: NoteChange, all: readonly NoteChange[], words: Words): string {
-  const original = all.find((one) => one.undoneBy === undo.id)
-  if (!original) return "took back a change"
-  const what = original.kind === "restore" ? "restore" : "change"
-  const own = original.by === undo.by && original.agent === undo.agent
-  if (own) return `took back ${undo.you ? "your" : "their"} own ${what}`
-  return `took back ${original.you ? "your" : `${words.name(original)}’s`} ${what}`
+/** Whose the changes an undo took back were, as the one who took them back is spoken of. */
+function whose(original: NoteChange, undo: NoteChange, words: Words): string {
+  if (original.by === undo.by && original.agent === undo.agent) return undo.you ? "your own" : "their own"
+  return original.you ? "your" : `${words.name(original)}’s`
 }
 
-/** Follows the name: "changed 3 lines". */
-export function whatWasDone(change: NoteChange, all: readonly NoteChange[], words: Words): string {
-  if (change.kind === "made") return "made the note"
-  if (change.kind === "restore") return "restored an earlier version"
-  if (change.kind === "undo") return takenBy(change, all, words)
-  return words.edited(change)
+/** What undos took back, while they stand. */
+function takenBy(undos: readonly NoteChange[], all: readonly NoteChange[], words: Words): string {
+  const ids = new Set(undos.map((undo) => undo.id))
+  const originals = all.filter((one) => one.undoneBy !== null && ids.has(one.undoneBy))
+  const [original] = originals
+  const many = originals.length || undos.length
+  if (!original || originals.some((one) => !sameAuthor(one, original) || one.kind !== original.kind)) {
+    return many === 1 ? "took back a change" : `took back ${many} changes`
+  }
+  const [what, whats] = original.kind === "restore" ? ["restore", "restores"] : ["change", "changes"]
+  const of = whose(original, undos[0]!, words)
+  return many === 1 ? `took back ${of} ${what}` : `took back ${many} of ${of} ${whats}`
+}
+
+/** Follows the name: "changed 3 lines". `changes` are one item's, all of a kind. */
+export function whatWasDone(changes: readonly NoteChange[], all: readonly NoteChange[], words: Words): string {
+  const { kind } = changes[0]!
+  if (kind === "made") return "made the note"
+  if (kind === "restore") return "restored an earlier version"
+  if (kind === "undo") return takenBy(changes, all, words)
+  return words.edited(changes)
 }

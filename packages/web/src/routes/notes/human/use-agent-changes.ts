@@ -38,9 +38,10 @@ function shownPart(block: Element): { top: number; bottom: number } {
   return { top: Math.max(view?.top ?? 0, 0), bottom: Math.min(view?.bottom ?? window.innerHeight, window.innerHeight) }
 }
 
-/** Somebody can see it: the app is the window in front, and the block is where the words show. */
+/** Somebody can see it: the app is the window in front, and the block is where the words show, with nothing over them. */
 function onScreen(element: HTMLElement | null): boolean {
   if (!element || document.visibilityState !== "visible") return false
+  if (element.checkVisibility && !element.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) return false
   const { top, bottom, width } = element.getBoundingClientRect()
   const shown = shownPart(element)
   return width > 0 && bottom > shown.top && top < shown.bottom
