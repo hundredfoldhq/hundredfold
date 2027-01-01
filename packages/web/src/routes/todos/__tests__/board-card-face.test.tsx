@@ -115,6 +115,9 @@ describe("the four rows, in order", () => {
   it("puts a start date that holds a backlog Todo beside the due date, and drops it once nothing is held", () => {
     const ahead = renderCard(compact({ ...item, id: "TSK-11", status: "backlog", startAt: "2026-08-20T00:00:00.000Z" }), { enrichment })
     expect(rowsOf(ahead.card)[3].textContent).toBe("Starts Aug 20· due Aug 29$4.20")
+    // The separator goes with the start date: where the two stack, the due date's line does not begin with it.
+    expect(screen.getByTestId("card-starts").textContent).toBe("Starts Aug 20· ")
+    expect(screen.getByTestId("card-starts").nextElementSibling?.textContent).toBe("due Aug 29")
     ahead.unmount()
     // Work under way is not held by its start date, so its card does not claim it is.
     const underWay = renderCard(compact({ ...item, id: "TSK-13", startAt: "2026-08-20T00:00:00.000Z" }), { enrichment })

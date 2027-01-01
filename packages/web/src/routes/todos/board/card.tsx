@@ -366,8 +366,8 @@ export const BoardCard = memo(function BoardCard({
       <div className="flex min-h-4 items-center gap-2 text-[calc(11px*var(--text-scale))]">
         <PriorityGlyph priority={priority} muted />
         {/* The dates name their year once it is not this one, and an ellipsis must not be what hides it: two that do not fit
-         *  side by side stack, and beside a dispatch chip that leaves them no room they take the next line. */}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+         *  side by side stack, and one that does not fit alone breaks. Only a dispatch chip sends them to a line of their own. */}
+        <div className={`flex min-w-0 flex-1 items-center gap-x-2 gap-y-0.5 ${dispatchesAt ? "flex-wrap" : ""}`}>
           {dispatchesAt && (
             // The Hero start chip: a clock and "Starts Mon 09:00" on the accent-soft ground. The full date and time, and who set
             // it, are in its tooltip and its accessible name, so on a narrow card its text may truncate: the cost beside it may not.
@@ -386,15 +386,17 @@ export const BoardCard = memo(function BoardCard({
            *  them, so for them the state is unknown and nothing is drawn. */}
           {!ghost && !member && <AutoDispatchStateMark item={item} />}
           {((!dispatchesAt && startsLater) || item.dueAt) && (
-            <span className="flex min-w-0 grow basis-[13em] flex-wrap justify-end gap-x-2">
+            <span className="flex min-w-0 grow flex-wrap justify-end gap-x-[0.25em] text-right">
               {!dispatchesAt && startsLater && (
-                <span data-testid="card-starts" className="min-w-0 truncate text-[var(--text-tertiary)]" title="Not started before this date">
+                <span data-testid="card-starts" className="min-w-0 text-[var(--text-tertiary)]" title="Not started before this date">
                   Starts {formatTodoDate(item.startAt!, item.startDateOnly === true, zone)}
+                  {/* The separator ends this date, so that a due date stacked under it does not begin with one. */}
+                  {item.dueAt && <span className="ml-1.5">{"· "}</span>}
                 </span>
               )}
               {item.dueAt && (
-                <span className={`min-w-0 truncate ${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
-                  {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}
+                <span className={`min-w-0 ${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
+                  {dispatchesAt || startsLater ? "due " : ""}{formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}
                 </span>
               )}
             </span>
