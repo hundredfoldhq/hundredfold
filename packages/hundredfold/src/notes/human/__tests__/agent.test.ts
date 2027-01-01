@@ -421,3 +421,122 @@ describe("a file that an agent reads", () => {
     expect(shut.refused).not.toContain("PRIVATE")
   })
 })
+
+describe("the limits and the edges", () => {
+  /** A request made as the chat's tool server makes it, for what the tools themselves would not send. */
+  async function asChat(sessionId: string, method: string, url: string, body: unknown): Promise<{ status: number; body: any }> {
+    const identity = await import("../../../mcp/identity.js")
+    const { GATEWAY_TOKEN } = await import("../../../accounts/__tests__/accounts-harness.js")
+    const res = await fetch(`${w.h.baseUrl}${url}`, {
+      method, body: JSON.stringify(body),
+      headers: {
+        authorization: `Bearer ${GATEWAY_TOKEN}`, "content-type": "application/json",
+        [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: sessionId,
+        [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
+      },
+    })
+    return { status: res.status, body: await res.json() }
+  }
+
+  it("refuses a title that is too long or not one line, whoever sends it, and changes nothing", async () => {
+    const id = await operatorNote("Titled", "Kept")
+    const owner = await chat("for the operator")
+    const { revision } = (await read(owner, id)).note
+    const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
+    const before = notes()
+
+    for (const title of ["x".repeat(241), "two\nlines", "two\u2028lines", "   "]) {
+      expect((await asChat(owner, "POST", "/api/notes", { title, folder: "people:" })).status, JSON.stringify(title)).toBe(400)
+      const saved = await asChat(owner, "PUT", "/api/notes", { path: pathOf(id), expectedRevision: revision, title, body: "Replaced" })
+      expect(saved.status, JSON.stringify(title)).toBe(400)
+    }
+
+    expect(notes()).toBe(before)
+    expect((await read(owner, id)).note).toMatchObject({ title: "Titled", body: expect.stringContaining("Kept"), revision })
+    expect((await asChat(owner, "POST", "/api/notes", { title: "x".repeat(240), folder: "people:" })).status).toBe(201)
+  })
+
+  it("tells the pages of a note an agent made or changed", async () => {
+    const owner = await chat("for the operator")
+    const emit = w.h.context.emit
+    const told: Array<{ id: string; action: string }> = []
+    const heard = (event: string, payload: unknown): void => {
+      if (event === "human-notes:changed") told.push(payload as { id: string; action: string })
+      ;(emit as (event: string, payload: unknown) => void)(event, payload)
+    }
+    w.h.context.emit = heard as typeof emit
+    try {
+      const made = (await call(owner, "create_note", { title: "Told", folder: "people:" })).note
+      const id = made.path.slice("people/".length, -".md".length)
+      expect(told).toContainEqual({ id, action: "made" })
+      told.length = 0
+      await call(owner, "update_note", { path: made.path, expectedRevision: made.revision, append: "More" })
+      expect(told).toContainEqual({ id, action: "updated" })
+    } finally {
+      w.h.context.emit = emit
+    }
+  })
+
+  it("answers a deleted note as one that is not there, to a chat that had read it", async () => {
+    const id = await operatorNote("Doomed", "zqdoomed")
+    const owner = await chat("for the operator")
+    const { revision } = (await read(owner, id)).note
+    w.h.db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id = ?").run(new Date().toISOString(), id)
+
+    expect((await read(owner, id)).refused).toContain("(404): no such note")
+    expect((await call(owner, "update_note", { path: pathOf(id), expectedRevision: revision, append: "x" })).refused).toContain("(404): no such note")
+    expect((await call(owner, "list_notes", { query: "people: zqdoomed" })).notes).toEqual([])
+  })
+
+  it("holds a text for seven days and the newest fifty of a note, and no longer", async () => {
+    const { keepRead, heldRead, READS_KEPT_EACH, READS_KEPT_MS } = await import("../agent-reads.js")
+    const id = await operatorNote("Held", "Words")
+    const of = (revision: string) => ({ revision, markdown: "Words" }) as never
+    const count = () => w.h.db.prepare("SELECT COUNT(*) FROM human_note_reads WHERE note_id = ?").pluck().get(id) as number
+
+    for (let n = 0; n <= READS_KEPT_EACH; n++) keepRead(w.h.db, id, of(`r${n}`))
+    expect(count()).toBe(READS_KEPT_EACH)
+    expect(heldRead(w.h.db, id, "r0")).toBeUndefined()
+    expect(heldRead(w.h.db, id, "r1")).toBeDefined()
+
+    // A note with far fewer than fifty, so that only its age can drop one.
+    const other = await operatorNote("Aged", "Words")
+    keepRead(w.h.db, other, of("old"))
+    const old = new Date(Date.now() - READS_KEPT_MS - 1000).toISOString()
+    w.h.db.prepare("UPDATE human_note_reads SET at = ? WHERE note_id = ? AND revision = 'old'").run(old, other)
+    expect(heldRead(w.h.db, other, "old")).toBeUndefined()
+    keepRead(w.h.db, other, of("newest"))
+    expect(w.h.db.prepare("SELECT revision FROM human_note_reads WHERE note_id = ?").pluck().all(other)).toEqual(["newest"])
+  })
+
+  it("says nothing of people's notes while Notes is off", async () => {
+    const id = await operatorNote("Switched", "zqswitched")
+    const owner = await chat("for the operator")
+    const config = w.h.context.getConfig
+    w.h.context.getConfig = () => ({ ...config(), gateway: { ...config().gateway, notesEnabled: false } })
+    try {
+      const got = await call(owner, "search_knowledge", { query: "people: zqswitched" })
+      expect(JSON.stringify(got)).not.toContain(id)
+      expect(got).not.toHaveProperty("privateNotice")
+      expect((await call(owner, "search_knowledge", { query: "zqswitched" })).hint ?? "").not.toContain("people:")
+      expect(marksOf(owner)).toEqual([])
+    } finally {
+      w.h.context.getConfig = config
+    }
+  })
+
+  // Last: it leaves more notes behind than a search shows.
+  it("shows a search twenty notes at most, with words or without", async () => {
+    const { addNote } = await import("../note-rows.js")
+    for (let n = 0; n < 22; n++) {
+      const id = addNote(w.h.db, { owner: "@operator", title: `Many ${n}`, folder: "" })
+      const row = w.h.db.prepare("SELECT num FROM human_notes WHERE id = ?").pluck().get(id) as number
+      w.h.db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, 'zqmany')").run(row, `Many ${n}`)
+    }
+    const owner = await chat("for the operator")
+
+    expect((await call(owner, "search_knowledge", { query: "people: zqmany" })).results).toHaveLength(20)
+    expect((await call(owner, "search_knowledge", { query: "people:" })).results).toHaveLength(20)
+    expect((await call(owner, "list_notes", { query: "people: zqmany" })).notes).toHaveLength(22)
+  })
+})
