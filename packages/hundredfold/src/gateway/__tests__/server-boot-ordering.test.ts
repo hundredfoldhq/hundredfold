@@ -27,6 +27,13 @@ describe('gateway boot ordering', () => {
     expect(serverSource.indexOf('settleLegacyWorkflowPhaseSessions()', settle + 1)).toBe(-1);
   });
 
+  it('records the scheduled runs a restart cut off after the stale-session sweep, before a message can reach their chats', () => {
+    const record = callIndex('  recordCutOffCronFires();');
+
+    expect(record).toBeGreaterThan(callIndex('const recovered = recoverStaleSessions()'));
+    expect(record).toBeLessThan(callIndex('server.listen(port, host)'));
+  });
+
   it('defers the work-item startup reconcile past server.listen() (perf: accept requests first)', () => {
     const listen = callIndex('server.listen(port, host)');
     const reconcile = callIndex('reconcileWorkItemsOnStartup()');

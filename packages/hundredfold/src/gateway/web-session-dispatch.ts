@@ -11,7 +11,8 @@ import { FILES_DIR } from "../shared/paths.js";
 import { settleSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { settleTurn } from "../sessions/turn/completion.js";
 import { isKeptPrompt, restartedTurn, settleLoginStops } from "../sessions/login-stops.js";
-import { carriesCutOffCronFire, markCronFireAttempt } from "../sessions/cron-fire.js";
+import { cutOffCronFireTurn, leavesCronFireToWake, markCronFireAttempt } from "../sessions/cron-fire.js";
+import { deliverCronAnswer } from "./connector-reply.js";
 import { maybeRevertEngineOverride } from "../sessions/engine-override.js";
 import { applyPendingSwitch } from "../sessions/pending-switch-apply.js";
 import { pendingSwitchOfResume } from "../sessions/pending-switch.js";
@@ -20,7 +21,7 @@ import { orgRegistry } from "./org-registry.js";
 import { runTurn } from "../sessions/turn/runner.js";
 import { logger } from "../shared/logger.js";
 import type { Engine, Session } from "../shared/types.js";
-import { createWebTurnSurface } from "./web-turn-surface.js";
+import { createWebTurnSurface, type WebTurnSurfaceOptions } from "./web-turn-surface.js";
 import { resolveMessageAudiences } from "./speech-context.js";
 import { withVoiceEnvelope } from "../voice/envelope.js";
 // Type-only, so the pair below can name the context every web route already
@@ -46,7 +47,7 @@ import { announceRemovedMessages } from "./announce-withdrawn.js";
  */
 
 /** The turn surface every web-dispatched turn reports through. */
-export function webTurnSurface(sessionId: string, context: ApiContext, turn: { cronFire?: boolean } = {}) {
+export function webTurnSurface(sessionId: string, context: ApiContext, turn: Pick<WebTurnSurfaceOptions, "cronFire" | "holdAnswer"> = {}) {
   return createWebTurnSurface({
     ...turn,
     sessionId,
@@ -125,7 +126,7 @@ async function runQueuedTurn(
 ): Promise<void> {
   if (dropWakeWithNothingToSay(session, context, opts.queueItemId)) return;
   // Asked of the chat as its last turn left it: this turn's own attempt ends the question.
-  const carriesCronFire = carriesCutOffCronFire(session.id, opts.queueItemId);
+  const cutOffFire = cutOffCronFireTurn(session.id, opts.queueItemId);
   const startedAttempt = beginSessionAttempt(session.id, {
     lastActivity: new Date().toISOString(),
     lastError: null,
@@ -150,10 +151,22 @@ async function runQueuedTurn(
   // The turn's progress clock starts with the attempt, not when the runner reaches the engine.
   markTurnOutput(session.id);
   try {
-    const turn = { ...request, attemptToken: startedAttempt.attemptToken, queueItemId: opts.queueItemId, carriesCronFire };
-    await runWebSession(startedAttempt, context, turn);
+    const turn = { ...request, attemptToken: startedAttempt.attemptToken, queueItemId: opts.queueItemId };
+    if (cutOffFire === "notice") await runNoticeAfterCutOffFire(startedAttempt, context, turn);
+    else await runWebSession(startedAttempt, context, { ...turn, carriesCronFire: cutOffFire === "wake" });
   } finally {
     clearTurnOutput(session.id);
+  }
+}
+
+/** A notice's turn in a job's chat whose run a restart cut off: its answer is the run's, unless a wake is still coming to finish that. */
+async function runNoticeAfterCutOffFire(session: Session, context: ApiContext, turn: WebTurnRequest): Promise<void> {
+  const answers: string[] = [];
+  try {
+    await runWebSession(session, context, { ...turn, carriesCronFire: true, holdAnswer: (text) => answers.push(text) });
+  } finally {
+    const answered = leavesCronFireToWake(session.id, turn.attemptToken) ? undefined : getSession(session.id);
+    if (answered) for (const text of answers) await deliverCronAnswer(answered, text, context.connectors);
   }
 }
 
@@ -267,8 +280,10 @@ interface WebTurnRequest {
   attachments?: string[];
   /** The queue row this turn runs for: how a self-compaction resume is matched to the switch it carries. */
   queueItemId?: string;
-  /** This turn finishes a scheduled job's run that a restart cut off. */
+  /** This turn carries on a scheduled job's run that a restart cut off. */
   carriesCronFire?: boolean;
+  /** Takes the turn's answer instead of sending it on. */
+  holdAnswer?: (text: string) => void;
 }
 
 /**
@@ -343,7 +358,7 @@ async function runWebSession(
     roster: await resolveTurnHierarchy(context.getConfig()),
     channel: currentSession.sourceRef,
     user: currentSession.userId ?? "web-user",
-  }, webTurnSurface(currentSession.id, context, { cronFire }));
+  }, webTurnSurface(currentSession.id, context, { cronFire, holdAnswer: turnRequest.holdAnswer }));
 }
 /** Resolve an array of file IDs to local filesystem paths for engine consumption. */
 export function resolveAttachmentPaths(fileIds: unknown): string[] {

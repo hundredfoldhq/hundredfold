@@ -31,13 +31,16 @@ vi.mock("../../sessions/callback-connection.js", () => ({
 }));
 
 // The restart wake and the job's alerts read the instance's config file.
-fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "config.yaml"), "gateway: {}\nengines:\n  default: claude\n  claude:\n    model: opus\n");
+const configFile = (gateway: string) => fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "config.yaml"), `gateway: ${gateway}\nengines:\n  default: claude\n  claude:\n    model: opus\n`);
+configFile("{}");
 
 const db = await import("../../shared/db.js");
 const registry = await import("../../sessions/registry.js");
 const { SessionManager } = await import("../../sessions/manager.js");
 const restart = await import("../../sessions/restart-resume.js");
-const { __resetCallbackRetrySweepForTest, deliverClaimedSessionDelivery } = await import("../../sessions/callbacks.js");
+const { __resetPlannedRestartWakesForTest } = await import("../../sessions/restart-resume-window.js");
+const { recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
+const { __resetCallbackRetrySweepForTest, deliverClaimedSessionDelivery, recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
 const { runCronJob } = await import("../../cron/runner.js");
 const { handleApiRequest } = await import("../api.js");
 const { resumePendingWebQueueItems } = await import("../callback-queue-recovery.js");
@@ -50,11 +53,12 @@ const config = {
 const GATEWAY = { bootId: "boot0001", gatewayVersion: "0.0.0" };
 const DELIVERY: CronDelivery = { connector: "standin", channel: "ops-room" };
 
-/** What the next engine run does: answer, run until the gateway goes, or hit a usage limit. */
-let next: Array<"hang" | "limit"> = [];
+/** What the next engine run does: answer, answer once `finishSlow` is called, fail, run until the gateway goes, or hit a usage limit. */
+let next: Array<"answer" | "slow" | "fail" | "hang" | "limit"> = [];
 let prompts: string[] = [];
 /** The runs still going, each ended as a stopping gateway's kill ends it. */
 let running: Array<() => void> = [];
+let finishSlow = (): void => { throw new Error("no slow run to finish"); };
 const engine: Engine = {
   name: "claude",
   run: async (opts: EngineRunOpts): Promise<EngineResult> => {
@@ -64,7 +68,9 @@ const engine: Engine = {
     if (behaviour === "limit") {
       return { sessionId: "", result: "", error: "Claude usage limit reached", numTurns: 1, rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } };
     }
-    return { sessionId: `native-${opts.sessionId}`, result: `answer ${prompts.length}`, cost: 0.01 };
+    if (behaviour === "fail") return { sessionId: "", result: "", error: "engine failed", numTurns: 1 };
+    const answer = { sessionId: `native-${opts.sessionId}`, result: `answer ${prompts.length}`, cost: 0.01 };
+    return behaviour === "slow" ? new Promise((resolve) => { finishSlow = () => resolve(answer); }) : answer;
   },
 };
 const engines = new Map([["claude", engine]]);
@@ -110,7 +116,14 @@ const rows = (status: string) => (db.initDb().prepare("SELECT COUNT(*) AS n FROM
 /** End the gateway and start the next one, in the order its boot runs these steps. `stop` is a clean shutdown, whose
  *  killed engines still return to the old process, which may start what was queued behind them; `kill` leaves it no
  *  chance to do or write anything. */
-async function restartGateway(how: "stop" | "kill" = "stop", options: Parameters<typeof restart.interruptRunningSessionsForShutdown>[1] = {}): Promise<void> {
+interface RestartOptions {
+  backgroundWork?: () => Array<{ sessionId: string; detail: string }>;
+  /** Happens once the new gateway takes messages, before it replays anything. */
+  onceListening?: () => Promise<void>;
+  /** Happens after the replays, before the boot plans its wakes. */
+  beforeWakes?: () => Promise<void>;
+}
+async function restartGateway(how: "stop" | "kill" = "stop", options: RestartOptions = {}): Promise<void> {
   if (how === "stop") {
     restart.interruptRunningSessionsForShutdown(GATEWAY, options);
     for (const end of running.splice(0)) end();
@@ -118,12 +131,17 @@ async function restartGateway(how: "stop" | "kill" = "stop", options: Parameters
     await vi.waitFor(() => expect([rows("pending"), rows("running")]).toEqual([0, running.length]));
   }
   running = [];
+  __resetPlannedRestartWakesForTest();
   context = gateway();
   restart.recordSessionsRunningAtBoot(GATEWAY);
   registry.recoverStaleSessions();
+  recordCutOffCronFires();
   registry.recoverStaleQueueItems();
+  await options.onceListening?.();
   restart.acknowledgeRestartRequesters(GATEWAY);
   resumePendingWebQueueItems(context);
+  await recoverSessionDeliveryStateOnStartup();
+  await options.beforeWakes?.();
   restart.resumeRestartInterruptedSessions(GATEWAY);
 }
 
@@ -144,6 +162,13 @@ async function deliver(session: Session, deliveryKind: string): Promise<void> {
   await deliverClaimedSessionDelivery(delivery.id);
 }
 
+/** A sub-task of the run whose reply was held back while it waited on work of its own: the next boot relays it. */
+function heldReply(session: Session): void {
+  const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:sub-task", parentSessionId: session.id });
+  registry.updateSession(child.id, { attemptToken: "sub-task-attempt", attemptOutcome: "succeeded", status: "idle" });
+  expect(registry.holdInterimReply(child.id, { text: "sub-task reply", workItemId: "ABC-1", at: Date.now() }, 25)).toBe(true);
+}
+
 /** A chat that asked for this restart. It is woken first, so the job's chat is woken a stagger later. */
 function requester(): void {
   const { id } = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:requester" });
@@ -151,21 +176,23 @@ function requester(): void {
 }
 
 /** Holds back the wakes a restart staggers behind the first, until the returned function fires them. */
-function holdStaggeredWakes(): () => void {
+function holdStaggeredWakes(expected = 1): () => void {
   const held: Array<() => void> = [];
   const real = globalThis.setTimeout;
   const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
-    if (ms === undefined || ms <= 10_000 || ms > restart.RESTART_RESUME_STAGGER_MS) return real(run, ms);
+    if (ms === undefined || ms <= 10_000 || ms > restart.RESTART_RESUME_STAGGER_MS * restart.MAX_RESTART_RESUMES) return real(run, ms);
     held.push(run);
     return { unref: () => {} } as unknown as NodeJS.Timeout;
   }) as typeof setTimeout);
   return () => {
     spy.mockRestore();
-    expect(held).toHaveLength(1);
+    expect(held).toHaveLength(expected);
     for (const run of held) run();
   };
 }
 
+/** Long enough for a wake nobody expected to have run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 const ran = (count: number) => vi.waitFor(() => expect(prompts).toHaveLength(count));
 const idle = (session: Session) => vi.waitFor(() => {
   expect(registry.getSession(session.id)?.status).toBe("idle");
@@ -173,6 +200,8 @@ const idle = (session: Session) => vi.waitFor(() => {
 });
 
 beforeEach(() => {
+  configFile("{}");
+  __resetPlannedRestartWakesForTest();
   db.initDb().exec("DELETE FROM queue_items; DELETE FROM messages; DELETE FROM sessions; DELETE FROM meta; DELETE FROM callback_deliveries;");
   __resetCallbackRetrySweepForTest();
   vi.stubGlobal("fetch", vi.fn(loopback));
@@ -235,54 +264,108 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
 
   // A report queued behind the run is replayed by the next boot in place of a wake.
   // A stopping gateway starts the report as the killed run returns, and exits with that turn unfinished.
-  it.each(["stop", "kill"] as const)("is posted by the turn a queued report brings the chat back with (gateway %s)", async (how) => {
+  it.each([
+    ["stop", "parent-completion"], ["kill", "parent-completion"], ["stop", "parent-external-turn"], ["kill", "parent-external-turn"],
+  ] as const)("is posted by the turn a queued report brings the chat back with (gateway %s, %s)", async (how, kind) => {
     next = how === "stop" ? ["hang", "hang"] : ["hang"];
     const answered = how === "stop" ? 3 : 2;
     const { session } = await fire();
-    await deliver(session, "parent-completion");
+    await deliver(session, kind);
+    next.push("slow");
     await restartGateway(how);
     await ran(answered);
+    finishSlow();
     await idle(session);
     // The report is what each of those turns answers, not a restart nudge.
-    for (const prompt of prompts.slice(1)) expect(prompt).toMatch(/parent-completion$/);
+    for (const prompt of prompts.slice(1)) expect(prompt).toMatch(new RegExp(`${kind}$`));
     expect(sent).toEqual([{ channel: "ops-room", text: `answer ${answered}` }]);
   });
 
-  it("is posted once when the stopping gateway finishes the queued report itself", async () => {
-    next = ["hang"];
+  // The boot relays the reply before it plans its wakes, and then wakes no chat that has a turn.
+  it.each(["stop", "kill"] as const)("is posted by the turn on a held sub-task reply the boot relays (gateway %s)", async (how) => {
+    next = ["hang", "slow"];
     const { session } = await fire();
-    await deliver(session, "parent-completion");
-    await restartGateway();
+    heldReply(session);
+    await restartGateway(how);
+    await ran(2);
+    expect(prompts[1]).toContain("sub-task reply");
+    finishSlow();
     await idle(session);
+    await settle();
     expect(prompts).toHaveLength(2);
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 2" }]);
   });
 
+  it("is posted by the wake when the turn on a relayed reply is over before the wakes are planned", async () => {
+    next = ["hang"];
+    const { session } = await fire();
+    heldReply(session);
+    await restartGateway("kill", { beforeWakes: async () => { await ran(2); await idle(session); } });
+    await ran(3);
+    await idle(session);
+    expect(prompts[2]).toContain("[Gateway] Restart complete");
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
+  });
+
+  it("is posted by the wake when the stopping gateway finishes the queued report itself", async () => {
+    next = ["hang"];
+    const { session } = await fire();
+    await deliver(session, "parent-completion");
+    await restartGateway();
+    await ran(3);
+    await idle(session);
+    expect(prompts[2]).toContain("[Gateway] Restart complete");
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
+  });
+
   it("is posted by the queued report when the run itself asked for the restart", async () => {
-    next = ["hang", "hang"];
+    next = ["hang", "hang", "slow"];
     const { session } = await fire();
     await deliver(session, "parent-completion");
     const transportMeta = { ...registry.getSession(session.id)!.transportMeta, [registry.RESTART_ACK_META_KEY]: new Date().toISOString() };
     registry.updateSession(session.id, { transportMeta });
     await restartGateway();
     await ran(3);
+    finishSlow();
     await idle(session);
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
   });
 
   it("is posted by one turn only when several messages wait behind the run", async () => {
-    next = ["hang"];
+    next = ["hang", "slow"];
     const { session } = await fire();
     await deliver(session, "parent-completion");
     await deliver(session, "rate-limit-resumed");
     await restartGateway("kill");
+    await ran(2);
+    finishSlow();
     await ran(3);
     await idle(session);
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 2" }]);
   });
 
-  it("is posted by a report that arrives before the wake, and not again by the wake", async () => {
+  it("is posted by the wake, not by the notices that reach the chat before it", async () => {
     next = ["hang"];
+    const { session } = await fire();
+    requester();
+    const wake = holdStaggeredWakes();
+    await restartGateway();
+    await ran(2);
+    for (const [index, kind] of ["rate-limited", "parent-external-turn", "heartbeat"].entries()) {
+      await deliver(session, kind);
+      await ran(3 + index);
+      await idle(session);
+    }
+    expect(sent).toEqual([]);
+    wake();
+    await ran(6);
+    await idle(session);
+    expect(prompts[5]).toContain("[Gateway] Restart complete");
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 6" }]);
+  });
+
+  it("is posted by the wake when a notice ahead of it fails", async () => {
+    next = ["hang", "answer", "fail"];
     const { session } = await fire();
     requester();
     const wake = holdStaggeredWakes();
@@ -290,11 +373,48 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     await ran(2);
     await deliver(session, "parent-completion");
     await ran(3);
-    await idle(session);
+    await vi.waitFor(() => expect(registry.getSession(session.id)?.status).toBe("error"));
     wake();
     await ran(4);
     await idle(session);
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 4" }]);
+  });
+
+  it("is posted by the wake when a second, hard kill leaves it queued behind a notice", async () => {
+    next = ["hang", "answer", "hang"];
+    const { session } = await fire();
+    requester();
+    const wake = holdStaggeredWakes();
+    await restartGateway();
+    await ran(2);
+    await deliver(session, "rate-limited");
+    await ran(3);
+    wake();
+    await vi.waitFor(() => expect(rows("pending")).toBe(1));
+    await restartGateway("kill");
+    await ran(5);
+    await idle(session);
+    expect(prompts[3]).toMatch(/rate-limited$/);
+    expect(prompts[4]).toContain("[Gateway] Restart complete");
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 5" }]);
+  });
+
+  it("is posted by the wake when a notice runs as soon as a killed gateway is back", async () => {
+    next = ["hang"];
+    const { session } = await fire();
+    await restartGateway("kill", { onceListening: async () => { await deliver(session, "rate-limited"); await ran(2); await idle(session); } });
+    await ran(3);
+    await idle(session);
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
+  });
+
+  it("is posted by a queued notice when resuming is switched off", async () => {
+    configFile("{ resumeInterruptedSessions: false }");
+    next = ["hang"];
+    const { session } = await fire();
+    await deliver(session, "parent-completion");
+    await restartGateway("kill", { beforeWakes: async () => { await ran(2); await idle(session); } });
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 2" }]);
   });
 
   it("posts nowhere for a job without a delivery", async () => {
@@ -334,6 +454,50 @@ describe("what a restart does not post to the job's channel", () => {
     await ran(4);
     await idle(session);
     expect(prompts[3]).toContain("[Gateway] Restart complete");
+    expect(sent).toEqual([]);
+  });
+
+  it("the wake's answer once a person has written, also after a notice", async () => {
+    next = ["hang"];
+    const { session } = await fire();
+    requester();
+    const wake = holdStaggeredWakes();
+    await restartGateway();
+    await ran(2);
+    await deliver(session, "parent-completion");
+    await ran(3);
+    await idle(session);
+    await reply(session, "Private question from the dashboard");
+    await ran(4);
+    await idle(session);
+    wake();
+    await ran(5);
+    await idle(session);
+    expect(sent).toEqual([]);
+  });
+
+  it("a later notice's answer in a chat left alone because resuming is switched off", async () => {
+    configFile("{ resumeInterruptedSessions: false }");
+    next = ["hang"];
+    const { session } = await fire();
+    await restartGateway();
+    await deliver(session, "heartbeat");
+    await ran(2);
+    await idle(session);
+    expect(sent).toEqual([]);
+  });
+
+  it("a later notice's answer in a chat left alone past the resume cap", async () => {
+    next = ["hang"];
+    const { session } = await fire();
+    for (let n = 0; n < restart.MAX_RESTART_RESUMES; n++) requester();
+    holdStaggeredWakes(restart.MAX_RESTART_RESUMES - 1);
+    await restartGateway();
+    await ran(2);
+    await deliver(session, "heartbeat");
+    await ran(3);
+    await idle(session);
+    expect(prompts[2]).toMatch(/heartbeat$/);
     expect(sent).toEqual([]);
   });
 

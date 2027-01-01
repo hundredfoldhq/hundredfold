@@ -15,6 +15,8 @@ export interface WebTurnSurfaceOptions {
   getConfig: () => HundredfoldConfig;
   /** The turn is a scheduled job's fire, run again: its answer goes where the job delivers. */
   cronFire?: boolean;
+  /** Takes the answer instead of sending it on, for a turn whose end decides where it goes. */
+  holdAnswer?: (text: string) => void;
 }
 
 /**
@@ -87,6 +89,7 @@ export function createWebTurnSurface(options: WebTurnSurfaceOptions): TurnSurfac
       recordNotice(sessionId, emit, text, meta);
     },
     async reply(text: string) {
+      if (options.holdAnswer) return options.holdAnswer(text);
       const session = getSession(sessionId);
       if (!session) return;
       await (options.cronFire ? deliverCronAnswer : deliverConnectorReply)(session, text, options.connectors);

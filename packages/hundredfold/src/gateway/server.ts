@@ -30,6 +30,7 @@ import { PRODUCT_NAME, productBanner } from "../shared/brand.js";
 import { handleLostBackgroundTasks } from "../sessions/lost-background-tasks.js";
 import { releaseEngineOnMove } from "../sessions/engine-move-release.js";
 import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunningSessionsForShutdown, recordSessionsRunningAtBoot, resumeRestartInterruptedSessions } from "../sessions/restart-resume.js";
+import { recordCutOffCronFires } from "../sessions/cron-fire.js";
 import { initDb } from "../shared/db.js";
 import { SessionManager } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
@@ -499,6 +500,8 @@ export async function startGateway(
   if (recovered > 0) {
     logger.info(`Recovered ${recovered} stale session(s) — marked as "interrupted" for resume`);
   }
+  // Before the listener opens: a message that runs in a job's chat ahead of this would hide the run the restart cut off.
+  recordCutOffCronFires();
   const settledPhases = settleLegacyWorkflowPhaseSessions();
   if (settledPhases > 0) logger.info(`Settled ${settledPhases} Workflow phase session(s) left running by a previous version`);
   // GRS-003a split-brain fix: the sessions just flipped running→interrupted above, so any

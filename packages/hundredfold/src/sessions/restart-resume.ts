@@ -22,9 +22,9 @@ import {
 } from "./registry.js";
 import { recordRestartInterruption, recordRestartResume, type RestartRecordGateway } from "./restart-record.js";
 import { isConfinedTurn } from "../calendar/runs/confine.js";
-import { clearRestartResumeDue, stampRestartResumeDue } from "./restart-resume-window.js";
+import { clearRestartResumeDue, noteRestartWakeFired, noteRestartWakePlanned, RESTART_RESUME_DELIVERY_KIND, stampRestartResumeDue } from "./restart-resume-window.js";
 import { withPauseStamp } from "./pause-notice.js";
-import { recordCutOffCronFires } from "./cron-fire.js";
+import { dropUnresumedCronFires, recordCutOffCronFires } from "./cron-fire.js";
 
 /**
  * A restart can strand any number of conversational sessions at once. Waking
@@ -36,7 +36,6 @@ import { recordCutOffCronFires } from "./cron-fire.js";
 export const MAX_RESTART_RESUMES = 10;
 export const RESTART_RESUME_STAGGER_MS = 15_000;
 
-const RESTART_RESUME_DELIVERY_KIND = "gateway-restart-resume";
 const RESTART_RESUME_SOURCE_OUTCOME = "gateway-restart";
 
 export interface RestartResume {
@@ -457,7 +456,9 @@ function scheduleRestartResume(gateway: RestartRecordGateway, candidate: Restart
   // Settle the token first, as the nudge will, so the stamp names the same attempt.
   if (candidate.reason === "interrupted") resumeAttemptToken(session);
   stampRestartResumeDue(session.id, new Date(dueAt).toISOString());
+  noteRestartWakePlanned(session.id);
   setTimeout(() => {
+    noteRestartWakeFired(session.id);
     const result = notifyGatewayRestartResume(session, gateway.gatewayVersion, candidate);
     if (result.claimed) {
       const why = candidate.reason === "interrupted" ? "" : ` (${candidate.reason})`;
@@ -470,6 +471,7 @@ function scheduleRestartResume(gateway: RestartRecordGateway, candidate: Restart
         // A delivered nudge is with the session, which carries on.
         if (result.reason !== "already-delivered") notResumed(session);
       }
+      dropUnresumedCronFires();
       recordRestartResume(gateway, session, result.reason);
       logger.info(`Did not nudge interrupted session ${session.id} (${describe(session)}) after restart: ${result.reason}`);
     }
@@ -477,6 +479,11 @@ function scheduleRestartResume(gateway: RestartRecordGateway, candidate: Restart
 }
 
 export function resumeRestartInterruptedSessions(gateway: RestartRecordGateway): void {
+  wakeInterruptedSessions(gateway);
+  dropUnresumedCronFires();
+}
+
+function wakeInterruptedSessions(gateway: RestartRecordGateway): void {
   // A requester re-driven by its own pending queue item is left to it like any other
   // replaying session: it gets the restart notice and its queued input, not the requester
   // message, and the loop guard does not count it — the queued input, not a nudge, is what
