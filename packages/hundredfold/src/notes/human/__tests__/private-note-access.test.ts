@@ -8,7 +8,8 @@ import { ask, asksForHidden, bodyFor, changed, complaint, found, inTurns, kept, 
 import { DECISIONS, PATTERNS } from "./access-decisions.js";
 import { inventory, sourceFiles } from "./access-inventory.js";
 import { canonical, CHAT_WRITES, EVENTS_NOT_DRIVEN, EVENTS_SENT_LATE, LISTED_TWICE, NOT_REACHED, NOT_WRITTEN, ROUTES } from "./access-routes.js";
-import { connect, socketComplaints } from "./access-sockets.js";
+import { connect, noteComplaints, socketComplaints } from "./access-sockets.js";
+import type { StartHelper } from "../helper-host.js";
 import { ENDS, handOnSites } from "./access-calls.js";
 import { HAND_ON_CALLS } from "./access-hand-ons.js";
 import { callTools, everyToolBuilt, illFitting, READING, TOOLS, TOOLS_NOT_CALLED } from "./access-tools.js";
@@ -37,6 +38,13 @@ import { callTools, everyToolBuilt, illFitting, READING, TOOLS, TOOLS_NOT_CALLED
 
 // Copying a session forks the engine's transcript, which no test session has.
 vi.mock("../../../sessions/fork.js", () => ({ forkEngineSession: vi.fn(async () => ({ engineSessionId: "forked-thread" })) }));
+
+// The notes helper runs in this process: run from its source there is no built one to start.
+const helper = vi.hoisted(() => ({ start: undefined as undefined | StartHelper }));
+vi.mock("../helper-host.js", async (original) => ({
+  ...(await original<typeof import("../helper-host.js")>()),
+  forkHelper: (): StartHelper => () => helper.start!(),
+}));
 
 const FULL = process.env.HUNDREDFOLD_ACCESS_FULL === "1";
 /** In the normal run, who sends every write. The rest send the ones that name something of a chat. */
@@ -133,10 +141,20 @@ describe("a private note, asked for on a real gateway", () => {
   const everyone = (): Reader[] => [...world.people, ...world.chats];
 
   beforeAll(async () => {
+    helper.start = (await import("./in-process.js")).inProcess();
     world = await buildWorld();
     readers = [...world.people, ...world.chats].filter((reader) => FULL || reader.core);
   }, 240_000);
   afterAll(async () => { await world?.close(); }, 30_000);
+
+  // First: a route asked below opens the planted notes as they are, which are no documents, and the helper then keeps
+  // them closed for a while.
+  it("gives a note's live connection to nobody who may not read it, and no word of it", async () => {
+    const { complaints, given } = await noteComplaints(world, everyone());
+    expect(complaints).toEqual([]);
+    // It is the planted words that were looked for, and somebody was sent each note's.
+    expect([...given].sort()).toEqual(["open", "private", "sealed"]);
+  }, 240_000);
 
   /** Somebody who may read is asked only for what they can show; the operator, who holds the most, asks everything. */
   const asks = (reader: Reader, route: string): boolean =>

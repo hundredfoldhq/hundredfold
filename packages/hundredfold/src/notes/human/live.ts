@@ -94,6 +94,11 @@ class Hold implements LiveNote {
     return this.held.gone ? { refused: "gone" } : this.held.recordFiles(by)
   }
 
+  settled = async (): Promise<void> => {
+    this.check()
+    if (!this.held.gone) await this.held.settled()
+  }
+
   release(): void {
     if (this.released) return
     this.released = true

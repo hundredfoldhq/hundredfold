@@ -69,3 +69,17 @@ export type {
   VoiceTurnState,
   VoiceVadFrame,
 } from "@hundredfold/gateway-events";
+
+// A person's note's live connection (specs/025-notes-canvas): the frames, the notices and the close codes, which the
+// gateway and the page both build on.
+export {
+  NOTE_CLOSE,
+  NOTE_FRAME,
+  NOTE_MAX_UPDATE_BYTES,
+  NOTE_PROTOCOL_VERSION,
+  NOTE_QUERY,
+  noteFrame,
+  noticeFrame,
+  readNoteFrame,
+} from "@hundredfold/gateway-events";
+export type { NoteNotice, NotePresence, NoteUnplaced } from "@hundredfold/gateway-events";

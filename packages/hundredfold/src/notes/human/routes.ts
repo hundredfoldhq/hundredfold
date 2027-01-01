@@ -19,7 +19,7 @@ import type { NoteFileGateway } from "./file-routes.js"
 import { markdownOfNote, startOfNote, titleOfNote, type LiveNote, type LiveNotes, type Refusal } from "./live.js"
 import {
   addNote, departmentsOf, dropNewNote, isDeleted, letAgentBack, listedNotes, markDeleted, markRestored, setFolder, stopAgent,
-  stopsOf, storedTitle, writeSettings, type ListedNote, type NoteSettings,
+  stopsOf, storedTitle, writerOf, writeSettings, type ListedNote, type NoteSettings,
 } from "./note-rows.js"
 import { purgeNote } from "./purge.js"
 
@@ -80,11 +80,7 @@ const access = ({ gateway: { db }, slots, noteId }: NoteAsk): NoteAccess => note
 
 const mayEdit = (ask: NoteAsk): boolean => ["edit", "owner"].includes(access(ask))
 
-/** Who a change is by: the account where there is one, since `@operator` is every owner until it is confirmed. */
-function writer({ slots }: Ask): string {
-  const held = slots()
-  return held.find((slot) => slot.startsWith("user:")) ?? held[0]!
-}
+const writer = ({ slots }: Ask): string => writerOf(slots())
 
 const forbidden = (res: ServerResponse, error: string): void => json(res, { error }, 403)
 const onlyOwner = (res: ServerResponse): void => forbidden(res, "Only the note's owner can do this")

@@ -45,6 +45,7 @@ const CHECKED: Array<[string, RouteEntry]> = [
 const SOCKETS: Array<[string, RouteEntry]> = [
   ...list("checked", "every frame a person's socket is sent is searched", `/ws`),
   ...list("nothing", "a chat's terminal and voice sockets: each person opens them for every marked chat", `/ws/pty/: /ws/voice/:`),
+  ...list("nothing", "a person's note, live: asked by a test of its own, of every note, with its words shown to who may read them", `/ws/human-notes/:`),
 ];
 
 /** Asked and searched like any other. Nothing here is meant to give out a word or a chat, so nothing has to. */

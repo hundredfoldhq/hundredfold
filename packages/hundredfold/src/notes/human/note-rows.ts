@@ -60,6 +60,9 @@ export function dropNewNote(db: Database, noteId: string): void {
   }).immediate()
 }
 
+/** Who a person's change is by: the account where there is one, since `@operator` is every owner until it is confirmed. */
+export const writerOf = (slots: readonly string[]): string => slots.find((slot) => slot.startsWith("user:")) ?? slots[0]!
+
 /** What a person slot, or an agent, is shown as. */
 export function nameOfWriter(db: Database, writer: string, operatorName: string): string {
   if (writer === OPERATOR_ASSIGNEE) return operatorName

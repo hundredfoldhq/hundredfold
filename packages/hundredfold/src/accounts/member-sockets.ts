@@ -57,14 +57,17 @@ interface RegistryDeps {
 function validUser(deps: RegistryDeps, sessionId: string): string | undefined {
   if (!deps.authRequired()) return undefined;
   try {
-    const db = deps.getDb();
-    const session = getUserSession(db, sessionId);
-    const now = (deps.now ?? Date.now)();
-    if (!session || session.revokedAt !== null || Date.parse(session.expiresAt) <= now) return undefined;
-    return getUserById(db, session.userId)?.status === "active" ? session.userId : undefined;
+    return sessionUser(deps.getDb(), sessionId, (deps.now ?? Date.now)());
   } catch {
     return undefined; // fail closed
   }
+}
+
+/** Whose a member's session is, while it is valid. Asking does not count as use of it. */
+export function sessionUser(db: DatabaseType, sessionId: string, now = Date.now()): string | undefined {
+  const session = getUserSession(db, sessionId);
+  if (!session || session.revokedAt !== null || Date.parse(session.expiresAt) <= now) return undefined;
+  return getUserById(db, session.userId)?.status === "active" ? session.userId : undefined;
 }
 
 /** A standing permission, read fresh each time; one that cannot be read is gone. */

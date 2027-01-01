@@ -87,6 +87,12 @@ export interface LiveNote {
    */
   recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }>
 
+  /**
+   * Once everything asked of the note before this is done, writes what has been accepted without waiting for the quarter
+   * second, so that its listeners are told `saved`. For a connection that is about to be closed.
+   */
+  settled(): Promise<void>
+
   /** Lets go of this hold. The handle is not used after it. */
   release(): void
 }
@@ -167,6 +173,8 @@ export interface Listener {
   unplaced?(items: readonly Unplaced[]): void
   /** The note has been discarded. Nothing more will be heard. */
   gone?(): void
+  /** An agent's save has changed the note and is committed, for a page to show that it was here. */
+  agentSaved?(agent: string | null): void
   /**
    * The person of this connection, or the note, is past what it may ask of the helper, or the note is closed. Nothing
    * more is taken from this connection, which is to be closed.
