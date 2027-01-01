@@ -13,6 +13,7 @@ import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
 import type { BlobSource } from '@blocksuite/affine/sync'
+import { canvasControls, cardOnDoubleClick, showFirstCard, type CanvasControls } from './canvas'
 import { keepCaret } from './caret'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
@@ -63,6 +64,8 @@ export interface NoteEditor {
   typeAt(place: NotePlace, words: string, focus?: boolean): boolean
   /** Writes a word still being composed into the note, ahead of the page being left. */
   finish(): void
+  /** What the screen's canvas bar works, on a canvas alone. */
+  canvas?: CanvasControls
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
   unmount(): void
 }
@@ -226,6 +229,21 @@ function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean):
   }
 }
 
+/** The canvas's bar, the card a double click makes, and where the canvas is first looked at. */
+function canvasOf(std: BlockStdScope, host: HTMLElement) {
+  const stopCards = cardOnDoubleClick(std, host)
+  // Once the canvas has its size and its card.
+  const frame = requestAnimationFrame(() => requestAnimationFrame(() => showFirstCard(std)))
+  return { controls: canvasControls(std), stop: () => { cancelAnimationFrame(frame); stopCards() } }
+}
+
+/** What runs beside the editor while it stands: the caret's keeping, and on a canvas what its bar works. */
+function keeping(std: BlockStdScope, host: HTMLElement, store: Store, mode: 'page' | 'edgeless') {
+  const stopCaret = keepCaret(std, store.history.undoManager)
+  const canvas = mode === 'edgeless' ? canvasOf(std, host) : undefined
+  return { controls: canvas?.controls, stop: () => { stopCaret(); canvas?.stop() } }
+}
+
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
@@ -251,14 +269,14 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   const stopUnplaced = unplacedWords(options.doc, options.onUnplaced)
   render(std, host, container)
 
-  const history = historyOf(store, host, options.readOnly, () => mounted)
-  const stopCaret = keepCaret(std, store.history.undoManager)
+  const history = historyOf(store, host, options.readOnly, () => mounted), held = keeping(std, host, store, mode)
 
   let mounted = true
   return {
     ...history,
     setTitle: (title) => { if (mounted) retitle(store, title) },
     ...placeOf(std, host, () => mounted),
+    canvas: held.controls,
     finish: () => writeComposed(options.doc),
     unmount() {
       if (!mounted) return
@@ -269,7 +287,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       // that happened then.
       host.remove()
       stopUnplaced()
-      stopCaret()
+      held.stop()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
       releaseStyles()

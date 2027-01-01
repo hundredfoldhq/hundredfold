@@ -17,6 +17,7 @@ import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
+import { CanvasBar } from "./canvas-bar"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
@@ -179,12 +180,17 @@ interface BarProps {
   status: string
   canvas: boolean
   onCanvas(): void
+  /** Said here on the canvas, where the page's own is not drawn. */
+  title: string
 }
 
-function Bar({ data, link, editor, status, canvas, onCanvas }: BarProps) {
+function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) {
   return (
     <div className="flex min-h-11 items-center gap-2 px-3">
-      <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
+      <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+        {where(data)}
+        {canvas && <span data-note-canvas-title className="text-[var(--text-primary)]">{where(data) ? " / " : ""}{title}</span>}
+      </nav>
       <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{status}</span>
       <NotePeople people={link.people} you={link.you} />
       <NoteUndoRedo editor={editor} />
@@ -317,9 +323,15 @@ function useKeeping(onKeep: () => void): Ref<HTMLDivElement> {
 }
 
 /** What agents changed, marked once the editor has drawn the note. */
-function Agents({ session, view, data, state }: BodyProps) {
+function Agents({ session, view, data, state, canvas }: BodyProps) {
   const stopped = (data?.stopped ?? []).map((one) => one.employee)
-  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} />
+  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} onCanvas={canvas} />
+}
+
+/** The canvas's bar, once there is a canvas to work. */
+function Tools({ view, state, canvas }: BodyProps) {
+  const controls = canvas && state.drawn ? state.editor?.canvas : undefined
+  return controls ? <CanvasBar controls={controls} readOnly={readOnlyIn(view)} /> : null
 }
 
 function Body(props: BodyProps) {
@@ -359,6 +371,7 @@ function Body(props: BodyProps) {
         </div>
       )}
       <WaitingWords {...waiting} />
+      <Tools {...props} />
       <Agents {...props} />
     </div>
   )
@@ -371,10 +384,11 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
   const waiting = useWaiting(state.ready, state.closed, session.unplaced)
   const [canvas, setCanvas] = useState(false)
+  const title = useDocTitle(view.doc) || data?.note.title || "Untitled"
   const gettingReady = waiting.active && !state.ready
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={() => setCanvas((was) => !was)} />
+      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={() => setCanvas((was) => !was)} title={title} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
       <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} />
     </div>

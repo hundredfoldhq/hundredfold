@@ -3,9 +3,9 @@
  * shapes, connectors, frames and pen. Databases, mind maps, templates and every embed that calls another site are
  * left out by not being named here.
  */
-// Two canvas widgets the umbrella package does not re-export come from their own packages, at the same version.
+// A canvas widget the umbrella package does not re-export comes from its own package, at the same version. The
+// canvas's bar of tools and its zoom are the screen's own, so the editor's are not registered.
 import { EdgelessSelectedRectViewExtension } from '@blocksuite/affine-widget-edgeless-selected-rect/view'
-import { EdgelessZoomToolbarViewExtension } from '@blocksuite/affine-widget-edgeless-zoom-toolbar/view'
 import { AttachmentStoreExtension } from '@blocksuite/affine/blocks/attachment/store'
 import { AttachmentViewExtension } from '@blocksuite/affine/blocks/attachment/view'
 import { CodeStoreExtension } from '@blocksuite/affine/blocks/code/store'
@@ -46,7 +46,6 @@ import { InlinePresetStoreExtension } from '@blocksuite/affine/inlines/preset/st
 import { InlinePresetViewExtension } from '@blocksuite/affine/inlines/preset/view'
 import { DragHandleViewExtension } from '@blocksuite/affine/widgets/drag-handle/view'
 import { EdgelessDraggingAreaViewExtension } from '@blocksuite/affine/widgets/edgeless-dragging-area/view'
-import { EdgelessToolbarViewExtension } from '@blocksuite/affine/widgets/edgeless-toolbar/view'
 import { FrameTitleViewExtension } from '@blocksuite/affine/widgets/frame-title/view'
 import { PageDraggingAreaViewExtension } from '@blocksuite/affine/widgets/page-dragging-area/view'
 import { RemoteSelectionViewExtension } from '@blocksuite/affine/widgets/remote-selection/view'
@@ -109,11 +108,9 @@ export const viewExtensions = new ViewExtensionManager([
   SlashMenuViewExtension,
   ToolbarViewExtension,
   ViewportOverlayViewExtension,
-  EdgelessZoomToolbarViewExtension,
   PageDraggingAreaViewExtension,
   EdgelessSelectedRectViewExtension,
   EdgelessDraggingAreaViewExtension,
-  EdgelessToolbarViewExtension,
   // Last: it replaces things the ones above register.
   LeftOut,
 ])

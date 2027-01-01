@@ -24,6 +24,8 @@ export interface AgentChangesProps {
   canEdit: boolean
   /** The agents stopped in this note. */
   stopped: readonly string[]
+  /** On the canvas the notices are at the top, clear of its bar. */
+  onCanvas?: boolean
 }
 
 function useAgentLook() {
@@ -258,7 +260,7 @@ function Notice(props: NoticeProps) {
   )
 }
 
-export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: AgentChangesProps) {
+export function AgentChanges({ id, doc, account, ready, canEdit, stopped, onCanvas }: AgentChangesProps) {
   const state = useAgentChanges(id, doc, account, ready)
   const look = useAgentLook()
   const undo = useUndo(id, state)
@@ -271,7 +273,7 @@ export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: Agen
       {/* There before there is anything to say: a screen reader does not read out a region that arrives with its words. */}
       <p data-note-agent-said aria-live="polite" className="sr-only">{spoken}</p>
       <style>{markStyles(id, state.order, state.agents.map((one) => ({ ids: one.marked, emoji: look.emoji(one.agent) })))}</style>
-      <div data-note-agent-notices className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex max-h-[60%] flex-col items-center gap-2 overflow-y-auto p-3">
+      <div data-note-agent-notices className={`${onCanvas ? "top-0" : "bottom-0"} pointer-events-none absolute inset-x-0 z-20 flex max-h-[60%] flex-col items-center gap-2 overflow-y-auto p-3`}>
         {shown.map((agent) => (
           <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(stopKey(agent))} look={look} />
         ))}

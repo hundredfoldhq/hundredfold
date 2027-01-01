@@ -41,6 +41,12 @@
   border-width: 0;
 }
 
+/* A card on the canvas has our edge and corners, in light as in dark. */
+.human-note edgeless-note-background {
+  border: 1px solid var(--note-rule, var(--separator-opaque)) !important;
+  border-radius: var(--radius-md) !important;
+}
+
 /*
  * In dark the app's separators are too faint for lines that are part of a note, and a card painted as the canvas
  * is cannot be told from it. So the canvas takes the page's ground, which leaves a card raised above it, and the
