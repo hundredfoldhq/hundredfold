@@ -1,5 +1,6 @@
 /**
- * What one person, and one note, may ask of the helper: so much of its time in a minute, and so many times of ending it.
+ * What one person, and one note, may ask of the helper: so much of its time in a minute, and for a person in ten, and so
+ * many times of ending it.
  * It only counts and answers; the live notes close and turn away. It is all kept in memory: a restart forgets it.
  */
 import { CPU_ALLOWANCE_MS } from "./helper-protocol.js"
@@ -15,6 +16,12 @@ export const GUARD = {
   budgetMs: 2 * CPU_ALLOWANCE_MS + 5_000,
   /** How long somebody, or a note, past it is turned away. */
   awayMs: 60_000,
+  /**
+   * A longer window beside it, so that somebody who stays just inside every minute does not have most of the helper for
+   * hours on end. Past it they change nothing until it has room again, and can still read.
+   */
+  longWindowMs: 10 * 60_000,
+  longBudgetMs: 120_000,
   /**
    * How long somebody who keeps ending the helper may change nothing, on any note: from the second time, longer each
    * time. They can still read.
@@ -60,6 +67,8 @@ export class Guard {
   /** By person: how many times they have ended the helper since they last started over, and when last. */
   private readonly ended = new Map<string, { count: number; at: number }>()
   private readonly barred = new Map<string, number>()
+  /** By person: what they have spent in the longer window, a second's worth together. */
+  private readonly long = new Map<string, { at: number; ms: number }[]>()
 
   constructor(private readonly log: (message: string) => void) {}
 
@@ -81,6 +90,23 @@ export class Guard {
     return this.isAway(person, this.barred)
   }
 
+  /** Whether this person may change nothing just now, for what they have spent in the longer window. */
+  private isWorn(person: string): boolean {
+    const entries = this.since(this.long.get(person), GUARD.longWindowMs)
+    this.long.set(person, entries)
+    return entries.reduce((sum, entry) => sum + entry.ms, 0) > GUARD.longBudgetMs
+  }
+
+  /** Counts towards the longer window, and says whether this is what put them past it. */
+  private wear(person: string, ms: number): boolean {
+    const was = this.isWorn(person)
+    const entries = this.long.get(person)!
+    const last = entries.at(-1)
+    if (last && Date.now() - last.at < 1_000) last.ms += ms
+    else entries.push({ at: Date.now(), ms })
+    return !was && this.isWorn(person)
+  }
+
   /** Why nothing is to be done for this person on this note just now, if nothing is. `reading` changes nothing. */
   refusal(person: string | undefined, note: string, reading = false): "spent" | "closed" | undefined {
     if (this.isAway(note, this.shut)) return "closed"
@@ -90,7 +116,7 @@ export class Guard {
   /** Whether the note's time is spent, or this person is turned away, whether or not the note is closed. */
   isTurnedAway(person: string | undefined, note: string, reading = false): boolean {
     return this.isAway(NOTE + note) || (person !== undefined &&
-      (this.isAway(PERSON + person) || (!reading && this.isBarred(person))))
+      (this.isAway(PERSON + person) || (!reading && (this.isBarred(person) || this.isWorn(person)))))
   }
 
   private add(key: string, ms: number, person?: string): boolean {
@@ -106,7 +132,9 @@ export class Guard {
 
   /** Counts the helper's time. Says who has just gone past the budget. */
   time(person: string | undefined, note: string, ms: number): { person: boolean; note: boolean } {
-    const past = { person: person !== undefined && this.add(PERSON + person, ms), note: this.add(NOTE + note, ms, person) }
+    const minute = person !== undefined && this.add(PERSON + person, ms)
+    const longer = person !== undefined && this.wear(person, ms)
+    const past = { person: minute || longer, note: this.add(NOTE + note, ms, person) }
     if (past.person) this.log(`${person} is past the time the notes helper gives one person; note ${note}`)
     if (past.note) this.log(`Note ${note} is past the time the notes helper gives one note`)
     return past

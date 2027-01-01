@@ -7,7 +7,7 @@ import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { HEAP_HIGH, WALL_MS } from "../helper-host.js"
 import { CPU_ALLOWANCE_MS, type ToHelper } from "../helper-protocol.js"
-import { GUARD } from "../live-guard.js"
+import { GUARD, Guard } from "../live-guard.js"
 import { createLiveNotes, type Aftermath, type Author, type Listener, type LiveNote, type LiveNotes } from "../live.js"
 import { inProcess, reading, testNotes, writing, type Faults, type Running } from "./in-process.js"
 import {
@@ -503,6 +503,52 @@ describe("shutting down", () => {
     expect(await first).toHaveProperty("seq")
     expect(await second).toEqual({ refused: "gone" })
     expect(words(onDisk(db, id))).toBe("before ")
+  })
+})
+
+describe("somebody who stays inside every minute", () => {
+  it("is held to what ten minutes allow as well, and can still read", async () => {
+    const { note } = await fresh(person("maker"))
+    // Each is well inside a minute's time, and they come more than a minute apart.
+    faults.takes = (message) => (message.kind === "save" ? GUARD.longBudgetMs / 8 : 0)
+    const change = async (by: Author = PERSON) => note.write(by, writing((doc) => ({ result: void type("y ")(doc) })), yes)
+    for (let i = 0; i < 9; i++) {
+      expect(await change()).toHaveProperty("seq")
+      await pass(61_000)
+    }
+    expect(await change()).toEqual({ refused: "spent" })
+    await expect(note.diff(PERSON, yes)).resolves.toHaveProperty("update")
+    expect(await change(person("2"))).toHaveProperty("seq")
+    await pass(GUARD.longWindowMs)
+    expect(await change()).toHaveProperty("seq")
+  })
+
+  it("can make the largest change, undo it and redo it", async () => {
+    const { note } = await fresh(person("maker"))
+    // Each takes all that one message may, and what closes its record a quarter of that.
+    faults.takes = (message) =>
+      message.kind === "close" ? CPU_ALLOWANCE_MS / 4 : ["save", "undo"].includes(message.kind) ? CPU_ALLOWANCE_MS : 0
+    const since = new Date(0).toISOString()
+    await note.write(PERSON, writing((doc) => ({ result: void type("large ")(doc) })), yes, "made")
+    await pass(61_000)
+    const [made] = note.changes(yes, since)!.filter((change) => change.by === PERSON.person)
+    const undone = (await note.undo(made.id, PERSON, yes, since)) as { changeId: string }
+    await pass(61_000)
+    expect(await note.undo(undone.changeId, PERSON, yes, since)).toHaveProperty("changeId")
+    await pass(61_000)
+    faults.takes = () => 0
+    expect(await note.write(PERSON, writing((doc) => ({ result: void type("y ")(doc) })), yes)).toHaveProperty("seq")
+  })
+
+  it("is nowhere near it from typing for ten minutes with several notes open", () => {
+    const guard = new Guard(() => {})
+    const typist = "user:typist"
+    // A key every fifth of a second, at about three times what one takes the helper.
+    for (let key = 0; key < GUARD.longWindowMs / 200; key++) {
+      expect(guard.time(typist, `note ${key % 3}`, 10)).toEqual({ person: false, note: false })
+      vi.setSystemTime(Date.now() + 200)
+    }
+    expect(guard.isTurnedAway(typist, "note 0")).toBe(false)
   })
 })
 
