@@ -21,6 +21,8 @@ export const TOO_MUCH = "This is too much for one save, so nothing was changed. 
   + `of at most ${ADDED_LINES} lines, ${ADDED_BYTES / 1024} KB, ${ADDED_CELLS} table cells and ${ADDED_CANVAS} cards, texts and arrows of the canvas. For a new note, create it with the first part, then add each of the rest with append.`
 export const TOO_LONG = "This note is too long to take that change for now, so nothing was changed. Do not send the same save again: "
   + "tell the person who asked."
+export const TOO_LONG_TO_CHANGE = "This note is too long for its text to be changed, so nothing was changed. Do not send the "
+  + "same save again. You can still add to its end with append. Tell the person who asked that what is there could not be changed."
 
 /** The cells of a table's line, and none for any other. */
 const cellsOf = (line: string): number => (line.trimStart().startsWith("|") ? line.split("|").length - 2 : 0)

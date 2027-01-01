@@ -15,7 +15,7 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
-import { addsTooMuch, isLong, TOO_LONG, TOO_MUCH } from "./agent-limits.js"
+import { addsTooMuch, isLong, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH } from "./agent-limits.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
@@ -364,10 +364,10 @@ function toSave(res: ServerResponse, at: AgentNotes, asked: AgentUpdate): Save |
 /** Saves being made now, by note, text and save. The same one sent again meanwhile waits for it, and is answered as it is. */
 const making = new Map<string, Promise<AgentWrote | Refusal>>()
 
-function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was }: Save, wrote: AgentWrote | Refusal, sent: string): void {
+function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was, body }: Save, wrote: AgentWrote | Refusal, sent: string): void {
   // A save that ran out of time leaves the note as busy as anything else does, and would run out again: a long note's is
   // taken for that.
-  if (wrote === "busy" && isLong(was.markdown)) return json(res, { error: TOO_LONG }, 413)
+  if (wrote === "busy" && isLong(was.markdown)) return json(res, { error: body === undefined ? TOO_LONG : TOO_LONG_TO_CHANGE }, 413)
   if (typeof wrote === "string") return notSaved(res, at, noteId, wrote)
   if ("line" in wrote) return json(res, { error: wrote.line }, 400)
   if ("renamed" in wrote) return json(res, { error: RENAMED }, 409)

@@ -140,7 +140,11 @@ already there is left as one.
 | more than 30 saves in a minute | 429, with when to try again |
 | may read but not change | 403 |
 | the save adds more than 500 lines, 50 KB, 3,000 table cells or 200 lines of the canvas block that were not in the text read (a line break in a card counts as a line) | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
-| a save into a long note that could not be made | 413, nothing changed, and not to be sent again |
+| a save with `body` into a long note that could not be made | 413, nothing changed, and not to be sent again. It says the note can still be added to with `append`, and to tell the person what could not be changed |
+| any other save into a long note that could not be made | 413, nothing changed, and not to be sent again |
+
+Not built: changing one passage of a note without sending the whole of it. That is what would let an agent change a note too
+long to be saved whole; until then such a note can be added to.
 
 ## Making one
 

@@ -817,6 +817,9 @@ describe("how much one save may add", () => {
     }
     try {
       expect((await save(owner, note.path, note.revision, { append: "x" })).refused).toMatch(answer)
+      // A long note's text that cannot be changed can still be added to, and the answer says so.
+      const changed = (await save(owner, note.path, note.revision, { body: `${note.body} x` })).refused
+      expect(changed).toMatch(more ? /\(413 too large\).*still add to its end with append.*Tell the person/ : answer)
     } finally {
       w.h.context.humanNotes = real
     }

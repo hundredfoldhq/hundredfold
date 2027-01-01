@@ -63,8 +63,8 @@ In a person's note:
 
 - Send back the whole body you read with only your change in it. The gateway merges just that, while they type.
 - Change what you were asked to change. Do not tidy their words.
-- "Its owner has locked this note" means stop. Tell them what you would have changed.
-- If you have been stopped in a note, treat it as locked.
+- "Its owner has locked this note", or being stopped in it, means stop. Tell them what you would have changed.
+- A note too long to change can still be added to with `append`: then tell them what you could not change.
 - They see your change at once, with your name on it, and can undo it. If it is undone, do not put it back.
 - You cannot share, lock, unlock, delete or restore a note, or open or close it to agents. Only its owner can, in the app.
   Tell them; do not try another way.
