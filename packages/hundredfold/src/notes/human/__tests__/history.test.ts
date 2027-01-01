@@ -6,6 +6,7 @@ import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { ChangeRecorder } from "../change-record.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
+import { NoteHistory } from "../helper-history.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
@@ -449,6 +450,27 @@ describe("versions", () => {
   })
 })
 
+describe("a version that ends the helper as it is made ready for a closed note", () => {
+  it.each(["killed", "slow"] as const)("is counted against who restores it, where the helper is %s", async (how) => {
+    const { note, page } = await fresh()
+    joined(note, page)
+    await pass(11 * MINUTE)
+    await say(note, page, type("good"))
+    await pass(250)
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
+    await close(note)
+    const started = helpers.length
+    faults.dies = (message) => (message.kind === "clean" ? { how } : undefined)
+    const answers: unknown[] = []
+    for (let i = 0; i < 6; i++) answers.push(await note.restore(version.id, PERSON, yes, FROM_THE_START))
+    faults.dies = undefined
+    expect(answers).toEqual([{ refused: "busy" }, ...Array(5).fill({ refused: "spent" })])
+    expect(helpers.length - started).toBeLessThan(3)
+    // Somebody else may still try, and the note is not lost to all.
+    await expect(note.restore(version.id, OTHER, yes, FROM_THE_START)).resolves.toMatchObject({ exact: true })
+  })
+})
+
 /** Everything somebody given access can ask for, as text: the document, versions, changes, late words. */
 async function everything(note: LiveNote, since: string): Promise<string> {
   const answer = await note.diff(OTHER, yes)
@@ -577,6 +599,22 @@ describe("giving somebody access", () => {
     expect(edits(note, since)).toEqual([])
   })
 
+  it("is later than a version kept while the last change was going on", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("SECRET "))
+    for (let i = 0; i < 4; i++) {
+      await pass(4 * MINUTE)
+      await say(note, page, type("."))
+    }
+    await pass(250)
+    const newest = note.versions(yes, FROM_THE_START)!.at(-1)!
+    expect(newest.at > edits(note).at(-1)!.startedAt).toBe(true)
+    vi.setSystemTime(Date.now() - 60 * MINUTE)
+    let since = ""
+    await note.cut(PERSON, (given) => void (since = given))
+    expect(since > newest.at).toBe(true)
+  })
+
   it("is given only with the note's list of files up to date", async () => {
     const { id, note, page } = await fresh()
     await say(note, page, type("one "))
@@ -655,8 +693,11 @@ describe("what is past its time", () => {
     await say(note, page, type("?"))
     await mine.leave()
     const [long, saved] = edits(note)
+    const had = recordsOf(saved.id)
+    expect(had).toBeGreaterThan(0)
     // The save is past its time, and the long change is not yet.
     sweepHistory(db, Date.parse(saved.startedAt) + 90 * 24 * 60 * MINUTE + 5 * MINUTE)
+    expect(recordsOf(saved.id)).toBe(had)
     expect(edits(note).map((change) => change.id)).toEqual([long.id])
     expect(await note.undo(saved.id, AGENT, yes, FROM_THE_START)).toBeUndefined()
     expect(await undone(note, long.id)).toMatchObject({ changeId: expect.any(String) })
@@ -909,13 +950,38 @@ describe("what waits to be written", () => {
   })
 })
 
+/**
+ * A page makes a paragraph anew without having seen what another typed in it: applying `remade` writes the other's words
+ * into the new one, and records that apart, as theirs.
+ */
+async function remadeUnseen() {
+  const { id, note, page } = await fresh()
+  await say(note, page, type("hello world"))
+  const stale = await Page.open(note)
+  await say(note, await Page.open(note, OTHER), type("XX", 8))
+  await pass(300)
+  // The paragraph made anew without seeing what the other typed in it: their words are written into the new one, and
+  // recorded apart, as theirs.
+  const remade = stale.make((doc) => doc.transact(() => {
+    const text = new Y.Text(textOf(doc, "first").toString())
+    addBlock(doc, "second", "affine:list", undefined, { "prop:type": "todo", "prop:text": text })
+    children(doc, "note").insert(0, ["second"])
+    children(doc, "note").delete(1, 1)
+    blocks(doc).delete("first")
+  }))
+  return { id, note, remade }
+}
+
 describe("what is left behind", () => {
   it("has no recorder for an update that was refused, waits or said nothing new", async () => {
     const { note, page } = await fresh()
     await say(note, page, type("abc"))
     await pass(6 * MINUTE)
     const whole = Y.encodeStateAsUpdate(page.doc)
+    const closed = vi.spyOn(ChangeRecorder.prototype, "close")
     for (let i = 0; i < 20; i++) await note.apply(whole, OTHER)
+    // A recorder listens to the document until it is closed.
+    expect(closed).toHaveBeenCalledTimes(20)
     const made = vi.spyOn(ChangeRecorder.prototype, "record")
     const late = page.make(type(" lost"))
     await note.write(AGENT, writing((doc) => ({ result: doc.transact(() => {
@@ -998,20 +1064,7 @@ describe("what is left behind", () => {
   })
 
   it("keeps no record of late words that were moved to where they belong, where that could not be written", async () => {
-    const { id, note, page } = await fresh()
-    await say(note, page, type("hello world"))
-    const stale = await Page.open(note)
-    await say(note, await Page.open(note, OTHER), type("XX", 8))
-    await pass(300)
-    // The paragraph made anew without seeing what the other typed in it: their words are written into the new one, and
-    // recorded apart, as theirs.
-    const remade = stale.make((doc) => doc.transact(() => {
-      const text = new Y.Text(textOf(doc, "first").toString())
-      addBlock(doc, "second", "affine:list", undefined, { "prop:type": "todo", "prop:text": text })
-      children(doc, "note").insert(0, ["second"])
-      children(doc, "note").delete(1, 1)
-      blocks(doc).delete("first")
-    }))
+    const { id, note, remade } = await remadeUnseen()
     const lates = () => db.prepare("SELECT count(*) FROM human_note_changes WHERE note_id = ? AND kind = 'late'").pluck().get(id)
     db.exec(`CREATE TRIGGER stop BEFORE INSERT ON human_note_updates WHEN NEW.note_id = '${id}'
       BEGIN SELECT RAISE(ABORT, 'no'); END`)
@@ -1021,6 +1074,25 @@ describe("what is left behind", () => {
 
     expect(lates()).toBe(0)
     expect(textOf(await loaded(note), "second").toString()).toBe("hello world")
+  })
+
+  it("marks an update as not recorded where moving its late words stopped part way", async () => {
+    const { note, remade } = await remadeUnseen()
+    const stopped = vi.fn(() => {
+      throw new Error("stopped")
+    })
+    const real = NoteHistory.prototype.recording
+    vi.spyOn(NoteHistory.prototype, "recording").mockImplementation(function (this: NoteHistory, id, by) {
+      const recording = real.call(this, id, by)
+      // The last thing before the words are written.
+      recording.of.beforeLate = stopped
+      return recording
+    })
+    for (const update of remade) await note.apply(update, PERSON, { oneAction: true })
+    expect(stopped).toHaveBeenCalled()
+    await pass(1500)
+    const mine = edits(note).filter((change) => change.by === "user:1").at(-1)!
+    expect(mine).toMatchObject({ undoable: false, version: expect.any(String) })
   })
 
   it("restores a version that holds a very long list", async () => {
