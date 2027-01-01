@@ -759,7 +759,7 @@ describe("how much one save may add", () => {
   const save = (sessionId: string, path: string, revision: string, change: Record<string, unknown>) =>
     call(sessionId, "update_note", { path, expectedRevision: revision, ...change })
   const lines = (n: number, word = "item") => Array.from({ length: n }, (_, i) => `- ${word} ${i}`).join("\n")
-  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB and 3000 table cells/
+  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB, 3000 table cells and 100 cards/
 
   it("takes 500 new lines or 50 KB, and refuses more in words that say to send it in parts", async () => {
     const owner = await chat("for the operator")
@@ -782,6 +782,26 @@ describe("how much one save may add", () => {
     // A note longer than one save may add is still changed: only what differs counts.
     const changed = await save(owner, note.path, longer.revision, { body: longer.body.replace("item 7\n", "item seven\n") })
     expect(changed.note.body).toContain("item seven")
+  }, 60_000)
+
+  it("counts the canvas: its cards and arrows, and the lines and cells of what a card says", async () => {
+    const owner = await chat("for the operator")
+    const canvas = (...held: string[]) => ["```canvas", ...held, "```"].join("\n")
+    const cards = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `card c${from + i}: words`)
+    const made = (body: string) => call(owner, "create_note", { title: "Cards", body, folder: "people:" })
+    const over = [
+      canvas(...cards(101)),
+      canvas(...cards(60), ...Array.from({ length: 41 }, (_, i) => `arrow c${i} -> c${i + 1}`)),
+      canvas(`card long: ${"line\\n".repeat(500)}last`),
+      canvas(`card wide: |${" c |".repeat(50)}${`\\n|${" c |".repeat(50)}`.repeat(60)}`),
+    ]
+    for (const body of over) expect((await made(body)).refused, body.slice(0, 40)).toMatch(REFUSED)
+
+    const note = (await made(canvas(...cards(100)))).note
+    expect(note.body.match(/^card [\w-]+: words$/gm)).toHaveLength(100)
+    expect((await save(owner, note.path, note.revision, { append: canvas(...cards(101, 100)) })).refused).toMatch(REFUSED)
+    const more = await save(owner, note.path, note.revision, { append: canvas(...cards(100, 100)) })
+    expect(more.note.body.match(/^card [\w-]+: words$/gm)).toHaveLength(200)
   }, 60_000)
 
   it.each([
@@ -812,7 +832,9 @@ describe("the folder for a person's note", () => {
     for (const folder of [" people:", "people: "]) {
       expect((await call(owner, "create_note", { title: "Spaced", folder })).note.path, folder).toMatch(/^people\//)
     }
-    for (const folder of ["People:", "PEOPLE:", "people:Work", "people:/Work", " people:work"]) {
+    const near = ["People:", "PEOPLE:", "people:Work", "people:/Work", " people:work", "people :", '"people:"', "'people:'",
+      "`people:`", "people\uFF1A", "people\u200B:"]
+    for (const folder of near) {
       expect((await call(owner, "create_note", { title: "Near", folder })).refused, folder).toMatch(/\(400\).*"people:" and nothing more/)
     }
     const closed = await chat("for the operator", "sealer")

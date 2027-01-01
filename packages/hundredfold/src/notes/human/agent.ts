@@ -31,7 +31,8 @@ export const PEOPLE = "people:"
  * Whether the folder was meant as people's. One that only nearly says so is refused: taken as a folder's name it would put
  * what was meant for one person in a file every agent reads.
  */
-export const meansPeople = (folder: unknown): boolean => typeof folder === "string" && /^\s*people:/i.test(folder)
+export const meansPeople = (folder: unknown): boolean =>
+  typeof folder === "string" && /^[^\p{L}\p{N}]*people[^\p{L}\p{N}]*[:\uFF1A\uFE55\uA789\u2236]/iu.test(folder)
 const ONLY_PEOPLE = `To make a person's note the folder is "${PEOPLE}" and nothing more. Nothing was made.`
 
 const NOBODY = "This chat acts for nobody, so it cannot make a person's note. Every owner and agent can read an agent note."
