@@ -280,7 +280,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       one whose app, path or part is not plain is in neither the text nor the sizes, and is still in the note after a save.
 - [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
       canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where
-      it was in the app. After T031, T040 and T043. No patch to the editor. An app on the page is stored
+      it was in the app. The editor hears no keys from the moment an app is in use until the person is back in the note, by a
+      press, by Tab or by Escape. It hears them again when the app is taken down or moved, or its note is closed, and never
+      stays without. After T031, T040 and T043. On the page it need not wait for T040. No patch to the editor. An app on the page is stored
       with `xywh` `[0,0,0,0]`, one put in from the sidebar or the menu and one dragged back from the canvas alike. Test: one
       whose place in the page is lost is put back on the page by the gateway's repair. A pasted block whose app, path,
       part or size is not plain is left out before it is in the document. A resize is one step to undo and is sent as one action: it
@@ -288,7 +290,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       is its Markdown. A new block is written with its app in one transaction, so nobody sees one without. A test each: on the canvas the first press selects and the second uses; in use it is in front of
       everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and
       with a shape; it is never smaller than 240 by 160. Also: what is typed in an app changes nothing in the note, on
-      the canvas too, where single letters pick tools; the editor's own handle moves it; the drag's picture of it runs
+      the canvas too, where single letters pick tools; a Tab after the person has gone past an app, with nothing focused,
+      changes nothing in the note, and the note's keys work again after each way out of an app and after it is taken down or
+      moved, on the page and on the canvas, in Chromium, Firefox and WebKit; the editor's own handle moves it; the drag's picture of it runs
       no second app; a read-only note offers no edge and no menu; a size far outside the limits, or that is no number,
       is drawn within them; a pasted block that is not plain is left out, and the rest of the paste is there.
 - [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
