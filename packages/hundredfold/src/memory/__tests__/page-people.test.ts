@@ -1,5 +1,7 @@
 /** What the page says about people and refused requests, and whose sign-in it believes. */
 import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Member } from "../../accounts/__tests__/board-harness.js";
 import type { Owner } from "../../accounts/__tests__/operator-world.js";
@@ -126,16 +128,27 @@ describe("a store a person may not have", () => {
     expect(lines.map((line) => [line.store, line.target, line.entry_id])).toEqual(Array(4).fill(["board:support", "another store", null]));
   });
 
-  it("leaves a session with no memory the same line for an entry in a closed store as for none", async () => {
-    const closed = await p.add("board:vault", "kept from view");
+  it("leaves a session with no memory the same line for any entry id, there or not", async () => {
+    const kept = await p.add("board:vault", "kept from view");
     const open = await p.add("board:support", "in view");
     await hide("vault");
-    const member = w.session("vault-agent");
-    for (const id of [closed, NOWHERE, open]) expect((await w.as(member.id, "GET", `/api/memory/entries/${id}`)).status).toBe(403);
+    const { session } = await w.working("support-agent", "support");
+    const made = await w.as(session.id, "POST", "/api/work-items", { title: "for nobody", department: "walled" });
+    const delegated = await w.as(session.id, "POST", "/api/delegations", { engine: "claude", workItemId: made.body.workItem.id, task: "do it" });
+    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", "walled", "department.yaml");
+    const before = fs.readFileSync(file, "utf8");
+    const { refreshOrg } = await import("../../gateway/org-registry.js");
+    fs.writeFileSync(file, "name: walled\nscope: dedicated\n");
+    refreshOrg(w.h.context.getConfig());
+    try {
+      for (const id of [kept, NOWHERE, open]) expect((await w.as(delegated.body.sessionId, "GET", `/api/memory/entries/${id}`)).status).toBe(403);
+    } finally {
+      fs.writeFileSync(file, before);
+      refreshOrg(w.h.context.getConfig());
+    }
     const [first, second, third] = w.refusals();
-    expect(second).toEqual(first);
-    expect(first).toMatchObject({ store: "board:vault", target: "another store", entry_id: null });
-    expect(third).toMatchObject({ store: "board:vault", target: null, entry_id: open });
+    expect([second, third]).toEqual([first, first]);
+    expect(first).toMatchObject({ target: "another store", entry_id: null });
   });
 
   it("is never named in the line, however the name is put", async () => {
@@ -148,9 +161,9 @@ describe("a store a person may not have", () => {
     expect((await refused(asOlga)).map((line) => line.target)).toEqual(Array(6).fill("another store"));
   });
 
-  it("is still filed under the store named when that one is there and open", async () => {
-    expect((await asMember(w, pat)("POST", "/api/memory/entries", { store: "platform", text: "x" })).status).toBe(403);
-    expect(await refusals(asOlga)).toMatchObject([{ store: "board:platform", target: "board:platform" }]);
+  it("is still filed under the store named when the one refused may read it", async () => {
+    expect((await asMember(w, pat)("POST", "/api/memory/entries", { store: "support", text: "x" })).status).toBe(403);
+    expect(await refusals(asOlga)).toMatchObject([{ store: "board:support", target: "board:support" }]);
   });
 });
 

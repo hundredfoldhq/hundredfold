@@ -42,6 +42,7 @@ export { maybeRevertEngineOverride };
 import { runTurn } from "./turn/runner.js";
 import { removeSpentDownloads } from "./turn/superseded.js";
 import { noteAttachments } from "./attachment-notes.js";
+import { markSender, withQuote } from "./connector-sender.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
 import { createConnectorTurnSurface } from "./turn/connector-surface.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -150,7 +151,7 @@ export class SessionManager {
   }
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
-    if (await this.handleCommand(msg, connector)) return;
+    if (await this.handleCommand(msg, connector, opts.employee)) return;
     // After the commands, which match on exactly what the sender wrote.
     const written = msg.text;
     msg = noteAttachments(msg);
@@ -193,6 +194,8 @@ export class SessionManager {
       recordWriters(initDb(), session.id, opts.behind);
     }
 
+    msg = withQuote(msg, session.id);
+
     // Only a session this source opened: a connector message reaching a cron or board-walk session does not adopt it.
     if (session.source === msg.source) recordRequester(initDb(), session.id, opts.requester);
     session = maybeRevertEngineOverride(session, opts.employee, this.config);
@@ -200,6 +203,7 @@ export class SessionManager {
 
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
+    markSender(target, session, opts.employee?.displayName);
 
     const attachmentPaths = msg.attachments
       .map((attachment) => attachment.localPath)
@@ -313,6 +317,7 @@ export class SessionManager {
         announceUsageWarnings: session.source !== "cron",
       }, surface);
     } finally {
+      connector.turnEnded?.(target);
       // Clean up temp attachment files downloaded from the connector, less any an interrupt still holds.
       removeSpentDownloads(attachments);
 
@@ -324,13 +329,17 @@ export class SessionManager {
     }
   }
 
-  async handleCommand(msg: IncomingMessage, connector: Connector): Promise<boolean> {
+  async handleCommand(msg: IncomingMessage, connector: Connector, employee?: Employee): Promise<boolean> {
     const text = msg.text.trim();
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
+    const speaking = { employee: employee?.name, sourceRef: msg.sessionKey, source: msg.source };
+    markSender(target, { ...speaking, id: getSessionBySessionKey(msg.sessionKey)?.id ?? null }, employee?.displayName);
 
     if (text === "/new" || text.startsWith("/new ")) {
       this.resetSession(msg.sessionKey);
+      // Nothing of the chat that has just ended is in the answer, so a reply to it starts the next one unmarked.
+      markSender(target, { ...speaking, id: null }, employee?.displayName);
       await connector.replyMessage(target, "Session reset. Starting fresh.");
       logger.info(`Session reset for ${msg.sessionKey}`);
       return true;

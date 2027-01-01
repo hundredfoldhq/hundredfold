@@ -1,10 +1,18 @@
 import { CronConnector } from "../connectors/cron/index.js";
-import type { Connector, Session } from "../shared/types.js";
+import type { Connector, Session, Target } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
+import { markSender, type Speaking } from "../sessions/connector-sender.js";
 
 /** Sources whose turns have no originating chat channel to relay back into. `talk` is for stored
  *  rows: sessions the retired voice assistant opened keep that source. `app` is a custom app's side session. */
 const NON_CONNECTOR_SOURCES = new Set(["web", "talk", "cron", "app"]);
+
+/** Where a session's answer goes, marked with whose it is. */
+function targetOf(connector: Connector, session: Speaking & { replyContext: Session["replyContext"] }): Target {
+  const target = connector.reconstructTarget(session.replyContext!);
+  markSender(target, session);
+  return target;
+}
 
 /**
  * Relay a completed turn's assistant text back to the connector channel that
@@ -15,7 +23,7 @@ const NON_CONNECTOR_SOURCES = new Set(["web", "talk", "cron", "app"]);
  * swallowed so delivery failure never breaks completion.
  */
 export async function deliverConnectorReply(
-  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string },
+  session: Pick<Session, "id" | "source" | "connector" | "replyContext"> & { employee?: string | null; sourceRef?: string },
   text: string,
   connectors: Map<string, Connector>,
 ): Promise<void> {
@@ -23,15 +31,14 @@ export async function deliverConnectorReply(
   if (!session.connector || !session.replyContext) return;
   const connector = connectors.get(session.connector);
   if (!connector) {
-    logger.warn(`Connector reply dropped for session ${session.id ?? "?"}: no connector registered as "${session.connector}"`);
+    logger.warn(`Connector reply dropped for session ${session.id}: no connector registered as "${session.connector}"`);
     return;
   }
   try {
-    const target = connector.reconstructTarget(session.replyContext);
-    await connector.replyMessage(target, text);
+    await connector.replyMessage(targetOf(connector, session), text);
   } catch (err) {
     logger.warn(
-      `Connector reply delivery failed for session ${session.id ?? "?"}: ${err instanceof Error ? err.message : String(err)}`,
+      `Connector reply delivery failed for session ${session.id}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -40,12 +47,14 @@ export async function deliverConnectorReply(
  * Send a scheduled job's answer where the job delivers, for a fire that is run again from the web side (a restart after a
  * sign-in). Its first run would have sent it through the job's own connector. No-op for a job that delivers nowhere.
  */
-export async function deliverCronAnswer(session: Pick<Session, "id" | "transportMeta" | "replyContext">, text: string, connectors: Map<string, Connector>): Promise<void> {
+export async function deliverCronAnswer(session: Pick<Session, "id" | "transportMeta" | "replyContext"> & { employee?: string | null }, text: string, connectors: Map<string, Connector>): Promise<void> {
   const { deliveryConnector: connector, deliveryChannel: channel } = session.transportMeta ?? {};
   if (!text || typeof connector !== "string" || typeof channel !== "string") return;
   const cron = new CronConnector(connectors, { connector, channel });
   try {
-    await cron.replyMessage(cron.reconstructTarget({ ...session.replyContext, channel }), text);
+    const target = cron.reconstructTarget({ ...session.replyContext, channel });
+    if (session.employee) target.sentBy = { employee: session.employee, session: session.id };
+    await cron.replyMessage(target, text);
   } catch (err) {
     logger.warn(`Scheduled answer not delivered for session ${session.id}: ${err instanceof Error ? err.message : String(err)}`);
   }

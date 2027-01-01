@@ -88,14 +88,14 @@ describe("live updates", () => {
     expect(await hears({ cookie: pat.cookie }, "board:support")).toBe(false);
     expect(await hears({}, "company")).toBe(false);
     const { makePrivate } = await import("../../calendar/__tests__/private-boards-fixture.js");
-    makePrivate(w.h.db, "support");
+    makePrivate(w.h.db, "support", { personalOwner: "user:somebody" });
     expect(await hears(browser, "board:support")).toBe(false);
   });
 
-  it("goes quiet for a board that turns private, members and all", async () => {
+  it("goes quiet for whoever is no member of a board that turns private", async () => {
     const id = await p.add("board:support");
     const { makePrivate } = await import("../../calendar/__tests__/private-boards-fixture.js");
-    makePrivate(w.h.db, "support");
+    makePrivate(w.h.db, "support", { personalOwner: "user:somebody" });
     heard = [];
     const { announce } = await import("../live.js");
     announce("updated", id, "board:support");
