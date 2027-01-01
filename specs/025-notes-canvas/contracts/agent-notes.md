@@ -141,7 +141,7 @@ already there is left as one.
 | may read but not change | 403 |
 | `body` or `append` is over 2,000 lines, 100 KB, 5,000 table cells or 10,000 formatting marks (`*`, `_`, `` ` ``, `~`, `[`, `$`) | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
 | `body` for a note that was already over that when read | 413, nothing changed: add to it with `append` |
-| `append` that would take the note over 4,000 lines, 200 KB, 5,000 table cells or 10,000 formatting marks | 413, nothing changed |
+| `append` that would take the note over 200 KB | 413, nothing changed |
 | a save into a long note that could not be made | 413, nothing changed, and not to be sent again |
 
 ## Making one

@@ -771,18 +771,11 @@ describe("how much one save may send", () => {
     ["formatting marks", "*a* ".repeat(5001)],
   ]
 
-  /** Each test's chat is of its own agent: a minute of the helper's time is counted for each, and these spend it. */
-  let agents = 0
-  const heavy = async () => {
-    const employee = `heavy-${++agents}`
-    await (await import("./access-world.js")).writeEmployee("ops", employee)
-    return chat("for the operator", employee)
-  }
   const made = (sessionId: string, body: string) => call(sessionId, "create_note", { title: "Big", body, folder: "people:" })
   const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
 
   it("refuses a save with too many of any of them, in words that say to send it in parts", async () => {
-    const owner = await heavy()
+    const owner = await chat("for the operator")
     const before = notes()
     const note = (await made(owner, "Start")).note
     expect(note.path).toMatch(/^people\//)
@@ -795,7 +788,7 @@ describe("how much one save may send", () => {
   }, 60_000)
 
   it("takes a long note's text back, and only adds to a note longer than that", async () => {
-    const owner = await heavy()
+    const owner = await chat("for the operator")
     const note = (await made(owner, lines(1500))).note
     const changed = await save(owner, note.path, note.revision, { body: note.body.replace("item 7\n", "item seven\n") })
     expect(changed.note.body).toContain("item seven")
@@ -809,21 +802,8 @@ describe("how much one save may send", () => {
 
     const part = "y".repeat(95 * 1024)
     const grown = (await save(owner, note.path, renamed.note.revision, { append: part })).note
-    const full = /\(413 too large\).*too long to take that change.*tell the person/
-    expect((await save(owner, note.path, grown.revision, { append: part })).refused).toMatch(full)
-  }, 60_000)
-
-  it.each([
-    ["lines", lines(1900), lines(1900, "more"), lines(300, "last")],
-    ["table cells", table(60), table(30), table(20)],
-    ["formatting marks", "*a* ".repeat(3000), "*b* ".repeat(1500), "*c* ".repeat(600)],
-  ])("adds to a note until it has as many %s as it may come to", async (what, first, second, third) => {
-    const owner = await heavy()
-    const answer = await made(owner, first)
-    expect(answer.refused, what).toBeUndefined()
-    let note = answer.note
-    note = (await save(owner, note.path, note.revision, { append: second })).note
-    expect((await save(owner, note.path, note.revision, { append: third })).refused, what).toMatch(/too long to take that change/)
+    const full = await save(owner, note.path, grown.revision, { append: part })
+    expect(full.refused).toMatch(/\(413 too large\).*too long to take that change.*tell the person/)
   }, 60_000)
 
   it.each([
