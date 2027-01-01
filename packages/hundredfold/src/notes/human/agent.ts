@@ -15,7 +15,7 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
-import { addsTooMuch, isLong, TOO_LONG, TOO_MUCH } from "./agent-limits.js"
+import { fitsASave, GROWN_BYTES, isLong, TOO_LONG, TOO_LONG_FOR_BODY, TOO_MUCH } from "./agent-limits.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
@@ -250,7 +250,7 @@ export async function createForAgent(
   if (!person) return json(res, { error: NOBODY }, 403)
   const title = titled(res, given.title)
   if (title === undefined) return
-  if (addsTooMuch(given.body)) return json(res, { error: TOO_MUCH }, 413)
+  if (!fitsASave(given.body)) return json(res, { error: TOO_MUCH }, 413)
   // As a person's own new note is given its owner.
   const owner = personalSlots(at.db, person).includes(OPERATOR_ASSIGNEE) ? OPERATOR_ASSIGNEE : person
   const noteId = addNote(at.db, { owner, title, folder: "" })
@@ -329,11 +329,17 @@ function newTitle(res: ServerResponse, sent: string | undefined, titleWas: strin
   return title === undefined ? undefined : { title }
 }
 
-/** Whether what the save adds is no more than one save may: appended text is all new, a body only where it differs. */
-function fits(res: ServerResponse, { append, body }: AgentUpdate, had: string): boolean {
-  const over = append === undefined ? addsTooMuch(body ?? "", had) : addsTooMuch(append)
-  if (over) json(res, { error: TOO_MUCH }, 413)
-  return !over
+/** Why a save is more than the helper's time takes, if it is. A new title alone always fits. */
+function tooLarge({ append, body }: AgentUpdate, had: string): string | undefined {
+  if (body !== undefined && !fitsASave(had)) return TOO_LONG_FOR_BODY
+  if (append !== undefined && Buffer.byteLength(had) + Buffer.byteLength(append) > GROWN_BYTES) return TOO_LONG
+  return [body, append].some((sent) => sent !== undefined && !fitsASave(sent)) ? TOO_MUCH : undefined
+}
+
+function fits(res: ServerResponse, asked: AgentUpdate, had: string): boolean {
+  const why = tooLarge(asked, had)
+  if (why) json(res, { error: why }, 413)
+  return !why
 }
 
 /**
