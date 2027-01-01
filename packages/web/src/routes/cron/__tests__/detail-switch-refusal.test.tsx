@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
@@ -26,9 +26,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
-async function refusedDisable() {
+function renderDetail() {
   getCronJobs.mockResolvedValue([job])
-  updateCronJob.mockRejectedValueOnce(new ApiError(400, REASON))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -37,7 +36,22 @@ async function refusedDisable() {
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  fireEvent.click(await screen.findByRole("switch", { name: "Disable Tidy" }))
+}
+
+const pressDisable = async () => fireEvent.click(await screen.findByRole("switch", { name: "Disable Tidy" }))
+const pressKeepTodo = () => fireEvent.click(screen.getByRole("switch", { name: "Keep a Todo for each run" }))
+const said = () => screen.queryAllByRole("alert").map((alert) => alert.textContent)
+/** A save the test answers when it chooses. */
+function held() {
+  let answer!: { resolve: (value: unknown) => void; reject: (error: Error) => void }
+  const promise = new Promise((resolve, reject) => { answer = { resolve, reject } })
+  return { promise, ...answer }
+}
+
+async function refusedDisable() {
+  updateCronJob.mockRejectedValueOnce(new ApiError(400, REASON))
+  renderDetail()
+  await pressDisable()
   expect((await screen.findByRole("alert")).textContent).toBe(REASON)
 }
 
@@ -72,5 +86,46 @@ describe("a refused enable or disable on a job's page", () => {
     updateCronJob.mockResolvedValue({ ...job, todo: false })
     fireEvent.click(screen.getByRole("switch", { name: "Keep a Todo for each run" }))
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+
+  it("says a refusal that lands after the other setting was pressed and saved", async () => {
+    const disable = held()
+    updateCronJob.mockReturnValueOnce(disable.promise).mockResolvedValue(job)
+    renderDetail()
+    await pressDisable()
+    await waitFor(() => expect(updateCronJob).toHaveBeenCalledTimes(1))
+    pressKeepTodo()
+    await waitFor(() => expect(updateCronJob).toHaveBeenCalledTimes(2))
+
+    await act(async () => disable.reject(new ApiError(400, REASON)))
+    await waitFor(() => expect(said()).toEqual([REASON]))
+  })
+
+  it("keeps a newer refusal that arrived while the other setting was saving", async () => {
+    await refusedDisable()
+    const keep = held()
+    updateCronJob.mockReturnValueOnce(keep.promise).mockRejectedValueOnce(new ApiError(400, REASON))
+    pressKeepTodo()
+    await waitFor(() => expect(updateCronJob).toHaveBeenCalledTimes(2))
+    await pressDisable()
+    await waitFor(() => expect(said()).toEqual([REASON]))
+
+    await act(async () => keep.resolve(job))
+    expect(said()).toEqual([REASON])
+  })
+
+  it("does not bring a cleared refusal back while the other setting saves again, or when that is refused", async () => {
+    await refusedDisable()
+    updateCronJob.mockResolvedValueOnce(job)
+    pressKeepTodo()
+    await waitFor(() => expect(said()).toEqual([]))
+
+    const again = held()
+    updateCronJob.mockReturnValueOnce(again.promise)
+    pressKeepTodo()
+    await waitFor(() => expect(updateCronJob).toHaveBeenCalledTimes(3))
+    expect(said()).toEqual([])
+    await act(async () => again.reject(new ApiError(500, "disk full")))
+    await waitFor(() => expect(said()).toEqual(["disk full"]))
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
@@ -60,6 +60,29 @@ function OverviewRow({ label, children }: { label: string; children: React.React
       </span>
     </div>
   )
+}
+
+type SaveSwitch = (value: boolean, callbacks: { onSuccess?: () => void; onError?: (error: Error) => void }) => void
+
+/** Why the last enable or disable was refused. It stays until the switch is pressed again, or until a save of the Todo
+ *  switch that was pressed with it on screen goes through. */
+function useToggleRefusal(saveEnabled: SaveSwitch, saveTodo: SaveSwitch) {
+  // An object per refusal, so that a save takes away the one it was pressed under and no later one with the same words.
+  const [refusal, setRefusal] = useState<{ why: string } | null>(null)
+  // The switch stays in the title bar however far down the page is, so a refusal is brought into view.
+  const refusalRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (refusal) refusalRef.current?.scrollIntoView?.({ block: "nearest" })
+  }, [refusal])
+  const onToggle = (enabled: boolean) => {
+    setRefusal(null)
+    saveEnabled(enabled, { onError: (error) => setRefusal({ why: error.message || "Couldn't change it" }) })
+  }
+  const onKeepTodo = (keep: boolean) => {
+    const shown = refusal
+    saveTodo(keep, { onSuccess: () => setRefusal((latest) => (latest === shown ? null : latest)) })
+  }
+  return { refusal, refusalRef, onToggle, onKeepTodo }
 }
 
 export default function CronDetailPage() {
@@ -124,13 +147,7 @@ export default function CronDetailPage() {
     onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
   })
 
-  // A refused enable or disable is said until it is tried again, or until another setting of the job saves.
-  const toggleRefused = toggle.isError && !(keepTodo.isSuccess && keepTodo.submittedAt >= toggle.submittedAt)
-  // The switch stays in the title bar however far down the page is, so a refusal is brought into view.
-  const refusalRef = useRef<HTMLParagraphElement>(null)
-  useEffect(() => {
-    if (toggle.isError) refusalRef.current?.scrollIntoView?.({ block: "nearest" })
-  }, [toggle.isError, toggle.submittedAt])
+  const { refusal, refusalRef, onToggle, onKeepTodo } = useToggleRefusal(toggle.mutate, keepTodo.mutate)
 
   const { trigger, triggered } = useTriggerCronJob(id)
 
@@ -152,7 +169,7 @@ export default function CronDetailPage() {
             triggerPending={trigger.isPending}
             triggered={triggered}
             onRun={() => trigger.mutate()}
-            onToggle={(v) => toggle.mutate(v)}
+            onToggle={onToggle}
           />
         }
       >
@@ -177,9 +194,9 @@ export default function CronDetailPage() {
             </Banner>
           ) : job ? (
             <>
-              {toggleRefused && (
+              {refusal && (
                 <InlineMessage ref={refusalRef} level="error" className="mt-4 scroll-mt-24 px-2">
-                  {toggle.error instanceof Error ? toggle.error.message : "Couldn't change it"}
+                  {refusal.why}
                 </InlineMessage>
               )}
               {trigger.isError && (
@@ -226,7 +243,7 @@ export default function CronDetailPage() {
                     <OverviewRow label="Todo">
                       <ToggleSwitch
                         checked={job.todo !== false && !job.problem}
-                        onChange={(keep) => keepTodo.mutate(keep)}
+                        onChange={onKeepTodo}
                         label="Keep a Todo for each run"
                       />
                       <span data-testid="cron-keep-todo-text">Keep a Todo for each run</span>
