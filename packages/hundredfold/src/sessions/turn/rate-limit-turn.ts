@@ -6,7 +6,11 @@ import { getSession, insertMessage, type UpdateSessionFields } from "../registry
 import { accountingOf } from "./accounting.js";
 import { notifyOperatorChannel, notifyRateLimited, notifyRateLimitResumed } from "../callbacks.js";
 import { logger } from "../../shared/logger.js";
-import { handleRateLimit, type RateLimitHandlerHooks, type RateLimitInfo } from "../rate-limit-handler.js";
+import { handleRateLimit, type RateLimitHandlerHooks, type RateLimitHandlerOpts, type RateLimitInfo } from "../rate-limit-handler.js";
+import { walkFallbackChain } from "../fallback-walk.js";
+import { rateLimitAccount } from "../rate-limit-account.js";
+import { rateLimitRemoteTarget } from "../rate-limit-remote-target.js";
+import { isRemoteTarget } from "../../shared/remote-target.js";
 import { remoteScopeFor } from "../session-cwd.js";
 import { accountOverride, sessionRemoteTarget } from "../session-account.js";
 import { servedFields } from "./served-fields.js";
@@ -155,6 +159,11 @@ async function noticeHop(args: RateLimitTurnArgs, text: string, hop: FallbackHop
   await args.surface.notice(text, meta as unknown as JsonObject);
 }
 
+/** Why the operator is told the session left a target. */
+function leftFor(args: RateLimitTurnArgs, hop: FallbackHop | undefined): string {
+  return args.rateLimit.signedOut && hop?.reason === "auth" ? "is signed out" : "usage limit reached";
+}
+
 async function announceFallback(
   args: RateLimitTurnArgs, resumeAt: Date | null, substitute: EngineName, opts: { model?: string; hop?: FallbackHop } = {},
 ): Promise<void> {
@@ -167,7 +176,7 @@ async function announceFallback(
   const limitedLabel = rateLimitEngineLabel(limitedEngine);
   const substituteLabel = model ? `${rateLimitEngineLabel(substitute)} (${model})` : rateLimitEngineLabel(substitute);
   const resumeText = formatResumeTime(resumeAt);
-  notifyOperatorChannel(`⚠️ ${limitedLabel} usage limit reached. ${describe(session)} switching to ${substituteLabel}.`, undefined, "fallback");
+  notifyOperatorChannel(`⚠️ ${limitedLabel} ${leftFor(args, hop)}. ${describe(session)} switching to ${substituteLabel}.`, undefined, "fallback");
   // A chain hop names both targets in full (account, profile and model) and carries its record; any other swap keeps its own wording.
   if (hop) await noticeHop(args, hopNoticeText(hop), hop);
   else await args.surface.notice(`⚠️ ${limitedLabel} usage limit reached${resumeText ? `. Resets ${resumeText}` : ""}. Switching to ${substituteLabel} for now.`);
@@ -355,16 +364,10 @@ function usageLimitRetryPrompt(input: TurnInput, plan: TurnPlan): () => string {
   );
 }
 
-/**
- * The rate-limit branch of a turn: hand off to the wait/retry/fallback handler
- * and settle whichever of its outcomes lands. Returns the session to re-run the
- * turn on when a wait on a substitute Claude account handed it back to its own
- * account; that turn has not settled, and the caller runs it again.
- */
-export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session | undefined> {
+/** The limited (or signed-out) turn as the walk and the wait are given it. */
+function handlerOpts(args: RateLimitTurnArgs): RateLimitHandlerOpts {
   const { input, plan } = args;
-  recordMessageEvent(input.session.id, "limitStop");
-  const outcome = await handleRateLimit({
+  return {
     session: input.session,
     attemptToken: input.attemptToken,
     prompt: withBoardReminder(withPauseNotice(input.prompt, plan.pauseNotice), plan.boardReminder),
@@ -386,7 +389,35 @@ export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session
     rateLimit: args.rateLimit,
     originalResult: args.originalResult,
     hooks: rateLimitHooks(args),
+  };
+}
+
+/**
+ * A turn whose Claude login was refused: move it along the chain. False when no link took it, which leaves the
+ * session where the turn began for the caller to fail the turn there.
+ */
+export async function runSignedOutTurn(args: RateLimitTurnArgs): Promise<boolean> {
+  const opts = handlerOpts(args);
+  const remoteTarget = rateLimitRemoteTarget(opts);
+  const { account } = rateLimitAccount(opts.session.engine, opts.employee, opts.session);
+  const walk = await walkFallbackChain({
+    opts, remoteTarget, remote: isRemoteTarget(remoteTarget) ? remoteTarget : undefined, limited: { engine: opts.session.engine, account },
   });
+  if (walk.kind !== "unserved") return true;
+  if (walk.exhausted) await args.surface.notice(`⚠️ No other target in this session's chain could take the turn (tried: ${walk.exhausted.tried.join(", ")}).`);
+  return false;
+}
+
+/**
+ * The rate-limit branch of a turn: hand off to the wait/retry/fallback handler
+ * and settle whichever of its outcomes lands. Returns the session to re-run the
+ * turn on when a wait on a substitute Claude account handed it back to its own
+ * account; that turn has not settled, and the caller runs it again.
+ */
+export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session | undefined> {
+  const { input } = args;
+  recordMessageEvent(input.session.id, "limitStop");
+  const outcome = await handleRateLimit(handlerOpts(args));
   if (outcome.kind !== "handback") return undefined;
   // The own target was recorded as still limited: the window moved out and the turn runs on the stand-in, so nothing went back.
   if (!outcome.reverted) return outcome.session;

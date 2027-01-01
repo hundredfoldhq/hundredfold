@@ -120,6 +120,14 @@ The panel beside the chat shows the chain under **Model**, with **In use** and *
 
 When every target is at its limit, the chat [waits](session-statuses.md#when-a-chat-is-waiting) for its own account to reset.
 
+## When an account is signed out
+
+The same chain applies when Claude refuses a chat's login. The chat says the account is signed out and moves to the next
+target that can take the message. An hour later its own account is tried again.
+
+The message fails, as it would without a chain, when no target can take it. A chat set to
+[wait rather than switch](session-fallback-mode.md) does not move, and neither does a command such as `/compact`.
+
 ## Going back
 
 You don't have to move a chat back. At its next message after the reset, it returns to its own account and model and is given

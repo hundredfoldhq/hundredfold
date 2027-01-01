@@ -7,6 +7,7 @@ import { refuseScopedTurn } from "./scoped-turn.js";
 import { attachmentDisplayName } from "../../shared/remote-attachments.js";
 import { isRemoteTarget, sshDestination } from "../../shared/remote-target.js";
 import { refuseClaudeLogin } from "./claude-login-refusal.js";
+import { signedOutTurnCanMove } from "../signed-out-fallback.js";
 import { resolveEffort } from "../../shared/effort.js";
 import { isCompactCommand, isRawEngineCommand } from "../../shared/skill-commands.js";
 import { opencodeMode } from "../../engines/opencode-server.js";
@@ -184,7 +185,14 @@ function contextOptionsFor(
  */
 export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
-  if (refusal) return { ok: false, ...refusal };
+  if (!refusal) return planTurn(input);
+  // A refused login with somewhere else to go is planned all the same: the chain runs the plan.
+  if (!refusal.signedOut || !signedOutTurnCanMove(input)) return { ok: false, ...refusal };
+  const plan = planTurn(input);
+  return plan.ok ? { ...plan, signInRefusal: refusal.error } : plan;
+}
+
+function planTurn(input: TurnInput): TurnPreflight {
   const held = heldTurnGate(input.session, input.employee, input.config);
   if (!held.held || !held.ok) return quickPreflight(input);
   const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });

@@ -20,6 +20,8 @@ export interface RateLimitInfo {
   billing?: true;
   /** A dead key or a model the account is not enabled for: hops like a spent balance, never parked to wait. */
   refused?: "auth" | "model-access";
+  /** The Claude login the turn runs on was refused: there is no limit, only the chain to move along. */
+  signedOut?: true;
 }
 
 /** Outcome categories returned by handleRateLimit so callers can drive transport-side completion. */

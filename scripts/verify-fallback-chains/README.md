@@ -173,6 +173,14 @@ in, try again" through its API ([`docs/engine-logins.md`](../../docs/engine-logi
 | lc | a session waiting out a usage limit on the same login is left waiting |
 | ld | the provider is down at the press: one session finds out, and all of them stay listed for the next press |
 
+### A signed-out login with a chain
+
+| id | |
+|---|---|
+| x | the session's own login is refused: the turn moves to the group's other account, and later turns stay there |
+| y | every account is refused: each is tried once, the turn fails and is kept for a sign-in |
+| z | the login on a remote host is gone: the turn moves to another account on that host without launching on the first |
+
 ## The ledger proves who served each hop
 
 Every turn a fake takes is a line in the ledger (`$VERIFY_ROOT/ledger.jsonl`; `--retain DIR`

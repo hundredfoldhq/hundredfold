@@ -409,6 +409,71 @@ async function relayedMessageAcrossHop(h) {
   expectTrue("B is handed the relayed message", underB[0].marks.includes(relayMark), JSON.stringify({ marks: underB[0].marks, head: underB[0].promptHead }));
 }
 
+/** Starts a session on the gateway's own login, unbalanced, and waits for it to settle. */
+async function startOnOwnLogin(h) {
+  const tag = h.newTag();
+  const result = await h.api("POST", "/api/sessions", { prompt: `Reply briefly. ${tag}`, employee: h.layout.employees.onDefault, source: "web", engine: "claude:@own" });
+  expectEqual("POST /api/sessions", result.status, 201);
+  h.sessions.push(result.body.id);
+  return { tag, id: result.body.id, session: await h.settled(result.body.id) };
+}
+
+const OWN_AND_A = [{ group: [{ engine: "claude" }, { engine: "claude", profile: "A" }] }];
+const ranOn = (rows) => rows.map((row) => `${row.profile}:${row.outcome}`);
+
+async function owedASignIn(h, sessionId) {
+  const { body } = await h.api("GET", "/api/engine-limits");
+  return body.logins.some((login) => login.stopped?.some((session) => session.id === sessionId));
+}
+
+async function signedOutOwnLoginMoves(h) {
+  await h.putConfig({ engines: { claude: { fallback: OWN_AND_A } } });
+  h.writeScenario({ claude: { "default|*": "signed-out" } });
+  const { tag, id, session } = await startOnOwnLogin(h);
+  expectEqual("the login refused, then the other account", ranOn(h.rowsFor(tag)), ["default:signed-out", "profile-a:ok"]);
+  expectEqual("session status", session.status, "idle");
+  expectEqual("the hop is a sign-out", chainHops(session).map((hop) => hop.reason), ["auth"]);
+  const { body } = await h.api("GET", `/api/sessions/${id}`);
+  expectTrue("the chat says so", body.messages.some((message) => /is signed out\. Moving to/.test(message.content)), JSON.stringify(body.messages.map((message) => message.content)));
+  expectEqual("nothing is owed a sign-in", await owedASignIn(h, id), false);
+  const next = h.newTag();
+  await h.sendMessage(id, next);
+  expectEqual("the next turn", (await h.settled(id)).status, "idle");
+  expectEqual("stays on the stand-in", ranOn(h.rowsFor(next)), ["profile-a:ok"]);
+}
+
+async function signedOutEverywhereFails(h) {
+  await h.putConfig({ engines: { claude: { fallback: OWN_AND_A } } });
+  h.writeScenario({ claude: { "*": "signed-out" } });
+  const { tag, id, session } = await startOnOwnLogin(h);
+  expectEqual("each login tried once", ranOn(h.rowsFor(tag)), ["default:signed-out", "profile-a:signed-out"]);
+  expectEqual("session status", session.status, "error");
+  expectTrue("with the refusal as its error", /authentication_failed/.test(session.lastError ?? ""), session.lastError);
+  expectEqual("the turn is owed a sign-in", await owedASignIn(h, id), true);
+}
+
+async function signedOutRemoteHostMoves(h) {
+  const { remote, employees } = h.layout;
+  const declared = (configDir) => ({ remoteHost: remote.host, remoteUser: remote.user, configDir });
+  await h.putConfig({ engines: { claude: { accounts: { "remote-a": declared(remote.profiles.A), "remote-b": declared(remote.profiles.B) } } } });
+  const patched = await h.api("PATCH", `/api/org/employees/${employees.remote}`, { fallback: [{ engine: "claude", profile: "remote-b" }] });
+  expectEqual("PATCH the remote agent's chain: status", patched.status, 200);
+  const file = path.join(remote.profiles.A, ".credentials.json");
+  const login = fs.readFileSync(file);
+  fs.rmSync(file);
+  try {
+    const tag = h.newTag();
+    const id = await h.startSession({ employee: employees.remote, tag });
+    const session = await h.settled(id);
+    expectEqual("session status", session.status, "idle");
+    expectEqual("nothing launched on the signed-out account", h.rowsFor(tag).map((row) => row.profileDir), [remote.profiles.B]);
+    expectEqual("the hop is a sign-out", chainHops(session).map((hop) => hop.reason), ["auth"]);
+    expectEqual("nothing is owed a sign-in", await owedASignIn(h, id), false);
+  } finally {
+    fs.writeFileSync(file, login, { mode: 0o600 });
+  }
+}
+
 export const SCENARIOS = [
   { id: "a", title: "four-link chain walks hop by hop, each hop on its own profile and model", run: fourLinkWalk },
   { id: "b", title: "every link limited: each target once, then the session waits on its own", run: everyLinkLimited },
@@ -426,4 +491,7 @@ export const SCENARIOS = [
   { id: "n", title: "a Monitor held when a limit moves the session is named in the stand-in's first prompt", run: monitorNamedAfterHop },
   { id: "o", title: "a Monitor the stand-in held is named in the prompt of the turn that goes back to the own account", run: monitorNamedAfterReturn },
   { id: "w", title: "a hop to another profile whose conversation was deleted starts a new one", run: hopToADeletedThread },
+  { id: "x", title: "a signed-out login on the session's own account moves to the group's other account", run: signedOutOwnLoginMoves },
+  { id: "y", title: "every account signed out: each tried once, then the turn fails and is kept for a sign-in", run: signedOutEverywhereFails },
+  { id: "z", title: "a signed-out login on a remote host moves to another account on that host", run: signedOutRemoteHostMoves },
 ];

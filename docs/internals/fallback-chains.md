@@ -284,7 +284,16 @@ writes it as explicit links.
 | opencode provider refuses: spent allowance (402), dead key (401), model not enabled (403), model unroutable (`provider.no-route`) | any target | yes: the provider, or for a 403 or a no-route the model alone (see [opencode failure classes](engines-opencode.md#failure-classes)) |
 | engine gave up its own provider retries | any target | yes |
 | model not served | a fallback link only | no |
-| profile signed out | a fallback link only | the auth outage record, as today |
+| Claude login refused (signed out, `authentication_failed`) | any target | the auth outage record |
+
+A Claude login refused on the target the session is on, by the engine's answer or
+before a launch (`signed-out-fallback.ts`), records no limit. The turn moves only
+when a link would be launched (not the same login under another model, not a
+signed-out profile), and otherwise fails as it did without a chain; it never
+waits. The stand-in holds for an hour, when the login is tried again, unless an
+earlier swap's window already stands. A turn a link takes is not kept for a
+sign-in; one nothing takes is. `auto-resume` sessions, held sessions, board walk
+turns and engine commands do not move.
 
 Other failures (network, terminal errors) end the turn as before. A turn on
 the session's own target that hits a limit with no usable link waits for its

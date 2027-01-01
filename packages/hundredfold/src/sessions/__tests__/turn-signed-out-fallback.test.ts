@@ -1,0 +1,170 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Engine, EngineResult, HundredfoldConfig } from "../../shared/types.js";
+import type { TurnSurface } from "../turn/types.js";
+
+/**
+ * A turn whose own Claude login is refused (the engine answers `authentication_failed`, or
+ * preflight will not launch) moves along the session's chain, says so in the chat, and fails
+ * as it did before when no target can take it.
+ */
+
+const login = vi.hoisted(() => ({ refusal: undefined as string | undefined, observed: [] as Array<string | null | undefined> }));
+vi.mock("../../shared/models.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shared/models.js")>()),
+  engineAvailable: () => true,
+}));
+vi.mock("../claude-auth-watch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../claude-auth-watch.js")>()),
+  // The own login only: a link on another account is judged by its profile.
+  refuseClaudeLaunch: (_employee: unknown, _now: Date, session?: { transportMeta?: Record<string, unknown> | null }) =>
+    (session?.transportMeta?.engineOverride ? undefined : login.refusal),
+  observeClaudeTurnOutcome: (_employee: unknown, error: string | null | undefined) => { login.observed.push(error); },
+}));
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-signed-out-fallback-"));
+process.env.HUNDREDFOLD_HOME = tmp;
+const reg = await import("../registry.js");
+const { runTurn } = await import("../turn/runner.js");
+const { hasLoginStop } = await import("../login-stops.js");
+const { readEngineHealth } = await import("../../shared/engine-health.js");
+
+const DIR_B = path.join(tmp, "claude-b");
+const AUTH_ERROR = "Interactive turn failed: authentication_failed";
+const REFUSAL = "Claude is not logged in on this host — run `claude auth login` there as the gateway user.";
+
+function configWith(fallback: unknown[]): HundredfoldConfig {
+  return {
+    gateway: {}, sessions: {},
+    engines: { default: "claude", claude: { model: "opus", accounts: { B: { configDir: DIR_B } }, fallback } },
+  } as unknown as HundredfoldConfig;
+}
+const GROUP = configWith([{ group: [{ engine: "claude" }, { engine: "claude", profile: "B" }] }]);
+
+const answer: EngineResult = { sessionId: "thread-b", result: "answered on the other account" };
+const refused: EngineResult = { sessionId: "", result: "", error: AUTH_ERROR };
+
+interface Scenario {
+  config?: HundredfoldConfig; own?: EngineResult; other?: EngineResult; prompt?: string; fallbackMode?: "auto-resume";
+  /** A web turn names its engine on the input; a connector's does not, and only that one is checked for a dead default login. */
+  from?: "web" | "connector";
+}
+
+async function runOne(opts: Scenario = {}) {
+  const { config = GROUP, own = refused, other = answer, prompt = "hello" } = opts;
+  const created = reg.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, model: "opus" });
+  if (opts.fallbackMode) reg.updateSession(created.id, { fallbackMode: opts.fallbackMode });
+  reg.insertMessage(created.id, "user", prompt);
+  const attempt = reg.beginSessionAttempt(created.id)!;
+  const launched: string[] = [];
+  const engine: Engine = {
+    name: "claude",
+    async run(run) {
+      launched.push(run.claudeProfile ? "B" : "own");
+      return run.claudeProfile ? other : own;
+    },
+  };
+  const notices: string[] = [];
+  const replies: string[] = [];
+  const surface: TurnSurface = {
+    started: async () => {}, delta: () => {}, waiting: async () => {}, settled: async () => {},
+    notice: async (text) => { notices.push(text); }, reply: async (text) => { replies.push(text); },
+  };
+  await runTurn({
+    session: reg.getSession(created.id)!, attemptToken: attempt.attemptToken!, prompt, attachments: [], config,
+    engines: new Map([["claude", engine]]), ...(opts.from === "connector" ? {} : { engineOverride: engine }), gatewayBootId: "test-boot", connectorNames: [], channel: "web", user: "operator",
+  }, surface);
+  const session = reg.getSession(created.id)!;
+  const override = (session.transportMeta as Record<string, Record<string, unknown>> | null)?.engineOverride;
+  return { session, override, launched, notices, replies };
+}
+
+beforeEach(async () => {
+  login.refusal = undefined;
+  login.observed.length = 0;
+  fs.mkdirSync(DIR_B, { recursive: true });
+  fs.writeFileSync(path.join(DIR_B, ".credentials.json"), "{}");
+  fs.rmSync(path.join(tmp, "tmp", "engine-health.json"), { force: true });
+  const db = (await import("../../shared/db.js")).initDb();
+  db.exec("DELETE FROM messages; DELETE FROM queue_items; DELETE FROM sessions; DELETE FROM login_stops;");
+});
+
+describe.skipIf(process.platform === "darwin")("a turn refused for its own Claude login", () => {
+  it("moves to the other account in the group, says so, and owes nothing after a sign-in", async () => {
+    const { session, override, launched, notices, replies } = await runOne();
+
+    expect(launched).toEqual(["own", "B"]);
+    expect(notices).toContainEqual(expect.stringMatching(/is signed out\. Moving to .*B/));
+    expect(replies).toEqual(["answered on the other account"]);
+    expect(session.status).toBe("idle");
+    expect(override?.substituteConfigDir).toBe(DIR_B);
+    expect(login.observed).toEqual([AUTH_ERROR]);
+    expect(hasLoginStop(session.id)).toBe(false);
+    expect(readEngineHealth().claude).toBeUndefined();
+  });
+
+  it("holds the stand-in only until the login is due another try", async () => {
+    const before = Date.now();
+    const { override } = await runOne();
+
+    const held = Date.parse(String(override?.until)) - before;
+    expect(held).toBeGreaterThan(59 * 60_000);
+    expect(held).toBeLessThan(61 * 60_000);
+  });
+
+  it("moves without launching when preflight refuses the login", async () => {
+    login.refusal = REFUSAL;
+    const { session, launched, notices, replies } = await runOne({ from: "connector" });
+
+    expect(launched).toEqual(["B"]);
+    expect(notices).toContainEqual(expect.stringContaining("is signed out. Moving to"));
+    expect(replies).toEqual(["answered on the other account"]);
+    expect(session.status).toBe("idle");
+    expect(hasLoginStop(session.id)).toBe(false);
+  });
+
+  it("fails with its own error, back on its own account, when the other account is refused too", async () => {
+    const { session, override, launched, notices, replies } = await runOne({ other: refused });
+
+    expect(launched).toEqual(["own", "B"]);
+    expect(notices).toContainEqual(expect.stringContaining("No other target in this session's chain could take the turn"));
+    expect(replies.join()).toContain("authentication_failed");
+    expect(session).toMatchObject({ status: "error", lastError: AUTH_ERROR, model: "opus" });
+    expect(override).toBeUndefined();
+    expect(hasLoginStop(session.id)).toBe(true);
+  });
+
+  it("is refused as before when preflight refuses and the other account is not signed in", async () => {
+    login.refusal = REFUSAL;
+    fs.rmSync(path.join(DIR_B, ".credentials.json"));
+    const { session, launched, notices, replies } = await runOne({ from: "connector" });
+
+    expect(launched).toEqual([]);
+    expect(notices).toEqual([]);
+    expect(replies).toEqual([`⛔ ${REFUSAL}`]);
+    expect(session).toMatchObject({ status: "error", lastError: REFUSAL });
+    expect(hasLoginStop(session.id)).toBe(true);
+  });
+
+  it.each([
+    ["no chain", { config: configWith([]) }],
+    ["the same login on another model as its only link", { config: configWith([{ engine: "claude", model: "sonnet" }]) }],
+    ["a session that waits rather than switches", { fallbackMode: "auto-resume" as const }],
+    ["an engine command, which means nothing in another conversation", { prompt: "/clear" }],
+  ])("fails as before with %s", async (_name, opts) => {
+    const { session, launched, notices } = await runOne(opts);
+
+    expect(launched).toEqual(["own"]);
+    expect(notices).toEqual([]);
+    expect(session).toMatchObject({ status: "error", lastError: AUTH_ERROR });
+    expect(hasLoginStop(session.id)).toBe(true);
+  });
+
+  it("leaves an ordinary failure where it is", async () => {
+    const { launched } = await runOne({ own: { sessionId: "t", result: "", error: "the tool crashed", numTurns: 1 } });
+
+    expect(launched).toEqual(["own"]);
+  });
+});
