@@ -5,11 +5,14 @@
  * lists and texts, none of them inside a text, and neither they nor the plain values in them go deep or hold bytes or
  * big integers (`live-bounds.ts`).
  *
+ * A block that holds a custom app is asked one thing more of a page's update, and of nothing else (`appsAreSound`).
+ *
  * The check reads what Yjs made of an update, not the update itself: every item a transaction added, where it went and
  * what it is linked to. So no way of writing an update can make it read as one thing and integrate as another. The same
  * check reads a whole stored note as it is loaded.
  */
 import * as Y from "yjs"
+import { APP_BLOCK, isAppId, isAppPart, isAppPath, isAppSize } from "../../shared/gateway-events.js"
 import { holdsOddValues, MAX_DEPTH, type Decoded } from "./live-bounds.js"
 import { isPlainId, linkIsSound, refersSoundly, REFERENCES, type Reference } from "./live-refs.js"
 
@@ -221,6 +224,32 @@ export function addedIsSound(doc: Y.Doc, from: ReadonlyMap<number, number>, to: 
     touched.set(reference.holder, keys.set(reference.key, reference.kind))
   }
   return [...touched].every(([holder, keys]) => [...keys].every(([key, kind]) => refersSoundly(kind, holder.get(key))))
+}
+
+/** Writing one of these has the whole block judged, not only what was written. */
+const OF_AN_APP = new Set(["sys:flavour", "prop:app", "prop:path", "prop:part", "prop:width", "prop:height"])
+
+/** Which app, where in it and which view are plain wherever they stand, and an app block's size is in bounds. */
+function appIsPlain(block: Y.Map<unknown>): boolean {
+  const holds = (key: string, plain: (value: unknown) => boolean): boolean => !block.has(key) || plain(block.get(key))
+  if (!holds("prop:app", isAppId) || !holds("prop:path", isAppPath) || !holds("prop:part", isAppPart)) return false
+  return block.get("sys:flavour") !== APP_BLOCK || (holds("prop:width", isAppSize) && holds("prop:height", isAppSize))
+}
+
+/**
+ * Whether each block a transaction wrote any of an app's keys of, or a kind, is plain as a whole (FR-047). Asked of a page's
+ * update alone, beside `addedIsSound`. Loading a note never asks, so one bad block does not keep it shut, and neither does
+ * what code writes, which puts back what a note already held. Code that makes a new app block asks `readAppLine` or these.
+ */
+export function appsAreSound(doc: Y.Doc, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>): boolean {
+  const known: Spots = new Map()
+  const judged = new Set<Y.Map<unknown>>()
+  for (const item of itemsBetween(doc, from, to)) {
+    if (!OF_AN_APP.has(item.parentSub ?? "")) continue
+    const parent = item.parent as Y.AbstractType<unknown>
+    if (spotOf(doc, parent, known).role === "block") judged.add(parent as Y.Map<unknown>)
+  }
+  return [...judged].every(appIsPlain)
 }
 
 /** Whether the whole document may be what it is: what a stored note is asked as it is loaded. */

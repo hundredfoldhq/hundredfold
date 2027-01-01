@@ -25,6 +25,11 @@ export function notesAnswer(method: string, pathname: string): NotesAnswer | und
   return note && ((req, res, gateway) => answerNoteRoute(req, res, note, gateway))
 }
 
+/** As `notesAnswer`, for a board member's router: members have no custom apps, so nothing of a press on Start. */
+export function memberNotesAnswer(method: string, pathname: string): NotesAnswer | undefined {
+  return noteRoute(method, pathname)?.kind === "appStart" ? undefined : notesAnswer(method, pathname)
+}
+
 /** The gateway's one set of live notes, made when a note is first asked for. */
 export function liveNotesOf(context: { humanNotes?: LiveNotes; emit: GatewayEmit }): LiveNotes {
   return (context.humanNotes ??= createLiveNotes(initDb(), { changed: (id) => tellNoteChanged(context.emit, id, "updated") }))

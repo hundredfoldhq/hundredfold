@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import type { IncomingMessage } from "node:http";
 import { requestOrigin } from "../../accounts/origin.js";
 import type { AccountsRuntime } from "../../accounts/runtime.js";
+import { getUserById } from "../../accounts/users.js";
 import { isActiveOwner, operatorMode } from "../../calendar/operator-mode.js";
 import { onlyPersonBehind, personalSlots, sessionStanding } from "../../calendar/privacy/personal-employees.js";
 import { personSlots, type Reader } from "../../calendar/privacy/readable.js";
@@ -14,7 +15,6 @@ import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js"
 import { sessionScopeDepartment } from "../../sessions/session-scope.js";
 import { wireHeader, wireHeaderAliases } from "../../shared/wire-names.js";
 import { departmentScope, scopeDepartmentOfItem } from "../../work-items/department-scope.js";
-import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { peopleBehindChat, peopleBehindTodo } from "./chat-people.js";
@@ -78,6 +78,33 @@ export function historyFrom(db: DatabaseType, slots: readonly string[], noteId: 
   const since = db.prepare("SELECT min(since) FROM human_note_people WHERE note_id = ? AND person IN (SELECT value FROM json_each(?))")
     .pluck().get(noteId, JSON.stringify(slots)) as string | null;
   return since ?? undefined;
+}
+
+/** The latest time the operator's notes came to be this account's: a change of who the operator is, or of the account. */
+function operatorSince(db: DatabaseType, userId: string | undefined): string {
+  const chosen = db.prepare("SELECT chosen_at FROM calendar_operator_account WHERE id = 1").pluck().get() as string | undefined;
+  const changed = userId === undefined ? undefined : getUserById(db, userId)?.updatedAt;
+  return [chosen ?? "", changed ?? ""].sort()[1]!;
+}
+
+/**
+ * Since when whoever holds these person slots has had the note as they have it now (FR-048): a press on Start counts only
+ * if it is later. "" for their own, which they have had from the start, and undefined where they have nothing of it. Where
+ * it is theirs in more than one way, the earliest counts. Whether they may read it now is `noteAccess`'s to say.
+ */
+export function heldSince(db: DatabaseType, slots: readonly string[], noteId: string): string | undefined {
+  const note = noteOf(db, noteId);
+  if (!note) return undefined;
+  const account = slots.find((slot) => memberIdOf(slot) !== undefined);
+  if (account !== undefined && note.owner === account) return FROM_THE_START;
+  const times: string[] = [];
+  if (note.owner === OPERATOR_ASSIGNEE && slots.includes(OPERATOR_ASSIGNEE)) {
+    times.push(operatorSince(db, account && memberIdOf(account)));
+  }
+  const shared = db.prepare("SELECT min(since) FROM human_note_people WHERE note_id = ? AND person IN (SELECT value FROM json_each(?))")
+    .pluck().get(noteId, JSON.stringify(slots)) as string | null;
+  if (shared !== null) times.push(shared);
+  return times.sort()[0];
 }
 
 /** What whoever holds these person slots can do with a note. */

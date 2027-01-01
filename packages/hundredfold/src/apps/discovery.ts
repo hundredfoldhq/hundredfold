@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import { nameAliases } from "../shared/codename.js";
+import { APP_ID_PATTERN } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { isAppEnabled } from "./config.js";
 import { resolveContainedPath } from "./contain.js";
@@ -9,7 +10,7 @@ import { APPS_DIR } from "./paths.js";
 import { RESERVED_APP_IDS } from "./reserved.js";
 
 /** An app id names its folder, the `/api/apps/<id>` route and the CLI word. */
-export const APP_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}$/;
+export { APP_ID_PATTERN };
 
 /** Words the CLI reads before an id, so an app of that name could never be reached. The gateway's own codenames are
  *  reserved too: a caller that trusts a well-known id must not be reachable by a user-supplied one. */
