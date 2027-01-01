@@ -474,7 +474,7 @@ describe("words that arrive late for a change that was not recorded", () => {
     expect(helper.send(ann((doc) => turn(doc, ids(COUNT))), ANN)).toEqual([])
     expect(helper.log.join()).toContain("was not recorded")
     const unplaced = helper.send(ben((doc) => textOf(doc, "p5").insert(0, "late words ")), BEN)
-    expect(unplaced).toEqual([{ by: BEN, block: null, text: "late words " }])
+    expect(unplaced).toEqual([{ by: BEN, block: null, text: "late words ", units: expect.any(Array) }])
     expect(helper.text()).not.toContain("late words")
   })
 
@@ -484,7 +484,7 @@ describe("words that arrive late for a change that was not recorded", () => {
     const helper = helperOf(server)
     helper.send(ben((doc) => textOf(doc, "p5").insert(0, "late words ")), BEN)
     const unplaced = helper.send(ann((doc) => turn(doc, ids(COUNT))), ANN)
-    expect(unplaced).toEqual([{ by: BEN, block: null, text: "late words " }])
+    expect(unplaced).toEqual([{ by: BEN, block: null, text: "late words ", units: expect.any(Array) }])
     expect(helper.text()).not.toContain("late words")
   })
 

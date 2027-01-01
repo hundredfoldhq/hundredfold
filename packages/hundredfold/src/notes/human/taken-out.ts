@@ -3,8 +3,9 @@
  * `afterTransaction` of that update, before Yjs drops what was deleted. `forward.ts` places what this finds.
  */
 import * as Y from "yjs"
-import type { UnitId } from "./change-types.js"
+import type { Span, UnitId } from "./change-types.js"
 import { append, unitKey } from "./change-values.js"
+import { IdRanges } from "./id-ranges.js"
 
 /** The formatting on a character, by name. */
 export type Marks = Record<string, unknown>
@@ -66,6 +67,14 @@ export function deletesIn(update: Uint8Array): Deletes {
     sorted.set(client, apart)
   }
   return sorted
+}
+
+/** The stretches of `spans` that the update names as deleted. */
+export function namedAmong(update: Uint8Array, spans: readonly Span[]): Span[] {
+  const named = new IdRanges()
+  for (const [client, ranges] of deletesIn(update)) for (const { clock, len } of ranges) named.add([client, clock], len)
+  return spans.flatMap(([client, clock, length]) =>
+    named.within([client, clock], length).map(([from, to]): Span => [client, from, to - from]))
 }
 
 export function hasId(deletes: Deletes, [client, clock]: UnitId): boolean {

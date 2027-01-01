@@ -8,6 +8,7 @@ import type { ChangeRecord, Copy, GoneText, Snap, Step, UnitId } from "./change-
 import { addSpan, spanIds, unitKey } from "./change-values.js"
 import { blocksOf } from "./change-tree.js"
 import { idsAt, IdRanges, type Range } from "./id-ranges.js"
+import type { Seen } from "./forward-seen.js"
 import type { Recorded } from "./live-types.js"
 import type { Unit } from "./taken-out.js"
 
@@ -219,6 +220,9 @@ export class Places {
   readonly nowhere = new Set<Sequenced>()
   /** Originals that a planned write takes out of the text they are in. */
   private readonly leaving = new Set<string>()
+
+  /** What the sender is known to have had as they typed. */
+  seen: Seen = () => false
 
   /** By key, the units of the sender's that this update added and that are to be placed. */
   typed: ReadonlyMap<string, unknown> = new Map()
@@ -513,14 +517,19 @@ export class Places {
     return around ?? this.own(id, side)
   }
 
-  /** Whether `id` has been taken elsewhere, looking left past what was only erased. */
-  moved(id: UnitId): boolean {
+  /** What of `id`'s has been taken elsewhere, looking left past what was only erased. */
+  moved(id: UnitId): UnitId | undefined {
     for (const one of this.from(id, -1)) {
       if (this.undecided(one)) continue
-      if (this.shown(one)?.countable) return false
-      if (this.copiesOf(one).length) return true
+      if (this.shown(one)?.countable) return undefined
+      if (this.copiesOf(one).length) return one
     }
-    return false
+    return undefined
+  }
+
+  /** Whether `at` was typed by somebody who had seen `id` taken elsewhere. */
+  knewOfMove(at: UnitId, id: UnitId): boolean {
+    return this.movesOf(id).some(({ to }) => !isPlanned(to) && this.seen(at, to))
   }
 
   /** For a text with nothing in it to go by: the one in the block that a change of kind put in its place. */
@@ -540,13 +549,15 @@ export class Places {
 
 /**
  * In a text that is still there, only what was typed strictly inside a moved part moves: at its end, somebody who
- * had seen it taken away writes the very same.
+ * had seen it taken away writes the very same. So does somebody who typed inside it knowing it had gone, as an undo
+ * does, and what they typed is where they meant it.
  */
 function insideMoved(places: Places, unit: Unit): boolean {
   const { origin } = unit
   const right = unit.right && places.next(unit.right)
   if (!right || !places.dropped(right) || !places.copiesOf(right).length) return false
-  return !origin || places.moved(origin)
+  const moved = origin ? places.moved(origin) : right
+  return !!moved && !places.knewOfMove(unit.id, moved)
 }
 
 /** In a text that has gone, the unit has its own place in the kept order, to look left and right from. */

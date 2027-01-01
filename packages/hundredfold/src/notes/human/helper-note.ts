@@ -18,7 +18,7 @@ import { addedIsSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } fr
 import type { AfterUpdate, Aftermath, Author, Recorded, Refusal, Unplaced, Written } from "./live-types.js"
 import { searchText, type SearchText } from "./live-words.js"
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
-import { decodedOnce, takenOut, type Taken } from "./taken-out.js"
+import { decodedOnce, takenOut, type Taken, namedAmong } from "./taken-out.js"
 
 /** What a note's words may grow to. The whole document as it is stored, settings and all, has its own bound. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
@@ -212,10 +212,15 @@ export interface PageUpdate {
   update: Uint8Array
   by: Author
   oneAction: boolean
+  watch?: Span[]
   room: number
   heavy: boolean
   recording?: Recording
 }
+
+/** What the sender removed of the words reported to them, by the one thing they did. */
+const removedBy = ({ update, oneAction, watch }: PageUpdate): { removed?: Span[] } =>
+  oneAction && watch ? { removed: namedAmong(update, watch) } : {}
 
 export class NoteDoc {
   private doc: Y.Doc
@@ -485,8 +490,8 @@ export class NoteDoc {
     if ("waiting" in admitted) return { waits: true, lacks: unmet(this.doc, needsOf(decodeBounded(page.update))) }
     if ("refused" in admitted) return admitted
     const moved = { late: [] as Part[], unplaced: [] as Unplaced[] }
-    if (afterUpdate && admitted.late) this.arrived(page.by, admitted, admitted.late, afterUpdate, moved)
-    return { made: admitted.made, writers: admitted.writers, ...moved }
+    if (afterUpdate && admitted.late) this.arrived(page, admitted, admitted.late, afterUpdate, moved)
+    return { made: admitted.made, writers: admitted.writers, ...moved, ...removedBy(page) }
   }
 
   private watchFor(update: Uint8Array, recording?: Recording): Late {
@@ -508,10 +513,11 @@ export class NoteDoc {
    * may have dropped that already, and hold a copy of it. Its failure never costs the update, which is in already.
    */
   private arrived(
-    by: Author, { added, made }: Done, late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
+    page: PageUpdate, { added, made }: Done, late: Late, afterUpdate: AfterUpdate,
+    into: { late: Part[]; unplaced: Unplaced[] },
   ): void {
     if (!late.failed && (made.length || namesDeletions(late.update))) {
-      const moved = this.guard("Moving words that arrived late", () => this.moveLate(by, added, late, afterUpdate, into))
+      const moved = this.guard("Moving words that arrived late", () => this.moveLate(page, added, late, afterUpdate, into))
       // Stopped part way, the record does not say what became of all it wrote.
       if (!moved) late.recorder.lose?.()
     }
@@ -519,12 +525,13 @@ export class NoteDoc {
   }
 
   private moveLate(
-    by: Author, added: Span[], late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
+    { by, oneAction }: PageUpdate, added: Span[], late: Late, afterUpdate: AfterUpdate,
+    into: { late: Part[]; unplaced: Unplaced[] },
   ): void {
     const { update, taken, recorder, recording } = late
     const records = (): Recorded[] => [...(recording?.earlier() ?? []), { by, record: recorder.standing() }]
     const aftermath: Aftermath | undefined = afterUpdate(
-      { noteId: this.id, doc: this.doc, update, added, taken, by, records })
+      { noteId: this.id, doc: this.doc, update, added, taken, by, oneAction, records })
     if (!aftermath) return
     const { writes, complete } = aftermath
     const failed: Unplaced[] = []

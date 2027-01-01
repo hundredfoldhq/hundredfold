@@ -6,7 +6,8 @@
 import type { Database } from "better-sqlite3"
 import * as Y from "yjs"
 import { recordNoteFiles } from "./files.js"
-import { writeHistory, type HistoryWrite } from "./history-store.js"
+import { writeHistory, type HistoryWrite, retractUnplaced } from "./history-store.js"
+import type { Retracted } from "./live-reported.js"
 import type { Unplaced } from "./live-types.js"
 import type { SearchText } from "./live-words.js"
 
@@ -53,6 +54,7 @@ export interface Flush {
   /** What the updates recorded, and late words of theirs that could not be placed. */
   history?: HistoryWrite[]
   unplaced?: Unplaced[]
+  retracted?: Retracted[]
 }
 
 function index(db: Database, noteId: string, { title, body, canvas }: SearchText): void {
@@ -75,7 +77,7 @@ export const noteExists = (db: Database, noteId: string): boolean =>
  * power. Answers with how many rows it added, or nothing for a note that has been purged meanwhile.
  */
 export function writeParts(db: Database, noteId: string, flush: Flush): number | undefined {
-  const { updates, by, search, behind, history = [], unplaced = [] } = flush
+  const { updates, by, search, behind, history = [], unplaced = [], retracted = [] } = flush
   return db.transaction(() => {
     if (!noteExists(db, noteId)) return undefined
     const insert = db.prepare(`INSERT INTO human_note_updates (note_id, seq, data)
@@ -92,6 +94,8 @@ export function writeParts(db: Database, noteId: string, flush: Flush): number |
     }
     if (behind !== undefined) db.prepare("UPDATE human_notes SET words_behind = ? WHERE id = ?").run(Number(behind), noteId)
     writeHistory(db, noteId, history, unplaced)
+    // After those are in: a report can be made and taken back within one write.
+    retractUnplaced(db, noteId, retracted)
     return rows.length
   }).immediate()
 }

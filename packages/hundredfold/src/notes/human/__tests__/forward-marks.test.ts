@@ -231,7 +231,7 @@ describe("records that cannot be read", () => {
         throw new Error("unreadable")
       },
     })
-    expect(done?.unplaced).toEqual([{ by: { person: "cam" }, block: null, text: "HI" }])
+    expect(done?.unplaced).toEqual([{ by: { person: "cam" }, block: null, text: "HI", units: expect.any(Array) }])
     closeWorld(s.world)
   })
 })

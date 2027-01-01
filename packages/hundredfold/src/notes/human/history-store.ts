@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto"
 import { deflateRawSync } from "node:zlib"
 import type { Database } from "better-sqlite3"
 import type { Kept, Traced } from "./helper-protocol.js"
+import type { Retracted } from "./live-reported.js"
 import type { Author, ChangeEntry, Returned, Unplaced, VersionEntry } from "./live-types.js"
 import { FORMAT, partsOf } from "./record-codec.js"
 
@@ -142,6 +143,14 @@ export function writeHistory(db: Database, noteId: string, writes: HistoryWrite[
     "INSERT INTO human_note_unplaced (id, note_id, person, session_id, block, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
   const at = new Date().toISOString()
   for (const { id = newId(), by, block, text } of unplaced) insert.run(id, noteId, ...stored(by), block, text, at)
+}
+
+/** Inside the caller's transaction: what is left of each report, and those with nothing left. */
+export function retractUnplaced(db: Database, noteId: string, retracted: readonly Retracted[]): void {
+  for (const { id, text } of retracted) {
+    if (text) db.prepare("UPDATE human_note_unplaced SET text = ? WHERE id = ? AND note_id = ?").run(text, id, noteId)
+    else db.prepare("DELETE FROM human_note_unplaced WHERE id = ? AND note_id = ?").run(id, noteId)
+  }
 }
 
 /**
