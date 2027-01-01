@@ -66,6 +66,36 @@ describe("the helper as a process", () => {
     })
   }, 60_000)
 
+  it("refuses for good code's write that takes all its processor time", async () => {
+    await withHelper(async (_live, open) => {
+      await expect(open().write(PERSON, { name: "spin" } as never, yes)).resolves.toEqual({ refused: "large" })
+    })
+  }, 60_000)
+
+  // Something else stopping it is nobody's doing, and the write is to be made again. A fault of its own is the write's.
+  it.skipIf(process.platform === "win32").each([
+    ["SIGTERM", "busy"], ["SIGINT", "busy"], ["SIGHUP", "busy"], ["SIGABRT", "large"],
+  ])("ended by %s at a write, answers it as %s", async (signal, refused) => {
+    await withHelper(async (_live, open) => {
+      const write = { name: "signalled", data: signal } as never
+      await expect(open().write(PERSON, write, yes)).resolves.toEqual({ refused })
+    })
+  }, 60_000)
+
+  it("does not hold up a stop while it is held", async () => {
+    // Allowed far more processor time than the test takes, so that only the stop ends it.
+    const live = createLiveNotes(db, { helper: forkHelper(child, HEAP_MB, 60_000) })
+    const note = live.open(addNoteRow(db))
+    await expect(copy(note)).resolves.toHaveProperty("result")
+    const held = note.read(PERSON, named("spin"), yes)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const began = Date.now()
+    await live.close()
+    // What the gateway gives its whole stop.
+    expect(Date.now() - began).toBeLessThan(5_000)
+    await expect(held).resolves.toEqual({ refused: "busy" })
+  }, 60_000)
+
   it("is not ended at one note while the long answer about the note before is still on its way", async () => {
     const warn = vi.spyOn(logger, "warn")
     onTestFinished(() => warn.mockRestore())

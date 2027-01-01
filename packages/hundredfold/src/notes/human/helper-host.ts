@@ -5,9 +5,7 @@
  */
 import { fork } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import {
-  CPU_ALLOWANCE_MS, HEAP_LIMIT_MB, type Answer, type FromHelper, type Kind, type ToHelper,
-} from "./helper-protocol.js"
+import { CPU_ALLOWANCE_MS, HEAP_LIMIT_MB, OUT_OF_TIME, type Answer, type FromHelper, type Kind, type ToHelper } from "./helper-protocol.js"
 
 /**
  * How long the oldest message may go unanswered: the net under the watchdog in the helper, and over twice the processor
@@ -17,8 +15,14 @@ export const WALL_MS = 45_000
 /** Past this the helper is told to drop notes, and a death for memory is nobody's doing. */
 export const HEAP_HIGH = (HEAP_LIMIT_MB / 2) * 1024 * 1024
 
-/** How a helper ended. `slow`: the gateway killed it for not answering. */
-export type Ended = "killed" | "memory" | "crash" | "slow"
+/**
+ * How a helper ended. `cpu`: it ended itself, one message having taken all its processor time. `slow`: the gateway
+ * killed it for not answering. `killed`: something else did.
+ */
+export type Ended = "cpu" | "killed" | "memory" | "crash" | "slow"
+
+/** The signals something else stops a process with: a terminal's interrupt, a service manager's stop. */
+const STOPS = new Set<NodeJS.Signals | null>(["SIGTERM", "SIGINT", "SIGHUP"])
 
 /** One helper, as the host speaks to it. */
 export interface HelperLink {
@@ -70,7 +74,9 @@ export function forkHelper(
         })
         child.on("close", (_code, signal) => {
           if (/heap out of memory|Allocation failed/.test(noise)) return over("memory")
-          over(signal === "SIGKILL" ? "killed" : "crash")
+          if (STOPS.has(signal)) return over("killed")
+          if (signal !== "SIGKILL") return over("crash")
+          over(noise.includes(OUT_OF_TIME) ? "cpu" : "killed")
         })
       },
       kill: () => void child.kill("SIGKILL"),
@@ -108,6 +114,8 @@ export class HelperHost {
   private slow = false
   /** It has said that it is up. One that ends before that was at nothing anybody asked. */
   private up = false
+  /** Not while a stop that has ended one still has messages waiting: none of those is to start another. */
+  mayStart = true
 
   constructor(private readonly start: StartHelper, private readonly log: (message: string) => void) {}
 
@@ -119,6 +127,7 @@ export class HelperHost {
   /** The number of the helper that would answer next, one being started if none runs. */
   current(): number {
     if (this.link) return this.generation
+    if (!this.mayStart) throw new HelperDied(false, "killed", false)
     const generation = ++this.generation
     const link = this.start()
     this.link = link
@@ -155,7 +164,7 @@ export class HelperHost {
     if (!this.asked.size) this.shutdown()
   }
 
-  /** Ends the helper whatever it is doing. What is still being asked is lost with it. */
+  /** Ends the helper whatever it is doing. What is still being asked is lost with it, and is nobody's doing. */
   shutdown(): void {
     const link = this.link
     if (!link) return
