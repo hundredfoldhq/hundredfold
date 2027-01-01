@@ -31,10 +31,10 @@ export const PEOPLE = "people:"
  * Whether the folder was meant as people's. One that only nearly says so is refused: taken as a folder's name it would put
  * what was meant for one person in a file every agent reads.
  */
-/** "people:" however it is wrapped or spaced, also where it is given from the top of the knowledge folder. */
-const NEARLY_PEOPLE = /^[^\p{L}\p{N}]*(?:knowledge[^\p{L}\p{N}]+)?people[^\p{L}\p{N}]*[:\uFF1A\uFE55\uA789\u2236]/iu
+/** A part of a folder's path that reads as "people:", however it is wrapped or spaced. */
+const NEARLY_PEOPLE = /^[^\p{L}\p{N}]*people[^\p{L}\p{N}]*[:\uFF1A\uFE55\uA789\u2236]/iu
 export const meansPeople = (folder: unknown): boolean =>
-  typeof folder === "string" && NEARLY_PEOPLE.test(folder)
+  typeof folder === "string" && folder.split(/[/\\]/).some((part) => NEARLY_PEOPLE.test(part))
 const ONLY_PEOPLE = `To make a person's note the folder is "${PEOPLE}" and nothing more. Nothing was made.`
 
 const NOBODY = "This chat acts for nobody, so it cannot make a person's note. Every owner and agent can read an agent note."

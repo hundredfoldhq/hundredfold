@@ -759,6 +759,13 @@ describe("how much one save may add", () => {
   const save = (sessionId: string, path: string, revision: string, change: Record<string, unknown>) =>
     call(sessionId, "update_note", { path, expectedRevision: revision, ...change })
   const lines = (n: number, word = "item") => Array.from({ length: n }, (_, i) => `- ${word} ${i}`).join("\n")
+  /** A chat of an agent of its own: a minute of the helper's time is counted for each, and these tests spend much of it. */
+  let agents = 0
+  const heavy = async () => {
+    const employee = `heavy-${++agents}`
+    await (await import("./access-world.js")).writeEmployee("ops", employee)
+    return chat("for the operator", employee)
+  }
   const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB, 3000 table cells and 200 cards/
 
   it("takes 500 new lines or 50 KB, and refuses more in words that say to send it in parts", async () => {
@@ -785,13 +792,16 @@ describe("how much one save may add", () => {
   }, 60_000)
 
   it("counts the canvas: its cards and arrows, and the lines and cells of what a card says", async () => {
-    const owner = await chat("for the operator")
+    const owner = await heavy()
     const canvas = (...held: string[]) => ["```canvas", ...held, "```"].join("\n")
     const cards = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `card c${from + i}: words`)
     const made = (body: string) => call(owner, "create_note", { title: "Cards", body, folder: "people:" })
     const over = [
       canvas(...cards(201)),
-      canvas(...cards(160), ...Array.from({ length: 41 }, (_, i) => `arrow c${i} -> c${i + 1}`)),
+      canvas(...cards(100), ...Array.from({ length: 60 }, (_, i) => `arrow c${i} -> c${i + 1}`),
+        ...Array.from({ length: 41 }, (_, i) => `text t${i}: words`)),
+      // The canvas block's reader takes a bare carriage return for a line's end.
+      canvas(...cards(201)).replaceAll("\n", "\r"),
       canvas(`card long: ${"line\\n".repeat(500)}last`),
       canvas(`card wide: |${" c |".repeat(50)}${`\\n|${" c |".repeat(50)}`.repeat(60)}`),
     ]
@@ -808,7 +818,7 @@ describe("how much one save may add", () => {
     ["a long note", lines(499), /\(413 too large\).*too long.*Do not send the same save again/, 2],
     ["a short note", "Start", /HTTP 503.*Try again/, 0],
   ])("says of a save that could not be made to %s whether to send it again", async (_which, body, answer, more) => {
-    const owner = await chat("for the operator")
+    const owner = await heavy()
     let note = (await call(owner, "create_note", { title: "Slow", body, folder: "people:" })).note
     for (let n = 0; n < more; n++) note = (await save(owner, note.path, note.revision, { append: lines(499, `part ${n}`) })).note
     const real = w.h.context.humanNotes!
@@ -827,8 +837,12 @@ describe("how much one save may add", () => {
 })
 
 describe("the folder for a person's note", () => {
-  const filed = () => fs.readdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "knowledge"), { recursive: true }).map(String)
-    .filter((name) => /people:/i.test(name))
+  /** What the knowledge folder holds under a name that reads as "people:". */
+  const filed = () => {
+    const at = path.join(process.env.HUNDREDFOLD_HOME!, "knowledge")
+    const held = fs.existsSync(at) ? fs.readdirSync(at, { recursive: true }).map(String) : []
+    return held.filter((name) => /people[^\p{L}\p{N}/\\]*[:\uFF1A\uFE55\uA789\u2236]/iu.test(name))
+  }
 
   it("is taken with spaces round it, and refused where it only nearly says so", async () => {
     const owner = await chat("for the operator")
@@ -836,13 +850,17 @@ describe("the folder for a person's note", () => {
       expect((await call(owner, "create_note", { title: "Spaced", folder })).note.path, folder).toMatch(/^people\//)
     }
     const near = ["People:", "PEOPLE:", "people:Work", "people:/Work", " people:work", "people :", '"people:"', "'people:'",
-      "`people:`", "people\uFF1A", "people\u200B:", "\u200Bpeople:", "knowledge/people:", "Knowledge / people :"]
+      "`people:`", "people\uFF1A", "people\u200B:", "\u200Bpeople:", "knowledge/people:", "Knowledge / people :",
+      "team/people:", "work/sub/people :"]
     for (const folder of near) {
       expect((await call(owner, "create_note", { title: "Near", folder })).refused, folder).toMatch(/\(400\).*"people:" and nothing more/)
     }
     const closed = await chat("for the operator", "sealer")
     for (const folder of near) {
       expect((await call(closed, "create_note", { title: "Near", folder })).refused, folder).toContain("(400)")
+    }
+    for (const folder of ["people", "people/work", "people-ops"]) {
+      expect((await call(owner, "create_note", { title: "Ordinary", folder })).refused, folder).toBeUndefined()
     }
     expect(filed()).toEqual([])
   })

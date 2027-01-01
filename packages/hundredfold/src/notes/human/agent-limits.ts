@@ -47,12 +47,15 @@ function count(size: Size, line: string): void {
   size.canvas += held ? 1 : 0
 }
 
+/** Where the canvas block's reader ends a line too. */
+const LINE_END = /\r\n?|\n/
+
 /** Whether `text` holds more that is not in `had`, line for line, than one save may add. */
 export function addsTooMuch(text: string, had = ""): boolean {
   const known = new Map<string, number>()
-  for (const line of had.split("\n")) known.set(line, (known.get(line) ?? 0) + 1)
+  for (const line of had.split(LINE_END)) known.set(line, (known.get(line) ?? 0) + 1)
   const size: Size = { lines: 0, bytes: 0, cells: 0, canvas: 0 }
-  for (const line of text.split("\n")) {
+  for (const line of text.split(LINE_END)) {
     const left = known.get(line) ?? 0
     if (left > 0) known.set(line, left - 1)
     else count(size, line)
