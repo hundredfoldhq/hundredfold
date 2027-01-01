@@ -514,7 +514,7 @@ describe("who is here, and the limits", () => {
     type(page, "kept-before-the-flood")
     await page.saved(1)
     page.send(new Uint8Array(2 * NOTE_MAX_UPDATE_BYTES + 1))
-    expect(await page.closed).toBe(1009)
+    expect(await page.closed).toBe(NOTE_CLOSE.tooBig)
     expect(await drawn(note)).toContain("kept-before-the-flood")
   }, 30_000)
 
