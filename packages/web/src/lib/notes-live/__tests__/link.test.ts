@@ -510,14 +510,15 @@ describe('a connection that does not work', () => {
     const old = gateway.connection
     gateway.drop()
     vi.advanceTimersByTime(500)
+    gateway.run()
     old.onmessage?.({ data: noticeFrame({ type: 'access', edit: false }).buffer })
     old.onclose?.({ code: NOTE_CLOSE.denied })
-    gateway.run()
     expect(link.state).toMatchObject({ status: 'live', edit: true })
     expect(link.state.end).toBeUndefined()
     expect(allText(doc)).toBe('Apples and pears.')
     expect(gateway.connections).toHaveLength(2)
   })
+
 })
 
 /** Picks a caption's block and writes it, as one action. */
@@ -579,5 +580,205 @@ describe('captions and names, which the gateway hands back none of', () => {
     })
     link.settle()
     expect(link.unconfirmed()).toEqual(expect.arrayContaining(['A caption', 'plan.pdf', 'Pasted caption']))
+  })
+})
+
+/** What one action takes out of one text and puts in another, with the network away so that none of it is saved. */
+describe('what counts as moved', () => {
+  function offline(gateway = two()) {
+    const world = open(gateway)
+    world.gateway.drop()
+    const act = (write: () => void): void => {
+      world.link.act()
+      world.doc.transact(write)
+      world.link.settle()
+    }
+    return { ...world, act }
+  }
+
+  it('is not a single letter that only ends what was taken out', () => {
+    const { doc, link, act } = offline()
+    act(() => {
+      textIn(doc, 'z').delete(0, 5)
+      textIn(doc, 'a').insert(0, 'r')
+    })
+    expect(link.unconfirmed()).toEqual(['r'])
+  })
+
+  it('is one copy, where what was taken out is put in twice', () => {
+    const { doc, link, act } = offline()
+    act(() => {
+      blocks(doc).delete('z')
+      paragraph(doc, 'm', 'Other')
+      paragraph(doc, 'n', 'Other')
+    })
+    expect(link.unconfirmed()).toEqual(['Other'])
+  })
+
+  it('is not what is typed over a selection in the same text', () => {
+    const { doc, link, act } = offline()
+    act(() => {
+      textIn(doc, 'a').delete(11, 6)
+      textIn(doc, 'a').insert(11, 'pears.')
+    })
+    expect(link.unconfirmed()).toEqual(['pears.'])
+  })
+
+  it('is not new words ahead of it in a text that already stood', () => {
+    const { doc, link, act } = offline()
+    act(() => {
+      blocks(doc).delete('z')
+      textIn(doc, 'a').insert(0, 'and the Other')
+    })
+    expect(link.unconfirmed()).toEqual(['and the Other'])
+  })
+
+  it.each(['a', 'z'])('is the unsaved copy of two alike, the saved one in the other block than %s', (unsaved) => {
+    const saved = unsaved === 'a' ? 'z' : 'a'
+    const { gateway, doc, link, press } = open(two())
+    press(' milk', saved)
+    gateway.run()
+    gateway.drop()
+    press(' milk', unsaved)
+    link.act()
+    doc.transact(() => {
+      for (const id of ['a', 'z']) textIn(doc, id).delete(textIn(doc, id).length - 5, 5)
+      paragraph(doc, 'n', ' milk')
+    })
+    link.settle()
+    expect(link.unconfirmed()).toEqual([' milk'])
+  })
+
+  it('keeps apart, in what is offered, words that were not typed one after another', () => {
+    // Connected, and the gateway has not read any of it when somebody else's removal arrives.
+    const { gateway, doc, link, press, adrift } = open(two())
+    press('ab')
+    press('cd')
+    textIn(doc, 'a').delete(textIn(doc, 'a').length - 2, 2)
+    press('ef', 'z')
+    gateway.change((theirs) => {
+      blocks(theirs).delete('a')
+      blocks(theirs).delete('z')
+    })
+    while (gateway.connection.toPage.length) gateway.step(true)
+    expect([...blocks(doc).keys()]).toEqual([])
+    link.close()
+    expect(adrift).toEqual(['ab', 'ef'])
+  })
+})
+
+describe('the waits between connections', () => {
+  /** How long after a drop the next connection is made. */
+  function waited(gateway: StandIn): number {
+    const before = gateway.connections.length
+    let ms = 0
+    while (gateway.connections.length === before) {
+      vi.advanceTimersByTime(100)
+      ms += 100
+    }
+    return ms
+  }
+
+  it('starts over once a connection has lasted', () => {
+    const { gateway } = open()
+    for (let i = 0; i < 4; i++) {
+      gateway.drop()
+      waited(gateway)
+    }
+    gateway.run()
+    vi.advanceTimersByTime(NOTE_SILENCE_MS + 1000)
+    gateway.drop()
+    expect(waited(gateway)).toBe(500)
+  })
+
+  it('after a silence is short again once the gateway has confirmed something', () => {
+    const { gateway, press } = open()
+    gateway.commits = false
+    press(' one')
+    gateway.run()
+    vi.advanceTimersByTime(NOTE_SILENCE_MS + 500)
+    gateway.run()
+    gateway.commit()
+    gateway.run()
+    press(' two')
+    gateway.run()
+    vi.advanceTimersByTime(NOTE_SILENCE_MS)
+    expect(waited(gateway)).toBe(500)
+  })
+
+  it('after a silence is short again once the gateway has answered with nothing waiting', () => {
+    const { gateway, press } = open(new StandIn(), false)
+    vi.advanceTimersByTime(NOTE_SILENCE_MS + 500)
+    gateway.run()
+    gateway.commits = false
+    press(' one')
+    gateway.run()
+    vi.advanceTimersByTime(NOTE_SILENCE_MS)
+    expect(waited(gateway)).toBe(500)
+  })
+
+  it('leaves a socket that has just heard something, and lets go of one it finds dead', () => {
+    const { gateway, link } = open()
+    vi.advanceTimersByTime(NOTE_SILENCE_MS + 1000)
+    gateway.notice({ type: 'here', people: [] })
+    gateway.run()
+    link.wake()
+    expect(gateway.connections).toHaveLength(1)
+    const old = gateway.connection
+    vi.advanceTimersByTime(NOTE_SILENCE_MS + 1000)
+    link.wake()
+    expect(old.gone).toBe(true)
+    expect(gateway.connections).toHaveLength(2)
+  })
+})
+
+describe('sending', () => {
+  it('tells of the first write of an action whose writing comes later', () => {
+    const { link, type } = open()
+    const written = vi.fn()
+    link.act(written)
+    expect(written).not.toHaveBeenCalled()
+    type(' a')
+    type(' b')
+    link.settle()
+    expect(written).toHaveBeenCalledOnce()
+  })
+
+  it('sends the action being made before the right to edit is taken', () => {
+    const { gateway, link, type } = open()
+    link.act()
+    type(' Last.')
+    gateway.notice({ type: 'access', edit: false })
+    gateway.run()
+    expect(allText(gateway.doc)).toContain('Last.')
+    expect(link.state.unsaved).toBe(false)
+  })
+
+  it('is confirmed by one answer that covers the sync step 2 too', () => {
+    const { gateway, link, press, reconnect } = open()
+    gateway.drop()
+    press(' Away.')
+    gateway.commits = false
+    reconnect()
+    gateway.commit()
+    gateway.run()
+    expect(link.state.unsaved).toBe(false)
+  })
+
+  it('counts what went in a step 2 alone, so that a later caption is not taken for lost', () => {
+    const { gateway, doc, link, adrift } = open()
+    gateway.notice({ type: 'access', edit: false })
+    gateway.edit = false
+    gateway.run()
+    blocks(doc).get('a')!.set('made', 'while it could only read')
+    gateway.edit = true
+    gateway.notice({ type: 'access', edit: true })
+    gateway.run()
+    link.act()
+    blocks(doc).get('a')!.set('prop:caption', 'After')
+    link.settle()
+    gateway.run()
+    expect(link.state.unsaved).toBe(false)
+    expect(adrift).toEqual([])
   })
 })

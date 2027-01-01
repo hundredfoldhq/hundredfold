@@ -116,13 +116,17 @@ export class Words {
     const blocks = tr.doc.getMap<Y.Map<unknown>>('blocks')
     for (const [type, keys] of tr.changed) {
       if ((type as unknown) === blocks) {
-        for (const id of keys) if (id && blocks.has(id)) this.note(id, blocks.get(id)!, PLAIN_WORDS)
+        this.arrived(blocks, keys)
         continue
       }
       const item = (type as Y.AbstractType<unknown>)._item
       if (!(type instanceof Y.Map) || !item?.parentSub || (item.parent as unknown) !== blocks) continue
       this.note(item.parentSub, type, PLAIN_WORDS.filter((one) => keys.has(one)))
     }
+  }
+
+  private arrived(blocks: Y.Map<Y.Map<unknown>>, keys: ReadonlySet<string | null>): void {
+    for (const id of keys) if (id && blocks.has(id)) this.note(id, blocks.get(id)!, PLAIN_WORDS)
   }
 
   private note(block: string, map: Y.Map<unknown>, keys: readonly string[]): void {
