@@ -362,12 +362,13 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
   the browser. Only that person, in the app, can set it. Choosing **Always open here** counts as the press. Another app or
   path, and a copy of the note, MUST wait again. It MUST go when the note is deleted, when the person loses the note in any
   way, a change of who the operator is included, and with their account. It MUST NOT come back with the note.
-- **FR-049**: Nothing typed in an app may reach the note, and nothing typed in the note may reach an app. An app MUST
-  get the keyboard only by the reader's press in it, Enter on its block, or a Tab the editor leaves to the browser, and one
-  that takes it MUST have it taken back at once. On the page one press MUST be enough, wherever the reader was typing. A Tab
-  the editor uses, as it does to indent a line, MUST NOT count. The keyboard alone MUST be enough to go into an app, and to come out of it whatever the app does with its keys. An app on the canvas MUST be selected before it can
-  be used, and be in front of everything while it is. Its use MUST end when somebody else moves, resizes, covers or
-  changes it.
+- **FR-049**: Nothing typed in an app may reach the note, and nothing typed in the note may reach an app. An app MUST get
+  the keyboard only by the reader's press in it, Enter on its block, or a Tab the editor leaves to the browser, and one that
+  takes it MUST have it taken back at once. On the page one press MUST be enough, wherever the reader was typing. A Tab the
+  editor uses, as it does to indent a line, MUST NOT count. The keyboard alone MUST be enough to go into an app, and to come
+  out of it whatever the app does with its keys: Escape comes out of an app, and Tab out of a page inside it. An inner page
+  that keeps Tab for itself is the one exception. An app on the canvas MUST be selected before it can be used, and be in
+  front of everything while it is. Its use MUST end when somebody else moves, resizes, covers or changes it.
 - **FR-050**: Where an app cannot be drawn, because it is off, gone, broken, or not for this reader, there MUST be a box that
   says so, with the app's name only where the reader may know it. The rest of the note MUST work as before. A reader who
   cannot edit the note may use the app, and cannot move, resize or remove it.
