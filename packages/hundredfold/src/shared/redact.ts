@@ -3452,8 +3452,8 @@ const colouredStep = (plain: string, more: string): RegExp => new RegExp(String.
 /** Each kind of value, as it is read over colour codes. */
 const COLOURED_VALUE = {
   unquoted: colouredStep(
-    String.raw`[^\s;,"'\\\x1b]+|[,'](?=[^\s;,"'\\)\]}])`,
-    String.raw`[^\s;,"'\\]|[,'](?=[^\s;,"'\\)\]}])`,
+    String.raw`[^\s;,"'\\\x1b]+|[,'](?=(?:${COLOUR_CODE})*[^\s;,"'\\)\]}])`,
+    String.raw`[^\s;,"'\\]|[,'](?=(?:${COLOUR_CODE})*[^\s;,"'\\)\]}])`,
   ),
   '"': colouredStep(String.raw`[^"\\\r\n\x1b]+`, String.raw`[^"\\\r\n]`),
   "'": colouredStep(String.raw`[^'\\\r\n\x1b]+`, String.raw`[^'\\\r\n]`),

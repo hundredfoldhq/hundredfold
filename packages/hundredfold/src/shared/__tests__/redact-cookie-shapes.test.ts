@@ -397,6 +397,18 @@ describe("a cookie's value with a colour code in it", () => {
     }
   });
 
+  it("is hidden whole where a code follows a comma or a `'` in it", () => {
+    for (const code of codes) {
+      for (const mark of [",", "'"]) {
+        for (const value of [`abc${mark}${code}${VALUE}`, `abc${mark}${code}abc${code}${VALUE}`]) {
+          expectHidden(`Cookie: s=${value}`);
+          expect(redactJson({ cookie: `s=${value}` })).toEqual({ cookie: "s=[REDACTED]" });
+          expect(redactToolInput(["curl", "-b", `s=${value}`])).toEqual(["curl", "-b", "s=[REDACTED]"]);
+        }
+      }
+    }
+  });
+
   it("leaves the codes around it and the cookies after it", () => {
     for (const code of ["\\e[32m", "\\x1b[1;32m"]) {
       expect(redactText(`Cookie: a=${VALUE}${code}b; s=${VALUE}\\e[0m\\nkept`)).toBe("Cookie: a=[REDACTED]; s=[REDACTED]\\e[0m\\nkept");
@@ -414,7 +426,7 @@ describe("a cookie's value with a colour code in it", () => {
   });
 
   it("is read once on a long line", () => {
-    for (const unit of ["cookie:a=\\e[0m/", "Cookie: a=x\\e[0m/cookie:", 'cookie:a="\\e[0m cookie:', "Cookie: a=x\\e[0mb; ", "curl -b a=x\\e[0m\\;"]) {
+    for (const unit of ["cookie:a=\\e[0m/", "Cookie: a=x\\e[0m/cookie:", 'cookie:a="\\e[0m cookie:', "Cookie: a=x\\e[0mb; ", "curl -b a=x\\e[0m\\;", "Cookie: a=x,\\e[0m\\e[0m", `a=,${ESC}[0m`]) {
       for (const pre of ["", "Cookie: a=", 'curl -b "a=']) {
         const text = pre + unit.repeat(Math.ceil(100_000 / unit.length));
         const started = performance.now();
