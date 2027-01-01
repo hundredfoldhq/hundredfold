@@ -5,7 +5,9 @@
 import * as Y from "yjs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
+import { unitKey } from "../change-values.js"
 import type { Author, LiveNote, LiveNotes } from "../live-types.js"
+import { takenOut } from "../taken-out.js"
 import { testNotes, writing } from "./in-process.js"
 import { addNoteRow, addParagraph, blocks, children, diff, Page, PERSON, textOf, writeStart, yes } from "./live-world.js"
 
@@ -149,5 +151,29 @@ describe("words an undo puts back in front of what a split moved", () => {
     await undo()
     await undo()
     expect(await says("one", "two")).toEqual(["a", "bXcd"])
+  })
+})
+
+describe("what stands between a new character and its neighbours", () => {
+  it("was not seen by its writer, though a later one of theirs was written beside it", () => {
+    const [server, sender, other] = [new Y.Doc(), new Y.Doc(), new Y.Doc()]
+    // Of two written in one place unseen, the lower number comes first.
+    server.clientID = 3
+    sender.clientID = 2
+    other.clientID = 1
+    server.getText("words").insert(0, "ab")
+    for (const doc of [sender, other]) Y.applyUpdate(doc, Y.encodeStateAsUpdate(server))
+    other.getText("words").insert(1, "Q")
+    sender.getText("words").insert(1, "F")
+    const theirs = Y.encodeStateAsUpdate(other, Y.encodeStateVector(server))
+    Y.applyUpdate(server, theirs)
+    Y.applyUpdate(sender, theirs)
+    sender.getText("words").insert(2, "G")
+    const update = Y.encodeStateAsUpdate(sender, Y.encodeStateVector(server))
+    const unseen: string[] = []
+    server.on("afterTransaction", (tr) => unseen.push(...takenOut(tr, update).unseen))
+    Y.applyUpdate(server, update)
+    expect(server.getText("words").toString()).toBe("aQGFb")
+    expect(unseen).toEqual([unitKey([1, 0])])
   })
 })
