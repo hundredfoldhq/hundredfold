@@ -37,8 +37,15 @@ function endsInCode(text: string): boolean {
   const ticks = text.slice(text.lastIndexOf("\n") + 1).match(/`+/g) ?? [];
   return leavesOpen(fences) || leavesOpen(ticks);
 }
-/** A tag glued to a word, whatever closes that word, leaves the space behind it, or two words would join. */
-const ENDS_WORD = /[\p{L}\p{N}\p{Extended_Pictographic}]\S*$/u;
+/** What makes a run of characters a word. Read one code unit at a time, so half of an emoji (`Cs`) counts. */
+const IN_WORD = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Cs}]/u;
+
+/** A tag glued to a word, whatever closes that word, leaves the space behind it, or two words would join. A loop, since
+ *  a pattern would start again from every character of a long run without spaces. */
+function endsWord(text: string): boolean {
+  for (let at = text.length - 1; at >= 0 && !/\s/.test(text[at]!); at--) if (IN_WORD.test(text[at]!)) return true;
+  return false;
+}
 
 type Piece = { type: "text" | "tone"; content: string };
 
@@ -79,8 +86,8 @@ class ToneTagFilter {
   private show(text: string, out: Piece[]): void {
     let rest = text;
     if (this.afterTag && rest) {
-      if (!ENDS_WORD.test(this.shown)) rest = rest.replace(this.shown.trim() ? /^[ \t]+/ : /^\s+/, "");
-      if (rest || ENDS_WORD.test(this.shown)) this.afterTag = false;
+      if (!endsWord(this.shown)) rest = rest.replace(this.shown.trim() ? /^[ \t]+/ : /^\s+/, "");
+      if (rest || endsWord(this.shown)) this.afterTag = false;
     }
     if (!rest) return;
     this.shown += rest;

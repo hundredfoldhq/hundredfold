@@ -51,6 +51,17 @@ describe("tone tags", () => {
     }
   });
 
+  it("cost no more than the text is long, when it has no spaces", () => {
+    const cost = (length: number): number => {
+      const text = `${"x".repeat(length)}\n\n[tone:happy] ${"*".repeat(length)}[tone:sad] Done.`;
+      const from = performance.now();
+      expect(withoutToneTags(text)).toBe(`${"x".repeat(length)}\n\n${"*".repeat(length)}Done.`);
+      return performance.now() - from;
+    };
+    // The pattern this replaced took about 3 s here, and four times that for twice the length.
+    expect(cost(40_000)).toBeLessThan(1_000);
+  });
+
   it("are passed on in their place, for the voice", () => {
     for (const size of [1, 5, 100]) expect(stream("Well. [tone:sad] It broke. [tone:happy] Fixed!", size).order).toEqual(["Well. ", "<sad>", "It broke. ", "<happy>", "Fixed!"]);
   });
