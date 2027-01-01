@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
@@ -126,6 +126,11 @@ export default function CronDetailPage() {
 
   // A refused enable or disable is said until it is tried again, or until another setting of the job saves.
   const toggleRefused = toggle.isError && !(keepTodo.isSuccess && keepTodo.submittedAt >= toggle.submittedAt)
+  // The switch stays in the title bar however far down the page is, so a refusal is brought into view.
+  const refusalRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (toggle.isError) refusalRef.current?.scrollIntoView?.({ block: "nearest" })
+  }, [toggle.isError, toggle.submittedAt])
 
   const { trigger, triggered } = useTriggerCronJob(id)
 
@@ -173,7 +178,7 @@ export default function CronDetailPage() {
           ) : job ? (
             <>
               {toggleRefused && (
-                <InlineMessage level="error" className="mt-4 px-2">
+                <InlineMessage ref={refusalRef} level="error" className="mt-4 scroll-mt-24 px-2">
                   {toggle.error instanceof Error ? toggle.error.message : "Couldn't change it"}
                 </InlineMessage>
               )}

@@ -59,6 +59,13 @@ describe("a refused enable or disable on a job's page", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
   })
 
+  it("brings the reason into view, since the switch can be pressed from far down the page", async () => {
+    const scrolled = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrolled
+    await refusedDisable()
+    expect(scrolled.mock.contexts).toContain(screen.getByRole("alert"))
+  })
+
   it("stops saying it once another setting of the job saves", async () => {
     await refusedDisable()
 
