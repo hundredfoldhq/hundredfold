@@ -137,7 +137,7 @@ function Restore({ id, version, onRestore }: RestoreProps) {
 
 function Box({ label, emoji, onClose, children }: { label: string; emoji: string; onClose?: () => void; children: ReactNode }) {
   return (
-    <section aria-label={label} data-note-agent-notice className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-[var(--radius-md)] border border-[var(--separator)] bg-[var(--bg)] py-2 pl-3 pr-1 text-[length:var(--text-footnote)] text-[var(--text-primary)] shadow-[var(--shadow-overlay)]">
+    <section aria-label={label} data-note-agent-notice className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-[var(--radius-md)] border border-[var(--separator)] bg-[var(--bg)] py-2 pl-3 pr-1 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
       <span aria-hidden className="flex h-8 shrink-0 items-center text-[length:var(--text-body)]">{emoji}</span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">{children}</div>
       {onClose && (
@@ -215,11 +215,14 @@ function said({ name, taking, outcome, waiting }: SaidProps): string {
 function Back({ id, agent, undo, canEdit, waiting }: NoticeProps) {
   const outcome = undo.outcomes[agent]
   if (!canEdit || !outcome) return null
-  if (outcome.restored?.changeId) {
-    return <Button variant="ghost" size="sm" className="ml-auto" disabled={undo.busy} onClick={() => void undo.unrestore(agent)}>Take back the restore</Button>
-  }
   const version = since(outcome, waiting) ? null : outcome.stopped?.version
-  return version ? <Restore id={id} version={version} onRestore={(at) => void undo.restore(agent, version, at)} /> : null
+  // Both can stand: a save made after a restore may be one that only a version takes back.
+  return (
+    <>
+      {outcome.restored?.changeId && <Button variant="ghost" size="sm" className="ml-auto" disabled={undo.busy} onClick={() => void undo.unrestore(agent)}>Take back the restore</Button>}
+      {version && <Restore id={id} version={version} onRestore={(at) => void undo.restore(agent, version, at)} />}
+    </>
+  )
 }
 
 /** What can be done once nothing is being taken back. */
@@ -273,7 +276,9 @@ export function AgentChanges({ id, doc, account, ready, canEdit, stopped, onCanv
       {/* There before there is anything to say: a screen reader does not read out a region that arrives with its words. */}
       <p data-note-agent-said aria-live="polite" className="sr-only">{spoken}</p>
       <style>{markStyles(id, state.order, state.agents.map((one) => ({ ids: one.marked, emoji: look.emoji(one.agent) })))}</style>
-      <div data-note-agent-notices className={`${onCanvas ? "top-0" : "bottom-0"} pointer-events-none absolute inset-x-0 z-20 flex max-h-[60%] flex-col items-center gap-2 overflow-y-auto p-3`}>
+      {/* Under the words, never over them: what is typed at the end of a note stays in sight. The canvas scrolls nowhere,
+          so there they lie over its top. */}
+      <div data-note-agent-notices className={`${onCanvas ? "pointer-events-none absolute inset-x-0 top-0 z-20" : "shrink-0"} flex max-h-[40%] flex-col items-center gap-2 overflow-y-auto p-3 empty:hidden`}>
         {shown.map((agent) => (
           <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(stopKey(agent))} look={look} />
         ))}

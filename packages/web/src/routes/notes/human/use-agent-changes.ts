@@ -32,12 +32,10 @@ export const blockElement = (note: string, block: string): HTMLElement | null =>
 
 const rectOf = (element: Element | null | undefined) => element?.getBoundingClientRect()
 
-/** The part of the window the note's words show in: its scroller, ending where the notices over its foot begin. */
+/** The part of the window the note's words show in: its scroller. */
 function shownPart(block: Element): { top: number; bottom: number } {
   const view = rectOf(block.closest(".affine-page-viewport"))
-  const notice = rectOf(block.closest("[data-note-tab]")?.querySelector("[data-note-agent-notice]"))
-  const bottoms = [view?.bottom, notice?.top, window.innerHeight].filter((edge) => edge !== undefined)
-  return { top: Math.max(view?.top ?? 0, 0), bottom: Math.min(...bottoms) }
+  return { top: Math.max(view?.top ?? 0, 0), bottom: Math.min(view?.bottom ?? window.innerHeight, window.innerHeight) }
 }
 
 /** Somebody can see it: the app is the window in front, and the block is where the words show. */

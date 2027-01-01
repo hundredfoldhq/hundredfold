@@ -98,6 +98,7 @@ the help uses. On the canvas the same line is the first in More.
 **What an agent changed**
 
 - A thin line in the margin beside each changed block, and the agent's emoji beside the first of each run.
+- The notices sit under the note's words, never over them.
 - One notice at the bottom: "Release agent changed 4 lines", with Show, Undo and close. A second change by the same agent
   updates it instead of adding another. On the canvas it sits at the top, clear of the toolbar.
 - The margin marks go after the reader has seen them for 20 seconds, or closes the notice. History keeps the change.

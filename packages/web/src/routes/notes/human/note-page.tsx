@@ -372,7 +372,6 @@ function Body(props: BodyProps) {
       )}
       <WaitingWords {...waiting} />
       <Tools {...props} />
-      <Agents {...props} />
     </div>
   )
 }
@@ -390,7 +389,11 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
       <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={() => setCanvas((was) => !was)} title={title} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
-      <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} />
+      {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} />
+        <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} />
+      </div>
     </div>
   )
 }
