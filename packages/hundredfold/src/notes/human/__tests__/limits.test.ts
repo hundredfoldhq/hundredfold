@@ -363,8 +363,8 @@ describe("what the estimate of an undo counts", () => {
   it("counts the texts that were only written into, either way", () => {
     refused(written(85_000))
     expect(() => refuseLarge({ ...EMPTY, ...written(82_000) }, [])).not.toThrow()
-    refused(written(95_000), false)
-    expect(() => refuseLarge({ ...EMPTY, ...written(92_000) }, [], false)).not.toThrow()
+    refused(written(80_000), false)
+    expect(() => refuseLarge({ ...EMPTY, ...written(78_000) }, [], false)).not.toThrow()
   })
 
   it("does not count a reformatted text again among those written into", () => {
@@ -388,6 +388,19 @@ describe("what the estimate of an undo counts", () => {
     expect(() => refuseLarge(record, [], false)).toThrow(UndoTooLarge)
   })
 
+  it("counts the texts written into where the record keeps no state to tell by", { timeout: 60_000 }, () => {
+    const doc = noteOf(0)
+    const table = addBlock(doc, "t", "affine:table", "note")
+    doc.transact(() => ids(70_000, "c").forEach((id) => table.set(`prop:cells.${id}.text`, new Y.Text())))
+    const record = recording(doc, () => {
+      ids(70_000, "c").forEach((id) => (table.get(`prop:cells.${id}.text`) as Y.Text).insert(0, "x"))
+    }).close()
+    delete record.before
+    // What was typed alone is well inside.
+    expect(() => refuseLarge(record, [], false)).not.toThrow()
+    expect(() => undoChange(doc, record, [], {})).toThrow(UndoTooLarge)
+  })
+
   it("counts the blocks above each that was moved", () => {
     const up = many(1_600, (i) => `above${i}`)
     refused({ steps: [step({ moves: many(1_500, (i) => ({ id: `b${i}`, up })) })] })
@@ -397,6 +410,14 @@ describe("what the estimate of an undo counts", () => {
     const entries = many(9, (i) => [`prop:${i}`, { kind: "json" as const, value: i }])
     const added = many(30_000, (i) => ({ id: `b${i}`, snap: { kind: "map" as const, entries }, up: [] }))
     refused({ steps: [step({ added: added as never })] })
+  })
+
+  it("keeps the formatting of what it puts into a text that shows none of its own", () => {
+    const doc = new Y.Doc()
+    const text = doc.getText("t")
+    text.insert(0, "some  words")
+    insertText(text, 5, [...'bold'].map((value) => ({ value, attributes: { bold: true } })))
+    expect(text.toDelta()).toEqual([{ insert: "some " }, { insert: "bold", attributes: { bold: true } }, { insert: " words" }])
   })
 
   it("puts marks named like an object's own properties back beside what it leaves alone", () => {
@@ -429,6 +450,50 @@ describe("a change too large to take back", () => {
       made.slice(1).forEach((id, i) => children(doc, made[i]).push([id]))
     }).close()
     refused(doc, record, "p0")
+  })
+
+  it("is refused with the note as it was, where only taking it back shows how long it would be", { timeout: 60_000 }, () => {
+    const server = noteOf(1, () => "word ".repeat(20_000))
+    const text = textOf(server, "p0")
+    // Written over three times, so that it is in very many pieces, which no record says.
+    for (let round = 0; round < 3; round++) {
+      server.transact(() => {
+        for (let i = 19_999; i >= 0; i--) {
+          text.delete(i * 5, 4)
+          text.insert(i * 5, "text")
+        }
+      })
+    }
+    const engine = new Engine(() => {}, {})
+    let next = 1
+    const ask = (message: object): any =>
+      (engine.answer(next++, { note: "n", words: false, ...message } as unknown as ToHelper) as { result: unknown }).result
+    ask({ kind: "load", parts: [Y.encodeStateAsUpdate(server)], traces: [] })
+    const page = new Y.Doc()
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(server))
+    /** What a page's `work` leaves in the helper as one record. */
+    const record = (change: string, work: () => void): Uint8Array => {
+      const had = Y.encodeStateVector(page)
+      page.transact(work)
+      const update = Y.encodeStateAsUpdate(page, had)
+      ask({ kind: "apply", update, by: ANN, change, oneAction: true, room: 100, heavy: false })
+      return ask({ kind: "close", changes: [change] }).records[0][1].record
+    }
+    const theirs = textOf(page, "p0")
+    const removal = record("a", () => {
+      for (let i = 1_899; i >= 0; i--) theirs.delete(i * 50, 4)
+    })
+    // Something typed since, so that it is not put back as it was.
+    const since = record("b", () => theirs.insert(2, "Q"))
+    const words = (): string => {
+      const doc = new Y.Doc()
+      Y.applyUpdate(doc, ask({ kind: "sync" }).update)
+      return textOf(doc, "p0").toString()
+    }
+    const had = words()
+
+    expect(ask({ kind: "undo", by: ANN, target: [removal], later: [since], earlier: [] })).toEqual({ refused: "large" })
+    expect(words()).toBe(had)
   })
 
   it("is refused once words it could have put back as they were are in the note again", () => {

@@ -50,7 +50,60 @@ async function mended(note: LiveNote): Promise<void> {
   expect(findBreaks(await loaded(note))).toEqual([])
 }
 
+/** Takes in what the note holds that the person's page does not. */
+async function hear(note: LiveNote, person: Person): Promise<void> {
+  const since = Y.encodeStateVector(person.store.spaceDoc)
+  Y.applyUpdate(person.store.spaceDoc, await diff(note, since), "sync")
+}
+
+/** The block the page draws `id` inside, or nothing where it draws it nowhere. */
+const under = (person: Person, id: string): string | undefined => {
+  const model = person.store.getBlock(id)?.model
+  return model && person.store.getParent(model)?.id
+}
+
 describe("the editor's store", () => {
+  // Here by one person splitting, the other unindenting the new block, and the first undoing the split.
+  it("shows both pages again a block that was left listed by nobody", async () => {
+    const world = { library, actions: new WeakSet<Uint8Array>() } as unknown as World
+    const note = live.open(addNoteRow(db))
+    const first = await open(note, "first")
+    const { store } = first
+    store.addBlock("affine:page", { id: "page" })
+    store.addBlock("affine:note", { id: "note" }, "page")
+    store.addBlock("affine:paragraph", { id: "top", text: library.text("top") }, "note")
+    store.addBlock("affine:paragraph", { id: "cut", text: library.text("abcd") }, "top")
+    store.addBlock("affine:paragraph", { id: "under", text: library.text("words") }, "top")
+    await send(note, first)
+    const second = await open(note, "second")
+    const both = [first, second]
+
+    store.captureSync()
+    run(world, first, { kind: "split", id: "cut", at: 2, newId: "made" })
+    await send(note, first)
+    await hear(note, second)
+    // Unindented, the new block takes the ones after it inside.
+    run(world, second, { kind: "unnest", id: "made" })
+    await send(note, second)
+    await hear(note, first)
+    expect(under(first, "under")).toBe("made")
+    store.undo()
+    await send(note, first)
+    await hear(note, second)
+    expect(both.map((one) => under(one, "under"))).toEqual([undefined, undefined])
+
+    await vi.advanceTimersByTimeAsync(2_100)
+    for (const one of both) await hear(note, one)
+    // At the end of the note, with its words.
+    for (const one of both) {
+      expect(under(one, "under")).toBe("note")
+      expect(one.store.getBlock("note")!.model.children.map(({ id }) => id)).toEqual(["top", "under"])
+      expect(String(one.store.getBlock("under")!.model.text)).toBe("words")
+      one.store.close()
+    }
+    expect(findBreaks(await loaded(note))).toEqual([])
+  }, 60_000)
+
   // One update puts back every paragraph and every bold word, each beside what was there.
   it("can have everything selected, deleted and brought back by undo", async () => {
     const id = addNoteRow(db)

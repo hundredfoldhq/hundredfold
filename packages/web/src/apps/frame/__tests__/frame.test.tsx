@@ -178,6 +178,23 @@ describe('an app’s frame', () => {
     for (const name of ['data-theme', 'data-pointer-held', 'data-window-corners']) document.documentElement.removeAttribute(name)
   })
 
+  it('takes the styles of the dashboard and not those of the notes editor or of the page', () => {
+    const style = (parent: HTMLElement, text: string, notes = false) => {
+      const element = Object.assign(document.createElement('style'), { textContent: text })
+      if (notes) element.dataset.notesEditor = 'style'
+      return parent.appendChild(element)
+    }
+    const added = [style(document.head, '.dashboard {}'), style(document.head, '.editor {}', true), style(document.body, '.page {}')]
+    expect(readLook().css).toEqual(['.dashboard {}'])
+    for (const element of added) element.remove()
+  })
+
+  it('is given no referrer', () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    expect(frame.element.getAttribute('referrerpolicy')).toBe('no-referrer')
+    frame.dispose()
+  })
+
   it('is not deadened by the press it reports to the dashboard', () => {
     shieldFramesWhilePressed()
     // A synthetic event, as `pointerDown` in mount.ts raises: holding here would lift the frame from under its click.

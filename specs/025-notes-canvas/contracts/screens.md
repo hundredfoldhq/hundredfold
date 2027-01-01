@@ -77,8 +77,8 @@ Under the title, one quiet line says who can read and who can edit the note (FR-
 | The note | The line |
 | --- | --- |
 | The operator's, as made | "Only you and the company's agents can read and edit this" |
-| Locked, whoever owns it | Agents move to "can read it", as in "Only you can edit this. The company's agents can read it" |
-| Closed to the company's agents, or a board member's own | "Only you, and agents working for you, can read and edit this" |
+| Locked, whoever owns it | Agents move to "can read it", as in "Only you can edit this. The company's agents can read it". The sidebar's lock mark starts the line |
+| Closed to the company's agents, or a board member's own | "Only you and agents working for you can read and edit this" |
 | Opened to a closed department | The department is named after the company's agents, with what it may do |
 | Shared | The people come after "you", by name up to two and then as a number. Who can only read is said apart: "Ana can read it" |
 | The operator's, before their account is confirmed | The other owners are named, because they can read it too (FR-033) |
@@ -106,6 +106,53 @@ the help uses. On the canvas the same line is the first in More.
 
 - A page whose canvas has cards of its own ends with one row: "On the canvas", and the cards' first words. It opens the canvas.
 - A note opens as the page, unless the link is to a card.
+
+## A custom app in a note
+
+```text
++-----------------------------------------------+
+| (icon) Meal prep                   [open] [...]|
+|-----------------------------------------------|
+|                                               |
+|   the app                                     |
+|                                               |
++-----------------------------------------------+
+```
+
+- A thin frame, as wide as the words. The bar always shows, with the app's icon and name.
+- **Open** shows the app in a tab, at the page it is at here.
+- **More**: Show its panel or Show its page, where it has both; Always open here, when the reader has gone to another page
+  in it that a note can hold; Small, Medium and Large, on the page; Remove from the note. Somebody who can only read the note has no More.
+- On the page the editor's own handle at the left moves it, and the right and lower edges and the corner resize it. The edges
+  show a short grip when the pointer is over the app. On the canvas it is selected, moved and resized as a card is.
+- While it is in use it has a ring in the accent colour.
+
+**Putting one in**
+
+| Do this | And |
+| --- | --- |
+| Drag its sidebar icon between two lines | A line shows where it will go |
+| Drag it onto the canvas | It goes where it is let go, and is selected |
+| Type `/` and its name | It goes below that line. Apps are the last group of the menu, **Your apps** |
+| Drag it near the side or lower edge of the note, or onto the tabs | It opens beside the note, or as a tab, as today |
+
+**When it is not running**, the same frame and bar, with one line in the middle:
+
+| Why | What it says |
+| --- | --- |
+| It opens at a page other than its first, and this reader has not started it there | "Opens at /freezer", and **Start** |
+| Four are running already | **Start** |
+| It is off | "This app is off." An owner also gets **Turn it on in Settings** |
+| It is not there | "This app is not installed." |
+| It could not load, or was not ready in 10 seconds | "This app could not load.", the reason where the reader may see it, and **Start** to try again |
+| The reader has no custom apps | "You can't use custom apps here." The bar says "Custom app" and has no icon of its own |
+| What the note says of it is not plain | "This app can't be shown." |
+| The Mac or Windows app | "Apps don't run in the installed app yet.", and **Open in the browser** |
+| It left its own page, or kept taking the keyboard | that it was stopped, and why |
+| The canvas on a phone | the app's name, and **Open** |
+
+Before the editor has loaded, an app is this frame and bar with nothing in it, at its size, so that nothing moves when the
+editor takes over.
 
 ## An agent note
 

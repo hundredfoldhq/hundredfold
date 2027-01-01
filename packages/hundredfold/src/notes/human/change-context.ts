@@ -1,10 +1,13 @@
 /** What one undo knows as it goes: where things are now, and what it has put back under new ids. */
 import * as Y from "yjs"
-import type { ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
+import type { Attributes, ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
 import type { Copied } from "./changes.js"
 import { doublesOf, type Doubles, type Stretch } from "./change-family.js"
-import { addCopy, append, eachSpan, idsIn, spanIds, stretches, unitKey, live, type Sequence } from "./change-values.js"
+import {
+  addCopy, append, eachSpan, formatted, idsIn, spanIds, stretchOf, unitKey, type Sequence,
+} from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
+import { tooLarge, UNDO_ITEMS } from "./change-cost.js"
 import { addedThings, finishingOf, thingFinder, type Added, type Finishing } from "./change-hanging.js"
 
 export interface Found {
@@ -95,6 +98,8 @@ export class UndoContext {
   readonly back = new Map<string, UnitId>()
   private readonly copies = new Map<string, UnitId>()
   private copiesNow?: Map<string, Found>
+  /** Items gone past in looking things up: a record does not say how many a text is in, so no count before knows. */
+  private items = 0
   /**
    * For every unit the change copied: the copy as it was before the undo started, or null if somebody
    * has removed it since. Such a unit comes back only as its copy is now.
@@ -242,14 +247,14 @@ export class UndoContext {
       const item = this.item(id)
       if (!item || item.deleted) continue
       const seq = item.parent as Sequence
-      const items = wanted.get(seq) ?? new Map<string, Set<number>>()
+      const items = wanted.get(seq) ?? new Map<Y.Item, Set<number>>()
       wanted.set(seq, items)
-      const start = unitKey([item.id.client, item.id.clock])
-      const offsets = items.get(start) ?? new Set<number>()
-      items.set(start, offsets.add(id[1] - item.id.clock))
+      const offsets = items.get(item) ?? new Set<number>()
+      items.set(item, offsets.add(id[1] - item.id.clock))
     }
     const found = new Map<string, Found>()
-    for (const [seq, items] of wanted) collect(seq, items, found)
+    for (const [seq, items] of wanted) this.items += collect(seq, items, found)
+    if (this.items > UNDO_ITEMS) tooLarge()
     return found
   }
 
@@ -367,24 +372,35 @@ export function wordsBack(
   return doublesOf(stretchesOf(record), { doc, record, later, earlier, there })
 }
 
-/** By the first id of each item that holds one: which of its units are asked for. */
-type Wanted = Map<string, Set<number>>
+/** By the item that holds them: which of its units are asked for. */
+type Wanted = Map<Y.Item, Set<number>>
 
 /**
  * Goes along the items of `seq`, not its units: this is asked again for each piece that is put back, and a long text
- * has far more units than items.
+ * has far more units than items. As little as can be is made for each item passed. Answers with how many it passed.
  */
-function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): void {
+function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): number {
+  let attributes: Attributes = {}
   let index = 0
   let left = wanted.size
-  for (const { client, clock, value, attributes } of stretches(seq, live)) {
-    const offsets = wanted.get(unitKey([client, clock]))
+  let passed = 0
+  for (let item = seq._start; item; item = item.right) {
+    passed++
+    if (item.deleted) continue
+    if (!item.countable) {
+      if (item.content instanceof Y.ContentFormat) attributes = formatted(attributes, item.content)
+      continue
+    }
+    const offsets = wanted.get(item)
     if (offsets) {
+      const value = stretchOf(item)
+      const { client, clock } = item.id
       for (const at of offsets) {
         found.set(unitKey([client, clock + at]), { seq, index: index + at, value: value[at], attributes })
       }
-      if (!--left) return
+      if (!--left) break
     }
-    index += value.length
+    index += item.length
   }
+  return passed
 }

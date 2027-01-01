@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": { "@hundredfold/gateway-events": ["../../packages/gateway-events/src/index.ts"] }
+  },
+  "include": ["."]
+}

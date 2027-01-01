@@ -48,7 +48,8 @@ format to ask for.
 | a picture with any other address, such as a file's path, or one in a table cell | the same characters, as plain text. The gateway never opens the path |
 | a list, code or a table inside a quote or a list item | stays inside it where the editor can hold it. Otherwise the whole quote or item is kept as written, in a code block, and never split |
 | a footnote mark, maths or a tag such as `<br>` within a sentence | the same characters, as plain text, where they were |
-| the `canvas` block | cards and arrows on the canvas |
+| the `canvas` block | cards, arrows and apps on the canvas |
+| a fenced block in the language `app`, with one line that names an app | that custom app, running in the note. See "Custom apps" |
 | any other block: HTML, a footnote's text, maths, front matter | kept as it was written, in a code block. Never dropped (FR-013) |
 
 Read back, every word is there and in the same order, but not always letter for letter. Spacing between lists and a code
@@ -99,6 +100,31 @@ Each takes the one that loses nothing.
 Words that are still on their way from a page when the agent's save removes their block, or makes it again as another kind,
 are not placed by the save. That is T026 and T031.
 
+## Custom apps
+
+````text
+```app
+meal-prep
+```
+````
+
+- The line is the app's id, as `hundredfold app list` gives it. A page inside the app comes after it, as in
+  `meal-prep/freezer`. With ` panel` at the end, the app's sidebar panel is shown in place of its page.
+- To add one, add the block. To move it, move the block: it is the same app in the same size. To remove it, take the block
+  out. To open it at another page, change the line.
+- Its size is left out of the text, as a picture's is, and kept in the note. A new one is as wide as the note.
+- An app at any page but its first waits for the reader to press Start, and the reader sees which page it is.
+- Whether there is such an app is not checked. If there is none, the reader sees that.
+- Nothing of what the app shows is in the text. To read or use an app, use its own commands (`hundredfold app <id> help`).
+
+| Case | What happens |
+| --- | --- |
+| a line that is not written in this way: a web address, a name with spaces, `..`, a `?`, two lines, no line | stays code, as it was written |
+| the block inside a quote or a list item | the app, inside it, as a picture would be |
+| somebody's code in a language they called `app`, whose text could be such a line | written with the language `app code`, so that it is read back as code |
+| two blocks for the same app, one removed or moved | told apart by the page they open at, then by where they stand |
+| the agent changes the line to another app | a new app in its place, and the old one is removed |
+
 ## The canvas block
 
 If the note has cards of its own, the body ends with one block. The page itself is the card `page`.
@@ -116,7 +142,10 @@ arrow a7 -> b2: if they say yes
 - To add a card, add a line with a new name of letters and digits. The gateway places it beside what it is connected to,
   or in the first free space, and answers with its lasting name.
 - `arrow <from> -> <to>`, with `: <label>` if it has one.
-- Changing a card's text changes the card. Removing a line removes that card or arrow.
+- `app <name>: meal-prep/freezer` is a custom app standing straight on the canvas, with the same line after its name as in "Custom apps". A new
+  one is placed as a card is. Arrows can name it. A line that names another app or page changes that one: it keeps its name,
+  place, size and arrows.
+- Changing a card's text changes the card. Removing a line removes that card, app or arrow.
 - A body with no `canvas` block at all leaves the canvas as it is.
 - A line it cannot read refuses the whole save with that line's number, and nothing changes.
 - Shapes, frames and pen strokes that hold text are listed as `text <name>: ...`, and can be reworded.
@@ -127,8 +156,8 @@ arrow a7 -> b2: if they say yes
 
 The gateway compares `body` with the text that `expectedRevision` stands for, and merges only the difference. `append` adds
 at the end of the page, before the canvas block. A `canvas` block in the appended text only adds: its cards and arrows join
-the ones there, and nothing is removed. Its arrows may name cards already there. A `card` line with a name already there
-refuses the save, as a line that cannot be read does: to change a card, send `body`. So does a `text` line. An arrow that is
+the ones there, and nothing is removed. Its arrows may name cards already there. A `card` or `app` line with a name already there
+refuses the save, as a line that cannot be read does: to change a card or an app, send `body`. So does a `text` line. An arrow that is
 already there is left as one.
 
 | Case | Answer |
@@ -139,6 +168,12 @@ already there is left as one.
 | this agent was stopped in this note | 403, saying so |
 | more than 30 saves in a minute | 429, with when to try again |
 | may read but not change | 403 |
+| the save adds more than one save may, counting what was not in the text read: 500 lines, 2,000 table cells, 200 lines of the canvas block or 8,000 formatting marks, each a share of one save and the shares coming to no more than one; or more than 50 KB | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
+| a save with `body` into a long note that could not be made | 413, nothing changed, and not to be sent again. It says the note can still be added to with `append`, and to tell the person what could not be changed |
+| any other save into a long note that could not be made | 413, nothing changed, and not to be sent again |
+
+Not built: changing one passage of a note without sending the whole of it. That is what would let an agent change a note too
+long to be saved whole; until then such a note can be added to.
 
 ## Making one
 

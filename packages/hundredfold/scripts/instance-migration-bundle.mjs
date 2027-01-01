@@ -113,6 +113,8 @@ function changedFiles(repoRoot, templateRepoPath, baseRef) {
     "diff", "--name-status", "-z", "--no-renames", baseRef, "--",
     templateRepoPath,
     `:(exclude)${templateRepoPath}/migrations/**`,
+    // A skill as an instance with Notes off gets it: never an instance path of its own.
+    `:(exclude)${templateRepoPath}/notes-off/**`,
   ])
   const fields = raw.split("\0").filter(Boolean)
   if (fields.length % 2 !== 0) throw new Error("unexpected git diff output")
@@ -128,6 +130,8 @@ function changedFiles(repoRoot, templateRepoPath, baseRef) {
     "ls-files", "--others", "--exclude-standard", "-z", "--",
     templateRepoPath,
     `:(exclude)${templateRepoPath}/migrations/**`,
+    // A skill as an instance with Notes off gets it: never an instance path of its own.
+    `:(exclude)${templateRepoPath}/notes-off/**`,
   ]).split("\0").filter(Boolean)
   for (const repoPath of untracked) {
     const relative = safeRelative(path.posix.relative(templateRepoPath, repoPath))

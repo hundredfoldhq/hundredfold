@@ -151,14 +151,14 @@ Nothing shows a note until this stage is reviewed.
 - [x] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
       [screens.md](contracts/screens.md) (FR-037, FR-038, FR-039). Deleted, private and locked marks. It follows today's one
       setting (FR-026). A member sees no agent notes and no Agents filter (FR-018).
-- [ ] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
+- [x] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
       every row of the line's table, the operator not yet confirmed included; pressing it says what is not stopped; the reader
       is never shown to themselves, with the note open in two of their own windows too; an agent goes when it stops.
 - [x] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,
       FR-044). Tests: a preview never replaces a chat; one tab for each note; a stored layout holds no title; on
       `action: "gone"` the tab, the sidebar and the overview drop the title they hold in memory too, and the owner of a
       deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.
-- [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
+- [x] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
       no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
       a page with unsent words closes (FR-032). At phone width what it says about saving or a conflict has room of its own and
       never covers the title, as today's editor does. **New** comes back under the filter All once a note can be made (T024).
@@ -198,7 +198,7 @@ Nothing shows a note until this stage is reviewed.
       still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
       The notice says when part of a change could not be undone, and when text is back that somebody may have deleted since.
-- [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
+- [x] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill
       with the text in [notes-skill.md](contracts/notes-skill.md) (FR-042), with its migration. Closed departments through their own gate (FR-011).
       A read and a save wait for a sound tree as in P4.
@@ -219,6 +219,101 @@ Nothing shows a note until this stage is reviewed.
       `append` with a block only adds, refuses a `text` line, and leaves one arrow where the same one is there. The block never shows on the page as code.
 - [ ] T042 Everything on a canvas readable as text, in reading order (FR-025).
 
+## Stage 5b: custom apps in a note (US9; FR-045 to FR-052)
+
+How each part works is in plan.md, P12, and how it looks in [screens.md](contracts/screens.md), "A custom app in a note". A
+trial of all of it but the canvas line has run (research.md, section 11). It is a guide and not a base to build on.
+
+- [x] T043 [P] What a plain app, path and part are, and the line that names them, in one module of
+      `packages/gateway-events`. The gateway's check asks it for `prop:app`, `prop:path` and `prop:part`
+      (`G/notes/human/live-check.ts`), and for an app block's `width` and `height`. The whole block is judged whenever
+      its flavour, app, path, part, width or height is written. Tests: each thing the rule leaves out, sent by a page,
+      saved by code and found in a stored note; the flavour and a bad size in two updates, in either order, where the
+      second is refused; a stored note with a bad app block opens, can be written in, and the block can be removed; the
+      app id rule is the one in `W/apps/types.ts` and the gateway's own, which now ask this module, and an id that starts
+      with a hyphen is refused. Also where a press on Start is kept: the table
+      `human_note_app_starts` (data-model.md), `PUT .../app-starts`, and `appStarts` in the note's details
+      (contracts/gateway.md). Tests: each kind of chat, an app's server code and frame, and the remote connector are
+      refused; somebody who may not read the note gets the answer for one that does not exist; nobody is told of
+      another's press, the owner included; one owner's press is not another's before the operator is confirmed; a
+      copy has none; a press that crosses with taking access back leaves no row. A press is judged as it
+      is read, by how its person has the note now and since when, in one function beside `noteAccess`; nothing is added to
+      the code that changes accounts. Purging a note clears the table (`HELD` in `G/notes/human/purge.ts`). Tests: take
+      the note away, give it back, and the app waits for Start again: deleted and restored, a share taken back or left,
+      and an account removed. For the operator's notes, with two owner accounts and a paired browser: confirmed, handed
+      over, handed back, recovered, unset, and an owner made a board member and an owner again while nobody is
+      confirmed. An owner the note is also shared with keeps their press, as does a disabled account that is enabled
+      again, in its own and shared notes.
+- [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by
+      the table in P12, "The frame, in a browser", and the fonts for a page with no origin. The app's frame stands in
+      the holder. The frame's two files are in the web build, the npm package and `pnpm dev`, and the service worker
+      does not fetch them at start. No referrer, the dashboard's styles alone and no events about people's notes are
+      done, with their tests; the list of `<html>` attributes is not. For a frame in a note, all of P12, "What is
+      different for a frame in a note", with the messages `leave` and `gone`. Who has the keyboard (FR-049) is settled
+      for every frame in `person.ts`, and is made to hold for one in a holder and beside the editor. It can be two pull
+      requests: the page, its policy and the holder, then the keyboard. Each
+      row and each rule is a test in Chromium, Firefox and WebKit, with a test app that does not keep to the rules:
+      - it finds no referrer, no style, attribute or event of a note, and nothing of the page around it, and cannot
+        fetch;
+      - nothing it asks for draws it or another app in the page;
+      - no other site is asked for anything, and the frame is taken down when its page goes, and not when its block is
+        moved or it reloads itself;
+      - a web link opens a new tab, and the note is still there;
+      - a page that comes to stand where the app's was is given nothing, whatever it says of itself;
+      - what is typed in the note arrives in the note, as an app beside it starts and later, with the pointer over the
+        app; one press on the page gives the app the keyboard;
+      - a line is indented with Tab, the app takes the keyboard at that moment, and what is typed next is in the note;
+      - Escape twice comes out of an app that stops every key;
+      - the page is always served with its policy, however its address is written, and its script runs nothing in a page that has an origin, each tested
+        without the other; the policy is right behind a proxy with `https`, and one that changes the `Host`;
+      - a frame that is never ready ends in the box within 10 seconds.
+      An app in a tab of its own still shows other sites in frames, and file and document previews still open. The
+      installed apps' own frame tests still pass, and `docs/internals/app-frames.md` no longer says that the web UI is
+      unchanged.
+- [ ] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
+      [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033, T041 and T043. An app straight
+      on the canvas counts for `has_canvas`. `GET /api/human-notes/:id` gives the sizes, which come back from the helper
+      with the text, in its `markdown` read (`G/notes/human/helper-works.ts`). Tests: saved back unchanged,
+      nothing changes; a move keeps the block and its size; a removal, a move and a new size are undone exactly; random
+      rounds with apps among the blocks; a canvas line changed to another app keeps its name, place, size and arrows; an
+      appended `app` line with a name already there refuses the save; a block with no path or part is read as P12 says;
+      one whose app, path or part is not plain is in neither the text nor the sizes, and is still in the note after a save.
+- [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
+      canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where
+      it was in the app. After T031, T040 and T043. No patch to the editor. An app on the page is stored
+      with `xywh` `[0,0,0,0]`, one put in from the sidebar or the menu and one dragged back from the canvas alike. Test: one
+      whose place in the page is lost is put back on the page by the gateway's repair. A pasted block whose app, path,
+      part or size is not plain is left out before it is in the document. A resize is one step to undo and is sent as one action: it
+      has to be written in a transaction of the editor's store, or the history never hears of it. What is copied as text
+      is its Markdown. A new block is written with its app in one transaction, so nobody sees one without. A test each: on the canvas the first press selects and the second uses; in use it is in front of
+      everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and
+      with a shape; it is never smaller than 240 by 160. Also: what is typed in an app changes nothing in the note, on
+      the canvas too, where single letters pick tools; the editor's own handle moves it; the drag's picture of it runs
+      no second app; a read-only note offers no edge and no menu; a size far outside the limits, or that is no number,
+      is drawn within them; a pasted block that is not plain is left out, and the rest of the paste is there.
+- [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
+      running" table, Start, and which apps run (FR-048, FR-051). After T043 to T046. The bar's class names are none of
+      the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
+      each row of the table; the name shows at the smallest size, and while it is in use; an app that was started starts
+      by itself in a second browser of the same person, and waits at another path, in a copy and for somebody else;
+      **Always open here** counts as a press and a pasted block does not, and it is not offered at an address a block
+      may not hold; nothing of it is in the browser's storage, and a press the gateway could not keep still starts the
+      app; twelve apps scrolled past, never more than four running; the one in use is never stopped; a board member sees
+      no name.
+- [ ] T048 Putting one in: the drag from the sidebar onto the page and the canvas, the edges that still split the pane,
+      and the `/` menu (`W/routes/chat/layout/use-split-grid-add.ts`). After T047, which says which apps there are.
+      Tests: a drop between two lines, on an empty note, on the canvas when it is zoomed, at each edge, on the tabs, on
+      a note that can only be read, and on a chat's composer as before; an app dragged from the page out onto the
+      canvas, and undone.
+- [ ] T049 The whole of it: US9 from start to end with two browsers and an agent; SC-013 and SC-014; on a real phone and
+      in the desktop app on Linux, and the box in the Mac and Windows apps. Its parts of T070, T071 and T072.
+      `docs/apps.md` and `docs/notes.md` say how to put an app in a note, that it starts again when moved, what an app
+      cannot do in a frame, in a note as in the Linux and phone apps, and that sharing a note shows which apps are in
+      it. `docs/notes.md` also says: "A custom app that is turned on can do whatever the person using it can. It can
+      follow every chat they can open as it is written, and that includes a chat that has just read one of your notes."
+      The `create-app` skill says that an app's page may be drawn as small as 240 by 120: the smallest block, less its
+      bar.
+
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
 
 - [ ] T050 [P] The index, Notes search, the command palette, and `people:` for agents. A result opens at its block. The
@@ -233,10 +328,15 @@ Nothing shows a note until this stage is reviewed.
 
 ## Stage 7: other people (US7)
 
-- [ ] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too.
+- [ ] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too. For a note that holds custom
+      apps, one line more: "They will be able to tell which apps are in it."
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
 - [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
+      Each of these, and confirming the operator, tells open pages of the notes it touches, so that the line under the title
+      and the sidebar are right at once in both directions: who has lost a note, and who can read it now. It goes by the one
+      watch of account changes there is (`G/accounts/board-members.ts`), not a second. Removing an account also deletes its
+      presses on Start (`human_note_app_starts`, FR-048).
 - [ ] T063 The remote connector: its person's notes, and the private notice. Tests: a reply that carries a member's words closes
       notes to it, and an hour later they open again; a chat it started within that hour stays closed; a second reply starts
       the hour again (FR-031).
@@ -271,4 +371,4 @@ Nothing shows a note until this stage is reviewed.
 ## Order
 
 Stage 1 first, except that stage 2 needs nothing from it. Stage 3 waits for T001, and can run beside stage 2; T022 and T024 wait for T013, and T022 for T026. Stage 4 needs both. Stages 5, 6 and 7
-need stage 4 and not each other. Stage 8 is last, and T070 is started in stage 2 and grows with each stage.
+need stage 4 and not each other. Stage 5b comes straight after stage 5 and is in the first release. T043 and T044 need nothing and can be done at any time. Stage 8 is last, and T070 is started in stage 2 and grows with each stage.

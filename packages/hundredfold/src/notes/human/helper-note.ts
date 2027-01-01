@@ -14,7 +14,7 @@ import { applyUpdate } from "./live-apply.js"
 import {
   decodeBounded, isPiecemeal, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters, type Decoded,
 } from "./live-bounds.js"
-import { addedIsSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } from "./live-check.js"
+import { addedIsSound, appsAreSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } from "./live-check.js"
 import type { AfterUpdate, Aftermath, Author, Recorded, Refusal, Unplaced, Written } from "./live-types.js"
 import { searchText, type SearchText } from "./live-words.js"
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
@@ -177,16 +177,23 @@ interface Integrated {
 }
 
 /**
- * Applies an update that needs nothing more, and says what became of it. `seen` is given each transaction whose
- * additions are sound, before Yjs drops what it deleted.
+ * Applies an update that needs nothing more, and says what became of it. `page`: a page sent it, which is asked about
+ * custom apps as well. `seen` is given each transaction whose additions are sound, before Yjs drops what it deleted.
  */
-function integrate(doc: Y.Doc, update: Uint8Array, decoded: Decoded, seen?: (tr: Y.Transaction) => void): Integrated {
+function integrate(
+  doc: Y.Doc,
+  update: Uint8Array,
+  decoded: Decoded,
+  page: boolean,
+  seen?: (tr: Y.Transaction) => void,
+): Integrated {
   const items = sizeOf(decoded)
   const applied: Integrated = { made: [], added: [], grown: 0, items, tree: false }
   // Yjs may follow an update with a transaction of its own, to tidy formatting: all of them count as this one.
   const check = (tr: Y.Transaction): void => {
     if (applied.problem) return
-    if (!addedIsSound(tr.doc, tr.beforeState, tr.afterState)) {
+    const { doc: to, beforeState, afterState } = tr
+    if (!addedIsSound(to, beforeState, afterState) || (page && !appsAreSound(to, beforeState, afterState))) {
       applied.problem = "id"
       return
     }
@@ -344,7 +351,7 @@ export class NoteDoc {
     // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
     const applied = source.partOf
       ? this.integratePart(update, decoded, source.partOf)
-      : this.integrateRecorded(update, decoded, late, fit === "new" && marked)
+      : this.integrateRecorded(update, decoded, { late, marked: fit === "new" && marked, page: !source.code })
     return this.settle(applied, source, writers, late)
   }
 
@@ -379,10 +386,14 @@ export class NoteDoc {
    * the page's mark, and what it took out unseen is asked before the recorder has it. A fault in either gives up the
    * step for late words, never the update.
    */
-  private integrateRecorded(update: Uint8Array, decoded: Decoded, late: Late | undefined, marked: boolean): Integrated {
-    if (!late) return integrate(this.doc, update, decoded)
+  private integrateRecorded(
+    update: Uint8Array,
+    decoded: Decoded,
+    { late, marked, page }: { late: Late | undefined; marked: boolean; page: boolean },
+  ): Integrated {
+    if (!late) return integrate(this.doc, update, decoded, page)
     let first = true
-    return integrate(this.doc, update, decoded, (tr) => {
+    return integrate(this.doc, update, decoded, page, (tr) => {
       const own = first
       first = false
       if (late.failed) return
@@ -402,7 +413,7 @@ export class NoteDoc {
    */
   private integratePart(update: Uint8Array, decoded: Decoded, { late, copied }: NonNullable<Source["partOf"]>): Integrated {
     let first = true
-    return integrate(this.doc, update, decoded, (tr) => {
+    return integrate(this.doc, update, decoded, false, (tr) => {
       const options: RecordOptions = { copied: first ? copied : [] }
       first = false
       if (late.failed) return

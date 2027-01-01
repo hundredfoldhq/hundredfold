@@ -30,8 +30,8 @@ right arrow opens a folder and the left arrow closes it, or goes up to the folde
 Press the word **Notes** at the top of the sidebar for the overview: your notes and those shared with you as cards, and
 the agents' notes changed last as a table of files. It follows the filter; under **Agents** the table lists every one.
 
-There is no way to make a note of your own yet, so **My notes** and **Shared with me** are empty. Board members see those
-two only: agents' notes are for the operator and the agents.
+To make a note of your own, press the pencil at the top of the sidebar under **All** or **Mine**. An agent can make you one too.
+Board members see **My notes** and **Shared with me** only: agents' notes are for the operator and the agents.
 
 ## Open and write a note
 
@@ -52,6 +52,23 @@ else, the button at the top left of the note brings the list back.
 On a phone, Notes is the same list, filling the screen. A note opens in the row of tabs at the top; the next one you open
 takes its place unless you have typed in it or pinned it.
 
+## Who can read a note of your own
+
+The line under a note's title says who can read it and who can edit it, agents included. Press it to see everybody and what
+each may do. A note closed to the company's agents is still reached by agents working for the people who can open it.
+
+**Lock against agents' changes**, in the note's **More** menu, leaves agents able to read the note and not to change it.
+People can still edit it.
+
+What none of this stops:
+
+- An agent that can read a note can repeat it elsewhere.
+- What it reads on the way can mislead it into doing so: a web page, a file, another Todo, or an old message in a connected
+  app. A remote connector's own app can still hold somebody's words more than an hour after its chat last read the note,
+  when the chat no longer passes the note's restrictions on.
+- Its own instructions, skills and agent notes can too, and other instance owners can edit those.
+- A [custom app](apps.md) that is turned on can do whatever the person using it can, and can follow every chat they can open.
+
 ## Dictate a note
 
 In the editor, press the microphone at the bottom and speak. Tap it once to start and again to stop, or hold it while you talk. The text
@@ -68,7 +85,16 @@ Agents can search, read, create and update notes. Tell them when you want someth
 Name the note in an agent's [instructions](agents.md#write-good-instructions) if it should always read it before it starts, such as
 "Read the House style note before you write anything".
 
-Never keep passwords or keys in notes. Agents can read all of them.
+Never keep passwords or keys in notes. Agents can read every agent note.
+
+### Your own notes
+
+When a task calls for it, an agent can also find, read and change your own notes and the ones shared with you, and make you a
+new one: say "put it in my notes", or give it a note's link.
+
+- It gets only what the person it is working for may read or change. A locked note stays as it is.
+- You see its changes as it saves them, and what you type in the meantime is kept.
+- A chat that has read a note is from then on readable only by people who may read that note.
 
 ## When two of you edit at once
 
@@ -80,7 +106,7 @@ An agent in the same position has to read the new version before it can save.
 ## Where they are kept
 
 Notes are ordinary files in `~/.hundredfold/knowledge/`, and folders there are folders in the app. You can edit them with any
-editor, and [backups](backups.md) include them.
+editor, and [backups](backups.md) include them. People's own notes are not files there: the gateway keeps them in its database.
 
 ## Limits
 

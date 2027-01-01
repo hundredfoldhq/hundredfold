@@ -3,7 +3,7 @@
  * note. The caller owns that document and it outlives the editor; everything else here is made for one mount
  * and dropped with it.
  */
-import { MemoryBlobSource, BlobEngine } from '@blocksuite/affine/sync'
+import { MemoryBlobSource, BlobEngine, type BlobSource } from '@blocksuite/affine/sync'
 import {
   AwarenessStore,
   nanoid,
@@ -119,7 +119,7 @@ function noteDoc({ note, workspace, awarenessStore, storeExtensions }: DocParts)
   return doc
 }
 
-export function openWorkspace(note: Y.Doc, storeExtensions: ExtensionType[]) {
+export function openWorkspace(note: Y.Doc, storeExtensions: ExtensionType[], files: BlobSource = filesOf(note)) {
   const root = new Y.Doc()
   // Who else is here. It is given a document of its own with the note's client id, because it listens on its
   // document and `destroy` does not stop that: on the note itself, every mount would leave a listener behind.
@@ -127,7 +127,7 @@ export function openWorkspace(note: Y.Doc, storeExtensions: ExtensionType[]) {
   presence.clientID = note.clientID
   const awareness = new Awareness(presence)
   const awarenessStore = new AwarenessStore(awareness)
-  const blobSync = new BlobEngine(filesOf(note), [], new NoopLogger())
+  const blobSync = new BlobEngine(files, [], new NoopLogger())
 
   const docs = new Map<string, Doc>()
   const workspace = noteWorkspace(root, blobSync, docs)

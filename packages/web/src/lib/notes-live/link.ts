@@ -53,6 +53,11 @@ export interface LinkOptions {
    * given once.
    */
   onAdrift(words: string[]): void
+  /**
+   * The link is about to gather its words, or stop taking them: whoever writes to the document writes now what they are
+   * still composing.
+   */
+  onEnding?(): void
   /** The same, as the gateway hands them back. */
   onUnplaced?(items: NoteUnplaced[]): void
 }
@@ -298,13 +303,20 @@ class Link implements NoteLink {
     if (this.document !== undefined && this.document !== document) return this.end('replaced')
     this.document = document
     this.socket!.send(this.syncFrame((to) => syncProtocol.writeSyncStep1(to, this.options.doc)))
+    if (!edit && this.state.edit !== false) this.finishWriting()
     this.update({ you, edit })
+  }
+
+  /** Before this page's writing stops counting, what is still being composed is written and kept. */
+  private finishWriting(): void {
+    this.options.onEnding?.()
+    this.settle()
   }
 
   /** What was typed just now goes first: the gateway refuses it if it must, and says so. */
   private access(edit: boolean): void {
     const was = this.state.edit
-    if (!edit) this.settle()
+    if (!edit) this.finishWriting()
     this.update({ edit })
     // What was written while it could only read was never sent, and what is typed next builds on it. A new connection
     // brings the gateway up to date first.
@@ -331,6 +343,7 @@ class Link implements NoteLink {
   /* ── The end, and telling the page ──────────────────────────────────────── */
 
   private end(why: LinkEnd): void {
+    this.options.onEnding?.()
     const words = this.unconfirmed()
     this.stop()
     this.update({ status: 'ended', end: why, people: [] })

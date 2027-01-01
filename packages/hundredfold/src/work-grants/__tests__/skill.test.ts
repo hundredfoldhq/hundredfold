@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncTemplateSkills } from "../../migrations/sync-template-skills.js";
 import { generateStageFileSet, STAGE_SKILLS_DIR } from "../../gateway/department-stage/file-set.js";
-import { followWorkGrantsSwitch } from "../follow-switch.js";
+import { followSkillSwitches } from "../../gateway/follow-skill-switches.js";
 import { isShippedSkill } from "../../gateway/shipped-skills.js";
 import { setWorkGrantsSwitch, withWorkGrantsSkill, WORK_GRANTS_SKILL } from "../skill.js";
 import { syncShippedSkills } from "../../migrations/sync-on-boot.js";
@@ -64,18 +64,21 @@ describe("the work-grants skill", () => {
   });
 
   it("follows the switch at a config reload, and only when it moves", () => {
-    followWorkGrantsSwitch({}, { workGrants: { enabled: false } });
-    followWorkGrantsSwitch({ workGrants: { enabled: true } }, { workGrants: { enabled: true, wrap: false } });
+    followSkillSwitches({}, { workGrants: { enabled: false } });
+    followSkillSwitches({ workGrants: { enabled: true } }, { workGrants: { enabled: true, wrap: false } });
+    followSkillSwitches({}, { gateway: { notesEnabled: true } });
     expect(syncShippedSkills).not.toHaveBeenCalled();
-    followWorkGrantsSwitch({}, { workGrants: { enabled: true } });
-    followWorkGrantsSwitch({ workGrants: { enabled: true } }, {});
-    expect(syncShippedSkills).toHaveBeenCalledTimes(2);
-    expect(syncSkillSymlinks).toHaveBeenCalledTimes(2);
+    followSkillSwitches({}, { workGrants: { enabled: true } });
+    followSkillSwitches({ workGrants: { enabled: true } }, {});
+    followSkillSwitches({}, { gateway: { notesEnabled: false } });
+    followSkillSwitches({ gateway: { notesEnabled: false } }, {});
+    expect(syncShippedSkills).toHaveBeenCalledTimes(4);
+    expect(syncSkillSymlinks).toHaveBeenCalledTimes(4);
   });
 
   it("does not let a skill it cannot write stop the reload", () => {
     vi.mocked(syncShippedSkills).mockImplementationOnce(() => { throw new Error("read-only file system"); });
-    expect(() => followWorkGrantsSwitch({}, { workGrants: { enabled: true } })).not.toThrow();
+    expect(() => followSkillSwitches({}, { workGrants: { enabled: true } })).not.toThrow();
   });
 
   it("counts as shipped, so that it cannot be edited or removed, only while the feature is on", () => {

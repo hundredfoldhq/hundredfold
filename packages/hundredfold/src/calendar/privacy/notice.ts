@@ -37,6 +37,9 @@ export function routeNotice(db: DatabaseType, content: CarriedContent, viewer?: 
     : {};
 }
 
+/** What a reply that gives out something of a person's note carries, as a route's own notice does. */
+export const noteNotice = (): RouteNotice => ({ [PRIVATE_NOTICE_KEY]: NOTE_NOTICE });
+
 /** What a person's own employee is told of its person's board, which is not what anyone else is told of a private one (rule 8). */
 const OWN_BOARD_NOTICE = (board: string): string =>
   `PRIVATE BOARD "${board}": this is the personal board of the person you work for, and you are their own agent. `

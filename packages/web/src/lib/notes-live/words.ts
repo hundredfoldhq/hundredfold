@@ -98,6 +98,8 @@ export class Words {
   private written: Omit<Plain, 'entry'>[] = []
   private inserted: Run[] = []
   private deleted: Run[] = []
+  /** Blocks this page removed since the last `settle`: their captions and names were taken out on purpose. */
+  private removed = new Set<string>()
   /** Texts made since the last `settle`. */
   private made = new Set<Y.AbstractType<unknown>>()
   readonly gateway = new GatewayNote()
@@ -126,7 +128,16 @@ export class Words {
   }
 
   private arrived(blocks: Y.Map<Y.Map<unknown>>, keys: ReadonlySet<string | null>): void {
-    for (const id of keys) if (id && blocks.has(id)) this.note(id, blocks.get(id)!, PLAIN_WORDS)
+    for (const id of keys) {
+      if (!id) continue
+      if (blocks.has(id)) this.note(id, blocks.get(id)!, PLAIN_WORDS)
+      else this.forgetPlain(id)
+    }
+  }
+
+  private forgetPlain(block: string): void {
+    this.written = this.written.filter((one) => one.block !== block)
+    this.removed.add(block)
   }
 
   private note(block: string, map: Y.Map<unknown>, keys: readonly string[]): void {
@@ -142,11 +153,13 @@ export class Words {
     const moved = mover(this.deleted, (id) => this.open.has(id), (run) => this.made.has(run.parent))
     for (const run of this.inserted) this.put(run, moved(run), entry)
     for (const run of this.deleted) for (const { id } of run.chars) this.open.delete(id)
+    for (const [at, one] of this.plain) if (this.removed.has(one.block)) this.plain.delete(at)
     for (const one of this.written) this.plain.set(`${one.block} ${one.key}`, { ...one, entry })
     this.inserted = []
     this.deleted = []
     this.written = []
     this.made.clear()
+    this.removed.clear()
   }
 
   /** `from` is where the end of the run was moved from, if anywhere. */
@@ -163,7 +176,8 @@ export class Words {
 
   /**
    * The gateway says everything kept up to `entry` is in the database, and `updates` are those. Answers with the
-   * captions and names among them that the note does not hold.
+   * captions and names among them that the note does not hold. One that was in the note and has since been replaced by
+   * somebody else looks the same from here, and is offered too: once too often rather than lost.
    */
   confirmed(entry: number, updates: Uint8Array[]): string[] {
     this.gateway.saved(updates)
@@ -197,6 +211,7 @@ export class Words {
     this.deleted = []
     this.written = []
     this.made.clear()
+    this.removed.clear()
     this.gateway.destroy()
   }
 }
