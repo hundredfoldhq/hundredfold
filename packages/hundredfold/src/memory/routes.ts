@@ -144,10 +144,11 @@ function mustHaveMemory(call: MemoryCall, route: MemoryRoute): void {
 /**
  * A note has no store of its own, and every store has readers who may not read it, so a chat that has read one saves
  * nothing (specs/025-notes-canvas, FR-032). Anything that is not a read is a save, so a route added later is held too.
+ * No line in Activity: a store's readers see those, and this one would tell them that the chat has read a note.
  */
 function mustNotSaveANote(call: MemoryCall, route: MemoryRoute, sessionId: string): void {
   if (route.method === "GET" || route.kind === "recall" || notesHandedOn(call.db, sessionId).length === 0) return;
-  throw forbidden("private_mark", NOTE_MARKED, call.id ? aboutEntry(call) : {});
+  throw new Refused(403, "private_mark", NOTE_MARKED);
 }
 
 async function answer(call: MemoryCall, route: MemoryRoute): Promise<void> {

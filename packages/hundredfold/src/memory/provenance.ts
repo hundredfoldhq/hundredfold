@@ -7,7 +7,7 @@ import { ownChatOf } from "../accounts/member-chat-access.js";
 import { memberWho, Viewer } from "../accounts/member-serialise.js";
 import { ownerVisibility } from "../accounts/member-visibility.js";
 import { isActiveOwner } from "../calendar/operator-mode.js";
-import { boardsOfSession } from "../calendar/privacy/marks.js";
+import { boardsOfSession, markedNotes } from "../calendar/privacy/marks.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
@@ -60,8 +60,8 @@ function memberViewer(db: Database, userId: string): ProvenanceViewer {
 
 /**
  * A session is shown nothing on a private board, member of it or not: a private board is closed to memory until private
- * stores are built (plan M14), and naming one of its Todos to a session would mark that session. A scoped session is
- * held to its department besides.
+ * stores are built (plan M14), and naming one of its Todos to a session would mark that session. Nor a chat that has
+ * read a note: its title may hold the note's words. A scoped session is held to its department besides.
  */
 function sessionViewer(db: Database, session: Session): ProvenanceViewer {
   const scoped = sessionScopeDepartment(session);
@@ -77,7 +77,8 @@ function sessionViewer(db: Database, session: Session): ProvenanceViewer {
     },
     seesSession: (id) => {
       const target = getSession(id);
-      return !!target && boardsOfSession(db, id).length === 0 && inReach(target) && mayNameSession(visibility, id);
+      const carries = !!target && (boardsOfSession(db, id).length > 0 || markedNotes(db, [id]).length > 0);
+      return !!target && !carries && inReach(target) && mayNameSession(visibility, id);
     },
     seesBoard: (department) => !isStoreClosed(db, boardStore(department)) && inScope(department) && visibility.mayNameBoard(department),
     toldAs: (identity) => identity,

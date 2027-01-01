@@ -143,6 +143,19 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       expect(await status(`/api/sessions/${id}`, id)).toBe(200);
     });
 
+    it("follows the note's rules in the notice on a reply", async () => {
+      const told = async (note: string, from: string) => {
+        const reply = await call("POST", `/api/sessions/${marked(note, { parent: from })}/stop`, {}, asSession(from));
+        expect(reply.status).toBe(200);
+        return reply.body.privateNotice ?? "";
+      };
+      expect(await told(makeNote(db, { owner: OTHER }), chat({ employee: "lead" }))).not.toContain("PRIVATE NOTE");
+      // One that may read it, and one already marked with it though it may not.
+      expect(await told(makeNote(db), chatOf("@operator", { employee: "lead" }))).toContain("PRIVATE NOTE");
+      const theirs = makeNote(db, { owner: OTHER });
+      expect(await told(theirs, marked(theirs, { employee: "lead" }))).toContain("PRIVATE NOTE");
+    });
+
     it("says so on a reply that carries it, and never the note's title", async () => {
       const note = makeNote(db, { title: "Heron merger" });
       const reply = await call("GET", `/api/sessions/${marked(note)}`, undefined, asSession(chatOf("@operator")));

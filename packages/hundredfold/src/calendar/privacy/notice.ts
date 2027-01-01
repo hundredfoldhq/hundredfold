@@ -5,7 +5,7 @@ import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { operatorMode } from "../operator-mode.js";
-import { boardsOfSession, markedBoards, ownPersonalBoardOf, recordMarks } from "./marks.js";
+import { boardsOfSession, markedBoards, markedNotes, ownPersonalBoardOf, recordMarks } from "./marks.js";
 import { employeeStanding, memberEmployeePerson } from "./personal-employees.js";
 import { personSlots, Visibility, type Reader } from "./readable.js";
 import { runOwner } from "./run-sessions.js";
@@ -68,14 +68,27 @@ const NOTE_NOTICE =
  */
 function toldBoards(db: DatabaseType, boards: string[], viewer: string | undefined): string[] {
   if (viewer === undefined || boards.length === 0) return boards;
+  const { visibility, run } = asTold(db, viewer);
+  const held = new Set(run ? [] : [...boardsOfSession(db, viewer), ...markedBoards(db, [viewer])]);
+  return boards.filter((board) => held.has(board) || visibility.canReadBoard(board));
+}
+
+/** The notes a viewer may be told are carried (specs/025-notes-canvas, FR-032), by the same rule as the boards. */
+function toldNotes(db: DatabaseType, notes: string[], viewer: string | undefined): string[] {
+  if (viewer === undefined || notes.length === 0) return notes;
+  const { visibility, run } = asTold(db, viewer);
+  const held = new Set(run ? [] : markedNotes(db, [viewer]));
+  return notes.filter((note) => held.has(note) || visibility.canReadNote(note));
+}
+
+/** Who is told when a session is: the session itself, or for a scheduler run its calendar's owner. */
+function asTold(db: DatabaseType, viewer: string): { visibility: Visibility; run: boolean } {
   const owner = runOwner(db, viewer);
   // A plain `Visibility` serves a member too: member-visibility.ts answers the same about boards, and its subclass cannot
   // be loaded from here, since the modules `Visibility` loads import this one back.
   const reader: Reader = owner === undefined ? { kind: "session", sessionId: viewer, employee: employeeOf(db, viewer) }
     : { kind: "person", slots: personSlots(db, memberIdOf(owner)) };
-  const visibility = new Visibility(db, reader);
-  const held = new Set(owner === undefined ? [...boardsOfSession(db, viewer), ...markedBoards(db, [viewer])] : []);
-  return boards.filter((board) => held.has(board) || visibility.canReadBoard(board));
+  return { visibility: new Visibility(db, reader), run: owner !== undefined };
 }
 
 function employeeOf(db: DatabaseType, sessionId: string): string | null {
@@ -83,12 +96,12 @@ function employeeOf(db: DatabaseType, sessionId: string): string | null {
 }
 
 /**
- * The notice for this content, or undefined when there is no private board to tell of. `viewer` is the session that is told:
- * it is told only of the boards it may be told of (`toldBoards`), a person's own employee is told of its own board that
+ * The notice for this content, or undefined when there is nothing private to tell of. `viewer` is the session that is told:
+ * it is told only of the boards and notes it may be told of (`toldBoards`, `toldNotes`), a person's own employee is told of its own board that
  * it is its person's to speak of (call C84), and of any other private board as everyone is.
  */
 export function privateNotice(db: DatabaseType, content: CarriedContent, viewer?: string): string | undefined {
-  const notices = [boardNotice(db, content, viewer), notesCarried(db, content).length > 0 ? NOTE_NOTICE : undefined];
+  const notices = [boardNotice(db, content, viewer), toldNotes(db, notesCarried(db, content), viewer).length > 0 ? NOTE_NOTICE : undefined];
   return notices.filter((text): text is string => text !== undefined).join(" ") || undefined;
 }
 

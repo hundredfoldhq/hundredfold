@@ -36,12 +36,24 @@ describe("a chat that has read a note", () => {
       expect({ url, status: reply.status, code: reply.body.code }).toEqual({ url, status: 403, code: "private_mark" });
     }
     expect(entries()).toEqual(before);
-    expect(JSON.stringify(w.refusals())).not.toContain("words from the note");
+    // No line in Activity either, which a store's readers would see.
+    expect(w.refusals()).toEqual([]);
 
     const recalled = await w.as(chat.id, "POST", "/api/memory/recall", { query: "harbour" });
     expect(recalled.status, recalled.text).toBe(200);
     expect(recalled.body.entries.map((entry: { id: string }) => entry.id)).toEqual([id]);
     expect((await w.as(chat.id, "GET", `/api/memory/entries/${id}`)).status).toBe(200);
+  });
+
+  it("gives an entry's source by the note's rules", async () => {
+    const chat = w.session("support-agent");
+    const child = w.session("support-agent", { parentSessionId: chat.id });
+    const id = await w.write(chat.id, "the harbour opens at nine");
+    w.h.db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run("words from the note", chat.id);
+    const told = async () => (await w.as(child.id, "GET", `/api/memory/entries/${id}`)).body.entry;
+    expect(await told()).toMatchObject({ sessionId: chat.id, sessionTitle: "words from the note" });
+    markNote(w.h.db, chat.id, makeNote(w.h.db, { owner: "user:somebody-else" }));
+    expect(await told()).toMatchObject({ sessionId: null, sessionTitle: null });
   });
 
   it("closes no other chat's memory", async () => {
