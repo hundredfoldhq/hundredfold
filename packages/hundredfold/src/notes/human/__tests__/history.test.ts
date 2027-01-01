@@ -673,6 +673,31 @@ describe("an undo that has been done", () => {
     expect(await note.undo(typed.id, PERSON, yes)).toMatchObject({ changeId: null })
     expect(edits(note).map((each) => [each.id, each.undoneBy])).toEqual([[typed.id, null], [erased.id, null]])
   })
+
+  it("brings nothing back that is in the note again, as the same version restored twice leaves it", async () => {
+    const { note, page } = await fresh()
+    const mine = joined(note, page)
+    await say(note, page, type("one two"))
+    await mine.leave()
+    await pass(11 * MINUTE)
+    const second = joined(note, page)
+    await say(note, page, erase(3, 4))
+    await second.leave()
+    const version = note.versions(yes)!.at(-1)!
+    await note.restore(version.id, PERSON, yes)
+    // These words have the ids the first restore gave them, which only that restore's record says are the old ones.
+    const back = await Page.open(note)
+    const leaving = joined(note, back)
+    await say(note, back, erase(3, 4))
+    await leaving.leave()
+    const again = edits(note).at(-1)!
+    expect(again.kind).toBe("edit")
+    await note.restore(version.id, PERSON, yes)
+    expect(await words(note)).toBe("one two")
+
+    expect(await note.undo(again.id, PERSON, yes)).toMatchObject({ changeId: null, left: [] })
+    expect(await words(note)).toBe("one two")
+  })
 })
 
 describe("when something fails", () => {

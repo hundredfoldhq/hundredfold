@@ -35,6 +35,8 @@
  *   which, so an undo is given the records made after it and follows them. A character the change copied
  *   comes back only if its copy is still there, so what others deleted from the copy stays deleted. The copy
  *   goes only once the original is back: if its old home is gone, the text stays where it is.
+ * - Text the change took out that is in the note again, as a restore or an undo leaves it, is not brought back a
+ *   second time, and the rest goes in around it. A change with any such text is not put back exactly.
  * - Text the change took out of a block and ended by putting back into it, as a split and a join do, has not
  *   moved: it is neither brought back nor taken out, and whoever moved it since keeps it where they put it.
  * - A text the change replaced with another goes back while the new one is as the change left it, in its words
@@ -206,10 +208,9 @@ function putBack(doc: Y.Doc, plan: PutBack, origin: object): Undone {
 }
 
 /** The second way: by the rules above, leaving what others have done since. */
-function carefully(doc: Y.Doc, record: ChangeRecord, later: readonly ChangeRecord[], origin: object): Undone {
+function carefully(doc: Y.Doc, context: UndoContext, origin: object): Undone {
   // A tree that is already broken may be halfway through a change of kind, which is not for an undo to judge.
   const sound = findBreaks(doc).length === 0
-  const context = new UndoContext(doc, record, later)
   // An undo knows what it copies, so nothing is read off the text it writes.
   const stated: Stated = { copies: [], replaced: context.swapped }
   const undone = recorded(doc, origin, stated, () => {
@@ -223,10 +224,13 @@ function carefully(doc: Y.Doc, record: ChangeRecord, later: readonly ChangeRecor
   return { record: inverse, left: context.left, exact: false }
 }
 
+/** What a record says was copied. Its trace says the same. */
+export type Copied = Pick<ChangeRecord, "copies" | "carried">
+
 /**
  * Undoes `record` in one transaction with `origin`, then repairs the tree if it was sound before. `later` is
  * every record made to the document since, oldest first: changes, undos, restores, repairs and a change still
- * being made.
+ * being made. `earlier` is what was copied before it, by which words that are in the note again are known.
  * Must not be called from inside a transaction, or from a listener or observer of one.
  */
 export function undoChange(
@@ -234,11 +238,14 @@ export function undoChange(
   record: ChangeRecord,
   later: readonly ChangeRecord[],
   origin: object,
+  earlier: readonly Copied[] = [],
 ): Undone {
   // While one is being told of, the undo's own would be queued behind it, and its record left empty.
   if (doc._transaction || doc._transactionCleanups.length) {
     throw new Error("A change cannot be undone from inside a transaction, or from a listener to one")
   }
   const plan = planPutBack(doc, record, later)
-  return plan ? putBack(doc, plan, origin) : carefully(doc, record, later, origin)
+  const context = new UndoContext(doc, record, later, earlier)
+  // What was taken out may be in the note again by another way, which putting back exactly would not see.
+  return plan && !context.standing.size ? putBack(doc, plan, origin) : carefully(doc, context, origin)
 }

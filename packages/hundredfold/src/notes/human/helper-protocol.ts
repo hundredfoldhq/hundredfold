@@ -70,9 +70,9 @@ export type ToHelper = { note: string } & (
   | { kind: "close"; changes: string[] }
   /**
    * Takes a change back: its records, the newest first, and every other record made since the first of them, the oldest
-   * first.
+   * first. `earlier` is the traces of those made before.
    */
-  | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; words: boolean }
+  | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; earlier: Uint8Array[]; words: boolean }
   /** Makes the note hold what a kept version held. */
   | { kind: "restore"; by: Author; state: Uint8Array; parts?: number[]; words: boolean }
   /** Takes out formatting that marks nothing. */

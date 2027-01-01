@@ -15,19 +15,28 @@ export interface Undone {
   exact: boolean
 }
 
+interface Records {
+  target: readonly Uint8Array[]
+  later: readonly Uint8Array[]
+  earlier: readonly Uint8Array[]
+}
+
 const read = (records: readonly Uint8Array[]): ChangeRecord[] => records.flatMap((data) => unpack(data) ?? [])
 
 /**
  * `target` is the change's records, the newest first: more than one where it was left by a stop as what each of its updates
- * did. `later` is every other record made since the first of them. A change one of whose records cannot be read is not
- * undone at all. Where the taking back itself gives up, the note has not been touched: it is refused as `large`.
+ * did. `later` is every other record made since the first of them, and `earlier` the traces of those made before. A change
+ * one of whose records cannot be read is not undone at all. Where the taking back itself gives up, the note has not been
+ * touched: it is refused as `large`.
  */
 export function undoRecords(
-  doc: NoteDoc, target: readonly Uint8Array[], later: readonly Uint8Array[], log: Log,
+  doc: NoteDoc, { target, later, earlier }: Records, log: Log,
 ): Undone | { refused: Refusal } | { gap: true } {
   const own = read(target)
   if (own.length !== target.length) return { refused: "unreadable" }
   const others = read(later)
+  // One of these that cannot be read costs only knowing that words are in the note again.
+  const before = read(earlier)
   // Without one of those, what became of the change's words cannot be known.
   if (others.length !== later.length) return { gap: true }
   const records: ChangeRecord[] = []
@@ -37,7 +46,7 @@ export function undoRecords(
     own.forEach((record, i) => {
       // Those of the change made after this one are later too, and so is what was done in taking them back.
       const since = [...others, ...own.slice(0, i).reverse(), ...records]
-      const undone = undoChange(copy, record, since, {})
+      const undone = undoChange(copy, record, since, {}, before)
       records.push(undone.record)
       for (const one of undone.left) left.set(`${one.block} ${one.what}`, one)
       exact &&= undone.exact

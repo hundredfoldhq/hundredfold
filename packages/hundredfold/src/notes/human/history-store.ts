@@ -238,6 +238,8 @@ export interface UndoRows {
   target: Buffer[]
   /** Every other record made since the first of them, oldest first. */
   later: Buffer[]
+  /** The traces of those made before, which say what had been copied by then. */
+  earlier: Buffer[]
 }
 
 /**
@@ -263,7 +265,9 @@ export function undoRows(db: Database, noteId: string, changeId: string, since =
   const records = (where: string, order: string): Buffer[] => db.prepare(
     `SELECT record FROM human_note_records WHERE note_id = ? AND num >= ? AND change_id ${where} ? ORDER BY num ${order}`)
     .pluck().all(noteId, first, changeId) as Buffer[]
-  return { size, read: () => ({ target: records("=", "DESC"), later: records("!=", "ASC") }) }
+  const earlier = (): Buffer[] => db.prepare("SELECT trace FROM human_note_records WHERE note_id = ? AND num < ?")
+    .pluck().all(noteId, first) as Buffer[]
+  return { size, read: () => ({ target: records("=", "DESC"), later: records("!=", "ASC"), earlier: earlier() }) }
 }
 
 type NewVersion = Partial<StoredVersion> & Pick<StoredVersion, "at" | "state" | "files">
