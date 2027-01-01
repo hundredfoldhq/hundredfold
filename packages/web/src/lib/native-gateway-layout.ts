@@ -43,6 +43,8 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold:notes:last-location:v1",
   // Which of the gateway's note shelves and folders were left open.
   "hundredfold:notes-folds:v1",
+  // The last change of an agent's seen in each note, by account.
+  "hundredfold:notes-seen",
   "hundredfold-todos-tab-location",
   "hundredfold-board-filters",
   "hundredfold-command-recent",

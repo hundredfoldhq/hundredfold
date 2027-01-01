@@ -1,7 +1,7 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { appRuntime } from "../apps/runtime.js";
 import { searchApps } from "../apps/search.js";
-import type { Visibility } from "../calendar/privacy/readable.js";
+import type { Visibility, Reader } from "../calendar/privacy/readable.js";
 import { hiddenSessionIds } from "../calendar/privacy/session-access.js";
 import { runGlobalSearch } from "../search/global-search.js";
 import { SEARCH_KINDS, type SearchKind } from "../search/types.js";
@@ -47,6 +47,8 @@ export interface SearchApiOptions {
   resolveNeedsAttentionTarget: (requested: string) => NeedsAttentionTarget | undefined;
   /** What the private boards let this request see. */
   visibility: () => Visibility;
+  /** Who is asking for a person's notes (`appReader`). */
+  noteReader: () => Reader;
 }
 
 export function messageSearchFilter(url: URL): ReadResult<MessageSearchFilter> {
@@ -238,6 +240,7 @@ async function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchA
     config: options.context.getConfig(),
     home: options.context.hundredfoldHome ?? HUNDREDFOLD_HOME,
     visibility,
+    noteReader: options.noteReader(),
     mayReadPersona: personaReaderOfReader(visibility.reader),
     showsMemberEmployees: visibility.reader.kind === "person",
   });

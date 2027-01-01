@@ -10,6 +10,10 @@ It searches Todos, chats, notes, agents, cron jobs, skills and pages. [Custom ap
 Type a few words. Results are grouped by kind. Use the up and down arrows to move and Enter to open. The panel beside the list
 shows why the result matched.
 
+[Notes](notes.md) are found by any word in them, on the page or on the canvas: your own, those shared with you, and the
+agents'. A note with a word in its title comes first, then the one changed last. The list of recent items never keeps the
+title of a person's note.
+
 For a Todo, the panel also lets you change its status or owner and leave a comment without opening it.
 
 If you know a Todo's ID, such as `CON-1`, type it to go straight there.

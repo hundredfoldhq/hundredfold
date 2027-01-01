@@ -6,7 +6,7 @@ A new chat is first named from the start of its first message (`#12 - hey so i h
 
 - One direct completion from the gateway, started beside the first turn and never awaited. It starts no session and no delegation, so no extra chat appears in any list, and the first reply is not delayed by it.
 - The model sees the first message (the first 2,000 characters) and answers with a title of at most 60 characters. The title replaces the name everywhere a chat name is shown (sidebar, tabs, session list, search) and the dashboard refreshes on the `session:updated` event.
-- It runs once per chat, only for a chat the operator starts by hand. Chats started by agents, delegations, cron, hooks, apps and calendar runs keep the name they were made with. Held chats and chats with a person's own employee are never sent out for a title.
+- It runs once per chat, only for a chat the operator starts by hand. Chats started by agents, delegations, cron, hooks, apps and calendar runs keep the name they were made with. Held chats, chats with a person's own employee and chats that carry a [private board's](private-boards.md) mark or a note's mark from the start are never sent out for a title.
 - A name someone chose always wins. A rename (`PATCH /api/sessions/:id` with a `title`) marks the chat's title as `manual`, and the generated title is written only if the chat still carries the name it was created with, in one compare-and-set statement. A rename that lands while the model is thinking is kept.
 - On any failure (no provider or credential, a timeout, an error status, an empty answer) the cut first-message name stays. Nothing is shown to the operator; the gateway log has a line.
 
@@ -37,6 +37,6 @@ For `claude`, `model` must accept thinking turned off: the Haiku models do; Opus
 
 ## What leaves the gateway
 
-The first 2,000 characters of the first message go to the provider you chose, once per chat, and nothing else does. Nothing leaves unless `apiKey` names a variable that holds a key (`claude`), or there is an OpenRouter key (`openrouter`); with the default `claude` and no `apiKey`, nothing is sent. Held chats, chats with a person's own employee, and a first message that is an engine command (`/compact`, `/model ...`) are never sent. `provider: off` sends nothing.
+The first 2,000 characters of the first message go to the provider you chose, once per chat, and nothing else does. Nothing leaves unless `apiKey` names a variable that holds a key (`claude`), or there is an OpenRouter key (`openrouter`); with the default `claude` and no `apiKey`, nothing is sent. Held chats, chats with a person's own employee, chats that carry a private board's mark or a note's mark from the start, and a first message that is an engine command (`/compact`, `/model ...`) are never sent. `provider: off` sends nothing.
 
 The `claude` provider calls `https://api.anthropic.com/v1/messages` with `x-api-key`, no sampling parameters and thinking off. The `openrouter` provider calls `https://openrouter.ai/api/v1/chat/completions` with reasoning effort `none`, so the token allowance goes to the title. The key is held by the gateway alone (see above), never by a process it starts. It does not use the Claude login that Claude Code runs on: Anthropic's terms keep subscription credentials for Claude Code itself.
