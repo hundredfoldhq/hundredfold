@@ -40,9 +40,13 @@ function note(...paragraphs: Y.Map<unknown>[]): Y.Doc {
   return doc
 }
 
-/** A note's history: every record in the order it was made. */
+/**
+ * A note's history: every record in the order it was finished, as it is stored, and for one that others fell within,
+ * where it began, which is from where an undo of it reads.
+ */
 class History {
   readonly records: ChangeRecord[] = []
+  private readonly began = new Map<ChangeRecord, number>()
   readonly versions: Uint8Array[] = []
 
   constructor(readonly doc: Y.Doc) {}
@@ -63,12 +67,13 @@ class History {
     const listen = (tr: Y.Transaction): void => void (tr.origin === "change" && recorder.add(tr, { oneAction: true }))
     this.doc.on("afterTransaction", listen)
     this.doc.transact(first, "change")
-    const at = this.records.length
+    const from = this.records.length
     between()
     this.doc.transact(then, "change")
     this.doc.off("afterTransaction", listen)
-    this.records.splice(at, 0, structuredClone(recorder.close()))
-    return at
+    const record = structuredClone(recorder.close())
+    this.began.set(record, from)
+    return this.records.push(record) - 1
   }
 
   keep(): number {
@@ -88,8 +93,11 @@ class History {
   }
 
   undo(at: number): { left: Left[]; exact: boolean; made: boolean } {
-    const [earlier, later] = [this.records.slice(0, at), this.records.slice(at + 1)]
-    const { record, left, exact } = undoChange(this.doc, this.records[at], later, {}, earlier)
+    const target = this.records[at]
+    const first = this.began.get(target) ?? at
+    const earlier = this.records.slice(0, first)
+    const later = this.records.slice(first).filter((one) => one !== target)
+    const { record, left, exact } = undoChange(this.doc, target, later, {}, earlier)
     this.records.push(structuredClone(record))
     return { left, exact, made: record.steps.length > 0 }
   }
