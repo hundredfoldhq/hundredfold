@@ -18,6 +18,7 @@ import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
+import { NoteHistory, useHistoryShown, type HistoryShown } from "./history"
 import { NoteMessages, savingLine } from "./messages"
 import { NoteMore } from "./more"
 import { NoteOffers } from "./offers"
@@ -176,9 +177,10 @@ interface BarProps {
   editor: NoteEditor | null
   /** What is said of saving, or of the editor still being got ready. */
   status: string
+  onHistory(): void
 }
 
-function Bar({ data, link, editor, status }: BarProps) {
+function Bar({ data, link, editor, status, onHistory }: BarProps) {
   return (
     <div className="flex min-h-11 items-center gap-2 px-3">
       <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
@@ -186,7 +188,7 @@ function Bar({ data, link, editor, status }: BarProps) {
       <NotePeople people={link.people} you={link.you} />
       <NoteUndoRedo editor={editor} />
       {/* Share goes before this once it has its dialog, and the canvas button before Share once there is a canvas. */}
-      {data && <NoteMore note={data.note} stopped={data.stopped ?? []} />}
+      {data && <NoteMore note={data.note} stopped={data.stopped ?? []} onHistory={onHistory} />}
     </div>
   )
 }
@@ -355,6 +357,11 @@ function Body(props: BodyProps) {
   )
 }
 
+/** What the note's words give up to its history: everything while a version is in their place, or where it covers them. */
+const underHistory = ({ open, viewing }: HistoryShown): string => (!open ? "" : viewing ? "invisible" : "@max-[720px]/row:invisible")
+
+const focusMore = (id: string) => () => document.querySelector<HTMLElement>(`[data-note-tab="${CSS.escape(id)}"] [data-note-more]`)?.focus()
+
 function Note({ id, tabId, session, view, data }: NoteProps) {
   const host = useContext(TabHostContext)
   const state = useEditor(session, view)
@@ -362,12 +369,19 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
   const waiting = useWaiting(state.ready, state.closed, session.unplaced)
   const gettingReady = waiting.active && !state.ready
+  const history = useHistoryShown()
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
+      <Bar data={data} link={view.link} editor={state.drawn && !history.viewing ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} onHistory={history.show} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
-      <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
-      <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
+      {/* Measured only while the history is up: the editor is left as it is the rest of the time. */}
+      <div className={`relative flex min-h-0 flex-1 ${history.open ? "@container/row" : ""}`}>
+        <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${underHistory(history)}`}>
+          <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
+          <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
+        </div>
+        {history.open && <NoteHistory id={id} doc={view.doc} canEdit={view.link.edit === true} shown={history} onClosed={focusMore(id)} />}
+      </div>
     </div>
   )
 }

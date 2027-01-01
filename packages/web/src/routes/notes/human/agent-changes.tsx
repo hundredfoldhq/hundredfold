@@ -5,14 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type * as Y from "yjs"
 import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { X } from "@/components/ui/icon"
 import { raiseNotice } from "@/lib/notices"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { HUMAN_NOTES_KEY } from "../people"
 import { letAgentBack, noteVersions, restoreVersion, stopAgent } from "./api"
 import { did, markStyles, stopKey, stopWords, UNNAMED } from "./marks"
-import { outcomeLine, takeBack, versionTime, type Outcome } from "./undo-changes"
+import { RestoreDialog } from "./restore-dialog"
+import { outcomeLine, takeBack, type Outcome } from "./undo-changes"
 import { blockElement, useAgentChanges, type AgentChangesState, type WaitingChanges } from "./use-agent-changes"
 
 export interface AgentChangesProps {
@@ -107,7 +107,7 @@ interface RestoreProps {
   onRestore(at: string): void
 }
 
-/** Going back to an earlier version takes everybody's later changes with it, so it says so and is asked about first. */
+/** The way to the version from before a refused change. */
 function Restore({ id, version, onRestore }: RestoreProps) {
   const [asking, setAsking] = useState(false)
   const listed = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "versions"], queryFn: () => noteVersions(id), gcTime: 0 })
@@ -117,18 +117,7 @@ function Restore({ id, version, onRestore }: RestoreProps) {
   return (
     <>
       <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAsking(true)}>Restore the version from before it…</Button>
-      <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent>
-          <DialogTitle>Restore the note as it was at {versionTime(at)}?</DialogTitle>
-          <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            Everything written since {versionTime(at)}, by everybody, is taken out of the note. You can take the restore back from the notice.
-          </p>
-          <DialogFooter>
-            <Button autoFocus variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
-            <Button variant="secondary" onClick={() => { setAsking(false); onRestore(at) }}>Restore</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RestoreDialog at={at} open={asking} takeBack="You can take the restore back from the notice." onClose={() => setAsking(false)} onRestore={() => onRestore(at)} />
     </>
   )
 }

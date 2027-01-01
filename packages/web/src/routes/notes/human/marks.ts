@@ -100,7 +100,8 @@ export function inOrder(doc: Y.Doc): string[] {
  * when, so one of somebody else's that was still open as the agent saved may have done it before or after.
  */
 function takenBy(block: string, agents: NoteChange, all: readonly NoteChange[]): "agent" | "other" | "either" {
-  const others = all.filter((one) => (!one.agent || one.by !== agents.by) && one.blocks.includes(block))
+  // A person's own change is not somebody else's: asked of one, as the history does, it would blame itself.
+  const others = all.filter((one) => one.id !== agents.id && (!one.agent || one.by !== agents.by) && one.blocks.includes(block))
   if (others.some((one) => one.startedAt > agents.startedAt)) return "other"
   return others.some((one) => one.endedAt === null || one.endedAt >= agents.startedAt) ? "either" : "agent"
 }

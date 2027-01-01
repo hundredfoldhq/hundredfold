@@ -2,20 +2,23 @@
 // that the words stay where they are when it takes their place. Nothing of it is fetched from anywhere: a picture is
 // its description until the editor draws the note.
 import { memo } from "react"
-import ReactMarkdown, { type Components } from "react-markdown"
+import ReactMarkdown, { type Components, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
 interface Node {
   type: string
+  url?: string
   alt?: string | null
   value?: string
   children?: Node[]
 }
 
-function withoutPictures() {
+/** `own`: the note's own pictures stay, as an earlier version shows them: it has no editor coming to draw them. */
+function withoutPictures({ own }: { own?: boolean } = {}) {
+  const stays = (node: Node) => own && node.type === "image" && node.url?.startsWith("/api/human-notes/")
   const replace = (node: Node): void => {
     node.children?.forEach((child, index) => {
-      if (child.type === "image" || child.type === "imageReference") node.children![index] = { type: "text", value: child.alt || "Picture" }
+      if ((child.type === "image" || child.type === "imageReference") && !stays(child)) node.children![index] = { type: "text", value: child.alt || "Picture" }
       else replace(child)
     })
   }
@@ -23,6 +26,7 @@ function withoutPictures() {
 }
 
 const PLUGINS = [remarkGfm, withoutPictures]
+const WITH_OWN_PICTURES: Options["remarkPlugins"] = [remarkGfm, [withoutPictures, { own: true }]]
 
 /** The editor's column (see the title above it), and the room its blocks leave beside their text. */
 export const NOTE_COLUMN = "mx-auto w-full max-w-[720px] px-6"
@@ -64,12 +68,12 @@ const COMPONENTS: Components = {
 }
 
 /** Kept from render to render: reading a long note's Markdown again takes long enough to hold the editor back. */
-export const NoteWords = memo(function NoteWords({ markdown }: { markdown: string | null | undefined }) {
+export const NoteWords = memo(function NoteWords({ markdown, pictures }: { markdown: string | null | undefined; pictures?: boolean }) {
   if (markdown === null) return <p className="m-0 pl-[9px] pt-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">The words will show when the editor is ready.</p>
   markdown ??= ""
   return (
     <div className="break-words pl-[9px] pt-2 text-[14px] leading-[22px] text-[var(--text-primary)]">
-      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>{markdown}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={pictures ? WITH_OWN_PICTURES : PLUGINS} components={COMPONENTS}>{markdown}</ReactMarkdown>
     </div>
   )
 })

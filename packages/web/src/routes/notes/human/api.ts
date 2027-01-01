@@ -53,6 +53,10 @@ export interface NoteChange {
   /** A name. */
   by: string
   agent: boolean
+  /** The reader made it. */
+  you?: true
+  /** The agent's chat, told only to somebody who may open it. */
+  sessionId?: string
   startedAt: string
   endedAt: string | null
   kind: "edit" | "undo" | "restore" | "made"
@@ -85,6 +89,16 @@ export async function undoChange(id: string, change: string): Promise<Undone | N
   throw new ApiError(res.status, body.error ?? `API error: ${res.status}`)
 }
 export const noteVersions = (id: string) => get<{ versions: Array<{ id: string; at: string }> }>(`${route(id)}/versions`, { cache: "no-store" })
+/** A version as it was, read only. `markdown` is null with why it cannot be drawn. */
+export interface NoteVersion {
+  id: string
+  at: string
+  title: string
+  markdown: string | null
+  problem?: string
+}
+
+export const noteVersion = (id: string, version: string) => get<NoteVersion>(`${route(id)}/versions/${encodeURIComponent(version)}`, { cache: "no-store" })
 export const restoreVersion = (id: string, version: string) => post<Undone>(`${route(id)}/versions/${encodeURIComponent(version)}/restore`)
 export const stopAgent = (id: string, agent: string) => put<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`, {})
 export const letAgentBack = (id: string, agent: string) => del<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`)

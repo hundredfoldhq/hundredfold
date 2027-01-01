@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { EyeOff, Folder, Lock, MoreHorizontal, Play, Trash2 } from "@/components/ui/icon"
+import { Clock, EyeOff, Folder, Lock, MoreHorizontal, Play, Trash2 } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { useMember } from "@/hooks/use-principal"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
@@ -50,26 +50,28 @@ function MoveDialog({ folder, onMove, onClose }: { folder: string; onMove(folder
 }
 
 /**
- * The owner has what is done with a note. Whoever may edit is told which agents are stopped here, and can let each back.
- * Only an instance owner's note can be opened to agents.
+ * Everybody who can read a note has its history. The owner has what is done with it, and whoever may edit is told which
+ * agents are stopped here, and can let each back. Only an instance owner's note can be opened to agents.
  */
-export function NoteMore({ note, stopped }: { note: HumanNote; stopped: ReadonlyArray<{ employee: string }> }) {
+export function NoteMore({ note, stopped, onHistory }: { note: HumanNote; stopped: ReadonlyArray<{ employee: string }>; onHistory(): void }) {
   const member = useMember()
   const name = useEmployeeNamer()
   const change = useChange()
   const [moving, setMoving] = useState(false)
   const owner = note.role === "owner"
-  if (!owner && !stopped.length) return null
   const closed = note.closedToAgents === true
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-lg" aria-label="More" className="shrink-0 text-[var(--text-tertiary)]">
+          <Button variant="ghost" size="icon-lg" aria-label="More" data-note-more className="shrink-0 text-[var(--text-tertiary)]">
             <MoreHorizontal size={18} aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem className="min-h-11" onClick={onHistory}>
+            <Clock aria-hidden />History
+          </DropdownMenuItem>
           {stopped.map(({ employee }) => (
             <DropdownMenuItem key={employee} className="min-h-11" onClick={() => change.mutate({ run: () => letAgentBack(note.id, employee), failed: `${stopWords(employee, name).letBack}: that did not work. Try again.` })}>
               <Play aria-hidden />{stopWords(employee, name).letBack}
