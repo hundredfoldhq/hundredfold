@@ -135,9 +135,9 @@ function heedPerson(frame: HTMLIFrameElement, person: Person): (report: PersonRe
  * Put in again, a frame has a new window and a new document, which no app code has run in: only such a one is given ports.
  * That drops the focus, which is the person's still if they were using it.
  */
-function putInAgain(frame: HTMLIFrameElement, held: boolean): void {
+function putInAgain(frame: HTMLIFrameElement, person: Person, held: boolean): void {
   frame.parentNode?.insertBefore(frame, frame.nextSibling)
-  if (held) frame.focus()
+  if (held) person.giveBack()
 }
 
 export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): MountedFrame {
@@ -167,7 +167,7 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     const held = person.holds()
     disconnect()
     person.left()
-    if (connects < MAX_CONNECTS) putInAgain(frame, held)
+    if (connects < MAX_CONNECTS) putInAgain(frame, person, held)
     else window.removeEventListener('message', ready)
   }
   const ready = (event: MessageEvent) => {

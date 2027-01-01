@@ -39,4 +39,4 @@ window.addEventListener('message', (event) => {
 
 window.addEventListener('keydown', (event) => said.push(`dashboard heard ${event.key}`), true)
 
-window.framePage = { said, tell: (name, message) => frames.get(name)?.contentWindow?.postMessage(message, '*') }
+window.framePage = { said, give: (name) => frames.get(name)?.focus(), tell: (name, message) => frames.get(name)?.contentWindow?.postMessage(message, '*') }

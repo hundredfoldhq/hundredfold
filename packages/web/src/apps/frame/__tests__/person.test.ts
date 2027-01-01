@@ -324,6 +324,22 @@ describe('the keyboard going from one app to another', () => {
     expect(person.holds()).toBe(false)
   })
 
+  it('goes where the dashboard gives it, just after a press in another too, and that is not undone', () => {
+    person.left()
+    second.press()
+    HTMLElement.prototype.focus.call(other)
+    second.came()
+    vi.runAllTimers()
+    expect(second.holds()).toBe(true)
+    frame.focus()
+    second.left()
+    person.came()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(frame)
+    expect(person.holds()).toBe(true)
+    expect(second.holds()).toBe(false)
+  })
+
   it('goes on by Tab from an app that was not the last pressed in', () => {
     second.press()
     goes()

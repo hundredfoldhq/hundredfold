@@ -19,8 +19,8 @@ let holder: HTMLIFrameElement | null = null
 /** The frame last pressed in, and the last Tab and where it was pressed, until the focus is next somewhere in the dashboard. */
 let pressedIn: { frame: HTMLIFrameElement; at: number } | null = null
 let tab: { at: number; from: HTMLIFrameElement | null; used(): boolean } | null = null
-/** What to do about the focus having arrived in each frame, and how to ask one whether a frame inside it has the keyboard. */
-const arrivals = new Map<Element, { arrived(): void; ask(): void }>()
+/** What to do about the focus having arrived in each frame, how to ask one whether a frame inside it has the keyboard, and how to give it back. */
+const arrivals = new Map<Element, { arrived(): void; ask(): void; giveBack(): void }>()
 /** The frames that say they have the keyboard. */
 const having = new Set<Element>()
 /** When the person's frame last had it back after losing it. */
@@ -142,7 +142,11 @@ function letGoOutHere(frame: HTMLIFrameElement, pressedHere: () => void): () => 
 function handBack(frame: HTMLIFrameElement, left: HTMLElement | null): void {
   // Still the active element in WebKit, when another frame has the keyboard: it would not be given it again.
   if (left && document.activeElement === left) left.blur()
-  if (left?.isConnected) left.focus({ preventScroll: true })
+  if (left?.isConnected) {
+    const app = arrivals.get(left)
+    if (app) app.giveBack()
+    else left.focus({ preventScroll: true })
+  }
   // What had the focus may be gone, or hidden.
   if (document.activeElement === frame) {
     frame.blur()
@@ -236,7 +240,7 @@ function watchLeaving(frame: HTMLIFrameElement, left: (from: HTMLElement | null)
  * The focus can arrive before the press that moved it is reported, and a finger's press is reported as it is lifted. So
  * a focus that came first is handed back too, and given again by `press`.
  */
-function handBackTakenFocus(frame: HTMLIFrameElement, { grabbing, ask }: Pick<PersonDeps, 'grabbing' | 'ask'>) {
+function handBackTakenFocus(frame: HTMLIFrameElement, { grabbing, ask, giveBack }: Pick<PersonDeps, 'grabbing' | 'ask'> & { giveBack(): void }) {
   const limit = grabLimit()
   const typing = watchTyping()
   let refusedAt = -Infinity
@@ -255,7 +259,7 @@ function handBackTakenFocus(frame: HTMLIFrameElement, { grabbing, ask }: Pick<Pe
     if (limit.reached(from !== null || typing.lately(), maybeTheirs)) grabbing()
     handBack(frame, from ?? left)
   }
-  arrivals.set(frame, { arrived, ask: askInside })
+  arrivals.set(frame, { arrived, ask: askInside, giveBack })
   /** The answer: one inside this frame has the keyboard. */
   const inner = (maybeTheirs: boolean): void => {
     if (close() && holder !== frame) arrived(maybeTheirs)
@@ -276,7 +280,7 @@ function handBackTakenFocus(frame: HTMLIFrameElement, { grabbing, ask }: Pick<Pe
     refusedAt = -Infinity
     pressedIn = { frame, at: performance.now() }
     tab = null
-    if (owed) frame.focus()
+    if (owed) giveBack()
     if (document.activeElement === frame) holder = frame
     giveToPressed()
   }
@@ -295,16 +299,28 @@ interface PersonDeps {
   ask(): void
 }
 
-export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask }: PersonDeps) {
-  const { press, inner, stop } = handBackTakenFocus(frame, { grabbing, ask })
-  // The dashboard's own `focus()` on the frame, as a closing palette gives it back, is the person's. App code cannot
-  // reach this: its `focus()` is its own window's.
-  const give = frame.focus.bind(frame)
-  frame.focus = (options) => {
+/**
+ * The dashboard's own `focus()` on the frame, as a closing palette gives it back, is the person's, and later than any press they
+ * made in another. App code cannot reach this: its `focus()` is its own window's. Returns what gives the frame the focus it had,
+ * which is not to undo a press in another.
+ */
+function giveFocusTo(frame: HTMLIFrameElement, refocus: () => void): () => void {
+  const focus = frame.focus.bind(frame)
+  const give = (options?: FocusOptions) => {
     holder = frame
-    give(options)
+    focus(options)
     refocus()
   }
+  frame.focus = (options) => {
+    pressedIn = null
+    give(options)
+  }
+  return () => give({ preventScroll: true })
+}
+
+export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask }: PersonDeps) {
+  const giveBack = giveFocusTo(frame, refocus)
+  const { press, inner, stop } = handBackTakenFocus(frame, { grabbing, ask, giveBack })
 
   const left = () => {
     having.delete(frame)
@@ -312,6 +328,8 @@ export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask }
   }
 
   return {
+    /** Gives the frame the focus it had, which is not to undo a press in another just now. */
+    giveBack,
     /** The person is using this frame: it has the focus and they gave it, or they have just pressed in it and it is on its way. */
     holds: () => pressedLately(frame) || (holder === frame && (having.has(frame) || document.activeElement === frame)),
     /** They pressed in the frame. A focus that came with it and was handed back is theirs, and given again. */

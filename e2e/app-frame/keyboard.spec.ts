@@ -236,6 +236,19 @@ test('an app does not have the keyboard back from the one pressed in', async ({ 
   expect(await keys(page, 'one')).toBe('a')
 })
 
+test('an app the dashboard gives the keyboard keeps it, just after a press in another', async ({ page }) => {
+  await openFramePage(page, [app('one'), app('two')])
+  await field(page, 'one').click()
+  await page.keyboard.type('a')
+  await field(page, 'two').click()
+  await page.keyboard.type('b')
+  await page.evaluate(() => window.framePage.give('one'))
+  await page.waitForTimeout(150)
+  await page.keyboard.type('c')
+  await typed(page, 'one', 'ac')
+  await typed(page, 'two', 'b')
+})
+
 test('what an app makes of its events changes nothing', async ({ page }) => {
   const own = `const put = (of, name, value) => Object.defineProperty(of.prototype, name, { get: () => value })
 let taken = false
