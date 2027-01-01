@@ -14,8 +14,8 @@ export const SAVE_LINES = 2000
 export const SAVE_BYTES = 100 * 1024
 export const SAVE_CELLS = 5000
 export const SAVE_MARKS = 10_000
-/** Adding at the end merges nothing, so a note may grow to this by `append`. */
-export const GROWN_BYTES = 200 * 1024
+/** Adding at the end merges nothing, so by `append` a note may grow to so many times the lines and bytes of one save. */
+export const GROWN = 2
 
 export const TOO_MUCH = "This is too much for one save, so nothing was changed. Do not send the same again: send it in parts "
   + `of at most ${SAVE_LINES} lines, ${SAVE_BYTES / 1024} KB, ${SAVE_CELLS} table cells and ${SAVE_MARKS} formatting marks. `
@@ -28,10 +28,10 @@ export const TOO_LONG = "This note is too long to take that change, so nothing w
 /** The cells of a table's line, and none for any other. */
 const cellsOf = (line: string): number => (line.trimStart().startsWith("|") ? line.split("|").length - 2 : 0)
 
-/** Whether `text` is no more than one save may send. */
-export function fitsASave(text: string): boolean {
+/** Whether `text` is no more than one save may send, or, with `GROWN`, than a note may come to by adding to it. */
+export function fitsASave(text: string, times = 1): boolean {
   const lines = text.split("\n")
-  return lines.length <= SAVE_LINES && Buffer.byteLength(text) <= SAVE_BYTES
+  return lines.length <= times * SAVE_LINES && Buffer.byteLength(text) <= times * SAVE_BYTES
     && (text.match(/[*_`~[$]/g)?.length ?? 0) <= SAVE_MARKS
     && lines.reduce((cells, line) => cells + cellsOf(line), 0) <= SAVE_CELLS
 }

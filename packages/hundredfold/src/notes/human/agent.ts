@@ -15,7 +15,7 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
-import { fitsASave, GROWN_BYTES, isLong, TOO_LONG, TOO_LONG_FOR_BODY, TOO_MUCH } from "./agent-limits.js"
+import { fitsASave, GROWN, isLong, TOO_LONG, TOO_LONG_FOR_BODY, TOO_MUCH } from "./agent-limits.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
@@ -332,8 +332,8 @@ function newTitle(res: ServerResponse, sent: string | undefined, titleWas: strin
 /** Why a save is more than the helper's time takes, if it is. A new title alone always fits. */
 function tooLarge({ append, body }: AgentUpdate, had: string): string | undefined {
   if (body !== undefined && !fitsASave(had)) return TOO_LONG_FOR_BODY
-  if (append !== undefined && Buffer.byteLength(had) + Buffer.byteLength(append) > GROWN_BYTES) return TOO_LONG
-  return [body, append].some((sent) => sent !== undefined && !fitsASave(sent)) ? TOO_MUCH : undefined
+  if ([body, append].some((sent) => sent !== undefined && !fitsASave(sent))) return TOO_MUCH
+  return append !== undefined && !fitsASave(`${body ?? had}\n${append}`, GROWN) ? TOO_LONG : undefined
 }
 
 function fits(res: ServerResponse, asked: AgentUpdate, had: string): boolean {
