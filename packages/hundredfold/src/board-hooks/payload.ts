@@ -1,5 +1,6 @@
 import { findLinks } from "../board-walk/pr-state.js";
 import type { BoardHookEvent } from "../shared/board-hooks-config.js";
+import { initDb } from "../shared/db.js";
 import { toldMoveText } from "../work-items/block-reason.js";
 import { commentsTail, getComment, type WorkItemComment } from "../work-items/comments.js";
 import { getWorkItemLabels } from "../work-items/labels.js";
@@ -24,6 +25,12 @@ function firstPullUrl(texts: ReadonlyArray<string | null | undefined>): string |
 function commentOf(event: WorkItemEvent): WorkItemComment | undefined {
   const id = event.detail?.commentId;
   return event.kind === "comment_added" && typeof id === "string" ? getComment(id) : undefined;
+}
+
+/** The comment the event with this id is about, for whoever acts on a payload and needs more of it than the payload says. */
+export function commentOfEventId(eventId: string): WorkItemComment | undefined {
+  const id = initDb().prepare("SELECT json_extract(detail, '$.commentId') FROM work_item_events WHERE id = ? AND kind = 'comment_added'").pluck().get(eventId);
+  return typeof id === "string" ? getComment(id) : undefined;
 }
 
 const isMove = (event: WorkItemEvent): boolean => event.kind === "status_change" || event.kind === "escalated";

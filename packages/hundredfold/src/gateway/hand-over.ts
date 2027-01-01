@@ -23,20 +23,23 @@ export function handOver<T>(from: CallerIdentity, write: () => T, to: (written: 
   }).immediate();
 }
 
-/** Where words being stored are from, for the marks they carry: the session that wrote them, and the private boards they say something of. */
+/** Where words being stored are from, for the marks they carry: the sessions that wrote them, and the private boards they say something of. */
 export interface WordsFrom {
-  wordsOf?: string;
+  wordsOf?: string | readonly string[];
   boards?: readonly string[];
 }
 
 /** `write`, which stores words in the chat `to` names: that chat is marked for where they are from in the same transaction, or nothing is stored. */
 export function storeMarked<T>({ wordsOf, boards = [] }: WordsFrom, write: () => T, to: (written: T) => string | undefined): T {
-  if (!wordsOf && boards.length === 0) return write();
-  const from: CallerIdentity = wordsOf ? { kind: "session", callerId: wordsOf } : { kind: "operator" };
-  return handOver(from, () => {
+  const writers = [wordsOf ?? []].flat();
+  if (writers.length === 0 && boards.length === 0) return write();
+  const db = initDb();
+  return db.transaction(() => {
     const written = write();
     const chat = to(written);
-    if (chat) recordMarks(initDb(), chat, boards);
+    if (!chat) return written;
+    for (const by of writers) if (by !== chat) inheritMarks(db, by, chat);
+    recordMarks(db, chat, boards);
     return written;
-  }, (written) => [to(written)]);
+  }).immediate();
 }

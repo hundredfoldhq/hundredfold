@@ -20,7 +20,7 @@ import { initDb } from "../shared/db.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
-import { storeMarked } from "./hand-over.js";
+import { storeMarked, type WordsFrom } from "./hand-over.js";
 import type { ApiContext } from "./api.js";
 
 /**
@@ -55,8 +55,8 @@ export interface TodoSessionDelivery {
   behind?: Behind;
   /** The session that wrote what is delivered, when one did: a person's own employee writes into no chat with somebody else behind it. */
   from?: string | null;
-  /** The session whose words the message carries: its private marks go with them, in the write that stores them (FR-078). */
-  wordsOf?: string;
+  /** The sessions whose words the message carries: their private marks go with them, in the write that stores them (FR-078). */
+  wordsOf?: WordsFrom["wordsOf"];
   /** The private boards the message says something of, marked on the chat in the same write (FR-078). */
   boards?: readonly string[];
 }

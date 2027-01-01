@@ -322,3 +322,108 @@ describe("a chat a marked session's comment wakes", () => {
     expect(marksOf(theirs)).toContain(w.vault);
   });
 });
+
+describe("a chat a todo.commented hook starts", () => {
+  beforeAll(async () => {
+    w.h.context.config.hooks = [{ name: "wake", event: "todo.commented", action: { spawn: { employee: "alice", prompt: "somebody commented" } } }];
+    (await import("../../board-hooks/index.js")).installBoardHooks(w.h.context);
+  });
+  afterAll(async () => {
+    (await import("../../board-hooks/index.js")).stopBoardHooks();
+    w.h.context.config.hooks = [];
+  });
+
+  /** The chats the hook has started, once every run of it has ended. */
+  async function hookChats(say: () => Promise<unknown>): Promise<string[]> {
+    const before = new Set(hookSessions());
+    await say();
+    await world.settleHooks();
+    return hookSessions().filter((id) => !before.has(id));
+  }
+  const hookSessions = (): string[] => w.h.db.prepare("SELECT id FROM sessions WHERE source = 'hook'").pluck().all() as string[];
+
+  it.each([
+    { how: "as itself", as: (agent: { id: string; caller: Caller }) => agent.caller },
+    { how: "with the gateway's token", as: (agent: { id: string; caller: Caller }) => byToken(agent.id) },
+  ])("carries the marks of the session that commented $how, or is not started", async ({ how, as }) => {
+    const agent = await markedAgent("insider");
+    const id = await todo("ops", `a thread with a hook, said ${how}`);
+    const before = kept();
+    expect(await withNoMarksOf(w.vault, () => hookChats(() => comment(as(agent), id, "unmarked words")))).toEqual([]);
+    expect(kept()).toEqual(before);
+
+    const started = await hookChats(() => comment(as(agent), id, "words to carry"));
+    expect(started).toHaveLength(1);
+    expect(marksOf(started[0]!)).toContain(w.vault);
+  });
+});
+
+/** A decision `asker` (alice's chat executing the Todo) asked and then left: the answer is for the Todo's owner. */
+async function askedAndLeft(title: string, markAsker = false): Promise<{ todoId: string; askerId: string; decisionId: string }> {
+  const store = await import("../../work-items/store.js");
+  const todoId = store.createWorkItem({ title, department: "ops", assignee: "alice", status: "executing" }).id;
+  const askerId = await world.startAgent(w.h, "alice");
+  store.linkSession(todoId, askerId);
+  if (markAsker) marks.recordMarks(w.h.db, askerId, [w.vault]);
+  const asked = await ok(await world.agentCaller(w.h, "alice", askerId), "POST", "/api/decisions", {
+    workItemId: todoId, question: "Which way?", options: [{ label: "Left" }, { label: "Right" }],
+  });
+  return { todoId, askerId, decisionId: asked.decision.id };
+}
+
+describe("a decision answer delivered to the Todo's owner", () => {
+  beforeAll(async () => {
+    (await import("../../decisions/service.js")).setDecisionContextProvider(() => w.h.context);
+  });
+  const answer = (by: Caller, decisionId: string) => ok(by, "POST", `/api/decisions/${decisionId}/answer`, { surface: "chat", option: 1 });
+  const ownerChat = (todoId: string, askerId: string): string | undefined => sessionsOn(todoId).find((id) => id !== askerId);
+
+  it("carries the marks of the session the gateway's token names, and is not stored until it can", async () => {
+    const agent = await markedAgent("insider");
+    const { todoId, askerId, decisionId } = await askedAndLeft("answered from a shell");
+    registry.archiveSession(askerId);
+    const before = kept();
+    // The asker's own card is marked with the answer itself, so only the owner's chat is kept from being marked.
+    w.h.db.exec(`CREATE TRIGGER test_no_owner_marks BEFORE INSERT ON session_private_marks WHEN NEW.session_id <> '${askerId}' BEGIN SELECT RAISE(ABORT, 'no marks'); END`);
+    try {
+      await answer(byToken(agent.id), decisionId);
+    } finally {
+      w.h.db.exec("DROP TRIGGER test_no_owner_marks");
+    }
+    expect(kept()).toEqual(before);
+
+    // The retry at boot knows whose answer it was.
+    const { redeliverPendingOwnerAnswers } = await import("../../decisions/service.js");
+    expect(redeliverPendingOwnerAnswers(w.h.context)).toBe(1);
+    expect(marksOf(ownerChat(todoId, askerId)!)).toContain(w.vault);
+  });
+
+  it("carries them when the chat is started at once", async () => {
+    const agent = await markedAgent("insider");
+    const { todoId, askerId, decisionId } = await askedAndLeft("answered and delivered at once");
+    registry.archiveSession(askerId);
+    await answer(byToken(agent.id), decisionId);
+    expect(marksOf(ownerChat(todoId, askerId)!)).toContain(w.vault);
+  });
+
+  it("carries the asker's marks into a new chat, whose question the message repeats", async () => {
+    const { todoId, askerId, decisionId } = await askedAndLeft("asked by a marked chat", true);
+    registry.archiveSession(askerId);
+    await answer(op(), decisionId);
+    expect(marksOf(ownerChat(todoId, askerId)!)).toContain(w.vault);
+  });
+
+  it("carries the asker's marks into a chat the owner already has, or tells it nothing", async () => {
+    const { todoId, askerId, decisionId } = await askedAndLeft("asked by a marked chat, owner busy", true);
+    const theirs = await world.startAgent(w.h, "alice");
+    (await import("../../work-items/store.js")).linkSession(todoId, theirs);
+    (await import("../../work-items/employee-sessions.js")).swapEmployeeSession(todoId, "alice", null, theirs);
+    registry.archiveSession(askerId);
+    const before = kept();
+    const refused = await withNoMarksOf(w.vault, () => op().send("POST", `/api/decisions/${decisionId}/answer`, { surface: "chat", option: 1 }));
+    expect(refused.status, refused.text).toBe(500);
+    expect(kept()).toEqual(before);
+    await answer(op(), decisionId);
+    expect(marksOf(theirs)).toContain(w.vault);
+  });
+});
