@@ -5,7 +5,6 @@ import { createHash } from "node:crypto"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld, NoteOpts } from "./access-world.js"
-import { FROM_THE_START } from "../access.js"
 import type { Running } from "./in-process.js"
 
 /**
@@ -16,6 +15,7 @@ import type { Running } from "./in-process.js"
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-note-files-"))
 
 let w: AccessWorld
+let FROM_THE_START: string
 let world: typeof import("./access-world.js")
 let files: typeof import("../files.js")
 let helper: typeof import("./in-process.js")
@@ -31,6 +31,7 @@ let stranger: string
 beforeAll(async () => {
   world = await import("./access-world.js")
   w = await world.startAccessWorld()
+  FROM_THE_START = (await import("../access.js")).FROM_THE_START
   files = await import("../files.js")
   helper = await import("./in-process.js")
   blocks = await import("./live-world.js")
