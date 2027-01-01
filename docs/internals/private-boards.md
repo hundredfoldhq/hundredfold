@@ -356,9 +356,12 @@ answers as for a file that was never there. That holds for a person and for a ca
 **Calls from a session's shell.** A session's instructions have every call it makes send the gateway's token with its
 caller-session header and capability, as its tools do, and every rule here then judges it as that session. A call with the token
 and `X-Hundredfold-Session-Id` only is the operator's in what it reads and may do, since nothing proves the name
-(`gateway/named-session.ts`). The name still closes: the session takes the marks of what the call is given, what the call stores,
-pushes, sends or starts takes the session's, and everybody behind the session is behind the chat it writes in. A call with the
-token alone is the operator's.
+(`gateway/named-session.ts`). The name still closes. The session takes the marks of what the call is given, and of what a refused
+order on a calendar names. A chat takes the session's marks when the call stores or pushes a file into it, messages it now or for
+later, rewrites a message waiting in it, answers its question, gives it a title, delegates to it or starts it, and everybody
+behind the session is then behind a chat it writes a message, a file or an answer in. Two things keep the operator alone behind
+them, as the call is the operator's: a dispatch set for later, and whoever a new chat acts for. An answer on a Todo whose asker is
+gone is the Todo's, as a comment is, so a new chat its owner's agent is woken in takes no mark from it. A call with the token alone is the operator's.
 
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,

@@ -97,6 +97,51 @@ describe("a session given a run's words", () => {
   });
 });
 
+/** Asked of the viewers themselves: over HTTP the ids in a reply can mark the session as well, and hide one that does not. */
+describe("a session the gateway's token only names, given words by", () => {
+  async function seenAs(sessionId: string) {
+    const { Visibility } = await import("../privacy/readable.js");
+    return new Visibility(h.db, { kind: "person", slots: ["@operator"], owner: true, namedSession: sessionId });
+  }
+
+  it("a run that names a Todo on a private board is marked with it", async () => {
+    const { runId } = await ran();
+    makePrivate(h.db, "ops");
+    const sessionId = await reader();
+    const { runHearer } = await import("../privacy/run-words.js");
+    expect(runHearer(h.db, await seenAs(sessionId), new Set())(runId)).toBe(true);
+    expect(marksOf(sessionId)).toEqual(["ops"]);
+  });
+
+  it("a run whose session carries a private board is marked with it", async () => {
+    makePrivate(h.db, "ops");
+    const [sessionId, run] = [await reader(), await reader()];
+    markSession(h.db, run, "ops");
+    const { hearRunSession } = await import("../privacy/run-words.js");
+    expect(hearRunSession(h.db, await seenAs(sessionId), run, new Set())).toBe(true);
+    expect(marksOf(sessionId)).toEqual(["ops"]);
+  });
+
+  it("private words kept apart is marked with their board", async () => {
+    makePrivate(h.db, "ops");
+    const sessionId = await reader();
+    const { hearWords } = await import("../privacy/words.js");
+    expect(hearWords(h.db, await seenAs(sessionId), { words: SECRET, boards: ["ops"] }, new Set())).toBe(SECRET);
+    expect(marksOf(sessionId)).toEqual(["ops"]);
+  });
+
+  it("a repeat's day to come is marked with its board", async () => {
+    makePrivate(h.db, "ops");
+    const sessionId = await reader();
+    const { calendarReply } = await import("../privacy/calendar-replies.js");
+    const { calendarView } = await import("../range.js");
+    const view = calendarView(h.db, "@operator", { from: Date.parse(at(MONDAY, "00:00")), to: Date.parse("2027-01-18T00:00:00.000Z") }, h.context.getConfig());
+    const previews = [{ board: "ops", title: SECRET }] as unknown as typeof view.previews;
+    expect(JSON.stringify(calendarReply(h.db, await seenAs(sessionId), { ...view, previews }))).toContain(SECRET);
+    expect(marksOf(sessionId)).toEqual(["ops"]);
+  });
+});
+
 describe("a later run given those words", () => {
   /** The second run is shown only the open Todo: the named one is finished and off the calendar. */
   async function later() {

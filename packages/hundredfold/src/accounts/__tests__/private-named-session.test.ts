@@ -143,6 +143,36 @@ describe("a session that the gateway's token only names", () => {
     expect(peopleOf(into)).toEqual(["@operator", "user:somebody"]);
   });
 
+  it("leaves its marks and its people on a message for later, whose files stay closed once it is sent", async () => {
+    const [by, into] = [await chat([], ["user:somebody"]), await chat()];
+    const held = await call(await proved(w.opChat), "POST", "/api/files", file());
+    const made = await call(named(by), "POST", `/api/sessions/${into}/scheduled-messages`,
+      { message: "see this", sendAt: new Date(Date.now() + 3_600_000).toISOString(), attachments: [held.body.id] });
+    expect(made.status, made.text).toBe(201);
+    expect([marksOf(by), marksOf(into)]).toEqual([[w.opBoard], [w.opBoard]]);
+    const { fireScheduledMessage } = await import("../../sessions/scheduled-message-fire.js");
+    const fired = await fireScheduledMessage(made.body.scheduledMessage.id, { connection: () => ({ baseUrl: h.baseUrl, token: GATEWAY_TOKEN }) });
+    expect(fired, JSON.stringify(fired)).toMatchObject({ sent: true });
+    expect(peopleOf(into)).toEqual(["@operator", "user:somebody"]);
+    expect(await readers(`/api/files/${held.body.id}`)).toEqual([200, 404]);
+  });
+
+  it("marks the chat whose question it answers", async () => {
+    const [by, asker] = [await chat([w.opBoard]), await chat()];
+    const asked = await call(await proved(asker), "POST", "/api/decisions", { question: "Which one?", options: [{ label: "This" }, { label: "That" }] });
+    expect(asked.status, asked.text).toBe(201);
+    const answered = await call(named(by), "POST", `/api/decisions/${asked.body.decision.id}/answer`, { text: "words", surface: "chat" });
+    expect(answered.status, answered.text).toBe(200);
+    expect(marksOf(asker)).toEqual([w.opBoard]);
+  });
+
+  it("marks the chat it gives a title, and not one it changes otherwise", async () => {
+    const [by, titled, other] = [await chat([w.opBoard]), await chat(), await chat()];
+    expect((await call(named(by), "PATCH", `/api/sessions/${titled}`, { title: "words" })).status).toBe(200);
+    expect((await call(named(by), "PATCH", `/api/sessions/${other}`, { fallbackMode: "fallback" })).status).toBe(200);
+    expect([marksOf(titled), marksOf(other)]).toEqual([[w.opBoard], []]);
+  });
+
   it("marks the chat whose waiting message it rewrites", async () => {
     const [by, into] = [await chat([w.opBoard]), await chat()];
     const { enqueueQueueItem, getSession } = await import("../../sessions/registry.js");
@@ -195,6 +225,9 @@ describe("a person's own write", () => {
       const into = await chat();
       const uploaded = await h.request("POST", "/api/files", { ...way, body: file({ sessionId: into }) });
       const pushed = await h.request("POST", `/api/sessions/${into}/attachments`, { ...way, body: file() });
+      const later = await h.request("POST", `/api/sessions/${into}/scheduled-messages`,
+        { ...way, body: { message: "words", sendAt: new Date(Date.now() + 3_600_000).toISOString(), attachments: [uploaded.body.id] } });
+      expect(later.status, later.text).toBe(201);
       for (const made of [uploaded, pushed]) {
         expect(made.status, made.text).toBe(201);
         expect(await readers(`/api/files/${made.body.id}`)).toEqual([200, 200]);
