@@ -3,6 +3,7 @@
  * copy, mended if the tree is broken. A write is given a copy too, and what it writes there goes into the note.
  */
 import * as Y from "yjs"
+import { BLOCKS_TOO_DEEP } from "./block-depth.js"
 import type { Named } from "./helper-protocol.js"
 import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
@@ -11,6 +12,7 @@ import { rootOf } from "./markdown/note.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
 import { ensureRoot } from "./markdown/build.js"
 import { readNote, type NoteRead } from "./markdown/read.js"
+import { tooDeep } from "./repair.js"
 
 export type Read = (copy: Y.Doc, data: unknown) => unknown
 export type Write = (copy: Y.Doc, data: unknown) => Written<unknown>
@@ -65,8 +67,11 @@ export type AgentWrote = AgentStarted | { renamed: true }
 
 /** A line of a `canvas` block that cannot be read refuses the whole save, and is found before anything is changed. */
 function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Written<AgentStarted> {
+  const deep = tooDeep(doc)
   try {
     const saved = work()
+    // Thrown, so that it leaves the work and the copy it wrote is dropped.
+    if (tooDeep(doc) > deep) throw new Error(BLOCKS_TOO_DEEP)
     return { result: { ...saved, read: agentRead(doc, noteId) } }
   } catch (error) {
     if (error instanceof CanvasLineError) return { result: { line: error.message } }

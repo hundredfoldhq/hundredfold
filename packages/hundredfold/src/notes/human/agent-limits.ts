@@ -2,6 +2,7 @@
  * How much an agent may save at once. A save is made within the notes helper's time, which the helper ends a process to
  * hold, so one that is too large has to be refused in words that stop it being sent again.
  */
+import { MAX_BLOCK_DEPTH } from "./block-depth.js"
 
 /**
  * What one save may add of each kind, by itself. Each was measured to be saved within the time with room to spare. They
@@ -43,6 +44,18 @@ export const TOO_LONG = "This note is too long to take that change for now, so n
 export const TOO_LONG_TO_CHANGE = "This note is too long for its text to be changed, so nothing was changed. Do not send the "
   + "same save again. Text added with append may still be taken, unless the note is full. Tell the person who asked that what "
   + "is there could not be changed."
+
+export const TOO_DEEP = "A note's blocks go only so deep, and this would take them further, so nothing was changed. Do not "
+  + "send the same again: write it with less standing under one another."
+
+/** The quote and list marks a line starts with, each of which puts what follows one block further down. */
+const OPENING = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)))+/
+const MARK = />|[-+*]|\d+[.)]/g
+/** A line of one of these, spaced or not, is a divider and no list. */
+const DIVIDER = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
+
+const marksBefore = (line: string): number =>
+  DIVIDER.test(line) ? 0 : (OPENING.exec(line)?.[0].match(MARK)?.length ?? 0)
 
 /** A table's row has a pipe between its cells, and may be written with one before and after them or without. */
 const PIPE = /(?<!\\)\|/g
@@ -159,4 +172,19 @@ export function isLong(text: string): boolean {
   const lines = text.split(LINE_END)
   return Buffer.byteLength(text) > LONG_BYTES || lines.length > LONG_LINES
     || lines.filter((line) => CANVAS.test(line)).length > LONG_CANVAS || tablesIn(lines).area > ADDED_CELLS
+}
+
+/** What a line says as Markdown: itself, or for one of the canvas block every line of what it says. */
+function saidBy(line: string): string[] {
+  const held = CANVAS.exec(line)
+  return held ? line.slice(held[0].length).split("\\n") : [line]
+}
+
+/**
+ * Whether a line of `text` that is not in `had` starts with more marks than a note's blocks go deep. Asked before the
+ * text is read into blocks, so that nothing is made of it. What reaches that depth otherwise is asked about once made.
+ */
+export function startsTooDeep(text: string, had = ""): boolean {
+  const known = new Set(had.split(LINE_END))
+  return text.split(LINE_END).some((line) => !known.has(line) && saidBy(line).some((said) => marksBefore(said) > MAX_BLOCK_DEPTH))
 }

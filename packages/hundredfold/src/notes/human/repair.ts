@@ -6,7 +6,7 @@
  * Only the gateway runs this, never a page. The editor itself passes through such states: a change of kind is
  * two updates, with the block's children listed twice or by nobody in between. So a break is repaired only if
  * it is still there, unchanged, a while later: `findBreaks`, wait, `findBreaks` again, and give `repairTree`
- * what is `stillBroken`.
+ * what is `stillBroken`. A block deeper than a note goes is a break too, mended the same way.
  *
  * A repair is nobody's change. It is made with `repairOrigin`, which keeps it out of history. What it answers
  * with says which child references it made anew: keep it with the change records, so that a later undo of a
@@ -14,6 +14,7 @@
  */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
+import { MAX_BLOCK_DEPTH } from "./block-depth.js"
 import type { ChangeRecord, Copy, UnitId } from "./change-types.js"
 import { addCopy } from "./change-values.js"
 import { splitAt } from "./live-apply.js"
@@ -35,20 +36,39 @@ export interface Break {
   cutOff: boolean
   /** There is no such block, only the listing. */
   missing: boolean
+  /** It stands deeper than a note goes. */
+  deep?: true
 }
 
 const pagesOf = (blocks: Blocks): string[] =>
   [...blocks.keys()].filter((id) => flavourOf(blocks.get(id)) === PAGE).sort()
 
-function reachable(blocks: Blocks): Set<string> {
-  const reached = new Set(pagesOf(blocks))
-  for (const id of reached) {
-    for (const child of childList(blocks, id)?.toArray() ?? []) if (blocks.has(child)) reached.add(child)
+/** Where a block is first come to from a page: how far down, and under which block. */
+interface Spot {
+  depth: number
+  under?: string
+}
+
+/** Every block that can be reached from a page, a level at a time, so that one comes after what it hangs from. */
+function reachable(blocks: Blocks): Map<string, Spot> {
+  const reached = new Map<string, Spot>(pagesOf(blocks).map((id) => [id, { depth: 0 }]))
+  for (const [id, { depth }] of reached) {
+    for (const child of childList(blocks, id)?.toArray() ?? []) {
+      if (blocks.has(child) && !reached.has(child)) reached.set(child, { depth: depth + 1, under: id })
+    }
   }
   return reached
 }
 
-/** Every block that is not listed exactly once under the page, and every listing of a block that is not there. */
+const isDeep = (spot: Spot | undefined): boolean => !!spot && spot.depth > MAX_BLOCK_DEPTH
+
+/** How many blocks stand deeper than a note goes. */
+export const tooDeep = (doc: Y.Doc): number => [...reachable(blocksOf(doc)).values()].filter(isDeep).length
+
+/**
+ * Every block that is not listed exactly once under the page, every listing of a block that is not there, and every block
+ * deeper than a note goes.
+ */
 export function findBreaks(doc: Y.Doc): Break[] {
   const blocks = blocksOf(doc)
   if (!pagesOf(blocks).length) return []
@@ -59,7 +79,9 @@ export function findBreaks(doc: Y.Doc): Break[] {
     const listedBy = [...(parents.get(block) ?? [])].sort()
     const cutOff = !missing && !reached.has(block)
     const wanted = flavourOf(blocks.get(block)) === PAGE ? 0 : 1
-    return missing || cutOff || listedBy.length !== wanted ? [{ block, listedBy, cutOff, missing }] : []
+    const deep = isDeep(reached.get(block))
+    if (!(missing || cutOff || deep || listedBy.length !== wanted)) return []
+    return [{ block, listedBy, cutOff, missing, ...(deep && { deep }) }]
   })
 }
 
@@ -286,6 +308,39 @@ function mend(walk: Walk): void {
 }
 
 /**
+ * Moves what hangs from `holder`, a block at the last level, up to that level, after it: in the order it was read, with
+ * no block or word lost.
+ */
+function lift({ tr, blocks, copies }: Walk, holder: string, under: string): void {
+  const order: string[] = []
+  const was = new Map<string, UnitId>()
+  // Walked in the order it is read.
+  const left = [holder]
+  while (left.length) {
+    const id = left.pop()!
+    if (id !== holder) order.push(id)
+    const list = childList(blocks, id)
+    if (!list) continue
+    const refs = childRefs(list).filter(({ child }) => blocks.has(child) && child !== holder && !was.has(child))
+    for (const { child, ref } of refs) was.set(child, ref)
+    left.push(...refs.map(({ child }) => child).reverse())
+    takeOut(tr, list, refs.map(({ ref }) => ref))
+  }
+  if (!order.length) return
+  const list = childList(blocks, under)!
+  const at = list.toArray().indexOf(holder) + 1
+  list.insert(at, order)
+  childRefs(list).slice(at, at + order.length).forEach(({ child, ref }) => addCopy(copies, was.get(child)!, ref))
+}
+
+/** Puts what stands deeper than a note goes at the last level. */
+function raise(walk: Walk): void {
+  for (const [id, { depth, under }] of reachable(walk.blocks)) {
+    if (depth === MAX_BLOCK_DEPTH) lift(walk, id, under!)
+  }
+}
+
+/**
  * Repairs the blocks in `only`, by default everything that is broken. Extra and dangling references go, and
  * what is cut off is put back. No block and no content is deleted. Nothing is written where nothing is broken.
  */
@@ -299,7 +354,11 @@ export function repairTree(doc: Y.Doc, only: Break[] = findBreaks(doc)): ChangeR
       dropped: new Map<string, UnitId[]>(),
       copies,
     }
-    doc.transact((tr) => mend({ tr, ...found }), repairOrigin)
+    doc.transact((tr) => {
+      mend({ tr, ...found })
+      // After the rest: what was cut off and is put back may hang further down than it did.
+      raise({ tr, ...found })
+    }, repairOrigin)
   }
   return { version: 1, steps: [], copies, replaced: [], returned: { ids: [], was: [] }, stated: true }
 }
