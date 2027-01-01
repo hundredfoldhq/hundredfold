@@ -1,5 +1,9 @@
 /** The history of a note through the live document: how typing becomes changes, undo, versions, restore and access. */
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import { inflateRawSync } from "node:zlib"
+import Database from "better-sqlite3"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
@@ -8,6 +12,7 @@ import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
 import { JOIN_AT, NoteHistory } from "../helper-history.js"
 import { GUARD } from "../live-guard.js"
+import { writeParts } from "../live-store.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
@@ -336,8 +341,8 @@ describe("taking a change back", () => {
   it("has few records however long it was, and is taken back and brought back after the helper was lost", async () => {
     const { note, page } = await fresh()
     joined(note, page)
-    // Past where its updates' records are joined a few at a time, and where all of it is.
-    const keys = JOIN_AT.all + 3 * JOIN_AT.updates + 5
+    // Past where its updates' records are joined a few at a time, and many at a time.
+    const keys = JOIN_AT.many + 3 * JOIN_AT.few + 5
     const typed = Array.from({ length: keys }, (_, i) => "abcdefghij"[i % 10])
     await say(note, page, ...typed.map((key) => type(key)))
     await pass(250)
@@ -360,7 +365,7 @@ describe("taking a change back", () => {
     const [change] = edits(note)
     const where = db.prepare("SELECT min(coalesce(since, num)) AS first, count(since) AS joined FROM human_note_records WHERE change_id = ?")
     const { first } = where.get(change.id) as { first: number }
-    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.updates + 2 }, () => type("x")))
+    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.few + 2 }, () => type("x")))
     await pass(250)
     expect(recordsOf(change.id)).toBe(2 + 3)
     // A joined record stands where the last of its updates did, and remembers where the first did.
@@ -376,9 +381,9 @@ describe("taking a change back", () => {
     const { note, page } = await fresh()
     joined(note, page)
     // As many as it takes for a join over everything, were what is recorded after the failure joined.
-    await say(note, page, ...Array.from({ length: JOIN_AT.updates - 1 }, () => type("o")))
+    await say(note, page, ...Array.from({ length: JOIN_AT.few - 1 }, () => type("o")))
     brokenRecorder()
-    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.updates }, () => type("x")))
+    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.few }, () => type("x")))
     await pass(250)
     const [change] = edits(note)
     expect(change.undoable).toBe(false)
@@ -440,7 +445,7 @@ describe("taking a change back", () => {
 describe("the records of a change being typed", () => {
   /** A history that joins every two updates, and what each update of one change leaves of it. */
   function typist() {
-    const history = new NoteHistory([], () => {}, { updates: 2, all: 100 })
+    const history = new NoteHistory([], () => {}, { few: 2, many: 100 })
     const doc = new Y.Doc()
     const text = doc.getMap<Y.Map<unknown>>("blocks")
     doc.transact(() => text.set("a", new Y.Map([["prop:text", new Y.Text()]])))
@@ -934,6 +939,56 @@ describe("ending a change", () => {
       endChange(db, "twice", new Date().toISOString(), row)
     }
     expect(held()).toEqual([{ num: expect.any(Number), since: first }])
+  })
+})
+
+describe("a gateway killed while records are joined", () => {
+  it("leaves the records and not the joined one, or the joined one and not them, with the update that brought it", async () => {
+    const { id } = await fresh()
+    const row = { record: Uint8Array.of(1), trace: Uint8Array.of(1), size: 1, blocks: [], shown: true }
+    const change = { id: "killed", by: PERSON, kind: "edit" as const, startedAt: new Date().toISOString() }
+    const update = Y.encodeStateAsUpdate(new Y.Doc())
+    const write = (joined?: Parameters<typeof writeHistory>[2][number]["joined"]) =>
+      writeParts(db, id, { updates: [update], history: [{ change, ...row, joined }] })
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "notes-killed-"))
+    const left: string[] = []
+    // The database and its log as they are on disk at this moment are what a process killed here leaves.
+    const kill = (): void => {
+      const copy = path.join(dir, `${left.length}.db`)
+      fs.copyFileSync(db.name, copy)
+      fs.copyFileSync(`${db.name}-wal`, `${copy}-wal`)
+      left.push(copy)
+    }
+    const found = (from: Database.Database) => ({
+      records: from.prepare("SELECT since IS NOT NULL FROM human_note_records WHERE change_id = 'killed'").pluck().all(),
+      updates: from.prepare("SELECT count(*) FROM human_note_updates WHERE note_id = ?").pluck().get(id) as number,
+    })
+    write()
+    write()
+    const before = found(db)
+    db.function("kill_here", () => void kill())
+    db.exec(`CREATE TEMP TRIGGER gone AFTER DELETE ON human_note_records BEGIN SELECT kill_here(); END;
+      CREATE TEMP TRIGGER joined AFTER INSERT ON human_note_records WHEN NEW.since IS NOT NULL BEGIN SELECT kill_here(); END`)
+    try {
+      write({ ...row, count: 3 })
+      kill()
+    } finally {
+      db.exec("DROP TRIGGER gone; DROP TRIGGER joined")
+    }
+    const after = { records: [1], updates: before.updates + 1 }
+    expect(found(db)).toEqual(after)
+    const states = left.map((file) => {
+      const copy = new Database(file)
+      try {
+        return found(copy)
+      } finally {
+        copy.close()
+      }
+    })
+    // Each of the three rows as it goes, the joined one going in, and once it is all written.
+    expect(states).toEqual([before, before, before, before, after])
+    expect(before.records).toEqual([0, 0])
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 })
 

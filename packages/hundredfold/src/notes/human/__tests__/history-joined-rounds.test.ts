@@ -23,7 +23,7 @@ const ROUNDS = Number(process.env.HUNDREDFOLD_NOTES_JOIN_ROUNDS ?? 150)
 const SEED = process.env.HUNDREDFOLD_NOTES_JOIN_SEED
 
 /** Few enough updates that a short round is joined several times over, both ways. */
-const JOIN_AT = { updates: 3, all: 10 }
+const JOIN_AT = { few: 3, many: 10 }
 
 const TYPING: Kind[] = ["text", "text", "text", "text", "split", "join", "add", "delete"]
 
@@ -267,7 +267,17 @@ describe("a change left as its updates were joined", () => {
       expect(lost(joined.note).filter((gone) => !kept.has(gone)), `seed ${seed}: of others'`).toEqual([])
       // Words written at once can leave the tree broken before any undo: joining must not add to that.
       expect(joined.breaks, `seed ${seed}: breaks`).toBeLessThanOrEqual(Math.max(one.breaks, findBreaks(round.doc).length))
-      const whole = JSON.stringify(undone(round, [records.whole]).without)
+      const uninterrupted = undone(round, [records.whole])
+      // Where one record for each update took back a character as if the change had never been left, joining leaves
+      // no fewer of it. It may leave more, of words that might be ones a deletion had nowhere to put back, and says so.
+      const count = (note: Note) => chars(note).reduce((all, c) => all.set(c, (all.get(c) ?? 0) + 1), new Map<string, number>())
+      const [left, asOne, asJoined] = [count(uninterrupted.note), count(one.note), count(joined.note)]
+      const handled = [...new Set([...left.keys(), ...asOne.keys()])].filter((c) => left.get(c) === asOne.get(c))
+      expect(handled.filter((c) => (asJoined.get(c) ?? 0) < (left.get(c) ?? 0)), `seed ${seed}: fewer`).toEqual([])
+      if ([...asJoined].some(([c, n]) => handled.includes(c) && n > (left.get(c) ?? 0))) {
+        expect(joined.left.some((x) => x.endsWith("kept")), `seed ${seed}: more, and says so`).toBe(true)
+      }
+      const whole = JSON.stringify(uninterrupted.without)
       asWhole.updates += Number(JSON.stringify(one.without) === whole)
       asWhole.joined += Number(JSON.stringify(joined.without) === whole)
     }
