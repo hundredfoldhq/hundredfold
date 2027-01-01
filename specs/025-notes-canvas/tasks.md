@@ -224,7 +224,7 @@ Nothing shows a note until this stage is reviewed.
 How each part works is in plan.md, P12, and how it looks in [screens.md](contracts/screens.md), "A custom app in a note". A
 trial of all of it but the canvas line has run (research.md, section 11). It is a guide and not a base to build on.
 
-- [ ] T043 [P] What a plain app, path and part are, and the line that names them, in one module of
+- [x] T043 [P] What a plain app, path and part are, and the line that names them, in one module of
       `packages/gateway-events`. The gateway's check asks it for `prop:app`, `prop:path` and `prop:part`
       (`G/notes/human/live-check.ts`), and for an app block's `width` and `height`. Tests: each thing the rule leaves
       out, sent by a page, saved by code and found in a stored note; the app id rule is the one in `W/apps/types.ts` and
@@ -277,7 +277,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       it was in the app. After T031, T040 and T043. No patch to the editor. A pasted block whose app, path, part or size
       is not plain is left out before it is in the document. A resize is one step to undo and is sent as one action: it
       has to be written in a transaction of the editor's store, or the history never hears of it. What is copied as text
-      is its Markdown. A test each: on the canvas the first press selects and the second uses; in use it is in front of
+      is its Markdown. A new block is written with its app in one transaction, so nobody sees one without. A test each: on the canvas the first press selects and the second uses; in use it is in front of
       everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and
       with a shape; it is never smaller than 240 by 160. Also: what is typed in an app changes nothing in the note, on
       the canvas too, where single letters pick tools; the editor's own handle moves it; the drag's picture of it runs
@@ -327,7 +327,8 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 - [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
       Each of these, and confirming the operator, tells open pages of the notes it touches, so that the line under the title
       and the sidebar are right at once in both directions: who has lost a note, and who can read it now. It goes by the one
-      watch of account changes there is (`G/accounts/board-members.ts`), not a second.
+      watch of account changes there is (`G/accounts/board-members.ts`), not a second. Removing an account also deletes its
+      presses on Start (`human_note_app_starts`, FR-048).
 - [ ] T063 The remote connector: its person's notes, and the private notice. Tests: a reply that carries a member's words closes
       notes to it, and an hour later they open again; a chat it started within that hour stays closed; a second reply starts
       the hour again (FR-031).
