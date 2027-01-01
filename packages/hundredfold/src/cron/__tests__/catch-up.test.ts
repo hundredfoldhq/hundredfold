@@ -17,6 +17,19 @@ vi.mock("node-cron", () => ({
 
 vi.mock("../runner.js", () => ({ runCronJob: vi.fn() }));
 
+// A write of the record that fails, on any platform.
+const writes = vi.hoisted(() => ({ fail: false }));
+vi.mock("../../shared/durable-write.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../shared/durable-write.js")>();
+  return {
+    ...actual,
+    replacePrivateFile: (file: string, content: string) => {
+      if (writes.fail) throw new Error("ENOSPC: no space left on device");
+      actual.replacePrivateFile(file, content);
+    },
+  };
+});
+
 const sessions = new Map<string, { id: string }>();
 vi.mock("../../sessions/registry.js", () => ({ getSessionBySessionKey: (key: string) => sessions.get(key) }));
 
@@ -67,6 +80,17 @@ function change(jobs: CronJob[]): void {
   reloadScheduler(loadJobs());
 }
 
+/** Make the next `times` reads of the record fail, as a busy or failing machine would. */
+function failReads(times: number): void {
+  const read = fs.readFileSync;
+  let left = times;
+  vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, options?: BufferEncoding) => {
+    if (file === CRON_SLOTS && left-- > 0) throw Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" });
+    return read(file, options);
+  }) as typeof fs.readFileSync);
+}
+const recordText = () => fs.readFileSync(CRON_SLOTS, "utf-8");
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   setNow("2027-05-01T08:00:00Z");
@@ -83,6 +107,9 @@ beforeEach(() => {
 afterEach(() => {
   stopScheduler();
   vi.useRealTimers();
+  // Here and not at the end of a test, so one that fails does not leave the next a broken disk.
+  vi.restoreAllMocks();
+  writes.fail = false;
 });
 
 describe("catch-up — a gateway that was down across a scheduled time", () => {
@@ -425,19 +452,92 @@ describe("catch-up — a record that cannot be trusted or written", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("still runs when it cannot be written, holding the claim in memory", async () => {
-    fs.mkdirSync(CRON_SLOTS, { recursive: true });
+  it("leaves a corrupt file it cannot copy as it is", () => {
+    fs.mkdirSync(path.dirname(CRON_SLOTS), { recursive: true });
+    fs.writeFileSync(CRON_SLOTS, "{ not json");
+    vi.spyOn(fs, "copyFileSync").mockImplementation(() => {
+      throw new Error("ENOSPC: no space left on device");
+    });
     boot([daily]);
+    expect(recordText()).toBe("{ not json");
+  });
+
+  const owed = () => ({
+    daily: record("2027-04-29T09:00:00.000Z"),
+    second: { ...record("2027-04-29T09:00:00.000Z"), schedule: "0 10 * * *" },
+  });
+  const both = [daily, { ...daily, id: "second", schedule: "0 10 * * *" }];
+
+  it("never writes over a file it could not read at the start, and catches up at the next sweep", async () => {
+    setNow("2027-05-01T12:00:00Z");
+    store(owed());
+    const before = recordText();
+    failReads(1);
+    boot(both);
+    expect(recordText()).toBe(before);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    expect(ranIds()).toEqual(["daily", "second"]);
+    expect(optsOf().catchUp).toMatchObject({ missed: 2 });
+  });
+
+  it("does not claim over the last gateway's run while it has not been able to look at it", async () => {
+    const slot = "2027-05-01T09:00:00.000Z";
+    const inFlight = { fireIso: "2027-05-01T09:00:00.100Z", slot, previous: "2027-04-30T09:00:00.000Z", retry: false };
+    setNow("2027-05-02T09:00:00Z");
+    store({ daily: record(slot, { inFlight }) });
+    failReads(1);
+    boot([daily]);
+    ticks.get(daily.schedule)!(new Date());
+    expect(run).not.toHaveBeenCalled();
+    expect(stored().daily!.inFlight).toEqual(inFlight);
+    vi.advanceTimersByTime(60_000);
+    expect(warnings()).toContainEqual(expect.stringContaining("never started; running it again"));
+    expect(optsOf()).toMatchObject({ fireIso: inFlight.fireIso });
+  });
+
+  it("leaves the file alone when one claim cannot read it, and runs at the next sweep", async () => {
+    boot(both);
+    setNow("2027-05-01T09:00:00Z");
+    const before = recordText();
+    failReads(1);
+    ticks.get(daily.schedule)!(new Date());
+    expect(recordText()).toBe(before);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    expect(ranIds()).toEqual(["daily"]);
+  });
+
+  it("forgets a disabled job at the next sweep when it could not at the reload", () => {
+    boot([daily]);
+    failReads(1);
+    change([{ ...daily, enabled: false }]);
+    expect(stored().daily).toBeDefined();
+    vi.advanceTimersByTime(60_000);
+    expect(stored()).toEqual({});
+  });
+
+  it("still runs when it cannot be written, holding the claim in memory", async () => {
+    boot([daily]);
+    writes.fail = true;
     setNow("2027-05-01T09:00:00Z");
     ticks.get(daily.schedule)!(new Date());
     await flush();
     vi.advanceTimersByTime(60_000);
     expect(run).toHaveBeenCalledTimes(1);
     expect(vi.mocked(logger.error).mock.calls.map((call) => String(call[0]))).toContainEqual(expect.stringContaining("holding the cron record in memory"));
+    expect(stored().daily!.through).toBe("2027-05-01T08:00:00.000Z");
     // Writable again: what was held goes to disk.
-    fs.rmdirSync(CRON_SLOTS);
+    writes.fail = false;
     change([daily, { ...daily, id: "second", schedule: "0 10 * * *" }]);
     expect(stored().daily!.through).toBe("2027-05-01T09:00:00.000Z");
+  });
+});
+
+describe("two jobs sharing an id by hand", () => {
+  it("says which one runs when both ask to", () => {
+    boot([daily, { ...daily, name: "Twin", schedule: "0 10 * * *" }]);
+    expect(warnings()).toContainEqual(expect.stringContaining('share the id "daily"; only "Twin" is run'));
   });
 });
 

@@ -58,26 +58,32 @@ function parse(raw: string): Slots | undefined {
   }
 }
 
-function readSlots(): Slots {
+/** The record, or undefined when the file is there and cannot be read: nothing may then be written over it. */
+function readSlots(): Slots | undefined {
   if (held) return structuredClone(held);
   let raw: string;
   try {
     raw = fs.readFileSync(CRON_SLOTS, "utf-8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") logger.error(`Failed to read ${CRON_SLOTS}: ${err instanceof Error ? err.message : err}`);
-    return new Map();
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return new Map();
+    return unreadable(err);
   }
   const slots = parse(raw);
   if (slots) return slots;
   const backup = `${CRON_SLOTS}.corrupt-${Date.now()}`;
   try {
     fs.copyFileSync(CRON_SLOTS, backup);
-  } catch {
-    // best effort: the write below replaces the file either way
+  } catch (err) {
+    return unreadable(err);
   }
   logger.warn(`${CRON_SLOTS} is corrupt; a copy is at ${backup}, and jobs that run when missed start counting from now`);
   writeSlots(new Map());
   return new Map();
+}
+
+function unreadable(err: unknown): undefined {
+  logger.error(`Failed to read ${CRON_SLOTS}; jobs that run when missed wait until it can be: ${err instanceof Error ? err.message : err}`);
+  return undefined;
 }
 
 function writeSlots(slots: Slots): void {
@@ -94,8 +100,11 @@ function writeSlots(slots: Slots): void {
 /**
  * Read the record, let `change` edit it, and write it back if `change` says it did. Read from disk each time, so a gateway
  * that is on its way out only ever alters the entry it owns, never writing an old copy over its replacement's.
+ * False, and `change` not called, when the record could not be read.
  */
-export function updateSlots(change: (slots: Slots) => boolean): void {
+export function updateSlots(change: (slots: Slots) => boolean): boolean {
   const slots = readSlots();
+  if (!slots) return false;
   if (change(slots)) writeSlots(slots);
+  return true;
 }

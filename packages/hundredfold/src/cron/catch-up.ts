@@ -31,6 +31,10 @@ let listed: Map<string, CronJob> | undefined;
 let readyAt: number | undefined;
 let launch: LaunchRun | undefined;
 let sweep: NodeJS.Timeout | undefined;
+/** Until what the last gateway left unsettled has been dealt with, nothing is claimed: a claim would write over it. */
+let lastRunsUnsettled = false;
+/** The record could not be read when the jobs last changed, so the sweep has to bring it in line with them. */
+let reconcileOwed = false;
 /** Up to when each job's window was already found empty, so a sweep does not scan it again. */
 const scanned = new Map<string, { through: number; upTo: number }>();
 
@@ -41,7 +45,11 @@ const zoneOf = (job: CronJob): string => job.timezone?.trim() || Intl.DateTimeFo
 /** What the scheduler armed from `jobs`, the file as it read it. */
 export function watchMissedRuns(jobs: CronJob[], armedJobs: CronJob[]): void {
   listed = isUnreadable(jobs) ? undefined : new Map(jobs.map((job) => [job.id, job]));
-  armed = new Map(armedJobs.filter(cronRunsIfMissed).map((job) => [job.id, job]));
+  armed = new Map();
+  for (const job of armedJobs.filter(cronRunsIfMissed)) {
+    if (armed.has(job.id)) logger.warn(`Two cron jobs with runIfMissed share the id "${job.id}"; only "${job.name}" is run`);
+    armed.set(job.id, job);
+  }
   if (readyAt !== undefined) reconcileAll(Date.now());
 }
 
@@ -51,10 +59,10 @@ export function startMissedRuns(launchRun: LaunchRun): void {
   launch = launchRun;
   readyAt = Date.now();
   scanned.clear();
-  resolveInFlight();
+  lastRunsUnsettled = true;
   reconcileAll(readyAt);
   checkAll();
-  sweep = setInterval(checkAll, SWEEP_MS);
+  sweep = setInterval(sweepOnce, SWEEP_MS);
   sweep.unref?.();
 }
 
@@ -72,6 +80,11 @@ function stopSweep(): void {
   sweep = undefined;
 }
 
+function sweepOnce(): void {
+  if (reconcileOwed) reconcileAll(Date.now());
+  checkAll();
+}
+
 function checkAll(): void {
   for (const id of armed.keys()) checkMissedRun(id);
 }
@@ -79,7 +92,7 @@ function checkAll(): void {
 /** Run `job`'s due time, if one is due and not yet claimed. Does nothing before the gateway is ready. */
 export function checkMissedRun(jobId: string): void {
   const job = armed.get(jobId);
-  if (readyAt === undefined || !job) return;
+  if (readyAt === undefined || lastRunsUnsettled || !job) return;
   try {
     const run = claim(job, Date.now());
     if (run) start(job, run);
@@ -91,9 +104,10 @@ export function checkMissedRun(jobId: string): void {
 /** A job the file no longer lists, or lists as off or not asking. One asking with a value that is no boolean keeps its record. */
 const isDropped = (job: CronJob | undefined): boolean => !job?.enabled || job.runIfMissed === false || job.runIfMissed === undefined;
 
+/** Settle what the last gateway left, if that is still to do, then bring the record in line with the jobs. */
 function reconcileAll(now: number): void {
-  updateSlots((slots) => {
-    let changed = false;
+  const read = updateSlots((slots) => {
+    let changed = lastRunsUnsettled && resolveInFlight(slots);
     for (const id of listed ? [...slots.keys()] : []) {
       if (!isDropped(listed?.get(id))) continue;
       slots.delete(id);
@@ -102,6 +116,8 @@ function reconcileAll(now: number): void {
     for (const job of armed.values()) changed = baseline(slots, job, now) || changed;
     return changed;
   });
+  reconcileOwed = !read;
+  if (read) lastRunsUnsettled = false;
 }
 
 /** Start counting from now for a job with no record, or one recorded for another schedule or zone: nothing is backfilled. */
@@ -198,21 +214,19 @@ function settle(jobId: string, fireIso: string): void {
 }
 
 /** What the last gateway claimed and never settled. */
-function resolveInFlight(): void {
-  updateSlots((slots) => {
-    let changed = false;
-    for (const [jobId, record] of slots) {
-      if (!record.inFlight) continue;
-      try {
-        resolveRun(jobId, record, record.inFlight);
-        delete record.inFlight;
-        changed = true;
-      } catch (err) {
-        logger.error(`Cron job "${jobId}": could not tell whether its last run started: ${err instanceof Error ? err.message : err}`);
-      }
+function resolveInFlight(slots: Slots): boolean {
+  let changed = false;
+  for (const [jobId, record] of slots) {
+    if (!record.inFlight) continue;
+    try {
+      resolveRun(jobId, record, record.inFlight);
+      delete record.inFlight;
+      changed = true;
+    } catch (err) {
+      logger.error(`Cron job "${jobId}": could not tell whether its last run started: ${err instanceof Error ? err.message : err}`);
     }
-    return changed;
-  });
+  }
+  return changed;
 }
 
 function resolveRun(jobId: string, record: SlotRecord, run: InFlightRun): void {
