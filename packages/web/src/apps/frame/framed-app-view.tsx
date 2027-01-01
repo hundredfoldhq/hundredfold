@@ -3,10 +3,11 @@ import { fetchAppSource } from '../loader'
 import { Notice, type AppPart } from '../view-parts'
 import { createAppFrame } from './create-frame'
 import './frame.css'
+import type { FrameGuest } from './guest'
 import type { StopReason } from './mount'
 import { shieldFramesWhilePressed } from './shield'
 
-/** An app's page or panel in the installed app: the same browser half as the web UI, run in a sandboxed frame. */
+/** An app's page or panel in the installed app, or in a note: the same browser half as the web UI, run in a sandboxed frame. */
 interface Source {
   appId: string
   build: string | undefined
@@ -37,24 +38,46 @@ const STOPPED: Record<StopReason, { title: (name: string) => string; text: strin
   late: { title: (name) => `${name} could not load`, text: 'Its page did not come. Open it again to try once more.' },
 }
 
-function Frame({ appId, part, path, name, source }: { appId: string; part: AppPart; path: string; name: string; source: string }) {
+interface FrameProps {
+  appId: string
+  part: AppPart
+  path: string
+  name: string
+  /** Given where it stands in a note. Whether there is one never changes for a frame. */
+  guest?: FrameGuest
+}
+
+/** The guest as it is when it is told something, and not as it was when the frame was made. */
+function useLatestGuest(guest: FrameGuest | undefined): FrameGuest | undefined {
+  const latest = useRef(guest)
+  latest.current = guest
+  const [passed] = useState<FrameGuest>(() => ({
+    moved: (path) => latest.current?.moved(path),
+    pressed: () => latest.current?.pressed(),
+    stopped: (reason) => latest.current?.stopped(reason),
+  }))
+  return guest && passed
+}
+
+function Frame({ appId, part, path, name, source, guest }: FrameProps & { source: string }) {
   const container = useRef<HTMLDivElement>(null)
   const mounted = useRef<ReturnType<typeof createAppFrame> | null>(null)
   const latestPath = useRef(path)
   latestPath.current = path
+  const inNote = useLatestGuest(guest)
   const [stopped, setStopped] = useState<StopReason | null>(null)
 
   useEffect(() => {
     if (!container.current) return
     shieldFramesWhilePressed()
-    const frame = createAppFrame(container.current, { appId, name, source, task: { kind: 'view', part, path: latestPath.current }, onStopped: setStopped }, name)
+    const frame = createAppFrame(container.current, { appId, name, source, task: { kind: 'view', part, path: latestPath.current }, guest: inNote, onStopped: inNote?.stopped ?? setStopped }, name)
     mounted.current = frame
     return () => {
       mounted.current = null
       frame.dispose()
     }
     // A new source, part or app is a new frame. The path is sent to the one there is.
-  }, [appId, part, name, source])
+  }, [appId, part, name, source, inNote])
 
   useEffect(() => mounted.current?.setPath(path), [path])
 
@@ -70,10 +93,10 @@ function Frame({ appId, part, path, name, source }: { appId: string; part: AppPa
   )
 }
 
-export function FramedAppView({ appId, part, path, build, name }: { appId: string; part: AppPart; path: string; build: string | undefined; name: string }) {
+export function FramedAppView({ appId, part, path, build, name, guest }: FrameProps & { build: string | undefined }) {
   const source = useAppSource(appId, build)
   if (!source) return <Notice testId="app-loading" title="Loading…" />
   if (source.text === undefined) return <Notice testId="app-error" tone="error" title={`${name} could not load`}>{source.error}</Notice>
   // Keyed, so that no frame made for one app or build is ever handed another's.
-  return <Frame key={`${source.appId}@${source.build ?? ''}`} appId={source.appId} part={part} path={path} name={name} source={source.text} />
+  return <Frame key={`${source.appId}@${source.build ?? ''}`} appId={source.appId} part={part} path={path} name={name} source={source.text} guest={guest} />
 }

@@ -32,12 +32,13 @@ describe('a link in a frame', () => {
     expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
   })
 
-  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which an installed app can’t do', (attributes) => {
-    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which a frame can’t do', (attributes) => {
+    const what = attributes.href!.startsWith('blob') || attributes.href!.startsWith('data') ? 'save' : 'open'
+    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'cannot', what })])
   })
 
   it('says so for a file saved by clicking a link that is in no page', () => {
-    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'notify' })])
+    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'cannot', what: 'save' })])
   })
 
   it('does nothing for a script link', () => {

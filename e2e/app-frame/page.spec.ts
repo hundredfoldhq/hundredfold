@@ -95,3 +95,56 @@ test.describe('a page that comes to stand where the app’s was', () => {
     })
   }
 })
+
+test.describe('in a note', () => {
+  test.beforeEach(() => test.skip(test.info().project.metadata.inBrowser !== true, 'as for an installed app, whose links its shell opens'))
+
+  const links: TestApp = {
+    name: 'one',
+    note: true,
+    source: `import { React, useAppPath } from '@hundredfold/app'
+export default () => React.createElement('nav', null, React.createElement('p', null, 'At ' + useAppPath()), ['/apps/one/freezer', '/apps/two', '/todos', 'https://example.com/recipe', 'mailto:a@example.com'].map((href) => React.createElement('a', { key: href, href, style: { display: 'block' } }, href)))`,
+  }
+
+  test('a link moves the app, the dashboard or a new tab, and the page stays', async ({ page }) => {
+    await page.context().route('https://example.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>A recipe</h1>' }))
+    await openFramePage(page, [links])
+    const app = appPage(page, 'one')
+    await app.getByText('/apps/one/freezer').click()
+    await expect(app.getByText('At /freezer')).toBeVisible()
+    await app.getByText('/apps/two').click()
+    await expect.poll(() => said(page)).toContain('notice: Open that app from the sidebar')
+    await app.getByText('/todos').click()
+    await expect.poll(() => said(page)).toContain('dashboard went to /todos')
+    await app.getByText('mailto:').click()
+    await expect.poll(() => said(page)).toContain('notice: Only web links open from an app in a note')
+    const [opened] = await Promise.all([page.waitForEvent('popup'), app.getByText('example.com/recipe').click()])
+    await expect(opened.getByText('A recipe')).toBeVisible()
+    expect(await opened.evaluate(() => [window.opener, document.referrer])).toEqual([null, ''])
+    await expect(app.getByText('At /freezer')).toBeVisible()
+    expect((await said(page)).filter((each) => each.startsWith('dashboard went'))).toEqual(['dashboard went to /todos'])
+  })
+})
+
+test('what is behind an app shows through it, light and dark', async ({ page }) => {
+  await openFramePage(page, [app('one')])
+  // The dashboard's own policy lets it read no picture.
+  const reader = await page.context().newPage()
+  await page.bringToFront()
+  const ground = async () => {
+    const shot = await page.locator('iframe[data-app-frame="one"]').screenshot()
+    // The corner that the app draws nothing in.
+    return reader.evaluate(async (data) => {
+      const picture = await createImageBitmap(await (await fetch(data)).blob())
+      const canvas = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!
+      canvas.drawImage(picture, 0, 0)
+      return [...canvas.getImageData(picture.width - 20, picture.height - 20, 1, 1).data]
+    }, `data:image/png;base64,${shot.toString('base64')}`)
+  }
+  for (const scheme of ['light', 'dark', 'light']) {
+    await page.evaluate((next) => {
+      document.documentElement.setAttribute('style', `color-scheme: ${next}; background: rgb(12, 120, 60)`)
+    }, scheme)
+    await expect.poll(ground, scheme).toEqual([12, 120, 60, 255])
+  }
+})

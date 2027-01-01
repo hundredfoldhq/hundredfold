@@ -1,5 +1,5 @@
 /**
- * What the dashboard and an app's frame say to each other in an installed app (docs/internals/app-frames.md).
+ * What the dashboard and an app's frame say to each other (docs/internals/app-frames.md).
  *
  * The frame holds code nobody has reviewed, so nothing it sends is trusted: every request names an operation, never a
  * gateway address, and the dashboard builds the address from the app the frame was made for (broker.ts).
@@ -8,6 +8,7 @@ import type { HostEvent } from '../sdk/host-events'
 import type { HostNotice } from '../sdk/host-bridge'
 import type { HostState } from '../sdk/host-state'
 import type { AppPart } from '../view-parts'
+import type { FrameCannot } from './guest'
 
 /**
  * The two messages that cross by `window.postMessage`. The frame's script says it is ready as its document starts, and
@@ -90,6 +91,8 @@ export type FromFrame =
   | { type: 'notify'; notice: HostNotice }
   | { type: 'navigate'; path: string }
   | { type: 'open'; url: string }
+  /** A link was followed that a frame can do nothing with. The dashboard says so, as it knows where the app is. */
+  | { type: 'cannot'; what: FrameCannot; address: string }
   | { type: 'storage'; change: StorageChange }
   | ({ type: 'key' } & FrameKey)
   | { type: 'loaded' }

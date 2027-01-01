@@ -22,8 +22,6 @@ export function applyLook(look: FrameLook): void {
   for (const element of kept.values()) if (!linked.includes(element)) element.remove()
 }
 
-const notice = (title: string, description: string): FromFrame => ({ type: 'notify', notice: { title, description, level: 'info' } })
-
 const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toLowerCase()
 
 /**
@@ -32,14 +30,14 @@ const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toL
  */
 function linkMessage(href: string, saves: boolean, page: string): FromFrame | null {
   const scheme = schemeOf(href)
-  if (saves || scheme === 'blob' || scheme === 'data') return notice('The installed app can\u2019t save a file from an app', 'Open the app in a browser to download it.')
+  if (saves || scheme === 'blob' || scheme === 'data') return { type: 'cannot', what: 'save', address: '' }
   if (scheme === 'http' || scheme === 'https') return { type: 'open', url: href }
   if (href.startsWith('//')) return { type: 'open', url: `https:${href}` }
   if (!scheme) {
     const to = new URL(href, `http://dashboard.invalid${page}`)
     return { type: 'navigate', path: `${to.pathname}${to.search}${to.hash}` }
   }
-  return scheme === 'javascript' ? null : notice('Only web links open from an app in the installed app', href)
+  return scheme === 'javascript' ? null : { type: 'cannot', what: 'open', address: href }
 }
 
 function follow(link: FrameLink, anchor: Element, page: string): void {

@@ -1,8 +1,9 @@
 /**
- * Stands in for the dashboard of an installed app, for e2e/app-frame: a field to type in, beside custom apps in their own
- * frames. vite.app-frame-test.config.ts builds it.
+ * Stands in for the dashboard, in an installed app or in a browser, for e2e/app-frame: a field to type in, beside custom apps in
+ * their own frames. One in a box with `data-note` stands as it would in a note. vite.app-frame-test.config.ts builds it.
  */
 import { installGatewayTransport, type GatewayTransport } from '@/lib/gateway-transport'
+import { registerHostNavigator, registerHostNotificationSink } from '../../sdk/host-bridge'
 import { createAppFrame } from '../create-frame'
 import './frame-page'
 
@@ -14,23 +15,33 @@ const transport: Partial<GatewayTransport> = {
 installGatewayTransport(transport as GatewayTransport)
 
 const said: string[] = []
+registerHostNavigator((path) => void said.push(`dashboard went to ${path}`))
+registerHostNotificationSink((notice) => void said.push(`notice: ${notice.title}`))
 const frames = new Map<string, HTMLIFrameElement>()
 
 for (const box of document.querySelectorAll<HTMLElement>('[data-app]')) {
   const name = box.dataset.app!
-  const { element } = createAppFrame(
+  const mounted = createAppFrame(
     box,
     {
       appId: name,
       name,
       source: document.getElementById(`source-${name}`)!.textContent!,
       task: { kind: 'view', part: 'page', path: '/' },
+      guest: 'note' in box.dataset ? {
+        moved: (path) => {
+          said.push(`${name} moved to ${path}`)
+          mounted.setPath(path)
+        },
+        pressed: () => said.push(`${name} pressed`),
+        stopped: () => undefined,
+      } : undefined,
       onLoaded: () => said.push(`${name} loaded`),
       onStopped: (reason) => said.push(`${name} stopped: ${reason}`),
     },
     name,
   )
-  frames.set(name, element)
+  frames.set(name, mounted.element)
 }
 
 window.addEventListener('message', (event) => {

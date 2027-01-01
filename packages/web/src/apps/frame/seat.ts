@@ -13,6 +13,8 @@ export interface Seat {
   page(): HTMLIFrameElement | null
   /** Whether it stands in a holder. */
   held: boolean
+  /** Has the holder as light or as dark as the dashboard. A frame that differs from what it stands in gets a ground of its own. */
+  match(): void
 }
 
 /** The shell answers a microphone request from its window with a yes (linux_media.rs): a frame must not get to ask. */
@@ -49,20 +51,25 @@ interface SeatEvents {
 function holderSeat(title: string, { seated, loaded }: SeatEvents): Seat {
   const element = frameIn(document, title)
   let page: HTMLIFrameElement | null = null
+  const match = () => {
+    const root = element.contentDocument?.documentElement
+    if (root) root.style.colorScheme = getComputedStyle(element).colorScheme
+  }
   element.srcdoc = holderPage(window.location.origin)
   element.addEventListener('load', () => {
     const inside = element.contentDocument
     if (!inside?.body || inside.URL !== 'about:srcdoc' || page?.ownerDocument === inside) return
+    match()
     page = pageIn(inside, title)
     page.addEventListener('load', loaded)
     seated()
     inside.body.append(page)
   })
-  return { element, page: () => page, held: true }
+  return { element, page: () => page, held: true, match }
 }
 
 export function makeSeat(title: string, events: SeatEvents): Seat {
   if (!isNativeShell()) return holderSeat(title, events)
   const element = pageIn(document, title)
-  return { element, page: () => element, held: false }
+  return { element, page: () => element, held: false, match: () => undefined }
 }

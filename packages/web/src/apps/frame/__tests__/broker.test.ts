@@ -59,6 +59,7 @@ beforeEach(() => {
     host,
     navigate: vi.fn(),
     notify: vi.fn(),
+    cannot: vi.fn(),
     openExternal: vi.fn(),
     gatewayOrigin: () => 'http://127.0.0.1:8123',
     focused: () => focused,

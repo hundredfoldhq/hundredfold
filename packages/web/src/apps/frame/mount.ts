@@ -9,7 +9,8 @@ import { hostNavigator, hostNotificationSink } from '../sdk/host-bridge'
 import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { openAppStorage } from './app-storage'
-import { createAppBroker, type BrokerDeps } from './broker'
+import { createAppBroker, forThePerson, type BrokerDeps } from './broker'
+import { cannotNotice, noteLink, OTHER_APP, type FrameGuest } from './guest'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameAsk, type FrameKey, type FrameLook, type FrameReport, type FrameTask, type ToFrame } from './protocol'
 import { noWatch, watchPage, type PageWatch } from './page-watch'
@@ -20,6 +21,8 @@ export interface FrameSpec {
   name: string
   source: string
   task: FrameTask
+  /** Where it stands in a note. */
+  guest?: FrameGuest
   onLoaded?: () => void
   onDone?: (error?: string) => void
   /** The frame was taken down, for `StopReason`. */
@@ -85,20 +88,33 @@ function press(key: FrameKey): void {
   document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
 }
 
+/** In a note a link opens no other app, and moves the dashboard only for somebody who is using this one. */
+function navigateFromNote(spec: FrameSpec, guest: FrameGuest, asked: string, deps: Pick<BrokerDeps, 'notify' | 'focused' | 'activated'>): void {
+  const link = noteLink(spec.appId, asked)
+  if (link.kind === 'own') guest.moved(link.path)
+  else if (link.kind === 'app') deps.notify(OTHER_APP)
+  else forThePerson(deps, () => hostNavigator()?.(link.address))
+}
+
 function depsFor(spec: FrameSpec, person: Person): Omit<BrokerDeps, 'store'> {
+  const { guest } = spec
+  const notify: BrokerDeps['notify'] = (notice) => hostNotificationSink()?.({ ...notice, level: notice.level ?? 'info' })
+  const focused = person.holds
+  const activated = () => navigator.userActivation?.isActive === true
   return {
     request: (path, init) => authFetch(path, init),
     openSocket: (path) => gatewayTransport().openSocket(path),
     host,
-    navigate: (path) => hostNavigator()?.(path),
-    notify: (notice) => hostNotificationSink()?.({ ...notice, level: notice.level ?? 'info' }),
+    navigate: (path) => (guest ? navigateFromNote(spec, guest, path, { notify, focused, activated }) : hostNavigator()?.(path)),
+    notify,
+    cannot: (what, address) => notify(cannotNotice(what, address, { note: !!guest, installed: isNativeShell() })),
     openExternal: isNativeShell() ? openThroughShell : openInNewTab,
     gatewayOrigin: () => gatewayTransport().profile.origin,
-    focused: person.holds,
+    focused,
     claimOpen,
     claimNavigation,
     claimKey,
-    activated: () => navigator.userActivation?.isActive === true,
+    activated,
     pressKey: press,
     onLoaded: () => spec.onLoaded?.(),
     onDone: (error) => spec.onDone?.(error),
@@ -111,7 +127,7 @@ function openInNewTab(url: string): void {
 }
 
 /** Gives the frame's document a port with a broker at the other end and one to tell of the person by, and the app to run. */
-function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 'store'>, task: FrameTask, heed: (report: FrameReport) => void) {
+function connectFrame(seat: Seat, spec: FrameSpec, deps: Omit<BrokerDeps, 'store'>, task: FrameTask, heed: (report: FrameReport) => void) {
   const channel = new MessageChannel()
   const reports = new MessageChannel()
   reports.port1.onmessage = (event: MessageEvent<FrameReport>) => heed(event.data)
@@ -120,10 +136,13 @@ function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 's
   const broker = createAppBroker(spec.appId, post, { ...deps, store: storage.write })
   channel.port1.onmessage = (event) => broker.receive(event.data)
   // `*` because the frame's origin is its own and unnameable. The ports reach that one document and nothing else.
-  target.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2, reports.port2])
+  seat.page()!.contentWindow!.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2, reports.port2])
   post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook(), storage: storage.read() })
   const stopState = subscribeHostState((state) => post({ type: 'state', state }))
-  const stopLook = watchLook((look) => post({ type: 'look', look }))
+  const stopLook = watchLook((look) => {
+    seat.match()
+    post({ type: 'look', look })
+  })
   return {
     post,
     ask: (what: FrameAsk) => reports.port1.postMessage(what),
@@ -141,12 +160,15 @@ function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 's
 type Person = ReturnType<typeof watchPerson>
 
 /** What the frame's own script says: of the person, and of its page. */
-function heedFrame(frame: HTMLIFrameElement, person: Person, watch: PageWatch): (report: FrameReport) => void {
+function heedFrame(frame: HTMLIFrameElement, person: Person, watch: PageWatch, guest: FrameGuest | undefined): (report: FrameReport) => void {
   return (report) => {
     if (report === 'gone' || report === 'here') return watch[report]()
     // A press inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus. First,
     // as that may move the focus, which is the frame's after it.
-    if (report === 'press') frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    if (report === 'press') {
+      if (guest) guest.pressed()
+      else frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    }
     person[report]()
   }
 }
@@ -167,21 +189,52 @@ function showPage(frame: HTMLIFrameElement, shown: boolean): void {
   frame.style.pointerEvents = shown ? '' : 'none'
 }
 
-const taskAt = (task: FrameTask, path: string): FrameTask => (task.kind === 'view' ? { ...task, path } : task)
-
-export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { seated(): void; loaded(): void } {
-  const frame = seat.element
+/** The line to the app in the frame, while there is one, and the path the app is to be at. */
+function lineTo(seat: Seat, spec: FrameSpec) {
   let path = spec.task.kind === 'view' ? spec.task.path : '/'
   let connected: ReturnType<typeof connectFrame> | null = null
   let connects = 0
-  const disconnect = () => {
-    connected?.close()
-    connected = null
+  return {
+    up: () => connected !== null,
+    spent: () => connects >= MAX_CONNECTS,
+    open(person: Person, heed: (report: FrameReport) => void): void {
+      connects += 1
+      const task: FrameTask = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
+      connected = connectFrame(seat, spec, depsFor(spec, person), task, heed)
+    },
+    close(): void {
+      connected?.close()
+      connected = null
+    },
+    afresh(): void {
+      connects = 0
+    },
+    refocus: () => connected?.post({ type: 'refocus' }),
+    ask: (what: FrameAsk) => connected?.ask(what),
+    setPath(next: string): void {
+      if (next === path) return
+      path = next
+      connected?.post({ type: 'path', path })
+    },
   }
+}
+
+function personAt(seat: Seat, line: ReturnType<typeof lineTo>, grabbing: () => void): Person {
+  return watchPerson(seat.element, {
+    grabbing,
+    refocus: line.refocus,
+    ask: () => line.ask('inner'),
+    give: seat.held ? () => seat.page()?.focus() : undefined,
+  })
+}
+
+export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { seated(): void; loaded(): void } {
+  const frame = seat.element
+  const line = lineTo(seat, spec)
   const close = () => {
     window.removeEventListener('message', ready)
     watch.stop()
-    disconnect()
+    line.close()
     person.dispose()
   }
   const stop = (reason: StopReason) => {
@@ -190,19 +243,14 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     spec.onStopped?.(reason)
     spec.onDone?.(STOPPED[reason])
   }
-  const watch = seat.held ? watchPage({ show: (shown) => showPage(frame, shown), ask: () => connected?.ask('here'), lost: stop }) : noWatch
-  const person = watchPerson(frame, {
-    grabbing: () => stop('keyboard'),
-    refocus: () => connected?.post({ type: 'refocus' }),
-    ask: () => connected?.ask('inner'),
-    give: seat.held ? () => seat.page()?.focus() : undefined,
-  })
-  const heed = heedFrame(frame, person, watch)
+  const watch = seat.held ? watchPage({ show: (shown) => showPage(frame, shown), ask: () => line.ask('here'), lost: stop }) : noWatch
+  const person = personAt(seat, line, () => stop('keyboard'))
+  const heed = heedFrame(frame, person, watch, spec.guest)
   const restart = () => {
     const inUse = person.holds()
-    disconnect()
+    line.close()
     person.left()
-    if (connects >= MAX_CONNECTS) return window.removeEventListener('message', ready)
+    if (line.spent()) return window.removeEventListener('message', ready)
     watch.awaited()
     putInAgain(seat, inUse)
   }
@@ -211,24 +259,19 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     if (!page || event.source !== page) return
     if (event.data?.type === EXPOSED_MESSAGE) return stop('exposed')
     if (event.data?.type !== READY_MESSAGE) return
-    if (connected) return restart()
-    connects += 1
-    connected = connectFrame(page, spec, depsFor(spec, person), taskAt(spec.task, path), heed)
+    if (line.up()) return restart()
+    line.open(person, heed)
     watch.ready()
   }
   window.addEventListener('message', ready)
   watch.awaited()
   return {
-    setPath(next) {
-      if (next === path) return
-      path = next
-      connected?.post({ type: 'path', path })
-    },
+    setPath: line.setPath,
     dispose: close,
     // No app can have its holder start again, so that is not counted.
     seated() {
-      connects = 0
-      disconnect()
+      line.afresh()
+      line.close()
       watch.awaited()
     },
     loaded: watch.loaded,

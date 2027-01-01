@@ -41,6 +41,8 @@ function policies(): { dashboard?: string; frame: string } {
 export interface TestApp {
   name: string
   source: string
+  /** Whether it stands in a note. */
+  note?: boolean
 }
 
 const escaped = (source: string) => source.replaceAll('</', '<\\/')
@@ -49,7 +51,7 @@ function html(apps: TestApp[]): string {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Dashboard</title>
 <style>body{margin:0}textarea{display:block;box-sizing:border-box;width:400px;height:80px}[data-app]{display:flex;width:400px;height:200px}</style>
 <textarea aria-label="Message"></textarea>
-${apps.map(({ name, source }) => `<div data-app="${name}"></div><script type="text/plain" id="source-${name}">${escaped(source)}</script>`).join('\n')}
+${apps.map(({ name, source, note }) => `<div data-app="${name}"${note ? ' data-note' : ''}></div><script type="text/plain" id="source-${name}">${escaped(source)}</script>`).join('\n')}
 <script src="/dashboard.js"></script>`
 }
 
