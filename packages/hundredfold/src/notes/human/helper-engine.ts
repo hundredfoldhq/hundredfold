@@ -1,9 +1,16 @@
 /** What the notes helper does with each message. It holds the documents, and nothing else: no database, no secret. */
+import * as Y from "yjs"
+import type { Stated } from "./change-record.js"
 import { forwardLate } from "./forward.js"
+import { partsOf } from "./record-codec.js"
+import { compress, NoteHistory, uncompress, Watched } from "./helper-history.js"
 import { NoteDoc, type Log } from "./helper-note.js"
 import type { Answer, Kind, Results, ToHelper } from "./helper-protocol.js"
+import { undoRecords } from "./helper-undo.js"
 import { WORKS, type Works } from "./helper-works.js"
 import type { AfterUpdate } from "./live-types.js"
+import { restoreState } from "./restore.js"
+import { dropEmptyMarks } from "./tidy.js"
 
 export interface EngineOptions {
   /** The step for words that arrive late: `forwardLate` unless another is given. */
@@ -12,9 +19,15 @@ export interface EngineOptions {
 }
 
 type Of<K extends Kind> = ToHelper & { kind: K }
+type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean">]: (held: Held, message: Of<K>) => Results[K] }
+
+interface Held {
+  doc: NoteDoc
+  history: NoteHistory
+}
 
 export class Engine {
-  private readonly notes = new Map<string, NoteDoc>()
+  private readonly notes = new Map<string, Held>()
   private readonly works: Works
   private readonly options: EngineOptions
 
@@ -44,12 +57,14 @@ export class Engine {
       this.notes.delete(message.note)
       return {}
     }
-    const doc = this.notes.get(message.note)
-    if (!doc) throw new Error(`Note ${message.note} has not been loaded`)
-    return this.on(doc, message)
+    if (message.kind === "clean") return clean(message)
+    const held = this.notes.get(message.note)
+    if (!held) throw new Error(`Note ${message.note} has not been loaded`)
+    const handle = this.handlers[message.kind] as (held: Held, message: ToHelper) => Results[Kind]
+    return handle(held, message)
   }
 
-  private load({ note, parts, words }: Of<"load">): Results["load"] {
+  private load({ note, parts, traces, words }: Of<"load">): Results["load"] {
     this.notes.delete(note)
     let doc: NoteDoc
     try {
@@ -57,51 +72,51 @@ export class Engine {
     } catch (error) {
       return { unsound: String(error) }
     }
-    this.notes.set(note, doc)
+    this.notes.set(note, { doc, history: new NoteHistory(traces, this.log) })
     return doc.seen(words)
   }
 
-  private on(doc: NoteDoc, message: Exclude<ToHelper, { kind: "load" | "drop" }>): Results[Kind] {
-    switch (message.kind) {
-      case "sync":
-        return { ...doc.seen(), update: doc.diff(message.stateVector) }
-      case "apply":
-        return this.apply(doc, message)
-      case "save":
-        return this.save(doc, message)
-      case "read":
-        return this.read(doc, message)
-      case "repair": {
-        const made = doc.mend(message.breaks)
-        return { made, ...doc.seen(message.words) }
-      }
-      case "version":
-        return { ...doc.seen(), state: doc.version() }
-      case "words":
-        return doc.seen(true)
-    }
+  /** What each message does to a note the helper holds. */
+  private readonly handlers: Handlers = {
+    sync: ({ doc }, { stateVector }) => ({ ...doc.seen(), update: doc.diff(stateVector) }),
+    apply: (held, message) => this.apply(held, message),
+    save: (held, message) => this.save(held, message),
+    read: ({ doc }, message) => this.read(doc, message),
+    repair: (held, message) => this.repair(held, message),
+    close: ({ history }, { changes }) => ({ records: history.close(changes) }),
+    undo: (held, message) => this.undo(held, message),
+    restore: (held, message) => this.restore(held, message),
+    tidy: ({ doc }) => this.tidy(doc),
+    version: ({ doc }, message) => this.version(doc, message),
+    words: ({ doc }) => doc.seen(true),
   }
 
   /** A refused update that was applied is in the document, which is dropped: the gateway has it loaded again. */
-  private apply(doc: NoteDoc, message: Of<"apply">): Results["apply"] {
-    const applied = doc.apply(message, this.options.afterUpdate)
+  private apply({ doc, history }: Held, message: Of<"apply">): Results["apply"] {
+    const recording = history.recording(message.change, message.by)
+    const applied = doc.apply({ ...message, recording }, this.options.afterUpdate)
     if ("refused" in applied && applied.dropped) this.notes.delete(message.note)
     if ("refused" in applied || "waits" in applied) return applied
-    return { ...applied, ...doc.seen(message.words) }
+    return { ...applied, ...history.took(message.change, recording.of), ...doc.seen(message.words) }
   }
 
-  private save(doc: NoteDoc, { work, heavy, words }: Of<"save">): Results["save"] {
+  private save({ doc, history }: Held, { by, work, heavy, words }: Of<"save">): Results["save"] {
     // A save of a mended copy would carry the mending as part of its change.
     if (doc.broken()) return { refused: "busy" }
     const write = this.works.writes[work.name]
     if (!write) throw new Error(`There is no work ${work.name}`)
+    const { recorder, stated } = recorded()
+    const partOf = { late: { recorder }, copied: [] }
     // The work writes a copy, so what it throws leaves the document untouched. Anything else drops the note.
     let threw = false
     let done
     try {
-      done = doc.commit({ heavy }, (copy) => {
+      done = doc.commit({ heavy, partOf }, (copy) => {
         try {
-          return write(copy, work.data)
+          const written = write(copy, work.data)
+          stated.copies.push(...(written.stated?.copies ?? []))
+          stated.replaced.push(...(written.stated?.replaced ?? []))
+          return written
         } catch (error) {
           threw = true
           throw error
@@ -115,7 +130,7 @@ export class Engine {
     // What was forked from the note needs nothing the note lacks.
     if ("waiting" in admitted) return { refused: "unreadable" }
     if ("refused" in admitted) return { refused: admitted.refused }
-    return { made: admitted.made, result: result.result, ...doc.seen(words) }
+    return { made: admitted.made, result: result.result, history: history.written(recorder, by), ...doc.seen(words) }
   }
 
   private read(doc: NoteDoc, { work }: Of<"read">): Results["read"] {
@@ -128,4 +143,55 @@ export class Engine {
       return { threw: error }
     }
   }
+
+  private repair({ doc, history }: Held, { breaks, words }: Of<"repair">): Results["repair"] {
+    const { recorder, stated } = recorded()
+    const made = doc.mend(breaks, recorder, stated)
+    return { made, history: made.length ? history.written(recorder, undefined) : undefined, ...doc.seen(words) }
+  }
+
+  private undo({ doc, history }: Held, { by, target, later, earlier, words }: Of<"undo">): Results["undo"] {
+    const undone = undoRecords(doc, { target, later, earlier }, this.log)
+    if (!("made" in undone)) return undone
+    const { made, records, left, exact } = undone
+    const kept = records.flatMap((record) => history.made(record, by, true) ?? [])
+    return { made, history: kept, left, exact, ...doc.seen(words) }
+  }
+
+  private restore({ doc, history }: Held, { by, state, parts, words }: Of<"restore">): Results["restore"] {
+    const { recorder, stated } = recorded()
+    // Never refused for size: it puts back what the note held.
+    const { admitted } = doc.commit({ unbounded: true, partOf: { late: { recorder }, copied: [] } }, (copy) => {
+      stated.copies.push(...restoreState(copy, uncompress(state, parts)).copies)
+    })
+    if (!("made" in admitted)) return { refused: "refused" in admitted ? admitted.refused : "unreadable" }
+    return { made: admitted.made, history: history.written(recorder, by, true), ...doc.seen(words) }
+  }
+
+  private tidy(doc: NoteDoc): Results["tidy"] {
+    const { admitted } = doc.commit({ unbounded: true }, dropEmptyMarks)
+    if (!("made" in admitted)) throw new Error("The note could not be tidied")
+    return { made: admitted.made, ...doc.seen() }
+  }
+
+  private version(doc: NoteDoc, { keep, mend }: Of<"version">): Results["version"] {
+    const state = doc.version() ?? (mend ? doc.mended() : undefined)
+    if (!state || !keep) return { ...doc.seen(), state }
+    // Read with the words for search, which also name the files.
+    const { words, ...seen } = doc.seen(true)
+    return { ...seen, state: compress(state), files: words?.files ?? [] }
+  }
+}
+
+function clean({ state, parts }: Of<"clean">): Results["clean"] {
+  const doc = new Y.Doc()
+  for (const part of partsOf(state, parts)) Y.applyUpdate(doc, part)
+  dropEmptyMarks(doc)
+  return { state: compress(Y.encodeStateAsUpdate(doc)) }
+}
+
+/** A recorder of one write by code, told of the copies it says it made. */
+function recorded(): { recorder: Watched; stated: Stated } {
+  const stated: Stated = { copies: [], replaced: [] }
+  return { recorder: new Watched(stated), stated }
 }

@@ -7,6 +7,7 @@
 import type { Database } from "better-sqlite3"
 import { logger } from "../../shared/logger.js"
 import { removeNoteFiles } from "./files.js"
+import { purgeHistory } from "./history-store.js"
 import type { LiveNotes } from "./live-types.js"
 
 /** How long a deleted note can be restored. */
@@ -19,10 +20,9 @@ export interface Purging {
   notes: LiveNotes | undefined
 }
 
-/** What is kept by note besides its row, its people and its files. */
+/** What is kept by note besides its row, its people, its files and its history, which `purgeHistory` takes. */
 const HELD = [
-  "human_note_docs", "human_note_updates", "human_note_reads", "human_note_changes", "human_note_versions",
-  "human_note_stops", "human_note_departments",
+  "human_note_docs", "human_note_updates", "human_note_reads", "human_note_stops", "human_note_departments",
 ]
 
 /** Answers with everybody who still had the note, to be told it is gone. */
@@ -37,6 +37,7 @@ export function purgeNote({ db, home, notes }: Purging, noteId: string): string[
       deleted_at = coalesce(deleted_at, ?), purged_at = ? WHERE id = ?`).run(at, at, noteId)
     db.prepare("DELETE FROM human_notes_fts WHERE rowid = (SELECT num FROM human_notes WHERE id = ?)").run(noteId)
     for (const table of HELD) db.prepare(`DELETE FROM ${table} WHERE note_id = ?`).run(noteId)
+    purgeHistory(db, noteId)
   }).immediate()
   notes?.discard(noteId)
   try {

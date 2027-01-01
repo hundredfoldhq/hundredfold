@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { createHash } from "node:crypto"
 import * as Y from "yjs"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld } from "./access-world.js"
 import type { Faults } from "./in-process.js"
@@ -366,14 +366,28 @@ describe("deleting, restoring and purging", () => {
     const source = createHash("sha256").update(bytes).digest("base64url")
     expect((await w.h.request("POST", `/api/human-notes/${id}/files`, { cookie: w.op.cookie, rawBody: form })).status).toBe(201)
     await ask(w.op.cookie, "PUT", `/api/human-notes/${id}/stops/scribe`)
+    w.h.db.prepare("INSERT OR IGNORE INTO human_note_docs (note_id, state) VALUES (?, x'00')").run(id)
+    w.h.db.prepare("INSERT OR IGNORE INTO human_note_sources (note_id, sha256, present) VALUES (?, 'zebra', 1)").run(id)
+    for (const [table, columns] of [
+      ["human_note_reads", "revision, blocks, at) VALUES (?, 'r', '[]', 'then'"],
+      ["human_note_departments", "department) VALUES (?, 'zoo'"],
+      ["human_note_unplaced", "id, person, text, at) VALUES (?, 'zebra', '@operator', 'stripes', 'then'"],
+      ["human_note_replaced", "at, part, data) VALUES (?, 'then', 0, x'00'"],
+    ]) w.h.db.prepare(`INSERT INTO ${table} (note_id, ${columns})`).run(id)
+    // Every table that keeps something by note is either emptied here or named as kept: a new one fails until it is.
+    const byNote = w.h.db.prepare(`SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) p
+      WHERE m.type = 'table' AND m.name LIKE 'human\\_note%' ESCAPE '\\' AND p.name = 'note_id' ORDER BY m.name`).pluck().all()
+    const emptied = ["changes", "departments", "docs", "files", "reads", "records", "replaced", "sources", "stops",
+      "unplaced", "updates", "uploads", "versions"].map((name) => `human_note_${name}`)
+    expect(byNote).toEqual([...emptied, "human_note_people"].sort())
+    for (const table of emptied) expect(count(table, id), table).toBeGreaterThan(0)
 
     await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}`)
     expect((await ask(w.op.cookie, "DELETE", `/api/human-notes/${id}?forever=1`)).body).toEqual({ status: "purged" })
     expect(row(id)).toMatchObject({ title: "", folder: "", owner: "@operator", has_canvas: 0 })
     expect(row(id).purged_at).toBeTruthy()
     expect(count("human_note_people", id)).toBe(1)
-    for (const table of ["human_note_docs", "human_note_updates", "human_note_files", "human_note_sources", "human_note_uploads",
-      "human_note_stops", "human_note_changes", "human_note_versions"]) expect(count(table, id), table).toBe(0)
+    for (const table of emptied) expect(count(table, id), table).toBe(0)
     expect(w.h.db.prepare("SELECT count(*) FROM human_notes_fts WHERE human_notes_fts MATCH 'stripes OR Zebra'").pluck().get()).toBe(0)
     expect(fs.existsSync(path.join(w.h.home, "human-notes", id))).toBe(false)
     expect(() => w.h.context.humanNotes!.open(id)).toThrow()
@@ -383,6 +397,16 @@ describe("deleting, restoring and purging", () => {
       expect((await ask(cookie, "GET", `/api/human-notes/${id}/files/${source}`)).status).toBe(404)
     }
     expect((await ask(w.op.cookie, "POST", `/api/human-notes/${id}/restore`)).status).toBe(404)
+  })
+
+  it("takes the history of a purged note where no live note has been opened", async () => {
+    const id = await make(w.op.cookie, { title: "Unopened" })
+    await write(id, (doc) => void paragraph(doc).insert(0, "words"))
+    await vi.waitFor(() => expect(count("human_note_records", id)).toBeGreaterThan(0))
+
+    purging.purgeNote({ db: w.h.db, home: w.h.home, notes: undefined }, id)
+
+    for (const table of ["human_note_records", "human_note_changes", "human_note_versions"]) expect(count(table, id), table).toBe(0)
   })
 
   it("purges by itself what was deleted 30 days ago, and nothing sooner", async () => {

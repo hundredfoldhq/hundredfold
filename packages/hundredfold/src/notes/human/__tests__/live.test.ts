@@ -529,7 +529,7 @@ describe("the step for words that arrive late", () => {
     note.listen({ unplaced: (items) => others.push(...items) }, { person: "user:2" })
     note.listen({ unplaced: (items) => others.push(...items) })
     await page.send(note, type("typed"))
-    expect(heard).toEqual(unplaced)
+    expect(heard).toEqual(unplaced.map((one) => ({ ...one, id: expect.any(String) })))
     expect(others).toEqual([])
     // Code wrote it, so it was on the disk, with the typing, before anybody heard of it.
     expect(textOf(onDisk(db, id), "first").toString()).toBe("typed beside")
@@ -540,22 +540,31 @@ describe("the step for words that arrive late", () => {
   it("is given what was new and the record of it, with the text it took out", async () => {
     const seen: { words: string[]; cut: unknown[] }[] = []
     const after = ({ update, records, by }: Arrived): undefined => {
-      const all = records()
-      expect(all.map((one) => one.by)).toEqual([by])
+      // The last is the change this update is part of: here, this update alone.
+      const current = records().at(-1)!
+      expect(current.by).toEqual(by)
       const words = Y.decodeUpdate(update).structs
         .flatMap((struct) => (struct instanceof Y.Item && struct.content instanceof Y.ContentString ? [struct.content.str] : []))
-      const cut = all[0].record.steps.flatMap((step) => step.cuts)
+      const cut = current.record.steps.flatMap((step) => step.cuts)
         .flatMap((one) => one.runs.map((run) => run[2]))
       seen.push({ words, cut })
     }
     await live.close()
     live = testNotes(db, { afterUpdate: after })
     const { note, page } = await fresh()
+    // Leaving ends what somebody was typing, so that what follows is a change of its own.
+    const leave = async (): Promise<void> => {
+      note.listen({}, PERSON)()
+      await note.stateVector(PERSON)
+    }
+    await leave()
     await page.send(note, type("abcdef"))
+    await leave()
     await page.send(note, (doc) => doc.transact(() => {
       textOf(doc, "first").delete(1, 3)
       textOf(doc, "first").insert(1, "Z")
     }))
+    await leave()
     // A whole state sent again with one word more, of which only the word is new.
     textOf(page.doc, "first").insert(0, "new ")
     await note.apply(Y.encodeStateAsUpdate(page.doc), PERSON)
@@ -631,7 +640,7 @@ describe("the step for words that arrive late", () => {
         children(doc, "note").delete(0, children(doc, "note").length)
       })
     })
-    expect(heard).toEqual([{ by: OTHER, block: "first", text: "unseen" }])
+    expect(heard).toEqual([{ id: expect.any(String), by: OTHER, block: "first", text: "unseen" }])
     expect(named).toHaveLength(1)
     expect(named[0]).not.toContain(theirs.doc.clientID)
   })
@@ -665,7 +674,7 @@ describe("the step for words that arrive late", () => {
     note.listen({ unplaced: (items) => heard.push(...items) }, PERSON)
     expect((await page.send(note, type("typed")))[0]).toHaveProperty("seq")
     expect(textOf(await loaded(note), "first").toString()).toBe("typed beside")
-    expect(heard).toEqual(unplaced)
+    expect(heard).toEqual(unplaced.map((one) => ({ ...one, id: expect.any(String) })))
   })
 
   it("does not lose the update when it fails", async () => {

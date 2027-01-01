@@ -20,6 +20,7 @@ New tables in `registry.db`, created beside the others. No existing table or fil
 | `deleted_at` | set when moved to Deleted; restorable for 30 days |
 | `purged_at` | set when its content is gone. The row and its people stay, to answer for chats that read it (FR-032) |
 | `words_behind` | 1 while the search index may lack something stored; the words are read when the note is next open |
+| `doc_number` | goes up when a version is restored over a note that could not be opened; a page with an older one reloads before it writes |
 | `has_canvas` | 1 if the canvas has cards or shapes of its own, read off the document with the words |
 
 **`human_note_people`** (`note_id`, `person`, `role` read or edit, `since`): who it is shared with. Taking access back removes
@@ -77,10 +78,36 @@ waiting (contracts/gateway.md).
 
 ## History
 
-**`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `record`,
-`undone_by`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
-the same transaction as its updates. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
-ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
+**`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `shown`,
+`undone_by`, `version_id`, `undoes`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
+the same transaction as its updates. `kind` is edit, undo, restore, made, repair or late. `shown` is 0 for what the history
+keeps but never lists.
+
+**`human_note_records`** (`num`, `note_id`, `change_id`, `size`, `trace`, `record`, `since`): the records of a change, in the order
+`num`. While a change is open each update leaves a small record of its own, written with it: what that update did, without
+`before`. When the change ends, the one record of all of it replaces them, in one transaction, keeps the place of the
+last of them, and notes in `since` where the first stood. An undo reads every other record from there on: what others did
+to the change's words while it was still being typed is among them. So a gateway or a helper that stops in the middle of a change leaves it as its small records: it is shown and
+undone like any other, but not put back exactly, and the answer to its undo says so. A refused or discarded update leaves no
+record. `size` is the record's, unpacked. `trace` is the same record with every word and value taken out, which is what
+late words read: who typed which ids, what was taken out, where copies went, and the elements drawn.
+
+Both are packed as a number for their shape, then the deflated bytes of the value, which keeps `undefined`, `NaN`, the
+infinities and `-0` as they were, as an undo compares exactly. One with a number this gateway does not know, as an older
+gateway finds after a newer one's backup, counts as not recorded: its change is shown and cannot be undone, and the note
+loads all the same. Bytes and big integers are never in a note.
+
+**What cannot be recorded** is accepted all the same, and the history says so. Its change is shown, cannot be undone, and
+names in `version_id` a version of the note as it was just before, so there is always a way back. None of the rest of an
+open change is recorded once a part of it could not be: half a record is never undone, and the next change starts afresh.
+One such version is kept for an open change, and one mark in `human_note_records` (one zero byte), which is moved to the end
+with each further part. An undo of an earlier change needs every record made since; where one is marked missing, or cannot
+be read, it is refused and names the version kept before that. The same mark is left by a restore over a note that cannot
+be opened, so that nothing from before it is taken back.
+An undo that is more than can be taken back at once, or that the recorder gives up on, is refused as `large` with the
+note untouched, and names the newest version from before the change.
+
+A record is what undo needs: ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
 and text that was taken out and came back. To put a change back exactly, it also holds `before`: what the change altered as it
 was (a character the note or the record still holds is named by its id only), a print of how it left the same things (the
 ids and formatting of their characters, a hash of the rest, and for a block it altered the keys that lead to each), and the
@@ -101,17 +128,49 @@ shown in the history and it cannot be undone.
 - Where a change took a block out and brought it back while others were typing in it, undoing it can bring back letters somebody has erased since, without saying so.
 - A block moved in two steps, out and then in, into or within a block whose kind also changed, stays where the change put it, and undo does not say so.
 
-A record keeps `undefined`, `NaN`, the infinities and `-0` as they were, which plain JSON would change: the editor
-writes `undefined`, and a number typed into a database can be an infinity. An undo compares exactly. Bytes and big
-integers are never in a note.
+**`human_note_versions`** (`id`, `note_id`, `at`, `state`, `parts`, `files`): compressed. One is kept before a restore, when access
+is given (after the tidying, below), before the first change once the newest is 10 minutes old and the note has changed
+since, so that the end of each sitting is kept, and before what cannot be recorded. That last one is made of the stored
+bytes as they are, several updates whose lengths are in `parts`, so it needs nothing of the helper. Stored bytes may still
+hold words since removed, so a version is never sent to anybody as it is stored: it is read into a document first, and what
+is given comes from that.
+`files` are the hashes of the files the version holds, read off its document with the words; for one made of stored bytes,
+which nothing can read them off, those the note is recorded as having. Whoever may see a version may have its files.
 
-**`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given,
-and at most every 10 minutes while the note is changing.
+**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `at`): late words that could not be
+put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while they may read the
+note, until they dismiss it. They go when the note is purged.
 
-**Who sees what**: the owner sees everything. Anybody else sees versions kept, and changes started, from their `since` on.
-Giving access ends every change still being typed, so none has text in its record from before.
+**`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
+a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would
+lose it. Nothing reads these yet: they are there so that a wrong restore can be put right by hand. They are never sent to
+anybody and never searched, and go after 90 days, or at once when the note is purged.
 
-**Dropping**: changes and versions go after 90 days, except the newest 50 versions of each note.
+**Taking a change back** is done once: while `undone_by` names an undo that stands, asking again writes nothing and
+answers with that one. An undo of an undo puts the first change in effect again and clears its `undone_by`, and so on down
+the chain by `undoes`. An undo with nothing left to take back makes no change.
+
+What a change took out may be in the note again, by a restore or an earlier undo. Those words are not brought back a second
+time: they are known by the copies every record states, so an undo is sent the traces of the records made before the change
+too. Once the records that say so have been dropped, this is no longer known.
+
+**Who sees what**: the owner sees everything. Anybody else sees versions kept, and changes started, from their `since` on;
+an older one is answered as one that does not exist. Records are never sent to anybody.
+
+**Giving access** (`cut`) happens in one turn of the note: the tree is waited for, every change still being typed ends, so
+that none has text in its record from before, formatting that marks nothing is taken out (a mark set and set again with no
+character in between keeps its value, a link's address say), and a version is kept of what is left. Only then is the
+`since` stored. If the helper has failed or is starting, it is tried once more and then refused as `busy`, and nobody is
+given access; if the person sharing or the note is past its time, it is refused as `spent`. The last thing before the
+`since` is stored is bringing the note's list of files up to date. A note that is closed has no document anybody can open,
+so nothing can take out of it what the new reader must not get: it is refused as `closed` until the note opens again, by
+itself or by a version being restored over it. That version has its marks that mark nothing taken out before it is stored,
+and the restore brings the list of files up to date before it answers. The `since` is later than every change's start and
+every version made so far, whatever the clock says. Taking access away waits for none of this.
+
+**Dropping**: changes and versions go after 90 days, except the newest 50 versions of each note. A change past its time is
+listed no more; records of it that an undo of a newer change reads are kept until that one goes, so that nothing is taken
+back without every record made since.
 
 ## Who wrote the instructions
 

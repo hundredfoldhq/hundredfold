@@ -62,7 +62,7 @@ Nothing shows a note until this stage is reviewed.
 
 - [x] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
       Runs the tree repair and applies undos as in P4 and P5; a read, a save, a version and a fold wait for a sound tree.
-- [ ] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
+- [x] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
       person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
       made since, the change still being typed included, and closes a person's change only once the tree is sound (P5).
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
