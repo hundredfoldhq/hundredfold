@@ -55,7 +55,10 @@ export function EditorHost({ doc, readOnly, dark, files, header, onUnplaced, onE
       stop()
       at.current = scroller(element.current)?.scrollTop ?? at.current
       calls.current.onEditor(null)
+      const host = element.current
+      const focused = host?.contains(document.activeElement)
       editor?.unmount()
+      if (focused) host!.closest<HTMLElement>("[data-note-body]")?.focus({ preventScroll: true })
     }
   }, [doc, readOnly, dark, files, header])
 

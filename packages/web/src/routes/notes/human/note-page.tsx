@@ -1,6 +1,6 @@
 // A person's note in its own tab (specs/025-notes-canvas, contracts/screens.md "A human note"): its words first, from an
 // ordinary request, then the editor in the same place.
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
@@ -177,7 +177,9 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const host = useContext(TabHostContext)
   const dark = useIsDark()
   const [editor, setEditor] = useState<NoteEditor | null>(null)
-  const [drawn, setDrawn] = useState(false)
+  // By document: an editor mounted anew over the same one, as when the right to edit changes, is no first drawing.
+  const [drawnDoc, setDrawnDoc] = useState<SessionView["doc"]>()
+  const drawn = drawnDoc === view.doc
   const [failed, setFailed] = useState(false)
   const words = useRef<HTMLDivElement>(null)
   const header = useMemo(() => {
@@ -209,7 +211,8 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
         <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
         {failed && <NoteFailed />}
       </div>
-      <div className="relative min-h-0 flex-1" onBeforeInput={keep}>
+      {/* Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts. */}
+      <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none" onBeforeInput={keep} onKeyDown={keepKeys}>
         {live && (
           <EditorHost
             key={view.doc.clientID}
@@ -219,9 +222,9 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
             files={session.files}
             header={header}
             onUnplaced={session.unplaced}
-            onEditor={(next) => { setEditor(next); if (!next) setDrawn(false) }}
+            onEditor={setEditor}
             scrolledTo={() => words.current?.scrollTop ?? 0}
-            onDrawn={() => setDrawn(true)}
+            onDrawn={() => setDrawnDoc(view.doc)}
             onFailed={() => setFailed(true)}
           />
         )}
@@ -239,6 +242,10 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
       </div>
     </div>
   )
+}
+
+function keepKeys(event: KeyboardEvent): void {
+  if (!event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation()
 }
 
 function NoteFailed() {
