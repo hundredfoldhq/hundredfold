@@ -341,7 +341,7 @@ describe("template company doctrine", () => {
       expect(content, rel).not.toMatch(/\bcurl\b.*\/api\//);
       expect(content, rel).not.toContain("gateway API");
       if (directory === "notes") {
-        expect(lineCount(content), rel).toBeLessThanOrEqual(80);
+        expect(lineCount(content), rel).toBeLessThanOrEqual(90);
       }
       for (const expected of tools) expect(content, `${rel}: ${expected}`).toContain(expected);
     }

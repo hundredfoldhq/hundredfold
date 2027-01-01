@@ -258,14 +258,14 @@ describe("the ticker", () => {
   it("looks at once when a dispatch is armed, and stops looking when stopped", async () => {
     const stop = ticker.startDispatchScheduleTicker(context, { tickMs: 60_000, bootDelayMs: 60_000 });
     const item = workItems.createWorkItem({ title: "armed while running", source: "human" });
-    routes.scheduleDispatch(item, timed(1200), "operator", undefined);
+    routes.scheduleDispatch(item, timed(1200), { by: "operator" });
     try {
       await vi.waitFor(() => expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1), { timeout: 5000 });
     } finally {
       stop();
     }
     const after = workItems.createWorkItem({ title: "armed after stop", source: "human" });
-    routes.scheduleDispatch(after, timed(300), "operator", undefined);
+    routes.scheduleDispatch(after, timed(300), { by: "operator" });
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(registry.listSessionsByWorkItem(after.id)).toHaveLength(0);
   });
