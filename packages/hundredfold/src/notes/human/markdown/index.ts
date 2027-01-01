@@ -8,7 +8,7 @@
  */
 import type * as Y from "yjs"
 import { ensurePageNote, ensureRoot, makeBlock, type Sources } from "./build.js"
-import { type CanvasBlock, splitCanvas } from "./canvas.js"
+import { assertOneCanvas, type CanvasBlock, splitCanvas } from "./canvas.js"
 import { type CanvasMerge, checkCanvas, mergeCanvas } from "./canvas-merge.js"
 import { madeSince } from "./find-copy.js"
 import { type BroughtBack, type MergeContext, type Removed, settle } from "./change.js"
@@ -124,6 +124,7 @@ export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: 
   if (markdown === read.markdown) return { broughtBack: [], removed: [] }
   assertSound(doc)
   const before = splitCanvas(read.markdown)
+  assertOneCanvas(markdown, before.page, before.canvas !== null)
   const sent = splitCanvas(markdown, before.canvas !== null)
   return change(doc, { read, before, after: sent, addOnly: false, markdown }, options)
 }
@@ -131,6 +132,7 @@ export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: 
 /** Adds at the end of the page, and to the canvas. Nothing is changed or removed. */
 export function appendToNote(doc: Y.Doc, markdown: string, options: WriteOptions): void {
   assertSound(doc)
+  assertOneCanvas(markdown, "", false)
   const sent = splitCanvas(markdown)
   const nothing = { page: "", canvas: null }
   change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, markdown }, options)
@@ -142,6 +144,7 @@ const repeats = (block: Block | undefined, title: string): boolean =>
 
 /** Fills an empty document with a new note: a page, its canvas, and what the Markdown says. */
 export function writeNote(doc: Y.Doc, note: { title: string; markdown: string }, options: WriteOptions): void {
+  assertOneCanvas(note.markdown, "", false)
   const sent = splitCanvas(note.markdown)
   const parsed = parse(sent.page, filesOf(doc, options).parsing)
   const blocks = repeats(parsed[0], note.title) ? parsed.slice(1) : parsed

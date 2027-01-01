@@ -1,6 +1,7 @@
 /**
  * The canvas block: one line for each card, arrow and piece of canvas text, in a fenced block at the end of a
- * note's Markdown. A card's name is its block's id, and a shape's its element's.
+ * note's Markdown. A card's name is its block's id, and a shape's its element's. Cards and texts are written in the
+ * order a reader comes to them on the canvas, which `line` says, and the arrows after them.
  */
 
 import { createHash } from "node:crypto"
@@ -57,10 +58,11 @@ const unescapeLine = (line: string): string =>
   line.replace(/\\(\\|n)/g, (_, found) => (found === "n" ? "\n" : "\\"))
 
 export function writeCanvas({ cards, texts, arrows }: CanvasBlock): string {
-  const words = (kind: string, { name, text }: CardLine) => `${kind} ${name}:${text ? ` ${escapeLine(text)}` : ""}`
+  const words = (kind: string) => ({ name, text, line }: CardLine) =>
+    ({ line, written: `${kind} ${name}:${text ? ` ${escapeLine(text)}` : ""}` })
+  const placed = [...cards.map(words("card")), ...texts.map(words("text"))].sort((a, b) => a.line - b.line)
   const lines = [
-    ...cards.map((card) => words("card", card)),
-    ...texts.map((text) => words("text", text)),
+    ...placed.map(({ written }) => written),
     ...arrows.map(({ from, to, label }) => `arrow ${from} -> ${to}${label ? `: ${escapeLine(label)}` : ""}`),
   ]
   const longest = Math.max(2, ...lines.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length)))
@@ -122,13 +124,45 @@ function canvasFence(lines: string[], hadCanvas: boolean): Fenced | undefined {
   return hadCanvas && all.length === 1 ? last : undefined
 }
 
+/** Whether every line of it is one a canvas block has, and one of them at least says something. */
+function readsAsCanvas(lines: string[]): boolean {
+  const into: CanvasBlock = { cards: [], texts: [], arrows: [] }
+  try {
+    lines.forEach((line, i) => readLine(into, line, i))
+  } catch (error) {
+    if (error instanceof CanvasLineError) return false
+    throw error
+  }
+  return into.cards.length + into.texts.length + into.arrows.length > 0
+}
+
+const linesOf = (markdown: string): string[] => markdown.replace(/\r\n?/g, "\n").replace(/\s+$/, "").split("\n")
+
+const inside = (lines: string[], { from, to }: Fenced): string => lines.slice(from + 1, to).join("\n")
+
+/**
+ * Refuses a second canvas block, by its line: it would be kept as code on the page, and what only it listed would be
+ * taken for removed. Code in that language that the page already held (`wasPage`) stays code, and so does what is
+ * followed by an empty block, which is how a text says that it means code.
+ */
+export function assertOneCanvas(markdown: string, wasPage: string, hadCanvas: boolean): void {
+  const lines = linesOf(markdown)
+  const block = canvasFence(lines, hadCanvas)
+  if (block ? inside(lines, block).trim() === "" : !hadCanvas) return
+  const page = linesOf(wasPage)
+  const held = new Set(fenced(page).map((one) => inside(page, one)))
+  const second = fenced(lines).find((one) => one.info === "canvas" && one.from !== block?.from
+    && !held.has(inside(lines, one)) && readsAsCanvas(lines.slice(one.from + 1, one.to)))
+  if (second) throw new CanvasLineError(second.from + 1, "a note has one canvas block, at the end of its text")
+}
+
 /**
  * The page's Markdown and the canvas block. Without one, `canvas` is null: the canvas is left as it is. A line that
  * cannot be read refuses the whole text.
  */
 export function splitCanvas(markdown: string, hadCanvas = false): { page: string; canvas: CanvasBlock | null } {
   const all = markdown.replace(/\r\n?/g, "\n")
-  const lines = all.replace(/\s+$/, "").split("\n")
+  const lines = linesOf(all)
   const found = canvasFence(lines, hadCanvas)
   if (!found) return { page: all, canvas: null }
   const canvas: CanvasBlock = { cards: [], texts: [], arrows: [] }

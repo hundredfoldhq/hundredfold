@@ -1,4 +1,4 @@
-/** Where a new card goes on the canvas: beside what it is joined to, or else in the first free space. */
+/** Where things are on the canvas: the order a reader comes to them in, and where a new card goes. */
 import { childrenOf, surfaceOf, rootOf, type YBlock, flavourOf } from "./note.js"
 import type * as Y from "yjs"
 import { elementsOf } from "./surface.js"
@@ -27,19 +27,40 @@ const boxOf = (value: unknown): Box | null => {
 
 export const xywh = ({ x, y, w, h }: Box): string => `[${x},${y},${w},${h}]`
 
-/** Everything drawn on the canvas that takes up room, by id. */
-export function boxes(doc: Y.Doc): Map<string, Box> {
-  const out = new Map<string, Box>()
-  const add = (id: unknown, value: unknown): void => {
-    const box = boxOf(value)
-    if (box && box.w > 0 && box.h > 0) out.set(String(id), box)
-  }
+/** Everything drawn on the canvas that says where it is, by id. */
+function drawn(doc: Y.Doc): [string, Box][] {
   const root = rootOf(doc)
   const surface = surfaceOf(doc)
   const blocks: YBlock[] = [...(root ? childrenOf(doc, root) : []), ...(surface ? childrenOf(doc, surface) : [])]
-  for (const block of blocks) if (flavourOf(block) !== "affine:surface") add(block.get("sys:id"), block.get("prop:xywh"))
-  for (const [id, element] of elementsOf(doc) ?? []) add(id, element.get("xywh"))
-  return out
+  const said: [unknown, unknown][] = [
+    ...blocks.filter((block) => flavourOf(block) !== "affine:surface")
+      .map((block): [unknown, unknown] => [block.get("sys:id"), block.get("prop:xywh")]),
+    ...[...(elementsOf(doc) ?? [])].map(([id, element]): [unknown, unknown] => [id, element.get("xywh")]),
+  ]
+  return said.flatMap(([id, value]) => {
+    const box = boxOf(value)
+    return box ? [[String(id), box]] : []
+  })
+}
+
+/** Everything drawn on the canvas that takes up room, by id. */
+export const boxes = (doc: Y.Doc): Map<string, Box> => new Map(drawn(doc).filter(([, { w, h }]) => w > 0 && h > 0))
+
+/** Tops this close are one row: a reader takes the two as side by side. */
+const ROW = 60
+
+/** Where each thing on the canvas comes for a reader (FR-025): row by row from the top, and along a row from the left. */
+export function readingOrder(doc: Y.Doc): Map<string, number> {
+  const placed = drawn(doc).map(([id, box]) => ({ id, ...box }))
+  type Placed = (typeof placed)[number]
+  const across = (a: Placed, b: Placed): number => a.x - b.x || a.y - b.y || (a.id < b.id ? -1 : 1)
+  const rows: Placed[][] = []
+  for (const one of placed.sort((a, b) => a.y - b.y || across(a, b))) {
+    const row = rows.at(-1)
+    if (row && one.y - row[0]!.y < ROW) row.push(one)
+    else rows.push([one])
+  }
+  return new Map(rows.flatMap((row) => row.sort(across)).map(({ id }, at) => [id, at]))
 }
 
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
