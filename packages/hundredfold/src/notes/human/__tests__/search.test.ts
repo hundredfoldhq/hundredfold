@@ -249,6 +249,7 @@ describe("how words are matched", () => {
       ["a ".repeat(100_000), `${"a-".repeat(30)}b`],
       [`a${"!".repeat(100_000)}`.repeat(3), "a-b"],
       ["needle in hay. ".repeat(20_000), Array.from({ length: 500 }, (_, n) => `w${n}`).join(" ")],
+      ["字".repeat(300_000), `${"字".repeat(1_023)}末`],
     ]
     for (const [body, typed] of cases) {
       const ids = many(body)

@@ -93,14 +93,14 @@ function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string
   void qc.invalidateQueries({ queryKey: ['work-item'], predicate: (query) => query.queryKey[2] === 'schedule' })
 }
 
-/**
- * Subscribes to WebSocket events and invalidates React Query caches.
- * Mount once at app root (in client-providers.tsx).
- */
 /** What a search is showing, without a note its reader has lost. */
 const withoutNote = (found: GlobalSearchWire | undefined, note: unknown): GlobalSearchWire | undefined =>
   found && { ...found, results: found.results.filter((one) => one.kind !== 'note' || one.id !== note) }
 
+/**
+ * Subscribes to WebSocket events and invalidates React Query caches.
+ * Mount once at app root (in client-providers.tsx).
+ */
 export function useQueryInvalidation() {
   const qc = useQueryClient()
   const { subscribe, connectionSeq } = useGateway()
