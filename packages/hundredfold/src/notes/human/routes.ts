@@ -9,7 +9,7 @@ import { badRequest, json, matchRoute, notFound } from "../../gateway/route-help
 import { logger } from "../../shared/logger.js"
 import { departmentScope } from "../../work-items/department-scope.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
-import { appReader, mayActOnNote, reachableNotes, UNNAMED_AGENT } from "./access.js"
+import { appReader, audienceOf, mayActOnNote, reachableNotes, UNNAMED_AGENT } from "./access.js"
 import { appStart, appStartsOf } from "./app-starts.js"
 import { copy } from "./copy-routes.js"
 import { tellNoteChanged } from "./events.js"
@@ -173,6 +173,7 @@ async function read(ask: NoteAsk): Promise<void> {
   json(ask.res, {
     note: listed(ask, ask.noteId, held),
     ...text,
+    audience: audienceOf(db, ask.slots(), ask.noteId, operatorName),
     appStarts: appStartsOf(ask),
     // Whoever may edit may stop an agent here, so is told which are stopped.
     ...(held === "read" ? {} : { stopped: stopsOf(db, ask.noteId, operatorName) }),

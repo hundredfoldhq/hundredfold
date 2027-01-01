@@ -18,8 +18,11 @@ import { NoteUndoRedo } from "../undo-redo"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
+import { NoteMore } from "./more"
 import { NoteOffers } from "./offers"
 import { useInternetPictures } from "./pictures"
+import { NotePeople } from "./presence"
+import { NoteReaders } from "./readers-line"
 import type { LinkEnd } from "@/lib/notes-live/link"
 import { AFRESH, type NoteSession, type SessionView } from "./session"
 import { holdNote } from "./sessions"
@@ -48,7 +51,16 @@ function useSession(id: string): NoteSession | null {
 
 function useOpened(id: string) {
   // Kept no longer than it is looked at: the text of a note is not left lying about.
-  return useQuery({ queryKey: [...HUMAN_NOTES_KEY, id], queryFn: () => openNote(id), gcTime: 0, retry: (count, error) => !(error instanceof ApiError) && count < 2 })
+  const opened = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id], queryFn: () => openNote(id), gcTime: 0, retry: (count, error) => !(error instanceof ApiError) && count < 2, refetchOnWindowFocus: "always" })
+  // Who can read it can change with nothing said of it, so it is asked again on coming back to it. The query's own notice
+  // of that is a tab being shown, which a window beside another never is.
+  const { refetch } = opened
+  useEffect(() => {
+    const ask = () => void refetch()
+    window.addEventListener("focus", ask)
+    return () => window.removeEventListener("focus", ask)
+  }, [refetch])
+  return opened
 }
 
 type Opened = ReturnType<typeof useOpened>
@@ -159,19 +171,21 @@ function where(data: OpenedNote | undefined): string {
 
 interface BarProps {
   data: OpenedNote | undefined
+  link: SessionView["link"]
   editor: NoteEditor | null
   /** What is said of saving, or of the editor still being got ready. */
   status: string
 }
 
-function Bar({ data, editor, status }: BarProps) {
+function Bar({ data, link, editor, status }: BarProps) {
   return (
     <div className="flex min-h-11 items-center gap-2 px-3">
       <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
       <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{status}</span>
-      {/* Who else is here (T037). */}
-      <div data-note-presence />
+      <NotePeople people={link.people} you={link.you} />
       <NoteUndoRedo editor={editor} />
+      {/* Share goes before this once it has its dialog, and the canvas button before Share once there is a canvas. */}
+      {data && <NoteMore note={data.note} />}
     </div>
   )
 }
@@ -233,15 +247,18 @@ function useTitleField({ view, data, state, onKeep }: BodyProps) {
   return {
     title,
     field: (
-      <SeenTitle>
-        <NoteTitle
-          value={title}
-          onChange={write ? (next) => { onKeep(); write.setTitle(next) } : undefined}
-          onUndo={() => editor?.undo()}
-          onRedo={() => editor?.redo()}
-          onDone={() => write?.typeAt({ start: true }, "")}
-        />
-      </SeenTitle>
+      <>
+        <SeenTitle>
+          <NoteTitle
+            value={title}
+            onChange={write ? (next) => { onKeep(); write.setTitle(next) } : undefined}
+            onUndo={() => editor?.undo()}
+            onRedo={() => editor?.redo()}
+            onDone={() => write?.typeAt({ start: true }, "")}
+          />
+        </SeenTitle>
+        <NoteReaders data={data} />
+      </>
     ),
   }
 }
@@ -272,6 +289,8 @@ function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string
 function clickedWords(state: BodyProps["state"], waiting: Waiting, scrolled: number) {
   return (event: MouseEvent) => {
     const target = event.target as Element
+    // React hands on a click from the list under the title too, which is drawn outside the words.
+    if (!event.currentTarget.contains(target)) return
     if (state.ready || state.closed || target.closest("a, input, button")) return
     if (target instanceof HTMLTextAreaElement) waiting.start({ title: target.selectionStart })
     else waiting.start({ x: event.clientX, y: event.clientY }, scrolled)
@@ -321,7 +340,7 @@ function Body(props: BodyProps) {
       {live && createPortal(field, header)}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
-          <FirstDraw at={words} markdown={data?.markdown} title={live ? <SeenTitle><NoteTitle value={title} /></SeenTitle> : field} />
+          <FirstDraw at={words} markdown={data?.markdown} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
         </div>
       )}
       <WaitingWords {...waiting} />
@@ -338,7 +357,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const gettingReady = waiting.active && !state.ready
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
+      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
       <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
     </div>

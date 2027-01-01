@@ -37,6 +37,8 @@ export interface Gateway {
   /** What the page asked the routes to do. */
   asked: string[]
   markdown: string
+  /** What the route says of who can open the note. */
+  audience: Record<string, unknown>
 }
 
 function connect(gateway: Gateway, route: WebSocketRoute): void {
@@ -76,6 +78,7 @@ export async function standIn(page: Page, sample: Partial<Sample> = {}): Promise
     markdown,
     up: true,
     asked: [],
+    audience: { owner: { name: 'Kit Reed', ...(role === 'owner' ? { you: true } : {}) }, people: [], agents: 'edit' },
     note: { id: ID, title, folder: 'Home', role, hasCanvas: false, preview: '', updatedAt: '2026-01-03T00:00:00.000Z', ...(role === 'owner' ? {} : { owner: { id: 'u1', name: 'Ada Fox' } }) },
     run: () => live.run(),
     cut() {
@@ -88,7 +91,7 @@ export async function standIn(page: Page, sample: Partial<Sample> = {}): Promise
     const path = new URL(request.url()).pathname.replace('/api/human-notes', '')
     if (request.method() !== 'GET') gateway.asked.push(`${request.method()} ${path}`)
     if (path === '') return route.fulfill({ json: request.method() === 'GET' ? { notes: [gateway.note] } : { note: gateway.note } })
-    if (path === `/${ID}`) return route.fulfill({ json: { note: gateway.note, markdown: gateway.markdown } })
+    if (path === `/${ID}`) return route.fulfill({ json: { note: gateway.note, markdown: gateway.markdown, audience: gateway.audience } })
     if (path === `/${ID}/restore`) delete gateway.note.deletedAt
     return route.fulfill({ json: { note: gateway.note } })
   })

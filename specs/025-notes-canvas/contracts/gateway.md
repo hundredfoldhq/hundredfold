@@ -11,7 +11,7 @@ remote connector.
 | `GET /api/human-notes` | person | own notes, and those shared with them |
 | `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
 | `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
-| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app on the page, `{ width, height }`, in the order of their `app` blocks in the text and without those on the canvas, so that its box is drawn at its size (plan.md, P12). `appStarts` is what the caller alone pressed Start for, `{ app, path }`. The owner is also told who has it: `people` |
+| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app on the page, `{ width, height }`, in the order of their `app` blocks in the text and without those on the canvas, so that its box is drawn at its size (plan.md, P12). `appStarts` is what the caller alone pressed Start for, `{ app, path }`. `audience` is who can open the note (below). The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
 | `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
@@ -61,6 +61,34 @@ their page is still sent the ids, as they are in the document. That is accepted.
 The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
 not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
 original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts. Copies have no limit. A deleted note is answered 409.
+
+## Who can open a note
+
+`audience`, on `GET /api/human-notes/:id`, is what the line under the title is told from (FR-035). Every reader gets it,
+since whoever may read a note may know who else may. It holds names and no ids, and nobody who cannot open the note now: no
+disabled or removed account, and no person, department or note beyond that.
+
+```
+{ owner: { name, you? } | null,          // null where the account it was no longer opens it
+  people: [{ name, role: "edit" | "read", you? }],
+  operators?: [name],                    // other instance owners, before the operator's account is confirmed (FR-033)
+  agents: "edit" | "read" | "theirs",
+  departments?: { count, names? } }
+```
+
+- Before the operator's account is confirmed, several instance owners own the operator's note. Each is named once, by
+  their account: `owner` is the reader, or else the oldest of those accounts without `you`, and `operators` the others.
+- A deleted note comes with no `audience`: no agent reads it, and its page offers only to restore it.
+- `agents` is what the company's agents have: `edit`, or `read` for a locked note. `theirs` means they have nothing of
+  their own, and only an agent working for one of the people who can open the note has anything: that person's right,
+  and `read` while the note is locked. A note of a board member's shared with the operator is `theirs`, so the
+  operator's agents reach it while they work for the operator and for nobody else.
+- `departments` is the closed departments the note is opened to, whose agents have what `agents` says. It is left out for
+  `theirs`. Only an instance owner is given the names; anybody else gets the count.
+- Agents somebody stopped are not here: whoever may edit is told them apart, in `stopped`.
+
+The page asks again on `human-notes:changed`, and, since an account can change with no event for a note, when its window
+gets the focus back or it reconnects.
 
 ## Events
 
