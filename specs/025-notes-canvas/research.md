@@ -751,6 +751,7 @@ decided from this.
 - A block the editor moves is taken out of the page and put back, and a browser starts its frame again. So a frame that goes
   is not always one that left.
 - A size written outside a transaction of the editor's store is in no step of its history: the next undo then took out the app.
-- Firefox keeps the focus in a frame that is only told to let go of it. Something outside has to take it.
+- Firefox keeps the focus in a frame that is only told to let go of it, so something outside has to take it. And it moves no
+  focus into a frame during a key press, only after it.
 - The editor's stylesheet has a class `truncate`, which moved the app's name in its bar.
 - While a block is dragged the editor scrolls the page by itself, so where the pointer was aimed is not where it ends.

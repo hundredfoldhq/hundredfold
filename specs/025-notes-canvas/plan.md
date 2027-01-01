@@ -492,8 +492,8 @@ Tried in the real app, with real custom apps from a sandbox gateway ([research.m
 | `width`, `height` | on the page, in pixels. A width of 0 is as wide as the note |
 | `xywh`, `index` and `lockedBySelf` | on the canvas, as for any block there |
 
-One module in `packages/gateway-events` says what a plain app, path and part are, and reads and writes the Markdown line. The
-gateway's check, the converter and the page all ask it, so they cannot come to differ.
+One module in `packages/gateway-events` says what a plain app, path and part are, and reads and writes the Markdown line.
+The gateway's check, the converter and the page all ask it, so they cannot come to differ.
 
 **What each part of the gateway needs**
 
@@ -507,62 +507,64 @@ gateway's check, the converter and the page all ask it, so they cannot come to d
 | Search | nothing is added to the words. A note counts as having a canvas if an app stands straight on it |
 | Tables, and the access rules | nothing. A custom app still reaches no note (FR-031) |
 
-**The frame, in a browser.** The gateway serves `/app-frame.html` with the shell's policy: a sandbox without an origin,
-no network, scripts from the frame's own file and `blob:`. It names its own address in the policy, for `http` and `https`,
-because `'self'` is nothing to a sandboxed page in WebKit. The app's fonts are served so that a page with no origin may load
-them. In a tab of its own an app in a browser runs in the page, as today. That is not changed here.
+**The frame, in a browser.** The gateway serves `/app-frame.html` with the shell's policy: a sandbox without an origin, no
+network, scripts from the frame's own file and `blob:`. It names its own address in the policy, for `http` and `https`,
+because `'self'` is nothing to a sandboxed page in WebKit. The app's fonts are served so that a page with no origin may
+load them. In a tab of its own an app in a browser runs in the page, as today. That is not changed here.
 
 FR-046 holds for every frame, whichever app shows it: it gets no referrer, the dashboard's styles but none of the notes
 editor's, and no event about people's notes.
 
 What is different for a frame in a note:
 
-- A link to the app's own pages moves that view, for that reader, and is not stored. **Always open here** in the menu stores it. Other pages
-  of the dashboard open only for somebody who is using the app just then.
+- A link to the app's own pages moves that view, for that reader, and is not stored. **Always open here** in the menu
+  stores it. Other pages of the dashboard open only for somebody who is using the app just then.
 - A press in the app is not passed on to the editor.
 - A frame shows the app's own page and nothing else. It is hidden when that page goes, and taken down with a notice if the
   page is not back within 2 seconds. A frame the editor moves is back in time.
 
-**Which view.** The page, or the panel for an app that has only that. Somebody who can edit the note can switch in the menu.
-No third export is made for small sizes: the frame is the app's whole window, so ordinary responsive styles and `100%` go by
-the size of the block. Light, dark and the accent colour already reach a frame and follow a change. An app asks for nothing
-new, so every app there is works in a note.
+**Which view.** The page, or the panel for an app that has only that. Somebody who can edit the note can switch in the
+menu. No third export is made for small sizes: the frame is the app's whole window, so ordinary responsive styles and
+`100%` go by the size of the block. Light, dark and the accent colour already reach a frame and follow a change. An app
+asks for nothing new, so every app there is works in a note.
 
 **Starting** (FR-048, FR-051). An app at `/` starts when it comes near the screen. At any other path the box says where it
 would open, and has Start. Pressing it is not remembered, so nothing about the note is kept in the browser (FR-032).
 
-- One small module counts for the whole window. It gives a place first to the app in use, then to those on screen that run,
-  then to those that come on screen.
+- One small module counts for the whole window. It gives a place first to the app in use, then to those on screen that
+  run, then to those that come on screen.
 - An app that is scrolled away runs on while there is room, so that scrolling past does not restart it.
 - With no place left, the box has Start, which takes the place of the app that has been on screen longest.
 
 **Using it**
 
-- *On the page* a press in the app goes to the app. Its bar, and the handle the editor has for every block, are the note's.
-- *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card. While
-  it is in use it stands in front of everything on the canvas. If somebody else moves, resizes or changes the block, or an
-  agent does, it is no longer in use and needs a press again.
-- *By keyboard*, Enter on the selected block goes into the app. **Escape** comes out if the app did not use the key itself,
-  and pressing it twice within a second always does: the frame's own script hears it before the app can. The block is then
-  selected, and the note's keys work.
+- *On the page* a press in the app goes to the app. Its bar, and the handle the editor has for every block, are the
+  note's.
+- *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card.
+  While it is in use it stands in front of everything on the canvas. If somebody else moves, resizes or changes the block,
+  or an agent does, it is no longer in use and needs a press again.
+- *By keyboard*, Enter on the selected block goes into the app, to where the focus was in it before. **Escape** comes out
+  if the app did not use the key itself, and pressing it twice within a second always does: the frame's own script hears
+  it before the app can. The block is then selected, and the note's keys work.
 - *Scrolling* over an app scrolls the app, and the note once the app is at its end, as browsers do for any frame. On the
   canvas the wheel is the canvas's until the app is in use.
 - *On a phone* the page works the same, with two apps at once. On the canvas, which is only for viewing there, an app is a
   box with its name that opens the app's own tab.
 
-**Size.** At least 240 by 160, so that its bar and some of the app always show, and at most 2,400 each way. Dragged to the edge
-of the note, the width is kept as 0, so it is as wide as the note on any screen. It is never drawn wider than the note. The
-menu has Small, Medium and Large, for somebody who cannot drag.
+**Size.** At least 240 by 160, so that its bar and some of the app always show, and at most 2,400 each way. Dragged to the
+edge of the note, the width is kept as 0, so it is as wide as the note on any screen. It is never drawn wider than the
+note, and a size outside these limits is brought within them as it is drawn, whatever the note says. The menu has Small,
+Medium and Large, for somebody who cannot drag.
 
 **Where a drag goes.** Over an open note that the person can edit, an app lands in the note. Within 48 pixels of the left,
 right or lower edge of the note it opens beside it, and over the tabs it opens a tab, as today.
 
 **The editor does not know apps.** It makes room for one and says which, through an interface the note's screen fills
-(`NoteApps`: which apps there are, and "show this one here"). So the editor's code holds nothing of the apps, and the app's
-frame is drawn by the same components as everywhere else.
+(`NoteApps`: which apps there are, and "show this one here"). So the editor's code holds nothing of the apps, and the
+app's frame is drawn by the same components as everywhere else.
 
-**Installed apps.** On Linux and phones the shell's own frame page is used. The Mac and Windows apps cannot run custom apps,
-so there the box offers to open the app in a browser.
+**Installed apps.** On Linux and phones the shell's own frame page is used. The Mac and Windows apps cannot run custom
+apps, so there the box offers to open the app in a browser.
 
 ## Risks
 

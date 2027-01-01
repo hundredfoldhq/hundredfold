@@ -244,12 +244,13 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       changes; a move keeps the block and its size; a removal, a move and a new size are undone exactly; random rounds
       with apps among the blocks.
 - [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
-      canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. After T031 and T040. No patch to the
-      editor. A resize is one step to undo and is sent as one action: it has to be written in a transaction of the
-      editor's store, or the history never hears of it. In use on the canvas it is in front, and somebody else's change to
-      the block ends that. What is copied as text is its Markdown. Tests: what is typed in an app changes nothing in the
-      note, on the canvas too, where single letters pick tools; the editor's own handle moves it; the drag's picture of it
-      runs no second app; a read-only note offers no edge and no menu.
+      canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where it
+      was in the app. After T031 and T040. No patch to the editor. A resize is one step to undo and is sent as one action:
+      it has to be written in a transaction of the editor's store, or the history never hears of it. In use on the canvas
+      it is in front, and somebody else's change to the block ends that. What is copied as text is its Markdown. Tests:
+      what is typed in an app changes nothing in the note, on the canvas too, where single letters pick tools; the
+      editor's own handle moves it; the drag's picture of it runs no second app; a read-only note offers no edge and no
+      menu; a size far outside the limits is drawn within them.
 - [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
       running" table, Start, and which apps run (FR-048, FR-051). After T044 and T046. The bar's class names are none of
       the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
