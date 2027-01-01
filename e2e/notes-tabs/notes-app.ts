@@ -74,11 +74,13 @@ async function seedPeople(browser: Browser): Promise<void> {
   db.close()
 }
 
+/** A person sends no token, as the app does. */
+const signedInAs = (person: boolean): Record<string, string> => (person ? {} : { authorization: `Bearer ${gatewayToken()}` })
+
 /** `unfolded` leaves agents' shelf and folders as a reader who had opened them would, so their rows are on screen. */
 async function open(browser: Browser, { viewport = DESKTOP, at, unfolded = true, person = false }: { viewport?: { width: number; height: number }; at?: string; unfolded?: boolean; person?: boolean } = {}) {
-  // No service worker: it would answer before a test's stand-in route could. A `person` sends no token, as the app does.
-  const headers: Record<string, string> = person ? {} : { authorization: `Bearer ${gatewayToken()}` }
-  const context = await browser.newContext({ viewport, screen: viewport, serviceWorkers: 'block', extraHTTPHeaders: headers })
+  // No service worker: it would answer before a test's stand-in route could.
+  const context = await browser.newContext({ viewport, screen: viewport, serviceWorkers: 'block', extraHTTPHeaders: signedInAs(person) })
   await context.addInitScript((open) => {
     localStorage.setItem('hundredfold-onboarded', 'true')
     localStorage.setItem('hundredfold-chat-list-open', 'true')

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld } from "./access-world.js"
 import type { Faults } from "./in-process.js"
+import { elementsOf } from "../markdown/surface.js"
 
 /**
  * T024 (specs/025-notes-canvas, FR-018, FR-021, FR-030 to FR-036): the routes of a person's own notes, asked on a real
@@ -130,14 +131,25 @@ describe("making and reading a note", () => {
     expect(Object.keys((await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)).body).sort()).toEqual(["markdown", "note", "stopped"])
   })
 
-  it("says a note has a canvas once something is on it that is not the page", async () => {
+  it("says a note has a canvas while something is on it that is not the page", async () => {
     const id = await make(w.op.cookie)
-    expect((await inList(w.op.cookie, id))!.hasCanvas).toBe(false)
+    const hasCanvas = async (): Promise<boolean> => (await inList(w.op.cookie, id))!.hasCanvas
+    const page = (doc: Y.Doc): string =>
+      [...blocks.blocks(doc).keys()].find((key) => blocks.blocks(doc).get(key)!.get("sys:flavour") === "affine:page")!
+    expect(await hasCanvas()).toBe(false)
     await write(id, (doc) => {
-      blocks.addBlock(doc, "card", "affine:note", [...blocks.blocks(doc).keys()].find((key) =>
-        blocks.blocks(doc).get(key)!.get("sys:flavour") === "affine:page")!, { "prop:displayMode": "edgeless" })
+      blocks.addBlock(doc, "card", "affine:note", page(doc), { "prop:displayMode": "edgeless" })
+      elementsOf(doc)!.set("shape", new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,9,9]"]]))
     })
-    expect((await inList(w.op.cookie, id))!.hasCanvas).toBe(true)
+    expect(await hasCanvas()).toBe(true)
+    await write(id, (doc) => {
+      const children = blocks.blocks(doc).get(page(doc))!.get("sys:children") as Y.Array<string>
+      children.delete(children.toArray().indexOf("card"))
+      blocks.blocks(doc).delete("card")
+    })
+    expect(await hasCanvas()).toBe(true)
+    await write(id, (doc) => elementsOf(doc)!.delete("shape"))
+    expect(await hasCanvas()).toBe(false)
   })
 
   it("leaves nothing of a note whose document could not be made", async () => {
