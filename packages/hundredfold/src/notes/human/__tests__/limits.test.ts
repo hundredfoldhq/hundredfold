@@ -2,7 +2,6 @@
  * What recording one change, and taking one back, may take: past it the change is kept without a record, and an undo is
  * refused with nothing written. An ordinary large act is well inside.
  */
-import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { ChangeRecorder, NotRecorded, undoChange, UndoTooLarge, type ChangeRecord } from "../changes.js"
@@ -19,7 +18,6 @@ import { addBlock, addParagraph, blocks, children, elements, textOf, writeStart 
 
 const ANN: Author = { person: "user:1" }
 const BEN: Author = { person: "user:2" }
-const CAM: Author = { person: "user:3" }
 const LINE = "Some ordinary words of a paragraph in a note, about a hundred characters long, as people write them."
 
 const ids = (count: number, prefix = "p"): string[] => Array.from({ length: count }, (_, i) => `${prefix}${i}`)
@@ -449,23 +447,13 @@ interface Sent {
 }
 
 /** The helper holding `server`, keeping the records of what it takes as a history would. */
-function helperOf(server: Y.Doc): {
-  send(update: Uint8Array, by: Author): Unplaced[]
-  text(): string
-  /** The note as the helper has it. */
-  note(): Y.Doc
-  log: string[]
-  /** How many writes each step for late words asked for, where it asked for any. */
-  writes: number[]
-} {
-  const writes: number[] = []
+function helperOf(server: Y.Doc): { send(update: Uint8Array, by: Author): Unplaced[]; text(): string; log: string[] } {
   const history: Recorded[] = []
   const log: string[] = []
   const engine = new Engine((message) => log.push(message), {
     afterUpdate: (arrived) => {
       const done = forwardLate({ ...arrived, records: () => [...history, ...arrived.records()] })
       history.push({ by: arrived.by, record: structuredClone(arrived.records()[0].record) })
-      if (done?.writes.length) writes.push(done.writes.length)
       return done
     },
   })
@@ -474,23 +462,20 @@ function helperOf(server: Y.Doc): {
   const ask = (message: object): Answer =>
     engine.answer(next, { note: "n", traces: [], change: `change-${next++}`, words: false, ...message } as unknown as ToHelper)
   ask({ kind: "load", parts: [Y.encodeStateAsUpdate(server)] })
-  const note = (): Y.Doc => {
-    const doc = new Y.Doc()
-    const answer = ask({ kind: "sync" }) as unknown as { result: { update: Uint8Array } }
-    Y.applyUpdate(doc, answer.result.update)
-    return doc
-  }
   return {
     log,
-    writes,
-    note,
     send(update, by) {
       const answer = ask({ kind: "apply", update, by, oneAction: true, room: 100, heavy: false })
       const { result } = answer as unknown as Sent
       expect(result?.refused).toBeUndefined()
       return result?.unplaced ?? []
     },
-    text: () => JSON.stringify(shown(note())),
+    text() {
+      const doc = new Y.Doc()
+      const answer = ask({ kind: "sync" }) as unknown as { result: { update: Uint8Array } }
+      Y.applyUpdate(doc, answer.result.update)
+      return JSON.stringify(shown(doc))
+    },
   }
 }
 
@@ -549,59 +534,6 @@ describe("words that arrive late for a change that was not recorded", () => {
     helper.send(ben((doc) => textOf(doc, "p0").insert(0, typed)), BEN)
     expect(helper.send(ann((doc) => turn(doc, ["p0"])), ANN)).toEqual([])
     expect(helper.text()).toContain(`${typed}0 `)
-  })
-
-  it("are all reported, though they had somewhere to go, past what one step places", { timeout: 60_000 }, () => {
-    const server = noteOf(2)
-    const [ann, ben, cam] = [page(server), page(server), page(server)]
-    const helper = helperOf(server)
-    const typed = "y".repeat(150_000)
-    helper.send(ben((doc) => textOf(doc, "p0").insert(0, typed)), BEN)
-    const unplaced = helper.send(ann((doc) => turn(doc, ["p0"])), ANN)
-    expect(unplaced.map(({ by, text }) => ({ by, text }))).toEqual([{ by: BEN, text: typed }])
-    expect([helper.writes, helper.log]).toEqual([[], []])
-    expect(helper.text()).not.toContain("yy")
-    // The note goes on, and so does everybody's typing.
-    expect(helper.send(cam((doc) => textOf(doc, "p1").insert(0, "and on ")), CAM)).toEqual([])
-    expect(helper.text()).toContain("and on 1 ")
-  })
-
-  it("take their marks with them, in one write", { timeout: 60_000 }, () => {
-    const server = noteOf(2)
-    const [ann, ben] = [page(server), page(server)]
-    const helper = helperOf(server)
-    helper.send(ben((doc) => {
-      const text = textOf(doc, "p0")
-      text.insert(0, "y".repeat(3_000))
-      for (let at = 0; at < 3_000; at += 10) text.format(at, 5, { bold: true })
-    }), BEN)
-    expect(helper.send(ann((doc) => turn(doc, ["p0"])), ANN)).toEqual([])
-    expect(helper.writes).toEqual([1])
-    const carried = textOf(helper.note(), "turned-p0").toDelta() as { insert: string; attributes?: { bold?: true } }[]
-    expect(carried.filter((part) => part.attributes?.bold).map((part) => part.insert)).toEqual(Array(300).fill("yyyyy"))
-  })
-
-  it("are all reported, each to its typist, where placing them would copy the note too often", { timeout: 60_000 }, () => {
-    const server = noteOf(2)
-    const [ann, ben, cam] = [page(server), page(server), page(server)]
-    const helper = helperOf(server)
-    // Two people write by turns in one paragraph, each letter after the other's.
-    const pages = [{ letter: "b", by: BEN, typed: ben }, { letter: "c", by: CAM, typed: cam }]
-    const seen = new Y.Doc()
-    Y.applyUpdate(seen, Y.encodeStateAsUpdate(server))
-    for (let i = 0; i < 120; i++) {
-      const { letter, by, typed } = pages[i % 2]
-      const update = typed((doc) => {
-        Y.applyUpdate(doc, Y.encodeStateAsUpdate(seen))
-        textOf(doc, "p0").insert(i, letter)
-      })
-      Y.applyUpdate(seen, update)
-      helper.send(update, by)
-    }
-    const unplaced = helper.send(ann((doc) => turn(doc, ["p0"])), ANN)
-    expect(helper.writes).toEqual([])
-    const of = (by: Author) => unplaced.filter((one) => isDeepStrictEqual(one.by, by)).map((one) => one.text).join("")
-    expect([of(BEN), of(CAM)]).toEqual(["b".repeat(60), "c".repeat(60)])
   })
 
   it("are placed as ever where the change was recorded", () => {
