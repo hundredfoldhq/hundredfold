@@ -35,6 +35,7 @@ export interface TitleProps {
 
 /** A key that belongs to a word still being composed is the input method's. */
 const composing = (event: KeyboardEvent): boolean => event.nativeEvent.isComposing || event.keyCode === 229
+const isHistory = (event: KeyboardEvent): boolean => (event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)
 
 export function NoteTitle({ value, onChange, onUndo, onRedo, onDone }: TitleProps) {
   const keys = (event: KeyboardEvent) => {
@@ -42,7 +43,7 @@ export function NoteTitle({ value, onChange, onUndo, onRedo, onDone }: TitleProp
     if (event.key === "Enter") {
       event.preventDefault()
       onDone?.()
-    } else if ((event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)) {
+    } else if (isHistory(event)) {
       // The history is the note's, not the field's.
       event.preventDefault()
       if (event.shiftKey || event.key.toLowerCase() === "y") onRedo?.()
