@@ -357,7 +357,7 @@ export class NoteDoc {
    * that step, which then reads an empty record of it: what arrives for what it moved is reported, and is still its
    * typist's.
    */
-  private record(late: Late, what: string, work: () => void): void {
+  private record(late: Pick<Late, "failed">, what: string, work: () => void): void {
     late.failed = true
     this.guard(what, () => {
       try {

@@ -8,7 +8,7 @@ import { ChangeRecorder, NotRecorded, undoChange, UndoTooLarge, type ChangeRecor
 import { LIMITS } from "../change-record.js"
 import { forwardLate } from "../forward.js"
 import { Engine } from "../helper-engine.js"
-import type { Answer } from "../helper-protocol.js"
+import type { Answer, ToHelper } from "../helper-protocol.js"
 import type { Author, Recorded, Unplaced } from "../live-types.js"
 import { addBlock, addParagraph, blocks, children, textOf, writeStart } from "./live-world.js"
 
@@ -199,20 +199,21 @@ function helperOf(server: Y.Doc): { send(update: Uint8Array, by: Author): Unplac
     },
   })
   let next = 1
-  engine.answer(next++, { note: "n", kind: "load", parts: [Y.encodeStateAsUpdate(server)], words: false })
+  /** With what history adds to each message. */
+  const ask = (message: object): Answer =>
+    engine.answer(next, { note: "n", traces: [], change: `change-${next++}`, words: false, ...message } as unknown as ToHelper)
+  ask({ kind: "load", parts: [Y.encodeStateAsUpdate(server)] })
   return {
     log,
     send(update, by) {
-      const answer: Answer = engine.answer(next++, {
-        note: "n", kind: "apply", update, by, oneAction: true, room: 100, heavy: false, words: false,
-      })
+      const answer = ask({ kind: "apply", update, by, oneAction: true, room: 100, heavy: false })
       const { result } = answer as unknown as Sent
       expect(result?.refused).toBeUndefined()
       return result?.unplaced ?? []
     },
     text() {
       const doc = new Y.Doc()
-      const answer = engine.answer(next++, { note: "n", kind: "sync" }) as unknown as { result: { update: Uint8Array } }
+      const answer = ask({ kind: "sync" }) as unknown as { result: { update: Uint8Array } }
       Y.applyUpdate(doc, answer.result.update)
       return JSON.stringify(shown(doc))
     },
