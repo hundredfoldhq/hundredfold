@@ -231,6 +231,54 @@ describe("blocks", () => {
     })
   })
 
+  // Both parents change kind, but what goes from one's old kind to the other's new one was moved, not carried over.
+  it("takes a block back from a new parent that is not its old one in another kind", () => {
+    const seed = [list("a", "one"), paragraph("b", "two", "a"), paragraph("c", "three", "a", 1)]
+    on(seed, ({ world, agent, ben }) => {
+      // Moving b out takes c, which stood below it, along inside it.
+      const record = change(
+        world,
+        agent,
+        { kind: "unnest", id: "b" },
+        { kind: "turn", id: "b", newId: "d" },
+        { kind: "turn", id: "a", newId: "e" },
+      )
+      const later = [change(world, ben, { kind: "type", id: "d", at: 0, text: "Q" })]
+      expect(undo(world, record, later).left).toEqual([])
+      expect([childrenOf(world.server, "a"), childrenOf(world.server, "b")]).toEqual([["b", "c"], []])
+      expect(textOf(world.server, "b")).toBe("Qtwo")
+    })
+  })
+
+  it.each([
+    ["among its siblings", [{ kind: "move", id: "c", parent: "a", index: 0 }]],
+    ["out and back", [{ kind: "move", id: "c", parent: "note", index: 0 }, { kind: "move", id: "c", parent: "a", index: 0 }]],
+  ] as [string, Op[]][])("puts a block back in its place when the change moved it %s and then turned its parent", (_how, moves) => {
+    const seed = [list("a", "one"), paragraph("b", "two", "a"), paragraph("c", "three", "a", 1)]
+    on(seed, ({ world, agent, ben }) => {
+      const record = change(world, agent, ...moves, { kind: "turn", id: "a", newId: "e" })
+      // Written in the turned block, so that undo goes by the rules and not the exact way.
+      const later = [change(world, ben, { kind: "type", id: "e", at: 0, text: "Q" })]
+      expect(undo(world, record, later).left).toEqual([])
+      expect(childrenOf(world.server, "a")).toEqual(["b", "c"])
+    })
+  })
+
+  it("puts a block back where it was when the change moved it between two blocks it turned", () => {
+    const seed = [list("a", "one"), paragraph("b", "two", "note", 1), paragraph("c", "three", "a")]
+    on(seed, ({ world, agent, ben }) => {
+      const record = change(
+        world, agent,
+        { kind: "turn", id: "b", newId: "e" },
+        { kind: "move", id: "c", parent: "e", index: 0 },
+        { kind: "turn", id: "a", newId: "f" },
+      )
+      const later = [change(world, ben, { kind: "type", id: "e", at: 0, text: "Q" })]
+      expect(undo(world, record, later).left).toEqual([])
+      expect(childrenOf(world.server, "a")).toEqual(["c"])
+    })
+  })
+
   it("leaves a moved block where it is when going back would put it inside itself", () => {
     on([paragraph("a", "outer"), paragraph("b", "inner", "a")], ({ world, agent, ben }) => {
       const record = change(world, agent, { kind: "unnest", id: "b" })
@@ -971,5 +1019,66 @@ describe("what a record says of copies and marks", () => {
     const mark = recorder.close().steps[0].cuts[0].runs[0][3] as { link: { url: string } }
     mark.link.url = "changed through the record"
     expect(text.toDelta()[0].attributes).toEqual({ link: { url: "as written" } })
+  })
+})
+
+describe("an undo of a change that took out what it had put in", () => {
+  const textIn = (doc: Y.Doc, id: string) =>
+    (doc.getMap("blocks").get(id) as Y.Map<unknown>).get("prop:text") as Y.Text
+
+  /**
+   * Records what `steps` do, each a transaction of its own, then what `after` does as a later change, and answers
+   * with what the undo of the first says it left.
+   */
+  function leftBy(steps: ((doc: Y.Doc, add: (id: string, text: string) => void) => void)[], after: (doc: Y.Doc) => void) {
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", ["a", "b"]),
+      block("affine:paragraph", "a", [], { text: new Y.Text("older words") }),
+      block("affine:paragraph", "b", [], { text: new Y.Text("second") }),
+    )
+    const add = (id: string, text: string) => {
+      const blocks = doc.getMap<Y.Map<unknown>>("blocks")
+      blocks.set(id, block("affine:paragraph", id, [], { text: new Y.Text(text) })[1])
+      ;(blocks.get("note")!.get("sys:children") as Y.Array<string>).push([id])
+    }
+    const record = (work: (() => void)[]) => {
+      const recorder = new ChangeRecorder()
+      const listen = (tr: Y.Transaction) => recorder.add(tr)
+      doc.on("afterTransaction", listen)
+      work.forEach((one) => doc.transact(one))
+      doc.off("afterTransaction", listen)
+      return recorder.close()
+    }
+    const first = record(steps.map((step) => () => step(doc, add)))
+    const later = [record([() => after(doc)])]
+    return undoChange(doc, first, later, {}).left
+  }
+
+  // Each step here both adds a block and cuts older text that no copy is known of.
+  const addAndCut = (doc: Y.Doc, add: (id: string, text: string) => void): void => {
+    add("d", "abc")
+    textIn(doc, "a").delete(0, 6)
+  }
+
+  it("does not say text may be back for what the change took out itself", () => {
+    const left = leftBy(
+      [addAndCut, (doc) => textIn(doc, "d").delete(1, 1)],
+      (doc) => textIn(doc, "a").insert(0, "Q"),
+    )
+    expect(left.filter(({ what }) => what === "back")).toEqual([])
+  })
+
+  it("does not look at later steps for a step the change took nothing out of", () => {
+    const left = leftBy(
+      [addAndCut, (_doc, add) => add("e", "zz")],
+      (doc) => textIn(doc, "e").delete(0, 2),
+    )
+    expect(left.filter(({ what }) => what === "back")).toEqual([])
+  })
+
+  it("says text may be back where what it put in has since been taken out", () => {
+    const left = leftBy([addAndCut], (doc) => textIn(doc, "d").delete(0, 3))
+    expect(left).toContainEqual({ block: "a", what: "back" })
   })
 })

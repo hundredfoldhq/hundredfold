@@ -359,16 +359,23 @@ function uncopied(context: UndoContext, step: Step): string[] {
 export function noteReturned(context: UndoContext): void {
   const theirs = (id: UnitId): boolean => {
     const key = unitKey(id)
-    return !context.movedByChange.has(key) && !context.stayed.has(key) && !context.taken.has(key)
+    return !context.movedByChange.has(key) && !context.stayed.has(key)
   }
-  for (const step of context.record.steps) {
-    if (!step.removed.length && !step.added.length) continue
-    const blocks = uncopied(context, step)
-    if (!blocks.length) continue
-    // All at once: a search for each character would take a long text's length squared.
-    const put = spanIds(step.puts).filter(theirs).map((id) => context.follow(id))
-    const there = context.locate(put)
-    if (put.some((id) => !there.has(unitKey(id)))) blocks.forEach((block) => context.leave(block, "back"))
+  const { steps } = context.record
+  const blocks = steps.map((step) => (step.removed.length || step.added.length ? uncopied(context, step) : []))
+  if (blocks.every((lost) => !lost.length)) return
+  // Taken out by the change itself. What it moved on, as a join does what a split cut, is followed there instead.
+  const dropped = (id: UnitId): boolean => context.taken.has(unitKey(id))
+  const puts = steps.map((step) => spanIds(step.puts).filter(theirs).map((id) => context.follow(id)))
+  // All at once: a search for each character, or for each step, would take a long text's length squared.
+  const there = context.locate(puts.flat().filter((id) => !dropped(id)))
+  const missing = puts.map((put) => put.some((id) => !dropped(id) && !there.has(unitKey(id))))
+  let later = false
+  // From the last step back, so that each knows of those after it without going through them again.
+  for (let i = steps.length - 1; i >= 0; i--) {
+    // Cut a second time with no copy known, it may be among what a later step put in.
+    if (missing[i] || (later && puts[i].some(dropped))) blocks[i].forEach((block) => context.leave(block, "back"))
+    later ||= missing[i]
   }
 }
 
