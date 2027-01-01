@@ -77,6 +77,8 @@ const MAX_RETRY_MS = 15_000
 const MAX_SILENT_WAIT_MS = 5 * 60_000
 
 const ENDS: Readonly<Record<number, LinkEnd>> = {
+  // Sent again it would be closed again.
+  [NOTE_CLOSE.tooBig]: 'large',
   [NOTE_CLOSE.refused]: 'refused',
   [NOTE_CLOSE.signedOut]: 'signed-out',
   [NOTE_CLOSE.denied]: 'denied',
