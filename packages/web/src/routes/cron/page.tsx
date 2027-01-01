@@ -26,6 +26,7 @@ import { CronSeriesSection } from "./series-section"
 import { ListSkeleton } from "./list-skeleton"
 import { useCronViewParams, type CronLens } from "./use-cron-params"
 import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* design-cron §2 — Cron joins the shared language: inline large-title header
  * with true counts, a Jobs/Week segmented lens (Todos idiom, zero chrome
@@ -46,14 +47,46 @@ function useEmployeesByName() {
   )
 }
 
+/** The list's enable switches: each moves at once, and a refused one goes back and keeps the gateway's reason by job. */
+function useListToggle() {
+  const qc = useQueryClient()
+  // By job, and not read off the mutation, which only remembers the last press.
+  const [refusals, setRefusals] = useState<Record<string, string | undefined>>({})
+  const setRefusal = (id: string, why?: string) => setRefusals((old) => ({ ...old, [id]: why }))
+  const { mutate } = useMutation({
+    mutationFn: ({ job, enabled }: { job: CronJobWire; enabled: boolean }) =>
+      api.updateCronJob(job.id, { enabled }),
+    onMutate: async ({ job, enabled }) => {
+      setRefusal(job.id)
+      await qc.cancelQueries({ queryKey: ["cron-jobs"] })
+      const prev = qc.getQueryData(["cron-jobs"])
+      qc.setQueryData(["cron-jobs"], (old: unknown) =>
+        Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === job.id ? { ...j, enabled } : j)) : old,
+      )
+      return { prev }
+    },
+    onSuccess: (_d, { job }) => setRefusal(job.id),
+    onError: (e, { job }, ctx) => {
+      setRefusal(job.id, e instanceof Error ? e.message : "Couldn't change it")
+      if (ctx?.prev !== undefined) qc.setQueryData(["cron-jobs"], ctx.prev)
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
+  })
+  const onToggle = useCallback((job: CronJobWire, enabled: boolean) => mutate({ job, enabled }), [mutate])
+  return { onToggle, refusals }
+}
+
 export function CronRow({
   job,
   now,
+  refusal,
   onToggle,
   onOpen,
 }: {
   job: CronJobWire
   now: Date
+  /** Why the gateway refused the last press of this row's switch. */
+  refusal?: string
   onToggle: (job: CronJobWire, enabled: boolean) => void
   onOpen: (id: string) => void
 }) {
@@ -72,7 +105,7 @@ export function CronRow({
     // control nests in another.
     <div
       data-testid={`cron-row-${job.id}`}
-      className="flex min-h-[52px] items-center gap-3 border-t border-[var(--separator)] pl-4 pr-3 transition-colors duration-150 ease-[var(--ease-smooth)] first:border-t-0 hover:bg-surface-tertiary has-[[data-cron-open]:focus-visible]:bg-surface-tertiary"
+      className="flex min-h-[52px] flex-wrap items-center gap-x-3 border-t border-[var(--separator)] pl-4 pr-3 transition-colors duration-150 ease-[var(--ease-smooth)] first:border-t-0 hover:bg-surface-tertiary has-[[data-cron-open]:focus-visible]:bg-surface-tertiary"
     >
       <RunGlyph outcome={outcome} />
       <button
@@ -114,13 +147,15 @@ export function CronRow({
         label={job.enabled ? `Disable ${job.name}` : `Enable ${job.name}`}
       />
       <CronDeleteMenu job={job} variant="row" />
+      {refusal && (
+        <InlineMessage level="error" size="caption" className="basis-full pb-2">{refusal}</InlineMessage>
+      )}
     </div>
   )
 }
 
 export default function CronPage() {
   const navigate = useNavigate()
-  const qc = useQueryClient()
   const { lens, setLens, filter, setFilter } = useCronViewParams()
   // Re-render tick so "updated Xm ago" / next-run labels stay honest.
   const [now, setNow] = useState(() => new Date())
@@ -137,26 +172,7 @@ export default function CronPage() {
   const jobs = useMemo(() => (jobsQuery.data ?? []) as unknown as CronJobWire[], [jobsQuery.data])
   const byName = useEmployeesByName()
 
-  const toggle = useMutation({
-    mutationFn: ({ job, enabled }: { job: CronJobWire; enabled: boolean }) =>
-      api.updateCronJob(job.id, { enabled }),
-    onMutate: async ({ job, enabled }) => {
-      await qc.cancelQueries({ queryKey: ["cron-jobs"] })
-      const prev = qc.getQueryData(["cron-jobs"])
-      qc.setQueryData(["cron-jobs"], (old: unknown) =>
-        Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === job.id ? { ...j, enabled } : j)) : old,
-      )
-      return { prev }
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData(["cron-jobs"], ctx.prev)
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
-  })
-  const onToggle = useCallback(
-    (job: CronJobWire, enabled: boolean) => toggle.mutate({ job, enabled }),
-    [toggle],
-  )
+  const { onToggle, refusals } = useListToggle()
   const onOpen = useCallback((id: string) => navigate(`/cron/${encodeURIComponent(id)}`), [navigate])
 
   const enabledCount = useMemo(() => jobs.filter((j) => j.enabled).length, [jobs])
@@ -284,7 +300,7 @@ export default function CronPage() {
                       </div>
                       <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
                         {group.jobs.map((job) => (
-                          <CronRow key={job.id} job={job} now={now} onToggle={onToggle} onOpen={onOpen} />
+                          <CronRow key={job.id} job={job} now={now} refusal={refusals[job.id]} onToggle={onToggle} onOpen={onOpen} />
                         ))}
                       </div>
                     </section>
