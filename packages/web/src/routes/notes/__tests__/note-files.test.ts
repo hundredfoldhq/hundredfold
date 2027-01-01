@@ -33,6 +33,14 @@ describe("a file put into a note", () => {
     expect(said.at(-1)).toBeUndefined()
   })
 
+  it("is tried again soon after an earlier one has arrived", async () => {
+    const { files } = await put(500, 500, 200, 500, 200)
+    await vi.advanceTimersByTimeAsync(15_000)
+    await files.set("two", new Blob(["y"]))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(files.waiting).toBe(0)
+  })
+
   it.each([403, 400, 413])("is not waited for once refused with %i, and says so until dismissed", async (status) => {
     const { files, said } = await put(status, 200)
     expect(files.waiting).toBe(0)

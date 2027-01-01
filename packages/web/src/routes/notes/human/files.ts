@@ -80,7 +80,10 @@ export function noteFiles(noteId: string, changed: (failed?: string) => void): N
   let later: ReturnType<typeof setTimeout> | undefined
   let after = RETRY_MS
   const upload = async (key: string) => {
-    if (!(await send(noteId, files, key, tell))) return
+    const again = await send(noteId, files, key, tell)
+    // One that arrived says the way is open, so the next failure is tried soon.
+    if (!unsent.has(key) && !problems.has(key)) after = RETRY_MS
+    if (!again) return
     later ??= setTimeout(retry, after)
     after = Math.min(after * 2, RETRY_MOST_MS)
   }

@@ -33,8 +33,12 @@ export interface TitleProps {
   onDone?(): void
 }
 
+/** A key that belongs to a word still being composed is the input method's. */
+const composing = (event: KeyboardEvent): boolean => event.nativeEvent.isComposing || event.keyCode === 229
+
 export function NoteTitle({ value, onChange, onUndo, onRedo, onDone }: TitleProps) {
   const keys = (event: KeyboardEvent) => {
+    if (composing(event)) return
     if (event.key === "Enter") {
       event.preventDefault()
       onDone?.()
