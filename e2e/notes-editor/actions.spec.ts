@@ -127,6 +127,27 @@ test('pasting several paragraphs over a selection is sent in marked updates only
   expect(await sends(page, paste, 'Apples one\ntwopears')).not.toContain(false)
 })
 
+// The editor writes a cut once the clipboard has answered, well after the keys.
+test('a cut in one block is one action', async ({ page }) => {
+  await open(page, ['Apples and pears'])
+  await caret(page, 'Apples and pears', 6)
+  await select(page, 4)
+  expect(await sends(page, () => page.keyboard.press('ControlOrMeta+x'), 'Apples pears')).toEqual([true])
+})
+
+test('a cut across two blocks is one action', async ({ page }) => {
+  await open(page, ['Apples', 'Pears'])
+  await caret(page, 'Apples', 3)
+  await page.keyboard.press('Shift+ArrowDown')
+  await expect.poll(() => page.evaluate(() => getSelection()!.toString().length)).toBeGreaterThan(2)
+  await page.waitForTimeout(300)
+  await harness(page, (editor) => editor.record())
+  await page.keyboard.press('ControlOrMeta+x')
+  await expect.poll(async () => (await harness(page, (editor) => editor.sent())).length).toBeGreaterThan(0)
+  await page.waitForTimeout(800)
+  expect(await harness(page, (editor) => editor.sent())).toEqual([true])
+})
+
 test('dragging a block by its handle is one action', async ({ page }) => {
   await open(page, ['Apples', 'Pears'])
   const box = (await page.getByText('Pears', { exact: true }).boundingBox())!

@@ -3,7 +3,7 @@
  * told to drop, delay and refuse. Nothing moves until `step` or `run` is called, so a test picks what arrives when.
  */
 import {
-  NOTE_CLOSE, NOTE_FRAME, NOTE_PROTOCOL_VERSION, noteFrame, noticeFrame, readNoteFrame, type NoteNotice,
+  NOTE_CLOSE, NOTE_FRAME, NOTE_PROTOCOL_VERSION, noteFrame, noticeFrame, readNoteFrame, type NoteNotice, type NoteUnplaced,
 } from '@hundredfold/gateway-events'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
@@ -49,6 +49,10 @@ export class StandIn {
   edit = true
   /** Every word that has been in the note as committed. One that somebody else removes later is in its history. */
   readonly everSaved = new Set<string>()
+  /** Words sent into a block that was gone, which wait until the person puts them away. */
+  readonly unplaced: NoteUnplaced[] = []
+  /** Words sent that are not yet part of the document, as they wait for something it lacks. */
+  private waiting: Y.Item[] = []
   /** False, and `saved` waits for `commit`. */
   commits = true
   /** The next update is not taken: the page is told why and closed. */
@@ -58,6 +62,7 @@ export class StandIn {
     const connection = new Connection(url)
     this.connections.push(connection)
     this.notice({ type: 'hello', version: this.version, document: this.document, you: 'user:1', edit: this.edit }, connection)
+    if (this.unplaced.length) this.notice({ type: 'unplaced', items: [...this.unplaced] }, connection)
     this.frame(connection, (to) => syncProtocol.writeSyncStep1(to, this.doc))
     return connection
   }
@@ -134,10 +139,33 @@ export class StandIn {
   private take(connection: Connection, update: Uint8Array, marked: boolean): void {
     if (this.refuses !== false) return this.refuse()
     this.taken.push({ marked, update })
+    const had = Y.decodeStateVector(Y.encodeStateVector(this.doc))
     Y.applyUpdate(this.doc, update)
+    // Told ahead of the `saved` that covers the update, as the gateway tells it.
+    this.strand(connection, update, had)
     connection.counted++
     // What waits holds back every number after it.
     if (this.commits && !this.doc.store.pendingStructs && !this.doc.store.pendingDs) this.commit(connection)
+  }
+
+  /** What the update, or one that waited for it, put into a block that somebody had removed. */
+  private strand(connection: Connection, update: Uint8Array, had: Map<number, number>): void {
+    const { structs, ds } = Y.decodeUpdate(update)
+    for (const struct of structs) {
+      if (!(struct instanceof Y.Item) || !(struct.content instanceof Y.ContentString)) continue
+      if (struct.id.clock >= (had.get(struct.id.client) ?? 0) && !Y.isDeleted(ds, struct.id)) this.waiting.push(struct)
+    }
+    const items: NoteUnplaced[] = []
+    this.waiting = this.waiting.filter(({ id: { client, clock }, content }) => {
+      if (clock >= Y.getState(this.doc.store, client)) return true
+      const id = `${client}:${clock}`
+      const told = this.unplaced.some((item) => item.id === id)
+      if (!told && Y.getItem(this.doc.store, Y.createID(client, clock)).deleted) items.push({ id, block: null, text: (content as Y.ContentString).str })
+      return false
+    })
+    if (!items.length) return
+    this.unplaced.push(...items)
+    this.notice({ type: 'unplaced', items }, connection)
   }
 
   /** Delivers one frame. `toPage` picks the direction where both have one. False if nothing was on its way. */
@@ -199,4 +227,5 @@ export function join(doc: Y.Doc, first: string, second: string): void {
 export const allText = (doc: Y.Doc): string =>
   [...blocks(doc).values()].map((block) => String(block.get('text'))).join('\n')
 
-const words = (doc: Y.Doc): string[] => allText(doc).match(/«[^»]*»/g) ?? []
+/** A marked word, or a single key of the random rounds. */
+const words = (doc: Y.Doc): string[] => allText(doc).match(/«[^»]*»|[\u4e00-\u9fff]/g) ?? []

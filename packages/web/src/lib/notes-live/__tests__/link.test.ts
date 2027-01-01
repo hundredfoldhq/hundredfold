@@ -1,4 +1,4 @@
-import { NOTE_CLOSE, NOTE_SILENCE_MS, NOTE_SPENT_WAIT_MS } from '@hundredfold/gateway-events'
+import { NOTE_CLOSE, NOTE_SILENCE_MS, NOTE_SPENT_WAIT_MS, noticeFrame } from '@hundredfold/gateway-events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { linkNote, type LinkState } from '../link'
@@ -9,7 +9,12 @@ function open(gateway = new StandIn(), settle = true) {
   const doc = new Y.Doc()
   const states: LinkState[] = []
   const adrift: string[] = []
-  const link = linkNote({ doc, url: 'ws://note', openSocket: gateway.open, onState: (state) => states.push(state), onAdrift: (words) => adrift.push(...words) })
+  /** What the gateway said it could not put anywhere. */
+  const unplaced: string[] = []
+  const link = linkNote({
+    doc, url: 'ws://note', openSocket: gateway.open, onState: (state) => states.push(state), onAdrift: (words) => adrift.push(...words),
+    onUnplaced: (items) => unplaced.push(...items.map((item) => item.text)),
+  })
   if (settle) gateway.run()
   const type = (words: string, id = 'a'): void => void textIn(doc, id).insert(textIn(doc, id).length, words)
   /** One key press: one action. */
@@ -23,7 +28,7 @@ function open(gateway = new StandIn(), settle = true) {
     vi.advanceTimersByTime(20_000)
     gateway.run()
   }
-  return { gateway, doc, link, states, adrift, type, press, reconnect }
+  return { gateway, doc, link, states, adrift, unplaced, type, press, reconnect }
 }
 
 beforeEach(() => void vi.useFakeTimers())
@@ -265,22 +270,14 @@ describe('the right to edit changing while open', () => {
 })
 
 describe('words that have nowhere to go', () => {
-  it('offers what was typed into a block somebody else removed', () => {
-    const { gateway, press, adrift, reconnect } = open()
-    gateway.drop()
-    press(' Lost?')
-    gateway.doc.transact(() => blocks(gateway.doc).delete('a'))
-    reconnect()
-    expect(adrift).toEqual([' Lost?'])
-  })
-
-  it('offers a word typed key by key as one, not a letter at a time', () => {
-    const { gateway, press, adrift, reconnect } = open()
+  it('leaves to the gateway what was typed into a block somebody else removed, and does not offer it twice', () => {
+    const { gateway, press, adrift, unplaced, reconnect } = open()
     gateway.drop()
     for (const key of ' Lost?') press(key)
     gateway.doc.transact(() => blocks(gateway.doc).delete('a'))
     reconnect()
-    expect(adrift).toEqual([' Lost?'])
+    expect(unplaced.join('')).toBe(' Lost?')
+    expect(adrift).toEqual([])
   })
 
   it('offers nothing when the words were put somewhere else', () => {
@@ -340,5 +337,186 @@ describe('words that have nowhere to go', () => {
     press(' Oops.')
     textIn(doc, 'a').delete(textIn(doc, 'a').length - 6, 6)
     expect(link.unconfirmed()).toEqual([])
+  })
+})
+
+/** A paragraph beside the first, for what moves between two. */
+const two = (): StandIn => {
+  const gateway = new StandIn()
+  gateway.doc.transact(() => {
+    paragraph(gateway.doc, 'a', 'Apples and pears.')
+    paragraph(gateway.doc, 'z', 'Other')
+  })
+  return gateway
+}
+
+/** Takes what the page has sent, without anything coming back to it. */
+const taken = (gateway: StandIn): void => {
+  while (gateway.connection.toGateway.length) gateway.step(false)
+}
+
+const end = (gateway: StandIn, code: number): void => {
+  gateway.end(code)
+  gateway.run()
+}
+
+describe('what is offered when the link ends', () => {
+  it('leaves out what is saved, though the answer was lost and the person may now only read', () => {
+    const { gateway, press, adrift, reconnect } = open()
+    gateway.commits = false
+    press(' Kept.')
+    taken(gateway)
+    gateway.commit()
+    gateway.drop()
+    gateway.edit = false
+    reconnect()
+    expect(adrift).toEqual([])
+  })
+
+  it.each([NOTE_CLOSE.denied, NOTE_CLOSE.worn])('leaves it out too where %i comes before the step 2', (code) => {
+    const { gateway, press, adrift } = open()
+    gateway.commits = false
+    press(' Kept.')
+    taken(gateway)
+    gateway.commit()
+    gateway.drop()
+    vi.advanceTimersByTime(500)
+    end(gateway, code)
+    expect(adrift).toEqual([])
+  })
+
+  it('knows what went in the step 2 alone, once that is saved', () => {
+    const { gateway, type, press, adrift } = open()
+    gateway.edit = false
+    gateway.notice({ type: 'access', edit: false })
+    gateway.run()
+    type(' Held back.')
+    gateway.edit = true
+    gateway.notice({ type: 'access', edit: true })
+    gateway.run()
+    press(' Again.')
+    gateway.run()
+    end(gateway, NOTE_CLOSE.denied)
+    expect(adrift).toEqual([])
+  })
+
+  it('offers what was kept when the right to edit goes between hello and step 1', () => {
+    const { gateway, press, link, adrift } = open()
+    gateway.drop()
+    press(' Late.')
+    vi.advanceTimersByTime(500)
+    gateway.edit = false
+    gateway.step()
+    gateway.connection.toPage.unshift(noticeFrame({ type: 'access', edit: false }))
+    gateway.run()
+    expect(link.state).toMatchObject({ status: 'ended', end: 'read-only' })
+    expect(adrift).toEqual([' Late.'])
+  })
+
+  it('offers an action still being made when hello says read only', () => {
+    const { gateway, type, link, adrift } = open()
+    gateway.drop()
+    link.act()
+    type(' Now.')
+    gateway.edit = false
+    vi.advanceTimersByTime(500)
+    gateway.run()
+    expect(adrift).toEqual([' Now.'])
+  })
+
+  it('sends an action still being made when it is closed, and hands it back', () => {
+    const { gateway, type, link, adrift } = open()
+    link.act()
+    type(' Now.')
+    link.close()
+    expect(gateway.connection.toGateway).toHaveLength(1)
+    expect(adrift).toEqual([' Now.'])
+  })
+
+  it('counts an unsaved word that is joined where the same saved word was taken out', () => {
+    const { gateway, doc, link, press } = open(two())
+    press(' milk')
+    gateway.run()
+    gateway.drop()
+    link.act()
+    textIn(doc, 'z').delete(0, 5)
+    textIn(doc, 'z').insert(0, 'milk')
+    link.settle()
+    link.act()
+    textIn(doc, 'a').delete(18, 4)
+    join(doc, 'a', 'z')
+    link.settle()
+    expect(link.unconfirmed()).toEqual(['milk'])
+  })
+
+  it('keeps saved words saved that a paste carries along behind new ones', () => {
+    const { gateway, doc, link, press } = open()
+    press(' PEACHES')
+    gateway.run()
+    gateway.drop()
+    link.act()
+    doc.transact(() => {
+      const at = textIn(doc, 'a').toString().indexOf(' PEACHES')
+      textIn(doc, 'a').delete(at, 8)
+      textIn(doc, 'a').insert(at, 'one')
+      paragraph(doc, 'n', 'two PEACHES')
+    })
+    link.settle()
+    expect(link.unconfirmed().join('|')).not.toContain('PEACH')
+  })
+
+  it('offers a caption, which is a plain value', () => {
+    const { gateway, doc, link, adrift } = open()
+    gateway.drop()
+    link.act()
+    blocks(doc).get('a')!.set('prop:caption', 'My long caption')
+    link.settle()
+    vi.advanceTimersByTime(500)
+    end(gateway, NOTE_CLOSE.denied)
+    expect(adrift).toEqual(['My long caption'])
+  })
+})
+
+describe('a connection that does not work', () => {
+  it('is given up when it opens and says nothing', () => {
+    const { gateway, press } = open()
+    gateway.drop()
+    press(' Held.')
+    vi.advanceTimersByTime(500)
+    const before = gateway.connections.length
+    vi.advanceTimersByTime(NOTE_SILENCE_MS + 1000)
+    expect(gateway.connections.length).toBeGreaterThan(before)
+  })
+
+  it('is found out when the page is looked at again after a quiet while', () => {
+    const { gateway, link } = open()
+    link.wake()
+    expect(gateway.connections).toHaveLength(1)
+    gateway.connection.gone = true
+    vi.advanceTimersByTime(NOTE_SILENCE_MS + 1000)
+    link.wake()
+    expect(gateway.connections).toHaveLength(2)
+  })
+
+  it('is asked less and less often when it closes every one as soon as it has it', () => {
+    const { gateway } = open()
+    const before = gateway.connections.length
+    for (let tenth = 0; tenth < 600; tenth++) {
+      if (!gateway.connection.gone) end(gateway, 1013)
+      vi.advanceTimersByTime(100)
+    }
+    expect(gateway.connections.length - before).toBeLessThan(12)
+  })
+
+  it('is heard no more once it has been let go', () => {
+    const { gateway, doc } = open()
+    const old = gateway.connection
+    gateway.drop()
+    vi.advanceTimersByTime(500)
+    old.onmessage?.({ data: noticeFrame({ type: 'access', edit: false }).buffer })
+    old.onclose?.({ code: NOTE_CLOSE.denied })
+    gateway.run()
+    expect(allText(doc)).toBe('Apples and pears.')
+    expect(gateway.connections).toHaveLength(2)
   })
 })

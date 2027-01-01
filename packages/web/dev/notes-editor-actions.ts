@@ -6,14 +6,17 @@ export function recordActions() {
   /** How many updates the action being made has, if one is. */
   let action: number | undefined
   let stop: (() => void) | undefined
+  let written: (() => void) | undefined
   const settle = (): void => {
     if (action) sent.push(true)
     action = undefined
+    written = undefined
   }
   return {
-    act(): void {
+    act(first?: () => void): void {
       settle()
       action = 0
+      written = first
     },
     settle,
     record(doc: Y.Doc): void {
@@ -21,7 +24,11 @@ export function recordActions() {
       sent = []
       const heard = (): void => {
         if (action === undefined) sent.push(false)
-        else action++
+        else {
+          action++
+          written?.()
+          written = undefined
+        }
       }
       doc.on('update', heard)
       stop = () => doc.off('update', heard)

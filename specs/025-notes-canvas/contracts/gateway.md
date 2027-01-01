@@ -47,6 +47,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
   while offline go each with its mark. The usual sync that follows them is never marked.
 - **Saved**: the gateway says how many of the connection's updates are committed. Sync alone cannot say it, since a deletion
   moves no state vector. Before a close of its own it commits what it had accepted and says so.
+- **Words with no place**: told in `unplaced` before the `saved` that covers the update they came in. The page offers
+  nothing of a saved update by itself, so that no word is offered twice.
 - **Who is here**: no awareness goes over. The gateway knows who is connected, and sends the whole list when the page opens
   and at each change. An agent's save shows there with the agent's name and the blocks it touched, for 6 seconds. The marks
   in the note come from the change itself.

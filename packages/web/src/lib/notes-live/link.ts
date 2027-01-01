@@ -59,8 +59,11 @@ export interface LinkOptions {
 
 export interface NoteLink {
   readonly state: LinkState
-  /** Starts one action: what is written to the document until `settle` goes as one marked update. */
-  act(): void
+  /**
+   * Starts one action: what is written to the document until `settle` goes as one marked update. `written` is told of
+   * the first write, for an action whose writing comes later.
+   */
+  act(written?: () => void): void
   settle(): void
   /** Every word not yet known to be saved, for a page that is about to be left. */
   unconfirmed(): string[]
@@ -94,9 +97,14 @@ class Link implements NoteLink {
   private ready = false
   /** The updates of the action being made, if one is. */
   private action: Uint8Array[] | undefined
+  private written: (() => void) | undefined
+  /** The gateway's step 1 has been read on this connection. */
+  private greeted = false
+  private heardAt = 0
   private document: number | undefined
   private why: LinkEnd | undefined
   private failures = 0
+  private openedAt = 0
   private silences = 0
   private retryTimer: Timer
   private silenceTimer: Timer
@@ -110,25 +118,29 @@ class Link implements NoteLink {
   /* ── What is written here ───────────────────────────────────────────────── */
 
   private readonly seen = (tr: Y.Transaction): void => {
-    if (tr.origin === this) this.words.remote(tr)
-    else if (this.state.edit !== false) this.words.local(tr)
+    if (tr.origin !== this && this.state.edit !== false) this.words.local(tr)
   }
 
   private readonly updated = (update: Uint8Array, origin: unknown): void => {
     if (origin === this || this.state.edit === false) return
-    if (this.action) this.action.push(update)
-    else this.keep(update, false)
+    if (this.action) {
+      this.action.push(update)
+      this.written?.()
+      this.written = undefined
+    } else this.keep(update, false)
     this.report()
   }
 
-  act(): void {
+  act(written?: () => void): void {
     this.settle()
     this.action = []
+    this.written = written
   }
 
   settle(): void {
     const updates = this.action
     this.action = undefined
+    this.written = undefined
     if (updates?.length) this.keep(updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates), true)
   }
 
@@ -156,8 +168,11 @@ class Link implements NoteLink {
     socket.onclose = ({ code }) => this.socket === socket && this.closed(code)
     this.socket = socket
     this.ready = false
+    this.greeted = false
+    this.heardAt = this.openedAt = Date.now()
     this.outbox.reconnected()
     this.words.gateway.has()
+    this.watchSilence()
     this.update({ status: 'connecting' })
   }
 
@@ -176,6 +191,8 @@ class Link implements NoteLink {
     const end = ENDS[code]
     if (end) return this.end(this.why ?? end)
     this.why = undefined
+    // Only a connection that lasted starts the waits over: a gateway that takes one and closes it is not asked faster.
+    if (Date.now() - this.openedAt > NOTE_SILENCE_MS) this.failures = 0
     if (code === NOTE_CLOSE.spent) return this.retry(NOTE_SPENT_WAIT_MS, 'waiting')
     this.retry(Math.min(FIRST_RETRY_MS * 2 ** this.failures++, MAX_RETRY_MS), 'offline')
   }
@@ -186,7 +203,11 @@ class Link implements NoteLink {
   }
 
   wake(): void {
-    if (this.state.status === 'offline') this.connect()
+    const { status } = this.state
+    // A socket can be dead and not know it, as after a sleep, with nothing waiting to find that out.
+    const quiet = status === 'live' && Date.now() - this.heardAt > NOTE_SILENCE_MS
+    if (quiet) this.drop()
+    if (quiet || status === 'offline') this.connect()
   }
 
   /** Nothing confirmed for too long. The first time it connects again at once, then waits longer each time. */
@@ -197,8 +218,9 @@ class Link implements NoteLink {
     this.retry(wait, 'offline')
   }
 
+  /** Waits for the gateway's step 1, and then for what is sent to be confirmed. */
   private watchSilence(): void {
-    if (!this.outbox.size || !this.socket) {
+    if ((this.greeted && !this.outbox.size) || !this.socket) {
       clearTimeout(this.silenceTimer)
       this.silenceTimer = undefined
       return
@@ -222,6 +244,7 @@ class Link implements NoteLink {
   }
 
   private received(data: Uint8Array): void {
+    this.heardAt = Date.now()
     const frame = readNoteFrame(data)
     if (frame?.kind === NOTE_FRAME.sync) this.sync(decoding.createDecoder(frame.payload))
     else if (frame?.kind === NOTE_FRAME.notice) this.notice(readNotice(frame.payload))
@@ -238,15 +261,24 @@ class Link implements NoteLink {
 
   /** The gateway's step 1: what is kept goes first, each as it was, then what else the gateway lacks. */
   private gatewayHas(stateVector: Uint8Array): void {
-    this.failures = 0
+    this.greeted = true
+    clearTimeout(this.silenceTimer)
+    this.silenceTimer = undefined
     this.words.gateway.has(stateVector)
-    if (this.state.edit === false) return
     this.settle()
+    // What was typed and not saved cannot be sent any more, and the document holds it.
+    if (this.state.edit === false && this.outbox.size) return this.end('read-only')
+    if (!this.outbox.size) this.silences = 0
+    if (this.state.edit !== false) this.sendAll(stateVector)
+    this.watchSilence()
+  }
+
+  private sendAll(stateVector: Uint8Array): void {
     for (const kept of this.outbox.all()) this.send(kept)
     this.ready = true
-    const step2 = this.syncFrame((to) => syncProtocol.writeSyncStep2(to, this.options.doc, stateVector))
-    this.outbox.counted()
-    this.socket!.send(step2)
+    const rest = Y.encodeStateAsUpdate(this.options.doc, stateVector)
+    this.outbox.counted(undefined, rest)
+    this.socket!.send(this.syncFrame((to) => syncProtocol.writeSyncStep2(to, this.options.doc, stateVector)))
   }
 
   /** A type this page does not know is passed over. */
@@ -263,8 +295,6 @@ class Link implements NoteLink {
     if (version !== NOTE_PROTOCOL_VERSION) return this.end('new-app')
     if (this.document !== undefined && this.document !== document) return this.end('replaced')
     this.document = document
-    // What was typed and not saved cannot be sent any more, and the document holds it.
-    if (!edit && this.outbox.size) return this.end('read-only')
     this.socket!.send(this.syncFrame((to) => syncProtocol.writeSyncStep1(to, this.options.doc)))
     this.update({ you, edit })
   }
@@ -285,14 +315,13 @@ class Link implements NoteLink {
   private saved(upTo: number): void {
     const before = this.outbox.size
     const { entry, updates } = this.outbox.saved(upTo)
-    const adrift = this.words.confirmed(entry, updates)
+    this.words.confirmed(entry, updates)
     if (this.outbox.size < before) {
       this.silences = 0
       clearTimeout(this.silenceTimer)
       this.silenceTimer = undefined
       this.watchSilence()
     }
-    if (adrift.length) this.options.onAdrift(adrift)
     this.report()
   }
 
@@ -315,8 +344,11 @@ class Link implements NoteLink {
   }
 
   close(): void {
+    // What was just typed still goes, and what is not confirmed is handed back.
+    const words = this.unconfirmed()
     this.stop()
     this.state = { ...this.state, status: 'ended', unsaved: false }
+    if (words.length) this.options.onAdrift(words)
   }
 
   private report(): void {

@@ -31,6 +31,11 @@ export class GatewayNote {
     for (const update of updates) Y.applyUpdate(this.doc, update)
   }
 
+  /** What a block holds as a plain value, as far as is known. */
+  plain(block: string, key: string): unknown {
+    return this.doc.getMap<Y.Map<unknown>>('blocks').get(block)?.get(key)
+  }
+
   /**
    * Whether a character that has had these ids is in the note. It commits what it accepted before it closes, so what it
    * had when this connection opened counts too, confirmed or not.
@@ -48,8 +53,9 @@ export class GatewayNote {
     return item instanceof Y.Item && !item.deleted
   }
 
+  /** Its step 1 is enough to say it has one: what it has taken out since its step 2 says, once that has come. */
   private hadAtOpening(client: number, clock: number): boolean {
-    return !!this.taken && clock < (this.there.get(client) ?? 0) && !Y.isDeleted(this.taken, Y.createID(client, clock))
+    return clock < (this.there.get(client) ?? 0) && !(this.taken && Y.isDeleted(this.taken, Y.createID(client, clock)))
   }
 
   destroy(): void {

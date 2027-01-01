@@ -13,6 +13,8 @@ export class Outbox {
   private last = 0
   /** For each frame of this connection that carried an update, the entry it was, or the one before it. */
   private sent: number[] = []
+  /** By frame number, what a step 2 took over: the gateway has it once that frame is confirmed. */
+  private readonly carried = new Map<number, Uint8Array>()
 
   get size(): number {
     return this.kept.length
@@ -36,11 +38,13 @@ export class Outbox {
   /** A new connection counts from 1 again. */
   reconnected(): void {
     this.sent = []
+    this.carried.clear()
   }
 
   /** Notes that a frame went: a kept one, or one that carries nothing of its own, as a sync step 2. */
-  counted(kept?: Kept): void {
+  counted(kept?: Kept, carries?: Uint8Array): void {
     this.sent.push(kept?.entry ?? this.sent.at(-1) ?? 0)
+    if (carries) this.carried.set(this.sent.length, carries)
   }
 
   /** Drops what `saved { upTo }` covers, and answers with the last entry it covers, or 0, and what was dropped. */
@@ -48,11 +52,17 @@ export class Outbox {
     const entry = this.sent[Math.min(upTo, this.sent.length) - 1] ?? 0
     const updates = this.kept.filter((kept) => kept.entry <= entry).map(({ bytes }) => bytes)
     this.kept = this.kept.filter((kept) => kept.entry > entry)
+    for (const [frame, update] of this.carried) {
+      if (frame > upTo) continue
+      updates.push(update)
+      this.carried.delete(frame)
+    }
     return { entry, updates }
   }
 
   clear(): void {
     this.kept = []
     this.sent = []
+    this.carried.clear()
   }
 }
