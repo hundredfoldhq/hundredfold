@@ -13,7 +13,7 @@ import {
   type NotePresence,
 } from "../../shared/gateway-events.js"
 import { logger } from "../../shared/logger.js"
-import type { Applied, Author, Listener, LiveNote, LiveNotes, Refusal } from "./live-types.js"
+import type { Applied, Author, Listener, LiveNote, LiveNotes, Refusal, Unplaced } from "./live-types.js"
 import { answerFrame, askFrame, readSync, updateFrame } from "./socket-frames.js"
 import type { Presence, Present } from "./socket-presence.js"
 import { Receipts, type Receipt } from "./socket-receipts.js"
@@ -77,6 +77,8 @@ export class NotePage implements Present {
   private gone = false
   private unanswered = 0
   private unansweredBytes = 0
+  /** Words of theirs could not be handed back, so nothing more is said to be saved on this connection. */
+  private untold = false
   private readonly receipts = new Receipts()
 
   private readonly listener: Listener = {
@@ -87,9 +89,7 @@ export class NotePage implements Present {
       this.receipts.savedThrough(seq)
       this.confirm()
     },
-    unplaced: (items) => this.give(noticeFrame({
-      type: "unplaced", items: items.map(({ block, text }) => ({ id: randomUUID(), block, text })),
-    })),
+    unplaced: (items) => this.handBack(items),
     gone: () => void this.finish({ close: NOTE_CLOSE.denied }),
     stopped: (why) => void this.finish(ENDS[why]!),
     agentSaved: (agent) => this.gateway.presence.agent(this.noteId, agent ?? "An agent"),
@@ -226,13 +226,25 @@ export class NotePage implements Present {
     if (this.check()) this.send(frame)
   }
 
+  /**
+   * Words of theirs that could be put nowhere. The page offers nothing of a saved update by itself, so they are told
+   * ahead of the `saved` that covers them, while closing too, or that `saved` is not said.
+   */
+  private handBack(items: readonly Unplaced[]): void {
+    if ("close" in this.standing()) {
+      this.untold = true
+      return void this.check()
+    }
+    this.tell({ type: "unplaced", items: items.map(({ block, text }) => ({ id: randomUUID(), block, text })) })
+  }
+
   here(people: NotePresence[]): void {
     this.give(noticeFrame({ type: "here", people }))
   }
 
   /** Says how far what the page sent is saved, which is nothing of the note and is said while closing too. */
   private confirm(): void {
-    const upTo = this.receipts.upTo()
+    const upTo = this.untold ? undefined : this.receipts.upTo()
     if (upTo !== undefined) this.tell({ type: "saved", upTo })
   }
 

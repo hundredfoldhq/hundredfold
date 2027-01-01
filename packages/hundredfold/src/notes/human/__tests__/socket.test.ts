@@ -142,6 +142,14 @@ describe("opening a note", () => {
   })
 })
 
+async function signIn(who: SocketWorld["op"], email: string): Promise<void> {
+  const login = await fetch(`${w.base}/api/auth/login`, {
+    method: "POST", headers: { origin: w.base, "content-type": "application/json" },
+    body: JSON.stringify({ email, password: "correct horse battery staple" }),
+  })
+  who.cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ")
+}
+
 describe("who may not have it", () => {
   /** Nothing of a note, and the same answer as for one that is not there. */
   async function refusedWith(who: Parameters<SocketWorld["page"]>[0], noteId: string, code: number): Promise<void> {
@@ -229,12 +237,20 @@ describe("who may not have it", () => {
     expect(await page.closed).toBe(NOTE_CLOSE.signedOut)
     expect(await w.page(w.mo, note).closed).toBe(NOTE_CLOSE.signedOut)
     await w.request(w.op, "PATCH", `/api/people/${w.mo.id}`, { status: "active" })
-    const login = await fetch(`${w.base}/api/auth/login`, {
-      method: "POST", headers: { origin: w.base, "content-type": "application/json" },
-      body: JSON.stringify({ email: "mo@example.test", password: "correct horse battery staple" }),
-    })
-    w.mo.cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ")
+    await signIn(w.mo, "mo@example.test")
   })
+
+  it("closes the page of whoever signs out, a member's and the operator's", async () => {
+    for (const [who, email] of [[w.mo, "mo@example.test"], [w.op, "olive@example.test"]] as const) {
+      const note = await w.make(who)
+      const page = await w.open(who, note)
+      const asked = Date.now()
+      expect((await w.request(who, "POST", "/api/auth/logout")).status).toBe(200)
+      expect(await page.closed, email).toBe(NOTE_CLOSE.signedOut)
+      expect(Date.now() - asked).toBeLessThan(5_000)
+      await signIn(who, email)
+    }
+  }, 30_000)
 
   it("sends nobody words that were removed before they had access", async () => {
     const note = await w.make(w.op)
@@ -299,6 +315,51 @@ describe("an update that is not taken", () => {
   })
 })
 
+describe("words that arrive for a place somebody removed", () => {
+  /** A page that has typed into a paragraph another has removed since, and has not heard of it. */
+  async function late(words: string): Promise<{ page: Page; typed: Uint8Array }> {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "edit")
+    const mine = await w.open(w.op, note)
+    const theirs = await w.open(w.mo, note)
+    const made: Uint8Array[] = []
+    const keep = (update: Uint8Array): void => void made.push(update)
+    mine.doc.on("update", keep)
+    paragraph(mine.doc).insert(0, words)
+    mine.doc.off("update", keep)
+    theirs.type((doc) => {
+      const [id] = [...blocks.blocks(doc)].find(([, block]) => block.get("sys:flavour") === "affine:paragraph")!
+      for (const block of blocks.blocks(doc).values()) {
+        const list = block.get("sys:children") as Y.Array<string>
+        const at = list.toArray().indexOf(id)
+        if (at >= 0) list.delete(at, 1)
+      }
+      blocks.blocks(doc).delete(id)
+    })
+    await theirs.saved(1)
+    return { page: mine, typed: noteFrame(NOTE_FRAME.update, made[0]!) }
+  }
+
+  const order = (page: Page): string[] => page.heard.map((one) => one.type).filter((type) => type === "unplaced" || type === "saved")
+
+  it("are told to whoever typed them before that update is said to be saved", async () => {
+    const { page, typed } = await late("nowhere-to-go")
+    page.send(typed)
+    await page.saved(1)
+    expect(order(page)).toEqual(["unplaced", "saved"])
+    expect(page.notices("unplaced")[0]!.items).toEqual([{ id: expect.any(String), block: null, text: "nowhere-to-go" }])
+  })
+
+  it("are told even while the gateway is closing that page", async () => {
+    const { page, typed } = await late("stranded-as-it-closed")
+    page.send(typed)
+    // No frame at all, so the close begins while the update before it is still with the helper.
+    page.send(Uint8Array.of(77))
+    expect(await page.closed).toBe(NOTE_CLOSE.refused)
+    expect(order(page)).toEqual(["unplaced", "saved"])
+  })
+})
+
 describe("who is here, and the limits", () => {
   it("shows an agent that has just saved, for 6 seconds, by the gateway's own knowledge", async () => {
     const note = await w.make(w.op)
@@ -333,6 +394,28 @@ describe("who is here, and the limits", () => {
     await w.open(w.op, note)
   }, 30_000)
 
+  it("lets one note have only so many pages, whoever they are", async () => {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "read")
+    w.share(note, w.eve, "read")
+    const pages = [w.op, w.mo].flatMap((who) => Array.from({ length: 32 }, () => w.page(who, note)))
+    await Promise.all(pages.map((page) => page.asked))
+    const over = w.page(w.eve, note)
+    expect(await over.closed).toBe(NOTE_CLOSE.spent)
+    // Turned away before `hello`, as the limit does it, whatever else this person has spent.
+    expect(over.heard).toEqual([])
+  }, 30_000)
+
+  it("does not read a frame past twice the largest update, and keeps what it had taken", async () => {
+    const note = await w.make(w.op)
+    const page = await w.open(w.op, note)
+    type(page, "kept-before-the-flood")
+    await page.saved(1)
+    page.send(new Uint8Array(2 * NOTE_MAX_UPDATE_BYTES + 1))
+    expect(await page.closed).toBe(1009)
+    expect(await drawn(note)).toContain("kept-before-the-flood")
+  }, 30_000)
+
   it("lets go of a page that does not read what it is sent", async () => {
     const note = await w.make(w.op)
     const slow = await w.open(w.op, note)
@@ -352,6 +435,13 @@ describe("who is here, and the limits", () => {
     type(filler, "z")
     await filler.saved(2)
   }, 60_000)
+
+  it("closes a removed account's page", async () => {
+    const note = await w.make(w.mo)
+    const page = await w.open(w.mo, note)
+    expect((await w.request(w.op, "DELETE", `/api/people/${w.mo.id}`)).status).toBe(200)
+    expect(await page.closed).toBe(NOTE_CLOSE.signedOut)
+  })
 
   it("says what is saved, then closes, when the gateway stops", async () => {
     const note = await w.make(w.op)

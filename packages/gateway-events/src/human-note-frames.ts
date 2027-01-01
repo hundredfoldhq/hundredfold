@@ -24,6 +24,8 @@
  *
  * - A frame that waits for something the note lacks holds back every number after it until it has been applied.
  * - A frame that changes nothing is counted and confirmed like any other.
+ * - Words of a frame that could be put nowhere are told in `unplaced` before the `saved` that covers it. The page offers
+ *   nothing of a confirmed frame by itself, so what is not told this way is lost.
  * - What was not confirmed, the page keeps, and sends again when it next connects. Sent twice, it is in the note once.
  * - A page left unconfirmed for `NOTE_SILENCE_MS` on an open connection closes it and connects again. If that happens
  *   again before anything is confirmed, it waits longer each time, so that reconnecting does not add to what is slow.
