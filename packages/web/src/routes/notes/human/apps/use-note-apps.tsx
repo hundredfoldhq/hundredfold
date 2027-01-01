@@ -36,7 +36,7 @@ export function useNoteApps(note: string, kept: readonly AppStart[] | undefined)
   now.current = { rows, iconOf: icons.iconOf }
   const starts = useAppStarts(note, kept)
   const apps = useMemo<NoteApps>(() => ({
-    list: () => now.current.rows.map(({ id, name, hasPage }) => ({ name, place: { app: id, path: "/", part: hasPage ? "page" : "panel" }, icon: now.current.iconOf(id) })),
+    list: () => now.current.rows.map(({ id, name, hasPage }) => ({ name: name || id, place: { app: id, path: "/", part: hasPage ? "page" : "panel" }, icon: now.current.iconOf(id) })),
     show(element, view, actions) {
       // A new one each time the editor puts the block in the page: a frame that is moved starts again in any case.
       const place = { key: ++shown, element, view, actions }

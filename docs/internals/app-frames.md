@@ -67,7 +67,8 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
 
 ## In a note
 
-`FramedAppView` takes a `guest` (`guest.ts`) where the frame stands in a note. The app is not told that it does. The frame's own page is, so that the app's last card goes on to the foot of its box.
+`FramedAppView` takes a `guest` (`guest.ts`) where the frame stands in a note. The frame's own page is told that it does, so that
+the last card of an app goes on to the foot of its box (`runtime/fill.ts`). The app is handed nothing of it, and can read it from its page: that it is in a note, and not which.
 
 - A link to the app's own pages is the guest's: it shows that page where the app is.
 - Another page of the dashboard opens only for somebody who is using the app just then, and another app's page does not open. What is

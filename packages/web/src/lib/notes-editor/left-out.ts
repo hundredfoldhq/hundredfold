@@ -92,7 +92,7 @@ class NoteSlashMenu extends SlashMenuExtension {
   constructor(std: BlockStdScope) {
     super(std)
     const { items } = this.config
-    this.config = { items: (ctx) => (typeof items === 'function' ? items(ctx) : items).filter((item) => item.name !== 'PDF') }
+    this.config = { items: (ctx) => (typeof items === 'function' ? items(ctx) : items).filter((item) => item.name !== 'PDF' || !item.group?.startsWith('4_')) }
   }
 }
 

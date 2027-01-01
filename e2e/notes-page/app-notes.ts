@@ -65,6 +65,26 @@ export function putApp(gateway: Gateway, props: Record<string, unknown> = {}, at
   return id
 }
 
+/** Nothing is left on the page, and beside it is a card that is only on the canvas, as both are kept. */
+export function emptyPage(gateway: Gateway): void {
+  const blocks = blocksOf(gateway)
+  gateway.live.doc.transact(() => {
+    const [id, page] = [...blocks.entries()].find(([, block]) => isCard(block))!
+    for (const child of childrenOf(page).toArray()) blocks.delete(child)
+    childrenOf(page).delete(0, childrenOf(page).length)
+    const canvas = new Y.Map<unknown>()
+    for (const [key, value] of page.entries()) if (key !== 'sys:children') canvas.set(key, value instanceof Y.AbstractType ? value.clone() : value)
+    for (const [key, value] of Object.entries({ 'sys:id': 'canvascard', 'sys:children': new Y.Array(), 'prop:displayMode': 'edgeless' })) canvas.set(key, value)
+    blocks.set('canvascard', canvas)
+    const root = [...blocks.values()].find((block) => childrenOf(block).toArray().includes(id))!
+    childrenOf(root).push(['canvascard'])
+  })
+  gateway.run()
+}
+
+/** What is in the card that is only on the canvas. */
+export const onCanvas = (gateway: Gateway): string[] => childrenOf(blocksOf(gateway).get('canvascard')!).toArray()
+
 /** What the gateway's copy of the note holds of an app. */
 export const kept = (gateway: Gateway, id: string) => blocksOf(gateway).get(id)?.toJSON() as Record<string, unknown> | undefined
 

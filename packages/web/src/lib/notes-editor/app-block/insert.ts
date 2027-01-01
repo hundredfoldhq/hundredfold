@@ -3,15 +3,16 @@ import type { BlockStdScope } from '@blocksuite/affine/std'
 import type { BlockModel } from '@blocksuite/affine/store'
 import { APP_BLOCK, type AppPlace } from '@hundredfold/gateway-events'
 import { AppBlockComponent } from './block'
+import { isOnPage } from './move'
 
-export type Where = 'before' | 'after' | 'instead'
+/** `inside` is at the end of a card. */
+export type Where = 'before' | 'after' | 'instead' | 'inside'
 
 export function putAppOnPage({ store }: BlockStdScope, place: AppPlace, beside: BlockModel | null, where: Where = 'after'): string | undefined {
-  const last = store.root?.children.filter((child) => child.flavour === 'affine:note').at(-1)
-  const parent = beside ? store.getParent(beside) : last
+  const parent = where === 'inside' ? beside : beside ? store.getParent(beside) : store.root?.children.filter(isOnPage).at(-1)
   if (store.readonly || !parent) return undefined
   store.captureSync()
-  const at = beside ? parent.children.indexOf(beside) + (where === 'before' ? 0 : 1) : undefined
+  const at = beside && where !== 'inside' ? parent.children.indexOf(beside) + (where === 'before' ? 0 : 1) : undefined
   let made: string | undefined
   store.transact(() => {
     made = store.addBlock(APP_BLOCK as never, { ...place } as never, parent, at)
