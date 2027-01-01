@@ -33,7 +33,7 @@ sure, write an agent note and say where it is.
   lists them, `people: launch` searches them.
 - `read_note { path }` reads one and gives its revision.
 - Look there only when the task needs it. Every person's note you read, list or find by searching closes this chat to
-  anybody who may not read that note. Search for a few exact words, and avoid a bare `people:`.
+  anybody who may not read that note. Search for a few exact words; use a bare `people:` only when asked which notes there are.
 - A link to a note, `/notes/people/<id>`, is the address `people/<id>.md`.
 - A note you may not read answers as if it did not exist. Say that you cannot open it. Do not look for another way in.
 
@@ -54,7 +54,7 @@ To put cards on the canvas, end the body with one block:
     arrow page -> b: if it fails
     ```
 
-`page` is the page itself. Give each new card a name of your own. Leave the block out to leave the canvas as it is.
+`page` is the page itself. Give each new card a name of your own. Leave the block out to leave the canvas as it is. The block is not page text: it always reads back last.
 
 If the note already has a `canvas` block, keep every line of it and add yours. A line you leave out is removed. To only add,
 use `append` with a block that holds just the new lines: it removes nothing.
