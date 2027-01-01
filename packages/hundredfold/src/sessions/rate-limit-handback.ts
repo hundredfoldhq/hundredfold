@@ -9,6 +9,8 @@ import type { RateLimitHandlerOpts, RateLimitOutcome } from "./rate-limit-contra
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { maybeRevertEngineOverride, standingOverrideUntil } from "./engine-override.js";
+import { standingOverride } from "./engine-override-revert.js";
+import type { ChainExhausted } from "./fallback-hop.js";
 import { accountOverride } from "./session-account.js";
 import { updateSessionForAttempt, type UpdateSessionFields } from "./registry.js";
 
@@ -17,6 +19,19 @@ import { updateSessionForAttempt, type UpdateSessionFields } from "./registry.js
  *  inside the window and ran past it), or undefined when no account override stands. */
 export function handBackAt(session: Session): Date | undefined {
   return accountOverride(session) ? standingOverrideUntil(session) : undefined;
+}
+
+/**
+ * How a wait on a stand-in ends, and what it may say ran out. A stand-in for a refused login is waited out:
+ * handing the turn back would put it on a login still refused, and that target is not at a limit. The next turn
+ * after the window tries the login again.
+ */
+export function standInWait(
+  session: Session, walk: { walked: boolean; exhausted?: ChainExhausted },
+): { handBackAt: Date | undefined; exhausted: ChainExhausted | undefined } {
+  if (standingOverride(session)?.signedOut === true) return { handBackAt: undefined, exhausted: undefined };
+  // A stand-in whose chain just ran out waits for its own target too, which is when the override ends.
+  return { handBackAt: handBackAt(session) ?? (walk.walked ? standingOverrideUntil(session) : undefined), exhausted: walk.exhausted };
 }
 
 /**

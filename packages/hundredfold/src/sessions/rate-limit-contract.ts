@@ -166,6 +166,8 @@ export interface RateLimitHandlerOpts extends RemoteTarget {
   prompt: string;
   /** The prompt a retry after the wait sends, asked for when the retry fires (and again on each later retry, so it should settle on one answer); `prompt` when absent. */
   retryPrompt?: () => string;
+  /** When the message this turn answers was logged, if the session's own target may never have read it: a swap's catch-up starts there rather than at the swap. */
+  unseenSince?: string;
   /** The words of `prompt` the operator typed, as `TurnInput.typedText`. */
   typedText?: string;
   systemPrompt?: string;

@@ -2,7 +2,9 @@ import { classifyOpencodeFailure, type OpencodeFailureKind } from "../../shared/
 import { isInterruptibleEngine, type EngineResult, type Session, type StreamDelta } from "../../shared/types.js";
 import { rateLimitEngineLabel } from "../../shared/rateLimit.js";
 import type { EngineName } from "../../shared/models.js";
-import { getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
+import { getMessages, getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
+import { openTurnMessages } from "../queue-item-registry.js";
+import { isCurrentMessage } from "./sync-transcript.js";
 import { accountingOf } from "./accounting.js";
 import { notifyOperatorChannel, notifyRateLimited, notifyRateLimitResumed } from "../callbacks.js";
 import { logger } from "../../shared/logger.js";
@@ -392,12 +394,21 @@ function handlerOpts(args: RateLimitTurnArgs): RateLimitHandlerOpts {
   };
 }
 
+/** When the message this turn answers was logged (the earliest, for several folded into it); undefined when none is. */
+function askedAt({ session, prompt }: TurnInput): string | undefined {
+  const messages = getMessages(session.id);
+  const { messageIds } = openTurnMessages(session.id);
+  const current = [...messages].reverse().find((message) => isCurrentMessage(message, prompt));
+  const stamps = messages.filter((message) => message === current || messageIds.has(message.id)).map((message) => message.timestamp);
+  return stamps.length > 0 ? new Date(Math.min(...stamps)).toISOString() : undefined;
+}
+
 /**
  * A turn whose Claude login was refused: move it along the chain. False when no link took it, which leaves the
  * session where the turn began for the caller to fail the turn there.
  */
 export async function runSignedOutTurn(args: RateLimitTurnArgs): Promise<boolean> {
-  const opts = handlerOpts(args);
+  const opts = { ...handlerOpts(args), unseenSince: askedAt(args.input) };
   const remoteTarget = rateLimitRemoteTarget(opts);
   const { account } = rateLimitAccount(opts.session.engine, opts.employee, opts.session);
   const walk = await walkFallbackChain({

@@ -201,9 +201,14 @@ function labelOf(choice: Found["choice"]): string {
   return account + (choice.model ? ` (${choice.model})` : "");
 }
 
-/** How long a swap made now holds: to the limit's reset, or, off a refused login, until that login is due another try. */
-function swapWindow({ rateLimit }: RateLimitHandlerOpts): { resumeAt: Date | undefined; until: Date } {
-  return rateLimit.signedOut ? { resumeAt: undefined, until: new Date(Date.now() + CLAUDE_AUTH_RECHECK_MS) } : windowOf(rateLimit.resetsAt);
+/**
+ * How a swap made now is recorded. It holds to the limit's reset or, off a refused login, until that login is due
+ * another try; the target it leaves has missed what was said from now, or from the message it never read.
+ */
+function swapTerms({ rateLimit, unseenSince }: RateLimitHandlerOpts): { resumeAt: Date | undefined; until: Date; syncSince: string; signedOut?: true } {
+  const syncSince = unseenSince ?? new Date().toISOString();
+  if (!rateLimit.signedOut) return { ...windowOf(rateLimit.resetsAt), syncSince };
+  return { resumeAt: undefined, until: new Date(Date.now() + CLAUDE_AUTH_RECHECK_MS), syncSince, signedOut: true };
 }
 
 /** What the session's status line says it left its target for. */
@@ -216,7 +221,7 @@ async function flipOnto(w: Walk, found: Found, hop: FallbackHop): Promise<Engine
   const { opts } = w.input;
   const { session, attemptToken, config, employee, hooks } = opts;
   const { choice, next, chain } = found;
-  const { resumeAt, until } = swapWindow(opts);
+  const { resumeAt, ...terms } = swapTerms(opts);
   const current = w.flipped ? (getSession(session.id) ?? session) : session;
   await hooks.onFallbackStart?.(startInfo(w, choice, hop));
 
@@ -226,7 +231,7 @@ async function flipOnto(w: Walk, found: Found, hop: FallbackHop): Promise<Engine
   await awaitEffortLevels(config, choice.engine, current, employee);
   const run: FallbackRunState = { source: chain.source, position: next.index, at: next.link.key, tried: [...w.tried], startedAt: w.runAtStart?.startedAt ?? w.startedAt };
   const substitution = beginEngineSubstitution({
-    session: current, attemptToken, config, employee, substitute: choice.engine, model: choice.model, accounts: choice.accounts, until, syncSince: new Date().toISOString(),
+    session: current, attemptToken, config, employee, substitute: choice.engine, model: choice.model, accounts: choice.accounts, ...terms,
     lastError: backAt
       ? `${cause} — using ${labelOf(choice)} until ${backAt.toISOString()}`
       : `${cause} — using ${labelOf(choice)} temporarily`,
@@ -278,7 +283,7 @@ async function launch(w: Walk, found: Found, hop: FallbackHop): Promise<WalkOutc
   if (!substitution) return { kind: "cancelled" };
   const startedMs = Date.now();
   const result = await runOnThread(w, choice, substitution, cwd);
-  const failure = linkFailure(result, choice.engine);
+  const failure = linkFailure(result, choice.engine, opts.rateLimit.signedOut);
   if (!failure) return await served(w, found, substitution.model ?? substitution.engineConfig.model, { result, startedMs });
   recordCutOffSpend(opts.session.id, result, { engine: choice.engine, model: substitution.model ?? substitution.engineConfig.model });
   await opts.hooks.onFallbackFailed?.(result);

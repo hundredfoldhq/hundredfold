@@ -30,6 +30,7 @@ const reg = await import("../registry.js");
 const { runTurn } = await import("../turn/runner.js");
 const { hasLoginStop } = await import("../login-stops.js");
 const { readEngineHealth } = await import("../../shared/engine-health.js");
+const { maybeRevertEngineOverride } = await import("../engine-override.js");
 
 const DIR_B = path.join(tmp, "claude-b");
 const AUTH_ERROR = "Interactive turn failed: authentication_failed";
@@ -38,7 +39,7 @@ const REFUSAL = "Claude is not logged in on this host — run `claude auth login
 function configWith(fallback: unknown[]): HundredfoldConfig {
   return {
     gateway: {}, sessions: {},
-    engines: { default: "claude", claude: { model: "opus", accounts: { B: { configDir: DIR_B } }, fallback } },
+    engines: { default: "claude", claude: { model: "opus", accounts: { B: { configDir: DIR_B } }, fallback }, codex: { model: "gpt" } },
   } as unknown as HundredfoldConfig;
 }
 const GROUP = configWith([{ group: [{ engine: "claude" }, { engine: "claude", profile: "B" }] }]);
@@ -48,37 +49,50 @@ const refused: EngineResult = { sessionId: "", result: "", error: AUTH_ERROR };
 
 interface Scenario {
   config?: HundredfoldConfig; own?: EngineResult; other?: EngineResult; prompt?: string; fallbackMode?: "auto-resume";
+  codex?: EngineResult;
   /** A web turn names its engine on the input; a connector's does not, and only that one is checked for a dead default login. */
   from?: "web" | "connector";
 }
 
-async function runOne(opts: Scenario = {}) {
+/** One turn of `id` (a new session when none is given), with `answers` for what each target says. */
+async function runOne(opts: Scenario = {}, id?: string) {
   const { config = GROUP, own = refused, other = answer, prompt = "hello" } = opts;
-  const created = reg.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, model: "opus" });
-  if (opts.fallbackMode) reg.updateSession(created.id, { fallbackMode: opts.fallbackMode });
-  reg.insertMessage(created.id, "user", prompt);
-  const attempt = reg.beginSessionAttempt(created.id)!;
+  const created = id ?? reg.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, model: "opus" }).id;
+  if (opts.fallbackMode) reg.updateSession(created, { fallbackMode: opts.fallbackMode });
+  reg.insertMessage(created, "user", prompt);
+  const attempt = reg.beginSessionAttempt(created)!;
   const launched: string[] = [];
-  const engine: Engine = {
+  const prompts: string[] = [];
+  const claude: Engine = {
     name: "claude",
     async run(run) {
       launched.push(run.claudeProfile ? "B" : "own");
+      prompts.push(run.prompt);
       return run.claudeProfile ? other : own;
     },
   };
+  const codex: Engine = { name: "codex", async run() { launched.push("codex"); return opts.codex ?? answer; } };
   const notices: string[] = [];
   const replies: string[] = [];
   const surface: TurnSurface = {
-    started: async () => {}, delta: () => {}, waiting: async () => {}, settled: async () => {},
+    started: async () => {}, delta: () => {}, settled: async () => {},
+    // A wait is ended at once, as a stop would end it.
+    waiting: async (active) => { if (active) reg.updateSession(created, { status: "idle" }); },
     notice: async (text) => { notices.push(text); }, reply: async (text) => { replies.push(text); },
   };
   await runTurn({
-    session: reg.getSession(created.id)!, attemptToken: attempt.attemptToken!, prompt, attachments: [], config,
-    engines: new Map([["claude", engine]]), ...(opts.from === "connector" ? {} : { engineOverride: engine }), gatewayBootId: "test-boot", connectorNames: [], channel: "web", user: "operator",
+    session: reg.getSession(created)!, attemptToken: attempt.attemptToken!, prompt, attachments: [], config,
+    engines: new Map([["claude", claude], ["codex", codex]]), ...(opts.from === "connector" ? {} : { engineOverride: claude }), gatewayBootId: "test-boot", connectorNames: [], channel: "web", user: "operator",
   }, surface);
-  const session = reg.getSession(created.id)!;
+  const session = reg.getSession(created)!;
   const override = (session.transportMeta as Record<string, Record<string, unknown>> | null)?.engineOverride;
-  return { session, override, launched, notices, replies };
+  return { session, override, launched, prompts, notices, replies };
+}
+
+/** The session with its stand-in's window already closed. */
+function closeWindow(id: string) {
+  const meta = reg.getSession(id)!.transportMeta as Record<string, Record<string, unknown>>;
+  reg.updateSession(id, { transportMeta: { ...meta, engineOverride: { ...meta.engineOverride, until: new Date(Date.now() - 1000).toISOString() } } as never });
 }
 
 beforeEach(async () => {
@@ -123,6 +137,58 @@ describe.skipIf(process.platform === "darwin")("a turn refused for its own Claud
     expect(replies).toEqual(["answered on the other account"]);
     expect(session.status).toBe("idle");
     expect(hasLoginStop(session.id)).toBe(false);
+  });
+
+  it.each([
+    ["refused before launch", () => { login.refusal = REFUSAL; return "connector" as const; }],
+    ["refused by the engine", () => "web" as const],
+  ])("gives the own account the message it was %s once the session goes back", async (_name, refuse) => {
+    const from = refuse();
+    const moved = await runOne({ from, prompt: "please refactor the parser" });
+    closeWindow(moved.session.id);
+    maybeRevertEngineOverride(reg.getSession(moved.session.id)!, undefined, GROUP);
+    login.refusal = undefined;
+
+    const back = await runOne({ from, own: { sessionId: "thread-own", result: "ok" }, prompt: "next question" }, moved.session.id);
+
+    expect(back.launched).toEqual(["own"]);
+    expect(back.prompts[0]).toContain("please refactor the parser");
+    expect(back.prompts[0]).not.toContain("usage limit");
+  });
+
+  const CODEX_THEN_B = configWith([{ engine: "codex" }, { engine: "claude", profile: "B" }]);
+  const codexRefused: EngineResult = { sessionId: "", result: "", error: "401 Unauthorized: Not logged in", numTurns: 1 };
+
+  it("moves past a link of another engine that is signed out too", async () => {
+    const { session, launched, replies } = await runOne({ config: CODEX_THEN_B, codex: codexRefused });
+
+    expect(launched).toEqual(["own", "codex", "B"]);
+    expect(replies).toEqual(["answered on the other account"]);
+    expect(session).toMatchObject({ status: "idle", engine: "claude" });
+  });
+
+  it("fails with its own error, and owes its own login, when every link of any engine is signed out", async () => {
+    const { session, launched, replies } = await runOne({ config: configWith([{ engine: "codex" }]), codex: codexRefused });
+
+    expect(launched).toEqual(["own", "codex"]);
+    expect(replies.join()).toContain("authentication_failed");
+    expect(session).toMatchObject({ status: "error", lastError: AUTH_ERROR, engine: "claude" });
+    const owed = (await import("../login-stops.js")).listLoginStops().filter((stop) => stop.sessionId === session.id);
+    expect(owed.map((stop) => stop.loginKey)).toEqual(["claude"]);
+  });
+
+  it("waits out the stand-in's limit rather than hand the turn back to the refused login", async () => {
+    const moved = await runOne();
+    closeWindow(moved.session.id);
+    const limit: EngineResult = { sessionId: "", result: "", error: "429 Too Many Requests", rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 5 * 3600 } };
+
+    const next = await runOne({ other: limit }, moved.session.id);
+
+    expect(next.launched).toEqual(["B"]);
+    expect(next.override?.substituteConfigDir).toBe(DIR_B);
+    expect(next.notices.join("\n")).toContain("I'll continue automatically");
+    expect(next.notices.join("\n")).not.toContain("at its limit");
+    expect(next.session.lastError).toMatch(/usage limit . resumes/);
   });
 
   it("fails with its own error, back on its own account, when the other account is refused too", async () => {

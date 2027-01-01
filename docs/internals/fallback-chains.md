@@ -290,10 +290,14 @@ A Claude login refused on the target the session is on, by the engine's answer o
 before a launch (`signed-out-fallback.ts`), records no limit. The turn moves only
 when a link would be launched (not the same login under another model, not a
 signed-out profile), and otherwise fails as it did without a chain; it never
-waits. The stand-in holds for an hour, when the login is tried again, unless an
-earlier swap's window already stands. A turn a link takes is not kept for a
-sign-in; one nothing takes is. `auto-resume` sessions, held sessions, board walk
-turns and engine commands do not move.
+waits. In that walk a link of any engine that refuses its own login is passed to
+the next one. The stand-in holds for an hour, when the login is tried again,
+unless an earlier swap's window already stands, and the own target's catch-up
+starts at the message that moved, which it may never have read. A stand-in for a
+refused login that hits a limit waits out that limit: it is not handed back to
+the login when the hour ends, and the next turn tries the login again. A turn a
+link takes is not kept for a sign-in; one nothing takes is. `auto-resume`
+sessions, held sessions, board walk turns and engine commands do not move.
 
 Other failures (network, terminal errors) end the turn as before. A turn on
 the session's own target that hits a limit with no usable link waits for its

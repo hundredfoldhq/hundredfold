@@ -41,8 +41,7 @@ import { rateLimitAccount, recordAccountRateLimit } from "./rate-limit-account.j
 import { walkFallbackChain } from "./fallback-walk.js";
 import { beginLimitProbe, endLimitProbe } from "./limit-probe.js";
 import { chainExhaustedLastError, withSignedOut } from "./fallback-hop.js";
-import { standingOverrideUntil } from "./engine-override.js";
-import { earlier, handBack, handBackAt as accountHandBackAt } from "./rate-limit-handback.js";
+import { earlier, handBack, standInWait } from "./rate-limit-handback.js";
 import { getEngineSessionRef, getSession, updateSessionForAttempt, nextEngineSessionFields } from "./registry.js";
 import { withLeftBackgroundTasksNote } from "./left-background-tasks.js";
 import { runtimeSessionSource } from "./context.js";
@@ -150,9 +149,8 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
   );
   // A session on a substitute Claude account goes back to its own at the
   // override's `until`, which can be days before a weekly-limited substitute
-  // resets, so the wait ends there at the latest. So does one on any stand-in
-  // whose chain just ran out: it waits for its own target, which is when the override ends.
-  const handBackAt = accountHandBackAt(session) ?? (walk.walked ? standingOverrideUntil(session) : undefined);
+  // resets, so the wait ends there at the latest.
+  const { handBackAt, exhausted } = standInWait(session, walk);
   const resumeAt = earlier(limitResetAt, handBackAt);
   const threadFields = originalResult.sessionId?.trim() ? nextEngineSessionFields(session, session.engine, originalResult.sessionId) : {};
   // A stand-in's wait ends when its own target does: the window closed while this turn ran, or the own target was cleared.
@@ -173,7 +171,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
     status: "waiting",
     lastActivity: new Date().toISOString(),
     // A chain that ran out names the own target and when it reopens; any other wait keeps its wording.
-    lastError: walk.exhausted ? chainExhaustedLastError(walk.exhausted.own, resumeAt, signedOut) : withSignedOut((resumeAt
+    lastError: exhausted ? chainExhaustedLastError(exhausted.own, resumeAt, signedOut) : withSignedOut((resumeAt
       ? `${engineLabel} usage limit — resumes ${resumeAt.toISOString()}`
       : `${engineLabel} usage limit — waiting for reset`) + (targetReason ? `; ${targetReason}` : ""), signedOut),
   });
@@ -185,7 +183,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
 
   await hooks.onWaitingStart?.({
     resumeAt: resumeAt ?? null, rateLimit, ...(targetReason ? { reason: targetReason } : {}), ...(walk.hop ? { hop: walk.hop } : {}),
-    ...(walk.exhausted ? { exhausted: walk.exhausted } : {}), ...(signedOut ? { signedOut } : {}),
+    ...(exhausted ? { exhausted } : {}), ...(signedOut ? { signedOut } : {}),
   });
 
   // Keep lastActivity fresh while waiting (UI / status endpoints).
