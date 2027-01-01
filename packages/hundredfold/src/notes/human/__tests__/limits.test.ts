@@ -10,20 +10,28 @@ import { forwardLate } from "../forward.js"
 import { Engine } from "../helper-engine.js"
 import type { Answer, ToHelper } from "../helper-protocol.js"
 import type { Author, Recorded, Unplaced } from "../live-types.js"
-import { addBlock, addParagraph, blocks, children, textOf, writeStart } from "./live-world.js"
+import { addBlock, addParagraph, blocks, children, elements, textOf, writeStart } from "./live-world.js"
 
 const ANN: Author = { person: "user:1" }
 const BEN: Author = { person: "user:2" }
 const LINE = "Some ordinary words of a paragraph in a note, about a hundred characters long, as people write them."
 
 const ids = (count: number, prefix = "p"): string[] => Array.from({ length: count }, (_, i) => `${prefix}${i}`)
+/** A block with every property the editor gives one of its kind. */
+function block(doc: Y.Doc, id: string, text: string, parent = "note", props: Record<string, unknown> = {}) {
+  const written = { "sys:version": 1, "prop:type": "text", "prop:text": new Y.Text(text), "prop:collapsed": false, ...props }
+  return addBlock(doc, id, props["prop:type"] === "bulleted" ? "affine:list" : "affine:paragraph", parent, written)
+}
+
+const LIST_ITEM = { "prop:type": "bulleted", "prop:checked": false, "prop:order": null }
+const item = (doc: Y.Doc, id: string, text: string, parent?: string) => block(doc, id, text, parent, LIST_ITEM)
 const words = (i: number): string => `${i} ${LINE}`.slice(0, 100)
 
 /** A note of `count` paragraphs under the start every note has. */
-function noteOf(count: number, text: (i: number) => string = words): Y.Doc {
+function noteOf(count: number, text: (i: number) => string = words, add = block): Y.Doc {
   const doc = new Y.Doc()
   writeStart(doc)
-  doc.transact(() => ids(count).forEach((id, i) => addParagraph(doc, id, text(i))))
+  doc.transact(() => ids(count).forEach((id, i) => add(doc, id, text(i))))
   return doc
 }
 
@@ -35,7 +43,7 @@ function remove(doc: Y.Doc, made: string[]): void {
   for (const id of made) blocks(doc).delete(id)
 }
 
-const add = (doc: Y.Doc, made: string[]): void => made.forEach((id, i) => addParagraph(doc, id, words(i)))
+const add = (doc: Y.Doc, made: string[]): void => made.forEach((id, i) => void block(doc, id, words(i)))
 
 /** Each paragraph made a list item of the same words, as the editor does it: a new block in its place. */
 function turn(doc: Y.Doc, made: string[]): void {
@@ -48,8 +56,13 @@ function turn(doc: Y.Doc, made: string[]): void {
   list.delete(at, made.length)
   old.forEach(({ text, under }, i) => {
     blocks(doc).delete(made[i])
-    const block = addBlock(doc, `turned-${made[i]}`, "affine:list", undefined, { "prop:text": new Y.Text(text), "prop:type": "bulleted" })
-    ;(block.get("sys:children") as Y.Array<string>).push(under)
+    const turned = addBlock(doc, `turned-${made[i]}`, "affine:list", undefined, {
+      "sys:version": 1,
+      "prop:text": new Y.Text(text),
+      "prop:collapsed": false,
+      ...LIST_ITEM,
+    })
+    ;(turned.get("sys:children") as Y.Array<string>).push(under)
   })
   list.insert(at, made.map((id) => `turned-${id}`))
 }
@@ -68,6 +81,44 @@ function recording(doc: Y.Doc, ...works: (() => void)[]): ChangeRecorder {
 }
 
 const shown = (doc: Y.Doc): unknown => blocks(doc).toJSON()
+
+function canvasOf(count: number): Y.Doc {
+  const doc = noteOf(1)
+  doc.transact(() => {
+    for (const [i, id] of ids(count, "e").entries()) {
+      elements(doc).set(id, new Y.Map<unknown>([["type", "shape"], ["id", id], ["xywh", `[${i},0,10,10]`]]))
+    }
+  })
+  return doc
+}
+
+const moveShapes = (doc: Y.Doc): void => {
+  for (const [i, id] of [...elements(doc).keys()].entries()) elements(doc).get(id)!.set("xywh", `[${i},50,10,10]`)
+}
+
+/** A table as the editor keeps one: every row, column and cell a setting of the one block. */
+function tableOf(rows: number, columns: number): Y.Doc {
+  const doc = noteOf(1)
+  doc.transact(() => {
+    const table = addBlock(doc, "table", "affine:table", "note", { "sys:version": 1 })
+    for (const row of ids(rows, "r")) {
+      table.set(`prop:rows.${row}.rowId`, row)
+      table.set(`prop:rows.${row}.order`, row)
+      for (const column of ids(columns, "c")) table.set(`prop:cells.${row}:${column}.text`, new Y.Text())
+    }
+    for (const column of ids(columns, "c")) {
+      table.set(`prop:columns.${column}.columnId`, column)
+      table.set(`prop:columns.${column}.order`, column)
+    }
+  })
+  return doc
+}
+
+const fillCells = (doc: Y.Doc): void => {
+  for (const [key, value] of blocks(doc).get("table")!.entries()) {
+    if (key.startsWith("prop:cells.")) (value as Y.Text).insert(0, "cell")
+  }
+}
 
 const EMPTY = { version: 1, steps: [], copies: [], replaced: [], returned: { ids: [], was: [] } }
 
@@ -134,12 +185,109 @@ describe("a change too large to record", () => {
   })
 })
 
+// Each takes more to record than what it wrote alone, in one of the places where that grows faster than the change.
+describe("the work of recording", () => {
+  const takeFrom = (doc: Y.Doc, id: string, from: string): string => {
+    const text = textOf(doc, id)
+    const rest = text.toString().slice(text.toString().indexOf(from))
+    text.delete(text.length - rest.length, rest.length)
+    return rest
+  }
+  /** A block after another, as Enter makes one. */
+  const after = (doc: Y.Doc, previous: string, id: string, text: string): void => {
+    block(doc, id, text, "surface")
+    children(doc, "surface").delete(children(doc, "surface").length - 1, 1)
+    children(doc, "note").insert(children(doc, "note").toArray().indexOf(previous) + 1, [id])
+  }
+  const headings = (count: number) =>
+    noteOf(count, (i) => `title ${i} more`, (doc, id, text) => block(doc, id, text, "note", { "prop:type": "h2", "prop:collapsed": true }))
+  const cutAndPaste = (count: number, pasted: number, text: string) => (doc: Y.Doc) => {
+    ids(count).forEach((id) => textOf(doc, id).delete(textOf(doc, id).length - 4, 4))
+    ids(pasted, "n").forEach((id) => void block(doc, id, text))
+  }
+
+  const cases: [string, number, () => Y.Doc, (doc: Y.Doc) => void][] = [
+    [
+      "the pairs of blocks with the same words",
+      4_600,
+      () => noteOf(200, () => "same"),
+      (doc) => {
+        remove(doc, ids(200))
+        ids(200, "n").forEach((id) => void item(doc, id, "same"))
+      },
+    ],
+    [
+      "the characters copied",
+      9_000,
+      () => noteOf(1, () => "x".repeat(100_000)),
+      (doc) => {
+        const rest = textOf(doc, "p0").toString().slice(5)
+        textOf(doc, "p0").delete(5, rest.length)
+        block(doc, "b", rest)
+      },
+    ],
+    [
+      "the ends that could meet",
+      2_900,
+      () => noteOf(200, (i) => `head ${i} tail ${i}`),
+      (doc) => ids(200).forEach((id) => after(doc, id, `s-${id}`, takeFrom(doc, id, "tail"))),
+    ],
+    ["the collapsed headings cut", 100_000, () => headings(300), cutAndPaste(300, 1_600, "other words")],
+    ["the lists read for the sections they hide", 500_000, () => headings(100), cutAndPaste(100, 800, "more")],
+    [
+      "the fences held against code blocks",
+      50_000,
+      () => noteOf(100, (i) => "```rest " + i),
+      (doc) => {
+        const list = children(doc, "note")
+        ids(100).forEach((id, i) => {
+          const at = list.toArray().indexOf(id)
+          remove(doc, [id])
+          addBlock(doc, `code${i}`, "affine:code", undefined, { "sys:version": 1, "prop:text": new Y.Text(""), "prop:language": null })
+          after(doc, list.get(at - 1), `r${i}`, `rest ${i}`)
+          list.insert(at, [`code${i}`])
+        })
+      },
+    ],
+  ]
+
+  it.each(cases)("counts %s", { timeout: 60_000 }, (_, work, start, act) => {
+    const doc = start()
+    const recorder = new ChangeRecorder(undefined, { work, size: LIMITS.size })
+    const listen = (tr: Y.Transaction): void => recorder.add(tr, { oneAction: true })
+    doc.on("afterTransaction", listen)
+    expect(() => doc.transact(() => act(doc))).toThrow(NotRecorded)
+  })
+
+  it("counts the blocks above each that goes, which for a deep chain is the square of its depth", { timeout: 60_000 }, () => {
+    const doc = noteOf(1)
+    const chain = ids(3_000, "c")
+    doc.transact(() => chain.forEach((id, i) => void block(doc, id, "x", i ? chain[i - 1] : "note")))
+    expect(() =>
+      recording(doc, () => {
+        children(doc, "note").delete(1, 1)
+        for (const id of chain) blocks(doc).delete(id)
+      }),
+    ).toThrow(NotRecorded)
+  })
+})
+
 describe("an ordinary large act", () => {
   const acts: [string, () => Y.Doc, (doc: Y.Doc) => void][] = [
     ["every block of 10,000 taken out", () => noteOf(10_000), (doc) => remove(doc, ids(10_000))],
     ["10,000 paragraphs pasted, a megabyte of words", () => noteOf(1), (doc) => add(doc, ids(10_000, "new"))],
     ["1,000 paragraphs pasted", () => noteOf(1), (doc) => add(doc, ids(1_000, "new"))],
     ["a megabyte pasted into one paragraph", () => noteOf(1), (doc) => textOf(doc, "p0").insert(3, "x".repeat(1_000_000))],
+    ["every item of a list of 10,000 taken out", () => noteOf(10_000, words, item), (doc) => remove(doc, ids(10_000))],
+    ["10,000 shapes of a canvas moved together", () => canvasOf(10_000), moveShapes],
+    ["10,000 cells of a table filled", () => tableOf(100, 100), fillCells],
+    [
+      "every other letter taken out of a paragraph of 20,000",
+      () => noteOf(1, () => "ab".repeat(10_000)),
+      (doc) => {
+        for (let i = 9_999; i >= 0; i--) textOf(doc, "p0").delete(2 * i, 1)
+      },
+    ],
   ]
 
   it.each(acts)("is recorded, undone and redone: %s", { timeout: 60_000 }, (_, start, act) => {
@@ -166,9 +314,45 @@ describe("a change too large to take back", () => {
     expect(Y.encodeStateAsUpdate(doc)).toEqual(state)
   }
 
+  it("is refused for a note's blocks indented into one another, 3,000 deep", { timeout: 60_000 }, () => {
+    const doc = noteOf(3_000, () => "x")
+    const record = recording(doc, () => {
+      const made = ids(3_000)
+      children(doc, "note").delete(2, made.length - 1)
+      made.slice(1).forEach((id, i) => children(doc, made[i]).push([id]))
+    }).close()
+    refused(doc, record, "p0")
+  })
+
+  it("is refused for thousands of scattered letters of one text, once it is not simply put back", () => {
+    const doc = noteOf(1, () => "ab".repeat(2_500))
+    const record = recording(doc, () => {
+      for (let i = 2_499; i >= 0; i--) textOf(doc, "p0").delete(2 * i, 1)
+    }).close()
+    refused(doc, record, "p0")
+  })
+
+  it("is refused where very much has been copied since", () => {
+    const doc = noteOf(1)
+    const record = recording(doc, () => textOf(doc, "p0").insert(0, "typed")).close()
+    const later: ChangeRecord = { ...record, steps: [], copies: [[1, 0, 2, 0, 10_000_000]] }
+    const state = Y.encodeStateAsUpdate(doc)
+    expect(() => undoChange(doc, record, [later], {})).toThrow(UndoTooLarge)
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(state)
+  })
+
+  // Each update is recorded by itself, and the undo, which is one transaction, is past what one may take to record.
+  it("is not stopped part way by what recording the undo takes", { timeout: 60_000 }, () => {
+    const doc = noteOf(17_000, () => "")
+    const recorder = recording(doc, () => remove(doc, ids(8_500)), () => remove(doc, ids(17_000).slice(8_500)))
+    const undone = undoChange(doc, recorder.close(), [], {})
+    expect(undone.exact).toBe(true)
+    expect(children(doc, "note").length).toBe(17_001)
+  })
+
   it("is refused for 2,000 blocks of one child each, all turned", { timeout: 60_000 }, () => {
     const doc = noteOf(2_000)
-    doc.transact(() => ids(2_000).forEach((id, i) => addParagraph(doc, `c${i}`, "child", id)))
+    doc.transact(() => ids(2_000).forEach((id, i) => void block(doc, `c${i}`, "child", id)))
     const record = recording(doc, () => turn(doc, ids(2_000))).close()
     expect(record.replaced).toHaveLength(2_000)
     refused(doc, record, "turned-p0")
@@ -176,7 +360,7 @@ describe("a change too large to take back", () => {
 
   it("is refused for one block of 20,000 children, turned", { timeout: 60_000 }, () => {
     const doc = noteOf(1)
-    doc.transact(() => ids(20_000, "c").forEach((id) => addParagraph(doc, id, "child", "p0")))
+    doc.transact(() => ids(20_000, "c").forEach((id) => void block(doc, id, "child", "p0")))
     const record = recording(doc, () => turn(doc, ["p0"])).close()
     expect(record.replaced).toHaveLength(1)
     refused(doc, record, "c0")

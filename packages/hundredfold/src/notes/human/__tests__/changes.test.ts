@@ -221,6 +221,20 @@ describe("blocks", () => {
     })
   })
 
+  // A page can take a block out of the tree and leave the block itself, which the editor never does.
+  it("leaves a block the change took out of the tree where somebody has listed it again since", () => {
+    on([paragraph("a", "1"), paragraph("b", "2", "note", 1)], ({ world, agent, ben }) => {
+      const listOf = (person: Person, id: string) =>
+        person.store.spaceDoc.getMap<Y.Map<unknown>>("blocks").get(id)!.get("sys:children") as Y.Array<string>
+      receive(world, agent)
+      const record = recording(world, agent, () => listOf(agent, "note").delete(1, 1))
+      receive(world, ben)
+      const later = [recording(world, ben, () => listOf(ben, "a").push(["b"]))]
+      expect(undo(world, record, later).left).toEqual([{ block: "b", what: "moved" }])
+      expect([childrenOf(world.server, "note"), childrenOf(world.server, "a")]).toEqual([["a"], ["b"]])
+    })
+  })
+
   it("looks for that parent where the change found the block, not where its own moves had left it", () => {
     const seed = [paragraph("a", "1"), paragraph("b", "2", "a"), paragraph("c", "3", "b")]
     on(seed, ({ world, agent, ben }) => {
