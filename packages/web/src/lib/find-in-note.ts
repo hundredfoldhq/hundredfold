@@ -30,19 +30,29 @@ export function onAsked(listener: () => void): () => void {
 
 /* ── Matching, as the gateway matches (G/notes/human/search.ts) ────────────── */
 
-/** The plain letter under an accented one, in lower case. */
-const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+/** In lower case, without accents or other marks, and a sigma at a word's end as any other. */
+const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/ς/g, "σ")
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 const LETTERS = "[\\p{L}\\p{N}\\p{Co}]"
+/** Written with no spaces between words, so a word is looked for anywhere in a run of them. */
+const UNSPACED = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u
+/** As many runs of letters as one search looks for. */
+const PARTS_MAX = 32
 
 /** Whether any of the words starts a word of a text. Undefined where none of them is a word. */
 export function matcher(words: string): ((text: string) => boolean) | undefined {
-  const patterns = words.split(/\s+/).flatMap((term) => {
+  const patterns: string[] = []
+  let count = 0
+  for (const term of words.split(/\s+/)) {
     const parts = fold(term).match(new RegExp(`${LETTERS}+`, "gu"))
-    return parts ? [`(?<!${LETTERS})${parts.map(escaped).join("[^\\p{L}\\p{N}\\p{Co}]+")}`] : []
-  })
+    if (!parts) continue
+    count += parts.length
+    if (count > PARTS_MAX) break
+    const start = UNSPACED.test(parts[0]!) ? "" : `(?<!${LETTERS})`
+    patterns.push(`${start}${parts.map(escaped).join("[^\\p{L}\\p{N}\\p{Co}]+")}`)
+  }
   if (!patterns.length) return undefined
   const any = new RegExp(patterns.join("|"), "u")
   return (text) => any.test(fold(text))

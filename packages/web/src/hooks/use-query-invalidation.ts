@@ -6,6 +6,8 @@ import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
 import { HUMAN_NOTES_KEY, HUMAN_SEARCH_KEY } from '@/routes/notes/people'
+import { GLOBAL_SEARCH_KEY } from '@/components/global-search/use-global-search'
+import type { GlobalSearchWire } from '@/lib/search-api'
 import type { HumanNote } from '@/routes/notes/types'
 import { refreshMemory } from '@/lib/memory-refresh'
 import { detachReadsNaming, dropFromChildren } from '@/lib/session-detach-cache'
@@ -95,6 +97,10 @@ function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string
  * Subscribes to WebSocket events and invalidates React Query caches.
  * Mount once at app root (in client-providers.tsx).
  */
+/** What a search is showing, without a note its reader has lost. */
+const withoutNote = (found: GlobalSearchWire | undefined, note: unknown): GlobalSearchWire | undefined =>
+  found && { ...found, results: found.results.filter((one) => one.kind !== 'note' || one.id !== note) }
+
 export function useQueryInvalidation() {
   const qc = useQueryClient()
   const { subscribe, connectionSeq } = useGateway()
@@ -257,6 +263,9 @@ export function useQueryInvalidation() {
             qc.setQueriesData<HumanNote[]>({ queryKey: HUMAN_SEARCH_KEY }, without)
           }
           void qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+          // A search that is showing can name it, and may now find other words in it.
+          if (p?.action === 'gone') qc.setQueriesData<GlobalSearchWire>({ queryKey: GLOBAL_SEARCH_KEY }, (found) => withoutNote(found, p.id))
+          void qc.invalidateQueries({ queryKey: GLOBAL_SEARCH_KEY })
           return
         case 'session:started':
         case 'session:created':
@@ -405,6 +414,7 @@ export function useQueryInvalidation() {
     qc.invalidateQueries({ queryKey: queryKeys.workGrants.all })
     // Who can read a note, and which notes there are.
     qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+    qc.invalidateQueries({ queryKey: GLOBAL_SEARCH_KEY })
     scheduleFlushRef.current()
   }, [connectionSeq, qc])
 }

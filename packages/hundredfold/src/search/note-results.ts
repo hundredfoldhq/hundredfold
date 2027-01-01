@@ -1,9 +1,10 @@
 /**
- * The Notes results of a search: agents' notes, and for a person their own and those shared with them (FR-016). A chat's
- * search finds no person's note here: its way to them is `people:` (notes/human/agent.ts), and what it finds of agents'
- * notes is what it found before there were others.
+ * The Notes results of a search: agents' notes, and for a person at the app their own and those shared with them (FR-016).
+ * Who that is, is asked as every route of a person's notes asks it (`appReader`). Anybody else's search finds no person's
+ * note, and finds of agents' notes what it found before there were others. A chat's way to people's notes is `people:`
+ * (notes/human/agent.ts).
  */
-import type { Reader, Visibility } from "../calendar/privacy/readable.js";
+import type { Reader } from "../calendar/privacy/readable.js";
 import { reachableNotes } from "../notes/human/access.js";
 import { listedNotes, type ListedNote } from "../notes/human/note-rows.js";
 import { inTitle, searchNotes, wantedWords, type NoteHit, type Wanted } from "../notes/human/search.js";
@@ -18,7 +19,8 @@ export interface NoteSearchRequest {
   limit: number;
   /** Notes root of agents' notes. */
   home?: string;
-  visibility: Visibility;
+  /** Who is asking, as the notes routes have it. */
+  reader: Reader;
   operatorName: string;
 }
 
@@ -32,7 +34,7 @@ function agentNotes(parsed: ParsedQuery, home: string | undefined, whole: boolea
   const candidates = noteCandidates(home, { whole });
   const changed = new Map(candidates.map((one) => [one.id, one.updatedAt]));
   const { results } = searchEntities("note", candidates, textWords(parsed.freeText), Number.POSITIVE_INFINITY);
-  return results.map((result) => ({ result: { ...result, look: "markdown" }, updatedAt: changed.get(result.id)! }));
+  return results.map((result) => ({ result: whole ? { ...result, look: "markdown" } : result, updatedAt: changed.get(result.id)! }));
 }
 
 function personResult(note: ListedNote, { snippet, field }: NoteHit): GlobalSearchResult {
@@ -69,15 +71,14 @@ function ordered(found: Dated[], wanted: Wanted | null | undefined): GlobalSearc
     .map((one) => one.result);
 }
 
-export function searchNoteResults(parsed: ParsedQuery, { limit, home, visibility, operatorName }: NoteSearchRequest): { results: GlobalSearchResult[]; total: number } {
-  const { reader } = visibility;
+export function searchNoteResults(parsed: ParsedQuery, { limit, home, reader, operatorName }: NoteSearchRequest): { results: GlobalSearchResult[]; total: number } {
   const person = reader.kind === "person" ? reader : undefined;
   const wanted = wantedWords(parsed.freeText);
   const found = [
     ...agentNotes(parsed, home, person !== undefined),
     ...(person && wanted ? peopleNotes(wanted, person, operatorName) : []),
   ];
-  // A chat is answered as before there were people's notes.
+  // Anybody else is answered as before there were people's notes.
   const results = person ? ordered(found, wanted) : found.map((one) => one.result);
   return { results: results.slice(0, limit), total: found.length };
 }

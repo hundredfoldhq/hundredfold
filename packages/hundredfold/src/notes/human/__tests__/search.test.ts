@@ -185,7 +185,7 @@ describe("the command palette", () => {
     await write(other, (doc) => void blocks.textOf(doc, pageParts(doc).line).insert(0, "smoker"))
     const { searchNoteResults } = await import("../../../search/note-results.js")
     const parsed = { facets: [], freeText: "smoker", todoId: null, literal: false }
-    const asked = (reader: unknown) => searchNoteResults(parsed, { limit: 10, visibility: { reader } as never, operatorName: "Operator" })
+    const asked = (reader: unknown) => searchNoteResults(parsed, { limit: 10, reader: reader as never, operatorName: "Operator" })
     expect(asked({ kind: "session", sessionId: "a-chat", employee: null })).toEqual({ results: [], total: 0 })
     expect(asked({ kind: "person", slots: ["@operator"] }).total).toBe(1)
   })
@@ -220,6 +220,42 @@ describe("how words are matched", () => {
     const titles = (limit?: number) => matches(ids.slice(0, 3), "kelp", limit).map((hit) => hit.title)
     expect(titles()).toEqual(["Kelp beds", "New", "Old"])
     expect(titles(2)).toEqual(["Kelp beds", "New"])
+  })
+
+  it("finds nothing for what has no letter or number, and passes it over beside a word", () => {
+    const ids = among([["Signs", "a warning \u26a0\ufe0f and a heart \u2764\ufe0f"]])
+    for (const typed of ["\u2764\ufe0f", "\u26a0\ufe0f", "\u0301", "--"]) expect(matches(ids, typed), typed).toEqual([])
+    expect(matches(ids, "\u2764\ufe0f heart")).toHaveLength(1)
+  })
+
+  it("matches both shapes of a sigma, and inside words written without spaces", () => {
+    const ids = among([["Greek", "ΟΔΟΣ and οδος"], ["Chinese", "\u660e\u5929\u7684\u4f1a\u8bae"]])
+    expect(matches(ids, "\u03bf\u03b4\u03bf\u03c2")[0]!.snippet).toBe("«ΟΔΟΣ» and «οδος»")
+    expect(matches(ids, "ΟΔΟΣ")).toHaveLength(1)
+    expect(matches(ids, "\u4f1a\u8bae")[0]!.snippet).toBe("\u660e\u5929\u7684«\u4f1a\u8bae»")
+  })
+
+  it("marks the words themselves where accents are written apart, or stand before them", () => {
+    const ids = among([["Apart", "x \u0301 re\u0301sume\u0301, done"]])
+    expect(matches(ids, "resume")[0]!.snippet).toBe("x \u0301 «re\u0301sume\u0301», done")
+    expect(matches(ids, "done")[0]!.snippet).toBe("x \u0301 re\u0301sume\u0301, «done»")
+  })
+
+  it("answers promptly for long texts and long searches", () => {
+    const many = (text: string) => among([["Long", text]])
+    const cases: Array<[string, string]> = [
+      [`a${"\u0301".repeat(4)}`.repeat(200), `${"a-".repeat(60)}b`],
+      [`don${"\u0301".repeat(20_000)}`, "don't"],
+      ["a ".repeat(100_000), `${"a-".repeat(30)}b`],
+      [`a${"!".repeat(100_000)}`.repeat(3), "a-b"],
+      ["needle in hay. ".repeat(20_000), Array.from({ length: 500 }, (_, n) => `w${n}`).join(" ")],
+    ]
+    for (const [body, typed] of cases) {
+      const ids = many(body)
+      const before = performance.now()
+      matches(ids, typed)
+      expect(performance.now() - before, typed.slice(0, 20)).toBeLessThan(1000)
+    }
   })
 
   it("shows a few words round the first match", () => {

@@ -41,8 +41,11 @@ export function useHumanNoteSearch(query: string) {
     queryKey: [...HUMAN_SEARCH_KEY, asked],
     queryFn: async () => (await api.searchHumanNotes(asked)).notes,
     enabled: asked !== "" && provided !== undefined,
-    // The last answer stands while the next words are looked for, and none is held once the search is over.
+    // The last answer stands while the next words are looked for. It is asked each time, and none is held once the
+    // search is over (FR-032).
     placeholderData: keepPreviousData,
+    staleTime: 0,
     gcTime: 0,
+    refetchOnMount: "always",
   }, provided ?? NO_CLIENT)
 }

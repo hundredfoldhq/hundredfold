@@ -43,6 +43,9 @@ describe("where in a note the words are", () => {
     expect(matches("to re-open it")).toBe(true)
     expect(matches("icecreme, deco")).toBe(false)
     expect(matcher("( )")).toBeUndefined()
+    expect(matcher("\u2764\ufe0f")).toBeUndefined()
+    expect(matcher("ΟΔΟΣ")!("οδος")).toBe(true)
+    expect(matcher("\u4f1a\u8bae")!("\u660e\u5929\u7684\u4f1a\u8bae")).toBe(true)
   })
 
   it("names the blocks with a word in reading order, table cells and shapes with words among them", () => {

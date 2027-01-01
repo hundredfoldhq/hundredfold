@@ -16,33 +16,76 @@ export interface NoteHit {
   field?: "title" | "body"
 }
 
-/** Letters and numbers, which is what the index takes a word to be made of. */
 type Marks = readonly [open: string, close: string]
 
+/** Letters and numbers, which is what a word is made of. */
 const WORD = "[\\p{L}\\p{N}\\p{Co}]"
+/** The marks written after a letter belong to it. */
+const MARKS = "\\p{M}*"
+/**
+ * What may stand between two parts of a word typed: anything that is no part of a word. It starts with something that is
+ * no mark either, so that the marks before it are the letter's.
+ */
+const BETWEEN = `${MARKS}[^\\p{L}\\p{N}\\p{M}\\p{Co}][^\\p{L}\\p{N}\\p{Co}]*`
+/** Written with no spaces between words, so a word is looked for anywhere in a run of them. */
+const UNSPACED = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u
+/** As many runs of letters as one search looks for. Words past that are not looked for. */
+const PARTS_MAX = 32
 const SHOWN_BEFORE = 40
 const SHOWN_AFTER = 80
 
-/** The plain letter under an accented one, in lower case, and never longer or shorter than what it stands for. */
-function foldLetter(letter: string): string {
-  const plain = letter.normalize("NFD")[0]!.toLowerCase()
-  if (plain.length === letter.length) return plain
-  const lower = letter.toLowerCase()
-  return lower.length === letter.length ? lower : letter
+/** For the scripts with accented letters, in lower case: the plain letter under each, and every way each one is written. */
+const PLAIN = new Map<string, string>()
+const WRITTEN = new Map<string, string>()
+
+/** A sigma at the end of a word has a shape of its own. */
+const under = (plain: string, letter: string): void => {
+  PLAIN.set(letter, plain)
+  WRITTEN.set(plain, (WRITTEN.get(plain) ?? plain) + letter)
+}
+under("σ", "ς")
+for (const [from, to] of [[0x00c0, 0x024f], [0x0370, 0x04ff], [0x1e00, 0x1fff]] as const) {
+  for (let code = from; code <= to; code += 1) {
+    const letter = String.fromCharCode(code).toLowerCase()
+    const plain = letter.normalize("NFD")[0]!
+    if (letter.length === 1 && plain !== letter && PLAIN.get(letter) === undefined) under(plain, letter)
+  }
 }
 
-/** The same length as what it is given, so that a place in one is the same place in the other. */
-/** Only the scripts with accents are gone through letter by letter: the rest need no more than lower case. */
-const fold = (text: string): string => text.replace(/[\u00c0-\u024f\u0370-\u04ff\u1e00-\u1fff]/g, foldLetter).toLowerCase()
+/** In lower case, and the same length, so that a place in one is the same place in the other. */
+const lower = (text: string): string => text.replace(/İ/g, "i").toLowerCase()
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
+/** The runs of plain letters of each word typed, as many as a search takes. A word with no letter or number has none. */
+function typedParts(words: string): string[][] {
+  const all: string[][] = []
+  let count = 0
+  for (const term of words.split(/\s+/)) {
+    const plain = [...lower(term.normalize("NFC"))].map((letter) => PLAIN.get(letter) ?? letter).join("").replace(/\p{M}/gu, "")
+    const parts = plain.match(new RegExp(`${WORD}+`, "gu"))
+    if (!parts) continue
+    count += parts.length
+    if (count > PARTS_MAX) break
+    all.push(parts)
+  }
+  return all
+}
+
+/** A letter as it may be found: with any accent it has. */
+const anyForm = (letter: string): string => {
+  const forms = WRITTEN.get(letter)
+  return forms ? `[${forms}]` : escaped(letter)
+}
+
 /** A word as typed, as the start of a word: what stands between its parts may be anything that is not one. */
-function pattern(term: string): string | undefined {
-  const parts = fold(term.normalize("NFC")).match(new RegExp(`(?:${WORD}|\\p{M})+`, "gu"))
-  if (!parts) return undefined
-  const letters = (part: string): string => [...part].filter((one) => !/\p{M}/u.test(one)).map(escaped).join("\\p{M}*")
-  return `(?<!${WORD})${parts.map(letters).join(`\\p{M}*[^\\p{L}\\p{N}\\p{Co}]+`)}\\p{M}*`
+function patternOf(parts: readonly string[]): string {
+  const [head, ...rest] = parts.map((part) => [...part].map(anyForm))
+  const [first, ...letters] = head!
+  // Looked for and then looked behind, which is far quicker than the other way about.
+  const start = UNSPACED.test(parts[0]!) ? first! : `${first}(?<!${WORD}${MARKS}${first})`
+  const word = [[start, ...letters].join(MARKS), ...rest.map((part) => part.join(MARKS))].join(BETWEEN)
+  return `${word}${MARKS}`
 }
 
 export interface Wanted {
@@ -55,9 +98,8 @@ export interface Wanted {
 
 /** The words as they are looked for: undefined where there are none, and null where none of them is a word. */
 export function wantedWords(words: string): Wanted | null | undefined {
-  const typed = words.split(/\s+/).filter(Boolean)
-  if (!typed.length) return undefined
-  const patterns = typed.flatMap((term) => pattern(term) ?? [])
+  if (!words.trim()) return undefined
+  const patterns = typedParts(words).map(patternOf)
   if (!patterns.length) return null
   const any = patterns.join("|")
   return { each: patterns.map((one) => new RegExp(one, "u")), first: new RegExp(any, "u"), all: new RegExp(any, "gu") }
@@ -65,18 +107,19 @@ export function wantedWords(words: string): Wanted | null | undefined {
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ")
 
-/** The words round the match at `from`, with every match among them marked. */
-function around(text: string, folded: string, from: number, all: RegExp, [open, close]: Marks): string {
+/** The words round the first match, which is at `from`, with every match among them marked. */
+function around(text: string, lowered: string, from: number, all: RegExp, [open, close]: Marks): string {
   const start = Math.max(0, from - SHOWN_BEFORE)
   const end = Math.min(text.length, from + SHOWN_AFTER)
   let out = ""
   let done = start
-  // From the start of what is shown but over the whole text, so that the middle of a word is not taken for its start.
-  all.lastIndex = start
-  for (const found of folded.matchAll(all)) {
+  // From the match on but over the whole text, so that the middle of a word is not taken for its start.
+  all.lastIndex = from
+  for (const found of lowered.matchAll(all)) {
     if (found.index >= end) break
-    out += text.slice(done, found.index) + open + text.slice(found.index, found.index + found[0].length) + close
-    done = found.index + found[0].length
+    const ends = found.index + found[0].length
+    out += text.slice(done, found.index) + open + text.slice(found.index, ends) + close
+    done = ends
   }
   all.lastIndex = 0
   const shown = `${start > 0 ? "…" : ""}${out}${text.slice(done, end)}${end < text.length ? "…" : ""}`
@@ -96,7 +139,7 @@ const ROWS = `SELECT n.id, n.title, f.body FROM json_each(?) j
   ORDER BY n.updated_at DESC, n.id`
 
 /** Whether any of the words is in a title. */
-export const inTitle = (wanted: Wanted, title: string): boolean => wanted.first.test(fold(title))
+export const inTitle = (wanted: Wanted, title: string): boolean => wanted.first.test(lower(title))
 
 interface Matched {
   hit: NoteHit
@@ -105,17 +148,15 @@ interface Matched {
 
 function match(row: Row, wanted: Wanted, marks: Marks): Matched | undefined {
   const body = row.body ?? ""
-  const foldedTitle = fold(row.title)
-  const foldedBody = fold(body)
-  if (!wanted.each.every((one) => one.test(foldedTitle) || one.test(foldedBody))) return undefined
-  const titled = wanted.first.test(foldedTitle)
-  const inBody = wanted.first.exec(foldedBody)
+  const title = lower(row.title)
+  const words = lower(body)
+  if (!wanted.each.every((one) => one.test(title) || one.test(words))) return undefined
+  const inTheTitle = wanted.first.exec(title)
+  const inBody = wanted.first.exec(words)
   const hit = { id: row.id, title: row.title, body }
-  if (!inBody) {
-    const snippet = around(row.title, foldedTitle, wanted.first.exec(foldedTitle)!.index, wanted.all, marks)
-    return { titled, hit: { ...hit, field: "title", snippet } }
-  }
-  return { titled, hit: { ...hit, field: "body", snippet: around(body, foldedBody, inBody.index, wanted.all, marks) } }
+  const titled = inTheTitle !== null
+  if (!inBody) return { titled, hit: { ...hit, field: "title", snippet: around(row.title, title, inTheTitle!.index, wanted.all, marks) } }
+  return { titled, hit: { ...hit, field: "body", snippet: around(body, words, inBody.index, wanted.all, marks) } }
 }
 
 export interface NoteSearch {
@@ -136,6 +177,8 @@ export function searchNotes(
   for (const row of db.prepare(ROWS).iterate(JSON.stringify(ids)) as IterableIterator<Row>) {
     if (!wanted) {
       rest.push({ id: row.id, title: row.title, body: row.body ?? "" })
+      // Already in order, so no more is read than is given.
+      if (rest.length === limit) break
       continue
     }
     const found = match(row, wanted, marks)

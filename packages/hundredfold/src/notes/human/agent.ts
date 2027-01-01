@@ -169,11 +169,14 @@ function marked(at: AgentNotes, noteIds: readonly string[]): object {
 export function listForAgent(res: ServerResponse, at: AgentNotes, words: string): void {
   const wanted = wantedWords(words)
   const reached = readable(at)
-  // The order a search gives; with no words, every note, the newest first.
-  const order = searchNotes(at.db, reached.map((one) => one.id), { wanted }).map((hit) => hit.id)
-  const rows = new Map(listedNotes(at.db, reached, at.operatorName).map((row) => [row.id, row]))
-  const notice = marked(at, order)
-  const notes = order.map((id) => rows.get(id)!).map(({ id, title, updatedAt, preview, locked }) =>
+  const rows = listedNotes(at.db, reached, at.operatorName)
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  // With words, the order a search gives. With none, the newest first, which the rows themselves say.
+  const ordered = wanted === undefined
+    ? rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
+    : searchNotes(at.db, reached.map((one) => one.id), { wanted }).map((hit) => byId.get(hit.id)!)
+  const notice = marked(at, ordered.map((row) => row.id))
+  const notes = ordered.map(({ id, title, updatedAt, preview, locked }) =>
     ({ path: pathOf(id), title, updatedAt, preview, ...(locked ? { locked } : {}) }))
   json(res, { ...notice, notes, folders: [] })
 }
