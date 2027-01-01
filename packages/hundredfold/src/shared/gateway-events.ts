@@ -78,6 +78,7 @@ export {
   NOTE_MAX_UPDATE_BYTES,
   NOTE_PROTOCOL_VERSION,
   NOTE_QUERY,
+  NOTE_SILENCE_MS,
   noteFrame,
   noticeFrame,
   readNoteFrame,

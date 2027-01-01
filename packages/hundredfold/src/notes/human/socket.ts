@@ -16,7 +16,7 @@ import { logger } from "../../shared/logger.js"
 import { onNoteChanged } from "./events.js"
 import type { LiveNotes } from "./live-types.js"
 import { nameOfWriter } from "./note-rows.js"
-import { NotePage, type PageGateway } from "./socket-page.js"
+import { NotePage, RESTART_CLOSE, type PageGateway } from "./socket-page.js"
 import { Presence } from "./socket-presence.js"
 import { member, operatorSide, type SignIn, type Who } from "./socket-who.js"
 
@@ -29,8 +29,6 @@ const MAX_PER_NOTE = 64
  * still ends the connection before it is read.
  */
 const MAX_FRAME_BYTES = 2 * NOTE_MAX_UPDATE_BYTES
-/** "Service restart": the page keeps its document and connects again. */
-const RESTART_CLOSE = 1012
 
 export interface NoteSocketGateway extends SignIn {
   notes: () => LiveNotes

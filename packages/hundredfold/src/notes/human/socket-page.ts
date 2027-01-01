@@ -8,8 +8,8 @@
  */
 import type { WebSocket } from "ws"
 import {
-  NOTE_CLOSE, NOTE_FRAME, NOTE_PROTOCOL_VERSION, NOTE_QUERY, noticeFrame, readNoteFrame, type NoteNotice,
-  type NotePresence,
+  NOTE_CLOSE, NOTE_FRAME, NOTE_PROTOCOL_VERSION, NOTE_QUERY, NOTE_SILENCE_MS, noticeFrame, readNoteFrame,
+  type NoteNotice, type NotePresence,
 } from "../../shared/gateway-events.js"
 import { logger } from "../../shared/logger.js"
 import type { Applied, Author, Listener, LiveNote, LiveNotes, Refusal, Unplaced } from "./live-types.js"
@@ -24,13 +24,26 @@ const MAX_UNANSWERED_BYTES = 16 * 1024 * 1024
 const MAX_UNANSWERED = 256
 /** A page this far behind in reading is let go: it connects again and is sent the note as it then is. */
 export const MAX_UNSENT_BYTES = 32 * 1024 * 1024
-/** How long a close waits for the last `saved`: less where access is gone, which closes within 5 seconds (SC-010). */
-const SETTLE_MS = 10_000
+/**
+ * How long a close waits for the last `saved`: as long as a page waits for one before it gives the connection up itself
+ * and keeps its words, so that none is told to offer back what is still being applied. Less where access is gone, which
+ * closes within 5 seconds (SC-010) and refuses what is not yet stored, and where the gateway is stopping, which leaves
+ * the page its words.
+ */
+const SETTLE_MS = NOTE_SILENCE_MS
 const SETTLE_WHEN_BARRED_MS = 500
+const SETTLE_WHEN_STOPPING_MS = 10_000
 /** How long the other end has to answer a close. */
 const CLOSE_WITHIN_MS = 5_000
 
 const BARRED: ReadonlySet<number> = new Set([NOTE_CLOSE.denied, NOTE_CLOSE.deleted, NOTE_CLOSE.signedOut])
+/** "Service restart": the page keeps its document and connects again. */
+export const RESTART_CLOSE = 1012
+
+function settleTime(close: number): number {
+  if (BARRED.has(close)) return SETTLE_WHEN_BARRED_MS
+  return close === RESTART_CLOSE ? SETTLE_WHEN_STOPPING_MS : SETTLE_MS
+}
 
 interface End {
   close: number
@@ -292,7 +305,7 @@ export class NotePage implements Present {
     // Whatever was held back is read again, so that the other end's answer to the close is heard.
     if (this.ws.isPaused) this.ws.resume()
     if (this.note) {
-      await settleWithin(BARRED.has(close) ? SETTLE_WHEN_BARRED_MS : SETTLE_MS, this.note.settled())
+      await settleWithin(settleTime(close), this.note.settled())
       // The answers to what was applied are in by the next turn.
       await new Promise((resolve) => setImmediate(resolve))
       this.confirm()

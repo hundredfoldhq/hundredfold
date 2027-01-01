@@ -586,6 +586,23 @@ describe("who is here, and the limits", () => {
     expect(page.code()).toBeUndefined()
   }, 30_000)
 
+  it("does not close ahead of the saved of what is still being applied", async () => {
+    const note = await w.make(w.op)
+    const page = await w.open(w.op, note)
+    let slow = true
+    faults.lasts = (message) => {
+      if (message.kind !== "apply" || !slow) return undefined
+      slow = false
+      return 13_000
+    }
+    type(page, "still-being-applied")
+    // A frame of no known kind, for which the page is closed and offers back what it was not told is saved.
+    page.send(new Uint8Array([99]))
+    expect(await page.closed).toBe(NOTE_CLOSE.refused)
+    expect(page.notices("saved").at(-1)?.upTo).toBe(1)
+    expect(await drawn(note)).toContain("still-being-applied")
+  }, 30_000)
+
   it("closes a removed account's page", async () => {
     const note = await w.make(w.mo)
     const page = await w.open(w.mo, note)
