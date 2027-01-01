@@ -39,14 +39,14 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
-import { addCopy, spanIds, unitKey } from "./change-values.js"
+import { addCopy, append, spanIds, unitKey } from "./change-values.js"
 import { giveMarks, marksSeen } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
 import { IdRanges } from "./id-ranges.js"
 import { isPlainId } from "./live-refs.js"
 import type { Aftermath, Arrived, Author, Recorded, Unplaced } from "./live-types.js"
 import { stranded, type Authors } from "./stranded.js"
-import { deletesIn, hasId, inText, unitsOfItem, type Deletes, type Marks, type Unit } from "./taken-out.js"
+import { decodedOnce, deletesIn, hasId, inText, unitsOfItem, type Deletes, type Marks, type Unit } from "./taken-out.js"
 
 /** The parts of `item` that are among the units the update added. */
 function addedUnits(item: Y.Item, added: Span[], deletes: Deletes): Unit[] {
@@ -112,7 +112,7 @@ function arrivedUnits(places: Places, update: Uint8Array, added: Span[], deletes
     for (const unit of addedUnits(struct, added, deletes)) units.set(unitKey(unit.id), unit)
   }
   const here: Y.Item[] = []
-  for (const struct of Y.decodeUpdate(update).structs) {
+  for (const struct of decodedOnce(update).structs) {
     // Deleted content still links a chain.
     if (!(struct instanceof Y.Item) || !(inText(struct.content) || struct.content instanceof Y.ContentDeleted)) continue
     if (inPlace(places, struct)) here.push(struct)
@@ -507,7 +507,7 @@ export function forwardLate({ doc, update, added, taken, by, records }: Arrived)
   } catch {
     // Records that cannot be read leave an erased letter standing, and cost nothing else.
   }
-  plan.unplaced.push(...stranded(doc, { added, taken }, plan.authors))
+  append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
 
   const made: Made = new Map()
   const writes: Aftermath["writes"] = byWriter(plan.writes).map((group) => {

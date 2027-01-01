@@ -2,6 +2,7 @@
 import type * as Y from "yjs"
 import type { Place } from "./change-types.js"
 import { childList, type Blocks, type Parents } from "./change-tree.js"
+import { spend } from "./change-work.js"
 
 /**
  * The nearest sibling that says where a block stands. One transaction can add and remove several blocks, and
@@ -155,10 +156,24 @@ export function inPlace<G, C>(
     yield* others(alike, spotOf(place, churned), kind)
     yield* alike.rest
   }
-  return { cames: taking, gones: taken }
+  return { cames: (gone) => counted(taking(gone)), gones: (came) => counted(taken(came)) }
 }
 
-const children = (blocks: Blocks, id: string): string[] => childList(blocks, id)?.toArray() ?? []
+/** Those of `list`, a step of work each: where many hold the same text, there are as many pairs as its square. */
+function* counted<T>(list: Iterable<T>): Generator<T> {
+  for (const one of list) {
+    spend()
+    yield one
+  }
+}
+
+/** Reading a list takes as long as it is, and it is read for each block that asks about a sibling. */
+function children(blocks: Blocks, id: string): string[] {
+  const list = childList(blocks, id)
+  if (!list) return []
+  spend(1 + (list.length >> 6))
+  return list.toArray()
+}
 
 const flavourOf = (blocks: Blocks, id: string): unknown => blocks.get(id)?.get("sys:flavour")
 

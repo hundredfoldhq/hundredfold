@@ -10,8 +10,14 @@ import type { SearchText } from "./live-words.js"
 import type { Author, Refusal, Unplaced } from "./live-types.js"
 import type { Break } from "./repair.js"
 
-/** Processor time one message may take, watched from inside the helper. */
-export const CPU_ALLOWANCE_MS = 5_000
+/**
+ * Processor time one message may take, watched from inside the helper. It is there to end work that never stops, not to
+ * judge large work, which the limits on what is recorded and undone do: so it is long enough for the largest of that on
+ * a slower machine and on Node 22. It counts the garbage collector's threads too, so honest work spends more of it than
+ * the time it holds others up. What stops somebody asking for much again and again is the time each person may take in a
+ * minute (`live-guard.ts`).
+ */
+export const CPU_ALLOWANCE_MS = 20_000
 /** What the helper's heap may grow to. */
 export const HEAP_LIMIT_MB = 1024
 
