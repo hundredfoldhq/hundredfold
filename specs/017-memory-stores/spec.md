@@ -58,7 +58,7 @@ Projects (spec 018) and private boards (spec 013) are on `main`, and the operato
 - Q: Does a project get a store of its own? → A: no. Whoever sees a department sees its projects, so
   it would protect nothing and would hide what the department knows. Entries show their project,
   recall favours the session's own, and the page filters by it.
-- Q: What does the mark stop? → A (on the recommendation; the operator has yet to confirm it, plan Q3): only memory writes outside the private store. On `main` a mark
+- Q: What does the mark stop? → A (confirmed 2026-12-30): only memory writes outside the private store. On `main` a mark
   decides who reads a session and holds back no write, message or delegation. Company and
   department memory is different: other agents recall it later without asking.
 - Q: May an entry be deleted for good? → A: yes, from the archive only (FR-047).
@@ -316,9 +316,10 @@ default, replacing state files read by hand.
   and only spec 013's membership answer. A marked session that is not a member writes to that
   store by deposit, never recalls from it, and is never told its name.
 - **FR-005c**: Rule 3 MUST NOT give a dedicated department's store: only that department's own agents may
-  hold its Todos, and rule 2 gives them its store. Any other session that started on such a Todo (one
-  with no employee can be) has no memory, rather than the next rule's store, which would file the
-  department's work elsewhere. It is asked live, so it applies as soon as a department is made dedicated.
+  hold its Todos, and rule 2 gives them its store. No other session can be started on such a Todo, so
+  one that did started before the department was made dedicated, or its agent has since left it. It has
+  no memory, rather than the next rule's store, which would file the department's work elsewhere. It is
+  asked live, so it applies as soon as a department is made dedicated.
 - **FR-006**: Every result of a write that is not a deposit MUST name the store it used.
 - **FR-007**: A session MAY name a store. An unmarked session may name its own write store, the
   company store, a private store it is a member of, and `personal` to deposit (FR-012). Naming

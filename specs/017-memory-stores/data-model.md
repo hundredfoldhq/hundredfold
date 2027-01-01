@@ -132,22 +132,31 @@ Append-only. It is the Activity tab and each entry's history.
 | `rule` | TEXT | for a refusal, its code; for a write, the rule that chose the store |
 | `detail` | TEXT (JSON) | `before` and `after` text for an edit; the request kind and route for a refusal. **Never refused text** |
 
-Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. In the same
-transaction the entry's suggestions go, those that name it as a target included, and the full-text index is
-cleared of its words. `memory_entries_fts` is created with FTS5's `secure-delete` option for that: without it
-the words stay in the index's blocks, where `MATCH` no longer finds them.
+Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. In the same transaction
+the entry's suggestions go, those that name it as a target included, and the full-text index is cleared of its
+words. `memory_entries_fts` is created with FTS5's `secure-delete` option for that: without it the words stay in the
+index's blocks, where `MATCH` no longer finds them. That is not enough alone. A word can also be the key of one of
+the index's pages (`memory_entries_fts_idx`), whole where the word before it starts alike. So the same transaction
+then adds a marker row to the index, at a rowid no entry has, takes it out again and runs FTS5's `optimize`, which
+writes the index again, keys and all. The marker is needed because `optimize` leaves an index that is in one segment
+as it is. If any step fails the entry is still there and the request says so. It reads the whole index, and the
+gateway answers nothing else meanwhile: at 50,000 entries about 0.3 s where they average 300 characters, 0.6 s at
+1,000, and 2 to 3 s were every one at the 4,000 maximum.
 
 Who sees a row: readers of `store`. A row whose `store` the viewer may not read is not listed. A
 `target` is named only when it is a store the viewer may read. Otherwise it reads "another store",
 the same for a private store, a store of a board they are not on, and a name that is no store. A
+refusal's `entry_id` is null when that entry is now in a store the viewer may not read. A
 move is two rows: one under the store it left (`detail.direction` `out`) and one under the store it reached
 (`in`), each with the other as `target`. An entry's history shows a viewer who may read both only the `out` row.
 
-**Refusals** are filed under the caller's write store, or for a person the store they named or the entry's.
-Where a session has no write store it may be shown, or carries private boards, the refusal is filed under the
-private board it carries (the first by name when there are several), or that its rule gives when it is not
-marked. Until K1 nobody is shown such a row (plan M14). `session_id` and `todo_id` in any row are null for a
-viewer who may not read them.
+**Refusals** are filed under the caller's write store, or for a person the store they named or the entry's. A named
+store that is closed or is no store, and an entry that is in a closed store or in none, are not told apart. Such a
+line holds neither the name nor the id: its `target` is "another store", its `entry_id` null, and for a person its
+`store` is `company`, so the company's readers alone see it, whoever was refused. Where a session has no write store it may be shown, or carries private boards, the
+refusal is filed under the private board it carries (the first by name when there are several), or that its rule
+gives when it is not marked. Until K1 nobody is shown such a row (plan M14). `session_id` and `todo_id` in any row
+are null for a viewer who may not read them.
 
 ## `session_memory_scope`
 

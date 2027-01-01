@@ -24,6 +24,8 @@ export interface WordSearch {
   /** Only the entries still waiting to be indexed. */
   pendingOnly: boolean;
   limit: number;
+  /** A condition over `memory_entries` that replaces "live, in these stores, of this kind", with its named values. */
+  where?: { sql: string; params: Record<string, unknown> };
 }
 
 /** Add one to the count of every rowid in a comma-separated list. */
@@ -69,17 +71,37 @@ function pendingRowids(db: Database, stores: readonly StoreId[]): Set<number> {
 
 /** The first of one tier's rows that are live and where they were asked for. */
 function placed(db: Database, search: WordSearch, rowids: readonly number[], limit: number): EntryRow[] {
+  const where = search.where?.sql
+    ?? `e.store IN (SELECT value FROM json_each(?)) AND e.archived_at IS NULL ${search.kind ? "AND e.kind = ?" : ""}`;
+  const asked = search.where ? [] : [JSON.stringify(search.stores), ...(search.kind ? [search.kind] : [])];
   const sql = `SELECT e.* FROM json_each(?) AS matched CROSS JOIN memory_entries e ON e.rowid = matched.value
-    WHERE e.store IN (SELECT value FROM json_each(?)) AND e.archived_at IS NULL ${search.kind ? "AND e.kind = ?" : ""}
+    WHERE ${where}
     ORDER BY coalesce(e.todo_id IN (SELECT value FROM json_each(?)), 0) DESC, e.created_at DESC, e.rowid DESC
     LIMIT ?`;
   return db.prepare(sql).all(
     JSON.stringify(rowids),
-    JSON.stringify(search.stores),
-    ...(search.kind ? [search.kind] : []),
+    ...asked,
     JSON.stringify(search.projectTodoIds),
     limit,
+    ...(search.where ? [search.where.params] : []),
   ) as EntryRow[];
+}
+
+/** The tiers to take rows from, and the rows they are limited to; null when there is nothing to search. */
+function searched(db: Database, search: WordSearch): { tiers: number[][]; only: Set<number> | null } | null {
+  if (search.terms.length === 0 || search.stores.length === 0) return null;
+  const only = search.pendingOnly ? pendingRowids(db, search.stores) : null;
+  return only?.size === 0 ? null : { tiers: tiersOf(db, search.terms), only };
+}
+
+/** Rows of the tiers from those holding `most` terms down to those holding `least`, to the search's limit. */
+function fromTiers(db: Database, search: WordSearch, at: NonNullable<ReturnType<typeof searched>>, most: number, least: number): EntryRow[] {
+  const found: EntryRow[] = [];
+  for (let held = most; held >= least && found.length < search.limit; held -= 1) {
+    const tier = at.only ? at.tiers[held]!.filter((rowid) => at.only!.has(rowid)) : at.tiers[held]!;
+    if (tier.length > 0) found.push(...placed(db, search, tier, search.limit - found.length));
+  }
+  return found;
 }
 
 /**
@@ -88,14 +110,20 @@ function placed(db: Database, search: WordSearch, rowids: readonly number[], lim
  * (plan M17).
  */
 export function wordSearch(db: Database, search: WordSearch): EntryRow[] {
-  if (search.terms.length === 0 || search.stores.length === 0) return [];
-  const only = search.pendingOnly ? pendingRowids(db, search.stores) : null;
-  if (only?.size === 0) return [];
-  const tiers = tiersOf(db, search.terms);
-  const found: EntryRow[] = [];
-  for (let held = search.terms.length; held > 0 && found.length < search.limit; held -= 1) {
-    const tier = only ? tiers[held]!.filter((rowid) => only.has(rowid)) : tiers[held]!;
-    if (tier.length > 0) found.push(...placed(db, search, tier, search.limit - found.length));
-  }
-  return found;
+  const at = searched(db, search);
+  return at ? fromTiers(db, search, at, search.terms.length, 1) : [];
+}
+
+/**
+ * The same, with those holding every term apart from those holding some, each to the limit. `holding` says which of
+ * `among` hold every term, however many others do.
+ */
+export function wordSearchApart(db: Database, search: WordSearch, among: readonly EntryRow[]) {
+  const at = searched(db, search);
+  if (!at) return { every: [] as EntryRow[], some: [] as EntryRow[], holding: new Set<string>() };
+  const all = search.terms.length;
+  const holding = new Set(db.prepare(
+    `SELECT id FROM memory_entries WHERE rowid IN (SELECT value FROM json_each(?)) AND id IN (SELECT value FROM json_each(?))`,
+  ).pluck().all(JSON.stringify(at.tiers[all]), JSON.stringify(among.map((row) => row.id))) as string[]);
+  return { every: fromTiers(db, search, at, all, all), some: fromTiers(db, search, at, all - 1, 1), holding };
 }

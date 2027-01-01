@@ -3,6 +3,10 @@
  * project. One rule for every answer that carries them.
  */
 import type { Database } from "better-sqlite3";
+import { ownChatOf } from "../accounts/member-chat-access.js";
+import { memberWho, Viewer } from "../accounts/member-serialise.js";
+import { ownerVisibility } from "../accounts/member-visibility.js";
+import { isActiveOwner } from "../calendar/operator-mode.js";
 import { boardsOfSession } from "../calendar/privacy/marks.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { slotsOfPerson } from "../calendar/privacy/request-person.js";
@@ -12,6 +16,8 @@ import { getSession } from "../sessions/registry.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
 import type { Session } from "../shared/types.js";
 import { scopeDepartmentOfItem } from "../work-items/department-scope.js";
+import { memberIdentity } from "../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { isStoreClosed, type MemoryCaller } from "./access.js";
 import { boardStore } from "./types.js";
@@ -21,6 +27,8 @@ export interface ProvenanceViewer {
   seesSession(id: string): boolean;
   /** Whether the viewer may be told the names of a department's things, its projects among them. */
   seesBoard(department: string): boolean;
+  /** A writer's or actor's id as the viewer is told it. Theirs to filter by only when it comes back as it was. */
+  toldAs(identity: string): string;
 }
 
 /** A person is shown what the private boards let them read. A Todo or session that is gone is shown to nobody. */
@@ -31,6 +39,22 @@ function personViewer(db: Database, userId: string | undefined): ProvenanceViewe
     seesTodo: (id) => !!getWorkItem(id) && visibility.canReadTodo(id),
     seesSession: (id) => !!getSession(id) && mayNameSession(visibility, id),
     seesBoard: (department) => visibility.mayNameBoard(department),
+    toldAs: (identity) => identity,
+  };
+}
+
+/**
+ * A board member is shown a Todo only as their own routes would show it (their boards, and the open trees they created),
+ * and no session but a chat of their own: the company's sessions are not theirs to read, whatever board they worked on.
+ */
+function memberViewer(db: Database, userId: string): ProvenanceViewer {
+  const visibility = ownerVisibility(db, memberIdentity(userId));
+  const reader = new Viewer(db, userId);
+  return {
+    seesTodo: (id) => !!getWorkItem(id) && visibility.canReadTodo(id),
+    seesSession: (id) => !!ownChatOf(db, userId, id),
+    seesBoard: (department) => visibility.mayNameBoard(department),
+    toldAs: (identity) => (identity === OPERATOR_ASSIGNEE ? identity : memberWho(identity, reader)),
   };
 }
 
@@ -56,9 +80,30 @@ function sessionViewer(db: Database, session: Session): ProvenanceViewer {
       return !!target && boardsOfSession(db, id).length === 0 && inReach(target) && mayNameSession(visibility, id);
     },
     seesBoard: (department) => !isStoreClosed(db, boardStore(department)) && inScope(department) && visibility.mayNameBoard(department),
+    toldAs: (identity) => identity,
   };
 }
 
+/** Each question once per viewer: a page asks about the same Todo, session and board over and over. */
+function remembering(viewer: ProvenanceViewer): ProvenanceViewer {
+  const once = (ask: (key: string) => boolean): ((key: string) => boolean) => {
+    const known = new Map<string, boolean>();
+    return (key) => {
+      let answer = known.get(key);
+      if (answer === undefined) known.set(key, answer = ask(key));
+      return answer;
+    };
+  };
+  return { seesTodo: once(viewer.seesTodo), seesSession: once(viewer.seesSession), seesBoard: once(viewer.seesBoard), toldAs: viewer.toldAs };
+}
+
+/** For one request: it keeps what it has answered, so it is not asked on both sides of an await. */
 export function provenanceViewer(db: Database, caller: MemoryCaller): ProvenanceViewer {
-  return caller.kind === "person" ? personViewer(db, caller.userId) : sessionViewer(db, caller.session);
+  return remembering(viewerOf(db, caller));
+}
+
+function viewerOf(db: Database, caller: MemoryCaller): ProvenanceViewer {
+  if (caller.kind === "session") return sessionViewer(db, caller.session);
+  const { userId } = caller;
+  return userId === undefined || isActiveOwner(db, userId) ? personViewer(db, userId) : memberViewer(db, userId);
 }

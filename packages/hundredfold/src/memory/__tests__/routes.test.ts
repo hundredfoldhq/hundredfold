@@ -218,7 +218,7 @@ describe("a session on one board and another department's store", () => {
     expect(row(theirs)).toEqual({ text: "platform rota secret", version: 1, archived_at: null });
   });
 
-  it("records each refusal under the session's own store, never with the refused text, and no 404 of an id that names nothing", async () => {
+  it("records each refusal under the session's own store, never with the refused text, an id that names nothing included", async () => {
     const theirs = (await written("platform", "theirs")).id;
     const { session } = await w.working("support-agent", "support");
     await w.as(session.id, "POST", "/api/memory/entries", { text: "do not keep these words", store: "board:platform" });
@@ -227,6 +227,7 @@ describe("a session on one board and another department's store", () => {
     expect(w.refusals()).toEqual([
       { store: "board:support", target: "board:platform", rule: "store_not_available", entry_id: null, detail: JSON.stringify({ kind: "write", route: "POST /api/memory/entries" }) },
       { store: "board:support", target: null, rule: "not_found", entry_id: theirs, detail: JSON.stringify({ kind: "edit", route: "PATCH /api/memory/entries/:id" }) },
+      { store: "board:support", target: "another store", rule: "not_found", entry_id: null, detail: JSON.stringify({ kind: "read", route: "GET /api/memory/entries/:id" }) },
     ]);
     expect(JSON.stringify(w.h.db.prepare("SELECT * FROM memory_activity WHERE action = 'refused'").all())).not.toMatch(/these words/);
   });

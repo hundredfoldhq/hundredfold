@@ -166,8 +166,9 @@ A copy of a session follows the same Todo by the same rules: it holds what its s
 of its own to tell it by.
 
 A session from outside a dedicated department that started on one of its Todos has no memory either, whenever it
-was pinned (FR-005c). The hold rule keeps such Todos from other departments' agents, but a delegation that names
-an engine and no employee passes it.
+was pinned (FR-005c). The hold rule keeps such Todos from other departments' agents, and a session with no
+employee is refused there too (409 `department-boundary`), so this covers the sessions started before the
+department was made dedicated, and those of an agent that has since left it.
 
 The turn runner makes the pin as the first turn starts, before the session can act, and says so
 (`todo_counts`). A session pinned any later or from anywhere else gets no store from its Todo, whether that
@@ -317,10 +318,9 @@ bank cannot turn memory on without it.
   chats keep their transcripts, so the docs say to clear mem0's and to change the secret.
 - **Q2.** Company memory stays recallable by an agent a member talks to, as company notes are, and the docs
   say so.
-- **Q3, adopted on recommendation and not answered yet.** The mark refuses only memory writes outside the
-  private store (FR-015). The first request asked for shared notes, other boards and messages to
-  non-members to be refused as well; `main` has since dropped those checks for private boards. **K1 waits
-  for a yes.**
+- **Q3, answered 2026-12-30.** The mark refuses only memory writes outside the private store (FR-015).
+  The first request asked for shared notes, other boards and messages to non-members to be refused as
+  well; `main` has since dropped those checks for private boards.
 - **Q5, open.** May a connector message reach a person's own agent? `main` refuses it for every connector,
   so nothing that can read a personal store can be reached from a phone. *Recommendation*: allow it for the
   operator's own agents, in a one-to-one chat, from a sender the connector's settings name as its owner,

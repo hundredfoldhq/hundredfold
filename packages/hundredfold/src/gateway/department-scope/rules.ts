@@ -112,8 +112,12 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("pass", ["GET"], "/api/status", "/api/features"),
   ...rows("pass", ["POST"], "/api/internal/hook"),
   // Each handler resolves the session's own stores (memory/scope.ts).
-  ...rows("memory", ["GET"], "/api/memory/scope", "/api/memory/status", "/api/memory/entries/:id"),
-  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/adopt", "/api/memory/reindex", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore"),
+  ...rows("memory", ["GET"], "/api/memory/scope", "/api/memory/status", "/api/memory/entries/:id", "/api/memory/entries",
+    "/api/memory/stores", "/api/memory/activity"),
+  ...rows("memory", ["PUT"], "/api/memory/entries/:id/pin"),
+  ...rows("memory", ["DELETE"], "/api/memory/entries/:id"),
+  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/adopt", "/api/memory/reindex", "/api/memory/entries",
+    "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore", "/api/memory/entries/:id/move"),
   ...rows("memory", ["PATCH"], "/api/memory/entries/:id"),
 ];
 

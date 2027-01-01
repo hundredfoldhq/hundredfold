@@ -39,11 +39,11 @@ CREATE TABLE IF NOT EXISTS memory_entries (
 
 const MEMORY_ENTRIES_INDEX_DDL = `
 CREATE INDEX IF NOT EXISTS idx_memory_entries_store ON memory_entries(store, archived_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_newest ON memory_entries(archived_at, created_at, id, store);
 CREATE INDEX IF NOT EXISTS idx_memory_entries_ref ON memory_entries(index_ref);
 CREATE INDEX IF NOT EXISTS idx_memory_entries_session ON memory_entries(session_id);
 CREATE INDEX IF NOT EXISTS idx_memory_entries_todo ON memory_entries(todo_id);
 CREATE INDEX IF NOT EXISTS idx_memory_entries_pinned ON memory_entries(store, pinned_at);
-CREATE INDEX IF NOT EXISTS idx_memory_entries_newest ON memory_entries(archived_at, created_at, id, store);
 CREATE INDEX IF NOT EXISTS idx_memory_entries_pending ON memory_entries(store) WHERE index_state = 'pending';`;
 
 export const MEMORY_INDEX_JOBS_TABLE_DDL = `

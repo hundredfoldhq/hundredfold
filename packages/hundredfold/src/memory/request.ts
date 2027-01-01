@@ -5,6 +5,7 @@ import { readJsonBody } from "../gateway/http-helpers.js";
 import { json } from "../gateway/route-helpers.js";
 import type { MemoryCaller } from "./access.js";
 import type { Presenting } from "./present.js";
+import { notAllowed, type About } from "./refusals.js";
 import type { RequestAccess } from "./request-access.js";
 import type { MemoryService } from "./service.js";
 
@@ -22,6 +23,18 @@ export interface MemoryCall {
   id: string;
   /** The body, already read whole; empty on a GET. */
   input: Record<string, unknown>;
+  query: URLSearchParams;
+  /**
+   * The same request, with who is asking and what they may use asked afresh, for a route that has awaited. Undefined
+   * once it has been answered that nobody is asking or memory is off.
+   */
+  again(): (MemoryCall & { answer(run: () => void): Promise<void> }) | undefined;
+}
+
+/** The account of a person's request; a session is refused. */
+export function personOnly(call: MemoryCall, message: string, about: About = {}): string | undefined {
+  if (call.caller.kind !== "person") throw notAllowed(message, about);
+  return call.caller.userId;
 }
 
 const badBody = (error: string) => ({ error, code: "bad_request" });

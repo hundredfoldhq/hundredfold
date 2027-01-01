@@ -117,19 +117,19 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 ## Phase 2
 
 - [x] T020 [H] Hero mock-ups: list with filters, all-stores search, entry details with history, edit, move, Pinned, Archive, Activity with refusals, Review, a private store with the move-out confirmation, delete for good with its confirmation, the project on an entry and the project filter, empty, loading, backend down; desktop and phone, both themes; `check.mjs` clean
-- [ ] T021 [I] `GET /entries`, `/stores`, `/activity`, `PUT pin`, `POST move`, the project filter; live updates to readers only. No private board's store is listed or counted for anyone until K1, nor reached by move, pin or `/activity` (plan M14). Tests: the `project`, `todo` and `session` filters and `total` match nothing the viewer would see as null
-- [ ] T022 [I] Board members: their routes in `G/accounts/member-routes.ts`, by role (FR-040, FR-041). Tests per role, and that an unreadable store is never named or counted, `movedFrom`, `project` and `target` included. Ask `MemberVisibility` (`G/accounts/member-visibility.ts`), not plain `Visibility`, which lets a member read any open board's Todo; test an entry whose Todo moved to an open board the member is not on, filters and `total` included
-- [ ] T022a [I] `DELETE /entries/:id` (FR-047, plan M19). Tests: live and pinned entries refused; no memory table holds the text after, the full-text index included (SC-010, the `_data` blocks read directly); a `put` or `delete` in flight; a private board's store closed (plan M14); the Activity line stays; a session refused
-- [ ] T023 [J] Page shell: route, nav item, the board member's link, app page, command, feature flag; store switcher and URL state
-- [ ] T024 [J] List, search and filters, paging, adding an entry
-- [ ] T025 [J] Details: text, history, provenance, edit with conflict, archive, restore, pin, move, delete for good
-- [ ] T026 [J] Pinned, Archive and Activity tabs
-- [ ] T027 [J] Phone layouts and the Hero conformance pass
+- [x] T021 [I] `GET /entries`, `/stores`, `/activity`, `PUT pin`, `POST move`, the project filter; live updates to readers only. No private board's store is listed or counted for anyone until K1, nor reached by move, pin or `/activity` (plan M14). Tests: the `project`, `todo` and `session` filters and `total` match nothing the viewer would see as null
+- [x] T022 [I] Board members: their routes in `G/accounts/member-routes.ts`, by role (FR-040, FR-041). Tests per role, and that an unreadable store is never named or counted, `movedFrom`, `project` and `target` included. Ask `MemberVisibility` (`G/accounts/member-visibility.ts`), not plain `Visibility`, which lets a member read any open board's Todo; test an entry whose Todo moved to an open board the member is not on, filters and `total` included
+- [x] T022a [I] `DELETE /entries/:id` (FR-047, plan M19). Tests: live and pinned entries refused; no memory table holds the text after, the full-text index included (SC-010, the `_data` blocks read directly); a `put` or `delete` in flight; a private board's store closed (plan M14); the Activity line stays; a session refused
+- [x] T023 [J] Page shell: route, nav item, the board member's link, app page, command, feature flag; store switcher and URL state
+- [x] T024 [J] List, search and filters, paging, adding an entry
+- [x] T025 [J] Details: text, history, provenance, edit with conflict, archive, restore, pin, move, delete for good
+- [x] T026 [J] Pinned, Archive and Activity tabs
+- [x] T027 [J] Phone layouts and the Hero conformance pass
 - [ ] T028 Principal: quickstart 8, phase 2 to main
 
 ## Phase 3
 
-- [ ] T029 [K1] Starts only once plan Q3 is answered. Re-verify the private-board rows of plan §1 and correct the plan. Then lift M14's rule and its one-line section
+- [ ] T029 [K1] Re-verify the private-board rows of plan §1 and correct the plan. Then lift M14's rule and its one-line section
 - [ ] T030 [K1] Rule 1 and private stores in `G/memory/scope.ts` through `boardsOfSession`, `MarkedSession` and `Visibility`; several marks, the first by `first_at` through a new reader in `G/calendar/privacy/marks.ts`; FR-005a and FR-005b; a person's own agent by its mark alone, with no code of its own. Tests: a non-member marked by a reply recalls nothing of the store, unnamed or named; an employee of a private department with no Todo; a Todo's board turned private while a session works on it. No second membership or mark check anywhere in `G/memory/`
 - [ ] T031 [K1] A private recall: named only, marks before it answers, label and notice. The gateway's own mark recorder skips memory answers (`recordReceived`), so memory records this mark itself. By id, a private entry is not found unless the session is marked with its store and a member (FR-033). Tests: a failed mark answers nothing; read, edit, archive and a version conflict by id from an unmarked member and from a marked non-member
 - [ ] T032 [K1] Deposits: one path, two-field answer, background-only follow-up, and the personal board made when there is none. Tests: a session acting for a user on one board only; a disabled user; SC-004, and that the code path makes the same calls for an empty and a full store

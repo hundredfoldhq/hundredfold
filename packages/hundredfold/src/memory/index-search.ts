@@ -16,6 +16,41 @@ export type FoundHit = MemoryHit & { namespace: string };
 const OVER_FETCH = 3;
 /** An index hit of the session's own project (plan M18). */
 const PROJECT_BOOST = 1.15;
+/** How many stores the index is asked about at once, so that a search of them all is not a call to each together. */
+const SEARCHES_AT_ONCE = 4;
+/** How long the index has for the whole of a search, however many stores that asks about: as long as one call has. */
+export const SEARCH_TIME_MS = 10_000;
+
+/** `ask` of each item, a few at a time and answered in the items' order. After one fails, or the time is up, no other is begun. */
+async function fewAtATime<T, R>(items: readonly T[], ask: (item: T) => Promise<R>): Promise<R[]> {
+  const answers = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const inTurn = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const at = next++;
+      try {
+        answers[at] = await ask(items[at]!);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const timeUp = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      failed = true;
+      reject(new Error("the time for this search is up"));
+    }, SEARCH_TIME_MS);
+  });
+  try {
+    await Promise.race([Promise.all(Array.from({ length: Math.min(SEARCHES_AT_ONCE, items.length) }, inTurn)), timeUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return answers;
+}
 
 /**
  * Ask the index about each store. Null when it cannot answer, so that the caller searches words alone. The error is
@@ -29,8 +64,8 @@ export async function searchIndex(
   if (!backend) return null;
   const namespaces = ask.stores.map((store) => namespaceOf(db, store)).filter((namespace): namespace is string => namespace !== null);
   try {
-    const found = await Promise.all(namespaces.map(async (namespace) =>
-      (await backend.search(namespace, ask.query, ask.limit * OVER_FETCH)).map((hit) => ({ ...hit, namespace }))));
+    const found = await fewAtATime(namespaces, async (namespace) =>
+      (await backend.search(namespace, ask.query, ask.limit * OVER_FETCH)).map((hit) => ({ ...hit, namespace })));
     return found.flat();
   } catch {
     logger.warn("memory: the index could not be searched, so recall used a word search alone");

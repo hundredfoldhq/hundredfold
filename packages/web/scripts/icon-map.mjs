@@ -26,6 +26,7 @@ export const ICON_MAP = {
   Ban: "prohibit",
   Bell: "bell",
   Bot: "robot",
+  Brain: "brain",
   Building2: "buildings",
   Calendar: "calendar",
   CalendarClock: "calendar-dots",

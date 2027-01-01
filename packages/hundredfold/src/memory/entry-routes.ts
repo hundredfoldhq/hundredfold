@@ -1,20 +1,21 @@
-/** The routes about one entry, by its id: read, edit, archive and restore. */
+/** The routes about one entry, by its id: read, edit, archive, restore, pin, move and delete for good. */
 import { json } from "../gateway/route-helpers.js";
-import { entryCan, personStoreRole } from "./access.js";
+import { entryCan, isStoreClosed, personStoreRole } from "./access.js";
 import { entryHistory } from "./activity.js";
 import { presentEntry, presentHistory } from "./present.js";
 import { badRequest, noSuchEntry, notAllowed } from "./refusals.js";
 import { checkText } from "./service.js";
-import type { MemoryCall } from "./request.js";
-import { checkKind, type EntryKind, type MemoryEntry } from "./types.js";
+import { personOnly, type MemoryCall } from "./request.js";
+import { namedByPerson } from "./store-routes.js";
+import { checkKind, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 /**
- * The entry, when the caller may read it. One that is not there and one that is elsewhere answer the same; only the
- * second is recorded.
+ * The entry, when the caller may read it. One that is not there and one that is elsewhere answer the same. Both are
+ * recorded, and one that is not there leaves the same line as one in a closed store.
  */
-function reach({ access, service }: MemoryCall, id: string): MemoryEntry {
+function reach({ access, db, service }: MemoryCall, id: string): MemoryEntry {
   const store = service.storeOf(id);
-  if (store === null) throw noSuchEntry();
+  if (store === null || isStoreClosed(db, store)) throw noSuchEntry({ record: true, unnamed: true });
   if (!access.read.includes(store)) throw noSuchEntry({ record: true, entryId: id, store });
   return service.get({ stores: access.read, id });
 }
@@ -49,6 +50,15 @@ function editOf(input: Record<string, unknown>): { text?: string; kind?: EntryKi
   return { text: text as string | undefined, kind: kind as EntryKind | undefined, version: version(input) };
 }
 
+/**
+ * The entry after a change, as this caller is answered. It is read again so that a store it was moved out of is named
+ * to whoever may read it, and not only to whoever may change it.
+ */
+function answerEntry(call: MemoryCall, entry: MemoryEntry): void {
+  const stores: StoreId[] = [...new Set([...call.access.read, entry.store])];
+  json(call.res, { entry: presentEntry(call.presenting, call.service.get({ stores, id: entry.id })) });
+}
+
 /** A change to an entry the caller may read and change. Only a person's passes the pin (plan M12). */
 function changeOf(call: MemoryCall): { stores: MemoryCall["access"]["change"]; id: string; by: MemoryCall["access"]["by"]; allowPinned: boolean } {
   mustChange(call, reach(call, call.id));
@@ -57,20 +67,53 @@ function changeOf(call: MemoryCall): { stores: MemoryCall["access"]["change"]; i
 
 export function editEntry(call: MemoryCall): void {
   const asked = editOf(call.input);
-  const entry = call.service.edit({ ...changeOf(call), ...asked });
-  json(call.res, { entry: presentEntry(call.presenting, entry) });
+  answerEntry(call, call.service.edit({ ...changeOf(call), ...asked }));
 }
 
 export function archiveEntry(call: MemoryCall): void {
   const at = version(call.input);
-  const entry = call.service.archive({ ...changeOf(call), version: at });
-  json(call.res, { entry: presentEntry(call.presenting, entry) });
+  answerEntry(call, call.service.archive({ ...changeOf(call), version: at }));
 }
 
 export function restoreEntry(call: MemoryCall): void {
   const at = version(call.input);
   const found = reach(call, call.id);
   if (call.caller.kind === "session") throw notAllowed("Only a person may restore an entry.", { entryId: found.id });
-  const entry = call.service.restore({ ...changeOf(call), version: at });
-  json(call.res, { entry: presentEntry(call.presenting, entry) });
+  answerEntry(call, call.service.restore({ ...changeOf(call), version: at }));
+}
+
+export function pinEntry(call: MemoryCall): void {
+  const { pinned } = call.input;
+  if (typeof pinned !== "boolean") throw badRequest("pinned must be true or false");
+  const found = reach(call, call.id);
+  personOnly(call, "Only a person may pin an entry.", { entryId: found.id });
+  mustChange(call, found);
+  if (pinned && found.archivedAt !== null) throw notAllowed("Restore this entry before pinning it.", { entryId: found.id, store: found.store });
+  answerEntry(call, call.service.pin({ stores: call.access.change, id: call.id, pinned, by: call.access.by }));
+}
+
+export function moveEntry(call: MemoryCall): void {
+  const at = version(call.input);
+  const { store } = call.input;
+  if (typeof store !== "string" || store.trim() === "") throw badRequest("store is required");
+  const found = reach(call, call.id);
+  const userId = personOnly(call, "Only a person may move an entry.", { entryId: found.id });
+  mustChange(call, found);
+  const to = namedByPerson(call, userId, store);
+  // The right to change both stores is settled above; `read` lets the answer name where the entry has been.
+  const stores = [...new Set([...call.access.read, to])];
+  answerEntry(call, call.service.move({ stores, id: call.id, version: at, to, by: call.access.by }));
+}
+
+/** Deleting for good is the operator's where the store is the company's or an open board's (FR-047). */
+export function deleteEntry(call: MemoryCall): void {
+  const at = version(call.input);
+  if (call.input.confirm !== true) throw badRequest("confirm must be true");
+  const found = reach(call, call.id);
+  const userId = personOnly(call, "Only a person may delete an entry.", { entryId: found.id });
+  if (!entryCan(personStoreRole(call.db, userId, found.store), true).delete) {
+    throw notAllowed("You may not delete this entry for good.", { entryId: found.id, store: found.store });
+  }
+  call.service.remove({ stores: [found.store], id: call.id, version: at, by: call.access.by });
+  json(call.res, { deleted: true });
 }
