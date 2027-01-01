@@ -26,7 +26,7 @@ const fireEvent = (type: string, init: MouseEventInit = {}) => {
 beforeEach(() => {
   vi.stubGlobal("PointerEvent", FakePointerEvent)
   button = document.body.appendChild(document.createElement("button"))
-  button.addEventListener("pointerdown", seen as EventListener)
+  button.addEventListener("pointerdown", seen)
   stop = restorePressAfterDrag()
 })
 afterEach(() => {
