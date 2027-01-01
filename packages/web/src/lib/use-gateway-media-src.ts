@@ -53,6 +53,11 @@ function transportPath(url: string | undefined): string | undefined {
   return gatewayFileRef(url) ? sameOriginPath(url) ?? undefined : undefined
 }
 
+/** Whether `url` has to be fetched and handed over as a blob, so a caller can put that off until the bytes are wanted. */
+export function loadsThroughTransport(url: string): boolean {
+  return transportPath(url) !== undefined
+}
+
 export interface GatewayMediaSrc {
   /** What to give `<img src>` / `<a href>`; undefined while a native fetch is in flight. */
   src: string | undefined
@@ -73,10 +78,11 @@ export function newTabHref(url: string, media: GatewayMediaSrc): string | undefi
   return `${url}${url.includes("?") ? "&" : "?"}inline=1`
 }
 
-export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
+/** `attempt` is raised by a caller to fetch a url that failed once more. */
+export function useGatewayMediaSrc(url: string | undefined, attempt = 0): GatewayMediaSrc {
   const path = transportPath(url)
   const viaTransport = path !== undefined
-  const [state, setState] = useState<{ url?: string; src?: string; failed: boolean }>({ failed: false })
+  const [state, setState] = useState<{ url?: string; attempt?: number; src?: string; failed: boolean }>({ failed: false })
 
   useEffect(() => {
     if (!path || !url) return
@@ -86,7 +92,7 @@ export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
     const publish = (blob: Blob) => {
       objectUrl = URL.createObjectURL(blob)
       if (cancelled) URL.revokeObjectURL(objectUrl)
-      else setState({ url, src: objectUrl, failed: false })
+      else setState({ url, attempt, src: objectUrl, failed: false })
     }
     const cached = blobCache.get(key)
     if (cached) {
@@ -99,7 +105,7 @@ export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
           remember(key, blob)
           publish(blob)
         })
-        .catch(() => { if (!cancelled) setState({ url, failed: true }) })
+        .catch(() => { if (!cancelled) setState({ url, attempt, failed: true }) })
     }
     return () => {
       cancelled = true
@@ -108,9 +114,9 @@ export function useGatewayMediaSrc(url: string | undefined): GatewayMediaSrc {
       // blob URL back if this url returns before the next fetch lands.
       setState({ failed: false })
     }
-  }, [url, path])
+  }, [url, path, attempt])
 
   if (!viaTransport) return { src: url, failed: false }
-  // A result belongs to the url it was fetched for; until the new one lands there is no src.
-  return state.url === url ? { src: state.src, failed: state.failed } : { src: undefined, failed: false }
+  // A result belongs to the url and attempt it was fetched for; until the new one lands there is no src.
+  return state.url === url && state.attempt === attempt ? { src: state.src, failed: state.failed } : { src: undefined, failed: false }
 }

@@ -18,6 +18,7 @@ import { calendarEnabledRead } from "@/routes/todos/task-page/schedule/use-calen
 import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
+import { LiveCallHost } from "@/components/voice/live-call-bar"
 import { AskHost } from "@/components/ask-host"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
@@ -82,6 +83,8 @@ function OperatorProviders({ children }: { children: ReactNode }) {
               time a frame can route into it. */}
           <Notices />
           <AskHost />
+          {/* Here rather than in a page: a voice call carries on as the reader moves about. */}
+          <LiveCallHost />
           <CascadeCloseHost />
           <PrivateBoardMoveHost />
           <PageHostBridge />

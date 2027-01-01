@@ -16,7 +16,7 @@ On a computer the filters are a row above the board. On a phone they are behind 
 - Values in one filter add up: two agents ticked shows the work of both.
 - Different filters narrow each other: an agent and a label shows that agent's Todos with that label.
 - To leave something out, open the filter and switch it from **is** to **is not**.
-- To find Todos with nothing set, use **No agent**, **No person**, **No label** or **Backlog (no sprint)**.
+- To find Todos with nothing set, use **No agent**, **No person**, **No label** or **No sprint**.
 
 **Clear all** removes every filter. The line under the board's name says how many Todos are showing.
 

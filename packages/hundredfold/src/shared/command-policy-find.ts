@@ -171,7 +171,8 @@ type Outcomes = ReadonlySet<number>;
 interface Trial {
   path: string;
   directory: boolean;
-  matches: (pattern: string, name: string) => boolean;
+  /** Whether the pattern holds of the name, or undefined where that cannot be told. */
+  matches: (pattern: string, name: string) => boolean | undefined;
   opens: (run: readonly string[]) => boolean;
 }
 
@@ -214,7 +215,7 @@ function primaryOutcomes(primary: FindPrimary, trial: Trial): Outcomes {
 function plainOutcomes(primary: Exclude<FindPrimary, { is: "run" | "group" }>, trial: Trial): number[] {
   switch (primary.is) {
     case "name":
-      return [nameHolds(primary, trial) ? HOLDS : 0];
+      return nameOutcomes(primary, trial);
     case "type":
       return [primary.types.includes(trial.directory ? "d" : "f") ? HOLDS : 0];
     case "delete":
@@ -228,19 +229,21 @@ function plainOutcomes(primary: Exclude<FindPrimary, { is: "run" | "group" }>, t
   }
 }
 
-function nameHolds(test: Extract<FindPrimary, { is: "name" }>, { path, matches }: Trial): boolean {
+function nameOutcomes(test: Extract<FindPrimary, { is: "name" }>, { path, matches }: Trial): number[] {
   const name = test.wholePath ? path : path.replace(/^.*\//, "");
   // `*` matches a `/` in these patterns, so it is made an ordinary character.
   const [pattern, text] = [test.pattern, name].map((part) => part.replaceAll("/", "\u0001"));
-  return test.ignoreCase ? matches(pattern!.toLowerCase(), text!.toLowerCase()) : matches(pattern!, text!);
+  const holds = test.ignoreCase ? matches(pattern!.toLowerCase(), text!.toLowerCase()) : matches(pattern!, text!);
+  return holds === undefined ? [HOLDS, 0] : [holds ? HOLDS : 0];
 }
 
 /**
  * Whether `find` can open the regular file it would print as `printed`, `depth`
  * levels below where it starts: no directory on the way is surely pruned, and an
- * action that `opens` accepts can be reached for the file itself.
+ * action that `opens` accepts can be reached for the file itself. With `directory`,
+ * what is tried there is a directory.
  */
-export function findOpens(find: FindCommand, printed: string, depth: number, trialOf: Pick<Trial, "matches" | "opens">): boolean {
+export function findOpens(find: FindCommand, printed: string, depth: number, trialOf: Pick<Trial, "matches" | "opens"> & { directory?: boolean }): boolean {
   if (depth > find.maxDepth || depth < find.minDepth) return false;
   const parts = printed.split("/");
   const outcomes = (path: string, directory: boolean) => [...listOutcomes(find.expression, { ...trialOf, path, directory })];
@@ -248,5 +251,12 @@ export function findOpens(find: FindCommand, printed: string, depth: number, tri
   for (let level = Math.max(find.minDepth, 0, depth - parts.length + 1); !find.depthFirst && level < depth; level++) {
     if (outcomes(parts.slice(0, parts.length - depth + level).join("/"), true).every((outcome) => outcome & PRUNES)) return false;
   }
-  return outcomes(printed, false).some((outcome) => outcome & OPENS);
+  return outcomes(printed, trialOf.directory ?? false).some((outcome) => outcome & OPENS);
+}
+
+/** The command lines `find` can reach for what it would print as `printed` (see {@link findOpens}). */
+export function runsReached(find: FindCommand, printed: string, depth: number, directory: boolean, matches: Trial["matches"]): string[][] {
+  const reached = new Set<string[]>();
+  findOpens(find, printed, depth, { matches, directory, opens: (run) => (reached.add(run as string[]), false) });
+  return [...reached];
 }

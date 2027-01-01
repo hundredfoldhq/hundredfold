@@ -2,7 +2,7 @@ import path from "node:path";
 import { isUnderRoot, LEGACY_REMOTE_STAGE_DIR_NAME, REMOTE_STAGE_DIR_NAME } from "./remote-target.js";
 import { nameAliases } from "./codename.js";
 import { grantRunIn, pastKeywords } from "../work-grants/grant-line.js";
-import { findOpens, readFind, selectsByName } from "./command-policy-find.js";
+import { findOpens, readFind, runsReached, selectsByName, type FindCommand } from "./command-policy-find.js";
 import { withoutHeredocs } from "./command-policy-heredoc.js";
 import { sshLocalPart, type SshLocalPart } from "./command-policy-ssh.js";
 
@@ -504,8 +504,8 @@ function shellOptionValues(option: string): number {
   return option.match(/[oO]/g)?.length ?? 0;
 }
 
-/** The script a shell's arguments give it with `-c`: its first word that is not an option. */
-function commandString(args: readonly string[]): string | undefined {
+/** Where the script a shell's arguments give it with `-c` is: the first word that is not an option. */
+function commandStringAt(args: readonly string[]): number | undefined {
   let wanted = false;
   let i = 0;
   for (; i < args.length; i++) {
@@ -518,7 +518,13 @@ function commandString(args: readonly string[]): string | undefined {
     wanted ||= /^-[^-]*c/.test(arg);
     i += shellOptionValues(arg);
   }
-  return wanted ? unquoted(args[i] ?? "") : undefined;
+  return wanted && i < args.length ? i : undefined;
+}
+
+/** That script, unquoted. */
+function commandString(args: readonly string[]): string | undefined {
+  const at = commandStringAt(args);
+  return at === undefined ? undefined : unquoted(args[at]!);
 }
 
 /** The text of each here-string (`<<< '…'`) among `words`. */
@@ -558,8 +564,188 @@ function findCommands(words: readonly string[]): string[][] {
   return commands;
 }
 
+/** Stands for the name of anything below a `find`'s starting point: no literal matches it, nor a run of `?` anyone would write. */
+const ANY_NAME = "\u0002".repeat(64);
+/** How many of a `find`'s protected starting points are looked at, and how far below them a `-mindepth` is followed. */
+const MAX_FIND_STARTS = 8;
+const MAX_FIND_DEPTH = 8;
+/**
+ * How much may be spent on trying the tests of one command's `find`s, in characters of a test times characters of a path
+ * it is tried on: enough for over a hundred everyday ones, and well under a second of the hook handler's time.
+ */
+const MAX_FIND_WORK = 20_000_000;
+/** How many characters of the command lines `find`s run may be judged again with what is found in place of `{}`. */
+const MAX_FIND_TEXT = 2_000_000;
+
+/** What is left of {@link MAX_FIND_WORK} and {@link MAX_FIND_TEXT} for one command: all its readings, scripts and grants. */
+interface FindBudget {
+  work: number;
+  text: number;
+}
+
+/** How a command is being judged as destructive. */
+interface Judging {
+  /** Whether `$'…'` strings are being read as bash reads them. */
+  ansi: boolean;
+  finds: FindBudget;
+}
+
+/** What stands for what is found in a command line of a `find`, as written. */
+const FOUND = /\\?\{\\?\}/;
+
+/** Something a `find` may come to from one of its starting points: how it prints it, and what a remove of it amounts to. */
+interface Found {
+  printed: string;
+  depth: number;
+  directory: boolean;
+  standsFor: string;
+}
+
+/** The lookbehind starts a match only at the head of a run of slashes, which keeps a long run linear. */
+const withoutEndingSlashes = (path: string): string => path.replace(/(?<!\/)\/+$/, "");
+
+/** The starting point itself, and any file or directory below it, hidden or not. */
+function foundFrom(start: string, minDepth: number): Found[] {
+  const top = withoutEndingSlashes(start);
+  const depth = Math.min(Math.max(minDepth || 1, 1), MAX_FIND_DEPTH);
+  const below = `${top}${"/x".repeat(depth - 1)}`;
+  const self = { printed: top || "/", depth: 0, directory: true, standsFor: top || "/" };
+  return [self, ...[true, false].flatMap((directory) => [
+    { printed: `${below}/${ANY_NAME}`, depth, directory, standsFor: `${top}/*` },
+    { printed: `${below}/.${ANY_NAME}`, depth, directory, standsFor: `${top}/.*` },
+  ])];
+}
+
+/** A `find`'s starting points that no remove may take whole, or take everything from. */
+function protectedStarts(find: FindCommand): string[] {
+  const starts = [...new Set(find.starts.map(unquoted))];
+  return starts.filter((start) => isProtectedRemovalTarget(start) || isProtectedRemovalTarget(`${withoutEndingSlashes(start)}/*`)).slice(0, MAX_FIND_STARTS);
+}
+
+/** `word` with each `$HOME` and `${HOME…}` in it written `~`. */
+function withPlainHome(word: string): string {
+  // Only what a `}` still follows is searched for `${HOME…}`: each one unclosed would be read to the end of the word.
+  const closed = word.lastIndexOf("}") + 1;
+  const braced = word.slice(0, closed).replace(/\$\{HOME(?:[^A-Za-z0-9_}][^}]*)?\}/g, "~");
+  return (braced + word.slice(closed)).replace(/\$HOME(?![A-Za-z0-9_])/g, "~");
+}
+
+/** A `find`'s arguments with the home written one way, and without the `--` that may stand before its starting points. */
+function findArguments(words: readonly string[]): string[] {
+  const args = words.slice(1).map(withPlainHome);
+  const first = args.findIndex((word) => !/^-(?:[HLP]|O\d*)$/.test(word));
+  return args.filter((word, i) => i !== first || word !== "--");
+}
+
+/** What a path or a pattern for one starts from, as `find`'s tests compare them (`\u0001` is `/`): a home, the root, or neither. */
+const startsFrom = (text: string): string | undefined => /^[~\u0001]/.exec(text)?.[0];
+
+/**
+ * Whether a `find` test's pattern holds of a name. Where a home is, is not known here, so a `-path` written from the root
+ * may or may not hold of a path written from a home, and the other way round.
+ */
+function matchesFromStart(written: string, name: string): boolean | undefined {
+  // An escaped character stands for itself. No name tried here has one of a pattern's own, so an escaped one matches nothing.
+  const pattern = written.replace(/\\([\s\S])/g, (_escape, char: string) => (/[*?[\]\\]/.test(char) ? "\u0003" : char));
+  // A `]` that comes first in a class is one of its characters, which the matcher does not know.
+  if (/\[[!^]?\]/.test(pattern)) return undefined;
+  // `find` takes a brace as itself, and nothing tried here has one in its name. In a class it may be what is not to match.
+  const brace = pattern.indexOf("{");
+  if (brace >= 0) return pattern.lastIndexOf("[", brace) >= 0 ? undefined : false;
+  const [from, at] = [startsFrom(pattern), startsFrom(name)];
+  return from && at && from !== at ? undefined : expandsTo(pattern, name);
+}
+
+/**
+ * The command lines a `find` runs on a protected starting point, or on all that is in it, with that in place of `{}`:
+ * `find ~ -exec rm -rf {} +` removes `~`. A name test that not every name passes leaves out what is below, as the
+ * remove is then of what it picks. Judged by the destructive rules as well as the command lines as written, so only those
+ * that may destroy what they are given are of interest: what is found makes no other one to refuse.
+ */
+function findRunsFromStarts(words: readonly string[], budget: FindBudget): string[][] {
+  if (!/^g?find$/.test(commandName(words[0] ?? "")) || !words.some((word) => word.includes("{"))) return [];
+  const args = findArguments(words);
+  const find = readFind(args);
+  const runs = runsOnFound(find);
+  if (runs.size === 0) return [];
+  // Deeper than is followed, what is found is taken as at the deepest place that is.
+  if (find.minDepth > MAX_FIND_DEPTH) find.minDepth = MAX_FIND_DEPTH;
+  const all = protectedStarts(find).flatMap((start) => foundFrom(start, find.minDepth));
+  const tried = affordsTrying(budget, testsLength(args, find), all);
+  const lines: string[][] = [];
+  for (const found of all) {
+    const reached = tried ? runsReached(find, found.printed, found.depth, found.directory, matchesFromStart) : find.runs;
+    for (const run of new Set(reached.map((words) => runs.get(words)))) if (run) addRunOn(lines, run, found.standsFor, budget);
+  }
+  return lines;
+}
+
+/** How long `words` are, with a space after each. */
+const wordsLength = (words: readonly string[]): number => words.reduce((total, word) => total + word.length + 1, 0);
+
+/** How long the words of a `find` are that are neither its starting points nor the commands it runs. */
+function testsLength(args: readonly string[], find: FindCommand): number {
+  return wordsLength(args) - wordsLength(find.starts) - find.runs.reduce((total, run) => total + wordsLength(run), 0);
+}
+
+/** Whether there is work left to try tests of this length on all that is `found`, each with the directories on the way to it. */
+function affordsTrying(budget: FindBudget, tests: number, all: readonly Found[]): boolean {
+  const work = all.reduce((total, { printed, depth }) => total + tests * printed.length * (depth + 1), 0);
+  if (work > budget.work) return false;
+  budget.work -= work;
+  return true;
+}
+
+/** A command line of a `find` that is judged with what is found in place of its `{}`, and what it was judged with already. */
+interface FoundRun {
+  words: readonly string[];
+  length: number;
+  /** How many `{}` it has. */
+  places: number;
+  judgedWith: Set<string>;
+}
+
+/** Those of the command lines a `find` has, by its words there. Ones of the same text share an entry, so each is judged once. */
+function runsOnFound(find: FindCommand): Map<readonly string[], FoundRun> {
+  const byText = new Map<string, FoundRun>();
+  const runs = new Map<readonly string[], FoundRun>();
+  for (const run of find.runs) {
+    // A `find` run by a `find` is read on its own, so a command line stops where the next one starts.
+    const nested = run.findIndex((word) => FIND_EXEC.test(unquoted(word)));
+    const words = nested < 0 ? run : run.slice(0, nested);
+    // Without a `{}` it is judged as written.
+    if (!words.some((word) => FOUND.test(word)) || !mayDestroy(words)) continue;
+    const text = words.join(" ");
+    const known = byText.get(text) ?? { words, length: text.length, places: text.split(FOUND).length - 1, judgedWith: new Set() };
+    byText.set(text, known);
+    runs.set(run, known);
+  }
+  return runs;
+}
+
+/**
+ * Adds to `lines` the command line `run` with `found` in place of `{}`, unless it is there already. One too long to judge
+ * again is taken to remove what is found.
+ */
+function addRunOn(lines: string[][], { words, length, places, judgedWith }: FoundRun, found: string, budget: FindBudget): void {
+  if (judgedWith.has(found)) return;
+  judgedWith.add(found);
+  // Measured before it is filled: a long path in many places would use up the memory, which nothing can catch.
+  const line = length + places * found.length > budget.text ? ["rm", "-r", found] : words.map((word) => word.split(FOUND).join(found));
+  budget.text -= wordsLength(line);
+  lines.push(line);
+}
+
+/** Whether a command line may be or hold one that is refused for what it is given (`rm`, `dd`), however its words are quoted. */
+const mayDestroy = (run: readonly string[]): boolean => run.some((word) => MAY_HOLD_ANSI_STRING.test(word) || /rm|dd/i.test(word.replace(/['"\\\n]/g, "")));
+
+/** The command lines the destructive rules judge for a `find`. */
+function destructiveRuns(words: readonly string[], judging: Judging): string[][] {
+  return findCommands(words).concat(findRunsFromStarts(words, judging.finds));
+}
+
 /** The scripts one command hands to a shell as text, to be judged as if typed, and the command lines it runs itself. */
-function handedScripts(commandLine: readonly string[]): { scripts: string[]; runs: string[][]; elevated: boolean } {
+function handedScripts(commandLine: readonly string[], judging: Judging): { scripts: string[]; runs: string[][]; elevated: boolean } {
   const stripped = stripCommandPrefix(commandLine);
   const granted = pastGrants(stripped.words);
   const { words } = granted;
@@ -572,11 +758,11 @@ function handedScripts(commandLine: readonly string[]): { scripts: string[]; run
   else if (SHELLS.has(name)) scripts = scripts.concat(commandString(args) ?? "", hereStrings(commandLine));
   // A `--shell` line reads the grant's own stdin, so a shell in it is given each here-string.
   if (granted.shellLine) scripts = scripts.concat(hereStrings(commandLine));
-  return { scripts: scripts.filter(Boolean), runs: findCommands(words), elevated: stripped.elevated || granted.elevated };
+  return { scripts: scripts.filter(Boolean), runs: destructiveRuns(words, judging), elevated: stripped.elevated || granted.elevated };
 }
 
 /** The reason one command (its words) is refused as destructive, if it is. */
-function refusedCommandReason(commandLine: readonly string[], elevatedOutside: boolean): string | undefined {
+function refusedCommandReason(commandLine: readonly string[], elevatedOutside: boolean, judging: Judging): string | undefined {
   const stripped = stripCommandPrefix(commandLine);
   const { words, elevated } = pastGrants(stripped.words);
   if (words.length === 0) return undefined;
@@ -586,44 +772,44 @@ function refusedCommandReason(commandLine: readonly string[], elevatedOutside: b
   const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), sudo) : undefined;
   if (reason) return reason;
   if (DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" "))) return DISK_REFUSAL;
-  return refusedRunReason(findCommands(words), sudo);
+  return refusedRunReason(destructiveRuns(words, judging), sudo, judging);
 }
 
 /** The reason one of the command lines a `find` runs is refused, if one is. */
-function refusedRunReason(runs: readonly string[][], elevated: boolean): string | undefined {
+function refusedRunReason(runs: readonly string[][], elevated: boolean, judging: Judging): string | undefined {
   for (const run of runs) {
-    const reason = refusedCommandReason(run, elevated);
+    const reason = refusedCommandReason(run, elevated, judging);
     if (reason) return reason;
   }
   return undefined;
 }
 
 /** The reason a command of this one script is refused; what the script hands on to a shell is added to `inner`. */
-function scriptReason(script: string, elevated: boolean, inner: Map<string, boolean>, ansi: boolean): string | undefined {
+function scriptReason(script: string, elevated: boolean, inner: Map<string, boolean>, judging: Judging): string | undefined {
   const { commands, segments, substitutions } = destructiveReadings(script);
   for (const body of substitutions) handOn(inner, body, elevated);
   for (const command of commands) {
-    const reason = refusedCommandReason(command, elevated);
+    const reason = refusedCommandReason(command, elevated, judging);
     if (reason) return reason;
   }
   for (const segment of segments) {
-    const reason = segmentReason(segment, elevated, inner, ansi);
+    const reason = segmentReason(segment, elevated, inner, judging);
     if (reason) return reason;
   }
   return undefined;
 }
 
 /** {@link scriptReason} for one command as written: the scripts it hands on, and, rewritten on its own, the command itself. */
-function segmentReason(segment: string, elevated: boolean, inner: Map<string, boolean>, ansi: boolean): string | undefined {
-  const [written, ...rewritten] = quotingReadings(segment, ansi);
-  addHandedScripts(commandWords(written!, true), elevated, inner);
+function segmentReason(segment: string, elevated: boolean, inner: Map<string, boolean>, judging: Judging): string | undefined {
+  const [written, ...rewritten] = quotingReadings(segment, judging.ansi);
+  addHandedScripts(commandWords(written!, true), elevated, inner, judging);
   // The segment as written is among the commands already judged; a rewriting of it is not (`"$(rm -rf $'\x2f')"`). It
   // is split again: a separator that a misread quote had swallowed may stand outside quotes now.
   for (const command of new Set(rewritten.flatMap(quotedCommandSegments))) {
     const words = commandWords(command, true);
-    const reason = refusedCommandReason(words, elevated);
+    const reason = refusedCommandReason(words, elevated, judging);
     if (reason) return reason;
-    addHandedScripts(words, elevated, inner);
+    addHandedScripts(words, elevated, inner, judging);
   }
   return undefined;
 }
@@ -634,10 +820,10 @@ function handOn(inner: Map<string, boolean>, script: string, elevated: boolean):
 }
 
 /** Adds the scripts one command hands to a shell, or one it runs does, to `inner`. */
-function addHandedScripts(words: readonly string[], elevatedOutside: boolean, inner: Map<string, boolean>): void {
-  const { scripts, runs, elevated } = handedScripts(words);
+function addHandedScripts(words: readonly string[], elevatedOutside: boolean, inner: Map<string, boolean>, judging: Judging): void {
+  const { scripts, runs, elevated } = handedScripts(words, judging);
   for (const script of scripts) handOn(inner, script, elevatedOutside || elevated);
-  for (const run of runs) addHandedScripts(run, elevatedOutside || elevated, inner);
+  for (const run of runs) addHandedScripts(run, elevatedOutside || elevated, inner, judging);
 }
 
 /** The escapes bash removes from a backtick substitution, and those it removes from one inside double quotes. */
@@ -680,14 +866,14 @@ function substitutedScripts(text: string): string[] {
  * `eval`…), {@link MAX_SCRIPT_DEPTH} deep. Each script is judged once however
  * many readings find it, which keeps nesting from multiplying the work.
  */
-function destructiveCommandReason(text: string, ansi: boolean): string | undefined {
+function destructiveCommandReason(text: string, judging: Judging): string | undefined {
   // Each script with whether it runs under `sudo`.
   let pending = new Map([[text, false]]);
   for (let depth = 0; depth <= MAX_SCRIPT_DEPTH && pending.size > 0; depth++) {
     const inner = new Map<string, boolean>();
-    const readings = [...pending].flatMap(([script, elevated]) => quotingReadings(script, ansi).map((reading) => [reading, elevated] as const));
+    const readings = [...pending].flatMap(([script, elevated]) => quotingReadings(script, judging.ansi).map((reading) => [reading, elevated] as const));
     for (const [script, elevated] of readings) {
-      const reason = scriptReason(script, elevated, inner, ansi);
+      const reason = scriptReason(script, elevated, inner, judging);
       if (reason) return reason;
     }
     pending = inner;
@@ -1036,13 +1222,20 @@ function placedPath(raw: string, roots: DatabaseRoots): string {
   return normalizeRemotePath(raw.replace(HOME_VARIABLE, () => roots.stagedHome), roots.remoteHome);
 }
 
-/** Where one piece of a pattern, matched at `start` of `name`, can end. Nothing but a literal matches a `/`. */
-function pieceEnds(piece: string, name: string, start: number): number[] {
-  if (piece.startsWith("*")) {
-    const slash = name.indexOf("/", start);
-    const last = slash < 0 ? name.length : slash;
-    return Array.from({ length: last - start + 1 }, (_, i) => start + i);
+/** Where a `*` matched at each of `starts` can end: anywhere up to the next `/`. Each offset is passed once, however many starts lead to it. */
+function starEnds(name: string, starts: ReadonlySet<number>): ReadonlySet<number> {
+  const ends = new Set<number>();
+  for (const start of starts) {
+    for (let at = start; !ends.has(at); at++) {
+      ends.add(at);
+      if (at === name.length || name[at] === "/") break;
+    }
   }
+  return ends;
+}
+
+/** Where one other piece of a pattern, matched at `start` of `name`, can end. Nothing but a literal matches a `/`. */
+function pieceEnds(piece: string, name: string, start: number): number[] {
   if (piece === "?" || /^\[./.test(piece)) return start < name.length && name[start] !== "/" ? [start + 1] : [];
   return name.startsWith(piece, start) ? [start + piece.length] : [];
 }
@@ -1059,10 +1252,9 @@ function globOffsets(glob: string, name: string, starts: ReadonlySet<number>): R
     if (offsets.size === 0) break;
     const from = offsets;
     const pattern = group?.includes("..") ? "*" : piece; // `{a..c}` is a range of unknown width.
-    const ends = group?.includes(",")
-      ? group.split(",").flatMap((choice) => [...globOffsets(choice, name, from)])
-      : [...from].flatMap((start) => pieceEnds(pattern, name, start));
-    offsets = new Set(ends);
+    if (group?.includes(",")) offsets = new Set(group.split(",").flatMap((choice) => [...globOffsets(choice, name, from)]));
+    else if (pattern.startsWith("*")) offsets = starEnds(name, from);
+    else offsets = new Set([...from].flatMap((start) => pieceEnds(pattern, name, start)));
   }
   return offsets;
 }
@@ -1474,11 +1666,31 @@ function shellScripts(segment: string, roots: DatabaseRoots): string[] {
       roots.differs.found = true;
       return roots.exact ? [evalScript(withoutRedirections(words.slice(1)))] : [];
     }
-    if (!SHELLS.has(name)) return [];
-    const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
-    const script = option < 0 ? undefined : words[option + 1];
-    return script ? scriptReadings(script, roots) : [];
+    // Followed by the exact pass alone, as `eval` is: the loose one may hand on text with an outer script's quoting
+    // still in it, in which an `ssh` query passes for a local open.
+    if (name === "su") return exactScripts(suScript(withoutRedirections(words.slice(1))), roots);
+    return SHELLS.has(name) ? shellsOwnScripts(words, roots) : [];
   });
+}
+
+/** `script`, already unquoted, for the exact pass, which this makes sure is taken. */
+function exactScripts(script: string | undefined, roots: DatabaseRoots): string[] {
+  if (!script) return [];
+  roots.differs.found = true;
+  return roots.exact ? [script] : [];
+}
+
+/**
+ * The readings of a shell's script: the word after `-c`, and, where the shell takes another one (`bash -c -e '…'`,
+ * `bash -ce '…'`), that one too.
+ */
+function shellsOwnScripts(words: readonly string[], roots: DatabaseRoots): string[] {
+  const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
+  const after = option < 0 ? undefined : words[option + 1];
+  const at = commandStringAt(words.slice(1));
+  const taken = at === undefined ? undefined : words[at + 1];
+  const readings = after ? scriptReadings(after, roots) : [];
+  return taken && taken !== after ? readings.concat(exactScripts(unquoted(taken), roots)) : readings;
 }
 
 /**
@@ -1776,8 +1988,9 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
 }
 
 /** The reason one command is refused, any grant in it aside. With `ansi`, its `$'…'` strings are read as bash reads them. */
-function refusalReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
-  const destructive = destructiveCommandReason(text, ansi);
+function refusalReason(text: string, opts: CommandPolicyOptions | undefined, judging: Judging): string | undefined {
+  const { ansi } = judging;
+  const destructive = destructiveCommandReason(text, judging);
   if (destructive) return destructive;
   if (quotingReadings(text, ansi).some((read) => SECRET_PATH.test(read) && EXFIL.test(read))) return "Refusing command that appears to exfiltrate secret files";
   return remoteDatabaseReason(text, opts, ansi) ?? remoteContainmentReason(ansi ? withPlainStrings(text) : text, opts);
@@ -1789,15 +2002,15 @@ function refusalReason(text: string, opts: CommandPolicyOptions | undefined, ans
  * is judged once at a depth however many readings find it, which keeps nesting
  * from multiplying the work.
  */
-function typedRefusalReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
+function typedRefusalReason(text: string, opts: CommandPolicyOptions | undefined, judging: Judging): string | undefined {
   let pending = new Set([text]);
   for (let depth = 0; pending.size > 0; depth++) {
     if (depth > MAX_GRANT_DEPTH) return GRANT_DEPTH_REFUSAL;
     const inner = new Set<string>();
     for (const command of pending) {
-      const reason = refusalReason(command, opts, ansi);
+      const reason = refusalReason(command, opts, judging);
       if (reason) return reason;
-      for (const granted of grantedCommands(command, ansi)) inner.add(granted.trim());
+      for (const granted of grantedCommands(command, judging.ansi)) inner.add(granted.trim());
     }
     inner.delete("");
     pending = inner;
@@ -1809,9 +2022,11 @@ export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptio
   const text = String(command ?? "").trim();
   // As written first, grants included, and only then with `$'…'` rewritten: the rewritings are longer and more work,
   // and nothing they do, a throw on a huge command included, can then undo a refusal of the text as written.
+  const finds = { work: MAX_FIND_WORK, text: MAX_FIND_TEXT };
+  const judged = (ansi: boolean) => typedRefusalReason(text, opts, { ansi, finds });
   let reason: string | undefined;
   try {
-    reason = typedRefusalReason(text, opts, false) ?? (MAY_HOLD_ANSI_STRING.test(text) ? typedRefusalReason(text, opts, true) : undefined);
+    reason = judged(false) ?? (MAY_HOLD_ANSI_STRING.test(text) ? judged(true) : undefined);
   } catch {
     // A scanner overflows on a huge enough command, and a caller that gets a throw may let the command run.
     reason = UNREADABLE_REFUSAL;
