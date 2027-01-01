@@ -174,6 +174,9 @@ function writeHome(port: number): void {
     // Sign-in is on, as it is by default: without it everybody on the machine is the operator.
     gateway: {
       port, host: "127.0.0.1",
+      // A Todo left quiet has its chat asked to carry on after a quarter of an hour, which the long run outlasts and would
+      // take for a change a write had made.
+      todoQuietWatch: { enabled: false },
       // So that the two files a phone reads, and the remote connector's door, answer something.
       appLinks: { ios: ["ABCDE12345.example.app"], android: [{ package: "example.app", sha256: [Array(32).fill("AA").join(":")] }] },
       remoteMcp: {
