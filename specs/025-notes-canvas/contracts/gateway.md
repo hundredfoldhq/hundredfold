@@ -11,7 +11,7 @@ remote connector.
 | `GET /api/human-notes` | person | own notes, and those shared with them |
 | `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
 | `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
-| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. The owner is also told who has it: `people` |
+| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app in that text, `{ width, height }`, in order, so that its box is drawn at its size (plan.md, P12). The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
 | `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
