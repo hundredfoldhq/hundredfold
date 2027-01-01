@@ -75,6 +75,7 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
 - A web link opens in a new tab that is told nothing of this one.
 - A press in the app is told to the guest, which raises it round the note's editor: menus close, the note's pane comes to the front, and
   the editor does not hear it.
+- Where the app has no more to scroll, a finger or a wheel over it scrolls the note.
 - The guest is told when the person begins to use the app and when they no longer do. The note's editor hears no keys in between.
 - **Escape** comes out of the app and is told to the guest: once where the app had no use for the key, and at the second press within a
   second whatever the app does with it. A dialog or popover of the browser's own closes first. It is not heard in a page inside the

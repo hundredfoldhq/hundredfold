@@ -26,6 +26,7 @@ import { textChange } from './text-change'
 import { placeNow, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
 import { useHeldStyles } from './styles/registry'
+import { TypedKeys } from './typed-keys'
 import { openWorkspace } from './workspace'
 
 export interface NoteEditorOptions {
@@ -98,6 +99,7 @@ function editorExtensions(mode: 'page' | 'edgeless', { dark, apps }: NoteEditorO
   return [
     ...viewExtensions.get(mode),
     DocModeExtension(modes),
+    TypedKeys,
     // The editor's own settings, all left as they are. Dragging a block by its handle fails without them.
     EditorSettingExtension({ setting$: signal({}) }),
     { setup: (di) => { if (apps) di.addImpl(NoteAppsIdentifier, () => apps) } },

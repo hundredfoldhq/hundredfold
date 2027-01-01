@@ -138,7 +138,8 @@ the help uses. On the canvas the same line is the first in More.
   in it that a note can hold; Small, Medium and Large, on the page; Move up and Move down, on the page;
   Remove from the note. Somebody who can only read the note has no More.
 - On the page the editor's own handle at the left moves it, which needs a mouse, or **Move up** and **Move down** do, a block
-  at a time. The right and lower edges and the corner resize it. The edges
+  at a time. The right and lower edges and the corner resize it. A finger
+  takes hold of the two grips, and scrolls anywhere else. The edges
   show a short grip when the pointer is over the app. On the canvas it is selected, moved and resized as a card is.
 - While it is in use it has a ring in the accent colour.
 

@@ -98,17 +98,11 @@
   outline: none;
 }
 
-/* Each edge is taken hold of a little to both sides of the line, and on a touch screen a little more. */
+/* Each edge is taken hold of a little to both sides of the line. */
 .human-note .note-app-edge {
   --reach: 6px;
   position: absolute;
   touch-action: none;
-}
-
-@media (pointer: coarse) {
-  .human-note .note-app-edge {
-    --reach: 12px;
-  }
 }
 
 .human-note .note-app-edge[data-edge='right'] {
@@ -133,6 +127,30 @@
   width: calc(10px + 2 * var(--reach));
   height: calc(10px + 2 * var(--reach));
   cursor: nwse-resize;
+}
+
+/* A finger takes hold of the two grips and nothing else, so that one scrolling past along an edge scrolls. */
+@media (pointer: coarse) {
+  .human-note .note-app-edge {
+    --reach: 14px;
+  }
+
+  .human-note .note-app-edge[data-edge='right'] {
+    top: calc(50% - 32px);
+    bottom: auto;
+    height: 64px;
+    touch-action: pan-y;
+  }
+
+  .human-note .note-app-edge[data-edge='bottom'] {
+    right: auto;
+    left: calc(50% - 32px);
+    width: 64px;
+  }
+
+  .human-note .note-app-edge[data-edge='corner'] {
+    display: none;
+  }
 }
 
 /* The grip. */

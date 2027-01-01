@@ -142,6 +142,40 @@ test('somebody else’s change to an app ends its use, and what is typed then go
   await context.close()
 })
 
+test('what is typed once an app is no longer in use is no shortcut of the dashboard’s', async ({ browser }) => {
+  for (const how of ['left', 'changed', 'taken out']) {
+    const { context, page, gateway, note, block, field, id, doc } = await noteWithApp(browser)
+    await field.click()
+    await page.keyboard.type('a')
+    await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+    if (how === 'left') await page.keyboard.press('Escape')
+    else if (how === 'changed') setProp(gateway, id, 'height', 340)
+    else takeOut(gateway, id)
+    await expect(note.locator('.note-app-room[data-in-use]')).toHaveCount(0)
+    const seen = async () => [doc(), page.url(), (await box(note)).width, await page.getByRole('dialog').count()]
+    const before = await seen()
+    await page.keyboard.type('mincsjk?/[]')
+    await page.waitForTimeout(400)
+    expect(await seen(), how).toEqual(before)
+    await context.close()
+  }
+})
+
+test('what is typed with a block selected is no shortcut of the dashboard’s', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  await standIn(page, { markdown: 'Above the line.\n\n---\n\nBelow the line.' })
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  await page.locator('affine-divider').click()
+  const before = page.url()
+  await page.keyboard.type('nim')
+  await page.waitForTimeout(400)
+  expect(page.url()).toBe(before)
+  // The keys the note has a use for are its own as before.
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('affine-divider')).toHaveCount(0)
+  await context.close()
+})
+
 test('an edge or the corner resizes it, sent as one change, and undone and done again as one', async ({ browser }) => {
   const { context, page, gateway, block, id } = await noteWithApp(browser)
   const size = () => [kept(gateway, id)!['prop:width'], kept(gateway, id)!['prop:height']]
@@ -166,6 +200,65 @@ test('an edge or the corner resizes it, sent as one change, and undone and done 
   await expect.poll(size).toEqual([240, 160])
   await drag(page, { x: now.x + 240, y: now.y + 80 }, { x: 560, y: 0 })
   await expect.poll(size).toEqual([0, 160])
+  await context.close()
+})
+
+test('a wheel over it scrolls the note, where the app has no more to scroll', async ({ browser }) => {
+  const { context, page, block } = await noteWithApp(browser, { markdown: Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of a long note.`).join('\n\n') })
+  const at = await box(block.locator('.note-app-place'))
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+  await page.mouse.wheel(0, 100)
+  await expect.poll(async () => (await box(block.locator('.note-app-place'))).y).toBeLessThan(at.y - 50)
+  await context.close()
+})
+
+test('an edge that is pressed and not moved changes nothing', async ({ browser }) => {
+  const { context, page, gateway, block } = await noteWithApp(browser)
+  let changes = 0
+  gateway.live.doc.on('update', () => { changes += 1 })
+  const room = await box(block.locator('.note-app-place'))
+  await page.mouse.click(room.x + room.width, room.y + 60)
+  await page.mouse.click(room.x + 200, room.y + room.height)
+  await page.waitForTimeout(300)
+  expect(changes).toBe(0)
+  await context.close()
+})
+
+test('a finger resizes it by its grips, and scrolls from everywhere else along its edges', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium lets a test move a finger')
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true })
+  await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
+  const page = await context.newPage()
+  await serveApps(page)
+  const gateway = await standIn(page, { markdown: Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of a long note.`).join('\n\n') })
+  const id = putApp(gateway, {}, 4)
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  const place = page.locator('.note-app-place')
+  await expect(page.locator('iframe[data-app-frame]')).toBeVisible()
+  const cdp = await context.newCDPSession(page)
+  const finger = async (from: { x: number; y: number }, by: { x: number; y: number }) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+    for (let part = 1; part <= 8; part += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (by.x * part) / 8, y: from.y + (by.y * part) / 8 }] })
+      await page.waitForTimeout(20)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(300)
+  }
+  const size = () => [kept(gateway, id)!['prop:width'], kept(gateway, id)!['prop:height']]
+  // Up the screen from the right edge, on its grip and off it, from the lower edge, from the corner, and from the app itself.
+  for (const [across, down] of [[1, 0.5], [1, 0.25], [0.2, 1], [1, 1], [0.5, 0.6]] as const) {
+    const at = await box(place)
+    await finger({ x: at.x + at.width * across - 2 * across, y: at.y + at.height * down - 2 * down }, { x: 0, y: -90 })
+    expect((await box(place)).y, `from ${across}, ${down}`).toBeLessThan(at.y - 40)
+    expect(size()).toEqual([0, 300])
+    await finger({ x: 20, y: 200 }, { x: 0, y: at.y - (await box(place)).y })
+  }
+  const at = await box(place)
+  await finger({ x: at.x + at.width / 2, y: at.y + at.height }, { x: 0, y: 60 })
+  await expect.poll(size).toEqual([0, 360])
+  await finger({ x: at.x + at.width - 1, y: at.y + 180 }, { x: -60, y: 0 })
+  await expect.poll(size).toEqual([Math.round(at.width - 60), 360])
   await context.close()
 })
 
