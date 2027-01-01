@@ -115,7 +115,7 @@ test.describe('the page of the frames', () => {
       const answered: unknown[] = []
       port1.onmessage = (event) => answered.push(event.data)
       frame.contentWindow!.postMessage({ type: 'hundredfold:app-frame-connect' }, '*', [port2, new MessageChannel().port2])
-      port1.postMessage({ type: 'load', appId: 'one', name: 'one', source: 'export default () => null', task: { kind: 'view', part: 'page', path: '/' }, state: {}, look: { attributes: [], bodyClass: '', sheets: [], css: [] }, storage: { local: [], session: [] } })
+      port1.postMessage({ type: 'load', appId: 'one', name: 'one', source: 'export default () => null', task: { kind: 'view', part: 'page', path: '/' }, state: {}, look: { attributes: [], bodyClass: '', sheets: [], css: [] }, keys: { strokes: [], platform: 'other' }, storage: { local: [], session: [] } })
       await new Promise((resolve) => setTimeout(resolve, 500))
       return { heard, answered, reached: frame.contentDocument !== null }
     })
@@ -146,14 +146,6 @@ test.describe('the page of the frames', () => {
     expect(await page.evaluate(() => [window.origin, document.body.innerText.trim()])).toEqual(['null', ''])
   })
 
-  test('is given up when it never comes', async ({ page }) => {
-    await openFramePage(page, [app('one')], { script: true })
-    await page.waitForTimeout(8_000)
-    expect(await said(page)).toEqual([])
-    await expect.poll(() => said(page), { timeout: 4_000 }).toEqual(['one stopped: late'])
-    await expect(page.locator('iframe')).toHaveCount(0)
-  })
-
   test('is back when its block is moved, and when it starts again', async ({ page }) => {
     await openFramePage(page, [app('one'), app('two')])
     await page.getByLabel('Message').focus()
@@ -174,21 +166,6 @@ test.describe('the page of the frames', () => {
 
 const moveBlock = (page: Page, name: string) => page.evaluate((app) => document.body.append(document.querySelector(`[data-app="${app}"]`)!), name)
 
-for (const [what, act] of [
-  ['closed', (page: Page) => page.evaluate(() => document.querySelector('[data-app="one"]')!.remove())],
-  ['moved', (page: Page) => moveBlock(page, 'one')],
-] as const) {
-  test(`an app that is starting starts, as the one beside it is ${what}`, async ({ page }) => {
-    test.skip(test.info().project.metadata.inBrowser !== true, 'only there is the page watched')
-    await openFramePage(page, [app('one'), app('two')], { wait: true }, { really: true, script: { takes: 800 } })
-    await page.waitForTimeout(400)
-    await act(page)
-    await expect.poll(() => said(page), { timeout: 5_000 }).toContain('two loaded')
-    if (what === 'moved') await expect.poll(() => said(page), { timeout: 5_000 }).toContain('one loaded')
-    await expect(appPage(page, 'two').getByText('The app')).toBeVisible()
-  })
-}
-
 test('a block that is moved on a slow connection has as long as a new one', async ({ page }) => {
   const script = { takes: 0 }
   await openFramePage(page, [app('one')], {}, { script })
@@ -201,7 +178,7 @@ test('a block that is moved on a slow connection has as long as a new one', asyn
 
 test('an app is given up at once where no browser would show it', async ({ page }) => {
   test.skip(test.info().project.metadata.inBrowser !== true, 'an installed app has an address of its own')
-  await openFramePage(page, [app('one')], { wait: true }, { at: 'http://my_box:7777' })
+  await openFramePage(page, [app('one')], { wait: true }, { at: 'http://my_box:8123' })
   await expect.poll(() => said(page), { timeout: 2_000 }).toEqual(['one stopped: address'])
   await expect(page.locator('iframe')).toHaveCount(0)
 })

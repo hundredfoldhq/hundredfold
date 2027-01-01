@@ -53,6 +53,7 @@ export const TOOLS: Readonly<Record<string, Arguments>> = {
   walk_start: ({ ids }) => ({ id: ids.todo, reason: "neutral" }), walk_finish: () => ({ summary: "neutral", dispatchReason: "neutral" }),
   calendar_run_context: none, calendar_run_submit: () => ({ changes: [], summary: "neutral" }),
   list_files: none, read_file: ({ ids }) => ({ path: path.relative(home, ids.filePath) }),
+  memory: () => ({ op: "recall", text: FIND }),
 };
 
 /**
@@ -64,7 +65,7 @@ export async function everyToolBuilt(): Promise<string[]> {
   for (const file of sourceFiles()) {
     for (const [, builder] of fs.readFileSync(file, "utf-8").matchAll(/^export\s+(?:function|const)\s+(build\w*Tools)\b/gm)) {
       const build = ((await import(/* @vite-ignore */ file)) as Record<string, (...args: unknown[]) => HundredfoldMcpTool[]>)[builder!]!;
-      const args = builder === "buildRemoteMcpTools" ? [true, undefined, true] : [{ notesEnabled: true, calendarEnabled: true }];
+      const args = builder === "buildRemoteMcpTools" ? [true, undefined, true] : [{ notesEnabled: true, calendarEnabled: true, memoryEnabled: true }];
       for (const tool of build(...args)) names.add(tool.name);
     }
   }

@@ -57,7 +57,7 @@ describe('an app’s frame in a note', () => {
   let frame: ReturnType<typeof createAppFrame>
   const went = vi.fn()
   const notified = vi.fn()
-  const guest = { moved: vi.fn(), pressed: vi.fn(), stopped: vi.fn() } satisfies FrameGuest
+  const guest = { moved: vi.fn(), pressed: vi.fn(), left: vi.fn(), stopped: vi.fn() } satisfies FrameGuest
   let pressed = true
 
   /** The frame as it is once it is connected: what it says of its app, and of the person. */

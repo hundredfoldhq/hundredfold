@@ -7,7 +7,7 @@ import { publishHostState } from '../../sdk/host-state'
 import { appImportMap, evaluate, type AppModule } from '../../rewrite'
 import { installSharedStoreDeps, sharedStoreFor, whenCurrent } from '../../shared-store'
 import { AppBody, findCommand, Notice } from '../../view-parts'
-import type { ToFrame } from '../protocol'
+import type { FrameKeys, ToFrame } from '../protocol'
 import { showAssets } from './assets'
 import { nameDialogs } from './dialogs'
 import { createLink, type FrameLink } from './link'
@@ -19,6 +19,7 @@ type Load = Extract<ToFrame, { type: 'load' }>
 
 let path = '/'
 let appId = ''
+let keys: FrameKeys = { strokes: [], platform: 'other' }
 
 /** The dashboard address the app is at. */
 const page = () => `/apps/${appId}${path === '/' ? '' : path}`
@@ -81,12 +82,13 @@ export function start(port: MessagePort): void {
   installSharedStoreDeps(link.shared)
   registerHostNavigator((to) => link.send({ type: 'navigate', path: to }))
   registerHostNotificationSink((notice) => link.send({ type: 'notify', notice }))
-  joinDashboard(link, page)
+  joinDashboard(link, page, () => keys)
   let stored: ReturnType<typeof giveStorage> | undefined
 
   const handlers: { [Type in ToFrame['type']]: (message: Extract<ToFrame, { type: Type }>) => void } = {
     load: (message) => {
       appId = message.appId
+      keys = message.keys
       nameDialogs(window, message.name)
       stored = giveStorage(window, message.storage, (change) => link.send({ type: 'storage', change }))
       if (message.task.kind === 'view') path = message.task.path

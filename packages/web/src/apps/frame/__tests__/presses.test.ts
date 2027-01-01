@@ -63,6 +63,26 @@ describe('what a frame tells of the person', () => {
     expect(told(new FocusEvent('blur'))).toEqual(['left'])
   })
 
+  it('is that they leave by Escape: once where the app had no use for it, and twice whatever it does', async () => {
+    const escape = (more: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, ...more })
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    const pressed = async (event: KeyboardEvent) => {
+      tell.mockClear()
+      window.dispatchEvent(event)
+      await wait(5)
+      return tell.mock.calls.length
+    }
+    const use = (event: Event) => event.preventDefault()
+    expect(await pressed(escape())).toBe(1)
+    await wait(1010)
+    expect(await pressed(escape({ isComposing: true }))).toBe(0)
+    expect(await pressed(escape({ repeat: true }))).toBe(0)
+    window.addEventListener('keydown', use)
+    expect(await pressed(escape())).toBe(0)
+    expect(await pressed(escape())).toBe(1)
+    window.removeEventListener('keydown', use)
+  })
+
   it('is, when asked, that a frame inside it has the keyboard', () => {
     const ask = (what = 'inner') => {
       tell.mockClear()

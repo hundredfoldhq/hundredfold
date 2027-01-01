@@ -529,7 +529,8 @@ function hasHeader(headers: Record<string, string | string[] | undefined>, name:
  *     identity. Mutation routes must fail this principal closed.
  */
 export type CallerIdentity =
-  | { kind: "operator" }
+  /** `namedSession`: the session the gateway's token came with, unproven, for its private marks alone (`named-session.ts`). */
+  | { kind: "operator"; namedSession?: string }
   | { kind: "session"; callerId: string }
   | { kind: "unidentified-tool"; reason: UnidentifiedToolReason }
   | { kind: "unauthenticated" };

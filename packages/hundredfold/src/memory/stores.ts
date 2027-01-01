@@ -1,0 +1,30 @@
+import crypto from "node:crypto";
+import type { Database } from "better-sqlite3";
+import { isDepartmentArchived } from "../work-items/department-archive.js";
+import { MemoryError, type StoreId } from "./types.js";
+
+/** Random, so that two instances using one backend server never share a namespace. */
+const defaultNamespace = (store: StoreId): string => `hundredfold:${crypto.randomBytes(4).toString("hex")}:${store}`;
+
+/** The backend's separation key of a store, or null for a store never used. */
+export function namespaceOf(db: Database, store: StoreId): string | null {
+  return (db.prepare("SELECT namespace FROM memory_stores WHERE id = ?").pluck().get(store) as string | undefined) ?? null;
+}
+
+/** A store comes into being on first use, and keeps the namespace it was made with. */
+export function ensureStore(db: Database, store: StoreId, now: Date): void {
+  db.prepare("INSERT INTO memory_stores (id, namespace, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING")
+    .run(store, defaultNamespace(store), now.toISOString());
+}
+
+const BOARD_PREFIX = "board:";
+
+/**
+ * Refuse to put a new entry into an archived department's store, whoever asks: a write, a move in, or an adoption.
+ * What the store already holds stays editable.
+ */
+export function assertStoreTakesNew(db: Database, store: StoreId): void {
+  if (store.startsWith(BOARD_PREFIX) && isDepartmentArchived(db, store.slice(BOARD_PREFIX.length))) {
+    throw new MemoryError("store_closed", "That department is archived, so its store takes no new entries.");
+  }
+}

@@ -118,7 +118,8 @@ function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markd
 /**
  * Merges what a writer sent, made against what they read, into the note as it is now. Throws, having changed
  * nothing: `CanvasLineError` when a line of the canvas block cannot be read or names nothing, `BrokenNoteError`
- * when the note's blocks are no tree just now.
+ * when the note's blocks are no tree just now. Throws `RewrittenTooMuch` part of the way through, so the document it
+ * was given is then to be thrown away.
  */
 export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: WriteOptions): Saved {
   if (markdown === read.markdown) return { broughtBack: [], removed: [] }

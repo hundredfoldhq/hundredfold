@@ -43,13 +43,13 @@ export function gatewayHttpBase(port: number, host?: string): string {
   return gatewayBaseUrl({ port, host });
 }
 
-interface GatewayRuntimeInfo {
+export interface GatewayRuntimeInfo {
   port: number;
   host?: string;
   token?: string;
 }
 
-function gatewayRuntimeInfo(): GatewayRuntimeInfo | null {
+export function gatewayRuntimeInfo(): GatewayRuntimeInfo | null {
   if (!fs.existsSync(HUNDREDFOLD_HOME)) return null;
   return resolveLocalGatewayConnection(HUNDREDFOLD_HOME);
 }

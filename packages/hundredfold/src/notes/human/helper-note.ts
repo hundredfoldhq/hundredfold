@@ -18,7 +18,7 @@ import {
 import { addedIsSound, appsAreSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } from "./live-check.js"
 import type { AfterUpdate, Aftermath, Author, Recorded, Refusal, Unplaced, Watched, Written } from "./live-types.js"
 import { searchText, type SearchText } from "./live-words.js"
-import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
+import { findBreaks, repairTree, stillBroken, tooDeep, type Break } from "./repair.js"
 import { decodedOnce, takenOut, type Taken, namedAmong } from "./taken-out.js"
 
 /** What a note's words may grow to. The whole document as it is stored, settings and all, has its own bound. */
@@ -248,6 +248,8 @@ export class NoteDoc {
   private breaks: Break[] = []
   /** The tree may have changed since `breaks` was found. */
   private stale = true
+  /** How many blocks stand deeper than a note goes: none, but for a note stored before there was a bound. */
+  private deep = 0
 
   /** Throws for stored parts that hold something a note may not. */
   constructor(
@@ -257,6 +259,7 @@ export class NoteDoc {
     this.writer = this.newWriter()
     this.doc = docOf(parts)
     if (!documentIsSound(this.doc)) throw new Error(`Note ${id} holds something a note may not`)
+    this.deep = tooDeep(this.doc)
     this.measureDoc(lengthOf(parts))
   }
 
@@ -357,7 +360,19 @@ export class NoteDoc {
   private problemWith(applied: Integrated, source: Source): Refusal | undefined {
     const tooLarge = this.grow(applied) && !source.unbounded
     const adds = source.heavy && applied.added.length > 0
-    return applied.problem ?? (tooLarge || adds ? "large" : undefined)
+    return applied.problem ?? (tooLarge || adds || this.deepens(applied, source) ? "large" : undefined)
+  }
+
+  /**
+   * Whether a page's update takes blocks further down than a note goes. What code writes puts back what a note held, or
+   * was asked about before it was written (helper-works.ts).
+   */
+  private deepens({ tree }: Integrated, { code }: Source): boolean {
+    if (!tree) return false
+    const deep = tooDeep(this.doc)
+    if (!code && deep > this.deep) return true
+    this.deep = deep
+    return false
   }
 
   /** Why an update that fits is not to be applied at all, if it is not. */

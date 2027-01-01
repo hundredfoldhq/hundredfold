@@ -131,7 +131,7 @@ export class Note {
   protected readonly open: OpenChanges
   /** Changes that are over, by id, whose end is not written yet. */
   private readonly unended = new Map<string, { at: string; whole?: Kept }>()
-  private version: { at?: number; changed: boolean }
+  protected version: { at?: number; changed: boolean }
   protected stateVector: Uint8Array = Uint8Array.of(0)
   private breaks: Break[] = []
   private size = 0

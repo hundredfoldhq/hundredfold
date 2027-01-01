@@ -44,7 +44,7 @@ These keys accept the name of an environment variable, written `"${NAME}"`, inst
 
 - `mcp.search.apiKey`, and the `env` values of your own MCP servers
 - `voice.stt.apiKey`, `voice.tts.apiKey` and `sessions.titles.apiKey`, which accept nothing else
-- `calendar.google.clientSecret`
+- `calendar.google.clientSecret` and `memory.backend.apiKey`
 - values under `apps.settings`
 
 Connector tokens have to be written in the file. Only your account can read the home folder, so keep it that way.
@@ -252,9 +252,20 @@ and [Alerts](alerts.md).
 | `calendar.runs.deadlineMin` | minutes | `15` | Stop a run after this long |
 | `calendar.runs.allowed` | `engines`, `models`, `employees` | the instance's defaults | What people may choose for their own runs |
 
+## Memory
+
+In the file only. See [Memory](memory.md), which says what to check first.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `memory.enabled` | true/false | `false` | Keep long-term memory for agents. Needs sign-in |
+| `memory.backend.type` | `mem0` | `mem0` | The kind of memory server |
+| `memory.backend.url` | text | none | Its `http` or `https` address |
+| `memory.backend.apiKey` | text | none | Its key, or `"${NAME}"` |
+
 ## Voice
 
-**Settings > Voice** has the speed, the speaking style and the sound cues. More: [Voice mode](voice.md) and
+**Settings > Voice** has what speaks, the speed, the speaking style and the sound cues. More: [Voice mode](voice.md) and
 [Set up voice](voice-setup.md).
 
 | Key | Type | Default | What it does |
@@ -263,12 +274,14 @@ and [Alerts](alerts.md).
 | `voice.mode` | `hands-free`, `push-to-talk` | `hands-free` | How you take your turn |
 | `voice.language` | code | `en` | The language you speak. Local speech is English only |
 | `voice.stt.provider` | `local`, `openai`, `openai-compatible` | `local` | What hears you |
-| `voice.tts.provider` | `local`, `openai-compatible` | `local` | What speaks |
+| `voice.tts.provider` | `local`, `openai-compatible`, `ming` | `local` | What speaks |
 | `voice.stt.model`, `voice.tts.model` | text | the provider's own | Which model |
 | `voice.stt.apiKey`, `voice.tts.apiKey` | `"${NAME}"` | none | The variable that holds the key |
 | `voice.stt.baseUrl`, `voice.tts.baseUrl` | address | none | For `openai-compatible`, without `/v1` |
 | `voice.tts.voice` | text | the provider's own | Which voice |
-| `voice.tts.speed` | 0.5 to 2 | `1` | How fast it speaks |
+| `voice.tts.speed` | 0.5 to 2 | `1` | How fast it speaks. Not for `ming` |
+| `voice.ming.baseUrl` | address | `http://127.0.0.1:8791` | The [Ming server](voice-setup.md#speak-with-ming), without `/v1` |
+| `voice.ming.voice` | `US_Emma`, `UK_George`, `UK_Charlotte` | `US_Emma` | Ming's voice |
 | `voice.stylePrompt` | text | none | How replies should sound |
 | `voice.prompt`, `voice.promptFile` | text | built in | Replace the voice instructions, inline or from a file in your home |
 | `voice.holdingLine` | text | built in | What it says when you speak while it is busy |

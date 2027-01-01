@@ -73,7 +73,7 @@ describe("what an upgraded gateway accepts from a peer that has not upgraded", (
       [`x-${OLD.codename}-config-revision`]: "rev1",
       origin: undefined,
     };
-    const res = { setHeader: noop, writeHead: noop, end: noop } as never;
+    const res = { setHeader: noop, writeHead: noop, end: noop, once: noop } as never;
     void handlerFor()({ url: "/", method: "OPTIONS", headers } as never, res);
     expect(headers[CALLER_SESSION_HEADER]).toBe("sess-1");
     expect(readWriteOrigin(headers[WRITE_ORIGIN_HEADER])).toBe("talk");

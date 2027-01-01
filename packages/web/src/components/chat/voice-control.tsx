@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { UseVoice } from './use-voice'
 import type { VoicePhase } from '@/lib/voice/state'
 import { voiceLog } from '@/lib/voice-log'
@@ -130,7 +131,7 @@ const KEYFRAMES = `
 `
 
 /** In push-to-talk the button is held rather than tapped, once voice mode is running. */
-function isHeld(voice: UseVoice): boolean {
+export function isHeld(voice: Pick<UseVoice, 'mode' | 'phase'>): boolean {
   const idle = ['off', 'connecting', 'suspended', 'paused', 'user-paused'].includes(voice.phase)
   return voice.mode === 'push-to-talk' && !idle
 }
@@ -160,7 +161,21 @@ function pressProps(voice: UseVoice, held: boolean) {
   }
 }
 
-export function VoiceControl({ voice }: { voice: UseVoice }) {
+/**
+ * A held button that goes away (the reader moved on) never hears the release, and the call now outlives it: whatever
+ * was being said ends there. `pttUp` does nothing when nothing is held.
+ */
+function useReleaseWithButton(voice: UseVoice): void {
+  const held = voice.enabled && isHeld(voice)
+  useEffect(() => {
+    const controller = voice.controller
+    if (!held || !controller) return
+    return () => controller.pttUp()
+  }, [voice.controller, held])
+}
+
+export function VoiceControl({ voice, withEnd = true }: { voice: UseVoice; withEnd?: boolean }) {
+  useReleaseWithButton(voice)
   if (!voice.enabled) return null
   const view = voiceControlView(voice)
   const label = voiceControlLabel(voice)
@@ -182,7 +197,7 @@ export function VoiceControl({ voice }: { voice: UseVoice }) {
         <Icon view={view} />
         {view === 'unavailable' && <Slash />}
       </button>
-      {(held || voice.phase === 'user-paused') && <EndButton onEnd={() => voice.controller?.stop()} />}
+      {withEnd && (held || voice.phase === 'user-paused') && <EndButton onEnd={() => voice.controller?.stop()} />}
       <style>{KEYFRAMES}</style>
     </div>
   )

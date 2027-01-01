@@ -27,6 +27,18 @@ gateway recognises are removed from each line, but read a log through before you
 
 An agent's own work is not in this log. Open its chat for that.
 
+## The gateway is slow to answer
+
+Two warnings say where the time went.
+
+| What it says | What it means |
+|---|---|
+| `Event loop was blocked for at least 12000 ms (process CPU 11000 ms, memory 500 MB)` | Nothing was answered during that time, and nothing else ran. CPU close to the duration means the gateway was computing. CPU far below it means it was waiting on a disk, a lock or another program, or was not being run at all |
+| `Slow request: POST /api/... was answered 200 after 8000 ms` | That request took 5 seconds or more to be answered. Time spent waiting behind a blocked event loop is not counted, so look for the first warning too |
+
+A caller that gave up on a change has not necessarily lost it. The gateway may still make the change once it is free, so check
+before you send it again.
+
 ## See more detail
 
 Choose a level in **Settings > Logging**, or in `config.yaml`, then run `hundredfold restart`:

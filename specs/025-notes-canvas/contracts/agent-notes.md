@@ -110,8 +110,9 @@ meal-prep
 
 - The line is the app's id, as `hundredfold app list` gives it. A page inside the app comes after it, as in
   `meal-prep/freezer`. With ` panel` at the end, the app's sidebar panel is shown in place of its page.
-- To add one, add the block. To move it, move the block: it is the same app in the same size. To remove it, take the block
-  out. To open it at another page, change the line.
+- To add one, add the block. To move it, move the block: within the page, or within one card, it is the same app in the
+  same size. Moved between the page and a card, or from card to card, it is a new block, as wide as the note. To remove it,
+  take the block out. To open it at another page, change the line.
 - Its size is left out of the text, as a picture's is, and kept in the note. A new one is as wide as the note.
 - An app at any page but its first waits for the reader to press Start, and the reader sees which page it is.
 - Whether there is such an app is not checked. If there is none, the reader sees that.
@@ -148,11 +149,12 @@ arrow a7 -> b2: if they say yes
 - Changing a card's text changes the card. Removing a line removes that card, app or arrow.
 - A body with no `canvas` block at all leaves the canvas as it is.
 - A line it cannot read refuses the whole save with that line's number, and nothing changes.
+- So does an `app` line with the name of a card or a text, and a `card` line with the name of an app.
 - Shapes, frames and pen strokes that hold text are listed as `text <name>: ...`, and can be reworded. So is the label of an
   arrow with a loose end.
 - Cards and texts come in the order a reader sees them, row by row from the top and along a row from the left, then the
   arrows. So moving one can change the text, and its revision, with no word changed.
-- A note has one canvas block. A second one with a card, text or arrow line in it refuses the save, whether or not its other
+- A note has one canvas block. A second one with a card, app, text or arrow line in it refuses the save, whether or not its other
   lines can be read. A `canvas` code sample the page already held stays code, as does one inside a list item or a quote, and
   so does one followed by an empty block. Anywhere else, a longer fence around it keeps it as code.
 
@@ -174,9 +176,13 @@ already there is left as one.
 | this agent was stopped in this note | 403, saying so |
 | more than 30 saves in a minute | 429, with when to try again |
 | may read but not change | 403 |
-| the save adds more than one save may, counting what was not in the text read: 500 lines, 2,000 table cells, 200 lines of the canvas block or 8,000 formatting marks, each a share of one save and the shares coming to no more than one; or more than 50 KB | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
-| a save with `body` into a long note that could not be made | 413, nothing changed, and not to be sent again. It says the note can still be added to with `append`, and to tell the person what could not be changed |
-| any other save into a long note that could not be made | 413, nothing changed, and not to be sent again |
+| the save adds more than one save may, counting what was not in the text read: 2,000 lines, 5,000 table cells, 200 lines of the canvas block or 10,000 formatting marks, each a share of one save and the shares coming to no more than one; or more than 100 KB. A table counts as its rows times its widest row; a line with a pipe that is in no table counts by its cells too | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
+| what is written would stand deeper, one block under another, than a note's blocks go | 413, nothing changed, and not the same again: write it with less standing under one another |
+| `body` changes so much at once that the blocks, rows or columns read cannot be told apart from those sent (about 500 reworded paragraphs or table rows) | 413, nothing changed: change less at a time, and not the same again |
+| a save the notes helper could not make within its limits, or that the note can grow no further for | 413, nothing changed, and not the same again: with `append` or a new note, send smaller parts; with `body`, change less of the text at a time, and keep `append` for text that is new |
+| the same, with `body`, into a long note (over 1,000 lines, 100 KB, 400 lines of the canvas block or 5,000 table cells) | 413, nothing changed, and not to be sent again. It says text added with `append` may still be taken unless the note is full, and to tell the person what could not be changed |
+| the same, with anything else, into a long note | 413, nothing changed, and not to be sent again |
+| a save stopped by something else, the helper being busy or ended from outside | 503, try again |
 
 Not built: changing one passage of a note without sending the whole of it. That is what would let an agent change a note too
 long to be saved whole; until then such a note can be added to.

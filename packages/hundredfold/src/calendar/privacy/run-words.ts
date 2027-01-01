@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { readRun, runWordsReader } from "../runs/store.js";
 import { notesCarried, privateBoardsCarried } from "./detect.js";
 import { recordMarks, recordNoteMarks } from "./marks.js";
-import type { Visibility } from "./readable.js";
+import { markedReader, type Visibility } from "./readable.js";
 import { noteHeard } from "./words.js";
 
 /**
@@ -78,9 +78,10 @@ export function hearRunSession(
 ): boolean {
   const carried = sessionCarries(db, visibility, sessionId);
   if (!readsAllOf(visibility, carried)) return false;
-  if (sessionId && visibility.reader.kind === "session") {
-    recordMarks(db, visibility.reader.sessionId, carried.boards);
-    recordNoteMarks(db, visibility.reader.sessionId, carried.notes);
+  const hearer = markedReader(visibility.reader);
+  if (sessionId && hearer) {
+    recordMarks(db, hearer, carried.boards);
+    recordNoteMarks(db, hearer, carried.notes);
     heard.add(sessionId);
   }
   return true;
@@ -104,10 +105,11 @@ export function runHearer(db: DatabaseType, visibility: Visibility, heard: Set<s
     // The session is asked about first, so that `named` holds only the Todos of words that are given.
     if (!readsRunSession(db, visibility, sessionId) || !readsAll(runId)) return false;
     hearRunSession(db, visibility, sessionId, heard);
-    if (visibility.reader.kind === "session" && named.size > marked) {
+    const hearer = markedReader(visibility.reader);
+    if (hearer && named.size > marked) {
       marked = named.size;
       const boards = privateBoardsCarried(db, { todos: named });
-      recordMarks(db, visibility.reader.sessionId, boards);
+      recordMarks(db, hearer, boards);
       noteHeard(heard, boards);
     }
     return true;

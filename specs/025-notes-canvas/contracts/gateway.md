@@ -60,7 +60,7 @@ their page is still sent the ids, as they are in the document. That is accepted.
 
 The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
 not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
-original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts. Copies have no limit. A deleted note is answered 409.
+original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts, unless its document had been stored, which makes it whole. Copies have no limit. A deleted note is answered 409.
 
 ## Who can open a note
 
@@ -116,6 +116,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
   the right to edit is told.
 - **Too large**: a change that makes a note bigger, past 2 MB of text or 8 MB stored, is refused with a notice, and the page
   says so.
+- **Too deep**: a note's blocks go only so deep under one another. An update that takes one further is refused as too large.
+  A note stored with one further down is mended as a broken tree is: the block comes up, and nothing is deleted.
 - **Unreadable**: an update past what one may be made of (plan.md, P4) is refused like any other: the connection is closed
   (4400) and the page reloads. An update past 8 MB, as much as a note may be stored, is refused as too large.
 - **Busy**: the database or the notes helper failed as the note was read or written. The connection is closed, and the page

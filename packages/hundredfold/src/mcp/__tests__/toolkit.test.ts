@@ -84,6 +84,16 @@ describe("gatewayRequest — transport failure modes", () => {
     expect((err as Error).message).toMatch(/retry/i);
   });
 
+  it("does not tell the caller of an unanswered write that it failed, or to just retry it", async () => {
+    const never = (() => new Promise<never>(() => {})) as unknown as typeof fetch;
+    const ctx: HundredfoldMcpContext = { gatewayUrl: "http://x", fetchFn: never, timeoutMs: 30 };
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      const err = await gatewayRequest(ctx, method, "/api/work-items/ABC-1/dispatch").then(() => null, (e: unknown) => e);
+      expect((err as Error).message).toMatch(/may still carry this request out: unless you know a repeat is safe, check the current state before retrying/);
+      expect((err as Error).message).not.toMatch(/Retry;/);
+    }
+  });
+
   it("aborts the underlying request on timeout (real fetch implementations clean up)", async () => {
     let seenSignal: AbortSignal | undefined;
     const never = (async (_input: string | URL, init?: RequestInit) => {

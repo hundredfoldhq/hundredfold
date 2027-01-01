@@ -2,7 +2,8 @@ import { logger } from "../../shared/logger.js";
 import { LOST_CONVERSATION_NOTICE_KIND, UNHEARD_CONVERSATION_META_KEY } from "../sync-markers.js";
 import { lostConversationNotice } from "./lost-conversation-notice.js";
 import { detectRateLimit, isDeadSessionError, wasCharged, type RateLimitDetection } from "../../shared/rateLimit.js";
-import { observeClaudeTurnOutcome } from "../claude-auth-watch.js";
+import { isClaudeAuthFailure, observeClaudeTurnOutcome } from "../claude-auth-watch.js";
+import { signedOutTurnCanMove } from "../signed-out-fallback.js";
 import { observeEngineLoginOutcome } from "../login-watch.js";
 import type { EngineResult, Session } from "../../shared/types.js";
 import { awaitEffortLevels } from "../../shared/effort-wait.js";
@@ -14,6 +15,7 @@ import {
   getSession,
   settlePartialMessages,
   updateSession,
+  updateSessionForAttempt,
   type UpdateSessionFields,
 } from "../registry.js";
 import { recordCutOffSpend } from "./accounting.js";
@@ -28,7 +30,7 @@ import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostC
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
 import { ensureRemoteHostReady } from "./remote-ready.js";
 import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
-import { runRateLimitTurn } from "./rate-limit-turn.js";
+import { runRateLimitTurn, runSignedOutTurn, type RateLimitTurnArgs } from "./rate-limit-turn.js";
 import { settleTurn } from "./completion.js";
 import { compactionSurface, DISCARDED_STREAM } from "./compaction-stream.js";
 import {
@@ -49,6 +51,7 @@ import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
 import { isSignedOutError, recordLoginStop, settleLoginStops } from "../login-stops.js";
 import { closeLoginVerdict, isUnreachableError, noteLoginVerdict } from "./login-verdict.js";
+import { pinMemoryTodo } from "../../memory/pin.js";
 
 /**
  * Run one turn, from preflight to terminal receipt, for every transport.
@@ -101,6 +104,8 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId);
   const terminalFields = (): UpdateSessionFields => input.terminalFields?.() ?? {};
 
+  // The Todo a session's memory follows is set as its first turn starts, and what it was told is dropped while memory is off (memory/pin.ts).
+  pinMemoryTodo(input.config, sessionId);
   await awaitEffortLevels(input.config, input.session.engine, input.session, input.employee);
   if (!await awaitCompanyToolset(input)) return undefined;
   const plan = preflightTurn(input);
@@ -114,13 +119,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   // A remote employee's host may be asleep. Wake it and wait for it BEFORE the
   // turn is announced as started, so the session reads as `waiting` rather than
   // `running` against a machine that is still booting. No-op for local employees.
-  const remoteReady = await ensureRemoteHostReady(input, plan.engineName);
-  if (!remoteReady.ok) {
-    if (remoteReady.signedOut) keepSignedOutTurn(input);
-    else if (remoteReady.unreachable) noteLoginVerdict(input, "unreachable");
-    await settleRefusedTurn(input, surface, remoteReady.error, terminalFields);
-    return undefined;
-  }
+  if (!await awaitTurnHost(input, surface, plan, terminalFields)) return undefined;
 
   logger.info(`Session ${sessionId} running engine "${plan.engineName}" (model: ${plan.model || "default"})`);
   recordEngineReached(sessionId);
@@ -142,6 +141,25 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/**
+ * A remote employee's host, ready for this turn. False when the turn has been refused and settled; a refused
+ * login there with somewhere else to go marks the plan instead, and the turn carries on to its chain.
+ */
+async function awaitTurnHost(input: TurnInput, surface: TurnSurface, plan: TurnPlan, terminalFields: () => UpdateSessionFields): Promise<boolean> {
+  const ready = await ensureRemoteHostReady(input, plan.engineName);
+  if (ready.ok) return true;
+  if (ready.signedOut && signedOutTurnCanMove(input)) {
+    // A wait for the host leaves the session `waiting`.
+    updateSessionForAttempt(input.session.id, input.attemptToken, { status: "running", lastError: null }, ["running", "waiting"]);
+    plan.signInRefusal = ready.error;
+    return true;
+  }
+  if (ready.signedOut) keepSignedOutTurn(input);
+  else if (ready.unreachable) noteLoginVerdict(input, "unreachable");
+  await settleRefusedTurn(input, surface, ready.error, terminalFields);
+  return false;
 }
 
 /** Where what the engine streams goes: the chat and its stored rows, or nowhere for a compaction's summary. */
@@ -174,6 +192,11 @@ async function awaitCompanyToolset(input: TurnInput): Promise<boolean> {
 /** From the engine run to the terminal receipt, or to the hand-back's re-run. */
 async function runPlannedTurn(run: TurnRun): Promise<TurnInput | undefined> {
   try {
+    if (run.plan.signInRefusal !== undefined) {
+      run.heartbeat.stop();
+      await moveRefusedTurn(run, run.plan.signInRefusal);
+      return undefined;
+    }
     if (!await compactFirstIfCold(run)) return undefined;
     const { attempt, model } = await runEngineOrStartAfresh(run);
     run.heartbeat.stop();
@@ -187,6 +210,21 @@ async function runPlannedTurn(run: TurnRun): Promise<TurnInput | undefined> {
   } finally {
     run.heartbeat.stop();
   }
+}
+
+/**
+ * Preflight refused the login and the chain has somewhere to go: move there without launching on it. With
+ * nothing taking the turn after all, it is refused as it would have been.
+ */
+async function moveRefusedTurn(run: TurnRun, refusal: string): Promise<void> {
+  noteLoginVerdict(run.input, "refused");
+  const { systemPrompt, refresh, fingerprint } = run.plan.prepareContext(run.plan.model);
+  const result: EngineResult = { sessionId: "", result: "", error: refusal, conversationIntact: true };
+  const attempt = { result, systemPrompt, contextRefresh: refresh, fingerprint };
+  if (await runSignedOutTurn(fallbackTurnArgs(run, attempt, { signedOut: true }))) return;
+  if (!claimSettleableSession(run, "result")) return;
+  keepSignedOutTurn(run.input);
+  await settleRefusedTurn(run.input, run.surface, refusal, run.terminalFields);
 }
 
 /**
@@ -409,7 +447,7 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
   // never reached the API, so it is no evidence the login works.
   if (!result.error && !result.result?.trim() && !wasCharged(result)) return;
   noteAnswer(run, result);
-  if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session);
+  if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session, run.turnStartedAt);
   // Every other engine's login: a refusal opens its outage, a served turn closes it.
   else observeEngineLoginOutcome(run.plan.engineName, run.input.employee, result.error);
 }
@@ -429,7 +467,13 @@ function keepSignedOutTurn(input: TurnInput): void {
 }
 
 /** What the turn's outcome says about its target: the login it ran under, and whether it could serve. A silent turn (preempted, dead, limited) says nothing of either. */
-function noteTurnOutcome(run: TurnRun, model: string | undefined, outcome: { result: EngineResult; silent: boolean }): void {
+function noteTurnOutcome(run: TurnRun, model: string | undefined, outcome: { result: EngineResult; silent: boolean; signedOut: boolean }): void {
+  // A turn about to move off its refused login records the outage, and is owed a sign-in only if nothing takes it.
+  if (outcome.signedOut) {
+    observeClaudeTurnOutcome(run.input.employee, outcome.result.error, new Date(), run.input.session);
+    noteLoginVerdict(run.input, "refused");
+    return;
+  }
   noteClaudeLogin(run, outcome.result, outcome.silent);
   noteTurnServed(run, model, outcome);
 }
@@ -458,7 +502,11 @@ async function settleLimitedTurn(
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;
   }
-  return await runRateLimitTurn({
+  return await runRateLimitTurn(fallbackTurnArgs(run, attempt, rateLimit));
+}
+
+function fallbackTurnArgs(run: TurnRun, attempt: EngineAttempt, rateLimit: RateLimitTurnArgs["rateLimit"]): RateLimitTurnArgs {
+  return {
     input: run.input,
     plan: run.plan,
     surface: run.surface,
@@ -468,7 +516,38 @@ async function settleLimitedTurn(
     rateLimit,
     originalResult: attempt.result,
     terminalFields: run.terminalFields,
-  });
+  };
+}
+
+/** Whether the engine's answer refused the Claude login and the turn has somewhere else to go. */
+function answerCanMove(run: TurnRun, result: EngineResult): boolean {
+  if (run.plan.engineName !== "claude" || run.plan.compaction || !isClaudeAuthFailure(result.error)) return false;
+  return signedOutTurnCanMove({ ...run.input, session: getSession(run.input.session.id) ?? run.input.session });
+}
+
+/**
+ * Move a turn the engine refused for its login. The outage is recorded as for any refused turn, but the turn is only
+ * kept for a sign-in when nothing else takes it. False when nothing did.
+ */
+async function moveAnsweredTurn(run: TurnRun, attempt: EngineAttempt, model: string | undefined): Promise<boolean> {
+  recordCutOffSpend(run.input.session.id, attempt.result, { model });
+  // The live row: the thread the refused attempt ran on is the one to come back to.
+  const input = { ...run.input, session: getSession(run.input.session.id) ?? run.input.session };
+  if (await runSignedOutTurn({ ...fallbackTurnArgs(run, attempt, { signedOut: true }), input })) return true;
+  keepSignedOutTurn(run.input);
+  return false;
+}
+
+/** Which kind of ending a result is: a refused login with somewhere else to go, a dead conversation or a limit. */
+function readEnding(run: TurnRun, result: EngineResult, quietPreempted: boolean): { dead: boolean; rateLimit: RateLimitDetection; signedOut: boolean } {
+  // A refused login that can move on: the conversation is not dead for it.
+  const signedOut = !quietPreempted && answerCanMove(run, result);
+  // A stale engine-session id can carry text like "429" that would otherwise
+  // read as a rate limit, so dead sessions are cleared before that check.
+  const dead = !quietPreempted && !signedOut && isDeadSessionError(result);
+  if (dead) clearDeadEngineSession(run.input.session.id, run.plan.engineName, { lostConversation: Boolean(run.plan.resumeSessionId), cause: result.error });
+  const rateLimit = !quietPreempted && !dead ? detectRateLimit(result) : { limited: false as const };
+  return { dead, rateLimit, signedOut };
 }
 
 /** Settle whichever terminal class this turn landed in, or return the session
@@ -482,12 +561,8 @@ async function concludeTurn(run: TurnRun, attempt: EngineAttempt, model: string 
   const superseded = isTurnSuperseded(sessionId, run.turnStartedAt);
   const quietPreempted = wasQuietlyPreempted(run, live, result, superseded);
 
-  // A stale engine-session id can carry text like "429" that would otherwise
-  // read as a rate limit, so dead sessions are cleared before that check.
-  const dead = !quietPreempted && isDeadSessionError(result);
-  if (dead) clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: Boolean(run.plan.resumeSessionId), cause: result.error });
-  const rateLimit = !quietPreempted && !dead ? detectRateLimit(result) : { limited: false as const };
-  noteTurnOutcome(run, model, { result, silent: quietPreempted || dead || rateLimit.limited });
+  const { dead, rateLimit, signedOut } = readEnding(run, result, quietPreempted);
+  noteTurnOutcome(run, model, { result, silent: quietPreempted || dead || rateLimit.limited, signedOut });
 
   // Keep the same completed evidence the live view kept — interim prose, tools,
   // media, delegation blocks — and drop exact streamed copies of the result,
@@ -502,6 +577,7 @@ async function concludeTurn(run: TurnRun, attempt: EngineAttempt, model: string 
   }));
 
   if (rateLimit.limited) return await settleLimitedTurn(run, attempt, rateLimit, model);
+  if (signedOut && await moveAnsweredTurn(run, attempt, model)) return undefined;
 
   const streamedThrough = streamedBlocks.reduce((latest, message) => Math.max(latest, message.timestamp), 0);
   // A turn killed before it emitted anything is one the engine never began, so

@@ -235,6 +235,24 @@ export const SCREENS = [
     ready: 'Appearance',
   },
   {
+    name: 'settings-voice',
+    title: 'Settings, Voice',
+    url: () => '/settings/voice',
+    ready: 'Speaking speed',
+  },
+  {
+    // Ming chosen to speak: its own voices, and no speed.
+    name: 'settings-voice-ming',
+    title: 'Settings, Voice with Ming',
+    url: () => '/settings/voice',
+    ready: 'Speaks with',
+    prepare: async (page) => {
+      await page.getByRole('combobox', { name: 'What speaks in voice mode' }).selectOption('ming')
+      await page.getByRole('combobox', { name: 'Ming voice' }).waitFor({ timeout: 5_000 })
+      await page.waitForTimeout(400)
+    },
+  },
+  {
     // The nav rail's label, revealed by the pointer on the Todos icon. The rail is desktop only.
     name: 'rail-tooltip',
     viewports: ['desktop'],

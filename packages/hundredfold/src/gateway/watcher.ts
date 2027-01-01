@@ -13,7 +13,7 @@ export interface WatcherCallbacks {
   onDepartmentInstructionsChange: () => void;
 }
 
-let watchers: FSWatcher[] = [];
+let watchers: Pick<FSWatcher, "close">[] = [];
 
 /** A debounced call whose pending timer can be cancelled from outside the closure. */
 export type Debounced = (() => void) & { cancel: () => void };
@@ -118,6 +118,33 @@ function watchDepartmentInstructions(onChange: () => void, debounceMs: number): 
   return instructionsWatcher;
 }
 
+/** How often cron/jobs.json is stat'ed. */
+const CRON_POLL_MS = 300;
+
+/**
+ * cron/jobs.json is polled by path, not watched. An OS watch belongs to the file that was
+ * there when it was set, and the file is replaced by rename on every save: two renames close
+ * together left the watch on a file that was gone, and no later edit was seen. A stat of
+ * the path has no watch to lose.
+ */
+function watchCronJobs(onChange: () => void, debounceMs: number): Pick<FSWatcher, "close"> {
+  const changed = debounce(() => {
+    logger.info("cron/jobs.json changed, reloading...");
+    onChange();
+  }, debounceMs);
+  const onStat = (current: fs.Stats) => {
+    // No links means no file: the jobs stay armed until there is one to read again.
+    if (current.nlink > 0) changed();
+  };
+  fs.watchFile(CRON_JOBS, { interval: CRON_POLL_MS }, onStat);
+  return {
+    close: async () => {
+      fs.unwatchFile(CRON_JOBS, onStat);
+      changed.cancel();
+    },
+  };
+}
+
 export function startWatchers(callbacks: WatcherCallbacks): void {
   const DEBOUNCE_MS = 500;
 
@@ -133,17 +160,7 @@ export function startWatchers(callbacks: WatcherCallbacks): void {
     }, DEBOUNCE_MS),
   );
 
-  const cronWatcher = watch(CRON_JOBS, {
-    ignoreInitial: true,
-    awaitWriteFinish: { stabilityThreshold: 300 },
-  });
-  cronWatcher.on(
-    "change",
-    debounce(() => {
-      logger.info("cron/jobs.json changed, reloading...");
-      callbacks.onCronReload();
-    }, DEBOUNCE_MS),
-  );
+  const cronWatcher = watchCronJobs(callbacks.onCronReload, DEBOUNCE_MS);
 
   const orgWatcher = watch(ORG_DIR, {
     ignoreInitial: true,

@@ -54,7 +54,7 @@ Nothing shows a note until this stage is reviewed.
       the instance**: another owner's socket gets no live frame of the chat; a message, a spawn and a delegation hand the
       mark on; a chat that reads a marked chat is marked; lists, copies and a purged note. A remote connector's hand-on ends
       after an hour.
-- [ ] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
+- [x] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
       note can read (FR-032).
 - [x] T016 FR-032 for files and for what a chat writes, with the access test (T070).
 
@@ -196,7 +196,7 @@ Nothing shows a note until this stage is reviewed.
       After a refused update (too large, a bad id; not `busy`) the page reloads before it writes again, since nothing later
       of the old one is taken. What the gateway never confirmed is offered to copy. A note that can take no new writer (4429) is
       still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).
-- [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
+- [x] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
       The notice says when part of a change could not be undone, and when text is back that somebody may have deleted since.
 - [x] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill
@@ -244,11 +244,11 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       over, handed back, recovered, unset, and an owner made a board member and an owner again while nobody is
       confirmed. An owner the note is also shared with keeps their press, as does a disabled account that is enabled
       again, in its own and shared notes.
-- [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by
+- [x] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by
       the table in P12, "The frame, in a browser", and the fonts for a page with no origin. The app's frame stands in
       the holder. The frame's two files are in the web build, the npm package and `pnpm dev`, and the service worker
-      does not fetch them at start. No referrer, the dashboard's styles alone and no events about people's notes are
-      done, with their tests; the list of `<html>` attributes is not. For a frame in a note, all of P12, "What is
+      does not fetch them at start. No referrer, the dashboard's styles alone, a list of the `<html>` attributes it is given
+      and no events about people's notes. For a frame in a note, all of P12, "What is
       different for a frame in a note", with the messages `leave` and `gone`. Who has the keyboard (FR-049) is settled
       for every frame in `person.ts`, and is made to hold for one in a holder and beside the editor. It can be two pull
       requests: the page, its policy and the holder, then the keyboard. Each
@@ -270,7 +270,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       An app in a tab of its own still shows other sites in frames, and file and document previews still open. The
       installed apps' own frame tests still pass, and `docs/internals/app-frames.md` no longer says that the web UI is
       unchanged.
-- [ ] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
+- [x] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
       [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033, T041 and T043. An app straight
       on the canvas counts for `has_canvas`. `GET /api/human-notes/:id` gives the sizes, which come back from the helper
       with the text, in its `markdown` read (`G/notes/human/helper-works.ts`). Tests: saved back unchanged,
@@ -280,7 +280,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       one whose app, path or part is not plain is in neither the text nor the sizes, and is still in the note after a save.
 - [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
       canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where
-      it was in the app. After T031, T040 and T043. No patch to the editor. An app on the page is stored
+      it was in the app. The editor hears no keys from the moment an app is in use until the person is back in the note, by a
+      press, by Tab or by Escape. It hears them again when the app is taken down or moved, or its note is closed, and never
+      stays without. After T031, T040 and T043. On the page it need not wait for T040. No patch to the editor. An app on the page is stored
       with `xywh` `[0,0,0,0]`, one put in from the sidebar or the menu and one dragged back from the canvas alike. Test: one
       whose place in the page is lost is put back on the page by the gateway's repair. A pasted block whose app, path,
       part or size is not plain is left out before it is in the document. A resize is one step to undo and is sent as one action: it
@@ -288,7 +290,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       is its Markdown. A new block is written with its app in one transaction, so nobody sees one without. A test each: on the canvas the first press selects and the second uses; in use it is in front of
       everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and
       with a shape; it is never smaller than 240 by 160. Also: what is typed in an app changes nothing in the note, on
-      the canvas too, where single letters pick tools; the editor's own handle moves it; the drag's picture of it runs
+      the canvas too, where single letters pick tools; a Tab after the person has gone past an app, with nothing focused,
+      changes nothing in the note, and the note's keys work again after each way out of an app and after it is taken down or
+      moved, on the page and on the canvas, in Chromium, Firefox and WebKit; the editor's own handle moves it; the drag's picture of it runs
       no second app; a read-only note offers no edge and no menu; a size far outside the limits, or that is no number,
       is drawn within them; a pasted block that is not plain is left out, and the rest of the paste is there.
 - [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
