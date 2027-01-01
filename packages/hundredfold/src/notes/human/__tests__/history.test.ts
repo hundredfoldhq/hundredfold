@@ -381,6 +381,53 @@ describe("taking a change back", () => {
     expect(await words(note)).toBe("")
   })
 
+  it.each([
+    ["had it never stopped, takes out all that was typed", false],
+    ["keeps what was typed once joined records are all that is left, and says so", true],
+  ])("and an undo of it, %s", async (_, stops) => {
+    const { note, page } = await fresh()
+    await note.write(OTHER, writing((doc) => ({ result: addParagraph(doc, "other", "x y") })), yes, "made")
+    await pass(250)
+    await page.open(note)
+    joined(note, page)
+    const theirs = await Page.open(note, OTHER)
+    // Words with a space among them, and a space taken out of another block, in one stretch of the records.
+    await say(note, page, ...Array.from("ab cd", (key) => type(key)), (doc) => textOf(doc, "other").delete(1, 1))
+    await say(note, page, ...Array.from({ length: JOIN_AT.few - 6 }, () => type("e")))
+    // Then, past the join, some of what was typed is erased again.
+    await say(note, page, erase(2, 3))
+    await say(note, theirs, type("theirs ", 0))
+    await say(note, theirs, (doc) => {
+      blocks(doc).delete("other")
+      const listed = children(doc, "note")
+      listed.delete(listed.toArray().indexOf("other"))
+    })
+    await pass(250)
+    const [change] = edits(note).filter((one) => one.by === PERSON.person)
+    const before = await words(note)
+    if (stops) {
+      helpers.at(-1)!.end("crash")
+      await pass(0)
+    }
+
+    const answer = await undone(note, change.id)
+    const now = await words(note)
+    // Whatever stays of their own, nothing anybody else typed is gone.
+    expect(now).toContain("theirs ")
+    if (stops) {
+      // With what they had erased again, which the record of all of the change does not hold.
+      expect(now).toContain("ab cd")
+      expect(answer.left).toContainEqual({ block: "first", what: "kept" })
+      expect(answer.exact).toBe(false)
+    } else {
+      expect(now).toBe("theirs ")
+      expect(answer.left).not.toContainEqual({ block: "first", what: "kept" })
+    }
+    // The way back is to take the undo back.
+    await undone(note, answer.changeId!)
+    expect(await words(note)).toBe(before)
+  })
+
   it("is never joined once part of it could not be recorded, which stays as unrecorded as it was", async () => {
     const { note, page } = await fresh()
     joined(note, page)

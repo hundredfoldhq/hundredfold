@@ -152,7 +152,7 @@ shown in the history and it cannot be undone.
   cut, and their typist is not told.
 
 One that is told: where somebody else removed a block you had typed in, undoing a long change that a stop interrupted may
-leave some of your own letters, and its answer says they were kept.
+leave some of what you typed, and its answer says it was kept.
 
 **Large changes.** A change too large to record is kept, and history says it cannot be undone by itself. Taking back a
 change that is too large is refused, with nothing written. Words that arrive late for a block that such a change removed
