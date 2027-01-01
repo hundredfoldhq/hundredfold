@@ -1,5 +1,5 @@
 /**
- * The script of `app-frame.html`, the sandboxed frame an app's page runs in inside an installed app. It is built apart
+ * The script of `app-frame.html`, the sandboxed frame an app's page runs in, in an installed app and in a note. It is built apart
  * from the dashboard (vite.app-frame.config.ts) into one classic script: an opaque origin cannot load modules.
  *
  * It holds nothing of the dashboard's: no credential, no shell bridge, no other app. It takes two ports from the page
