@@ -87,7 +87,8 @@ disabled or removed account, and no person, department or note beyond that.
   `theirs`. Only an instance owner is given the names; anybody else gets the count.
 - Agents somebody stopped are not here: whoever may edit is told them apart, in `stopped`.
 
-The page asks again on `human-notes:changed`.
+The page asks again on `human-notes:changed`, and, since an account can change with no event for a note, when its window
+gets the focus back or it reconnects.
 
 ## Events
 

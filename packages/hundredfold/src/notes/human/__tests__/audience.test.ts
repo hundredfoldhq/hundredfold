@@ -50,7 +50,7 @@ beforeAll(async () => {
     if (person) requesters.recordRequester(w.h.db, id, { person, source: "started", scopeBoard: null })
     return id
   }
-  const nina = await w.h.join("nina@example.test", "collaborator")
+  const nina = await w.h.join("nina@example.test", "collaborator", undefined, "Nina Moss")
   accounts = [w.op.id, w.eve.id, w.mo.userId, nina.userId].map((id) => ({ id, name: users.getUserById(w.h.db, id)!.displayName }))
 }, 120_000)
 afterAll(async () => { await w?.h.close() })
@@ -97,6 +97,7 @@ function holds(asker: { id: string; name: string }, noteId: string, opts: NoteOp
 function kinds(): NoteOpts[] {
   const eve = w.eve.slot
   const mo = w.moSlot
+  const nina = `user:${accounts[3]!.id}`
   return [
     {},
     { open: true },
@@ -117,6 +118,7 @@ function kinds(): NoteOpts[] {
     { owner: null, open: true, read: [mo] },
     { open: true, departments: ["garden"] },
     { deleted: true, open: true, read: [mo] },
+    { read: [mo, nina] },
   ]
 }
 
