@@ -1058,6 +1058,12 @@ export class Note {
     if (!written || this.unwritten.behind) throw new Refused("busy")
   }
 
+  settled(): Promise<void> {
+    return this.run(() => {
+      if (!this.gone) this.flush()
+    })
+  }
+
   recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }> {
     return this.answering(async () => {
       await this.recordFilesNow(countedAs(by))
@@ -1116,6 +1122,7 @@ export class Note {
       if (this.gone) return { refused: "gone" }
       if (saved.made.length) this.commit(saved, saved.made, nameOf(by), saved.history && [whole(by, kind, saved.history)])
       else this.seen(saved, this.seq)
+      if (saved.made.length && "sessionId" in by) this.tell((listener) => listener.agentSaved?.(by.agent, saved.history?.blocks))
       this.treeSeen()
       const seq = this.seq
       await this.applyDue()

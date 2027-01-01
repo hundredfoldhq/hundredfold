@@ -371,7 +371,7 @@ describe("deleting, restoring and purging", () => {
     for (const [table, columns] of [
       ["human_note_reads", "revision, blocks, at) VALUES (?, 'r', '[]', 'then'"],
       ["human_note_departments", "department) VALUES (?, 'zoo'"],
-      ["human_note_unplaced", "id, person, text, at) VALUES (?, 'zebra', '@operator', 'stripes', 'then'"],
+      ["human_note_unplaced", "id, person, text, typist_known, at) VALUES (?, 'zebra', '@operator', 'stripes', 1, 'then'"],
       ["human_note_replaced", "at, part, data) VALUES (?, 'then', 0, x'00'"],
       ["human_note_copies", "note_id) VALUES (?"],
     ]) w.h.db.prepare(`INSERT INTO ${table} (${columns.startsWith("note_id") ? "" : "note_id, "}${columns})`).run(id)
