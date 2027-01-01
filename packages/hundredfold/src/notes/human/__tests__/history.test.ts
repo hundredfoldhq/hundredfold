@@ -355,15 +355,37 @@ describe("taking a change back", () => {
   it("has one record once it ends, however its updates had been joined", async () => {
     const { note, page } = await fresh()
     const mine = joined(note, page)
-    await say(note, page, ...Array.from({ length: JOIN_AT.updates + 3 }, () => type("x")))
+    await say(note, page, type("x"))
     await pass(250)
     const [change] = edits(note)
-    expect(recordsOf(change.id)).toBe(4)
+    const where = db.prepare("SELECT min(coalesce(since, num)) AS first, count(since) AS joined FROM human_note_records WHERE change_id = ?")
+    const { first } = where.get(change.id) as { first: number }
+    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.updates + 2 }, () => type("x")))
+    await pass(250)
+    expect(recordsOf(change.id)).toBe(2 + 3)
+    // A joined record stands where the last of its updates did, and remembers where the first did.
+    expect(where.get(change.id)).toEqual({ first, joined: 2 })
     await mine.leave()
     await pass(250)
     expect(recordsOf(change.id)).toBe(1)
     expect((await undone(note, change.id)).exact).toBe(true)
     expect(await words(note)).toBe("")
+  })
+
+  it("is never joined once part of it could not be recorded, which stays as unrecorded as it was", async () => {
+    const { note, page } = await fresh()
+    joined(note, page)
+    // As many as it takes for a join over everything, were what is recorded after the failure joined.
+    await say(note, page, ...Array.from({ length: JOIN_AT.updates - 1 }, () => type("o")))
+    brokenRecorder()
+    await say(note, page, ...Array.from({ length: 2 * JOIN_AT.updates }, () => type("x")))
+    await pass(250)
+    const [change] = edits(note)
+    expect(change.undoable).toBe(false)
+    const marks = db.prepare("SELECT count(*) FROM human_note_records WHERE change_id = ? AND since IS NOT NULL").pluck()
+    expect(marks.get(change.id)).toBe(0)
+    helpers.at(-1)!.end("crash")
+    expect(await note.undo(change.id, PERSON, yes, FROM_THE_START)).toBeUndefined()
   })
 
   it("is refused as large where it takes more than the helper has", async () => {
@@ -412,6 +434,58 @@ describe("taking a change back", () => {
     await pass(2_500)
     expect(db.prepare("SELECT count(*) FROM human_note_changes WHERE note_id = ? AND kind = 'repair'").pluck().get(id)).toBe(1)
     expect(edits(note).map((change) => change.kind)).toEqual(["edit"])
+  })
+})
+
+describe("the records of a change being typed", () => {
+  /** A history that joins every two updates, and what each update of one change leaves of it. */
+  function typist() {
+    const history = new NoteHistory([], () => {}, { updates: 2, all: 100 })
+    const doc = new Y.Doc()
+    const text = doc.getMap<Y.Map<unknown>>("blocks")
+    doc.transact(() => text.set("a", new Y.Map([["prop:text", new Y.Text()]])))
+    return (before?: (recorder: { beforeLate?(): void }) => void) => {
+      const { of, recorder } = history.recording("change", PERSON)
+      before?.(recorder)
+      const listen = (tr: Y.Transaction): void => recorder.add(tr, { oneAction: true })
+      doc.on("afterTransaction", listen)
+      try {
+        ;(text.get("a")!.get("prop:text") as Y.Text).insert(0, "x")
+      } finally {
+        doc.off("afterTransaction", listen)
+      }
+      return history.took("change", of)
+    }
+  }
+  const counts = (all: ReturnType<ReturnType<typeof typist>>[]) => all.map((one) => one.history?.joined?.count)
+
+  it("are joined every so many updates, each join over the loose ones only", () => {
+    const type = typist()
+    expect(counts([type(), type(), type(), type()])).toEqual([undefined, 2, undefined, 2])
+  })
+
+  it("are not joined over an update that may yet lose what was written for late words", () => {
+    const type = typist()
+    const all = [type(), type((recorder) => recorder.beforeLate?.()), type(), type()]
+    expect(all[1].plain).toBeDefined()
+    expect(counts(all)).toEqual([undefined, undefined, undefined, 2])
+  })
+
+  it("stand as they are where joining them fails, which costs the change nothing", () => {
+    const type = typist()
+    const all = [type(), type()]
+    const add = ChangeRecorder.prototype.add
+    const through = function (this: ChangeRecorder, ...args: Parameters<typeof add>) {
+      add.apply(this, args)
+    }
+    // Of the three that take the update, the last is the one that joins.
+    vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(through).mockImplementationOnce(through)
+      .mockImplementationOnce(() => {
+        throw new Error("broken recorder")
+      })
+    all.push(type(), type(), type())
+    expect(all.map((one) => one.history?.size).every(Boolean)).toBe(true)
+    expect(counts(all)).toEqual([undefined, 2, undefined, undefined, 2])
   })
 })
 
