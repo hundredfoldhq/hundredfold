@@ -2,6 +2,7 @@
 import * as Y from "yjs"
 import type { ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
 import type { Copied } from "./changes.js"
+import { doublesOf, type Stretch } from "./change-family.js"
 import { addCopy, append, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 import { addedThings, finishingOf, thingFinder, type Added, type Finishing } from "./change-hanging.js"
@@ -66,6 +67,8 @@ export class UndoContext {
    * one it stands there as. It is not brought back.
    */
   readonly standing: Map<string, UnitId>
+  /** What the change also took out under a newer id, which comes back in its place. */
+  readonly twice: Set<string>
   /** Text that did not move in the end: what it is called now, and what it was called on the way. */
   readonly stayed: Set<string>
   readonly passed: Set<string>
@@ -117,10 +120,14 @@ export class UndoContext {
       expand(change.carried ?? [], this.copies)
       for (const [old, fresh] of change.replaced) if (change !== record) this.renames.set(old, fresh)
     }
-    this.taken = takenBy(record)
+    const { taken, stretches } = takenBy(record)
+    this.taken = taken
     this.rememberCopies(this.taken)
     this.rememberMoves(this.taken)
-    this.standing = this.foundStanding([...earlier, ...later])
+    const there = (item: Y.Item): boolean => this.attached(item.parent as Y.AbstractType<unknown>)
+    const doubles = doublesOf(stretches, { doc, record, later, earlier, there })
+    this.standing = doubles.standing
+    this.twice = doubles.twice
     const puts = record.steps.flatMap((step) => spanIds(step.puts))
     const own = puts.filter((id) => !this.movedByChange.has(unitKey(id)) && !this.stayed.has(unitKey(id)))
     this.typed = new Set(own.map(unitKey))
@@ -163,8 +170,13 @@ export class UndoContext {
   willRestore(ids: UnitId[]): void {
     for (const id of ids) {
       const key = unitKey(id)
-      if (!this.movedByChange.has(key) && !this.passed.has(key) && !this.standing.has(key)) this.restoring.add(key)
+      if (!this.movedByChange.has(key) && !this.passed.has(key) && !this.held(key)) this.restoring.add(key)
     }
+  }
+
+  /** Taken out, and not to be brought back from here: it is there already, or comes back under a newer id. */
+  held(key: string): boolean {
+    return this.standing.has(key) || this.twice.has(key)
   }
 
   follow(id: UnitId): UnitId {
@@ -275,31 +287,6 @@ export class UndoContext {
     return node
   }
 
-  /**
-   * A copy of what the change took out, which is in the note, and did not get there by way of the change's own copy:
-   * that one is the words where the change put them. What was restored twice has two copies, neither made from the
-   * other, so each is looked for from what it was first copied from.
-   */
-  private foundStanding(others: readonly Copied[]): Map<string, UnitId> {
-    const links = copyLinks(this.record, others)
-    const own = new Set(allCopies(this.record).flatMap(([, , client, clock, length]) =>
-      Array.from({ length }, (_, i) => unitKey([client, clock + i]))))
-    const firstOf = new Map(links.map(([from, to]) => [unitKey(to), from]))
-    const onward = byWhatTheyWereCopiedFrom(links)
-    const taken = [...this.taken].map((key): [string, UnitId[]] => {
-      const family = reached(onward, followIn(firstOf, idOfKey(key)), own)
-      return [key, family.filter((id) => unitKey(id) !== key)]
-    })
-    // All at once: a search for each character would take a long text's length squared.
-    const there = this.locate(taken.flatMap(([, family]) => family))
-    const standing = new Map<string, UnitId>()
-    for (const [key, family] of taken) {
-      const id = family.find((one) => there.has(unitKey(one)))
-      if (id) standing.set(key, id)
-    }
-    return standing
-  }
-
   private rememberMoves(taken: Set<string>): void {
     const putIn = new Set(this.record.steps.flatMap((step) => spanIds(step.puts).map(unitKey)))
     // By each copy of something the change took out, what it was made of.
@@ -333,51 +320,20 @@ export class UndoContext {
   }
 }
 
-/** Every copy of one unit that the change, and what was recorded before and after it, state. */
-function copyLinks(record: ChangeRecord, others: readonly Copied[]): [UnitId, UnitId][] {
-  const links: [UnitId, UnitId][] = []
-  for (const copies of [allCopies(record), ...others.flatMap((one) => [one.copies, one.carried ?? []])]) {
-    for (const [client, clock, toClient, toClock, length] of copies) {
-      for (let i = 0; i < length; i++) links.push([[client, clock + i], [toClient, toClock + i]])
-    }
-  }
-  return links
-}
-
-function byWhatTheyWereCopiedFrom(links: [UnitId, UnitId][]): Map<string, UnitId[]> {
-  const onward = new Map<string, UnitId[]>()
-  for (const [from, to] of links) {
-    const made = onward.get(unitKey(from))
-    if (made) made.push(to)
-    else onward.set(unitKey(from), [to])
-  }
-  return onward
-}
-
-/** `first` and every copy of it, and of those, but for what is reached only through `stop`. */
-function reached(onward: Map<string, UnitId[]>, first: UnitId, stop: ReadonlySet<string>): UnitId[] {
-  const found = [first]
-  const seen = new Set([unitKey(first)])
-  // The list grows as it is gone through.
-  for (let i = 0; i < found.length; i++) {
-    for (const next of onward.get(unitKey(found[i])) ?? []) {
-      const key = unitKey(next)
-      if (seen.has(key) || stop.has(key)) continue
-      seen.add(key)
-      found.push(next)
-    }
-  }
-  return found
-}
-
 /** The copies the change made, and those made since of what it took out unseen. */
 const allCopies = ({ copies, carried }: ChangeRecord): Copy[] => (carried ? [...copies, ...carried] : copies)
 
-/** Everything the change removed from a sequence, whether by itself or with its block. */
-function takenBy(record: ChangeRecord): Set<string> {
+/** Everything the change removed from a sequence, whether by itself or with its block: each id, and in stretches. */
+function takenBy(record: ChangeRecord): { taken: Set<string>; stretches: Stretch[] } {
   const taken = new Set<string>()
+  const stretches: Stretch[] = []
   const take = (snap: Snap): void => {
-    for (const id of idsIn(snap)) taken.add(unitKey(id))
+    for (const [client, clock] of idsIn(snap)) {
+      taken.add(unitKey([client, clock]))
+      const last = stretches.at(-1)
+      if (last?.client === client && last.clock + last.length === clock) last.length++
+      else stretches.push({ client, clock, length: 1 })
+    }
   }
   for (const step of record.steps) {
     for (const { kind, runs } of step.cuts) take({ kind, runs })
@@ -385,7 +341,7 @@ function takenBy(record: ChangeRecord): Set<string> {
     // A copy that went with the text it was in was not deleted by somebody else.
     for (const { before } of step.values) if (before) take(before)
   }
-  return taken
+  return { taken, stretches }
 }
 
 function collect(seq: Sequence, wanted: Set<string>, found: Map<string, Found>): void {
