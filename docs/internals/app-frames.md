@@ -60,9 +60,7 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
 - The frame stands in a **holder** (`seat.ts`): an empty frame of the dashboard's whose policy allows `/app-frame.html` and nothing
   else. The dashboard's own page has no such policy, because an app in a tab of its own may show other sites.
 - Only the document the dashboard put there is given the app. `page-watch.ts` hides the frame when that page goes, and takes it down
-  if the page is not back in 2 seconds. A new frame has 10 seconds to have it, and so does one whose block was moved, which loads all of
-  it again. One that has loaded and does not say it is ready is put in again, twice at most. What keeps other sites out is the holder's
-  policy, and the watch comes after it.
+  if the page is not back in 2 seconds. What keeps other sites out is the holder's policy, and the watch comes after it.
 - An app whose block was moved is no longer in use, until the person presses in it again.
 - The holder is as light or as dark as the dashboard, so what is behind an app shows through it.
 - The web build, the npm package and `pnpm dev` have the page, which is the same one in each. The service worker leaves it alone.
@@ -76,6 +74,12 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
   judged is what the address comes to once the router has read it, and that is what is opened.
 - A web link opens in a new tab that is told nothing of this one.
 - A press in the app is told to the guest. It is not raised on the frame, where the note's editor would hear it.
+- **Escape** comes out of the app and is told to the guest: once where the app had no use for the key, and at the second press within a
+  second whatever the app does with it. A dialog or popover of the browser's own closes first. It is not heard in a page inside the
+  app's: [Tab leads out of that](#who-has-the-keyboard), into the app or past it. A page inside that keeps Tab for itself is the one
+  exception.
+- A Tab the note's editor uses, to indent a line, goes into no app.
+- A shortcut pressed in an app, or while Tab has stopped at its edge, goes to the dashboard and not to the note's editor.
 - When a frame is taken down the guest is told why, and draws what stands in its place.
 
 ## The only way out
@@ -97,12 +101,15 @@ and is made for one app id that no message can change. A message names an operat
 | `cannot` | tells the person that an app in a frame cannot save a file, or open a link that is not a web page |
 | `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds. [In a note](#in-a-note) it is judged first |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
-| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
+| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), as it is where the dashboard runs, from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
 
 The dashboard also loads the app's source, its icon and its row, as it does in the browser.
 
 A document is connected once. A frame whose page starts again is put in again, up to four times, so that only a document no
 app code has run in is ever given the ports.
+
+A new frame has 10 seconds for its page to say that it is ready (`starting.ts`). One that has loaded and does not say so is put in again,
+twice at most: no app has begun in it, so nothing is lost. After that the app says that it could not load, with **Try again**.
 
 ## Who has the keyboard
 
@@ -131,7 +138,12 @@ A press is also replayed on the `<iframe>` element, so its pane comes forward an
 real press is ever heard there, so a gesture that reads where a press was (`use-edge-back-gesture.ts`) leaves those alone.
 
 **A press in a frame inside an app's page does not give the app the keyboard.** No browser tells the page of
-one. Pressed in first, the app has the keyboard, and a frame inside it has it from there, as a field would. Such presses count toward taking the app down only as they do with nothing being typed.
+one. Pressed in first, the app has the keyboard, and a frame inside it has it from there, as a field would. Such presses are let pass
+five times in ten seconds while something is being typed elsewhere.
+
+**Tab leads out of such a frame**, into the app or past it. No browser tells of that Tab either, and it is not to be taken for another app
+reaching for the keyboard. So while a frame inside an app may have it, Tab stops at the edge of the app on the way past (`edges.ts`), with an
+outline around it, and the next one goes on to whatever is there. Other apps have no such stop.
 
 A frame that takes the focus a third time in ten seconds while something is being typed is taken down, with a notice naming the app.
 With nothing being typed that is the twenty-first time: a touch that turns into a scroll may move the focus a few times and be
