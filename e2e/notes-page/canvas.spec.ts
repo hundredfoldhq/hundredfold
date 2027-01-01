@@ -185,3 +185,69 @@ async function onAPhone(browser: Browser, desk: Page, theme: string) {
   expect(await deskCard.boundingBox()).toEqual(before)
   await context.close()
 }
+
+/** What is on the canvas: each shape and arrow with what it joins, and the frames and cards. */
+const onCanvas = (page: Page) => page.evaluate(() => {
+  type Thing = { id: string; type: string; source?: { id?: string }; target?: { id?: string } }
+  const { store } = (document.querySelector('[data-note-tab] editor-host') as unknown as { std: { store: { getModelsByFlavour(flavour: string): object[] } } }).std
+  const surface = store.getModelsByFlavour('affine:surface')[0] as { elementModels: Thing[] }
+  const things = surface.elementModels.map((one) => ({ id: one.id, type: one.type, ends: [one.source?.id, one.target?.id].filter(Boolean) as string[] }))
+  const blocks = (flavour: string) => (store.getModelsByFlavour(flavour) as Array<{ id: string }>).map((one) => one.id)
+  const there = new Set([...things.map((one) => one.id), ...blocks('affine:note')])
+  return {
+    things: things.toSorted((a, b) => a.id.localeCompare(b.id)),
+    frames: blocks('affine:frame'),
+    cards: blocks('affine:note'),
+    loose: things.flatMap((one) => one.ends.filter((end) => !there.has(end))),
+  }
+})
+
+test('deleting a frame takes the arrows joined to what was in it, and undo and redo agree', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(bar(page)).toBeVisible()
+  const draw = async (tool: 'Shape' | 'Arrow' | 'Frame', from: [number, number], to: [number, number]) => {
+    await bar(page).getByRole('button', { name: tool }).click()
+    await page.keyboard.press('Escape')
+    await drag(page, from, to)
+  }
+  // Two shapes inside what will be the frame and one outside, joined in a row, and a card inside joined to it too.
+  await draw('Shape', [420, 520], [500, 580])
+  await draw('Shape', [620, 520], [700, 580])
+  await draw('Shape', [1100, 520], [1180, 580])
+  await draw('Arrow', [500, 550], [620, 550])
+  await draw('Arrow', [700, 550], [1100, 550])
+  await page.mouse.dblclick(520, 680)
+  await page.waitForTimeout(500)
+  await page.keyboard.type('Sow in May.')
+  await page.keyboard.press('Escape')
+  await page.mouse.click(1300, 760)
+  await draw('Arrow', [760, 700], [1140, 580])
+  await draw('Frame', [380, 470], [1000, 800])
+  const made = await onCanvas(page)
+  expect([made.things.length, made.frames.length, made.cards.length]).toEqual([6, 1, 2])
+
+  // The editor makes one step to undo of what is done within half a second.
+  await page.waitForTimeout(1000)
+  await page.keyboard.press('Delete')
+  await expect.poll(async () => (await onCanvas(page)).frames).toEqual([])
+  const deleted = await onCanvas(page)
+  expect(deleted.things.map((one) => one.type)).toEqual(['shape'])
+  expect(deleted.cards).toHaveLength(1)
+  await shot(page, 'frame-deleted')
+
+  await bar(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(async () => onCanvas(page)).toEqual(made)
+  await bar(page).getByRole('button', { name: 'Redo' }).click()
+  await expect.poll(async () => onCanvas(page)).toEqual(deleted)
+  // And the gateway has nothing to say about what was sent.
+  await page.waitForTimeout(2000)
+  await expect(tabOf(page).locator('[data-note-offers]')).toHaveCount(0)
+  await first.context.close()
+})

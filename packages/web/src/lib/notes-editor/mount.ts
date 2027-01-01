@@ -13,7 +13,7 @@ import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
 import type { BlobSource } from '@blocksuite/affine/sync'
-import { canvasControls, cardOnDoubleClick, showFirstCard, type CanvasControls } from './canvas'
+import { arrowsGoWithTheirEnds, canvasControls, cardOnDoubleClick, framesKeepStillForUndo, showFirstCard, type CanvasControls } from './canvas'
 import { keepCaret } from './caret'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
@@ -248,6 +248,8 @@ function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean):
 /** The canvas's bar, the card a double click makes, and where the canvas is first looked at. */
 function canvasOf(std: BlockStdScope, host: HTMLElement, viewOnly: boolean) {
   const stopCards = cardOnDoubleClick(std, host)
+  const stopArrows = arrowsGoWithTheirEnds(std)
+  const stopFrames = framesKeepStillForUndo(std)
   const controls = canvasControls(std)
   if (viewOnly) host.dataset.canvasViewOnly = ''
   // Once the canvas has its size and its card.
@@ -256,7 +258,7 @@ function canvasOf(std: BlockStdScope, host: HTMLElement, viewOnly: boolean) {
     // A finger that drags then moves the canvas, and one that taps selects nothing.
     if (viewOnly) controls.choose('hand')
   }))
-  return { controls, stop: () => { cancelAnimationFrame(frame); stopCards() } }
+  return { controls, stop: () => { cancelAnimationFrame(frame); stopCards(); stopArrows(); stopFrames() } }
 }
 
 /** What runs beside the editor while it stands: the caret's keeping, and on a canvas what its bar works. */

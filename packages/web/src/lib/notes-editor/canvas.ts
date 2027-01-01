@@ -2,8 +2,8 @@
  * What the screen's canvas bar does to the editor: picks its tool, colour and pen width, and zooms. The editor's own
  * bar of tools is not registered (see `extensions.ts`).
  */
-import { FrameTool } from '@blocksuite/affine/blocks/frame'
-import { DefaultTool, EdgelessCRUDIdentifier } from '@blocksuite/affine/blocks/surface'
+import { EdgelessFrameManagerIdentifier, FrameTool } from '@blocksuite/affine/blocks/frame'
+import { DefaultTool, EdgelessCRUDIdentifier, type SurfaceBlockModel } from '@blocksuite/affine/blocks/surface'
 import { BrushTool, EraserTool } from '@blocksuite/affine/gfx/brush'
 import { ConnectorTool } from '@blocksuite/affine/gfx/connector'
 import { NoteTool } from '@blocksuite/affine/gfx/note'
@@ -120,6 +120,57 @@ export function showFirstCard(std: BlockStdScope): void {
   const view = gfx.viewport
   const zoom = Math.min(1, (view.width - 32) / width)
   view.setViewport(zoom, [x + width / 2, y + view.height / 2 / zoom - 48], false)
+}
+
+/**
+ * An arrow goes with what it is joined to. The editor sees to that for what is selected, but not for what a frame
+ * takes with it, which would leave arrows naming things that are gone.
+ */
+export function arrowsGoWithTheirEnds(std: BlockStdScope): () => void {
+  const { store } = std
+  const surface = store.getModelsByFlavour('affine:surface')[0] as SurfaceBlockModel | undefined
+  if (!surface) return () => {}
+  const { deleteElement } = surface
+  const { deleteBlock } = store
+  const takeArrows = (id: string) => {
+    for (const arrow of surface.getConnectors(id)) deleteElement.call(surface, arrow.id)
+  }
+  surface.deleteElement = (id) => {
+    takeArrows(id)
+    deleteElement.call(surface, id)
+  }
+  store.deleteBlock = (model, options) => {
+    takeArrows(typeof model === 'string' ? model : model.id)
+    deleteBlock.call(store, model, options)
+  }
+  return () => {
+    surface.deleteElement = deleteElement
+    store.deleteBlock = deleteBlock
+  }
+}
+
+/**
+ * Undo and redo put a frame's list of what is in it back as it was. The editor would also list what comes back and
+ * lies over a frame, and a new change after an undo leaves nothing to redo.
+ */
+export function framesKeepStillForUndo(std: BlockStdScope): () => void {
+  const frames = std.get(EdgelessFrameManagerIdentifier)
+  const history = std.store.history.undoManager
+  const { addElementsToFrame } = frames
+  // The editor looks at a shape or an arrow that has come back a tick after the undo that brought it.
+  let restored = false
+  const popped = () => {
+    restored = true
+    queueMicrotask(() => { restored = false })
+  }
+  history.on('stack-item-popped', popped)
+  frames.addElementsToFrame = (frame, elements) => {
+    if (!restored && !history.undoing && !history.redoing) addElementsToFrame.call(frames, frame, elements)
+  }
+  return () => {
+    history.off('stack-item-popped', popped)
+    frames.addElementsToFrame = addElementsToFrame
+  }
 }
 
 /** A double click on nothing makes a card to type in: there is no loose text to make. */
