@@ -156,6 +156,25 @@ describe("keys typed between opening the palette and its chunk arriving", () => 
     expect(nextSession).not.toHaveBeenCalled()
   })
 
+  it("are left to the field of a palette opened again, which takes the focus as it mounts", async () => {
+    renderLayout()
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    await act(async () => { chunk.state.release() })
+    await screen.findByLabelText("palette field")
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    expect(screen.queryByLabelText("palette field")).toBeNull()
+
+    // Nothing is left to load: the field has the focus before the palette's own effects have run.
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    const field = await screen.findByLabelText("palette field")
+    expect(document.activeElement).toBe(field)
+    expect(fireEvent.keyDown(field, { key: "x" })).toBe(true)
+    expect(fireEvent.keyDown(field, { key: "Backspace" })).toBe(true)
+    // Escape is the dialog's to answer once there is a field: nothing here closes the palette over its head.
+    fireEvent.keyDown(field, { key: "Escape" })
+    expect(screen.queryByLabelText("palette field")).not.toBeNull()
+  })
+
   it("run the page's keys again once the palette has closed", async () => {
     renderLayout()
     fireEvent.keyDown(window, { key: "k", metaKey: true })

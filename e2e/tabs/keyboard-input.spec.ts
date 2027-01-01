@@ -48,6 +48,16 @@ test('letters typed straight after Ctrl+K all land in the palette, none in the f
     await expect(field).toHaveValue('the quick brown fox')
     await expect(composer).toHaveValue('')
     await page.screenshot({ path: artifactPath('keyboard-palette-typed-ahead.png') })
+
+    // Opened again on the same page, with everything loaded: the field is there at once and its keys are its own.
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(field).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(field).toBeFocused()
+    await page.keyboard.type('again')
+    await expect(field).toHaveValue('again')
+    await page.keyboard.press('Escape')
+    await expect(field).toHaveValue('')
     await page.context().close()
   }
 })

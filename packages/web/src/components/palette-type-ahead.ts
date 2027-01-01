@@ -9,12 +9,16 @@ import { useCallback, useEffect, useRef } from "react"
  * as it will once it has.
  *
  * Returns the hand-over: it stops the listening and gives back what was typed, once. The field calls it as it takes
- * the focus, and the palette as it closes, so that no key is taken from a page with no palette coming.
+ * the focus, and the palette as it closes, so that no key is taken from a page with no palette coming. It can be
+ * called before the listening starts: with the code already loaded the field mounts, and takes the focus, in the
+ * same commit as its host and ahead of the host's effects.
  */
 export function usePaletteTypeAhead(onCancel: () => void): () => string {
   const typed = useRef("")
   const stop = useRef<() => void>(() => {})
+  const handedOver = useRef(false)
   useEffect(() => {
+    if (handedOver.current) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return
       if (e.key === "Escape") {
@@ -33,6 +37,7 @@ export function usePaletteTypeAhead(onCancel: () => void): () => string {
     return () => stop.current()
   }, [onCancel])
   return useCallback(() => {
+    handedOver.current = true
     stop.current()
     const text = typed.current
     typed.current = ""
