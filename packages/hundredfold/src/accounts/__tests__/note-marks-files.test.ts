@@ -38,14 +38,14 @@ beforeEach(() => {
 });
 
 /** A chat that acts for the note's owner, who may therefore read it, or for nobody. */
-async function chat(acts: "for the owner" | "for nobody"): Promise<string> {
+async function chat(acts: "for the owner" | "for nobody", extra: { employee?: string; parentSessionId?: string } = {}): Promise<string> {
   const { createSession } = await import("../../sessions/registry.js");
   const { recordRequester } = await import("../../calendar/privacy/requesters.js");
   const { NOTE_NOBODY } = await import("../../calendar/privacy/session-people.js");
   const owner = acts === "for the owner";
   const ref = `web:note-files-${++made}`;
   const { id } = createSession({
-    engine: "claude", source: "web", sourceRef: ref, sessionKey: ref, employee: "alice",
+    engine: "claude", source: "web", sourceRef: ref, sessionKey: ref, employee: "alice", ...extra,
     people: [owner ? "@operator" : "nobody"], noteBehind: (owner ? ["@operator"] : NOTE_NOBODY) as never,
   } as never);
   if (owner) recordRequester(h.db, id, { person: "@operator", source: "connector", scopeBoard: null });
@@ -53,8 +53,8 @@ async function chat(acts: "for the owner" | "for nobody"): Promise<string> {
 }
 
 /** A chat that read the note, and one that may read it and has not. */
-async function noted(): Promise<string> {
-  const id = await chat("for the owner");
+async function noted(extra?: Parameters<typeof chat>[1]): Promise<string> {
+  const id = await chat("for the owner", extra);
   markNote(h.db, id, note);
   return id;
 }
@@ -260,6 +260,37 @@ describe("what a chat that read a note stores", () => {
     const got = await post(by, { sessionId: theirs });
     expect([got.status, got.text]).toEqual([404, none.text]);
     expect(everything()).toEqual(before);
+  });
+
+  const push = (by: string, into: string) =>
+    asChat(by, "POST", `/api/sessions/${into}/attachments`, { filename: `pushed-${++made}.txt`, content: base64("heron") });
+
+  it("goes to the chat it answers to and to its own child, whatever those carry", async () => {
+    const above = await chat("for nobody");
+    const by = await noted({ parentSessionId: above });
+    const below = await chat("for nobody", { parentSessionId: by });
+    for (const into of [above, below]) markNote(h.db, into, makeNote(h.db, { owner: "user:usr_somebody_else" }));
+    for (const into of [above, below]) {
+      expect([(await post(by, { sessionId: into })).status, (await push(by, into)).status]).toEqual([201, 201]);
+      expect(notesOf(h.db, into)).toContain(note);
+    }
+  });
+
+  it("goes on a Todo as an attachment", async () => {
+    const todo = ok(await asOwner(h, op, "POST", "/api/work-items", { title: "Neutral task", department: "ops" })).workItem.id as string;
+    const report = path.join(h.home, "report.txt");
+    fs.writeFileSync(report, "heron");
+    expect((await asChat(await noted(), "POST", `/api/work-items/${todo}/attachments`, { path: report })).status).toBe(201);
+  });
+
+  it("goes into a chat's own folder even once that chat takes no turn", async () => {
+    // Made while its person was an owner, and not held: it takes no message once they are none.
+    const leaving = await makeOwner(h, `leaving-${++made}@example.test`);
+    const employee = ok(await asOwner(h, leaving, "POST", "/api/personal-employees", { displayName: "Errands", persona: "Runs errands." })).name as string;
+    const by = await noted({ employee });
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(leaving.id);
+    expect((await asOwner(h, op, "POST", `/api/sessions/${by}/message`, { message: "neutral" })).status).toBeGreaterThanOrEqual(400);
+    expect([(await post(by, { sessionId: by })).status, (await push(by, by)).status]).toEqual([201, 201]);
   });
 
   it("is stored at no path the chat names", async () => {
