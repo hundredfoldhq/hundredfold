@@ -70,6 +70,7 @@ run as a catch-up with the time it was for.
 - However many times were missed, the job runs once, for the newest. Nothing older than 31 days is run.
 - A run that started and failed is not repeated. A chat cut off by a restart is resumed by the gateway rather than run again. Its
   reply then stays in the chat and is not posted to the job's `delivery` channel.
+  If you turned resuming off with `gateway.resumeInterruptedSessions: false`, it is neither resumed nor run again.
 - A new, re-enabled or rescheduled job does not make up earlier times. A disabled job never catches up.
 - If you edit `jobs.json` while the gateway is stopped, it sees only the file as it is at the next start. A job you turned off and on
   again in between still catches up.
