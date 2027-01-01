@@ -251,3 +251,128 @@ test('deleting a frame takes the arrows joined to what was in it, and undo and r
   await expect(tabOf(page).locator('[data-note-offers]')).toHaveCount(0)
   await first.context.close()
 })
+
+/** Every block of the note as it is stored, the canvas's elements among them. */
+const stored = (page: Page) => page.evaluate(() => {
+  const host = document.querySelector('[data-note-tab] editor-host') as unknown as { std: { store: { spaceDoc: { getMap(name: string): { toJSON(): Record<string, unknown> } } } } }
+  return host.std.store.spaceDoc.getMap('blocks').toJSON()
+})
+
+/** Undoes the newest change in the note, on the gateway. */
+const undoOnGateway = (page: Page) => page.evaluate(async () => {
+  const id = document.querySelector('[data-note-tab]')!.getAttribute('data-note-tab')
+  const { changes } = (await (await fetch(`/api/human-notes/${id}/changes`, { cache: 'no-store' })).json()) as { changes: Array<{ id: string; kind: string; undoneBy: string | null }> }
+  const newest = changes.findLast((change) => change.kind === 'edit' && !change.undoneBy)!
+  const answer = await fetch(`/api/human-notes/${id}/changes/${newest.id}/undo`, { method: 'POST', headers: { 'content-type': 'application/json' } })
+  return { status: answer.status, ...((await answer.json()) as { kept?: unknown[] }) }
+})
+
+/** What the page sends of a note: `one` for an update marked as one action, `bare` for an update with no mark. */
+function sentBy(page: Page): string[] {
+  const sent: string[] = []
+  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
+    if (!socket.url().includes('human-notes')) return
+    const [frame, message] = payload as Buffer
+    // The first byte is the frame's kind, and in a sync frame 2 is the message that carries an update.
+    if (frame === 1) sent.push('one')
+    else if (frame === 0 && message === 2) sent.push('bare')
+  }))
+  return sent
+}
+
+test('each action on the canvas goes as one marked update, and undo of it on the gateway is exact', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  const sent = sentBy(page)
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(bar(page)).toBeVisible()
+  const tool = async (name: 'Select' | 'Shape' | 'Arrow' | 'Pen' | 'Eraser' | 'Frame') => {
+    await bar(page).getByRole('button', { name, exact: true }).click()
+    if (name !== 'Select') await page.keyboard.press('Escape')
+  }
+  const draw = async (name: 'Shape' | 'Arrow' | 'Pen' | 'Eraser' | 'Frame', from: [number, number], to: [number, number]) => {
+    await tool(name)
+    await drag(page, from, to)
+  }
+  const nothingChosen = async () => {
+    await tool('Select')
+    await page.mouse.click(1300, 780)
+  }
+
+  // Something of each kind to change, then the page is left, which ends that change.
+  await draw('Shape', [420, 520], [520, 600])
+  await draw('Shape', [700, 520], [800, 600])
+  await draw('Arrow', [520, 560], [700, 560])
+  await draw('Pen', [900, 640], [1000, 560])
+  await draw('Frame', [380, 470], [840, 700])
+  await page.waitForTimeout(1500)
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(bar(page)).toBeVisible()
+  await page.waitForTimeout(1500)
+
+  const frameTitle = tabOf(page).locator('affine-frame-title').first()
+  const kinds: Array<[string, () => Promise<void>]> = [
+    ['a shape added', () => draw('Shape', [1100, 520], [1200, 600])],
+    ['an arrow added', () => draw('Arrow', [800, 590], [1100, 700])],
+    ['a pen stroke', () => draw('Pen', [1100, 640], [1200, 560])],
+    ['a stroke rubbed out', () => draw('Eraser', [950, 540], [950, 660])],
+    ['a card added', async () => { await tool('Select'); await page.mouse.dblclick(1000, 330) }],
+    ['a frame added', () => draw('Frame', [1060, 470], [1260, 660])],
+    ['a shape with an arrow on it moved', async () => { await tool('Select'); await drag(page, [420, 560], [420, 660]) }],
+    ['a shape resized', async () => {
+      await tool('Select')
+      await page.mouse.click(800, 530)
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await drag(page, [800, 600], [840, 640])
+    }],
+    ['a thing nudged with a key', async () => {
+      await tool('Select')
+      await page.mouse.click(800, 530)
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await page.keyboard.press('ArrowRight')
+    }],
+    ['a shape removed with its arrow', async () => {
+      await tool('Select')
+      await page.mouse.click(800, 530)
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await page.keyboard.press('Delete')
+    }],
+    ['a frame moved with what is in it', async () => {
+      await tool('Select')
+      const box = (await frameTitle.boundingBox())!
+      await drag(page, [box.x + box.width / 2, box.y + box.height / 2], [box.x + box.width / 2 + 60, box.y + box.height / 2 + 40])
+    }],
+    ['a frame removed with what is in it', async () => {
+      await tool('Select')
+      await frameTitle.click()
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await page.keyboard.press('Delete')
+    }],
+  ]
+  for (const [kind, act] of kinds) {
+    await nothingChosen()
+    await page.waitForTimeout(1500)
+    const before = await stored(page)
+    sent.length = 0
+    await act()
+    await page.waitForTimeout(1500)
+    expect(await stored(page), `${kind}: something changed`).not.toEqual(before)
+    expect(sent, `${kind}: what was sent`).toEqual(['one'])
+    const undone = await undoOnGateway(page)
+    expect([undone.status, undone.kept ?? []], `${kind}: the gateway undid it`).toEqual([200, []])
+    await expect.poll(() => stored(page), { message: `${kind}: exactly as before` }).toEqual(before)
+  }
+  await expect(tabOf(page).locator('[data-note-offers]')).toHaveCount(0)
+  await first.context.close()
+})

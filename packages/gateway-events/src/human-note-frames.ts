@@ -44,7 +44,7 @@ export const NOTE_QUERY = { version: "version", document: "document" } as const
 export const NOTE_FRAME = {
   /** Both ways. The payload is one message as `y-protocols/sync` writes it. Never marked. */
   sync: 0,
-  /** Page to gateway. The payload is one Yjs update that holds what one input event did, and nothing else. */
+  /** Page to gateway. One Yjs update that holds what one input event did, or one press on a canvas, and nothing else. */
   update: 1,
   /** Gateway to page. The payload is a `NoteNotice` as UTF-8 JSON. */
   notice: 2,
