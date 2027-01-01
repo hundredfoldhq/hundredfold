@@ -57,6 +57,14 @@ describe("a value that is taken up to a space, before a line break that a JSON s
     for (const encoded of written.flatMap((line) => encodings(`${line}\n${FILES}`))) expectOnlyValueHidden(encoded);
   });
 
+  it.each(["x-api-key:", "Authorization: Bearer"])("leaves the colour codes after the value of a coloured %s", (header) => {
+    for (const before of ["", "x\n", "$ "]) {
+      for (const encoded of encodings(`${before}\x1b[32m${header} ${VALUE}\x1b[0m\x1b[39m\n${FILES}`)) {
+        for (const shown of redactions(encoded)) expect(shown).toBe(encoded.replace(VALUE, "[REDACTED]"));
+      }
+    }
+  });
+
   it("keeps thousands of lines in a long text", () => {
     const lines = Array.from({ length: 3000 }, (_, i) => `file${i}.ts\n`).join("");
     const shown = redactLargeText(JSON.stringify({ out: `$ curl -u me:${VALUE}\n${lines}` }));

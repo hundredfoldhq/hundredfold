@@ -157,7 +157,7 @@ function redactSpans(text: string, spans: Span[], moving: Span[] = []): string {
   let last = 0;
   for (const [from, end] of merged) {
     // A mark stays where it ends a span: a later pass goes by it too.
-    const to = end - 1 > from && text[end - 1] === LINE_END_MARK ? end - 1 : end;
+    const to = beforeMark(text, from, end);
     out += text.slice(last, from);
     edits.push({ at: from, length: to - from, put: REDACTED_MARK.length, kept: 0, shift: out.length - from });
     out += REDACTED_MARK;
@@ -3796,7 +3796,8 @@ function colouredSpans(text: string): Span[] {
     }
     return at + (low > 0 ? codes[low - 1].dropped : 0);
   };
-  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(b - 1) + 1]);
+  // A mark that ends a span stands after any code there, which is not a part of the value.
+  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(beforeMark(view, a, b) - 1) + 1]);
 }
 
 /**
@@ -3946,6 +3947,12 @@ function addedSpans(text: string): Span[] {
  * holds this character already is read without marks, so it only ever hides more.
  */
 const LINE_END_MARK = "\u2003";
+
+/** Where the span from `from` to `end` ends without a mark that ends it. */
+function beforeMark(text: string, from: number, end: number): number {
+  return end - 1 > from && text[end - 1] === LINE_END_MARK ? end - 1 : end;
+}
+
 /**
  * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: a
  * bracket, a key or the string before it, or the start of the text. A shell's `--user=name:"` is none of these, nor is
