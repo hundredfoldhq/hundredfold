@@ -104,7 +104,8 @@ const writtenSame = (was: Side, is: Side): number => (was.item.style === is.item
 
 /** Surely the same block: nothing in it changed, or hardly anything. */
 function surely(was: Side, is: Side): number {
-  if (was.item.kind !== is.item.kind) return 0
+  // Another app, or a picture or file at another address, is another block however alike the two read.
+  if (was.item.kind !== is.item.kind || was.item.family !== is.item.family) return 0
   if (was.item.key === is.item.key) return was.item.words === "" ? 0 : 2
   const like = likeness(was.words, is.words, 0.8)
   return like >= 0.8 ? like : 0

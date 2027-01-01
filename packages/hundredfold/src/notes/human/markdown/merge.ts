@@ -27,6 +27,8 @@ export interface Container {
 
 type Flat = ReturnType<typeof flatten>
 
+const NO_SIZE = "[0,0,0,0]"
+
 /** What a block says, apart from where it is and what it holds. */
 function says(block: Block): unknown[] {
   switch (block.kind) {
@@ -311,6 +313,15 @@ function place(merge: Merge, j: number, isNew: boolean): void {
   if (!move) return
   merge.context.tree.detach(merge.ids.get(j)!)
   move()
+  unsize(merge.context.tree.block(merge.ids.get(j)!)!)
+}
+
+/**
+ * In a card or on the page a block has no size on the canvas, and the repair goes by that. One somebody had dragged
+ * onto the canvas since it was read has the one it had there.
+ */
+function unsize(block: YBlock): void {
+  if (block.has("prop:xywh") && block.get("prop:xywh") !== NO_SIZE) block.set("prop:xywh", NO_SIZE)
 }
 
 /** Puts in what is new and moves what was moved, in the order it was written, so what is above is there first. */

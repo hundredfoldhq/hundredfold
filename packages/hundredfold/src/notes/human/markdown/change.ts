@@ -1,5 +1,6 @@
 /** One block's change, made to the block the writer read, wherever it is now. */
 import * as Y from "yjs"
+import type { AppPlace } from "../../../shared/gateway-events.js"
 import { addBlock, FLAVOURS, type Sources } from "./build.js"
 import { findCopy, type Since } from "./find-copy.js"
 import { blocksOf, childIds, type FileAddresses, flavourOf, idOf, textOf, type YBlock } from "./note.js"
@@ -107,11 +108,18 @@ const PROPS: { [K in Block["kind"]]?: (set: Put, before: Block & { kind: K }, af
     set("prop:order", before.order, after.order)
   },
   code: (set, before, after) => set("prop:language", before.language, after.language),
-  // The same app opened elsewhere: another app is another block (merge.ts).
-  app: (set, before, after) => {
-    set("prop:path", before.path, after.path)
-    set("prop:part", before.part, after.part)
-  },
+}
+
+/**
+ * Opens an app block where the writer's line says. Of the app that was read, only what the writer changed is written.
+ * Another app, by the writer or by somebody since, takes all of the writer's line, so that no app stands open at a page
+ * nobody wrote.
+ */
+export function setPlace(block: YBlock, before: AppPlace, after: AppPlace): void {
+  const another = before.app !== after.app || block.get("prop:app") !== before.app
+  for (const key of ["app", "path", "part"] as const) {
+    if (another || before[key] !== after[key]) block.set(`prop:${key}`, after[key])
+  }
 }
 
 /** A caption or a file's name, which somebody else may have changed too. */
@@ -135,6 +143,7 @@ function setProps(block: YBlock, before: Block, after: Block): void {
   }
   const props = PROPS[before.kind] as ((set: Put, before: Block, after: Block) => void) | undefined
   props?.(set, before, after)
+  if (before.kind === "app" && after.kind === "app") setPlace(block, before, after)
   retitle(block, before, after)
 }
 

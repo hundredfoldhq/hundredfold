@@ -9,6 +9,7 @@ import { ChangeRecorder, undoChange } from "../../changes.js"
 import { WORKS, type DrawnNote } from "../../helper-works.js"
 import { searchText } from "../../live-words.js"
 import { ensureSurface } from "../build.js"
+import { REWRITTEN_TOO_MUCH } from "../align.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote } from "../index.js"
 import { childIds } from "../note.js"
 import { elementsOf } from "../surface.js"
@@ -166,6 +167,50 @@ describe("an app on the page", () => {
     expect(apps(doc)).toHaveLength(1)
   })
 
+  it.each([
+    ["meal-prep", "meal/prep"], ["meal-prep", "prep-meal"], ["meal-prep/a/b/c", "meal-plan/a/b/c"], ["notes-app", "notes-app-v2"],
+    ["my-team-meal-prep-2026", "my-team-meal-prep-2027"],
+  ])("is another app when %s is changed to %s, however alike the two read", (was, is) => {
+    const doc = note(`One\n\n${fence(was)}\n\nTwo`)
+    const [old] = apps(doc)
+    resize(old, 420, 240)
+    edit(doc, () => `One\n\n${fence(is)}\n\nTwo`)
+    expect(body(doc)).toBe(`One\n\n${fence(is)}\n\nTwo`)
+    expect(apps(doc)).toHaveLength(1)
+    expect(apps(doc)[0]).not.toBe(old)
+    expect(apps(doc)[0].get("prop:width")).toBe(0)
+  })
+
+  it.each([
+    ["app", fence], ["picture", (name: string) => `![A](https://example.test/${name}.png)`],
+  ])("is never matched to another %s by a guess, in a long note that is largely written again", (_what, written) => {
+    const filler = (count: number, word: string) =>
+      Array.from({ length: count }, (_, i) => `${word}${i} ${word}one${i} ${word}two${i} ${word}three${i}`)
+    const doc = note(["Top", written("old-one"), ...filler(900, "old")].join("\n\n"))
+    const before = body(doc)
+    // Too much at once to be told apart: the whole save is refused.
+    expect(() => edit(doc, () => ["Top", written("new-one"), ...filler(300, "brief")].join("\n\n"))).toThrow(REWRITTEN_TOO_MUCH)
+    expect(body(doc)).toBe(before)
+    const smaller = before.replace("old-one", "new-one")
+    edit(doc, () => smaller)
+    expect(body(doc)).toBe(smaller)
+  }, 60_000)
+
+  it("has no size on the canvas when it is moved on the page after somebody dragged it there", () => {
+    const doc = note(`${fence("meal-prep")}\n\nOne\n\nTwo`)
+    const [app] = apps(doc)
+    const was = read(doc)
+    const surface = ensureSurface(doc)
+    const page = [...stored(doc).values()].find((block) => block.get("sys:flavour") === "affine:note")!
+    childIds(page).delete(childIds(page).toArray().indexOf(idOf(app)), 1)
+    childIds(surface).push([idOf(app)])
+    app.set("prop:xywh", "[900,0,480,360]")
+    save(doc, was, `One\n\nTwo\n\n${fence("meal-prep")}`)
+    expect(apps(doc)).toEqual([app])
+    expect(childIds(page).toArray()).toContain(idOf(app))
+    expect(app.get("prop:xywh")).toBe("[0,0,0,0]")
+  })
+
   it("is read with no path at its first page, and with no part as its page", () => {
     const doc = note(`One\n\n${fence("meal-prep/freezer panel")}`)
     const [app] = apps(doc)
@@ -281,6 +326,35 @@ describe("an app straight on the canvas", () => {
     app.set("prop:path", "/elsewhere")
     save(doc, again, again.markdown.replace("meal-prep/shopping panel", "timer-two/shopping panel"))
     expect([app.get("prop:app"), app.get("prop:path"), app.get("prop:part")]).toEqual(["timer-two", "/shopping", "panel"])
+  })
+
+  it("opens nowhere that neither writer wrote, where two change it at once", () => {
+    const { doc, app } = withApp("meal-prep")
+    const was = read(doc)
+    edit(doc, (text) => text.replace("app app1: meal-prep", "app app1: timer-two"))
+    save(doc, was, was.markdown.replace("app app1: meal-prep", "app app1: meal-prep/freezer"))
+    expect([app.get("prop:app"), app.get("prop:path"), app.get("prop:part")]).toEqual(["meal-prep", "/freezer", "page"])
+  })
+
+  it("takes the room it needs in a card, so that the next card stands clear of it", () => {
+    const doc = note(`One\n\n${canvas("card a: ```app\\nmeal-prep\\n```", "card b: Notes")}`)
+    const [first, second] = [...stored(doc).values()]
+      .filter((block) => block.get("prop:displayMode") === "edgeless")
+      .map((block) => JSON.parse(block.get("prop:xywh") as string) as number[])
+    expect(first[3]).toBeGreaterThanOrEqual(360)
+    expect(second[1] >= first[1] + first[3] || second[0] >= first[0] + first[2]).toBe(true)
+  })
+
+  it("is not added under the name of a text", () => {
+    const doc = note("Words")
+    ensureSurface(doc)
+    elementsOf(doc)!.set("shape1", new Y.Map<unknown>([["id", "shape1"], ["type", "shape"], ["xywh", "[0,0,100,80]"],
+      ["text", new Y.Text("Shape")]]) as never)
+    const before = whole(doc)
+    for (const line of ["app shape1: meal-prep", "card shape1: Words"]) {
+      expect(refused(() => appendToNote(doc, canvas(line), options)).message, line).toContain(`there is already a text "shape1"`)
+    }
+    expect(whole(doc)).toEqual(before)
   })
 
   it("goes with its arrows when its line is removed", () => {
@@ -453,7 +527,8 @@ describe("random rounds with apps among the blocks", () => {
       else if (what === 1 && chunk?.app && chunks.length > 2) chunks.splice(at, 1)
       else if (what === 2) chunks.splice(at, 0, { words: `new-${round}-${n}${pages(dice)}`, app: `new-${round}-${n}` })
       else if (what === 3 && chunk?.app) chunk.words = `${chunk.app}${pages(dice)}`
-      else if (what === 4 && chunk?.app) chunks[at] = { words: `other-${round}-${n}`, app: `other-${round}-${n}`, quoted: chunk.quoted }
+      // Into one whose name reads nearly as its own, which is another app all the same.
+      else if (what === 4 && chunk?.app) chunks[at] = { words: `${chunk.app}-v2`, app: `${chunk.app}-v2`, quoted: chunk.quoted }
       else if (chunk && !chunk.app) chunks[at] = { words: `${chunk.words} and more` }
     }
   }

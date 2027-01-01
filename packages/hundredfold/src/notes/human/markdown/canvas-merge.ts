@@ -6,7 +6,7 @@ import * as Y from "yjs"
 import { APP_BLOCK, readAppLine } from "../../../shared/gateway-events.js"
 import { addBlock, addNote, append, appProps, ensurePageNote, ensureSurface, makeBlock, newId, object, randomSeed } from "./build.js"
 import { type ArrowLine, type CanvasBlock, CanvasLineError, type CardLine, nameOf, PAGE } from "./canvas.js"
-import { type MergeContext, settle } from "./change.js"
+import { type MergeContext, setPlace, settle } from "./change.js"
 import { claim, type Container, drop, mergeBlocks, needed, retitled, touched } from "./merge.js"
 import { blocksOf, cardNotes, childrenOf, flavourOf, idOf, pageNotes, surfaceOf, type YBlock } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
@@ -113,6 +113,7 @@ function checkKinds({ before, after }: CanvasMerge): void {
 /** Lines only added name nothing that is there already. */
 function checkNew({ after, context }: CanvasMerge): void {
   const taken = new Map([
+    ...canvasWords(context.tree.doc).map((words) => [nameOf(words.name), "a text"] as const),
     ...cardNotes(context.tree.doc).map((note) => [nameOf(idOf(note)), "a card"] as const),
     ...appBlocks(context.tree.doc).map((app) => [nameOf(idOf(app)), "an app"] as const),
   ])
@@ -253,11 +254,7 @@ function addApp(merge: CanvasMerge, line: CardLine, names: Map<string, string>):
 function changeApp(merge: CanvasMerge, line: CardLine, was: CardLine, names: Map<string, string>): void {
   const app = appNamed(merge.context.tree.doc, line.name)
   if (!app) return broughtBack(merge, line.name, addApp(merge, line, names))
-  const [before, after] = [readAppLine(was.text)!, readAppLine(line.text)!]
-  for (const key of ["app", "path", "part"] as const) {
-    // Another app is opened where its own line says. Of the same one, only what the writer changed.
-    if (before.app !== after.app || before[key] !== after[key]) app.set(`prop:${key}`, after[key])
-  }
+  setPlace(app, readAppLine(was.text)!, readAppLine(line.text)!)
 }
 
 /** Takes an app off the canvas, if it is still there, with the arrows that joined it. */

@@ -1,6 +1,7 @@
 /** Where things are on the canvas: the order a reader comes to them in, and where a new card goes. */
 import { childrenOf, surfaceOf, rootOf, type YBlock, flavourOf } from "./note.js"
 import * as Y from "yjs"
+import { APP_HEIGHT } from "./build.js"
 import { elementsOf, type YElement } from "./surface.js"
 
 export interface Box {
@@ -132,9 +133,14 @@ export function readingOrder(doc: Y.Doc, ids: string[]): Map<string, number> {
 
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
+/** What an app in a card stands taller than the three lines its Markdown is counted as. */
+const APP_OVER = APP_HEIGHT - 3 * 30
+
 /** A card's height is its words'; this is near enough to keep two from landing on each other. */
-export const heightFor = (text: string): number =>
-  60 + 30 * text.split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 45)), 0)
+export const heightFor = (text: string): number => {
+  const apps = text.match(/^[ \t>]*```app$/gm)?.length ?? 0
+  return 60 + apps * APP_OVER + 30 * text.split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 45)), 0)
+}
 
 export function freeBox(doc: Y.Doc, beside: string | undefined, height: number, width = CARD_WIDTH): Box {
   const taken = boxes(doc)

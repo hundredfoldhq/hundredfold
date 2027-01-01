@@ -24,7 +24,7 @@ export const LONG_BYTES = 100 * 1024
 export const LONG_CANVAS = 400
 
 export const TOO_MUCH = "This is too much for one save, so nothing was changed. Do not send the same again: send what is new in parts. "
-  + `One part holds at most ${ADDED_LINES} lines, or ${ADDED_CELLS} table cells, or ${ADDED_CANVAS} cards, texts and arrows of the canvas, `
+  + `One part holds at most ${ADDED_LINES} lines, or ${ADDED_CELLS} table cells, or ${ADDED_CANVAS} cards, texts, apps and arrows of the canvas, `
   + `or ${ADDED_MARKS} formatting marks; these share the room, so a part with half as many of one holds half as many of another. `
   + `No part is over ${ADDED_BYTES / 1024} KB. For a new note, create it with the first part, then add each of the rest with append.`
 /**
