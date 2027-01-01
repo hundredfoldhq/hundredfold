@@ -6,7 +6,7 @@
  */
 import type * as Y from "yjs"
 import { isRemotePicture } from "./addresses.js"
-import { align, type Item } from "./align.js"
+import { align, RewrittenTooMuch, type Item } from "./align.js"
 import { changeBlock, type Changed, deltaFor, type MergeContext } from "./change.js"
 import { FLAVOURS, makeBlock } from "./build.js"
 import { turnedInto } from "./find-copy.js"
@@ -438,7 +438,8 @@ export function mergeBlocks(context: MergeContext, container: Container, before:
   const old = flatten(before).filter(({ block }) => block.id !== undefined)
   const next = flatten(after)
   const index = new Map(next.map(({ block }, j) => [block, j]))
-  const { pairs, moved, rewritten } = align(old.map(item), next.map(item))
+  const { pairs, moved, rewritten, guessed } = align(old.map(item), next.map(item))
+  if (guessed) throw new RewrittenTooMuch()
   const parents = next.map(({ parent }) => (parent ? index.get(parent)! : -1))
   const settled = unmoved(context, old)
   const merge: Merge = { context, container, old, next, pairs, moved, rewritten, parents, ids: new Map(), settled }

@@ -4,13 +4,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { EyeOff, Folder, Lock, MoreHorizontal, Trash2 } from "@/components/ui/icon"
+import { EyeOff, Folder, Lock, MoreHorizontal, Play, Trash2 } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { useMember } from "@/hooks/use-principal"
+import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { raiseNotice } from "@/lib/notices"
 import { HUMAN_NOTES_KEY } from "../people"
 import type { HumanNote } from "../types"
-import { deleteNote, moveNote, setNoteAccess } from "./api"
+import { stopWords } from "./marks"
+import { deleteNote, letAgentBack, moveNote, setNoteAccess } from "./api"
 
 function useChange() {
   const client = useQueryClient()
@@ -47,12 +49,17 @@ function MoveDialog({ folder, onMove, onClose }: { folder: string; onMove(folder
   )
 }
 
-/** Only an owner has anything here. Only an instance owner's note can be opened to agents. */
-export function NoteMore({ note }: { note: HumanNote }) {
+/**
+ * The owner has what is done with a note. Whoever may edit is told which agents are stopped here, and can let each back.
+ * Only an instance owner's note can be opened to agents.
+ */
+export function NoteMore({ note, stopped }: { note: HumanNote; stopped: ReadonlyArray<{ employee: string }> }) {
   const member = useMember()
+  const name = useEmployeeNamer()
   const change = useChange()
   const [moving, setMoving] = useState(false)
-  if (note.role !== "owner") return null
+  const owner = note.role === "owner"
+  if (!owner && !stopped.length) return null
   const closed = note.closedToAgents === true
   return (
     <>
@@ -63,20 +70,29 @@ export function NoteMore({ note }: { note: HumanNote }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { locked: !note.locked }), failed: note.locked ? "The note was not unlocked. Try again." : "The note was not locked. Try again." })}>
-            <Lock aria-hidden />{note.locked ? "Unlock for agents" : "Lock against agents’ changes"}
-          </DropdownMenuItem>
-          {!member && (
-            <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { openToCompany: closed }), failed: "Who can read the note was not changed. Try again." })}>
-              <EyeOff aria-hidden />{closed ? "Open to the company’s agents" : "Close to the company’s agents"}
+          {stopped.map(({ employee }) => (
+            <DropdownMenuItem key={employee} className="min-h-11" onClick={() => change.mutate({ run: () => letAgentBack(note.id, employee), failed: `${stopWords(employee, name).letBack}: that did not work. Try again.` })}>
+              <Play aria-hidden />{stopWords(employee, name).letBack}
             </DropdownMenuItem>
+          ))}
+          {owner && (
+            <>
+              <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { locked: !note.locked }), failed: note.locked ? "The note was not unlocked. Try again." : "The note was not locked. Try again." })}>
+                <Lock aria-hidden />{note.locked ? "Unlock for agents" : "Lock against agents’ changes"}
+              </DropdownMenuItem>
+              {!member && (
+                <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { openToCompany: closed }), failed: "Who can read the note was not changed. Try again." })}>
+                  <EyeOff aria-hidden />{closed ? "Open to the company’s agents" : "Close to the company’s agents"}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem className="min-h-11" onClick={() => setMoving(true)}>
+                <Folder aria-hidden />Move to folder…
+              </DropdownMenuItem>
+              <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => change.mutate({ run: () => deleteNote(note.id), failed: "The note was not deleted. Try again." })}>
+                <Trash2 aria-hidden />Delete
+              </DropdownMenuItem>
+            </>
           )}
-          <DropdownMenuItem className="min-h-11" onClick={() => setMoving(true)}>
-            <Folder aria-hidden />Move to folder…
-          </DropdownMenuItem>
-          <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => change.mutate({ run: () => deleteNote(note.id), failed: "The note was not deleted. Try again." })}>
-            <Trash2 aria-hidden />Delete
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {moving && <MoveDialog folder={note.folder} onClose={() => setMoving(false)} onMove={(folder) => change.mutate({ run: () => moveNote(note.id, folder), failed: "The note was not moved. Try again." })} />}

@@ -9,30 +9,91 @@
  * Lines are those that are neither a table's nor the canvas's. A table costs by its cells, and marked text far more than
  * plain, which lines and bytes do not say.
  */
-export const ADDED_LINES = 500
-export const ADDED_CELLS = 2000
+export const ADDED_LINES = 2000
+export const ADDED_CELLS = 5000
 /** Lines of the canvas block. Each is a card, a text or an arrow to be placed. */
 export const ADDED_CANVAS = 200
 /** Characters that may open or close formatting. */
-export const ADDED_MARKS = 8000
-export const ADDED_BYTES = 50 * 1024
+export const ADDED_MARKS = 10_000
+export const ADDED_BYTES = 100 * 1024
 /** A narrow table's row costs as much as this many cells all the same. */
 const ROW_CELLS = 4
-/** From here a note is long enough that a save into it may take longer than a save has. */
+/** From here a note is long enough that a save into it may take longer than a save has. Cards cost more than lines. */
 export const LONG_LINES = 1000
 export const LONG_BYTES = 100 * 1024
+export const LONG_CANVAS = 400
 
 export const TOO_MUCH = "This is too much for one save, so nothing was changed. Do not send the same again: send what is new in parts. "
   + `One part holds at most ${ADDED_LINES} lines, or ${ADDED_CELLS} table cells, or ${ADDED_CANVAS} cards, texts and arrows of the canvas, `
   + `or ${ADDED_MARKS} formatting marks; these share the room, so a part with half as many of one holds half as many of another. `
   + `No part is over ${ADDED_BYTES / 1024} KB. For a new note, create it with the first part, then add each of the rest with append.`
+/**
+ * For a save that could not be made whatever the counts above said of it: the helper could not, or the note can grow no
+ * further. The first is for text being added, the second for a note's text being changed.
+ */
+export const TOO_LARGE = "This is too large to save, so nothing was changed. Do not send the same again: send it in smaller "
+  + "parts, and for a new note create it with a small first part. If a small part is refused too, tell the person who asked."
+export const TOO_LARGE_A_CHANGE = "This change is too large to save, so nothing was changed. Do not send the same again: change "
+  + "less of the text at a time, and use append only for text that is new. If a small change is refused too, tell the person "
+  + "who asked."
+export const TOO_REWRITTEN = "This changes too much of the note at once for each part to be kept in its place, so nothing was "
+  + "changed. Do not send the same again: change a few hundred lines or table rows at a time."
 export const TOO_LONG = "This note is too long to take that change for now, so nothing was changed. Do not send the same save again: "
   + "tell the person who asked."
 export const TOO_LONG_TO_CHANGE = "This note is too long for its text to be changed, so nothing was changed. Do not send the "
-  + "same save again. You can still add to its end with append. Tell the person who asked that what is there could not be changed."
+  + "same save again. Text added with append may still be taken, unless the note is full. Tell the person who asked that what "
+  + "is there could not be changed."
 
-/** The cells of a table's line, and none for any other. */
-const cellsOf = (line: string): number => (line.trimStart().startsWith("|") ? line.split("|").length - 2 : 0)
+/** A table's row has a pipe between its cells, and may be written with one before and after them or without. */
+const PIPE = /(?<!\\)\|/g
+
+/** The cells a line writes, and none for a line with no pipe. */
+function cellsOf(line: string): number {
+  // A backslash that escapes a backslash leaves the pipe after it a divider.
+  const row = line.trim().replaceAll("\\\\", "")
+  const pipes = row.match(PIPE)?.length ?? 0
+  if (pipes === 0) return 0
+  return Math.max(1, pipes + 1 - (row.startsWith("|") ? 1 : 0) - (/(?<!\\)\|$/.test(row) ? 1 : 0))
+}
+
+/** One cell of the line under a table's first row. */
+const RULE = /^:?-+:?$/
+
+/**
+ * Whether the line is the one under a table's first row, which makes the two of them a table. Asked cell by cell, in time
+ * that grows with the line: this runs on the gateway's own thread, on whatever it was sent.
+ */
+function isDivider(line: string): boolean {
+  const row = line.trim()
+  if (!row.includes("|") && !row.includes(":")) return false
+  const cells = row.split("|").map((cell) => cell.trim())
+  if (cells[0] === "") cells.shift()
+  if (cells.at(-1) === "") cells.pop()
+  return cells.length > 0 && cells.every((cell) => RULE.test(cell))
+}
+
+/** What ends a table besides an empty line: the start of another kind of block. */
+const OTHER_BLOCK = /^\s*(?:#{1,6}\s|>|```|~~~|[-*+]\s|\d+[.)]\s|<)/
+
+/**
+ * For each line of a table, the cells its row comes to: every row is filled out to the widest, so a table costs its rows
+ * times that, whatever each line writes. Nothing for a line that is in none. `area` is all the tables' cells together.
+ */
+function tablesIn(lines: readonly string[]): { widths: Array<number | undefined>; area: number } {
+  const widths: Array<number | undefined> = []
+  let area = 0
+  for (let at = 1; at < lines.length; at++) {
+    if (!isDivider(lines[at]!) || !lines[at - 1]!.trim()) continue
+    let end = at + 1
+    while (end < lines.length && lines[end]!.trim() && !OTHER_BLOCK.test(lines[end]!)) end++
+    const rows = lines.slice(at - 1, end)
+    const width = rows.reduce((most, row) => Math.max(most, cellsOf(row)), ROW_CELLS)
+    for (let i = at - 1; i < end; i++) widths[i] = width
+    area += width * rows.length
+    at = end
+  }
+  return { widths, area }
+}
 
 /** The start of a line of the canvas block, before what it says. A line break in what it says is written as `\\n`. */
 const CANVAS = /^\s*(?:(?:card|text)\s+[\w-]+\s*:|arrow\s+[\w-]+\s*->)\s*/
@@ -47,8 +108,8 @@ interface Size {
   fences: number
 }
 
-/** Counts a line in, and for one of the canvas every line of what it says. */
-function count(size: Size, line: string): void {
+/** Counts a line in, and for one of the canvas every line of what it says. `width`: that of the table it is in. */
+function count(size: Size, line: string, width: number | undefined): void {
   size.bytes += Buffer.byteLength(line) + 1
   if (size.fences && /^\s*```/.test(line)) {
     size.fences -= 1
@@ -56,13 +117,18 @@ function count(size: Size, line: string): void {
   }
   size.marks += line.match(/[*_`~[$]/g)?.length ?? 0
   const held = CANVAS.exec(line)
-  if (held) size.canvas += 1
-  const within = held ? line.slice(held[0].length).split("\\n") : [line]
-  within.forEach((one, at) => {
-    const cells = cellsOf(one)
-    if (cells > 0) size.cells += Math.max(cells, ROW_CELLS)
-    else if (!held || at > 0) size.lines += 1
-  })
+  if (!held) return countRow(size, line, width)
+  size.canvas += 1
+  const within = line.slice(held[0].length).split("\\n")
+  const inside = tablesIn(within)
+  within.forEach((one, at) => countRow(size, one, inside.widths[at], at === 0))
+}
+
+/** A table's row by its cells, and any other line as a line, unless the canvas has counted it already. */
+function countRow(size: Size, line: string, width: number | undefined, counted = false): void {
+  const cells = width ?? cellsOf(line)
+  if (cells > 0) size.cells += Math.max(cells, ROW_CELLS)
+  else if (!counted) size.lines += 1
 }
 
 /** Where the canvas block's reader ends a line too. */
@@ -70,16 +136,27 @@ const LINE_END = /\r\n?|\n/
 
 /** Whether `text` holds more that is not in `had`, line for line, than one save may add. */
 export function addsTooMuch(text: string, had = ""): boolean {
+  // Asked first, before any line is looked at: what is not in `had` is at least what `text` has over it.
+  if (Buffer.byteLength(text) - Buffer.byteLength(had) > ADDED_BYTES + 1) return true
+  const before = had.split(LINE_END)
   const known = new Map<string, number>()
-  for (const line of had.split(LINE_END)) known.set(line, (known.get(line) ?? 0) + 1)
+  for (const line of before) known.set(line, (known.get(line) ?? 0) + 1)
   const size: Size = { lines: 0, bytes: 0, cells: 0, canvas: 0, marks: 0, fences: 2 }
-  for (const line of text.split(LINE_END)) {
+  const lines = text.split(LINE_END)
+  const tables = tablesIn(lines)
+  lines.forEach((line, at) => {
     const left = known.get(line) ?? 0
     if (left > 0) known.set(line, left - 1)
-    else count(size, line)
-  }
-  const share = size.lines / ADDED_LINES + size.cells / ADDED_CELLS + size.canvas / ADDED_CANVAS + size.marks / ADDED_MARKS
+    else count(size, line, tables.widths[at])
+  })
+  // A column added to a table fills every row of it, those that are as they were as well.
+  const cells = Math.max(size.cells, tables.area - tablesIn(before).area)
+  const share = size.lines / ADDED_LINES + cells / ADDED_CELLS + size.canvas / ADDED_CANVAS + size.marks / ADDED_MARKS
   return share > 1 || size.bytes > ADDED_BYTES
 }
 
-export const isLong = (text: string): boolean => Buffer.byteLength(text) > LONG_BYTES || text.split("\n").length > LONG_LINES
+export function isLong(text: string): boolean {
+  const lines = text.split(LINE_END)
+  return Buffer.byteLength(text) > LONG_BYTES || lines.length > LONG_LINES
+    || lines.filter((line) => CANVAS.test(line)).length > LONG_CANVAS || tablesIn(lines).area > ADDED_CELLS
+}
