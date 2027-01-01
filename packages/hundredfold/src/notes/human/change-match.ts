@@ -7,6 +7,7 @@
  */
 import type { Place, Snap, UnitId } from "./change-types.js"
 import { plain } from "./change-values.js"
+import { spend } from "./change-work.js"
 import { parentsRead, type Blocks, type Parents } from "./change-tree.js"
 import {
   afterSection,
@@ -127,6 +128,7 @@ function meeting<B>(
   const found: [end: number, block: number][] = []
   blocks.forEach((one, at) => {
     for (const block of new Set(near(one))) {
+      spend()
       const end = order.get(block)
       if (end !== undefined) found.push([end, at])
     }
@@ -171,11 +173,12 @@ const splitOfCollapsed: Shape = ({ blocks, cuts, added, parents }) => {
   const headings = [...cuts].filter(([block]) => collapsedHeading(blocks, block))
   if (!headings.length) return []
   const cames = withText(added)
-  return headings.flatMap(([block, cut]) =>
-    cames.flatMap((came) =>
+  return headings.flatMap(([block, cut]) => {
+    spend(cames.length >> 3)
+    return cames.flatMap((came) =>
       came.run.text === cut.text && afterSection(blocks, block, came.id, parents) ? fromEnd(cut, came.run) : [],
-    ),
-  )
+    )
+  })
 }
 
 /**
@@ -329,6 +332,7 @@ const fenced: Shape = ({ removed, added, churned }) => {
       const cames = after.get(code.id)
       if (!cames || !code.place) return []
       const opening = `\`\`\`${prop(code, "prop:language") ?? ""}`
+      spend(fences.length * cames.length)
       return fences.flatMap((gone) => restAfter(gone, cames, code, opening, churned))
     })
 }

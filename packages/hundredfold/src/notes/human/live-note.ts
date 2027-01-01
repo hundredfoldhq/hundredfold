@@ -6,9 +6,7 @@ import type { Database } from "better-sqlite3"
 import { isDeepStrictEqual } from "node:util"
 import { logger } from "../../shared/logger.js"
 import { HEAP_HIGH, HelperDied, type HelperHost } from "./helper-host.js"
-import {
-  CPU_ALLOWANCE_MS, type AppliedUpdate, type Kept, type Results, type Seen, type ToHelper,
-} from "./helper-protocol.js"
+import type { AppliedUpdate, Kept, Results, Seen, ToHelper } from "./helper-protocol.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
 import { fileKey } from "./file-sources.js"
@@ -34,8 +32,8 @@ const KEEP_MS = 60_000
 const FOLD_AT_ROWS = 500
 /** Words for search are asked for this often at most, and once a note has been quiet this long. */
 const WORDS_EVERY_MS = 1_000
-/** A note that took this long to load is near what can be: nothing more is taken that adds to it. */
-const NEAR_LOAD_MS = CPU_ALLOWANCE_MS / 2
+/** A note that took this long to load is as large as one may grow: nothing more is taken that adds to it. */
+const NEAR_LOAD_MS = 4_000
 /** A large note that has changed is loaded afresh once it has been quiet this long, to see how long that takes. */
 const MEASURE_AFTER_MS = 30_000
 const MEASURE_FROM_BYTES = 1024 * 1024

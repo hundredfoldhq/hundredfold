@@ -77,6 +77,10 @@ export class Watched implements Recorder {
     return this.tried(() => this.recorder.record())
   }
 
+  standing(): ChangeRecord {
+    return this.tried(() => this.recorder.standing())
+  }
+
   close(): ChangeRecord {
     return this.tried(() => this.recorder.close())
   }
@@ -140,6 +144,10 @@ class OfUpdate implements Recorder {
   /** The change as it stands, which is what late words are told of it. */
   record(): ChangeRecord {
     return this.change.record()
+  }
+
+  standing(): ChangeRecord {
+    return this.change.standing()
   }
 
   /** This update is over, and the change may not be: its record, to be read at once. */
