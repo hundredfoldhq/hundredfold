@@ -151,8 +151,10 @@ export const storedTitle = (db: Database, noteId: string): unknown => db.prepare
 export const setFolder = (db: Database, noteId: string, folder: string): void =>
   void db.prepare("UPDATE human_notes SET folder = ? WHERE id = ?").run(folder, noteId)
 
-/** False if there was nothing to do: it is deleted already. */
-/** What was pressed for in it goes with it, so that it waits again once it is restored (FR-048). */
+/**
+ * False if there was nothing to do: it is deleted already. What was pressed for in it goes with it, so that it waits again
+ * once it is restored (FR-048).
+ */
 export const markDeleted = (db: Database, noteId: string): boolean =>
   db.transaction(() => {
     const deleted = db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL")

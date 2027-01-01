@@ -263,7 +263,8 @@ describe("the operator's notes", () => {
 
     await pressed(w.op.cookie, id)
     await moment()
-    await done(w.h.operator("PATCH", ROUTE, { accountId: w.op.id, confirm: true }))
+    const { recoverOperatorAccount } = await import("../../../calendar/operator-recovery.js")
+    for (const owner of [w.eve, w.op]) recoverOperatorAccount(w.h.db, owner.email, { authRequired: true, takePlace: true })
     expect(await startsOf(w.op.cookie, id)).toEqual([])
 
     await pressed(w.op.cookie, id)

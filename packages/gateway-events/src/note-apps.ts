@@ -39,7 +39,7 @@ export const isAppSize = (value: unknown): value is number => typeof value === "
 
 /**
  * The app a block's values name, as every reader of a note reads them: no path is `/` and no part is the page. Null where
- * one is not plain. Such a block, which only a stored note can hold, is drawn as one that can't be shown and is in no text.
+ * there is no app or one of them is not plain. Such a block is drawn as one that can't be shown and is in no text.
  */
 export function appPlace(app: unknown, path: unknown = "/", part: unknown = "page"): AppPlace | null {
   return isAppId(app) && isAppPath(path) && isAppPart(part) ? { app, path, part } : null
