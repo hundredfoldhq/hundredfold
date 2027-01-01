@@ -8,12 +8,13 @@ import { describe, expect, it } from "vitest"
 import { ChangeRecorder, NotRecorded, undoChange, UndoTooLarge, type ChangeRecord } from "../changes.js"
 import { refuseLarge } from "../change-cost.js"
 import { LIMITS } from "../change-record.js"
+import type { Stated } from "../change-record.js"
 import type { Step } from "../change-types.js"
 import { insertText } from "../change-values.js"
 import { forwardLate } from "../forward.js"
 import { Engine } from "../helper-engine.js"
 import type { Answer, ToHelper } from "../helper-protocol.js"
-import type { Author, Recorded, Unplaced } from "../live-types.js"
+import type { Author, Unplaced } from "../live-types.js"
 import { restoreState } from "../restore.js"
 import { addBlock, addParagraph, blocks, children, elements, textOf, writeStart } from "./live-world.js"
 
@@ -50,6 +51,17 @@ function remove(doc: Y.Doc, made: string[]): void {
 }
 
 const add = (doc: Y.Doc, made: string[]): void => made.forEach((id, i) => void block(doc, id, words(i)))
+
+/** What follows `at` in a paragraph moved into a new one, as the editor splits it. */
+function split(doc: Y.Doc, id: string, at: number, to: string): void {
+  const text = textOf(doc, id)
+  block(doc, to, text.toString().slice(at))
+  // The new block is listed right after the one it came from.
+  const list = children(doc, "note")
+  list.delete(list.toArray().indexOf(to), 1)
+  list.insert(list.toArray().indexOf(id) + 1, [to])
+  text.delete(at, text.length - at)
+}
 
 /** Each paragraph made a list item of the same words, as the editor does it: a new block in its place. */
 function turn(doc: Y.Doc, made: string[]): void {
@@ -498,17 +510,15 @@ function helperOf(server: Y.Doc): {
   /** The note as the helper has it. */
   note(): Y.Doc
   log: string[]
-  /** How many writes each step for late words asked for, where it asked for any. */
-  writes: number[]
+  /** What each step for late words asked to have written, where it asked for anything. */
+  writes: { by: Author; own: boolean }[][]
 } {
-  const writes: number[] = []
-  const history: Recorded[] = []
+  const writes: { by: Author; own: boolean }[][] = []
   const log: string[] = []
   const engine = new Engine((message) => log.push(message), {
     afterUpdate: (arrived) => {
-      const done = forwardLate({ ...arrived, records: () => [...history, ...arrived.records()] })
-      history.push({ by: arrived.by, record: structuredClone(arrived.records()[0].record) })
-      if (done?.writes.length) writes.push(done.writes.length)
+      const done = forwardLate(arrived)
+      if (done?.writes.length) writes.push(done.writes.map(({ by, own }) => ({ by, own: !!own })))
       return done
     },
   })
@@ -547,6 +557,50 @@ function page(server: Y.Doc): (work: (doc: Y.Doc) => void) => Uint8Array {
     return Y.encodeStateAsUpdate(doc, from)
   }
 }
+
+describe("the writes of one step for late words", () => {
+  const add = (words: string) => (doc: Y.Doc): Stated => {
+    textOf(doc, "p0").insert(0, words)
+    return { copies: [], replaced: [] }
+  }
+
+  /** What is in the first paragraph, and what is reported, after a step that asks for `writes`. */
+  function written(writes: ((doc: Y.Doc) => Stated)[]): { text: string; unplaced: string[] } {
+    const server = noteOf(2, () => "end")
+    const engine = new Engine(() => {}, {
+      afterUpdate: () => ({
+        writes: writes.map((write, i) => ({
+          by: ANN, write, otherwise: [{ by: ANN, block: null, text: String(i) }],
+        })),
+        unplaced: [],
+      }),
+    })
+    const ask = (message: object): Answer =>
+      engine.answer(1, { note: "n", traces: [], change: "c", words: false, ...message } as unknown as ToHelper)
+    ask({ kind: "load", parts: [Y.encodeStateAsUpdate(server)] })
+    const update = page(server)((doc) => textOf(doc, "p1").insert(0, "x"))
+    const { result } = ask({ kind: "apply", update, by: ANN, oneAction: true, room: 100, heavy: false }) as unknown as Sent
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, (ask({ kind: "sync" }) as unknown as { result: { update: Uint8Array } }).result.update)
+    return { text: textOf(doc, "p0").toString(), unplaced: result!.unplaced!.map(({ text }) => text) }
+  }
+
+  it("keep those before one that is refused", () => {
+    const refused = (doc: Y.Doc): Stated => {
+      doc.getMap("other").set("key", 1)
+      return add("no ")(doc)
+    }
+    expect(written([add("one "), refused, add("two ")])).toEqual({ text: "two one end", unplaced: ["1"] })
+  })
+
+  it("take nothing over from one that fails part of the way", () => {
+    const failing = (doc: Y.Doc): Stated => {
+      add("no ")(doc)
+      throw new Error("failed")
+    }
+    expect(written([add("one "), failing, add("two ")])).toEqual({ text: "two one end", unplaced: ["1"] })
+  })
+})
 
 describe("words that arrive late for a change that was not recorded", () => {
   const COUNT = 8_000
@@ -619,13 +673,13 @@ describe("words that arrive late for a change that was not recorded", () => {
       for (let at = 0; at < 3_000; at += 10) text.format(at, 5, { bold: true })
     }), BEN)
     expect(helper.send(ann((doc) => turn(doc, ["p0"])), ANN)).toEqual([])
-    expect(helper.writes).toEqual([1])
+    expect(helper.writes.map((step) => step.length)).toEqual([1])
     const carried = textOf(helper.note(), "turned-p0").toDelta() as { insert: string; attributes?: { bold?: true } }[]
     expect(carried.filter((part) => part.attributes?.bold).map((part) => part.insert)).toEqual(Array(300).fill("yyyyy"))
   })
 
-  it("are all reported, each to its typist, where placing them would copy the note too often", { timeout: 60_000 }, () => {
-    const server = noteOf(2)
+  it("are each reported once to their typist, where placing them would take too many writes", { timeout: 60_000 }, () => {
+    const server = noteOf(3)
     const [ann, ben, cam] = [page(server), page(server), page(server)]
     const helper = helperOf(server)
     // Two people write by turns in one paragraph, each letter after the other's.
@@ -641,10 +695,131 @@ describe("words that arrive late for a change that was not recorded", () => {
       Y.applyUpdate(seen, update)
       helper.send(update, by)
     }
-    const unplaced = helper.send(ann((doc) => turn(doc, ["p0"])), ANN)
+    helper.send(ben((doc) => split(doc, "p1", 3, "two")), BEN)
+    helper.send(ben((doc) => remove(doc, ["p2"])), BEN)
+    const unplaced = helper.send(ann((doc) => {
+      // Inside what was split off, where it can still be read; and into the paragraph that is gone.
+      textOf(doc, "p1").insert(5, "HERE")
+      textOf(doc, "p2").insert(0, "lost")
+      turn(doc, ["p0"])
+    }), ANN)
     expect(helper.writes).toEqual([])
     const of = (by: Author) => unplaced.filter((one) => isDeepStrictEqual(one.by, by)).map((one) => one.text).join("")
-    expect([of(BEN), of(CAM)]).toEqual(["b".repeat(60), "c".repeat(60)])
+    expect([of(ANN), of(BEN), of(CAM)]).toEqual(["lost", "b".repeat(60), "c".repeat(60)])
+    expect(helper.text()).toContain("HERE")
+  })
+
+  it("are not offered back where they can be read, past what one step places", { timeout: 60_000 }, () => {
+    const server = noteOf(2, () => "abcdef")
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(ann((doc) => split(doc, "p0", 3, "two")), ANN)
+    const typed = "z".repeat(150_000)
+    expect(helper.send(ben((doc) => textOf(doc, "p0").insert(4, typed)), BEN)).toEqual([])
+    expect(helper.writes).toEqual([])
+    expect(textOf(helper.note(), "p0").toString()).toBe(`abc${typed}`)
+  })
+
+  it("are reported to their sender, where that sender typed more than one step places", { timeout: 60_000 }, () => {
+    const server = noteOf(2)
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(ann((doc) => turn(doc, ["p0"])), ANN)
+    const typed = "z".repeat(150_000)
+    const unplaced = helper.send(ben((doc) => textOf(doc, "p0").insert(0, typed)), BEN)
+    expect(unplaced.map(({ by, text }) => ({ by, text }))).toEqual([{ by: BEN, text: typed }])
+    expect(helper.writes).toEqual([])
+  })
+
+  it("leave out what their sender erased again, past what one step places", { timeout: 60_000 }, () => {
+    const server = noteOf(2)
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(ann((doc) => turn(doc, ["p0"])), ANN)
+    const unplaced = helper.send(ben((doc) => {
+      textOf(doc, "p0").insert(0, "z".repeat(150_000))
+      textOf(doc, "p0").delete(0, 150_000)
+    }), BEN)
+    expect([unplaced, helper.writes]).toEqual([[], []])
+  })
+
+  it("do not keep what was erased from being taken out of the copy", { timeout: 60_000 }, () => {
+    const server = noteOf(2, () => "hello world")
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(ann((doc) => {
+      split(doc, "p1", 6, "two")
+      remove(doc, ["p0"])
+    }), ANN)
+    const typed = "z".repeat(150_000)
+    const unplaced = helper.send(ben((doc) => {
+      textOf(doc, "p1").delete(6, 3)
+      textOf(doc, "p0").insert(0, typed)
+    }), BEN)
+    expect(unplaced.map(({ text }) => text)).toEqual([typed])
+    expect(helper.writes).toEqual([[{ by: BEN, own: true }]])
+    expect(textOf(helper.note(), "two").toString()).toBe("ld")
+  })
+
+  it("still have reported what is left naming nothing, past what one step places", { timeout: 60_000 }, () => {
+    const server = canvasOf(2)
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(ben((doc) => {
+      elements(doc).delete("e0")
+      remove(doc, ["p0"])
+    }), BEN)
+    const typed = "z".repeat(150_000)
+    const unplaced = helper.send(ann((doc) => {
+      elements(doc).set("line", new Y.Map<unknown>([["type", "connector"], ["source", { id: "e0" }], ["target", { id: "e1" }]]))
+      textOf(doc, "p0").insert(0, typed)
+    }), ANN)
+    // The words for the paragraph that has gone, and the connector for its missing end.
+    expect(unplaced.map(({ by, text }) => ({ by, text }))).toEqual([{ by: ANN, text: typed }, { by: ANN, text: "" }])
+    expect(helper.writes).toEqual([])
+  })
+
+  it("are all reported, where their sender typed more runs than one step places", { timeout: 60_000 }, () => {
+    const server = noteOf(2)
+    const [ann, ben] = [page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(ann((doc) => turn(doc, ["p0"])), ANN)
+    // Each letter typed in front of the last, so that each is a run of its own.
+    const unplaced = helper.send(ben((doc) => {
+      for (let i = 0; i < 35_000; i++) textOf(doc, "p0").insert(0, "z")
+    }), BEN)
+    expect(unplaced.map(({ by, text }) => ({ by, text }))).toEqual([{ by: BEN, text: "z".repeat(35_000) }])
+    expect(helper.writes).toEqual([])
+  })
+
+  it("are written as whoever typed the words, where a mark someone else set comes first", () => {
+    const server = noteOf(2, () => "")
+    const [ann, ben, cam] = [page(server), page(server), page(server)]
+    const helper = helperOf(server)
+    const typed = ben((doc) => textOf(doc, "p0").insert(0, "bold words"))
+    helper.send(typed, BEN)
+    helper.send(cam((doc) => {
+      Y.applyUpdate(doc, typed)
+      textOf(doc, "p0").format(0, 10, { bold: true })
+    }), CAM)
+    helper.send(ann((doc) => turn(doc, ["p0"])), ANN)
+    expect(helper.writes).toEqual([[{ by: BEN, own: false }]])
+    expect(textOf(helper.note(), "turned-p0").toDelta()).toEqual([{ insert: "bold words", attributes: { bold: true } }])
+  })
+
+  it("are written apart where only some of one typist's are part of the change", () => {
+    const server = noteOf(2)
+    const [ann, annElsewhere, ben] = [page(server), page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(annElsewhere((doc) => textOf(doc, "p0").insert(0, "typed elsewhere ")), ANN)
+    helper.send(ben((doc) => turn(doc, ["p1"])), BEN)
+    helper.send(ann((doc) => {
+      textOf(doc, "p1").insert(0, "typed here ")
+      turn(doc, ["p0"])
+    }), ANN)
+    expect(helper.writes).toEqual([[{ by: ANN, own: false }, { by: ANN, own: true }]])
+    expect(helper.text()).toContain("typed elsewhere 0 ")
+    expect(helper.text()).toContain("typed here 1 ")
   })
 
   it("are placed as ever where the change was recorded", () => {

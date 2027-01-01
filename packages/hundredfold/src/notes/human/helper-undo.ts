@@ -63,7 +63,7 @@ export function undoRecords(
         gaveUp = true
         throw error
       }
-    }, true))
+    }, { apart: true }))
   } catch (error) {
     // What was written was a copy.
     if (!gaveUp) throw error

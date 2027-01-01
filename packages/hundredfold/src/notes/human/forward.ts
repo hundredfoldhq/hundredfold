@@ -169,10 +169,28 @@ function say<T>(said: Said<T>, [client, clock]: UnitId, length: number, value: T
   else said.set(client, [{ clock, length, value }])
 }
 
+/** Where in `list`, which is in the order of the ids, the first range that starts past `clock` stands. */
+function past<T>(list: { clock: number; length: number; value: T }[], clock: number): number {
+  let low = 0
+  for (let high = list.length; low < high; ) {
+    const middle = (low + high) >> 1
+    if (list[middle].clock <= clock) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
 /** `left`: how many ids from `id` on the same range says it of. */
 function saidOf<T>(said: Said<T>, [client, clock]: UnitId): { value: T; offset: number; left: number } | undefined {
-  const range = said.get(client)?.find((one) => clock >= one.clock && clock < one.clock + one.length)
-  return range && { value: range.value, offset: clock - range.clock, left: range.clock + range.length - clock }
+  const list = said.get(client) ?? []
+  const range = list[past(list, clock) - 1]
+  if (!range || clock >= range.clock + range.length) return undefined
+  return { value: range.value, offset: clock - range.clock, left: range.clock + range.length - clock }
+}
+
+/** Puts each client's ranges in the order of their ids, which is how they are looked up: a long past has very many. */
+function inIdOrder(said: Said<unknown>): void {
+  for (const list of said.values()) list.sort((a, b) => a.clock - b.clock)
 }
 
 interface Authorship {
@@ -187,8 +205,11 @@ interface Authorship {
 const nothingRecorded = (): Authorship => ({ puts: new Map(), from: new Map(), copies: 0, drawn: new Map() })
 
 /** How many ids from `id` on it is before `said` says something of one. */
-const unsaid = (said: Said<unknown>, [client, clock]: UnitId): number =>
-  (said.get(client) ?? []).reduce((least, one) => (one.clock > clock ? Math.min(least, one.clock - clock) : least), Infinity)
+const unsaid = (said: Said<unknown>, [client, clock]: UnitId): number => {
+  const list = said.get(client) ?? []
+  const next = list[past(list, clock)]
+  return next ? next.clock - clock : Infinity
+}
 
 /** The canvas elements one record added: entries of the surface's `prop:elements` map. */
 function drawnIn({ steps }: ChangeRecord): string[] {
@@ -210,6 +231,8 @@ function authorship(records: readonly Recorded[]): Authorship {
       found.copies++
     }
   }
+  inIdOrder(found.puts)
+  inIdOrder(found.from)
   return found
 }
 
@@ -572,8 +595,8 @@ function writtenBy(records: () => readonly Recorded[]): Plan["wrote"] {
   return (id) => puts().has(id)
 }
 
-function planAll(plan: Plan, units: Unit[]): void {
-  for (const run of runsIn(units)) {
+function planAll(plan: Plan, runs: Unit[][]): void {
+  for (const run of runs) {
     try {
       planRun(plan, run)
     } catch {
@@ -592,17 +615,29 @@ function wordsOf(group: Planned[], authors: Authors): Unplaced[] {
 }
 
 /**
- * How many characters, embeds and marks one update may bring that need a place, and how many writes placing them may
- * take, each of which copies the note. Past either, nothing is moved: the step would hold everybody up, or end the
+ * How much one update may bring that needs a place: characters, embeds and marks, the runs that what was typed makes,
+ * and the writes placing them takes. Past any of these, nothing is moved: the step would hold everybody up, or end the
  * helper. What is limited is counted, so that the same update is answered alike on every machine.
  */
 const LATE_UNITS = 100_000
+const LATE_RUNS = 30_000
 const LATE_WRITES = 100
 
-/** Every late word to its typist, with no place looked for: for more than one step can take. */
-function allUnplaced(plan: Plan, units: Unit[]): Unplaced[] {
-  for (const run of runsIn(units)) if (!run[0].erased) lose(plan, run, undefined)
-  return plan.unplaced
+/** What is to be placed, in runs and in order: nothing where it is more than one step places. */
+function toPlace(places: Places, takenOut: Unit[], typed: Map<string, Unit>): Unit[][] | undefined {
+  if (takenOut.length + typed.size > LATE_UNITS) return undefined
+  const runs = runsIn(inOrder(places, typed))
+  // What the update took out unseen is in the order it stood in.
+  return runs.length > LATE_RUNS ? undefined : [...runsIn(takenOut), ...runs]
+}
+
+/** Whether a text of the note holds the unit, or a record says where it was copied: nothing to offer back. */
+function accounted(places: Places, { id }: Unit): boolean {
+  try {
+    return !!itemAt(places.doc, id) || places.copiesOf(id).length > 0
+  } catch {
+    return false
+  }
 }
 
 /** `erasedCopies`, or none where a record cannot be read: that leaves an erased letter standing, and costs no more. */
@@ -614,8 +649,23 @@ function erasedIfRead(...given: Parameters<typeof erasedCopies>): UnitId[] {
   }
 }
 
+/**
+ * Past a limit: late words stay where they are, and those the note does not hold are reported. What the update erased is
+ * taken out of the copies all the same.
+ */
+function moveNothing(plan: Plan, { doc, update, added, taken, by }: Arrived, units: Unit[]): Aftermath | undefined {
+  const { places } = plan
+  const lost = units.filter((unit) => !unit.erased && !accounted(places, unit))
+  for (const run of runsIn(lost)) lose(plan, run, undefined)
+  append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
+  const erased = erasedIfRead(places, deletesIn(update), added)
+  const writes: Aftermath["writes"] = erased.length ? [{ by, write: erasingWrite(erased, new Map()), own: true }] : []
+  return writes.length || plan.unplaced.length ? { writes, unplaced: plan.unplaced } : undefined
+}
+
 /** The step the live document runs after a page's update that changed something, or names something deleted. */
-export function forwardLate({ doc, update, added, taken, by, oneAction, records }: Arrived): Aftermath | undefined {
+export function forwardLate(arrived: Arrived): Aftermath | undefined {
+  const { doc, update, added, taken, by, oneAction, records } = arrived
   const recorded = once(records)
   const places = new Places(doc, recorded)
   const deletes = deletesIn(update)
@@ -626,15 +676,13 @@ export function forwardLate({ doc, update, added, taken, by, oneAction, records 
   const plan: Plan = {
     places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by, added), writes: [], unplaced: [], gone: [],
   }
-  const tooMany = taken.late.length + units.size > LATE_UNITS
-  // What the update took out unseen is in the order it stood in.
-  if (!tooMany) planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
+  const runs = toPlace(places, taken.late as Unit[], units)
+  if (runs) planAll(plan, runs)
   const groups = byWriter(plan.writes)
-  if (tooMany || groups.length > LATE_WRITES) {
-    const words: Plan = { ...plan, unplaced: [] }
-    const unplaced = allUnplaced(words, [...(taken.late as Unit[]), ...units.values()])
-    append(unplaced, stranded(doc, { added, taken }, plan.authors))
-    return unplaced.length ? { writes: [], unplaced } : undefined
+  if (!runs || groups.length > LATE_WRITES) {
+    // Planning leaves its marks on the places it was done with: these have none.
+    const afresh: Plan = { ...plan, places: new Places(doc, recorded), writes: [], unplaced: [], gone: [] }
+    return moveNothing(afresh, arrived, [...(taken.late as Unit[]), ...units.values()])
   }
   const erased = erasedIfRead(places, deletes, added)
   append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
