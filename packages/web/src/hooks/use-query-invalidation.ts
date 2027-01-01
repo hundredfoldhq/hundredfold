@@ -399,6 +399,8 @@ export function useQueryInvalidation() {
     pendingRef.current.add('memory')
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     qc.invalidateQueries({ queryKey: queryKeys.workGrants.all })
+    // Who can read a note, and which notes there are.
+    qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
     scheduleFlushRef.current()
   }, [connectionSeq, qc])
 }

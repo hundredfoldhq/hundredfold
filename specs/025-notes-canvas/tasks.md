@@ -151,7 +151,7 @@ Nothing shows a note until this stage is reviewed.
 - [x] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
       [screens.md](contracts/screens.md) (FR-037, FR-038, FR-039). Deleted, private and locked marks. It follows today's one
       setting (FR-026). A member sees no agent notes and no Agents filter (FR-018).
-- [ ] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
+- [x] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
       every row of the line's table, the operator not yet confirmed included; pressing it says what is not stopped; the reader
       is never shown to themselves, with the note open in two of their own windows too; an agent goes when it stops.
 - [x] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,

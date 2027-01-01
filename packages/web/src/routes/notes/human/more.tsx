@@ -1,0 +1,85 @@
+// The bar's More. It holds what the note's routes do for this reader today, and nothing else.
+import { useState, type FormEvent } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { EyeOff, Folder, Lock, MoreHorizontal, Trash2 } from "@/components/ui/icon"
+import { Input } from "@/components/ui/input"
+import { useMember } from "@/hooks/use-principal"
+import { raiseNotice } from "@/lib/notices"
+import { HUMAN_NOTES_KEY } from "../people"
+import type { HumanNote } from "../types"
+import { deleteNote, moveNote, setNoteAccess } from "./api"
+
+function useChange() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ run }: { run: () => Promise<unknown>; failed: string }) => run(),
+    onSettled: () => client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY }),
+    onError: (_, { failed }) => raiseNotice({ key: "note-change", level: "error", title: failed }),
+  })
+}
+
+function MoveDialog({ folder, onMove, onClose }: { folder: string; onMove(folder: string): void; onClose(): void }) {
+  const [value, setValue] = useState(folder)
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    onMove(value.split("/").map((name) => name.trim()).filter(Boolean).join("/"))
+    onClose()
+  }
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent>
+        <form onSubmit={submit} className="flex flex-col gap-3">
+          <DialogTitle>Move to folder</DialogTitle>
+          <label className="flex flex-col gap-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+            Folder, with / between one and the one inside it. Leave empty for the top.
+            <Input autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
+          </label>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit">Move</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Only an owner has anything here. Only an instance owner's note can be opened to agents. */
+export function NoteMore({ note }: { note: HumanNote }) {
+  const member = useMember()
+  const change = useChange()
+  const [moving, setMoving] = useState(false)
+  if (note.role !== "owner") return null
+  const closed = note.closedToAgents === true
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-lg" aria-label="More" className="shrink-0 text-[var(--text-tertiary)]">
+            <MoreHorizontal size={18} aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { locked: !note.locked }), failed: note.locked ? "The note was not unlocked. Try again." : "The note was not locked. Try again." })}>
+            <Lock aria-hidden />{note.locked ? "Unlock for agents" : "Lock against agents’ changes"}
+          </DropdownMenuItem>
+          {!member && (
+            <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { openToCompany: closed }), failed: "Who can read the note was not changed. Try again." })}>
+              <EyeOff aria-hidden />{closed ? "Open to the company’s agents" : "Close to the company’s agents"}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem className="min-h-11" onClick={() => setMoving(true)}>
+            <Folder aria-hidden />Move to folder…
+          </DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => change.mutate({ run: () => deleteNote(note.id), failed: "The note was not deleted. Try again." })}>
+            <Trash2 aria-hidden />Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {moving && <MoveDialog folder={note.folder} onClose={() => setMoving(false)} onMove={(folder) => change.mutate({ run: () => moveNote(note.id, folder), failed: "The note was not moved. Try again." })} />}
+    </>
+  )
+}

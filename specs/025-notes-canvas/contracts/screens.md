@@ -77,8 +77,8 @@ Under the title, one quiet line says who can read and who can edit the note (FR-
 | The note | The line |
 | --- | --- |
 | The operator's, as made | "Only you and the company's agents can read and edit this" |
-| Locked, whoever owns it | Agents move to "can read it", as in "Only you can edit this. The company's agents can read it" |
-| Closed to the company's agents, or a board member's own | "Only you, and agents working for you, can read and edit this" |
+| Locked, whoever owns it | Agents move to "can read it", as in "Only you can edit this. The company's agents can read it". The sidebar's lock mark starts the line |
+| Closed to the company's agents, or a board member's own | "Only you and agents working for you can read and edit this" |
 | Opened to a closed department | The department is named after the company's agents, with what it may do |
 | Shared | The people come after "you", by name up to two and then as a number. Who can only read is said apart: "Ana can read it" |
 | The operator's, before their account is confirmed | The other owners are named, because they can read it too (FR-033) |
