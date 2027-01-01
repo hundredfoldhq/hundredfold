@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { blocksOf, flavourOf, tableShape } from "../note.js"
 import { readNote, saveNote, writeNote } from "../index.js"
+import { writeInline } from "../write-inline.js"
 
 const files = { fileAddress: (source: string) => `/files/${source}` }
 const LINES = 400
@@ -77,5 +78,18 @@ describe("a row taken out of a table", () => {
 
     expect(readNote(doc, files).markdown).toBe("| A |\n| --- |\n| one |")
     expect([...table.keys()].filter((name) => name.includes("a.b"))).toEqual([])
+  })
+})
+
+describe("a check made once", () => {
+  it("is not taken for a note that has other files", () => {
+    const link = [{ insert: "the plan", attributes: { link: "/files/once" } }]
+    const own = writeInline(link, { isNoteFile: () => true })
+    const other = writeInline(link, { isNoteFile: () => false })
+
+    expect(own).toBe("[the plan](/files/once)")
+    expect(other).not.toBe(own)
+    expect(writeInline(link, { isNoteFile: () => true })).toBe(own)
+    expect(writeInline(link, { isNoteFile: () => false })).toBe(other)
   })
 })
