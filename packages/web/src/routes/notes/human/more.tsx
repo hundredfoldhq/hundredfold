@@ -64,7 +64,7 @@ export function NoteMore({ note }: { note: HumanNote }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { locked: !note.locked }), failed: note.locked ? "The note was not unlocked. Try again." : "The note was not locked. Try again." })}>
-            <Lock aria-hidden />{note.locked ? "Unlock" : "Lock"}
+            <Lock aria-hidden />{note.locked ? "Unlock for agents" : "Lock against agents’ changes"}
           </DropdownMenuItem>
           {!member && (
             <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { openToCompany: closed }), failed: "Who can read the note was not changed. Try again." })}>

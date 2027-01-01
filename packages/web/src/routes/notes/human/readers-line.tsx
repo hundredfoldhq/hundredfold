@@ -1,5 +1,6 @@
 // The quiet line under a note's title: who can read and edit it. Pressing it lists everybody.
 import type { KeyboardEvent } from "react"
+import { Lock } from "@/components/ui/icon"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { OpenedNote } from "./api"
 import { everyReader, NOT_STOPPED, readersLine } from "./readers"
@@ -23,6 +24,8 @@ export function NoteReaders({ data }: { data: OpenedNote | undefined }) {
           onKeyDown={keepKeys}
           className="ml-[9px] mt-1 block cursor-pointer rounded-[var(--radius-sm)] border-0 bg-transparent p-0 text-left text-[length:var(--text-footnote)] leading-[var(--leading-snug)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
+          {/* The mark a locked note has in the sidebar. */}
+          {locked && <span role="img" aria-label="Locked" className="mr-1 inline-flex align-[-2px]"><Lock size={13} aria-hidden /></span>}
           {line}
         </button>
       </PopoverTrigger>

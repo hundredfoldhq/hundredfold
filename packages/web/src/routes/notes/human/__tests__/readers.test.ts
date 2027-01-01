@@ -19,7 +19,7 @@ describe("the line under a note's title, row by row (screens.md, \"A human note\
   })
 
   it("closed to the company's agents, or a board member's own", () => {
-    expect(line({ agents: "theirs" })).toBe("Only you, and agents working for you, can read and edit this")
+    expect(line({ agents: "theirs" })).toBe("Only you and agents working for you can read and edit this")
   })
 
   it("opened to a closed department, named or counted", () => {
@@ -36,9 +36,9 @@ describe("the line under a note's title, row by row (screens.md, \"A human note\
     expect(line({ people: [ana, ben, { name: "Cy", role: "edit" }, { name: "Di", role: "edit" }] }))
       .toBe("Only you, Ana, Ben, 2 others and the company’s agents can read and edit this")
     expect(line({ people: [{ ...ana, role: "read" }] })).toBe("You and the company’s agents can read and edit this. Ana can read it")
-    expect(line({ agents: "theirs", people: [ana] })).toBe("Only you and Ana, and agents working for either of you, can read and edit this")
+    expect(line({ agents: "theirs", people: [ana] })).toBe("Only you, Ana and agents working for either of you can read and edit this")
     expect(line({ agents: "theirs", people: [{ ...ana, role: "read" }] }))
-      .toBe("You, and agents working for you, can read and edit this. Ana can read it, and so can agents working for Ana")
+      .toBe("You and agents working for you can read and edit this. Ana can read it, and so can agents working for Ana")
     expect(line({ agents: "read", people: [ana, { ...ben, role: "read" }] }, { locked: true }))
       .toBe("Only you and Ana can edit this. Ben can read it. The company’s agents can read it")
   })

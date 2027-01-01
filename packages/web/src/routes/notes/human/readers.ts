@@ -24,6 +24,8 @@ function ownersLine(audience: Audience, locked: boolean): string {
   const editors = ["you", ...some([...audience.operators ?? [], ...audience.people.filter((one) => one.role === "edit").map((one) => one.name)])]
   const theirs = audience.agents === "theirs"
   const yours = editors.length === 1 ? "you" : editors.length === 2 ? "either of you" : "any of you"
+  /** The people and the agents that work for them, as one list. */
+  const withTheirs = editors.length === 1 ? `you and agents working for you` : `${editors.join(", ")} and agents working for ${yours}`
   const alsoRead = (quiet: boolean): string[] => {
     if (!readers.length) return []
     const named = all(some(readers))
@@ -37,9 +39,7 @@ function ownersLine(audience: Audience, locked: boolean): string {
   }
   // "Only" would not be true of a note that somebody else can read.
   const only = readers.length ? "" : "only "
-  const who = theirs
-    ? editors.length === 1 ? `${only}you, and agents working for you,` : `${only}${all(editors)}, and agents working for ${yours},`
-    : `${only}${all([...editors, ...companyAnd(audience)])}`
+  const who = `${only}${theirs ? withTheirs : all([...editors, ...companyAnd(audience)])}`
   return [`${capital(who)} can read and edit this`, ...alsoRead(false)].join(". ")
 }
 
@@ -81,6 +81,6 @@ export function everyReader(audience: Audience, locked: boolean): Reader[] {
 /** What none of the above stops (FR-035). */
 export const NOT_STOPPED = [
   "An agent that can read this note can repeat it elsewhere.",
-  "Something an agent reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own instructions, skills and agent notes, which another instance owner can edit, and somebody’s words that a remote connector’s app still holds after an hour.",
-  "A custom app that is turned on can do what the person using it can.",
+  "What it reads can trick it into that: a web page, a file, another Todo, an old message in a connected app, or its own instructions, skills and notes, which other owners here can edit.",
+  "A custom app that is turned on can do whatever the person using it can.",
 ]

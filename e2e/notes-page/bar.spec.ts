@@ -42,6 +42,8 @@ const here = (gateway: Gateway, people: object[]) => {
 }
 
 const presence = (page: Page) => page.getByRole('list', { name: 'Also here' })
+/** The names on screen beside the circles. */
+const named = (page: Page) => page.locator('[data-note-who]:visible')
 
 async function shot(page: Page, name: string) {
   if (!SHOTS) return
@@ -69,12 +71,12 @@ test('three are shown and the rest counted, each named on focus, and an agent go
   await expect(list.getByRole('button')).toHaveCount(4)
   await list.getByRole('button', { name: 'Ada Fox' }).focus()
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('tooltip')).toHaveText('Ben Moss')
+  await expect(named(page)).toHaveText(['Ben Moss'])
   await list.getByRole('button', { name: '2 more here' }).press('Enter')
   await expect(page.getByRole('dialog', { name: 'Also here' }).getByRole('listitem')).toHaveText([/Dev Shah$/, /Eli Ward$/])
   await page.keyboard.press('Escape')
   here(gateway, [YOU, agent])
-  await expect(list.getByRole('button', { name: 'Gardener' })).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Gardener (agent)' })).toBeVisible()
   here(gateway, [YOU])
   await expect(list).toHaveCount(0)
   await context.close()
@@ -102,6 +104,52 @@ test('the line says who can read the note, lists everybody by keyboard, and adds
   await context.close()
 })
 
+test('a circle names who it is when pointed at', async ({ browser }) => {
+  const { context, page, gateway } = await shown(browser)
+  here(gateway, [YOU, agent])
+  await presence(page).getByRole('button', { name: 'Gardener (agent)' }).hover()
+  await expect(named(page)).toHaveText(['Gardener (agent)'])
+  await context.close()
+})
+
+test('on a phone the list and the menu fit, and close with Escape or a tap outside', async ({ browser }) => {
+  const { context, page, note } = await shown(browser, { viewport: PHONE })
+  const fits = async (box: ReturnType<Page['getByRole']>) => {
+    const { x, width, y, height } = (await box.boundingBox())!
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(PHONE.width)
+    expect(y + height).toBeLessThanOrEqual(PHONE.height)
+  }
+  for (const [opener, box, name] of [
+    [note.locator('[data-note-readers]'), page.getByRole('dialog', { name: 'Who can read and edit this note' }), 'line-open'],
+    [note.getByRole('button', { name: 'More' }), page.getByRole('menu'), 'more-open'],
+  ] as const) {
+    await opener.click()
+    await expect(box).toBeVisible()
+    await page.waitForTimeout(500)
+    await fits(box)
+    await shot(page, name)
+    await page.keyboard.press('Escape')
+    await expect(box).toHaveCount(0)
+    await opener.click()
+    await expect(box).toBeVisible()
+    await page.mouse.click(8, PHONE.height / 2)
+    await expect(box).toHaveCount(0)
+  }
+  await context.close()
+})
+
+test('a deleted note offers Restore', async ({ browser }) => {
+  const { context, page, note, gateway, changed } = await shown(browser)
+  await note.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  await expect.poll(() => gateway.asked).toContain(`DELETE /${ID}`)
+  gateway.note.deletedAt = '2026-01-04T00:00:00.000Z'
+  changed()
+  await expect(page.getByRole('button', { name: 'Restore' })).toBeVisible()
+  await context.close()
+})
+
 test('the line starts where the title does', async ({ browser }) => {
   const { context, note } = await shown(browser)
   const left = (selector: string) => note.locator(selector).filter({ visible: true }).first()
@@ -111,15 +159,20 @@ test('the line starts where the title does', async ({ browser }) => {
 })
 
 test('sharing and taking it back change the line without a reload', async ({ browser }) => {
-  const { context, note, gateway, changed } = await shown(browser)
+  const { context, page, note, gateway, changed } = await shown(browser)
   const line = note.locator('[data-note-readers]')
   await expect(line).toHaveText('Only you and the company’s agents can read and edit this')
   gateway.audience = { ...gateway.audience, people: [{ name: 'Ada Fox', role: 'read' }] }
   changed()
+  here(gateway, [YOU, ADA])
   await expect(line).toHaveText('You and the company’s agents can read and edit this. Ada Fox can read it')
+  await expect(presence(page).getByRole('button', { name: 'Ada Fox' })).toBeVisible()
+  // Taken back: the gateway closes their connection and says who is left.
   gateway.audience = { ...gateway.audience, people: [] }
   changed()
+  here(gateway, [YOU])
   await expect(line).toHaveText('Only you and the company’s agents can read and edit this')
+  await expect(presence(page)).toHaveCount(0)
   await context.close()
 })
 
@@ -129,9 +182,9 @@ test('More holds what the owner can do, from the keyboard, and is not there for 
   await more.focus()
   await owner.page.keyboard.press('Enter')
   const menu = owner.page.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveText(['Lock', 'Close to the company’s agents', 'Move to folder…', 'Delete'])
+  await expect(menu.getByRole('menuitem')).toHaveText(['Lock against agents’ changes', 'Close to the company’s agents', 'Move to folder…', 'Delete'])
   await shot(owner.page, 'more-open')
-  await menu.getByRole('menuitem', { name: 'Lock' }).press('Enter')
+  await menu.getByRole('menuitem', { name: 'Lock against agents’ changes' }).press('Enter')
   await expect.poll(() => owner.gateway.asked).toContain(`PUT /${ID}/access`)
   await more.click()
   await owner.page.getByRole('menuitem', { name: 'Move to folder…' }).click()
@@ -145,10 +198,12 @@ test('More holds what the owner can do, from the keyboard, and is not there for 
   await reader.context.close()
 })
 
+const editors = (...who: Array<typeof ADA>) => who.map(({ who: { name } }) => ({ name, role: 'edit' }))
+
 const PICTURES: Array<{ name: string; people?: object[]; audience?: Record<string, unknown>; locked?: boolean }> = [
   { name: 'alone' },
-  { name: 'two-others', people: [ADA, BEN] },
-  { name: 'five', people: FIVE },
+  { name: 'two-others', people: [ADA, BEN], audience: { people: editors(ADA, BEN) } },
+  { name: 'five', people: FIVE, audience: { people: editors(...FIVE) } },
   { name: 'agent', people: [agent] },
   { name: 'shared', people: [ADA], audience: { people: [{ name: 'Ada Fox', role: 'edit' }, { name: 'Ben Moss', role: 'edit' }, { name: 'Cleo Park', role: 'read' }] } },
   { name: 'locked', locked: true, audience: { agents: 'read' } },

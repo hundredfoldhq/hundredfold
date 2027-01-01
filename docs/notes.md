@@ -30,7 +30,7 @@ right arrow opens a folder and the left arrow closes it, or goes up to the folde
 Press the word **Notes** at the top of the sidebar for the overview: your notes and those shared with you as cards, and
 the agents' notes changed last as a table of files. It follows the filter; under **Agents** the table lists every one.
 
-The app has no button for making a note of your own yet. Ask an agent to make you one and it appears under **My notes**.
+To make a note of your own, press the pencil at the top of the sidebar under **All** or **Mine**. An agent can make you one too.
 Board members see **My notes** and **Shared with me** only: agents' notes are for the operator and the agents.
 
 ## Open and write a note
@@ -51,6 +51,23 @@ else, the button at the top left of the note brings the list back.
 
 On a phone, Notes is the same list, filling the screen. A note opens in the row of tabs at the top; the next one you open
 takes its place unless you have typed in it or pinned it.
+
+## Who can read a note of your own
+
+The line under a note's title says who can read it and who can edit it, agents included. Press it to see everybody and what
+each may do. A note closed to the company's agents is still reached by agents working for the people who can open it.
+
+**Lock against agents' changes**, in the note's **More** menu, leaves agents able to read the note and not to change it.
+People can still edit it.
+
+What none of this stops:
+
+- An agent that can read a note can repeat it elsewhere.
+- What it reads on the way can mislead it into doing so: a web page, a file, another Todo, or an old message in a connected
+  app. A remote connector's own app can still hold somebody's words more than an hour after its chat last read the note,
+  when the chat no longer passes the note's restrictions on.
+- Its own instructions, skills and agent notes can too, and other instance owners can edit those.
+- A [custom app](apps.md) that is turned on can do whatever the person using it can.
 
 ## Dictate a note
 
