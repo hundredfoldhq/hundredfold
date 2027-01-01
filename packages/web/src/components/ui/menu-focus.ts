@@ -1,6 +1,11 @@
 /** How long, in frames, focus is waited for when a closed menu's surface is still on its way out. */
 const MAX_WAIT_FRAMES = 40
 
+/** Focus that has fallen to the body, or to something the trigger sits in (a dialog). */
+function isAdrift(active: Element | null, trigger: Element) {
+  return !active || active === document.body || (active !== trigger && active.contains(trigger))
+}
+
 /**
  * Puts focus back on the trigger once a menu has closed, unless focus has gone somewhere deliberate (a press on
  * another control, an item that focused a field). React Aria restores focus itself, but not when something else got
@@ -20,9 +25,8 @@ export function returnFocusTo(trigger: HTMLElement | null, { atOnce = false }: {
   const look = () => {
     if (!trigger?.isConnected) return
     const active = document.activeElement
-    const adrift = !active || active === document.body || (active !== trigger && active.contains(trigger))
     const leaving = Boolean(active?.closest("[data-menu-surface]"))
-    if (adrift || (leaving && atOnce)) {
+    if (isAdrift(active, trigger) || (leaving && atOnce)) {
       trigger.focus({ preventScroll: true })
       return
     }
