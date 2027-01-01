@@ -29,8 +29,9 @@ export function onHostEvent(type: string, handler: HostEventHandler): () => void
   }
 }
 
-/** App-side writer: every frame off the app's one gateway socket arrives here. */
+/** App-side writer: every frame off the app's one gateway socket arrives here. Apps have no part in people's notes. */
 export function dispatchHostEvent(frame: HostEvent): void {
+  if (frame.event.startsWith('human-note')) return
   const handlers = handlersByType.get(frame.event)
   if (!handlers) return
   notifyEach(handlers, frame, `host.onEvent("${frame.event}")`)

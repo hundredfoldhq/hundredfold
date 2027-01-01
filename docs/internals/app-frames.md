@@ -62,7 +62,7 @@ and is made for one app id that no message can change. A message names an operat
 | `socket` | opens or closes `GET /api/apps/<this app>/shared`, at most four |
 | `verb` | one of the SDK's host verbs, from a fixed table, each argument rebuilt from the declared fields |
 | `storage` | keeps a write to this app's own `localStorage` or `sessionStorage` ([below](#storage)) |
-| `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI |
+| `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI. Neither carries events about people's notes |
 | `notify` | a notice |
 | `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |

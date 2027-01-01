@@ -69,7 +69,8 @@ Notes is where the operator and the agents keep what should outlast a chat. Chec
   **canvas** (cards, shapes and arrows on an open board).
 - **Owner**: the person who made a human note. **Editors** and **viewers** are people the owner shared it with. Where a
   story says "the operator" about a human note, it holds for its owner, and for its editors unless it says otherwise.
-- **Block**: one paragraph, heading, list item, task, table, picture or code sample in a human note.
+- **Block**: one paragraph, heading, list item, task, table, picture, code sample or custom app in a human note.
+- **Custom app**: a small program of the instance's own (`docs/apps.md`), with a page, a panel in the sidebar, or both.
 - **Live document**: the shared copy of a human note that everyone with it open is looking at.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -247,6 +248,32 @@ same places.
    shown, **Then** the tab says the note is not available and nothing about it, its title included. They may still copy their
    own unsent words. The owner of a deleted note is offered Restore instead.
 
+### User Story 9 - Put a custom app in a note (Priority: P2)
+
+The operator drags an app from the sidebar into a note, between two lines or onto the canvas. It works there as it does in
+its own tab. They drag it somewhere else and pull its edge to make it larger.
+
+**Why this priority**: it puts a live tool beside the words about it. It needs the page and the canvas first.
+
+**Independent Test**: drag an app onto a page, use it, move it, resize it, and undo each step. Do the same on the canvas.
+
+**Acceptance Scenarios**:
+
+1. **Given** an open note, **When** the operator drags an app's sidebar icon between two lines, or picks the app from the `/`
+   menu, **Then** the app is there and can be used at once. Near the edge of the pane the same drag opens the app beside the
+   note, as it does today.
+2. **Given** an app in a note, **When** somebody moves or resizes it, **Then** everybody with the note open sees it there,
+   at that size, and undo takes back one step at a time.
+3. **Given** somebody is typing in the app, **When** they press any key, **Then** nothing in the note changes. **Escape**
+   brings them back to the note.
+4. **Given** a note opened by somebody who may not use the app, **When** they look at it, **Then** they see a quiet box in its
+   place, and the rest of the note works as before.
+5. **Given** an app in a note that opens anywhere but at its first page, **When** a reader opens the note for the first time,
+   **Then** the app waits until they press **Start**. After that it starts by itself for them in that note, on their other
+   devices too. When somebody changes the page it opens at, it waits again.
+6. **Given** an agent asked to put an app in a note, **When** it saves the Markdown for one, **Then** the app is there. When
+   it saves the note again with the lines in another order, the app has moved and kept its size.
+
 ### Edge Cases
 
 - **An agent looks for a human note with a shell**: it is not in `knowledge/`, so the agent has to use the note tools or
@@ -286,6 +313,14 @@ same places.
 - **A picture or embed in a note from the internet**: it loads only when somebody clicks it, and directly, never through a
   third party's proxy. Otherwise an agent that was misled could send note text out in a picture's address. Pasted HTML
   never runs.
+- **An app in a note is turned off, removed or breaks**: a box says so, with its name where the reader may know it. Its block
+  stays, and the app is back when it works again.
+- **The same app is in a note twice, or in two notes**: each is a view of the one app, with the same shared data. Where
+  somebody is in it, and what they have half typed, is theirs alone.
+- **An app is moved on the page**: it starts again where it lands. What was typed in it and not yet sent is lost, as when its
+  tab is reloaded. Moving it on the canvas, and resizing it anywhere, leaves it running.
+- **A note with an app is copied, or an earlier version is restored**: the block comes with it. The app's own data is not part
+  of the note, so it is as it is now, not as it was then.
 - **Very large human notes**: up to the 2 MB a note can be today (`store.ts:20`), it opens and stays usable.
 - **Department instructions** (`knowledge/departments/<slug>/INSTRUCTIONS.md`) and other files the gateway itself reads:
   they are agent notes, and load as they do now.
@@ -311,6 +346,36 @@ same places.
 - **FR-039**: The two kinds MUST look different when open. An agent note MUST look like the file it is, with its name, and
   offer to copy it to the reader's notes.
 
+**Custom apps in a note**
+
+- **FR-045**: Somebody who can edit a note MUST be able to put a custom app in it, by dragging the app from the sidebar onto
+  the page or the canvas, or from the `/` menu, and to move, resize and remove it. Each MUST have a way without dragging.
+  Place and size belong to the note: everybody sees the same, and each is one step to undo.
+- **FR-046**: An app in a note MUST run in the sandboxed frame the installed apps use, in a browser too, and never in
+  the page itself. Nothing it asks for may put it, or another app, in the page. It MUST NOT be told anything of the
+  note: its words, title, address, id or readers, or that it changed. It MUST NOT show another site, or take the reader
+  away from the note.
+- **FR-047**: The block MUST hold only which app it is, a path inside the app, which of its two views is shown, and a size. An
+  id or a path that is not plain MUST be refused on every way into a note, and MUST NOT be drawn if it is found in one.
+- **FR-048**: An app in a note MUST start by itself only at its first page. At any other path it MUST wait for the reader to
+  press Start. The press MUST be kept on the gateway for that person, note, app and exact path, and never in the note or in
+  the browser. Only that person, in the app, can set it. Choosing **Always open here** counts as the press. Another app or
+  path, and a copy of the note, MUST wait again. It MUST go when the note is deleted, when the person loses the note in any
+  way, a change of who the operator is included, and with their account. It MUST NOT come back with the note.
+- **FR-049**: Nothing typed in an app may reach the note, and nothing typed in the note may reach an app. An app MUST
+  get the keyboard only by the reader's press in it, or Enter on its block, and one that takes it MUST have it taken back
+  at once. One press MUST be enough, wherever the reader was typing. The keyboard alone MUST be enough to go into
+  an app, and to come out of it whatever the app does with its keys. An app on the canvas MUST be selected before it can
+  be used, and be in front of everything while it is. Its use MUST end when somebody else moves, resizes, covers or
+  changes it.
+- **FR-050**: Where an app cannot be drawn, because it is off, gone, broken, or not for this reader, there MUST be a box that
+  says so, with the app's name only where the reader may know it. The rest of the note MUST work as before. A reader who
+  cannot edit the note may use the app, and cannot move, resize or remove it.
+- **FR-051**: Only apps on screen may start, and no more than four may run at once in a window, two on a phone. The note's
+  words and editor MUST NOT wait for an app.
+- **FR-052**: Agents MUST be able to read which apps are in a note, and to add, move and remove one in Markdown. An app whose
+  lines come back unchanged MUST be unchanged, its size included.
+
 **Agents**
 
 - **FR-006**: The agents' existing note tools MUST keep working unchanged on agent notes, and MUST also list and read
@@ -334,7 +399,7 @@ same places.
 - **FR-010**: Agents MUST be able to read canvas text, and to add and connect cards in a note that is not locked.
 - **FR-041**: Markdown an agent saves to a human note MUST become the rich form as it is saved, with nothing for the agent to
   call or ask for: headings, lists, tasks, tables, quotes, code, dividers, links and canvas cards. What has no rich form MUST
-  be kept as written, and never dropped.
+  be kept as written, and never dropped. A custom app is one of them (FR-052).
 - **FR-042**: The shipped notes skill MUST teach both kinds of note: which to write, how to find, read and change a person's,
   and what not to do with one. It MUST ship with the feature, and not before it.
 - **FR-011**: An agent in a closed department MUST NOT list, find or read a human note, unless an instance owner has
@@ -436,7 +501,7 @@ same places.
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
   instructions, skills and agent notes, which another instance owner can edit. So can somebody's words that a remote
   connector's own app still holds after the hour in FR-031. A custom app that is turned on can do
-  what the person using it can. On a Todo that somebody else wrote on, or
+  whatever the person using it can, and can follow every chat they can open, one that has read a note included. On a Todo that somebody else wrote on, or
   whose project they described, the app MUST say that its agents cannot reach the operator's notes. Where the writer was
   only not recorded, it MUST say that instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
@@ -509,12 +574,19 @@ same places.
   is there, what the agent changed, and how to reach the canvas, without help.
 - **SC-012**: Every row of the table in [agent-notes.md](contracts/agent-notes.md), "Markdown in, rich note out", is saved,
   read back and saved again: no word is lost, and the second save changes nothing.
+- **SC-013**: A note with twelve apps is ready to type in as soon as the same note without them: the medians of ten openings
+  each are within a tenth of each other.
+- **SC-014**: With the keyboard alone, somebody goes into an app in a note, uses it, comes out and types in the note, for an
+  app that keeps Tab and Escape for itself too.
 
 ## Out of scope for the first release
 
 - AFFiNE's databases, calendar, mind maps, template shop and AI features.
 - Publishing notes on the web, and comments in the margin.
 - Sharing a whole folder, sharing with somebody who has no account, and handing a note to a new owner by choice.
+- Custom apps for board members. They have none today, and see the box of FR-050.
+- An app that reads or writes the note it is in, is told which block it is, or keeps data of its own for that block.
+- Turning what an app shows into words of the note, for search or an export.
 - Search by meaning. It would send note text to a model provider or need a local model, so it is a later decision.
 - Any change to how agent notes are edited, stored or merged. The operator can still read and correct them, with today's
   editor and its limits.
@@ -530,7 +602,10 @@ same places.
   included), or from an instance owner who makes a reset link for the person and signs in
   as them.
 - A custom app that somebody turned on has full authority, as its documentation says: its page can do what the person
-  looking at it can, and its server code what the gateway can, FR-036 included. A chat it starts still reaches no note.
+  looking at it can, and its server code what the gateway can, FR-036 included. A chat it starts still reaches no note. In a
+  note its page is held in a frame (FR-046).
+- Whoever can read a note can tell which apps are in it by their ids, as the ids are in the document. The screen names an app
+  only to somebody who may use it.
 - Agent notes are shared between agents, as today, apart from closed departments. They are not private to one agent.
 - Who is behind a chat is who started it, fed it or wrote the text it works from. An agent that goes and reads what somebody
   else wrote may be led by it, and that person is not counted.
