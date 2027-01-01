@@ -4,8 +4,8 @@
  */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { UnitId } from "./change-types.js"
-import { markOn, unitKey } from "./change-values.js"
+import type { Attributes, UnitId } from "./change-types.js"
+import { bare, formatted, markOn, unitKey } from "./change-values.js"
 import type { Places } from "./forward-places.js"
 import type { Marks, Unit } from "./taken-out.js"
 
@@ -20,18 +20,82 @@ function marksAt(item: Y.Item): Marks {
   return Object.fromEntries([...found].filter(([, value]) => value !== null))
 }
 
-/** Gives the characters of `made`, which has just been put in `text`, exactly `marks`. */
-export function giveMarks(text: Y.Text, made: Y.Item, marks: Marks): void {
-  // A text that was never formatted has no marks to find, and looking through it for each word put in would take its
-  // square.
-  const now = (text as unknown as { _hasFormatting: boolean })._hasFormatting ? marksAt(made) : {}
-  if (isDeepStrictEqual(now, marks)) return
-  let at = 0
-  for (let item = text._start; item && item !== made; item = item.right) {
-    if (!item.deleted && item.countable) at += item.length
+/** Characters just put in a text, by the ids they have there, and the marks they are to have. */
+export interface Given {
+  clock: number
+  length: number
+  marks: Marks
+}
+
+/** What is to be formatted: `length` from `at`. */
+interface Change {
+  at: number
+  length: number
+  attributes: Attributes
+}
+
+/** The first of `given`, which are in the order of their ids, that reaches past `clock`. */
+function reaching(given: Given[], clock: number): number {
+  let low = 0
+  for (let high = given.length; low < high; ) {
+    const middle = (low + high) >> 1
+    if (given[middle].clock + given[middle].length <= clock) low = middle + 1
+    else high = middle
   }
+  return low
+}
+
+/** Notes what is to be done to `length` characters from `at` that have `now` on them and are to have `marks`. */
+function toGive(changes: Change[], at: number, length: number, now: Attributes, marks: Marks): void {
+  if (isDeepStrictEqual(now, marks)) return
   const off = Object.fromEntries(Object.keys(now).map((key) => [key, null]))
-  text.format(at, made.length, { ...off, ...marks })
+  const attributes = { ...off, ...marks }
+  const last = changes.at(-1)
+  if (last && last.at + last.length === at && isDeepStrictEqual(last.attributes, attributes)) last.length += length
+  else changes.push({ at, length, attributes })
+}
+
+/**
+ * What of `text` does not have the marks it is to have. `given` was written there by `client`, and what stands in one
+ * item may be several of them, or part of one.
+ */
+function wanting(text: Y.Text, client: number, given: Given[]): Change[] {
+  const changes: Change[] = []
+  let now: Attributes = {}
+  let at = 0
+  for (let item = text._start; item; item = item.right) {
+    if (item.deleted) continue
+    if (item.content instanceof Y.ContentFormat) now = formatted(now, item.content)
+    if (!item.countable) continue
+    const { client: by, clock } = item.id
+    for (let i = by === client ? reaching(given, clock) : given.length; i < given.length; i++) {
+      const from = Math.max(clock, given[i].clock)
+      const to = Math.min(clock + item.length, given[i].clock + given[i].length)
+      if (from >= to) break
+      toGive(changes, at + from - clock, to - from, now, given[i].marks)
+    }
+    at += item.length
+  }
+  return changes
+}
+
+/**
+ * Gives what `client` has just put in `text` exactly the marks it is to have. In one pass along the text for all of it:
+ * each run marked by itself would be looked for, and its marks read, from the start of the text.
+ */
+export function giveMarks(text: Y.Text, client: number, given: Given[]): void {
+  // A text that was never formatted has no marks to take off.
+  const plain = !(text as unknown as { _hasFormatting: boolean })._hasFormatting
+  if (plain && given.every(({ marks }) => !Object.keys(marks).length)) return
+  let done = 0
+  const delta: object[] = []
+  for (const { at, length, attributes } of wanting(text, client, given)) {
+    // With no attributes given, Yjs reads a plain object, whose own properties it takes for marks of those names.
+    if (at > done) delta.push({ retain: at - done, attributes: bare({}) })
+    delta.push({ retain: length, attributes: bare(attributes) })
+    done = at + length
+  }
+  if (delta.length) text.applyDelta(delta)
 }
 
 /** The marks on the character `id`, where it or a copy of it can be seen. Undefined for a mark, and for what is gone. */
