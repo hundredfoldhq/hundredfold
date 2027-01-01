@@ -374,6 +374,50 @@ describe("a change too large to take back", () => {
     refused(doc, record, "p0")
   })
 
+  it("is refused with the note as it was, where only taking it back shows how long it would be", { timeout: 60_000 }, () => {
+    const server = noteOf(1, () => "word ".repeat(20_000))
+    const text = textOf(server, "p0")
+    // Written over three times, so that it is in very many pieces, which no record says.
+    for (let round = 0; round < 3; round++) {
+      server.transact(() => {
+        for (let i = 19_999; i >= 0; i--) {
+          text.delete(i * 5, 4)
+          text.insert(i * 5, "text")
+        }
+      })
+    }
+    const engine = new Engine(() => {}, {})
+    let next = 1
+    const ask = (message: object): any =>
+      (engine.answer(next++, { note: "n", words: false, ...message } as unknown as ToHelper) as { result: unknown }).result
+    ask({ kind: "load", parts: [Y.encodeStateAsUpdate(server)], traces: [] })
+    const page = new Y.Doc()
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(server))
+    /** What a page's `work` leaves in the helper as one record. */
+    const record = (change: string, work: () => void): Uint8Array => {
+      const had = Y.encodeStateVector(page)
+      page.transact(work)
+      const update = Y.encodeStateAsUpdate(page, had)
+      ask({ kind: "apply", update, by: ANN, change, oneAction: true, room: 100, heavy: false })
+      return ask({ kind: "close", changes: [change] }).records[0][1].record
+    }
+    const theirs = textOf(page, "p0")
+    const removal = record("a", () => {
+      for (let i = 1_899; i >= 0; i--) theirs.delete(i * 50, 4)
+    })
+    // Something typed since, so that it is not put back as it was.
+    const since = record("b", () => theirs.insert(2, "Q"))
+    const words = (): string => {
+      const doc = new Y.Doc()
+      Y.applyUpdate(doc, ask({ kind: "sync" }).update)
+      return textOf(doc, "p0").toString()
+    }
+    const had = words()
+
+    expect(ask({ kind: "undo", by: ANN, target: [removal], later: [since], earlier: [] })).toEqual({ refused: "large" })
+    expect(words()).toBe(had)
+  })
+
   it("is refused once words it could have put back as they were are in the note again", () => {
     const doc = noteOf(1, () => `hello${"x".repeat(200_000)}`)
     const version = Y.encodeStateAsUpdate(doc)

@@ -237,8 +237,9 @@ export type Copied = Pick<ChangeRecord, "copies" | "carried">
  * Undoes `record` in one transaction with `origin`, then repairs the tree if it was sound before. `later` is
  * every record made to the document since, oldest first: changes, undos, restores, repairs and a change still
  * being made. `earlier` is what was copied before it, by which words that are in the note again are known.
- * Must not be called from inside a transaction, or from a listener or observer of one. Throws `UndoTooLarge`, having
- * written nothing, for a change that would take too long.
+ * Must not be called from inside a transaction, or from a listener or observer of one. Throws `UndoTooLarge` for a
+ * change that would take too long: mostly before anything is written, and where that only shows as it goes, part way
+ * through, so `doc` is then one to throw away.
  */
 export function undoChange(
   doc: Y.Doc,

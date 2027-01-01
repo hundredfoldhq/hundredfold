@@ -164,10 +164,20 @@ function cutsByText({ steps }: ChangeRecord): number[] {
   return [...cuts.values()]
 }
 
-/** Taking a change back would take too long. Nothing has been written. */
+/**
+ * Taking a change back would take too long. Nothing has been written to the note: where this only shows part way
+ * through, it was a copy that was written to.
+ */
 export class UndoTooLarge extends Error {
   override name = "UndoTooLarge"
 }
+
+export function tooLarge(): never {
+  throw new UndoTooLarge("This change is too large to take back")
+}
+
+/** How many items of texts and lists may be gone past while one record is taken back, in looking things up. */
+export const UNDO_ITEMS = 120_000_000
 
 /**
  * Throws where `record` is too large to take back, counted from what it and the records made since hold. `asItWas`
@@ -184,5 +194,5 @@ export function refuseLarge(record: ChangeRecord, later: readonly ChangeRecord[]
   for (const step of record.steps) size += blocksIn(step, counting) + wordsIn(step, counting)
   size += counting.made * madeIn(record, counting) + Math.floor(depths(record) / ANCESTORS)
   for (const cuts of cutsByText(record)) size += counting.text + (asItWas ? 0 : cuts ** 2 / SCATTERED)
-  if (size > UNDO_SIZE) throw new UndoTooLarge("This change is too large to take back")
+  if (size > UNDO_SIZE) tooLarge()
 }

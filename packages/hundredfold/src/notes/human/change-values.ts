@@ -373,7 +373,13 @@ export function insertTexts(text: Y.Text, lots: [index: number, items: Inserted]
   text.applyDelta(delta)
 }
 
-export const insertText = (text: Y.Text, index: number, items: Inserted): void => insertTexts(text, [[index, items]])
+export function insertText(text: Y.Text, index: number, items: Inserted): void {
+  // Where there is no formatting to heed, `insert` finds its place from where it has been before, not from the start.
+  const plain = !(text as unknown as { _hasFormatting: boolean })._hasFormatting
+    && items.every(({ value, attributes }) => typeof value === "string" && !Object.keys(attributes).length)
+  if (!plain) return insertTexts(text, [[index, items]])
+  text.insert(index, items.map(({ value }) => value as string).join(""))
+}
 
 export interface Formatting {
   at: number
