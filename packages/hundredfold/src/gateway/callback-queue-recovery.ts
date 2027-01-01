@@ -16,6 +16,7 @@ import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
 import { restartedTurn, type LoginStop } from "../sessions/login-stops.js";
 import { retireStaleLateralNotice } from "../sessions/lateral-notice-staleness.js";
+import { recordCutOffCronFires } from "../sessions/cron-fire.js";
 
 /** Why a queued wake (a child-watch tick, an undelivered-messages notice) has nothing left to say, else null. A stale notice is retired as it is found. */
 function staleQueuedWake(queueItemId: string, session: Session, context: ApiContext): string | null {
@@ -31,6 +32,8 @@ function staleQueuedWake(queueItemId: string, session: Session, context: ApiCont
 }
 
 export function resumePendingWebQueueItems(context: ApiContext): void {
+  // Before any replayed turn starts, and before the boot sweep takes the restart's marks.
+  recordCutOffCronFires();
   coalescePendingParentCompletionQueueItems();
   const pending = listAllPendingQueueItems();
   if (pending.length === 0) return;

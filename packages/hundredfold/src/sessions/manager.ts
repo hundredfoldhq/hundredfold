@@ -274,8 +274,8 @@ export class SessionManager {
       attemptOperatorTurn: true,
     });
     if (!startedAttempt?.attemptToken) return;
-    // A job's fire is the only message that reaches a chat from the scheduler.
-    const attempt = msg.source === "cron" ? markCronFireAttempt(startedAttempt) : startedAttempt;
+    // A job's fire: what a restart would owe the job's channel. A board walk also routes as cron, with no job.
+    const attempt = msg.source === "cron" && msg.transportMeta?.cronJobId ? markCronFireAttempt(startedAttempt) : startedAttempt;
 
     const surface = createConnectorTurnSurface({
       connector,
