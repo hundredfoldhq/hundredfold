@@ -364,3 +364,58 @@ test('an editor who is not the owner stops agents without a name, and no named o
   agents.unnamed.stop()
   await first.context.close()
 })
+
+test('what is typed at the end of a long note stays above the notices', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  employ(first.chat)
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await ready(page)
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Long hand')
+  for (let line = 1; line <= 35; line++) {
+    await page.keyboard.press('Enter')
+    await page.keyboard.type(`Line ${line}.`)
+  }
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await ready(page)
+  const id = new URL(page.url()).pathname.split('/').at(-1)!
+  const agent = noteTools(first.chat)
+  await agent.start()
+  const append = async (line: string) => {
+    const read = await agent.call('read_note', { path: `people/${id}.md` })
+    const saved = await agent.call('update_note', { path: `people/${id}.md`, expectedRevision: JSON.parse(read.text).note.revision, append: line })
+    expect(saved.refused, saved.text).toBe(false)
+    await expect(words(page)).toContainText(line)
+  }
+  const line = (text: string) => words(page).locator('v-line').filter({ hasText: text })
+  /** On the screen, with nothing over it. */
+  const uncovered = (text: string) => line(text).evaluate((element) => {
+    const { left, top, height } = element.getBoundingClientRect()
+    const at = document.elementFromPoint(left + 4, top + height / 2)
+    return !!at && element.contains(at)
+  })
+
+  // Typing at the end as the notice arrives, and on after it.
+  await line('Line 35.').click()
+  await page.keyboard.press('End')
+  await append('From the agent.')
+  await expect(notice(page)).toBeVisible()
+  await page.keyboard.type(' And on.')
+  await expect.poll(() => uncovered('Line 35. And on.')).toBe(true)
+
+  // A new line after the agent's, clicked to and typed.
+  await line('From the agent.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Typed under it.')
+  await expect.poll(() => uncovered('Typed under it.')).toBe(true)
+  expect(await uncovered('From the agent.')).toBe(true)
+  await shot(page, 'changes-end')
+
+  agent.stop()
+  await first.context.close()
+})

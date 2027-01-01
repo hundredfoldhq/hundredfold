@@ -351,7 +351,6 @@ function Body(props: BodyProps) {
         </div>
       )}
       <WaitingWords {...waiting} />
-      <Agents {...props} />
     </div>
   )
 }
@@ -368,6 +367,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
       <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
       <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
+      <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
     </div>
   )
 }
