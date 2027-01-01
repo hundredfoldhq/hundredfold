@@ -370,25 +370,39 @@ function readValidated(publicPath: string, home: string): NoteStoreResult<{ docu
   };
 }
 
-export function listNotes(options: { query?: string; home?: string } = {}): { notes: NoteSummary[]; folders: NoteFolder[] } {
-  const home = options.home ?? HUNDREDFOLD_HOME;
-  const root = resolveRoot(home, false);
-  if (isFailure(root)) return { notes: [], folders: [] };
-  const query = typeof options.query === "string"
-    ? options.query.replace(CONTROL_BYTES, " ").trim().toLocaleLowerCase()
-    : "";
-  const notes: NoteSummary[] = [];
+const newestFirst = (a: NoteSummary, b: NoteSummary): number => b.updatedAt.localeCompare(a.updatedAt) || a.path.localeCompare(b.path);
 
+/** Every note there is, read whole, one at a time. Nothing where there is no knowledge folder. */
+function forEachNote(home: string, take: (summary: NoteSummary, body: string) => void): void {
+  const root = resolveRoot(home, false);
+  if (isFailure(root)) return;
   walkMarkdown(root.rootPath, "", root.realRoot, (relativePath, absolutePath) => {
     const publicPath = `knowledge/${relativePath}`;
     if (isFailure(safeSegments(publicPath, "path"))) return;
     const file = openRegularFile(absolutePath);
     if (isFailure(file)) return;
     const { body, ...summary } = documentFromFile(publicPath, file);
+    take(summary, body);
+  });
+}
+
+/** Every note with its whole text, for a search that shows where in it the words are. Newest first. */
+export function listNoteTexts(home: string = HUNDREDFOLD_HOME): Array<NoteSummary & { body: string }> {
+  const notes: Array<NoteSummary & { body: string }> = [];
+  forEachNote(home, (summary, body) => notes.push({ ...summary, body }));
+  return notes.sort(newestFirst);
+}
+
+export function listNotes(options: { query?: string; home?: string } = {}): { notes: NoteSummary[]; folders: NoteFolder[] } {
+  const query = typeof options.query === "string"
+    ? options.query.replace(CONTROL_BYTES, " ").trim().toLocaleLowerCase()
+    : "";
+  const notes: NoteSummary[] = [];
+  forEachNote(options.home ?? HUNDREDFOLD_HOME, (summary, body) => {
     if (query && !`${summary.title}\n${summary.path}\n${body}`.toLocaleLowerCase().includes(query)) return;
     notes.push(summary);
   });
-  notes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.path.localeCompare(b.path));
+  notes.sort(newestFirst);
 
   const folderCounts = new Map<string, number>();
   for (const note of notes) {

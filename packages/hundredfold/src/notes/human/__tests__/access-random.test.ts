@@ -287,11 +287,15 @@ describe("random chats and notes against FR-031", () => {
     const seen = new Map<Answer, number>();
     for (let round = 0; round < ROUNDS; round++) {
       const chat = randomChat();
-      for (let n = 0; n < NOTES_A_ROUND; n++) {
-        const note = randomNote();
+      const reader = { kind: "session", sessionId: chat.id, employee: null } as const;
+      const made = Array.from({ length: NOTES_A_ROUND }, () => randomNote());
+      // A list must give what one question about each note gives, however few notes it looks at.
+      const listed = new Map(access.reachableNotes(w.h.db, reader).map((one) => [one.id, one.access]));
+      for (const note of made) {
         const expected = answer(chat, note);
-        const got = access.noteAccess(w.h.db, { kind: "session", sessionId: chat.id, employee: null }, note.id);
-        expect(got, `seed ${SEED}, round ${round}: ${described(chat)} on ${JSON.stringify(note)}`).toBe(expected);
+        const said = `seed ${SEED}, round ${round}: ${described(chat)} on ${JSON.stringify(note)}`;
+        expect(access.noteAccess(w.h.db, reader, note.id), said).toBe(expected);
+        expect(listed.get(note.id) ?? "none", said).toBe(expected);
         seen.set(expected, (seen.get(expected) ?? 0) + 1);
       }
     }

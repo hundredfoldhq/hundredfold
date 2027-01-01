@@ -7,13 +7,13 @@ import { workGrantsOn } from "../work-grants/config.js";
 import {
   cronCandidates,
   employeeCandidates,
-  noteCandidates,
   pageCandidates,
   searchEntities,
   searchSessions,
   skillCandidates,
   textWords,
 } from "./entity-results.js";
+import { searchNoteResults } from "./note-results.js";
 import { parseSearchQuery } from "./query-grammar.js";
 import { searchTodos } from "./todo-results.js";
 import { SEARCH_KINDS, type GlobalSearchResponse, type GlobalSearchResult, type ParsedQuery, type SearchKind } from "./types.js";
@@ -57,7 +57,10 @@ function resultsForKind(kind: SearchKind, parsed: ParsedQuery, request: GlobalSe
   const words = textWords(parsed.freeText);
   if (kind === "todo") return searchTodos(parsed, limit, request.visibility);
   if (kind === "session") return searchSessions(parsed, limit, request.visibility);
-  if (kind === "note") return searchEntities(kind, noteCandidates(request.home), words, limit);
+  if (kind === "note") {
+    const operatorName = config.portal?.operatorName ?? "Operator";
+    return searchNoteResults(parsed, { limit, home: request.home, visibility: request.visibility, operatorName });
+  }
   if (kind === "employee") return searchEntities(kind, employeeCandidates(config, request.mayReadPersona, request.showsMemberEmployees === true), words, limit);
   if (kind === "cron") return searchEntities(kind, cronCandidates(), words, limit);
   if (kind === "skill") return searchEntities(kind, skillCandidates(), words, limit);

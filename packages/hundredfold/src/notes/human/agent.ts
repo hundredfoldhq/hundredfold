@@ -26,6 +26,7 @@ import {
 } from "./live.js"
 import { REWRITTEN_TOO_MUCH } from "./markdown/align.js"
 import { addNote, dropNewNote, listedNotes } from "./note-rows.js"
+import { searchNotes, wantedWords, type NoteHit } from "./search.js"
 
 /** What `list_notes` and `search_knowledge` say of people's notes whenever they are not asked for them. It never changes. */
 export const PEOPLE_HINT = `People's own notes are left out. Start the query with "people:" to list the ones you may read.`
@@ -155,13 +156,6 @@ export async function readForAgent(res: ServerResponse, at: AgentNotes, path: st
 
 /* ── Finding ────────────────────────────────────────────────────────────────── */
 
-/** The words as the index is asked for them, each the start of a word: all for none, and null where none of them is a word. */
-function asked(words: string): string | null | undefined {
-  if (!words) return undefined
-  const terms = words.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word))
-  return terms.length ? terms.map((term) => `"${term.replace(/"/g, '""')}"*`).join(" ") : null
-}
-
 const readable = (at: AgentNotes) =>
   reachableNotes(at.db, { kind: "session", sessionId: at.sessionId, employee: employeeOf(at) })
 
@@ -173,45 +167,22 @@ function marked(at: AgentNotes, noteIds: readonly string[]): object {
 }
 
 export function listForAgent(res: ServerResponse, at: AgentNotes, words: string): void {
-  const match = asked(words)
-  let reached = readable(at)
-  if (match !== undefined) {
-    const found = new Set(match === null ? [] : at.db.prepare(`SELECT n.id FROM human_notes_fts JOIN human_notes n
-      ON n.num = human_notes_fts.rowid WHERE human_notes_fts MATCH ? AND n.id IN (SELECT value FROM json_each(?))`)
-      .pluck().all(match, JSON.stringify(reached.map((one) => one.id))) as string[])
-    reached = reached.filter((one) => found.has(one.id))
-  }
-  const rows = listedNotes(at.db, reached, at.operatorName)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
-  const notice = marked(at, rows.map((row) => row.id))
-  const notes = rows.map(({ id, title, updatedAt, preview, locked }) =>
+  const wanted = wantedWords(words)
+  const reached = readable(at)
+  // The order a search gives; with no words, every note, the newest first.
+  const order = searchNotes(at.db, reached.map((one) => one.id), { wanted }).map((hit) => hit.id)
+  const rows = new Map(listedNotes(at.db, reached, at.operatorName).map((row) => [row.id, row]))
+  const notice = marked(at, order)
+  const notes = order.map((id) => rows.get(id)!).map(({ id, title, updatedAt, preview, locked }) =>
     ({ path: pathOf(id), title, updatedAt, preview, ...(locked ? { locked } : {}) }))
   json(res, { ...notice, notes, folders: [] })
 }
 
 const WORDS_SHOWN = 12
 
-interface Found { id: string; title: string; body: string | null; snippet: string | null }
-
-/** The notes among these that the words are in, the best first, or the newest where there are no words. */
-function searched({ db }: AgentNotes, ids: readonly string[], match: string | null | undefined): Found[] {
-  const among = JSON.stringify(ids)
-  if (match === null) return []
-  if (match === undefined) {
-    return db.prepare(`SELECT n.id, n.title, f.body, NULL AS snippet FROM human_notes n LEFT JOIN human_notes_fts f
-      ON f.rowid = n.num WHERE n.id IN (SELECT value FROM json_each(?)) ORDER BY n.updated_at DESC, n.id LIMIT ?`)
-      .all(among, KNOWLEDGE_SEARCH_LIMIT) as Found[]
-  }
-  return db.prepare(`SELECT n.id, n.title, human_notes_fts.body AS body,
-      snippet(human_notes_fts, -1, '«', '»', '…', ${WORDS_SHOWN}) AS snippet
-    FROM human_notes_fts JOIN human_notes n ON n.num = human_notes_fts.rowid
-    WHERE human_notes_fts MATCH ? AND n.id IN (SELECT value FROM json_each(?)) ORDER BY rank, n.id LIMIT ?`)
-    .all(match, among, KNOWLEDGE_SEARCH_LIMIT) as Found[]
-}
-
-function hit({ id, title, body, snippet }: Found, words: readonly string[]) {
-  const text = `${title}\n${body ?? ""}`.toLowerCase()
-  const shown = snippet ?? (body ?? "").split(/\s+/).filter(Boolean).slice(0, WORDS_SHOWN).join(" ")
+function hit({ id, title, body, snippet }: NoteHit, words: readonly string[]) {
+  const text = `${title}\n${body}`.toLowerCase()
+  const shown = snippet ?? body.split(/\s+/).filter(Boolean).slice(0, WORDS_SHOWN).join(" ")
   return {
     path: pathOf(id), title, snippet: shown.replace(/\s+/g, " ").slice(0, KNOWLEDGE_SNIPPET_CHAR_CAP),
     matchCount: words.reduce((sum, word) => sum + text.split(word).length - 1, 0),
@@ -219,7 +190,8 @@ function hit({ id, title, body, snippet }: Found, words: readonly string[]) {
 }
 
 export function searchForAgent(res: ServerResponse, at: AgentNotes, query: string, words: string): void {
-  const found = searched(at, readable(at).map((one) => one.id), asked(words))
+  const ids = readable(at).map((one) => one.id)
+  const found = searchNotes(at.db, ids, { wanted: wantedWords(words), limit: KNOWLEDGE_SEARCH_LIMIT })
   const notice = marked(at, found.map((one) => one.id))
   const terms = words.toLowerCase().split(/\s+/).filter(Boolean)
   const results = found.map((one) => hit(one, terms))
