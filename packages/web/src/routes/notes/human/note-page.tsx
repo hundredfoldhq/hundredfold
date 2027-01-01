@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
+import { FileText, Shapes } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { ApiError } from "@/lib/api"
@@ -176,16 +177,21 @@ interface BarProps {
   editor: NoteEditor | null
   /** What is said of saving, or of the editor still being got ready. */
   status: string
+  canvas: boolean
+  onCanvas(): void
 }
 
-function Bar({ data, link, editor, status }: BarProps) {
+function Bar({ data, link, editor, status, canvas, onCanvas }: BarProps) {
   return (
     <div className="flex min-h-11 items-center gap-2 px-3">
       <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
       <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{status}</span>
       <NotePeople people={link.people} you={link.you} />
       <NoteUndoRedo editor={editor} />
-      {/* Share goes before this once it has its dialog, and the canvas button before Share once there is a canvas. */}
+      {/* Share goes after this once it has its dialog. */}
+      <Button variant="ghost" size="icon-lg" aria-label={canvas ? "Show as page" : "Show as canvas"} aria-pressed={canvas} className="shrink-0 text-[var(--text-tertiary)]" onClick={onCanvas}>
+        {canvas ? <FileText size={18} aria-hidden /> : <Shapes size={18} aria-hidden />}
+      </Button>
       {data && <NoteMore note={data.note} stopped={data.stopped ?? []} />}
     </div>
   )
@@ -240,6 +246,7 @@ interface BodyProps {
   state: ReturnType<typeof useEditor>
   waiting: Waiting
   onKeep(): void
+  canvas: boolean
 }
 
 function useTitleField({ view, data, state, onKeep }: BodyProps) {
@@ -316,7 +323,7 @@ function Agents({ session, view, data, state }: BodyProps) {
 }
 
 function Body(props: BodyProps) {
-  const { session, view, data, state, waiting, onKeep } = props
+  const { session, view, data, state, waiting, onKeep, canvas } = props
   const { live, drawn } = state
   const dark = useIsDark()
   const pictures = useInternetPictures()
@@ -332,6 +339,7 @@ function Body(props: BodyProps) {
         <EditorHost
           key={view.doc.clientID}
           doc={view.doc}
+          mode={canvas ? "canvas" : "page"}
           readOnly={readOnlyIn(view)}
           dark={dark}
           files={session.files}
@@ -344,7 +352,7 @@ function Body(props: BodyProps) {
           onFailed={() => state.setFailed(true)}
         />
       )}
-      {live && createPortal(field, header)}
+      {live && !canvas && createPortal(field, header)}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
           <FirstDraw at={words} markdown={data?.markdown} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
@@ -362,12 +370,13 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   // Typing in a note keeps its tab, as sending in a chat does.
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
   const waiting = useWaiting(state.ready, state.closed, session.unplaced)
+  const [canvas, setCanvas] = useState(false)
   const gettingReady = waiting.active && !state.ready
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
+      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={() => setCanvas((was) => !was)} />
       <Messages id={id} session={session} view={view} failed={state.failed} />
-      <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
+      <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} />
     </div>
   )
 }
