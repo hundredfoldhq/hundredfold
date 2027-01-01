@@ -1,5 +1,6 @@
 import { inheritMarks } from "../calendar/privacy/marks.js";
 import { initDb } from "../shared/db.js";
+import { marksSessionOf } from "./named-session.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 
 /**
@@ -9,14 +10,15 @@ import type { CallerIdentity } from "./session-comm-guards.js";
  * has returned, when who may read the other session is settled.
  *
  * `to` is asked after the write, so it can name a session the write made, and names nothing where nothing was handed over.
- * Only a session hands marks on, and writing to itself hands on nothing and does not renew its marks.
+ * Only a session hands marks on, one the gateway's token names included (`named-session.ts`), and writing to itself hands on nothing and does not renew its marks.
  */
 export function handOver<T>(from: CallerIdentity, write: () => T, to: (written: T) => ReadonlyArray<string | undefined>): T {
   const db = initDb();
   return db.transaction(() => {
     const written = write();
-    if (from.kind !== "session") return written;
-    for (const target of to(written)) if (target && target !== from.callerId) inheritMarks(db, from.callerId, target);
+    const by = marksSessionOf(from);
+    if (by === undefined) return written;
+    for (const target of to(written)) if (target && target !== by) inheritMarks(db, by, target);
     return written;
   }).immediate();
 }

@@ -327,6 +327,7 @@ import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
+import { namedSessionOf, withNamedSession } from "./named-session.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -921,14 +922,14 @@ function scopedGateDeps(req: HttpRequest, context: ApiContext): ScopedGateDeps {
 function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRequest["headers"], context: ApiContext) {
   const request = scopedCallerRequest(requestOrHeaders);
   const headers = scopedCallerHeaders(requestOrHeaders);
-  return resolveCallerIdentity(headers, {
+  return withNamedSession(resolveCallerIdentity(headers, {
     sessionExists: (sessionId) => !!getSession(sessionId),
     verifySessionCapability,
     requireCapability: true,
     operatorAuthenticated:
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
-  });
+  }), headers, context.gatewayAuthToken);
 }
 
 /** Who is behind a write: everybody behind the session that makes it, or the person in the app (call C85). */
@@ -1685,8 +1686,8 @@ export async function handleApiRequest(
     hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context), (id) => hasGatewayBearerAuth(req.headers, context.gatewayAuthToken) && claimedDeliveryInto(req.headers, id));
     filterPrivateReplies(res, { method, pathname: url.pathname, url }, () => requestVisibility(req, context));
     pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
-    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
-    if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
+    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts), one the gateway's token only names included.
+    if (identifiedCaller || namedSessionOf(req.headers, context.gatewayAuthToken)) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
     if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
     pathname = url.pathname;
@@ -2705,7 +2706,7 @@ export async function handleApiRequest(
       }
     }
 
-    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, () => behindOfWrite(req, context))) return;
+    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, { behind: () => behindOfWrite(req, context), caller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
 
     // POST /api/sessions/bulk-delete
     if (method === "POST" && pathname === "/api/sessions/bulk-delete") {

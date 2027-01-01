@@ -340,8 +340,8 @@ answers as for a file that was never there. That holds for a person and for a ca
 - A file in several chats is open to whoever may read any one of them, and any of those owners may delete it.
 - A file in no chat is every owner's, as before. That is one a person uploaded and has not yet sent, one stored without a chat
   by a person or by a session whose chat is open to everybody, and one from before the table that no message shows and no
-  chat's folder holds: nothing says whose it is, and closing it would take it from everybody. A session that stores with the
-  gateway's token is taken for a person unless it sends both its caller-session header and that session's capability.
+  chat's folder holds: nothing says whose it is, and closing it would take it from everybody. What counts as
+  stored by a session is said below, under calls from a session's shell.
 - Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
 - An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
   gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
@@ -352,6 +352,13 @@ answers as for a file that was never there. That holds for a person and for a ca
 - Upgrading fills the table once from the messages already there. An older gateway opens the database and ignores the table,
   and the trigger goes on recording under it. What only the newer code records (an agent's send, a copy's tool pictures) is missing
   for that time, which can keep such a file from the readers of the second chat and opens nothing.
+
+**Calls from a session's shell.** A session's instructions have every call it makes send the gateway's token with its
+caller-session header and capability, as its tools do, and every rule here then judges it as that session. A call with the token
+and `X-Hundredfold-Session-Id` only is the operator's in what it reads and may do, since nothing proves the name
+(`gateway/named-session.ts`). The name still closes: the session takes the marks of what the call is given, what the call stores,
+pushes, sends or starts takes the session's, and everybody behind the session is behind the chat it writes in. A call with the
+token alone is the operator's.
 
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,

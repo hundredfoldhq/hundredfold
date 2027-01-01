@@ -1,5 +1,5 @@
 import { boardsOfSession } from "../calendar/privacy/marks.js";
-import type { Visibility } from "../calendar/privacy/readable.js";
+import { markedReader, type Visibility } from "../calendar/privacy/readable.js";
 import { closedOwnerOf } from "../calendar/privacy/run-sessions.js";
 import { recordFileStoredBy } from "../sessions/file-chats.js";
 import { getSession } from "../sessions/registry.js";
@@ -24,10 +24,9 @@ interface StoredFile {
  * errs closed. A mark that cannot be written throws, and nothing is stored.
  */
 export function markStoredFile(seen: Visibility, file: StoredFile): { status: 400 | 404; error: string } | undefined {
-  const { reader } = seen;
-  if (reader.kind !== "session") return undefined;
+  const by = markedReader(seen.reader);
+  if (by === undefined) return undefined;
   const db = initDb();
-  const by = reader.sessionId;
   if (boardsOfSession(db, by).length === 0 && closedOwnerOf(db, by) === undefined) return undefined;
   // The copy is judged by where it lies, which says nothing of whose it is.
   if (file.copied) return { status: 400, error: "a custom upload path is not open to a session that holds private content" };

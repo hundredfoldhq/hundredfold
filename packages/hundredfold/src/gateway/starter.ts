@@ -12,8 +12,10 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import { getSession } from "../sessions/registry.js";
 import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
 import type { Session } from "../shared/types.js";
+import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { ApiContext } from "./api.js";
+import { namedSessionOf } from "./named-session.js";
 
 /**
  * Who is behind a start, as a personal employee judges it (spec 013, call C83). One place says it for every route that
@@ -89,9 +91,14 @@ export function readerOfComment(db: DatabaseType, comment: WorkItemComment): Rea
   return by.kind === "person" ? { kind: "person", slots: by.slots } : { kind: "nobody" };
 }
 
-/** Who is behind a web or tool request that is made by a person: their account, the gateway's own token, or an unknown. */
+/**
+ * Who is behind a web or tool request that is made by a person: their account, the gateway's own token (with everybody behind
+ * the session it came with, where it names one), or an unknown.
+ */
 export function behindRequestOf(req: HttpRequest, context: ApiContext): Behind {
-  return behindRequest(requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken));
+  const behind = behindRequest(requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken));
+  const named = namedSessionOf(req.headers, context.gatewayAuthToken);
+  return named ? [...new Set([...behind, ...behindSession(initDb(), named)])] as unknown as Behind : behind;
 }
 
 /** Who is behind the caller of a route: everybody behind a session that calls, and the person behind a request that is not one. */
