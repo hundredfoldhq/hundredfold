@@ -24,6 +24,7 @@ import { keepPastedAddresses } from './pasted-address'
 import { tellOfSlash } from './phone-keys'
 import { copyAndCut } from './copy-fallback'
 import { textChange } from './text-change'
+import { MoveKeys } from './move-keys'
 import { placeNow, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
 import { useHeldStyles } from './styles/registry'
@@ -103,6 +104,7 @@ function editorExtensions(mode: 'page' | 'edgeless', { dark, apps }: NoteEditorO
     ...viewExtensions.get(mode),
     DocModeExtension(modes),
     TypedKeys,
+    MoveKeys,
     // The editor's own settings, all left as they are. Dragging a block by its handle fails without them.
     EditorSettingExtension({ setting$: signal({}) }),
     { setup: (di) => { if (apps) di.addImpl(NoteAppsIdentifier, () => apps) } },

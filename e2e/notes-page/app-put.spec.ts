@@ -4,16 +4,17 @@ import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
-import { order, serveApps } from './app-notes'
+import { order, putApp, serveApps } from './app-notes'
 import { ID, open, standIn, type Sample } from './notes-page'
 
 const APPS = [{ id: 'seed-box' }, { id: 'rain-log', name: 'Rain log', hasPage: false, hasPanel: true, icon: { svg: true } }, { id: 'old-one', name: 'Old one', enabled: false }]
 
-async function note(browser: Browser, sample: Partial<Sample> = {}) {
+async function note(browser: Browser, { at, ...sample }: Partial<Sample> & { at?: number } = {}) {
   const { context, page } = await open(browser)
   await serveApps(page, APPS)
   await page.route('**/api/apps/*/icon.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>' }))
   const gateway = await standIn(page, sample)
+  if (at !== undefined) putApp(gateway, {}, at)
   await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
   const tab = page.locator(`[data-note-tab="${ID}"]`)
   await expect(tab).toHaveAttribute('data-note-ready', 'true')
@@ -147,6 +148,42 @@ test('the / menu has the apps last, puts one below the line, and in place of an 
   await expect(entry('Rain log')).toBeVisible()
   await page.keyboard.press('Enter')
   await expect.poll(() => order(gateway).slice(0, 3)).toEqual([before[0], 'rain-log', before[1]])
+  await context.close()
+})
+
+test('a selected block goes up and down by the keys, an app as well, each one step to undo', async ({ browser }) => {
+  const { context, page, gateway, tab } = await note(browser, { markdown: 'First line.\n\n- Order seed potatoes\n\n## Later\n\nLast line.', at: 2 })
+  const before = order(gateway)
+  const field = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame().getByLabel('Field')
+  await expect(field).toBeVisible()
+  const press = async (keys: string) => {
+    await page.waitForTimeout(150)
+    await page.keyboard.press(keys)
+  }
+  for (const words of ['Order seed potatoes', 'Later', 'Last line.', 'seed-box']) {
+    const at = before.indexOf(words)
+    const rest = before.filter((one) => one !== words)
+    const moved = (to: number) => [...rest.slice(0, to), words, ...rest.slice(to)]
+    await (words === 'seed-box' ? field : tab.getByText(words, { exact: true })).click()
+    await press('Escape')
+    await press('Control+Alt+ArrowUp')
+    await expect.poll(() => order(gateway), words).toEqual(moved(at - 1))
+    if (at > 1) {
+      await press('Control+Shift+ArrowUp')
+      await expect.poll(() => order(gateway), words).toEqual(moved(at - 2))
+      await press('Control+Alt+ArrowDown')
+      await expect.poll(() => order(gateway), words).toEqual(moved(at - 1))
+      await press('Control+z')
+      await expect.poll(() => order(gateway), words).toEqual(moved(at - 2))
+      await press('Control+z')
+      await expect.poll(() => order(gateway), words).toEqual(moved(at - 1))
+    }
+    // No shortcut of the dashboard's: the block still has the keys.
+    await press('n')
+    await expect(page).toHaveURL(new RegExp(ID))
+    await press('Control+z')
+    await expect.poll(() => order(gateway), words).toEqual(before)
+  }
   await context.close()
 })
 

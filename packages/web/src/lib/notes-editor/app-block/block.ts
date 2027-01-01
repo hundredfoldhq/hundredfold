@@ -91,7 +91,7 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
   }
 
   /** Moved, it is drawn anew. It is selected there and has the focus, and is brought on to the screen. */
-  private async move(by: -1 | 1): Promise<void> {
+  async move(by: -1 | 1): Promise<void> {
     const { std, store, model } = this
     const to = step(store, model, by)
     if (!to) return
