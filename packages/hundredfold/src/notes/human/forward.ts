@@ -16,9 +16,15 @@
  * erased, from the order kept of a text or from an earlier change, deletes no copy again, and nothing that an undo, a
  * restore or the gateway's mending brought back is deleted by the name it had before.
  *
+ * Words are late only where their sender cannot be shown to have seen the replacement (`forward-seen.ts`): an undo puts
+ * words back in front of what its own split moved, and they are where it put them. This holds only for words that can be
+ * seen where they were typed, so that it keeps them there and loses none.
+ *
  * Late words have the marks their typist saw on them (`forward-marks.ts`).
  *
  * What it cannot do (the figures are from random rounds with three people, short texts and many erasures):
+ * - Where somebody undoes or redoes after another has split, joined or moved that text, nothing they wrote may show that
+ *   they had seen it. Their words then follow the copy, by a write their page's undo does not reach.
  * - Where somebody erased a letter of a block while a change of kind or a join of it was on its way, the record finds
  *   no copy, and every word the sender had not seen in it is reported. About one late replacement in nine.
  * - Words typed into a block that was joined away when it had none are reported: nothing took its place. So are words
@@ -39,9 +45,10 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
-import { addCopy, append, spanIds, unitKey } from "./change-values.js"
+import { addCopy, addSpan, append, spanIds, unitKey } from "./change-values.js"
 import { giveMarks, marksSeen } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
+import { seenBy } from "./forward-seen.js"
 import { IdRanges } from "./id-ranges.js"
 import { isPlainId } from "./live-refs.js"
 import type { Aftermath, Arrived, Author, Recorded, Unplaced } from "./live-types.js"
@@ -325,8 +332,9 @@ function typists(authors: Authors): (id: UnitId) => { by: Author; known: boolean
 function addReport(into: Unplaced[], more: Unplaced): void {
   const last = into.at(-1)
   const alike = last && last.block === more.block && last.unknownTypist === more.unknownTypist
-  if (alike && isDeepStrictEqual(last.by, more.by)) last.text += more.text
-  else into.push(more)
+  if (!alike || !isDeepStrictEqual(last.by, more.by)) return void into.push(more)
+  last.text += more.text
+  for (const [client, clock, length] of more.units!) addSpan(last.units!, [client, clock], length)
 }
 
 /** Reports `units` to whoever typed each. */
@@ -334,7 +342,8 @@ function report(into: Unplaced[], authors: Authors, units: Unit[], block: string
   const typistOf = typists(authors)
   for (const { id, char } of units) {
     const { by, known } = typistOf(id)
-    addReport(into, { by, block, text: char ?? "", ...(!known && { unknownTypist: true as const }) })
+    const spans: Span[] = char === undefined ? [] : [[id[0], id[1], 1]]
+    addReport(into, { by, block, text: char ?? "", units: spans, ...(!known && { unknownTypist: true as const }) })
   }
 }
 
@@ -562,16 +571,17 @@ function planAll(plan: Plan, units: Unit[]): void {
 function wordsOf(group: Planned[], authors: Authors): Unplaced[] {
   const into: Unplaced[] = []
   report(into, authors, group.flatMap(({ units }) => units), null)
-  return into.filter(({ text }) => text)
+  return into.filter(({ text }) => text).map(({ units: _units, ...said }) => said)
 }
 
 /** The step the live document runs after a page's update that changed something, or names something deleted. */
-export function forwardLate({ doc, update, added, taken, by, records }: Arrived): Aftermath | undefined {
+export function forwardLate({ doc, update, added, taken, by, oneAction, records }: Arrived): Aftermath | undefined {
   const recorded = once(records)
   const places = new Places(doc, recorded)
   const deletes = deletesIn(update)
   const units = arrivedUnits(places, update, added, deletes)
   places.typed = units
+  places.seen = seenBy(doc, update, oneAction ? deletes : undefined)
   const marks = marksSeen(places, units)
   const plan: Plan = { places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by, added), writes: [], unplaced: [], gone: [] }
   // What the update took out unseen is in the order it stood in.

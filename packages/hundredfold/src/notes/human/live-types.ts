@@ -219,6 +219,8 @@ export interface Unplaced {
   text: string
   /** Nothing says who typed them: they are `by` whoever sent the update. */
   unknownTypist?: true
+  /** The ids of the characters of `text`, in its order, by which the typist's own removal of them is known. */
+  units?: Span[]
 }
 
 export interface Arrived {
@@ -235,6 +237,8 @@ export interface Arrived {
   /** What it took out that its sender had not seen, asked while the words were still there. */
   taken: Taken
   by: Author
+  /** The update holds what one thing a person did made, and nothing else. */
+  oneAction?: boolean
   /**
    * What has been done to the note and is still kept, oldest first, the changes still being made included, each with who
    * made it. The last is the change the arrived update is part of, with what that has put in the note and taken out so

@@ -31,6 +31,29 @@ the row. Giving it again sets a new `since`, which is what history is cut at.
 **`human_note_stops`** (`note_id`, `employee`, `by`, `at`): agents somebody stopped in this note (FR-021). Lifted by anybody
 who can edit it.
 
+**`human_note_app_starts`** (`note_id`, `person`, `app`, `path`, `at`): the pages of custom apps, other than an app's first,
+that somebody pressed Start for in this note (FR-048). One row for each. `person` is the account that pressed, as for
+taking a text on (below), and `@operator` only where there is no account: with sign-in off, or from a paired browser. A row
+counts for exactly the one it names, so paired browsers share theirs, with each other and with what was pressed while sign-in
+was off. It counts for both views of the app at that path. The newest 200 of one person in one note are kept. Written in one
+transaction with the check that the person may read the note. They are not copied with a note, are in no history, and no agent
+reads or writes them.
+
+A press counts only if it was made since its person last came to have the note, so what took the note from them in between
+need not have cleared anything. It is judged as it is read, from times that are kept already:
+
+| How they have the note now | The press must be later than |
+| --- | --- |
+| It is their own | nothing: they have had it from the start |
+| It is shared with them | their `since` in `human_note_people`, which is new each time it is shared with them again |
+| It is the operator's, and their account stands for the operator | `calendar_operator_account.chosen_at`, which every confirmation, hand-over, recovery and unset moves, and `users.updated_at` of their account, which a change of role moves |
+| With no account (`@operator`) | the same `chosen_at`, where there is one |
+
+Of several that hold, the earliest time counts. With an account, `updated_at` also moves with its name, its password and when it
+is switched off or on, so in the operator's notes an app may ask once more than it must. In somebody's own notes and those shared
+with them, a disabled account that is enabled again still has its presses. Rows go when the note is moved to Deleted or purged,
+when a share ends and when the account is removed. All but the first only tidy.
+
 ## Content
 
 **`human_note_docs`** (`note_id`, `state`): the Yjs document, with no deleted text in it. No more than 8 MB from what pages
@@ -126,6 +149,11 @@ history, and cannot be undone. A repair is the gateway mending a broken block tr
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
+Words are late only where their sender cannot be shown to have seen the replacement. They have seen it where their own
+Yjs writer wrote it, where something that writer had written by then names what its author wrote no earlier, or where
+the one action the update holds deletes it. Words that can be seen where they were typed then stay there. Where nothing
+shows it, as when somebody undoes after another has split, joined or moved the same text, they are taken as late.
+
 **Known limits.** In each, nobody's words are lost and only the warning is missing:
 
 - Where a change took a block out and brought it back while others were typing in it, undoing it can bring back letters somebody has erased since, without saying so.
@@ -149,7 +177,9 @@ which nothing can read them off, those the note is recorded as having. Whoever m
 **`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `typist_known`, `at`): late words
 that could not be put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while
 they may read the note, until they dismiss it. Where nothing says who typed it (`typist_known` 0) it is whoever sent the
-update's, and is theirs only while it is no older than their `since`. They go when the note is purged.
+update's, and is theirs only while it is no older than their `since`. Where an action of theirs then deletes some of those
+characters, as a split or a join that was already on its way does before writing them again, they leave the row with that
+update, and the row goes once none is left. An open page is not told of this. They go when the note is purged.
 
 **`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
 a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would
@@ -249,5 +279,6 @@ live ──delete──> deleted ──30 days, or "delete for good"──> purg
 
 **An account is removed**: its unshared notes are purged. A shared note loses its owner, stays with its people, and is purged
 when the last of them goes. **An account is disabled**: nothing changes here; the access module stops answering for it.
-**The operator's account is confirmed or handed over**: nothing changes here either, because `@operator` is worked out when
-asked, as for private boards. **An owner is made a board member**: `open_to_company` becomes 0 and department rows go.
+**The operator's account is confirmed or handed over**: the notes do not change either, because `@operator` is worked out when
+asked, as for private boards. Presses on Start from before it do not count after it (`human_note_app_starts`).
+**An owner is made a board member**: `open_to_company` becomes 0 and department rows go.

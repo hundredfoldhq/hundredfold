@@ -15,7 +15,8 @@ import { addVersion, endChange, endStale, newId, storedVersion, traces, versions
 import { GUARD, type Guard } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
 import type { Applied, Arrival, Author, Listener, Refusal, Unplaced, WriteKind } from "./live-types.js"
-import { Unwritten } from "./live-unwritten.js"
+import { Reported } from "./live-reported.js"
+import { Unwritten, type Rows } from "./live-unwritten.js"
 import { Waiting, type Held } from "./live-waiting.js"
 import { OpenChanges } from "./open-changes.js"
 import { isUnrecorded } from "./record-codec.js"
@@ -124,6 +125,8 @@ export class Note {
   private loadedIn = 0
   private tail: Promise<unknown> = Promise.resolve()
   protected readonly unwritten: Unwritten
+  /** Words reported as put nowhere, for their typist to take back. */
+  private readonly reported = new Reported()
   protected readonly waiting = new Waiting()
   protected readonly open: OpenChanges
   /** Changes that are over, by id, whose end is not written yet. */
@@ -507,11 +510,9 @@ export class Note {
   }
 
   /** Holds what was accepted until it is written. */
-  private accept(
-    made: Uint8Array[], by: string | undefined, committed?: () => void, history?: HistoryWrite[], unplaced?: Unplaced[],
-  ): void {
+  private accept(made: Uint8Array[], by: string | undefined, committed?: () => void, rows?: Rows): void {
     const seq = ++this.seq
-    this.unwritten.add({ made, by, seq, committed, history, unplaced })
+    this.unwritten.add({ made, by, seq, committed, ...rows })
     this.version.changed ||= made.length > 0
   }
 
@@ -671,6 +672,7 @@ export class Note {
     let change = ""
     const result = await this.send<"apply">(() => ({
       kind: "apply", update, by, change: (change = this.open.idFor(by)), oneAction: how.oneAction ?? false,
+      watch: how.oneAction ? this.reported.watched(nameOf(by)) : undefined,
       room: this.room(person, how.from), heavy: this.loadMs > NEAR_LOAD_MS, words,
     }), person)
     if (this.gone) throw new Refused("gone")
@@ -706,15 +708,17 @@ export class Note {
     const late = result.late.flatMap((part) => part.made)
     const history = this.historyOf(result, by, change)
     let unplaced = result.unplaced.map((item) => ({ ...item, id: newId() }))
+    const retracted = this.reported.retract(nameOf(by), result.removed ?? [])
+    this.reported.add(unplaced, nameOf)
     const before = this.stateVector
-    if (!result.made.length && !late.length && !history.length && !unplaced.length) {
+    if (!result.made.length && !late.length && !history.length && !unplaced.length && !retracted.length) {
       this.owed = true
       this.seen(result, this.seq)
       this.scheduleWrite()
-    } else if (!this.keep(result, late, { by, from }, history, unplaced)) {
+    } else if (!this.keep(result, late, { by, from }, { history, unplaced, retracted })) {
       await this.withdraw(late.length, by, before, result.plain)
       const lost = result.late.flatMap((part) => part.otherwise ?? []).map((item) => ({ ...item, id: newId() }))
-      if (lost.length) this.accept([], undefined, undefined, undefined, lost)
+      if (lost.length) this.accept([], undefined, undefined, { unplaced: lost })
       if (lost.length) this.scheduleWrite()
       unplaced = [...unplaced, ...lost]
     }
@@ -756,13 +760,12 @@ export class Note {
 
   /** False if what was written for late words could not be committed, along with the update it came with. */
   private keep(
-    result: AppliedUpdate, late: Uint8Array[], { by, from }: { by: Author; from: Listener | undefined },
-    history: HistoryWrite[], unplaced: Unplaced[],
+    result: AppliedUpdate, late: Uint8Array[], { by, from }: { by: Author; from: Listener | undefined }, rows: Rows,
   ): boolean {
     const writer = [...result.late].reverse().find((part) => part.by)?.by ?? by
     // What code wrote for late words is committed before anybody hears of it.
     const committed = late.length ? (): void => this.tellChanged(late, undefined) : undefined
-    this.accept([...result.made, ...late], nameOf(writer), committed, history, unplaced)
+    this.accept([...result.made, ...late], nameOf(writer), committed, rows)
     this.seen(result, this.seq)
     this.changedSinceLoad()
     this.tellChanged(result.made, from)
@@ -984,7 +987,7 @@ export class Note {
   protected commit(result: Seen, made: Uint8Array[], by: string | undefined, history?: HistoryWrite[]): void {
     const before = { stateVector: this.stateVector, breaks: this.breaks, size: this.size }
     if (history) this.pointBack(history)
-    this.accept(made, by, undefined, history)
+    this.accept(made, by, undefined, { history })
     this.seen(result, this.seq)
     this.changedSinceLoad()
     // Told of itself once it is on the disk, so that a page is not told it is saved first.

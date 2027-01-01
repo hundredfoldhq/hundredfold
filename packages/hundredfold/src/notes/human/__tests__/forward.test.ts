@@ -296,7 +296,7 @@ describe("words that arrive for a block that was replaced meanwhile", () => {
     )
     await apply(note, held)
     expect(await words(note)).toEqual({})
-    expect(unplaced).toEqual([{ by: ANN, block: "first", text: " and eggs" }])
+    expect(unplaced).toEqual([{ by: ANN, block: "first", text: " and eggs", units: expect.any(Array) }])
   })
 
   it("never name a block by an id that is not plain, whatever a stored record says", async () => {
@@ -316,7 +316,7 @@ describe("words that arrive for a block that was replaced meanwhile", () => {
     history = history.map(({ by, record }) => ({ by, record }))
     for (const gone of history.flatMap(({ record }) => record.gone ?? [])) gone.block = "not plain"
     await apply(note, held)
-    expect(unplaced).toEqual([{ by: ANN, block: null, text: " and eggs" }])
+    expect(unplaced).toEqual([{ by: ANN, block: null, text: " and eggs", units: expect.any(Array) }])
   })
 })
 
@@ -365,7 +365,7 @@ describe.each([
     const held = (await Page.open(note)).make((doc) => (table(doc).get("prop:cells.r1:c1.text") as Y.Text).insert(3, " two"))
     await apply(note, (await Page.open(note, BEN)).make(removeLine(axis, id)), BEN)
     await apply(note, held)
-    expect(unplaced).toEqual([lost(ANN, "table", " two")])
+    expect(unplaced).toEqual([{ ...lost(ANN, "table", " two"), units: expect.any(Array) }])
   })
 
   it("are reported when they start a cell, and arrive after", async () => {

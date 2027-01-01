@@ -5,7 +5,7 @@
  * The helper takes messages one at a time in the order they were sent and answers each, so the oldest unanswered one is
  * what it was doing if it ends. Every note the gateway speaks of has been given to it with `load` first.
  */
-import type { Left } from "./change-types.js"
+import type { Left, Span } from "./change-types.js"
 import type { SearchText } from "./live-words.js"
 import type { Author, Refusal, Unplaced } from "./live-types.js"
 import type { Break } from "./repair.js"
@@ -65,6 +65,8 @@ export type ToHelper = { note: string } & (
     /** The change still being typed that it is part of. */
     change: string
     oneAction: boolean
+    /** Characters reported to the sender as put nowhere: which of them this update names as deleted is asked. */
+    watch?: Span[]
     /** How many writers this update may add. */
     room: number
     /** The note is near what can be loaded: nothing is taken that adds to it. */
@@ -122,6 +124,8 @@ export interface AppliedUpdate extends Seen {
   /** Words that arrived late, written where they belong. */
   late: Part[]
   unplaced: Unplaced[]
+  /** Those of `watch` that the sender has removed by this one thing they did. */
+  removed?: Span[]
   /** How many writers the update added. */
   writers: number
   /** What this update did, for the change it is part of. `UNRECORDED` where no record of it could be made. */

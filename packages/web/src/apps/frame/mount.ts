@@ -47,7 +47,8 @@ export function readLook(): FrameLook {
     attributes: [...root.attributes].filter((a) => !a.name.startsWith('data-window') && a.name !== 'data-pointer-held').map((a) => [a.name, a.value]),
     bodyClass: document.body.className,
     sheets: [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((link) => link.href),
-    css: [...document.querySelectorAll('style')].map((style) => style.textContent ?? ''),
+    // The dashboard's own styles are in the head. The notes editor's are for what is drawn in a note.
+    css: [...document.head.querySelectorAll('style:not([data-notes-editor])')].map((style) => style.textContent ?? ''),
   }
 }
 

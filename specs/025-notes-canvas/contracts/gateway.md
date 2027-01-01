@@ -11,7 +11,7 @@ remote connector.
 | `GET /api/human-notes` | person | own notes, and those shared with them |
 | `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
 | `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
-| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. The owner is also told who has it: `people` |
+| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app on the page, `{ width, height }`, in the order of their `app` blocks in the text and without those on the canvas, so that its box is drawn at its size (plan.md, P12). `appStarts` is what the caller alone pressed Start for, `{ app, path }`. The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
 | `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
@@ -19,6 +19,7 @@ remote connector.
 | `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit; a person | cut at the caller's `since`. See History |
 | `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit; a person | cut at the caller's `since`. See History |
 | `POST .../copy` | who may read; a person | a note of the caller's own with what this one holds now, its files, and nothing of its history. See Copy |
+| `PUT .../app-starts` | who may read and may use custom apps; a person | `{ app, path }`: keeps the caller's own press on Start, answered 204. 400 for an app or path that is not plain, and for `/`, which needs no press. Nothing in the note changes |
 | `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
 | `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now, and neither does how often a note is copied, or how much |
@@ -27,7 +28,7 @@ remote connector.
 | `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
 | `POST /api/instruction-authors/:kind/:ref/own` | operator, person | `{ fingerprint }`: take one on. 409 with the text as it is now if it has changed. 409 for a Todo that somebody else is known to have written on |
 
-Board members get the same routes, apart from `preview`, through their own router's list. `GET /api/features` tells them the
+Board members get the same routes, apart from `preview` and `app-starts`, through their own router's list. `GET /api/features` tells them the
 real Notes setting.
 
 **Refused to every agent**, whatever it can read: every route marked "person". A test sends each of them as every kind of
@@ -41,6 +42,9 @@ Taking it back waits for nothing, and a share that is still waiting for the note
 whose note was deleted or whose account was disabled while it waited, is answered 409, saying it was not shared. An account that is not
 there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
 with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
+
+A note is shared whole, with the ids and paths of the custom apps in it. Somebody who may use no apps is shown no name, and
+their page is still sent the ids, as they are in the document. That is accepted.
 
 ## History
 
