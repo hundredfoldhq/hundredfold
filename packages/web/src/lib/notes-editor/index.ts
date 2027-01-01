@@ -3,6 +3,6 @@
  */
 export type { NoteEditor, NoteEditorOptions } from './mount'
 export type { NotePlace } from './place'
-export type { NoteApps } from './app-block/apps'
+export type { NoteAppChoice, NoteApps } from './app-block/apps'
 
 export const loadNoteEditor = () => import('./mount')

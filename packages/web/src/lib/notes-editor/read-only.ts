@@ -29,6 +29,8 @@ export function holdStill(std: BlockStdScope, host: HTMLElement): void {
   // Some parts listen on the page for themselves: a frame's title for the second click, the file blocks for a drop.
   host.addEventListener('dblclick', (event) => event.stopPropagation(), { capture: true })
   host.addEventListener('drop', (event) => {
+    // A chat or a tab of the dashboard's is no part of the note: it opens where it is let go.
+    if (event.dataTransfer?.types.some((type) => type.startsWith('application/x-hundredfold-'))) return
     // Cancelled as well, or the browser would open the dropped file in the note's place.
     event.preventDefault()
     event.stopPropagation()

@@ -14,6 +14,7 @@ import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
 import type { BlobSource } from '@blocksuite/affine/sync'
 import { NoteAppsIdentifier, type NoteApps } from './app-block/apps'
+import { watchDrops, type NoteAppDrop } from './app-block/drop'
 import { plainAppsOnly } from './app-block/text'
 import { keepCaret } from './caret'
 import { storeExtensions, viewExtensions } from './extensions'
@@ -66,6 +67,8 @@ export interface NoteEditor {
   place(): NotePlace | undefined
   /** Types `words` at a place, taking the focus and the caret there unless told not to. False where nothing takes text. */
   typeAt(place: NotePlace, words: string, focus?: boolean): boolean
+  /** Takes an app dragged over the page. None where nothing may be written, nor on the canvas. */
+  appDrop: NoteAppDrop | null
   /** Writes a word still being composed into the note, ahead of the page being left. */
   finish(): void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
@@ -261,17 +264,18 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   watchPaste(std, mode)
   // After the above, so that a read-only note is asked first.
   if (options.readOnly) holdStill(std, host)
-  const stopUnplaced = unplacedWords(options.doc, options.onUnplaced)
   render(std, host, container)
 
   const history = historyOf(store, host, options.readOnly, () => mounted)
-  const stopCaret = keepCaret(std, store.history.undoManager)
+  const drops = watchDrops(std, host, mode === 'page' && !options.readOnly)
+  const stops = [unplacedWords(options.doc, options.onUnplaced), keepCaret(std, store.history.undoManager), drops.stop]
 
   let mounted = true
   return {
     ...history,
     setTitle: (title) => { if (mounted) retitle(store, title) },
     ...placeOf(std, host, () => mounted),
+    appDrop: drops.apps,
     finish: () => writeComposed(options.doc),
     unmount() {
       if (!mounted) return
@@ -281,8 +285,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       // Removing the host is what unmounts the scope. If the caller's element has already left the document,
       // that happened then.
       host.remove()
-      stopUnplaced()
-      stopCaret()
+      for (const stop of stops) stop()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
       releaseStyles()

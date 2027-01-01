@@ -4,6 +4,7 @@ import { APP_BLOCK } from '@hundredfold/gateway-events'
 import { literal } from 'lit/static-html.js'
 import { AppBlockComponent } from './block'
 import { AppKeys } from './keys'
+import { appsInMenu } from './menu'
 import { AppBlockSchemaExtension } from './model'
 import { appAsHtml, appAsText } from './text'
 
@@ -26,6 +27,6 @@ export class AppViewExtension extends ViewExtensionProvider {
 
   override setup(context: ViewExtensionContext) {
     super.setup(context)
-    context.register([FlavourExtension(APP_BLOCK), BlockViewExtension(APP_BLOCK, literal`note-app`), AppKeys, appAsText])
+    context.register([FlavourExtension(APP_BLOCK), BlockViewExtension(APP_BLOCK, literal`note-app`), AppKeys, appAsText, appsInMenu])
   }
 }

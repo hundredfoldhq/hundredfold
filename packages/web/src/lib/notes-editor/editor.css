@@ -73,6 +73,12 @@
 }
 
 /* A custom app in a note: room for it, and edges to resize it by. */
+/* With a block selected the editor itself has the focus, and the block shows it. */
+.human-note editor-host:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .human-note .note-app-room {
   position: relative;
   max-width: 100%;
