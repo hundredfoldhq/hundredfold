@@ -401,6 +401,28 @@ function reachedByPerson(db: DatabaseType, slots: readonly string[]): Reached[] 
   });
 }
 
+/** Of the owners who have opened notes to the company, those whose open notes this chat may reach (`asOpenNote`). */
+function openOwners(db: DatabaseType, chat: Chat): string[] {
+  const owners = db.prepare(`SELECT DISTINCT owner FROM human_notes
+      WHERE open_to_company = 1 AND deleted_at IS NULL AND purged_at IS NULL AND owner IS NOT NULL`).pluck().all() as string[];
+  return owners.filter((owner) => asOpenNote(db, chat, { id: "", owner, openToCompany: true, locked: false, deleted: false, purged: false }).access !== "none");
+}
+
+/**
+ * The notes a chat could reach anything of: its person's, and those open under an owner it could open them for, each of
+ * them opened to every closed department the chat is of. Each is still judged. No other is looked at.
+ */
+function inQuestion(db: DatabaseType, chat: Chat): string[] {
+  const theirs = chat.acting ? reachedByPerson(db, personalSlots(db, chat.acting.person)).map((one) => one.id) : [];
+  // Each half is found by an index.
+  return db.prepare(`SELECT id FROM human_notes n WHERE deleted_at IS NULL AND purged_at IS NULL
+      AND id IN (SELECT value FROM json_each(@theirs) UNION SELECT id FROM human_notes
+        WHERE open_to_company = 1 AND deleted_at IS NULL AND purged_at IS NULL AND owner IN (SELECT value FROM json_each(@owners)))
+      AND NOT EXISTS (SELECT 1 FROM json_each(@departments) d
+        WHERE NOT EXISTS (SELECT 1 FROM human_note_departments o WHERE o.note_id = n.id AND o.department = d.value))`)
+    .pluck().all({ theirs: JSON.stringify(theirs), owners: JSON.stringify(openOwners(db, chat)), departments: JSON.stringify(chat.departments) }) as string[];
+}
+
 /**
  * Every note the reader can reach now, each with what `noteAccess` would answer, for a list: who is behind a chat is
  * worked out once.
@@ -410,8 +432,7 @@ export function reachableNotes(db: DatabaseType, reader: Reader): Reached[] {
   if (reader.kind !== "session") return [];
   const chat = chatOf(db, reader.sessionId);
   if (!chat) return [];
-  const ids = db.prepare("SELECT id FROM human_notes WHERE deleted_at IS NULL AND purged_at IS NULL").pluck().all() as string[];
-  return ids.flatMap((id) => reached(id, ofChat(db, chat, noteOf(db, id)!).access));
+  return inQuestion(db, chat).flatMap((id) => reached(id, ofChat(db, chat, noteOf(db, id)!).access));
 }
 
 /**

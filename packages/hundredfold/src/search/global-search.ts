@@ -1,4 +1,4 @@
-import type { Visibility } from "../calendar/privacy/readable.js";
+import type { Reader, Visibility } from "../calendar/privacy/readable.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { memoryOn } from "../shared/memory-config.js";
 import { notesOn } from "../shared/notes-config.js";
@@ -7,13 +7,13 @@ import { workGrantsOn } from "../work-grants/config.js";
 import {
   cronCandidates,
   employeeCandidates,
-  noteCandidates,
   pageCandidates,
   searchEntities,
   searchSessions,
   skillCandidates,
   textWords,
 } from "./entity-results.js";
+import { searchNoteResults } from "./note-results.js";
 import { parseSearchQuery } from "./query-grammar.js";
 import { searchTodos } from "./todo-results.js";
 import { SEARCH_KINDS, type GlobalSearchResponse, type GlobalSearchResult, type ParsedQuery, type SearchKind } from "./types.js";
@@ -37,6 +37,8 @@ export interface GlobalSearchRequest {
   home?: string;
   /** What the private boards let the searcher see. */
   visibility: Visibility;
+  /** Who is asking as the notes routes have it: nobody, unless it is a person at the app. Absent, nobody. */
+  noteReader?: Reader;
   /** Whose persona the searcher may read; absent, everybody's. */
   mayReadPersona?: (employee: string) => boolean;
   /** Whether a board member's own employees are found: by a person in the app, never by a session. */
@@ -52,12 +54,17 @@ interface KindResults {
   total: number;
 }
 
+function noteResults(parsed: ParsedQuery, { limit, home, noteReader, config }: GlobalSearchRequest): KindResults {
+  const reader = noteReader ?? { kind: "nobody" };
+  return searchNoteResults(parsed, { limit, home, reader, operatorName: config.portal?.operatorName ?? "Operator" });
+}
+
 function resultsForKind(kind: SearchKind, parsed: ParsedQuery, request: GlobalSearchRequest): KindResults {
   const { limit, config } = request;
   const words = textWords(parsed.freeText);
   if (kind === "todo") return searchTodos(parsed, limit, request.visibility);
   if (kind === "session") return searchSessions(parsed, limit, request.visibility);
-  if (kind === "note") return searchEntities(kind, noteCandidates(request.home), words, limit);
+  if (kind === "note") return noteResults(parsed, request);
   if (kind === "employee") return searchEntities(kind, employeeCandidates(config, request.mayReadPersona, request.showsMemberEmployees === true), words, limit);
   if (kind === "cron") return searchEntities(kind, cronCandidates(), words, limit);
   if (kind === "skill") return searchEntities(kind, skillCandidates(), words, limit);

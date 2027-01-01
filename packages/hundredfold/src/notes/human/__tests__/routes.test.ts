@@ -251,7 +251,7 @@ describe("who is answered", () => {
   })
 
   it("answers no chat, not the gateway's token and not another page", async () => {
-    const id = await make(w.op.cookie)
+    const id = await make(w.op.cookie, { title: "Kingfisher" })
     const identity = await import("../../../mcp/identity.js")
     const session = (await import("../../../sessions/registry.js")).createSession(
       { engine: "claude", source: "web", sourceRef: "web:routes", employee: "alice" } as never).id
@@ -268,7 +268,11 @@ describe("who is answered", () => {
         const reply = await w.h.request(method!, url!, { headers, bearer: caller === "the gateway's token" })
         expect([reply.status, reply.body], `${caller}: ${method} ${url}`).toEqual([404, { error: "Not found" }])
       }
+      // The search of everything asks who is there as the routes do.
+      const searched = await w.h.request("GET", "/api/search/global?q=Kingfisher&scope=note", { headers, bearer: caller === "the gateway's token" })
+      expect([searched.status, searched.body.results], `${caller}: search`).toEqual([200, []])
     }
+    expect((await ask(w.op.cookie, "GET", "/api/search/global?q=Kingfisher&scope=note")).body.results).toMatchObject([{ id }])
     expect(row(id).deleted_at).toBeNull()
   })
 

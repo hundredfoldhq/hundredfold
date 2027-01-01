@@ -16,6 +16,7 @@ import { copyPinnedTodo } from "../memory/pin.js";
 import { memoryAfterCompaction } from "../memory/told.js";
 import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.js";
 import { notesOn } from "../shared/notes-config.js";
+import { appReader } from "../notes/human/access.js";
 import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
 import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
@@ -963,6 +964,14 @@ function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
   return new Visibility(initDb(), () => requestReader(req, context));
 }
 
+/** What says who is at the app behind a request, for people's notes (`appReader`). */
+function noteSignIn(req: HttpRequest, context: ApiContext, config: HundredfoldConfig) {
+  return {
+    home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, accounts: context.accounts, gatewayAuthToken: context.gatewayAuthToken,
+    signInRequired: shouldRequireGatewayAuth(config), sameOriginBrowser: isSameOriginBrowserRequest(req, config),
+  };
+}
+
 function requestReader(req: HttpRequest, context: ApiContext): Reader {
   const person = () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
   return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), person);
@@ -1777,9 +1786,7 @@ export async function handleApiRequest(
     if (humanNotes) {
       const config = context.getConfig();
       return await humanNotes(req, res, {
-        db: initDb(), home: hundredfoldHome, notesEnabled: notesOn(config), accounts: context.accounts,
-        gatewayAuthToken: context.gatewayAuthToken, signInRequired: shouldRequireGatewayAuth(config),
-        sameOriginBrowser: isSameOriginBrowserRequest(req, config),
+        db: initDb(), notesEnabled: notesOn(config), ...noteSignIn(req, context, config),
         notes: () => liveNotesOf(context), emit: context.emit, operatorName: config.portal?.operatorName ?? "Operator",
       });
     }
@@ -2189,6 +2196,7 @@ export async function handleApiRequest(
       compactSessionSummary,
       resolveNeedsAttentionTarget: (requested) => resolveNeedsAttentionTarget(req, res, requested, context),
       visibility: () => requestVisibility(req, context),
+      noteReader: () => appReader(initDb(), { req, ...noteSignIn(req, context, context.getConfig()) }),
     })) return;
 
     if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
