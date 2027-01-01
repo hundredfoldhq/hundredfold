@@ -280,6 +280,24 @@ describe("a member's own chat and the private boards it read", () => {
     await expectClosed(made.body.sessionId);
   });
 
+  it("hands its marks to the chat it starts on a Todo it wrote", async () => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "writing then starting");
+    const made = await tool(chat, "POST", "/api/work-items", { title: "Errand of its own", body: "start this unmarked" });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.workItem.id as string;
+    expect((await tool(chat, "POST", `/api/work-items/${id}/assign`, { assignee: PLANNER })).status).toBe(200);
+    const start = () => tool(chat, "POST", `/api/work-items/${id}/dispatch`, {});
+    const before = stored("start this unmarked");
+    expect((await withNoMarksOf(board, start)).status).toBe(500);
+    expect(stored("start this unmarked")).toEqual(before);
+    const started = await start();
+    expect(started.status, started.text).toBe(201);
+    expect(marks.boardsOfSession(h.db, started.body.sessionId)).toContain(board);
+    await remove(board);
+    await expectClosed(started.body.sessionId);
+  });
+
   it("can delegate a Todo again once a refused start has let it go", async () => {
     const { board, todo } = await privateBoard();
     const chat = await chatThatRead(todo, "delegating a todo again");

@@ -535,7 +535,7 @@ export async function startTodo(held: HeldContext): Promise<void> {
   const refused = startRefused(held, item);
   if (refused) return json(held.res, refused.body, refused.status);
   const started = startPuttingInProgress(item, held.context, {
-    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held),
+    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), wordsOf: held.session.id,
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
   });
   json(held.res, started.body, started.status);
