@@ -883,6 +883,17 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     expect(store.getWorkItem(todoId)).toEqual(before);
   });
 
+  it("leaves the Todo on the board it was moved to when it starts an owed retry", async () => {
+    const request = { employee: "qa-emp", task: "Moved while owed", idempotencyKey: "retry-moved" };
+    const todoId = await failedKeyedStart(request);
+    const moved = await call("POST", `/api/work-items/${todoId}/department`, { department: "operations", confirm: true });
+    expect(moved.status).toBe(200);
+    const again = await call("POST", "/api/delegations", request);
+    expect(again.status).toBe(201);
+    expect(reg.getSession(again.body.sessionId)?.workItemId).toBe(todoId);
+    expect(store.getWorkItem(todoId)).toMatchObject({ department: "operations", assignee: "qa-emp" });
+  });
+
   it("lets the session that delegated send an owed start again", async () => {
     const parentId = await createOperatorSession("retrying delegator");
     const headers = { [CALLER_SESSION_HEADER]: parentId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(parentId) };

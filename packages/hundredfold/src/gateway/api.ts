@@ -4314,7 +4314,8 @@ export async function handleApiRequest(
           starterOfCaller(initDb(), req, context, delegationCaller.kind === "session" ? { kind: "session", session: getSession(delegationCaller.callerId)! } : { kind: "operator" }));
         if (barred) return json(res, { error: barred.message, code: barred.code, workItemId: workItem.id }, 409);
         // The assignment below moves the Todo to the delegate's board: not to one the caller is not on, which would hide it from them.
-        const leaves = employeeName ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context), employeeName) : undefined;
+        // An owed retry's Todo is already the delegate's, on whichever board it has been moved to since: it is not given again.
+        const leaves = employeeName && !resumed ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context), employeeName) : undefined;
         if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: workItem.id }, 409);
         // A bare engine has no agent to assign, so the hold rule would never see it.
         if (!employeeName) assertAgentlessMayTakeOn(workItem.id, scopeDepartmentOfTodo(workItem));
@@ -4430,7 +4431,7 @@ export async function handleApiRequest(
         ? { kind: "session", callerId: delegationCaller.callerId, session: getSession(delegationCaller.callerId)! }
         : { kind: "operator" };
       const delegationActor = workItemActor(delegationWorkItemCaller);
-      if (requestedWorkItemId && employeeName) {
+      if (namedWorkItemId && employeeName) {
         try {
           workItem = assignWorkItem(workItem.id, employeeName, delegateEmployee?.department ?? null, delegationActor,
             { actorEmployee: workItemActorEmployee(delegationWorkItemCaller) }) ?? workItem;
