@@ -2,8 +2,8 @@
  * One person alone, whose every update reaches the gateway before the next thing they do: nothing of theirs is ever
  * late, whatever they undo and redo, so the gateway writes nothing of its own and holds just what the page holds.
  *
- * What the gateway holds is judged against a document that only applies the page's updates. Yjs's own undo can leave a
- * page in another order than its updates say, and such a round ends there: it is no doing of the gateway's.
+ * What the gateway holds is judged against a document that only applies the page's updates, and a round is judged for as
+ * long as the page and that document agree.
  *
  * HUNDREDFOLD_NOTES_ALONE_ROUNDS sets how many rounds there are, HUNDREDFOLD_NOTES_ALONE_SEED replays one.
  */
@@ -100,7 +100,7 @@ describe("one person alone", () => {
       if (found.length) count++
       if (failed.length < 6) failed.push(...found)
     }
-    console.log(`${count} of ${ROUNDS} rounds failed; Yjs left the page astray in ${astray.length}: ${astray.slice(0, 10)}`)
+    console.log(`${count} of ${ROUNDS} rounds failed; ${astray.length} ended early: ${astray.slice(0, 10)}`)
     expect(failed).toEqual([])
   })
 })
