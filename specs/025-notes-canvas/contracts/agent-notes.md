@@ -140,7 +140,7 @@ already there is left as one.
 | more than 30 saves in a minute | 429, with when to try again |
 | may read but not change | 403 |
 | the save adds more than 500 lines, 50 KB or 3,000 table cells that were not in the text read | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
-| a save into a long note (over 1,000 lines or 100 KB) that could not be made | 413, nothing changed, and not to be sent again |
+| a save into a long note that could not be made | 413, nothing changed, and not to be sent again |
 
 ## Making one
 
