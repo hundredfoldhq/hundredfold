@@ -11,6 +11,7 @@ import type { Session } from "../../shared/types.js";
 import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
 import { ownEmployeeRefusal } from "../member-start.js";
+import { handOver } from "../hand-over.js";
 import { stopSession } from "../session-stop.js";
 import { spawnSession } from "../spawn-session.js";
 import { behindOf, HAND_ON, starterOf, type HeldContext } from "./context.js";
@@ -73,6 +74,7 @@ export async function startChat(held: HeldContext): Promise<void> {
   const spawned = await spawnSession(held.context, {
     prompt, employee, parentSessionId: held.session.id, starter: starterOf(held), behind: behindOf(held),
     requester: { person: held.person, source: "started", scopeBoard: null },
+    onCreated: (id) => handOver({ kind: "session", callerId: held.session.id }, () => {}, () => [id]),
   });
   if (!spawned.ok) return spawned.status === 403 ? void json(held.res, { error: spawned.error }, 403) : badRequest(held.res, spawned.error);
   const { id, title, engine, model, status } = spawned.session;

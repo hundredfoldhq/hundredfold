@@ -20,6 +20,7 @@ import { initDb } from "../shared/db.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
+import { handOver } from "./hand-over.js";
 import type { ApiContext } from "./api.js";
 
 /**
@@ -54,6 +55,13 @@ export interface TodoSessionDelivery {
   behind?: Behind;
   /** The session that wrote what is delivered, when one did: a person's own employee writes into no chat with somebody else behind it. */
   from?: string | null;
+  /** The session whose words the message carries: its private marks go with them, in the write that stores them (FR-078). */
+  wordsOf?: string;
+}
+
+/** `write`, with the marks of the session whose words it stores passed on to the session `to` names (`hand-over.ts`). */
+function withMarksOf<T>(wordsOf: string | undefined, write: () => T, to: (written: T) => string | undefined): T {
+  return wordsOf ? handOver({ kind: "session", callerId: wordsOf }, write, (written) => [to(written)]) : write();
 }
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
@@ -90,7 +98,9 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
       ...(delivery.reachRunningTurn ? { reachRunningTurn: true as const } : {}),
     },
   };
-  const claim = cap === undefined ? claimSessionDelivery(identity) : claimSessionDeliveryWithinSourceLimit(identity, cap);
+  const claim = withMarksOf(delivery.wordsOf,
+    () => (cap === undefined ? claimSessionDelivery(identity) : claimSessionDeliveryWithinSourceLimit(identity, cap)),
+    (made) => (made.claimed ? session.id : undefined));
   const claimed = claim.delivery;
   if (!claimed) return "capped";
   // The session detached from the Todo: the claim was refused and nothing is sent.
@@ -172,7 +182,7 @@ function planSpawn(context: ApiContext, input: WakeOnTodoInput, employee: Employ
  *  which is parentless and employee-less like any portal session. */
 function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null, spawn: Spawn): Session {
   const sessionKey = employee ? `todo:${input.workItemId}:${employee.name}:${crypto.randomUUID()}` : rootTodoSessionKey(input.workItemId);
-  const session = createSession({
+  const session = withMarksOf(input.wordsOf, () => createSession({
     engine: spawn.engineName,
     source: "web",
     sourceRef: sessionKey,
@@ -189,7 +199,7 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
     title: input.title.slice(0, 200),
     portalName: context.getConfig().portal?.portalName,
     transportMeta: reroutedSessionMeta(spawn.reroute, metaWithAccountPick(undefined, spawn.pin)),
-  });
+  }), (made) => made.id);
   const item = getWorkItem(input.workItemId);
   recordRequester(initDb(), session.id, item && dispatchRequester(item));
   linkSession(input.workItemId, session.id, input.actor, input.role, actorSession(input.actorSessionId));
