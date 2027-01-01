@@ -11,15 +11,17 @@ remote connector.
 | `GET /api/human-notes` | person | own notes, and those shared with them |
 | `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
 | `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
-| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw |
+| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
-| `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }` |
+| `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
 | `PUT /api/human-notes/:id/access` | owner, person | `{ locked?, openToCompany?, departments? }`. The last two only for an instance owner |
-| `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit | cut at the caller's `since` |
-| `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit | cut at the caller's `since` |
+| `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit; a person | cut at the caller's `since`. See History |
+| `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit; a person | cut at the caller's `since`. See History |
+| `POST .../copy` | who may read; a person | a note of the caller's own with what this one holds now, its files, and nothing of its history. See Copy |
+| `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
-| `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now |
+| `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now, and neither does how often a note is copied, or how much |
 | `GET .../export` | who may read | a zip: Markdown, and the pictures in the note now |
 | `GET /api/instruction-authors` | operator, person | jobs and hooks whose author is unrecorded or somebody else, with their names, prompts and each text's fingerprint |
 | `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
@@ -30,6 +32,31 @@ real Notes setting.
 
 **Refused to every agent**, whatever it can read: every route marked "person". A test sends each of them as every kind of
 chat.
+
+## Sharing
+
+`userId` is an account's id, and `people` is `[{ id, name, role }]`. Access is given only through the note's `cut`, so
+somebody new sees history from then on. Changing a role keeps that point; taking access back and giving it again does not.
+Taking it back waits for nothing, and a share that is still waiting for the note is then not given. Such a share, and one
+whose note was deleted or whose account was disabled while it waited, is answered 409, saying it was not shared. An account that is not
+there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
+with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
+
+## History
+
+- `changes`: `{ changes }`, oldest first, each `{ id, by, agent, sessionId?, startedAt, endedAt, kind, blocks, undoneBy,
+  undoable, version }`. `by` is a name. `sessionId` is the agent's chat, given only to somebody who may open it.
+- `versions`: `{ versions: [{ id, at }] }`.
+- Undo and restore answer `{ changeId, left, exact }`. A change or version from before the caller's point is answered as
+  one that does not exist. A deleted note is answered 409.
+- An undo that cannot be done is answered 409 `{ error, refused, version }`, where `refused` is `large` or `unrecorded`
+  and `version` is the way back, null where there is none for this caller.
+
+## Copy
+
+The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
+not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
+original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts. Copies have no limit. A deleted note is answered 409.
 
 ## Events
 
@@ -78,3 +105,21 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or
 removed, and every 5 seconds besides (SC-010).
+
+An upgrade that passes the origin check is taken up, and whoever may not have the note is then closed with the reason's
+code, since a browser shows a page nothing of a refused upgrade. A chat, a token and a person without the note are
+answered as for a note that is not there.
+
+One person may have 32 pages open and one note 64, and one more is closed with 4420. A frame much past the largest update
+ends the connection (1009) before it is read. A person is read no further while their pages together have too much
+unanswered, and those of theirs furthest behind are dropped while together they hold too much unread. A connection turned
+away at the upgrade is read next to nothing of.
+
+A page is one person's from its opening and holds one document. One that has become somebody else's is closed to begin
+again, and one whose document a restore has replaced is closed with 4409, before anything more is sent or taken.
+
+An `unplaced` item is an id, a block's id where it is known, and letters its person typed, and nothing else of the note:
+a person is sent their own waiting items whatever `since` they now have, and as a page of theirs closes. Letters whose
+typist the records no longer name are told to whoever sent the update that found them, and kept as of no known typist:
+such an item from before that person's `since` is not listed to them and cannot be dismissed by them, and no route or
+notice says that anything was left out.

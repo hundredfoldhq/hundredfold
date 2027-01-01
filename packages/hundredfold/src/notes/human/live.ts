@@ -28,7 +28,7 @@ import type {
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 
 export { copyContent } from "./live-copy.js"
-export { copyOfNote, markdownOfNote, startOfNote, titleOfNote, type NamedRead, type NamedWrite } from "./helper-works.js"
+export { contentOfNote, copyOfNote, markdownOfNote, startOfNote, titleOfNote, type NoteContent, type NamedRead, type NamedWrite } from "./helper-works.js"
 export type * from "./live-types.js"
 
 /** What the documents one person's connections hold open may take, as stored. */
@@ -104,9 +104,9 @@ class Hold implements LiveNote {
 
   versions = (may: () => boolean, since: string): VersionEntry[] | undefined => this.note.versions(may, since)
 
-  unplaced = (by: Author, may: () => boolean): Returned[] | undefined => this.note.unplaced(by, may)
+  unplaced = (by: Author, may: () => boolean, since: string): Returned[] | undefined => this.note.unplaced(by, may, since)
 
-  dismiss = (id: string, by: Author, may: () => boolean): boolean => this.note.dismiss(id, by, may)
+  dismiss = (id: string, by: Author, may: () => boolean, since: string): boolean => this.note.dismiss(id, by, may, since)
 
   undo = async (changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | { refused: Refusal } | NotUndone | undefined> => {
@@ -128,6 +128,11 @@ class Hold implements LiveNote {
   recordFiles = async (by: Author): Promise<{ recorded: true } | { refused: Refusal }> => {
     this.check()
     return this.held.gone ? { refused: "gone" } : this.held.recordFiles(by)
+  }
+
+  settled = async (): Promise<void> => {
+    this.check()
+    if (!this.held.gone) await this.held.settled()
   }
 
   release(): void {

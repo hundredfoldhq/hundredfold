@@ -42,6 +42,8 @@ export interface Faults {
   holds?: (message: ToHelper) => number | undefined
   /** Told of every message taken. */
   sees?: (message: ToHelper) => void
+  /** How long the answer is in coming, on the test's clock, with what follows waiting its turn. */
+  lasts?: (message: ToHelper) => number | undefined
 }
 
 /** One helper in this process. `end` ends it as a crash or a kill would. */
@@ -62,8 +64,21 @@ function running(options: EngineOptions & Faults): Running {
     queueMicrotask(() => ended(how))
   }
   const late: (() => void)[] = []
+  /** Sent while an answer is still in coming. */
+  const behind: (ToHelper & { id: number })[] = []
+  let busy = false
+  const after = (ms: number, given: Answer): void => {
+    busy = true
+    setTimeout(() => {
+      busy = false
+      if (over) return
+      hear(given)
+      for (const next of behind.splice(0)) take(next)
+    }, ms)
+  }
   const take = (sent: ToHelper & { id: number }): void => {
     if (over) return
+    if (busy) return void behind.push(sent)
     const death = options.dies?.(sent)
     if (death && !death.after) return end(death.how)
     options.sees?.(sent)
@@ -75,6 +90,8 @@ function running(options: EngineOptions & Faults): Running {
     } catch (error) {
       given = { id: answer.id, ms: answer.ms, heap: answer.heap, failed: String(error) }
     }
+    const lasts = options.lasts?.(sent)
+    if (lasts && !death) return after(lasts, given)
     if (!death) return hear(given)
     late.push(() => hear(given))
     end(death.how)

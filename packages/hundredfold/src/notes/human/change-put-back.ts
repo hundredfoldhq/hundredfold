@@ -7,30 +7,30 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Altered, Attributes, Before, ChangeRecord, IdRun, Listing, Print, Prior, PriorRun } from "./change-types.js"
 import type { Snap, Unlisted, UnitId } from "./change-types.js"
-import { piecesOf, printOf, refOf } from "./change-before.js"
+import { Pieces, printOf, refOf } from "./change-before.js"
 import { expand, followIn } from "./change-context.js"
 import { addedThings, hanging, takeAway, unframe, type Excused, type Thing } from "./change-hanging.js"
 import type { Stated } from "./change-record.js"
 import {
   addCopy,
   build,
-  insertText,
-  linkCopies,
+  formatTexts,
+  insertTexts,
+  linkStretches,
   live,
-  bare,
   markOn,
   snapshot,
   unitKey,
   units,
+  type Formatting,
   type Sequence,
 } from "./change-values.js"
 import {
-  addRef,
+  addRefs,
   blocksOf,
   childList,
   childRefs,
   flavourOf,
-  indexFor,
   parentsOf,
   type Blocks,
   type ChildRef,
@@ -42,29 +42,44 @@ type Follow = (id: UnitId) => UnitId
 interface Writing {
   blocks: Blocks
   follow: Follow
-  pieces: Map<string, string | Snap>
+  pieces: Pieces
   stated: Stated
 }
+
+const unchanged: Follow = (id) => id
 
 /** By the copies that code said it made: one read off a text is a guess, and this way of undoing takes none. */
 function statedFollow(later: readonly ChangeRecord[]): Follow {
   const copies = new Map<string, UnitId>()
   for (const record of later) if (record.stated) expand(record.copies, copies)
-  return (id) => followIn(copies, id)
+  return copies.size ? (id) => followIn(copies, id) : unchanged
 }
 
-const unitsOf = (runs: IdRun[]): { id: UnitId; attributes: Attributes }[] =>
-  runs.flatMap(([client, clock, length, attributes]) =>
-    Array.from({ length }, (_, i) => ({ id: [client, clock + i] as UnitId, attributes: attributes ?? {} })),
-  )
+const alike = (a: Attributes | undefined, b: Attributes | undefined): boolean => isDeepStrictEqual(a ?? {}, b ?? {})
 
-/** The same units, not merely the same words. */
+/**
+ * The same units, not merely the same words. Gone through a stretch at a time where nothing is called anything else
+ * since, as something for each character of a long text takes too long.
+ */
 function sameUnits(left: IdRun[], now: IdRun[], follow: Follow): boolean {
-  const [a, b] = [unitsOf(left), unitsOf(now)]
-  if (a.length !== b.length) return false
-  return a.every((unit, i) => {
-    return unitKey(follow(unit.id)) === unitKey(b[i].id) && isDeepStrictEqual(unit.attributes, b[i].attributes)
-  })
+  let at = 0
+  let used = 0
+  for (const [client, clock, length, attributes] of left) {
+    for (let done = 0; done < length; ) {
+      const other = now[at]
+      if (!other || !alike(attributes, other[3])) return false
+      const step = follow === unchanged ? Math.min(length - done, other[2] - used) : 1
+      const [toClient, toClock] = follow([client, clock + done])
+      if (toClient !== other[0] || toClock !== other[1] + used) return false
+      done += step
+      used += step
+      if (used === other[2]) {
+        at++
+        used = 0
+      }
+    }
+  }
+  return at === now.length
 }
 
 function samePrint(block: Y.Map<unknown>, left: Print, follow: Follow): boolean {
@@ -126,11 +141,11 @@ function placed(blocks: Blocks, parents: Map<string, string[]>, child: string): 
 function wouldBreak(blocks: Blocks, { blocks: altered, lists }: Before): boolean {
   const parents = parentsAfter(blocks, lists)
   const goes = new Set(altered.filter((block) => !block.was).map((block) => block.id))
-  const back = altered.filter((block) => block.was && !block.now).map((block) => block.id)
+  const back = new Set(altered.filter((block) => block.was && !block.now).map((block) => block.id))
   const listed = lists.flatMap(({ made, gone }) => [...made.map(([child]) => child), ...gone.map((one) => one.child)])
   // A block the change made may have been listed by others, and must then stay.
   return [...back, ...goes, ...listed].some((id) => {
-    const there = back.includes(id) || (blocks.has(id) && !goes.has(id))
+    const there = back.has(id) || (blocks.has(id) && !goes.has(id))
     return there ? !placed(blocks, parents, id) : !!parents.get(id)?.length
   })
 }
@@ -164,9 +179,9 @@ function sweep(blocks: Blocks, added: Thing[]): void {
 }
 
 /** What a run that only says how many units held. */
-function held(pieces: Writing["pieces"], [client, clock, length]: PriorRun): string | Snap[] {
-  const values = Array.from({ length: length as number }, (_, i) => pieces.get(unitKey([client, clock + i])))
-  return typeof values[0] === "string" ? values.join("") : (values as Snap[])
+function held(pieces: Pieces, [client, clock, length]: PriorRun): string | Snap[] {
+  if (typeof pieces.get([client, clock]) === "string") return pieces.text(client, clock, length as number)
+  return Array.from({ length: length as number }, (_, i) => pieces.get([client, clock + i]) as Snap)
 }
 
 /** `prior` with everything in it, to build from. */
@@ -228,6 +243,7 @@ function takeOut(seq: Sequence, length: number, stay: Set<number>): void {
 /** Puts in what of `want` is missing, so that each unit ends at its own place in it. */
 function putIn(seq: Sequence, want: Wanted[], kept: Map<number, number>, to: Writing): void {
   const missing: number[] = []
+  const lots: [number, { value: unknown; attributes: Attributes }[]][] = []
   for (let i = 0; i < want.length; ) {
     let end = i
     while (end < want.length && !kept.has(end)) end++
@@ -235,13 +251,13 @@ function putIn(seq: Sequence, want: Wanted[], kept: Map<number, number>, to: Wri
       i++
       continue
     }
-    const items = want.slice(i, end).map(({ id, attributes, value }) => {
-      return { attributes, value: value ?? (to.pieces.get(unitKey(id)) as unknown) }
-    })
-    if (seq instanceof Y.Text) insertText(seq, i, items)
-    else seq.insert(i, items.map((item) => build(item.value as Snap)))
+    lots.push([i, want.slice(i, end).map(({ id, attributes, value }) => {
+      return { attributes, value: value ?? (to.pieces.get(id) as unknown) }
+    })])
     for (; i < end; i++) missing.push(i)
   }
+  if (seq instanceof Y.Text) insertTexts(seq, lots)
+  else for (const [at, items] of lots) seq.insert(at, items.map((item) => build(item.value as Snap)))
   const fresh = [...units(seq, live)]
   for (const i of missing) addCopy(to.stated.copies, want[i].id, [fresh[i].client, fresh[i].clock])
 }
@@ -256,12 +272,14 @@ function formatting(want: Attributes, now: Attributes): Attributes {
 /** Formats what stayed as it was formatted, neighbours that need the same together. */
 function reformat(text: Y.Text, want: Wanted[]): void {
   const changes = [...units(text, live)].map((unit, i) => formatting(want[i].attributes, unit.attributes))
+  const stretches: Formatting[] = []
   for (let i = 0; i < changes.length; ) {
     let end = i + 1
     while (end < changes.length && isDeepStrictEqual(changes[end], changes[i])) end++
-    if (Object.keys(changes[i]).length) text.format(i, end - i, bare(changes[i]))
+    if (Object.keys(changes[i]).length) stretches.push({ at: i, length: end - i, attributes: changes[i] })
     i = end
   }
+  formatTexts(text, stretches)
 }
 
 function putUnits(seq: Sequence, runs: PriorRun[], to: Writing): void {
@@ -284,7 +302,7 @@ function put(map: Y.Map<unknown>, key: string, prior: Prior | null, to: Writing)
   if (!fits(now, prior)) {
     const snap = whole(prior, to.pieces)
     map.set(key, build(snap))
-    linkCopies(snap, map.get(key), (from, fresh) => addCopy(to.stated.copies, from, fresh))
+    linkStretches(snap, map.get(key), (from, fresh, length) => addCopy(to.stated.copies, from, fresh, length))
     return
   }
   if (prior.kind === "map") {
@@ -298,19 +316,60 @@ function recreate({ id, was }: Altered, to: Writing): void {
   const entries: MapSnap["entries"] = [...snap.entries, ["sys:children", { kind: "list", runs: [] }]]
   const block: MapSnap = { kind: "map", entries }
   to.blocks.set(id, build(block) as Y.Map<unknown>)
-  linkCopies(block, to.blocks.get(id), (from, fresh) => addCopy(to.stated.copies, from, fresh))
+  linkStretches(block, to.blocks.get(id), (from, fresh, length) => addCopy(to.stated.copies, from, fresh, length))
+}
+
+/** A child reference as `relist` holds it while it fills the list. */
+interface Listed extends ChildRef {
+  key: string
+  /** The change made it, so it comes out at the end and says nothing of where anything stood. */
+  mine: boolean
+  /** Listed again here and not yet written: the reference it had. */
+  was?: UnitId
+}
+
+/** Writes those `refs` has listed again, each stretch of neighbours in one insert (`addRefs`). */
+function writeAgain(refs: Listed[], parent: string, { blocks, stated }: Writing): void {
+  for (let from = 0; from < refs.length; from++) {
+    if (!refs[from].was) continue
+    let end = from + 1
+    while (refs[end]?.was) end++
+    const run = refs.slice(from, end)
+    const fresh = addRefs(blocks, parent, run.map(({ child }) => child), from)
+    fresh.forEach((ref, i) => addCopy(stated.copies, run[i].was!, ref))
+    from = end - 1
+  }
+}
+
+/**
+ * The place of one that `is`, looked for outwards from `from`. What is listed again mostly stands by what was listed
+ * just before it, so this keeps a long list from being gone through once for each of its entries.
+ */
+function near(refs: Listed[], from: number, is: (ref: Listed) => boolean): number {
+  for (let step = 0; from - step >= 0 || from + step < refs.length; step++) {
+    if (from - step >= 0 && from - step < refs.length && is(refs[from - step])) return from - step
+    if (from + step < refs.length && is(refs[from + step])) return from + step
+  }
+  return -1
 }
 
 /**
  * Where to list `entry` again, by the rule both ways keep: after the nearest earlier sibling it had that is
- * there, else before the nearest later one, else first or last as it was. `mine` are the references the change
- * made, which say nothing of where anything stood. For one person alone the nearest earlier sibling is the one
- * that stood directly before, which has stayed or is back already, so that each lands exactly.
+ * there, else before the nearest later one, else first or last as it was. For one person alone the nearest earlier
+ * sibling is the one that stood directly before, which has stayed or is back already, so that each lands exactly.
+ * `there` holds the children of every reference that is not the change's.
  */
-function placeAgain(refs: ChildRef[], entry: Unlisted, mine: Set<string>): number {
-  const others = refs.flatMap((ref, at) => (mine.has(unitKey(ref.ref)) ? [] : [{ child: ref.child, at }]))
-  const index = indexFor(others.map((other) => other.child), entry)
-  return index < others.length ? others[index].at : refs.length
+function placeAgain(refs: Listed[], there: Set<string>, entry: Unlisted, from: number): number {
+  const at = (sibling: string): number => near(refs, from, (ref) => !ref.mine && ref.child === sibling)
+  const past = (index: number): number => {
+    while (index < refs.length && refs[index].mine) index++
+    return index
+  }
+  const prev = entry.prev.find((sibling) => there.has(sibling))
+  if (prev !== undefined) return past(at(prev) + 1)
+  const next = entry.next.find((sibling) => there.has(sibling))
+  if (next !== undefined) return at(next)
+  return entry.prev.length === 0 ? past(0) : refs.length
 }
 
 /** Lists again what the change took out, and takes out the references it made. */
@@ -318,20 +377,31 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   const list = childList(to.blocks, parent)
   if (!list) return
   const mine = new Set(made.map((one) => unitKey(to.follow(refOf(one)))))
-  const again = (entry: Unlisted, index: number): void => {
-    addCopy(to.stated.copies, entry.ref, addRef(to.blocks, parent, entry.child, index))
+  const listed = ({ child, ref }: ChildRef): Listed => {
+    const key = unitKey(ref)
+    return { child, ref, key, mine: mine.has(key) }
+  }
+  const refs = childRefs(list).map(listed)
+  const there = new Set(refs.flatMap((ref) => (ref.mine ? [] : [ref.child])))
+  const standing = new Set(refs.flatMap((ref) => (ref.mine ? [ref.key] : [])))
+  let last = 0
+  // Its place now, and written once all have theirs. Nothing is looked for by what its reference will be.
+  const again = ({ child, ref }: Unlisted, index: number): void => {
+    refs.splice(index, 0, { child, ref, key: "", mine: false, was: ref })
+    there.add(child)
+    last = index
   }
   // First those with a reference in their place, as a change of kind and the editor's own undo leave: they go
   // there, whatever is beside them by now.
   const rest = gone.filter((entry) => {
     const taken = entry.at ? unitKey(to.follow(entry.at)) : ""
-    const at = mine.has(taken) ? childRefs(list).findIndex((ref) => unitKey(ref.ref) === taken) : -1
+    const at = standing.has(taken) ? near(refs, last, (ref) => ref.key === taken) : -1
     if (at >= 0) again(entry, at)
     return at < 0
   })
-  for (const entry of rest) again(entry, placeAgain(childRefs(list), entry, mine))
-  const refs = childRefs(list)
-  const stay = new Set(refs.flatMap((entry, i) => (mine.has(unitKey(entry.ref)) ? [] : [i])))
+  for (const entry of rest) again(entry, placeAgain(refs, there, entry, last))
+  writeAgain(refs, parent, to)
+  const stay = new Set(refs.flatMap((entry, i) => (entry.mine ? [] : [i])))
   takeOut(list as unknown as Sequence, refs.length, stay)
 }
 
@@ -346,10 +416,12 @@ const erased = (doc: Y.Doc, [client, clock]: UnitId): boolean => {
  * a change of kind in one change copy a copy, so every one is followed to the last.
  */
 function handBack(record: ChangeRecord, { stated, follow }: Writing, doc: Y.Doc): void {
-  const back = new Map<string, UnitId>()
-  expand(stated.copies, back)
+  // What a large act copied is not gone through where there is nothing on the other side to meet it.
+  if (!record.copies.length || !stated.copies.length) return
   const own = new Map<string, UnitId>()
   expand(record.copies, own)
+  const back = new Map<string, UnitId>()
+  expand(stated.copies, back)
   for (const [from, fresh] of back) {
     const seen = new Set<string>()
     for (let copy = own.get(from); copy && !seen.has(unitKey(copy)); copy = own.get(unitKey(copy))) {
@@ -398,7 +470,7 @@ export function planPutBack(doc: Y.Doc, record: ChangeRecord, later: readonly Ch
   return {
     replaced: record.replaced.map(([old, fresh]) => [fresh, old]),
     write: (stated) => {
-      const to = { blocks, follow, pieces: piecesOf(record.steps), stated }
+      const to = { blocks, follow, pieces: new Pieces(record.steps), stated }
       write(before, to)
       sweep(blocks, added)
       handBack(record, to, doc)

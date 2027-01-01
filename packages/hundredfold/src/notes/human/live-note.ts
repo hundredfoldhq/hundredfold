@@ -6,9 +6,7 @@ import type { Database } from "better-sqlite3"
 import { isDeepStrictEqual } from "node:util"
 import { logger } from "../../shared/logger.js"
 import { HEAP_HIGH, HelperDied, type HelperHost } from "./helper-host.js"
-import {
-  CPU_ALLOWANCE_MS, type AppliedUpdate, type Kept, type Results, type Seen, type ToHelper,
-} from "./helper-protocol.js"
+import type { AppliedUpdate, Kept, Results, Seen, ToHelper } from "./helper-protocol.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
 import { fileKey } from "./file-sources.js"
@@ -34,8 +32,8 @@ const KEEP_MS = 60_000
 const FOLD_AT_ROWS = 500
 /** Words for search are asked for this often at most, and once a note has been quiet this long. */
 const WORDS_EVERY_MS = 1_000
-/** A note that took this long to load is near what can be: nothing more is taken that adds to it. */
-const NEAR_LOAD_MS = CPU_ALLOWANCE_MS / 2
+/** A note that took this long to load is as large as one may grow: nothing more is taken that adds to it. */
+const NEAR_LOAD_MS = 4_000
 /** A large note that has changed is loaded afresh once it has been quiet this long, to see how long that takes. */
 const MEASURE_AFTER_MS = 30_000
 const MEASURE_FROM_BYTES = 1024 * 1024
@@ -280,12 +278,12 @@ export class Note {
    * A kept version with nothing in it that a reader who came after it was kept must not get, ready to be stored in place
    * of a note that cannot be opened. Nothing if the helper cannot do that now.
    */
-  protected async cleaned(version: { state: Uint8Array; parts?: number[] }, person: string): Promise<Uint8Array | undefined> {
+  protected async cleaned(version: { state: Uint8Array; parts?: number[] }, person: string): Promise<Results["clean"] | undefined> {
     const { host } = this.shared
     try {
       const answer = await host.ask<"clean">({ kind: "clean", note: this.id, ...version }, host.current())
       this.spent(person, answer)
-      return "failed" in answer ? undefined : answer.result.state
+      return "failed" in answer ? undefined : answer.result
     } catch (error) {
       if (!(error instanceof HelperDied)) throw error
       // Held against who asked, however it ended: a closed note can be asked this again and again.
@@ -1039,6 +1037,12 @@ export class Note {
     if (!written || this.unwritten.behind) throw new Refused("busy")
   }
 
+  settled(): Promise<void> {
+    return this.run(() => {
+      if (!this.gone) this.flush()
+    })
+  }
+
   recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }> {
     return this.answering(async () => {
       await this.recordFilesNow(nameOf(by))
@@ -1096,6 +1100,7 @@ export class Note {
       if (this.gone) return { refused: "gone" }
       if (saved.made.length) this.commit(saved, saved.made, person, saved.history && [whole(by, kind, saved.history)])
       else this.seen(saved, this.seq)
+      if (saved.made.length && "sessionId" in by) this.tell((listener) => listener.agentSaved?.(by.agent, saved.history?.blocks))
       this.treeSeen()
       const seq = this.seq
       await this.applyDue()

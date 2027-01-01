@@ -9,8 +9,11 @@ import {
   CPU_ALLOWANCE_MS, HEAP_LIMIT_MB, type Answer, type FromHelper, type Kind, type ToHelper,
 } from "./helper-protocol.js"
 
-/** How long the oldest message may go unanswered: the net under the watchdog in the helper. */
-const WALL_MS = 3 * CPU_ALLOWANCE_MS
+/**
+ * How long the oldest message may go unanswered: the net under the watchdog in the helper, and over twice the processor
+ * time that allows, as a helper on a busy machine gets less than the whole of one.
+ */
+export const WALL_MS = 45_000
 /** Past this the helper is told to drop notes, and a death for memory is nobody's doing. */
 export const HEAP_HIGH = (HEAP_LIMIT_MB / 2) * 1024 * 1024
 
@@ -43,7 +46,8 @@ export function forkHelper(
   return () => {
     const child = fork(script, [String(cpuMs)], {
       env: environment(),
-      execArgv: [`--max-old-space-size=${heapMb}`],
+      // Reading Markdown makes much that is soon dropped: more room for the new saves collecting it again and again.
+      execArgv: [`--max-old-space-size=${heapMb}`, "--max-semi-space-size=32"],
       serialization: "advanced",
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     })

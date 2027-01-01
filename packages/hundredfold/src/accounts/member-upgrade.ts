@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { WebSocket, WebSocketServer } from "ws";
 import { rejectCrossOriginUpgrade } from "../gateway/upgrade-guards.js";
+import { noteSocketId, type NoteSockets } from "../notes/human/socket.js";
 import { trackHeartbeat } from "../gateway/ws-heartbeat.js";
 import { requestUserToken } from "./cookie.js";
 import { memberMayUpgrade, NOT_AVAILABLE_TO_MEMBERS } from "./member-router.js";
@@ -24,6 +25,8 @@ export interface MemberVoiceUpgrader {
 export interface MemberUpgradeDeps {
   accounts: AccountsRuntime;
   memberWss: WebSocketServer;
+  /** People's notes, live: which note is theirs to have is `access.ts`'s to say. */
+  noteSockets?: NoteSockets;
   voice?: MemberVoiceUpgrader;
   /** Whether a member may use voice on a session; absent is the built-in answer, which is no. */
   mayUseVoice?: MemberMessagePredicate;
@@ -35,8 +38,8 @@ function refuse(socket: Duplex, status: string, error: string): void {
 }
 
 /**
- * A member's WebSocket upgrade. Only `/ws` is open to them, and `/ws/voice/:id` on a session they may use voice on
- * (none; not `/ws/pty/*`, the terminal, not an app's shared-data socket), from the gateway's own origin; everything else is
+ * A member's WebSocket upgrade. Only `/ws` is open to them, a note's live connection (`/ws/human-notes/:id`), and
+ * `/ws/voice/:id` on a session they may use voice on (none; not `/ws/pty/*`, the terminal, not an app's shared-data socket), from the gateway's own origin; everything else is
  * refused 403 before any other handler sees the socket.
  * The accepted socket is tied to the member's session and closed 4401 when that session stops being valid.
  * It is not in the general broadcast's client set: it is sent only the re-serialised Todo frames for its member's boards.
@@ -48,6 +51,7 @@ function handleMemberUpgrade(
   principal: MemberPrincipal,
   deps: MemberUpgradeDeps,
 ): void {
+  if (memberNoteUpgrade(req, socket, head, principal, deps)) return;
   const mayUseVoice = deps.mayUseVoice ?? memberMayUseVoice;
   if (!memberMayUpgrade(req.url || "", { principal, mayUseVoice })) return refuse(socket, "403 Forbidden", NOT_AVAILABLE_TO_MEMBERS);
   if (rejectCrossOriginUpgrade(req, socket)) return;
@@ -65,6 +69,20 @@ function handleMemberUpgrade(
     ws.on("close", () => deps.accounts.memberSockets.remove(ws));
     ws.on("error", () => deps.accounts.memberSockets.remove(ws));
   });
+}
+
+/** True when this is a note's live connection, which says for itself whether the member may have the note. */
+function memberNoteUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  principal: MemberPrincipal,
+  { noteSockets }: MemberUpgradeDeps,
+): boolean {
+  const noteId = noteSocketId(req.url || "");
+  if (noteId === undefined || !noteSockets) return false;
+  if (!rejectCrossOriginUpgrade(req, socket)) noteSockets.upgrade(req, socket, head, noteId, principal.sessionId);
+  return true;
 }
 
 /** A member's voice socket: tied to their session and to their permission to use voice on this one. */

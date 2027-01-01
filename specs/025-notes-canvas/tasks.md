@@ -65,7 +65,7 @@ Nothing shows a note until this stage is reviewed.
 - [x] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
       person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
       made since, the change still being typed included, and closes a person's change only once the tree is sound (P5).
-- [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
+- [x] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`. The gateway confirms what it has applied, so that the
       page knows which words are still at risk. Check whether the plain `y-protocols` sync gives the page that, for example by
       comparing state vectors, before adding a message of its own. The mark for one action (P5)
@@ -91,7 +91,7 @@ Nothing shows a note until this stage is reviewed.
       as one action: it states the copies it makes (`ChangeRecorder`), or has none.
       An agent's save edits a block's text in place and never puts a new text object in a block, except in a block it
       makes.
-- [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
+- [x] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds. A chat with no agent's name can be stopped too, which `human_note_stops` has no key for yet.
       A list needs a helper in `access.ts` that works out the chat once and then answers as `noteAccess` does: one answer for a
       chat on a long Todo takes tens of milliseconds. Not `markedNoteReader`, which still answers for deleted and purged notes.
@@ -140,7 +140,7 @@ Nothing shows a note until this stage is reviewed.
       are counted for each person too, not only for each connection. The log says which account and which note. Tests: one
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
-- [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
+- [x] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
       10,000 blocks), with the same records to the byte. Before T022. Then a limit on the recorder's own work: a change past it
       is kept without a record, history says it cannot be undone by itself, and a version from just before it is kept (T021).
       Also before T022. Then two cases an undo gets wrong without saying so:

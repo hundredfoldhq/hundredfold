@@ -39,17 +39,26 @@ export interface NewNote {
   owner: string
   title: string
   folder: string
+  /** Open to the company's agents, where it is not to be as the owner's new notes are. */
+  open?: boolean
 }
 
 /** The operator's new notes are open to the company's agents, and everybody else's closed (FR-034). */
-export function addNote(db: Database, { owner, title, folder }: NewNote): string {
+export function addNote(db: Database, { owner, title, folder, open = owner === OPERATOR_ASSIGNEE }: NewNote): string {
   const id = randomBytes(12).toString("base64url")
   const at = new Date().toISOString()
   db.prepare(`INSERT INTO human_notes (id, owner, title, folder, open_to_company, locked, created_at, updated_at, updated_by)
     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`)
-    .run(id, owner, title, folder, Number(owner === OPERATOR_ASSIGNEE), at, at, owner)
+    .run(id, owner, title, folder, Number(open), at, at, owner)
   return id
 }
+
+/** Says, in the transaction that makes the new note, that it is a copy which is not yet whole. */
+export const markCopying = (db: Database, noteId: string): void =>
+  void db.prepare("INSERT INTO human_note_copies (note_id) VALUES (?)").run(noteId)
+
+export const markCopied = (db: Database, noteId: string): void =>
+  void db.prepare("DELETE FROM human_note_copies WHERE note_id = ?").run(noteId)
 
 /** Takes back a note whose document could not be made: nobody has been told of it. */
 export function dropNewNote(db: Database, noteId: string): void {
@@ -59,6 +68,9 @@ export function dropNewNote(db: Database, noteId: string): void {
     db.prepare("DELETE FROM human_notes WHERE id = ?").run(noteId)
   }).immediate()
 }
+
+/** Who a person's change is by: the account where there is one, since `@operator` is every owner until it is confirmed. */
+export const writerOf = (slots: readonly string[]): string => slots.find((slot) => slot.startsWith("user:")) ?? slots[0]!
 
 /** What a person slot, or an agent, is shown as. */
 export function nameOfWriter(db: Database, writer: string, operatorName: string): string {
@@ -187,3 +199,32 @@ export const letAgentBack = (db: Database, noteId: string, employee: string): vo
 export const stopsOf = (db: Database, noteId: string, operatorName: string): Stop[] =>
   (db.prepare(`SELECT employee, "by", at FROM human_note_stops WHERE note_id = ? ORDER BY employee`).all(noteId) as Stop[])
     .map((stop) => ({ ...stop, by: nameOfWriter(db, stop.by, operatorName) }))
+
+/* ── Who it is shared with ──────────────────────────────────────────────────── */
+
+export type ShareRole = "read" | "edit"
+
+export interface SharedWith {
+  /** The account's id. */
+  id: string
+  name: string
+  role: ShareRole
+}
+
+export const peopleOf = (db: Database, noteId: string, operatorName: string): SharedWith[] =>
+  (db.prepare("SELECT person, role FROM human_note_people WHERE note_id = ? ORDER BY since, person").all(noteId) as
+    { person: string; role: ShareRole }[])
+    .map(({ person, role }) => ({ id: memberIdOf(person) ?? person, name: nameOfWriter(db, person, operatorName), role }))
+
+/** False if the note is not shared with them. From when they have had it stays as it is. */
+export const setRole = (db: Database, noteId: string, person: string, role: ShareRole): boolean =>
+  db.prepare("UPDATE human_note_people SET role = ? WHERE note_id = ? AND person = ?").run(role, noteId, person).changes > 0
+
+/** `since` is what `cut` gave: history is shown to them from then on. */
+export const addPerson = (db: Database, noteId: string, person: string, role: ShareRole, since: string): void =>
+  void db.prepare(`INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, ?, ?, ?)
+    ON CONFLICT (note_id, person) DO UPDATE SET role = excluded.role`).run(noteId, person, role, since)
+
+/** False if there was nothing to take back. */
+export const removePerson = (db: Database, noteId: string, person: string): boolean =>
+  db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(noteId, person).changes > 0

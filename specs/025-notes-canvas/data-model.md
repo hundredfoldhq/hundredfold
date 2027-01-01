@@ -60,6 +60,9 @@ it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `b
 In all about 305 kB for a note of 1,000 blocks, a little over four times its Markdown.
 Kept for 7 days, and the newest 50 for each note.
 
+**`human_note_copies`** (`note_id`): the copies of notes being made. One still here when the gateway starts was stopped part
+way, and the new note is cleared with everything kept for it.
+
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in
 `<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file. One that was taken out of
 the note is given only to somebody who may see a version that has it. `sha256` is hex here. A block's `prop:sourceId`, and the
@@ -123,10 +126,16 @@ history, and cannot be undone. A repair is the gateway mending a broken block tr
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
-**Known limits of undo.** In both, nobody's words are lost and only the warning is missing:
+**Known limits.** In each, nobody's words are lost and only the warning is missing:
 
 - Where a change took a block out and brought it back while others were typing in it, undoing it can bring back letters somebody has erased since, without saying so.
 - A block moved in two steps, out and then in, into or within a block whose kind also changed, stays where the change put it, and undo does not say so.
+- Where a change too large to record split a paragraph, words that arrive late for the part that moved stay where it was
+  cut, and their typist is not told.
+
+**Large changes.** A change too large to record is kept, and history says it cannot be undone by itself. Taking back a
+change that is too large is refused, with nothing written. Words that arrive late for a block that such a change removed
+are reported to their typist.
 
 **`human_note_versions`** (`id`, `note_id`, `at`, `state`, `parts`, `files`): compressed. One is kept before a restore, when access
 is given (after the tidying, below), before the first change once the newest is 10 minutes old and the note has changed
@@ -137,9 +146,10 @@ is given comes from that.
 `files` are the hashes of the files the version holds, read off its document with the words; for one made of stored bytes,
 which nothing can read them off, those the note is recorded as having. Whoever may see a version may have its files.
 
-**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `at`): late words that could not be
-put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while they may read the
-note, until they dismiss it. They go when the note is purged.
+**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `typist_known`, `at`): late words
+that could not be put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while
+they may read the note, until they dismiss it. Where nothing says who typed it (`typist_known` 0) it is whoever sent the
+update's, and is theirs only while it is no older than their `since`. They go when the note is purged.
 
 **`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
 a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would

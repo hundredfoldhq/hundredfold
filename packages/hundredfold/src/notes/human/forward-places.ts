@@ -212,6 +212,11 @@ export class Places {
   private erasures?: IdRanges
   private readonly planned = new Map<string, Spot>()
   private plannedCount = 0
+  /**
+   * Gone texts in which nothing was found for a word taken out unseen. Nothing will be for the others in them either,
+   * until something is copied, and each would otherwise be looked for through the whole text.
+   */
+  readonly nowhere = new Set<Sequenced>()
   /** Originals that a planned write takes out of the text they are in. */
   private readonly leaving = new Set<string>()
 
@@ -310,6 +315,7 @@ export class Places {
   /** Plans `ids` as copied to `spot`, one after another, and answers with what stands for the copies until then. */
   plan(ids: UnitId[], spot: Spot): UnitId[] {
     this.indexLinks()
+    this.nowhere.clear()
     let beside = spot
     return ids.map((id) => {
       const stand: UnitId = [PLANNED, this.plannedCount++]
@@ -560,6 +566,15 @@ function besideNeighbours(places: Places, { origin, right }: Unit): Spot | null 
   return (origin && places.near(origin, "after")) || (right && places.near(right, "before")) || null
 }
 
+/** Where in a text that has gone `unit` belongs, asked of each such text only until it is known to have no such place. */
+function inGone(places: Places, unit: Unit, gone: Sequenced): Spot | null {
+  if (!unit.taken) return amongGone(places, unit, gone)
+  if (places.nowhere.has(gone)) return null
+  const spot = amongGone(places, unit, gone)
+  if (!spot) places.nowhere.add(gone)
+  return spot
+}
+
 /** Where `unit` belongs: `false` if it is where it should be, `null` if nowhere can be found. */
 export function destination(places: Places, unit: Unit): Spot | false | null {
   if (places.shown(unit.id)) {
@@ -569,5 +584,5 @@ export function destination(places: Places, unit: Unit): Spot | false | null {
     return false
   }
   const gone = places.goneHolding(unit.id)
-  return gone ? amongGone(places, unit, gone) : besideNeighbours(places, unit)
+  return gone ? inGone(places, unit, gone) : besideNeighbours(places, unit)
 }

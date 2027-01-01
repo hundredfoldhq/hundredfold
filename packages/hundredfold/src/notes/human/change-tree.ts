@@ -113,13 +113,22 @@ export function indexFor(children: string[], place: Pick<Place, "prev" | "next">
   return place.prev.length === 0 ? 0 : children.length
 }
 
-/** Lists `child` in `parent` and answers with the new reference. */
-export function addRef(blocks: Blocks, parent: string, child: string, index?: number): UnitId {
+/**
+ * Lists `children` in `parent`, side by side, and answers with the new references. Those that go side by side are
+ * listed in one call.
+ */
+export function addRefs(blocks: Blocks, parent: string, children: string[], index?: number): UnitId[] {
   const list = childList(blocks, parent) as Y.Array<string>
-  const at = index ?? list.length
-  list.insert(at, [child])
-  return childRefs(list)[at].ref
+  list.insert(index ?? list.length, children)
+  // Written by this document, so their ids are the last it has given out.
+  const doc = blocks.doc as Y.Doc
+  const first = Y.getState(doc.store, doc.clientID) - children.length
+  return children.map((_, i) => [doc.clientID, first + i])
 }
+
+/** Lists `child` in `parent` and answers with the new reference. */
+export const addRef = (blocks: Blocks, parent: string, child: string, index?: number): UnitId =>
+  addRefs(blocks, parent, [child], index)[0]
 
 /**
  * Takes `child` out of every block that lists it. Finding those reads the whole tree, so a caller taking out

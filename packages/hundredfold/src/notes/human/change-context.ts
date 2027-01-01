@@ -2,8 +2,8 @@
 import * as Y from "yjs"
 import type { ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
 import type { Copied } from "./changes.js"
-import { doublesOf, type Stretch } from "./change-family.js"
-import { addCopy, append, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
+import { doublesOf, type Doubles, type Stretch } from "./change-family.js"
+import { addCopy, append, eachSpan, idsIn, spanIds, stretches, unitKey, live, type Sequence } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 import { addedThings, finishingOf, thingFinder, type Added, type Finishing } from "./change-hanging.js"
 
@@ -105,7 +105,7 @@ export class UndoContext {
     readonly doc: Y.Doc,
     readonly record: ChangeRecord,
     later: readonly ChangeRecord[],
-    earlier: readonly Copied[] = [],
+    doubles: Doubles,
   ) {
     this.blocks = blocksOf(doc)
     this.things = addedThings(record)
@@ -120,12 +120,9 @@ export class UndoContext {
       expand(change.carried ?? [], this.copies)
       for (const [old, fresh] of change.replaced) if (change !== record) this.renames.set(old, fresh)
     }
-    const { taken, stretches } = takenBy(record)
-    this.taken = taken
+    this.taken = takenBy(record)
     this.rememberCopies(this.taken)
     this.rememberMoves(this.taken)
-    const there = (item: Y.Item): boolean => this.attached(item.parent as Y.AbstractType<unknown>)
-    const doubles = doublesOf(stretches, { doc, record, later, earlier, there })
     this.standing = doubles.standing
     this.twice = doubles.twice
     const puts = record.steps.flatMap((step) => spanIds(step.puts))
@@ -235,31 +232,24 @@ export class UndoContext {
   item(id: UnitId): Y.Item | null {
     if (Y.getState(this.doc.store, id[0]) <= id[1]) return null
     const item: unknown = Y.getItem(this.doc.store, Y.createID(id[0], id[1]))
-    return item instanceof Y.Item && this.attached(item.parent as Y.AbstractType<unknown>) ? item : null
-  }
-
-  private attached(type: Y.AbstractType<unknown>): boolean {
-    let current = type
-    while (current !== (this.blocks as unknown)) {
-      const item = current._item
-      if (!item || item.deleted) return false
-      current = item.parent as Y.AbstractType<unknown>
-    }
-    return true
+    return item instanceof Y.Item && attached(this.blocks, item.parent as Y.AbstractType<unknown>) ? item : null
   }
 
   /** Where the units that can still be seen are now, by the id asked for. */
   locate(ids: UnitId[]): Map<string, Found> {
-    const wanted = new Map<Sequence, Set<string>>()
+    const wanted = new Map<Sequence, Wanted>()
     for (const id of ids) {
       const item = this.item(id)
       if (!item || item.deleted) continue
       const seq = item.parent as Sequence
-      const set = wanted.get(seq) ?? new Set<string>()
-      wanted.set(seq, set.add(unitKey(id)))
+      const items = wanted.get(seq) ?? new Map<string, Set<number>>()
+      wanted.set(seq, items)
+      const start = unitKey([item.id.client, item.id.clock])
+      const offsets = items.get(start) ?? new Set<number>()
+      items.set(start, offsets.add(id[1] - item.id.clock))
     }
     const found = new Map<string, Found>()
-    for (const [seq, set] of wanted) collect(seq, set, found)
+    for (const [seq, items] of wanted) collect(seq, items, found)
     return found
   }
 
@@ -323,34 +313,78 @@ export class UndoContext {
 /** The copies the change made, and those made since of what it took out unseen. */
 const allCopies = ({ copies, carried }: ChangeRecord): Copy[] => (carried ? [...copies, ...carried] : copies)
 
-/** Everything the change removed from a sequence, whether by itself or with its block: each id, and in stretches. */
-function takenBy(record: ChangeRecord): { taken: Set<string>; stretches: Stretch[] } {
-  const taken = new Set<string>()
-  const stretches: Stretch[] = []
-  const take = (snap: Snap): void => {
-    for (const [client, clock] of idsIn(snap)) {
-      taken.add(unitKey([client, clock]))
-      const last = stretches.at(-1)
-      if (last?.client === client && last.clock + last.length === clock) last.length++
-      else stretches.push({ client, clock, length: 1 })
-    }
+/** Whether `type` is still inside a block. */
+function attached(blocks: Blocks, type: Y.AbstractType<unknown>): boolean {
+  let current = type
+  while (current !== (blocks as unknown)) {
+    const item = current._item
+    if (!item || item.deleted) return false
+    current = item.parent as Y.AbstractType<unknown>
   }
+  return true
+}
+
+/** Everything the change removed from a sequence, whether by itself or with its block. */
+function stretchesOf(record: ChangeRecord): Stretch[] {
+  const stretches: Stretch[] = []
+  const take = (snap: Snap): void =>
+    eachSpan(snap, ([client, clock], length) => {
+      const last = stretches.at(-1)
+      if (last?.client === client && last.clock + last.length === clock) last.length += length
+      else stretches.push({ client, clock, length })
+    })
   for (const step of record.steps) {
     for (const { kind, runs } of step.cuts) take({ kind, runs })
     for (const { snap } of step.removed) take(snap)
     // A copy that went with the text it was in was not deleted by somebody else.
     for (const { before } of step.values) if (before) take(before)
   }
-  return { taken, stretches }
+  return stretches
 }
 
-function collect(seq: Sequence, wanted: Set<string>, found: Map<string, Found>): void {
+/** The same, each by its key. */
+function takenBy(record: ChangeRecord): Set<string> {
+  const taken = new Set<string>()
+  for (const { client, clock, length } of stretchesOf(record)) {
+    for (let i = 0; i < length; i++) taken.add(unitKey([client, clock + i]))
+  }
+  return taken
+}
+
+/**
+ * What of what the change took out is in the note again, by another way (`change-family.ts`). It is asked by itself,
+ * before anything else is read: putting a change back exactly needs to know no more, and what the other way needs
+ * takes something for each character.
+ */
+export function wordsBack(
+  doc: Y.Doc,
+  record: ChangeRecord,
+  later: readonly ChangeRecord[],
+  earlier: readonly Copied[],
+): Doubles {
+  const blocks = blocksOf(doc)
+  const there = (item: Y.Item): boolean => attached(blocks, item.parent as Y.AbstractType<unknown>)
+  return doublesOf(stretchesOf(record), { doc, record, later, earlier, there })
+}
+
+/** By the first id of each item that holds one: which of its units are asked for. */
+type Wanted = Map<string, Set<number>>
+
+/**
+ * Goes along the items of `seq`, not its units: this is asked again for each piece that is put back, and a long text
+ * has far more units than items.
+ */
+function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): void {
   let index = 0
-  for (const unit of units(seq, live) as Generator<Unit>) {
-    const key = unitKey([unit.client, unit.clock])
-    if (wanted.has(key)) {
-      found.set(key, { seq, index, value: unit.value, attributes: unit.attributes })
+  let left = wanted.size
+  for (const { client, clock, value, attributes } of stretches(seq, live)) {
+    const offsets = wanted.get(unitKey([client, clock]))
+    if (offsets) {
+      for (const at of offsets) {
+        found.set(unitKey([client, clock + at]), { seq, index: index + at, value: value[at], attributes })
+      }
+      if (!--left) return
     }
-    index++
+    index += value.length
   }
 }
