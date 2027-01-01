@@ -363,8 +363,8 @@ describe("a note's changes and versions", () => {
   })
 
   it.each([
-    ["unrecorded", (change: string) => void w.h.db.prepare("UPDATE human_note_records SET record = x'09', trace = x'09' WHERE change_id = ?").run(change)],
-    ["large", (change: string) => void w.h.db.prepare("UPDATE human_note_records SET size = ? WHERE change_id = ?").run(65 * 1024 * 1024, change)],
+    ["unrecorded", (change: string): void => void w.h.db.prepare("UPDATE human_note_records SET record = x'09', trace = x'09' WHERE change_id = ?").run(change)],
+    ["large", (change: string): void => void w.h.db.prepare("UPDATE human_note_records SET size = ? WHERE change_id = ?").run(65 * 1024 * 1024, change)],
   ] as const)("says why a change cannot be taken back (%s), and which version is the way", async (why, spoil) => {
     const id = await make(w.op.cookie)
     await write(id, types("first. "))
