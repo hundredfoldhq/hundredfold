@@ -766,7 +766,7 @@ describe("how much one save may add", () => {
     await (await import("./access-world.js")).writeEmployee("ops", employee)
     return chat("for the operator", employee)
   }
-  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB, 3000 table cells and 200 cards/
+  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, or 2000 table cells, or 200 cards.*8000 formatting marks.*50 KB/
 
   it("takes 500 new lines or 50 KB, and refuses more in words that say to send it in parts", async () => {
     const owner = await chat("for the operator")
@@ -812,6 +812,42 @@ describe("how much one save may add", () => {
     expect((await save(owner, note.path, note.revision, { append: canvas(...cards(201, 200)) })).refused).toMatch(REFUSED)
     const more = await save(owner, note.path, note.revision, { append: canvas(...cards(200, 200)) })
     expect(more.note.body.match(/^card [\w-]+: words$/gm)).toHaveLength(400)
+  }, 60_000)
+
+  it("shares one save between prose, table cells, the canvas and formatting marks", async () => {
+    const owner = await heavy()
+    const made = (...held: string[]) => call(owner, "create_note", { title: "Mix", body: held.join("\n\n"), folder: "people:" })
+    const table = (rows: number, columns: number) => [`|${" h |".repeat(columns)}`, `|${" --- |".repeat(columns)}`,
+      ...Array.from({ length: rows - 2 }, () => `|${" c |".repeat(columns)}`)].join("\n")
+    const cards = (n: number) => ["```canvas", ...Array.from({ length: n }, (_, i) => `card c${i}: words`), "```"].join("\n")
+    // Forty marks a line.
+    const marked = (n: number) => Array.from({ length: n }, () => `- ${"*a* ".repeat(20)}`).join("\n")
+
+    for (const [what, body] of [
+      ["a whole table and a whole canvas", [table(200, 10), cards(200)]],
+      ["more than half of each", [table(100, 10), cards(110)]],
+      ["narrow rows, as so many cells more", [table(501, 1)]],
+      ["marks", [marked(201)]],
+      ["marks on a canvas", [cards(150), marked(60)]],
+    ] as const) expect((await made(...body)).refused, what).toMatch(REFUSED)
+    expect((await made(table(100, 10), cards(99))).note.path).toMatch(/^people\//)
+  }, 60_000)
+
+  it("does not make a save twice that was written before the gateway failed over its title", async () => {
+    const owner = await heavy()
+    const { note } = await call(owner, "create_note", { title: "Before", body: "Start", folder: "people:" })
+    const change = { title: "After", append: "Once only" }
+    const real = w.h.context.humanNotes!
+    w.h.context.humanNotes = {
+      ...real, open: (noteId: string) => Object.assign(real.open(noteId), { recordFiles: async () => { throw new Error("stopped") } }),
+    }
+    try {
+      expect((await save(owner, note.path, note.revision, change)).refused).toBeDefined()
+    } finally {
+      w.h.context.humanNotes = real
+    }
+    const again = await save(owner, note.path, note.revision, change)
+    expect(again.note.body.match(/Once only/g)).toHaveLength(1)
   }, 60_000)
 
   it.each([

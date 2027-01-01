@@ -4,21 +4,28 @@
  */
 
 /**
- * What one save may add. Measured to be saved within the time, with room to spare, as prose, lists, tasks, headings, marked
- * text and tables. A table costs by its cells, which lines and bytes do not say.
+ * What one save may add of each kind, by itself. Each was measured to be saved within the time with room to spare. They
+ * are the same time, so a save that mixes them may add only a part of each, the parts coming to no more than one whole.
+ * Lines are those that are neither a table's nor the canvas's. A table costs by its cells, and marked text far more than
+ * plain, which lines and bytes do not say.
  */
 export const ADDED_LINES = 500
-export const ADDED_BYTES = 50 * 1024
-export const ADDED_CELLS = 3000
-/** Lines of the canvas block. Each is a card, a text or an arrow to be placed, and costs many times a line of the page. */
+export const ADDED_CELLS = 2000
+/** Lines of the canvas block. Each is a card, a text or an arrow to be placed. */
 export const ADDED_CANVAS = 200
-
+/** Characters that may open or close formatting. */
+export const ADDED_MARKS = 8000
+export const ADDED_BYTES = 50 * 1024
+/** A narrow table's row costs as much as this many cells all the same. */
+const ROW_CELLS = 4
 /** From here a note is long enough that a save into it may take longer than a save has. */
 export const LONG_LINES = 1000
 export const LONG_BYTES = 100 * 1024
 
-export const TOO_MUCH = "This is too much for one save, so nothing was changed. Do not send the same again: send what is new in parts "
-  + `of at most ${ADDED_LINES} lines, ${ADDED_BYTES / 1024} KB, ${ADDED_CELLS} table cells and ${ADDED_CANVAS} cards, texts and arrows of the canvas. For a new note, create it with the first part, then add each of the rest with append.`
+export const TOO_MUCH = "This is too much for one save, so nothing was changed. Do not send the same again: send what is new in parts. "
+  + `One part holds at most ${ADDED_LINES} lines, or ${ADDED_CELLS} table cells, or ${ADDED_CANVAS} cards, texts and arrows of the canvas, `
+  + `or ${ADDED_MARKS} formatting marks; these share the room, so a part with half as many of one holds half as many of another. `
+  + `No part is over ${ADDED_BYTES / 1024} KB. For a new note, create it with the first part, then add each of the rest with append.`
 export const TOO_LONG = "This note is too long to take that change for now, so nothing was changed. Do not send the same save again: "
   + "tell the person who asked."
 export const TOO_LONG_TO_CHANGE = "This note is too long for its text to be changed, so nothing was changed. Do not send the "
@@ -35,16 +42,27 @@ interface Size {
   bytes: number
   cells: number
   canvas: number
+  marks: number
+  /** The fences not counted yet: a canvas block's own two, so that a whole part of it is one. */
+  fences: number
 }
 
 /** Counts a line in, and for one of the canvas every line of what it says. */
 function count(size: Size, line: string): void {
-  const held = CANVAS.exec(line)
-  const within = held ? line.slice(held[0].length).split("\\n") : [line]
-  size.lines += within.length
   size.bytes += Buffer.byteLength(line) + 1
-  size.cells += within.reduce((cells, one) => cells + cellsOf(one), 0)
-  size.canvas += held ? 1 : 0
+  if (size.fences && /^\s*```/.test(line)) {
+    size.fences -= 1
+    return
+  }
+  size.marks += line.match(/[*_`~[$]/g)?.length ?? 0
+  const held = CANVAS.exec(line)
+  if (held) size.canvas += 1
+  const within = held ? line.slice(held[0].length).split("\\n") : [line]
+  within.forEach((one, at) => {
+    const cells = cellsOf(one)
+    if (cells > 0) size.cells += Math.max(cells, ROW_CELLS)
+    else if (!held || at > 0) size.lines += 1
+  })
 }
 
 /** Where the canvas block's reader ends a line too. */
@@ -54,13 +72,14 @@ const LINE_END = /\r\n?|\n/
 export function addsTooMuch(text: string, had = ""): boolean {
   const known = new Map<string, number>()
   for (const line of had.split(LINE_END)) known.set(line, (known.get(line) ?? 0) + 1)
-  const size: Size = { lines: 0, bytes: 0, cells: 0, canvas: 0 }
+  const size: Size = { lines: 0, bytes: 0, cells: 0, canvas: 0, marks: 0, fences: 2 }
   for (const line of text.split(LINE_END)) {
     const left = known.get(line) ?? 0
     if (left > 0) known.set(line, left - 1)
     else count(size, line)
   }
-  return size.lines > ADDED_LINES || size.bytes > ADDED_BYTES || size.cells > ADDED_CELLS || size.canvas > ADDED_CANVAS
+  const share = size.lines / ADDED_LINES + size.cells / ADDED_CELLS + size.canvas / ADDED_CANVAS + size.marks / ADDED_MARKS
+  return share > 1 || size.bytes > ADDED_BYTES
 }
 
 export const isLong = (text: string): boolean => Buffer.byteLength(text) > LONG_BYTES || text.split("\n").length > LONG_LINES
