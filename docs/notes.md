@@ -67,7 +67,7 @@ What none of this stops:
   app. A remote connector's own app can still hold somebody's words more than an hour after its chat last read the note,
   when the chat no longer passes the note's restrictions on.
 - Its own instructions, skills and agent notes can too, and other instance owners can edit those.
-- A [custom app](apps.md) that is turned on can do whatever the person using it can.
+- A [custom app](apps.md) that is turned on can do whatever the person using it can, and can follow every chat they can open.
 
 ## Dictate a note
 

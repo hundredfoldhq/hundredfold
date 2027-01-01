@@ -82,5 +82,5 @@ export function everyReader(audience: Audience, locked: boolean): Reader[] {
 export const NOT_STOPPED = [
   "An agent that can read this note can repeat it elsewhere.",
   "What it reads can trick it into that: a web page, a file, another Todo, an old message in a connected app, or its own instructions, skills and notes, which other owners here can edit.",
-  "A custom app that is turned on can do whatever the person using it can.",
+  "A custom app that is turned on can do whatever the person using it can, and can follow every chat they can open.",
 ]
