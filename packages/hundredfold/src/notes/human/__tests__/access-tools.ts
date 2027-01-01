@@ -1,8 +1,9 @@
 import fs from "node:fs";
+import path from "node:path";
 import type { HundredfoldMcpTool } from "../../../mcp/toolkit.js";
 import { found } from "./access-asking.js";
 import { sourceFiles } from "./access-inventory.js";
-import { FIND, type Reader, type World } from "./access-planted.js";
+import { FIND, home, type Reader, type World } from "./access-planted.js";
 
 /**
  * Every agent tool, with what it is called with: the chat that holds the words, or its Todo, wherever one can be named. A
@@ -51,10 +52,8 @@ export const TOOLS: Readonly<Record<string, Arguments>> = {
   walk_board: none, walk_todo: todo, walk_decide: ({ ids }) => ({ id: ids.todo, verdict: "ready", action: "leave", reason: "neutral" }),
   walk_start: ({ ids }) => ({ id: ids.todo, reason: "neutral" }), walk_finish: () => ({ summary: "neutral", dispatchReason: "neutral" }),
   calendar_run_context: none, calendar_run_submit: () => ({ changes: [], summary: "neutral" }),
+  list_files: none, read_file: ({ ids }) => ({ path: path.relative(home, ids.filePath) }),
 };
-
-/** Not called, and why: the shared file store: a task of its own. */
-export const TOOLS_NOT_CALLED: ReadonlySet<string> = new Set(["list_files", "read_file"]);
 
 /**
  * The name of every tool of every `build…Tools` the source exports, each built with everything switched on: a builder
@@ -92,7 +91,7 @@ export function illFitting(world: World, tools: readonly HundredfoldMcpTool[]): 
 }
 
 /** The tools that hand a chat another's words, which are called about a chat of each note. */
-export const READING: ReadonlySet<string> = new Set(["read_session", "get_message_context", "search_messages", "search_sessions"]);
+export const READING: ReadonlySet<string> = new Set(["read_session", "get_message_context", "search_messages", "search_sessions", "read_file"]);
 
 /**
  * Every tool called by one chat, as its own tool server would, and what each answer or refusal held. `about` is the chat
@@ -106,7 +105,7 @@ export async function callTools(world: World, reader: Reader, belts: readonly Hu
     sessionCapability: identity.ensureSessionCapability(reader.sessionId!),
   };
   const out: Array<{ name: string; words: string[]; ids: string[] }> = [];
-  for (const tool of belts.filter((one) => !TOOLS_NOT_CALLED.has(one.name))) {
+  for (const tool of belts) {
     const args = TOOLS[tool.name]!(named);
     const answered = await tool.handler(args, context).then((result) => JSON.stringify(result), (error: Error) => error.message);
     out.push({ name: tool.name, ...found(world, answered ?? "", JSON.stringify(args)) });

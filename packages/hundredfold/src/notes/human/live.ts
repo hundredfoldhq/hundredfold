@@ -17,10 +17,14 @@
 import type { Database } from "better-sqlite3"
 import { logger } from "../../shared/logger.js"
 import { forkHelper, HelperHost, type StartHelper } from "./helper-host.js"
+import { purgeHistory, sweepHistory } from "./history-store.js"
 import { Guard } from "./live-guard.js"
-import { Note, nameOf, type Shared } from "./live-note.js"
+import { HistoryNote } from "./live-history.js"
+import { nameOf, type Note, type Shared } from "./live-note.js"
 import { noteExists } from "./live-store.js"
-import type { Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Refusal } from "./live-types.js"
+import type {
+  Applied, Arrival, Author, ChangeEntry, Listener, LiveNote, LiveNotes, Refusal, Returned, Undid, NotUndone, VersionEntry, WriteKind,
+} from "./live-types.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 
 export { copyContent } from "./live-copy.js"
@@ -33,6 +37,8 @@ const MAX_OPEN_BYTES = 64 * 1024 * 1024
 const RELIEVE_EVERY_MS = 10_000
 /** How long the helper runs with no note open. */
 const IDLE_MS = 10_000
+/** How often what is past its time is dropped from the histories. */
+const SWEEP_EVERY_MS = 24 * 60 * 60_000
 
 export interface LiveOptions {
   /** How the helper is started: by default the built one, as a process. */
@@ -46,11 +52,11 @@ class Hold implements LiveNote {
   private released = false
   private readonly off = new Set<() => void>()
 
-  constructor(private readonly held: Note) {
+  constructor(private readonly held: HistoryNote) {
     held.hold()
   }
 
-  private get note(): Note {
+  private get note(): HistoryNote {
     this.check()
     if (this.held.gone) throw new Error(`Note ${this.held.id} has been let go`)
     return this.held
@@ -84,9 +90,39 @@ class Hold implements LiveNote {
   read = async <T>(by: Author, work: NamedRead<T>, may: () => boolean): Promise<{ result: T } | { refused: Refusal }> =>
     this.note.read(by, work, may)
 
-  write = async <T>(by: Author, work: NamedWrite<T>, may: () => boolean): Promise<Applied & { result?: T }> => {
+  write = async <T>(by: Author, work: NamedWrite<T>, may: () => boolean, kind?: WriteKind):
+    Promise<Applied & { result?: T }> => {
     this.check()
-    return this.held.gone ? { refused: "gone" } : this.held.write(by, work, may)
+    return this.held.gone ? { refused: "gone" } : this.held.write(by, work, may, kind)
+  }
+
+  get document(): number {
+    return this.held.document
+  }
+
+  changes = (may: () => boolean, since: string): ChangeEntry[] | undefined => this.note.changes(may, since)
+
+  versions = (may: () => boolean, since: string): VersionEntry[] | undefined => this.note.versions(may, since)
+
+  unplaced = (by: Author, may: () => boolean): Returned[] | undefined => this.note.unplaced(by, may)
+
+  dismiss = (id: string, by: Author, may: () => boolean): boolean => this.note.dismiss(id, by, may)
+
+  undo = async (changeId: string, by: Author, may: () => boolean, since: string):
+    Promise<Undid | { refused: Refusal } | NotUndone | undefined> => {
+    this.check()
+    return this.held.gone ? { refused: "gone" } : this.held.undo(changeId, by, may, since)
+  }
+
+  restore = async (versionId: string, by: Author, may: () => boolean, since: string):
+    Promise<Undid | { refused: Refusal } | undefined> => {
+    this.check()
+    return this.held.gone ? { refused: "gone" } : this.held.restore(versionId, by, may, since)
+  }
+
+  cut = async (by: Author, give: (since: string) => void): Promise<{ since: string } | { refused: Refusal }> => {
+    this.check()
+    return this.held.gone ? { refused: "gone" } : this.held.cut(by, give)
   }
 
   recordFiles = async (by: Author): Promise<{ recorded: true } | { refused: Refusal }> => {
@@ -119,6 +155,31 @@ function roomBeside(notes: Note[], person: string, asked: Note): boolean {
   return beside + asked.bytes <= MAX_OPEN_BYTES
 }
 
+/** Sheds the quietest notes, no more often than a high heap can be collected. */
+function relief(notes: ReadonlyMap<string, Note>): () => void {
+  let relieved = -Infinity
+  return () => {
+    if (Date.now() - relieved < RELIEVE_EVERY_MS) return
+    relieved = Date.now()
+    shedQuietest([...notes.values()])
+  }
+}
+
+/** Drops what is past its time now and once a day from now, until the answer is called. */
+function sweeping(db: Database, log: (message: string) => void): () => void {
+  const sweep = (): void => {
+    try {
+      sweepHistory(db)
+    } catch (error) {
+      log(`Old note history could not be dropped: ${String(error)}`)
+    }
+  }
+  sweep()
+  const timer = setInterval(sweep, SWEEP_EVERY_MS)
+  timer.unref()
+  return () => clearInterval(timer)
+}
+
 /** As `changed`, whose failure is not the note's. */
 const telling = (changed: LiveOptions["changed"], log: (message: string) => void) => (noteId: string): void => {
   try {
@@ -129,11 +190,11 @@ const telling = (changed: LiveOptions["changed"], log: (message: string) => void
 }
 
 export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
-  const notes = new Map<string, Note>()
+  const notes = new Map<string, HistoryNote>()
   const log = (message: string): void => void logger.warn(message)
   const host = new HelperHost(options.helper ?? forkHelper(), log)
+  const stopSweeping = sweeping(db, log)
   let idle: NodeJS.Timeout | undefined
-  let relieved = -Infinity
   const shared: Shared = {
     db,
     host,
@@ -142,11 +203,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       for (const note of notes.values()) note.stop((by) => by !== undefined && nameOf(by) === person, "spent")
     },
     changed: telling(options.changed, log),
-    relieve() {
-      if (Date.now() - relieved < RELIEVE_EVERY_MS) return
-      relieved = Date.now()
-      shedQuietest([...notes.values()])
-    },
+    relieve: relief(notes),
     roomToOpen: (person, asked) => roomBeside([...notes.values()], person, asked),
     forget(noteId) {
       notes.delete(noteId)
@@ -162,17 +219,19 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       if (!note) {
         if (!noteExists(db, noteId)) throw new Error(`There is no note ${noteId}`)
         clearTimeout(idle)
-        note = new Note(shared, noteId)
+        note = new HistoryNote(shared, noteId)
         notes.set(noteId, note)
       }
       return new Hold(note)
     },
     discard(noteId) {
       notes.get(noteId)?.discard()
+      purgeHistory(db, noteId)
     },
     async close() {
       await Promise.all([...notes.values()].map((note) => note.close()))
       clearTimeout(idle)
+      stopSweeping()
       host.shutdown()
     },
   }

@@ -39,7 +39,7 @@ export interface LiveNotes {
   close(): Promise<void>
 }
 
-export interface LiveNote {
+export interface LiveNote extends LiveHistory {
   readonly id: string
 
   /* ── A page ─────────────────────────────────────────────────────────────── */
@@ -173,8 +173,8 @@ export interface Listener {
   unplaced?(items: readonly Unplaced[]): void
   /** The note has been discarded. Nothing more will be heard. */
   gone?(): void
-  /** An agent's save has changed the note and is committed, for a page to show that it was here. */
-  agentSaved?(agent: string | null): void
+  /** An agent's save has changed the note and is committed, for a page to show that it was here and in which blocks. */
+  agentSaved?(agent: string | null, blocks?: readonly string[]): void
   /**
    * The person of this connection, or the note, is past what it may ask of the helper, or the note is closed. Nothing
    * more is taken from this connection, which is to be closed.
@@ -206,6 +206,8 @@ export interface Aftermath {
 }
 
 export interface Unplaced {
+  /** What to dismiss it by, once it is stored. */
+  id?: string
   by: Author
   /** The block they were typed into, if that is known. */
   block: string | null
@@ -245,29 +247,47 @@ export interface Recorded {
   restores?: true
 }
 
-/* ── History (the second pull request) ────────────────────────────────────── */
+/* ── History ──────────────────────────────────────────────────────────────── */
 
 /**
- * Added to `LiveNote` by the history. `since` is the reader's, from when they were given access: they see no change
- * started and no version kept before it. The owner has none.
+ * The history of a note (FR-008, 017). `since` is the reader's, from when they were given access: they see no change
+ * started and no version kept before it, and one asked for by its id is answered as one that does not exist. It is always
+ * given: `historyFrom` (`access.ts`) says what it is, `FROM_THE_START` for the owner.
+ * `may` asks `access.ts` again, after whatever was waited for and before anything is stored or handed out.
  */
 export interface LiveHistory {
-  /** Newest last. Never a record: a record holds removed text. */
-  changes(since?: string): ChangeEntry[]
+  /** The changes, the oldest first; a change still being typed too. Never a record, which holds removed text. */
+  changes(may: () => boolean, since: string): ChangeEntry[] | undefined
   /**
-   * Waits for a sound tree, 2 seconds at most, and goes ahead either way, leaving a break alone. `may` asks `access.ts`
-   * again, after the wait and right before writing. Undefined for a change that is not there for this reader, that cannot
-   * be undone, or if `may` says no.
+   * Takes one change back, itself a change that can be taken back. Waits for a sound tree, 2 seconds at most, and goes
+   * ahead either way, leaving a break alone. Undefined for a change that is not there for this reader or cannot be
+   * undone. Refused as `NotUndone`, the note is untouched and a version is the way back.
    */
-  undo(changeId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | undefined>
-  versions(since?: string): VersionEntry[]
-  /** As `undo`. Keeps a version first. */
-  restore(versionId: string, by: Author, may: () => boolean, since?: string): Promise<Undid | undefined>
+  undo(changeId: string, by: Author, may: () => boolean, since: string):
+    Promise<Undid | { refused: Refusal } | NotUndone | undefined>
+  versions(may: () => boolean, since: string): VersionEntry[] | undefined
   /**
-   * Before somebody is given access: ends every change still being typed, keeps a version, and answers with the `since`
-   * to store for them, which is later than the start of every change made so far. The caller writes it in the same turn.
+   * Makes the note hold what the version held, as one change. Keeps a version first. Never refused for size. A note that
+   * cannot be opened has the version put in place of what is stored: there is then nothing to undo, and `document` goes up.
    */
-  cut(): string
+  restore(versionId: string, by: Author, may: () => boolean, since: string):
+    Promise<Undid | { refused: Refusal } | undefined>
+  /**
+   * Before somebody is given access, by `by`: ends every change still being typed, takes out formatting that marks
+   * nothing, keeps a version, and calls `give` with the `since` to store for them, which is later than the start of every
+   * change made so far. All in one turn of the note, so nothing comes between: `give` stores it before it returns.
+   * `busy`, `spent` or `closed`: `give` was not called, and nobody is to be given access. `closed` is a note that cannot
+   * be opened: it opens again by itself after a while, and restoring a version opens it at once.
+   */
+  cut(by: Author, give: (since: string) => void): Promise<{ since: string } | { refused: Refusal }>
+  /** Late words of this author's that could not be put anywhere, until they dismiss them. */
+  unplaced(by: Author, may: () => boolean): Returned[] | undefined
+  dismiss(id: string, by: Author, may: () => boolean): boolean
+  /**
+   * Goes up when a version is restored over a note that could not be opened. A page that has an older document cannot be
+   * merged with this one: it reloads before it writes.
+   */
+  readonly document: number
 }
 
 export interface ChangeEntry {
@@ -279,7 +299,22 @@ export interface ChangeEntry {
   endedAt: string | null
   kind: "edit" | "undo" | "restore" | "made"
   blocks: string[]
+  /** The undo that has taken this change back, null while the change is in effect, as after that undo is itself undone. */
   undoneBy: string | null
+  /** False where no record of it could be made, or this gateway cannot read the one there is. */
+  undoable: boolean
+  /** Where no record of it could be made: the version that holds the note as it was before what is missing. */
+  version: string | null
+}
+
+/**
+ * An undo that cannot be done, with the version that is the way back instead, null where there is none for this reader.
+ * `unrecorded`: it needs a record there is none of, and the version is the one kept before what is missing. `large`: it
+ * is more than can be taken back at once, and the version is the newest from before the change.
+ */
+export interface NotUndone {
+  refused: "unrecorded" | "large"
+  version: string | null
 }
 
 export interface VersionEntry {
@@ -287,9 +322,19 @@ export interface VersionEntry {
   at: string
 }
 
+export interface Returned {
+  id: string
+  /** The block they were typed into, if that is known. */
+  block: string | null
+  text: string
+  at: string
+}
+
 export interface Undid {
-  /** The change this made, which can itself be undone. */
-  changeId: string
+  /** The change this made, which can itself be undone. Null where nothing was left to take back, and none was made. */
+  changeId: string | null
   /** What could not be taken back. */
   left: Left[]
+  /** False where others' formatting or places may not be as they were before the change. */
+  exact: boolean
 }

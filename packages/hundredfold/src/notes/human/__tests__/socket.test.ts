@@ -132,6 +132,18 @@ describe("opening a note", () => {
     expect(wordsIn(await w.open(w.op, note))).toBe("first second")
   })
 
+  it("gives the note's document number, and lets in a page that has none yet or that one", async () => {
+    const note = await w.make(w.op)
+    // As a version restored over a note that could not be opened leaves it.
+    w.db.prepare("UPDATE human_notes SET doc_number = 3 WHERE id = ?").run(note)
+    for (const query of ["version=1", "version=1&document=3"]) {
+      const page = w.page(w.op, note, query)
+      await page.load()
+      expect(page.notices("hello")[0]!.document).toBe(3)
+    }
+    expect(await w.page(w.op, note, "version=1&document=0").closed).toBe(NOTE_CLOSE.newer)
+  })
+
   it("sends hello and then closes a page that speaks another version or holds another document", async () => {
     const note = await w.make(w.op)
     for (const query of ["version=2", "", "version=1&document=3"]) {
@@ -317,7 +329,7 @@ describe("an update that is not taken", () => {
 
 describe("words that arrive for a place somebody removed", () => {
   /** A page that has typed into a paragraph another has removed since, and has not heard of it. */
-  async function late(words: string): Promise<{ page: Page; typed: Uint8Array }> {
+  async function late(words: string): Promise<{ page: Page; typed: Uint8Array; note: string }> {
     const note = await w.make(w.op)
     w.share(note, w.mo, "edit")
     const mine = await w.open(w.op, note)
@@ -337,7 +349,7 @@ describe("words that arrive for a place somebody removed", () => {
       blocks.blocks(doc).delete(id)
     })
     await theirs.saved(1)
-    return { page: mine, typed: noteFrame(NOTE_FRAME.update, made[0]!) }
+    return { page: mine, typed: noteFrame(NOTE_FRAME.update, made[0]!), note }
   }
 
   const order = (page: Page): string[] => page.heard.map((one) => one.type).filter((type) => type === "unplaced" || type === "saved")
@@ -347,7 +359,23 @@ describe("words that arrive for a place somebody removed", () => {
     page.send(typed)
     await page.saved(1)
     expect(order(page)).toEqual(["unplaced", "saved"])
-    expect(page.notices("unplaced")[0]!.items).toEqual([{ id: expect.any(String), block: null, text: "nowhere-to-go" }])
+    expect(page.notices("unplaced")[0]!.items).toEqual([{ id: expect.any(String), block: expect.any(String), text: "nowhere-to-go" }])
+  })
+
+  it("are kept, and told again at each opening of theirs and to nobody else, until dismissed", async () => {
+    const { page, typed, note } = await late("waits-to-be-put-somewhere")
+    // Gone before it can have heard anything of it.
+    page.send(typed)
+    page.close()
+    await page.closed
+    const found = (): unknown[] => w.db.prepare("SELECT id FROM human_note_unplaced WHERE note_id = ?").pluck().all(note)
+    await expect.poll(() => found().length, { timeout: 10_000 }).toBe(1)
+    const again = await w.open(w.op, note)
+    expect(again.heard.map((one) => one.type)).toEqual(["hello", "here", "unplaced", "sync:0", "sync:1"])
+    expect(again.notices("unplaced")[0]!.items).toEqual([{ id: found()[0], block: expect.any(String), text: "waits-to-be-put-somewhere" }])
+    const theirs = await w.open(w.mo, note)
+    expect(theirs.notices("unplaced")).toEqual([])
+    expect(theirs.bytes()).not.toContain("waits-to-be-put-somewhere")
   })
 
   it("are told even while the gateway is closing that page", async () => {
@@ -371,7 +399,7 @@ describe("who is here, and the limits", () => {
     await held.write({ agent: "alice", sessionId: "session-1" }, add, () => true)
     held.release()
     await page.until(() => wordsIn(page) === "from the agent")
-    const agent = { who: { id: "agent:alice", name: "alice", kind: "agent" } }
+    const agent = { who: { id: "agent:alice", name: "alice", kind: "agent" }, blocks: [expect.any(String)] }
     await page.until(() => page.notices("here").at(-1)!.people.length === 2)
     expect(page.notices("here").at(-1)!.people).toContainEqual(agent)
     await page.until(() => page.notices("here").at(-1)!.people.length === 1, 8_000)

@@ -7,12 +7,12 @@ import { buildWorld, home, MARKED, WORDS, type Reader, type World } from "./acce
 import { ask, asksForHidden, bodyFor, changed, complaint, found, inTurns, kept, reads, state, writes, type Answer, type Method, type Question } from "./access-asking.js";
 import { DECISIONS, PATTERNS } from "./access-decisions.js";
 import { inventory, sourceFiles } from "./access-inventory.js";
-import { canonical, CHAT_WRITES, EVENTS_NOT_DRIVEN, EVENTS_SENT_LATE, LISTED_TWICE, NOT_REACHED, NOT_WRITTEN, ROUTES } from "./access-routes.js";
+import { canonical, EVENTS_NOT_DRIVEN, EVENTS_SENT_LATE, LISTED_TWICE, NOT_REACHED, NOT_WRITTEN, ROUTES } from "./access-routes.js";
 import { connect, noteComplaints, socketComplaints } from "./access-sockets.js";
 import type { StartHelper } from "../helper-host.js";
 import { ENDS, handOnSites } from "./access-calls.js";
 import { HAND_ON_CALLS } from "./access-hand-ons.js";
-import { callTools, everyToolBuilt, illFitting, READING, TOOLS, TOOLS_NOT_CALLED } from "./access-tools.js";
+import { callTools, everyToolBuilt, illFitting, READING, TOOLS } from "./access-tools.js";
 
 /**
  * SC-009 (specs/025-notes-canvas, T070): every route, live connection and agent tool the gateway has, asked by every kind of
@@ -22,8 +22,7 @@ import { callTools, everyToolBuilt, illFitting, READING, TOOLS, TOOLS_NOT_CALLED
  *
  * The normal run reads every route as the readers most likely to be let in by mistake, writes to every route as another
  * owner, and as the rest sends the writes that name what is kept from them. `HUNDREDFOLD_ACCESS_FULL=1` asks everything as
- * every reader, about every chat that holds the words. A chat's writes are asked on the paths listed in `CHAT_WRITES`, in
- * either run.
+ * every reader, about every chat that holds the words. A chat sends the writes on every route, as a person does.
  *
  * What it cannot see: a path assembled without any part of it being written where a path is compared, one judged inside a
  * function that is handed it under another name and only answers yes or no, one cut up by a helper of its own or kept on an
@@ -32,8 +31,7 @@ import { callTools, everyToolBuilt, illFitting, READING, TOOLS, TOOLS_NOT_CALLED
  * written where none belongs, or which of two refusals a person's own agent is given about a Todo's chat;
  * what a route does for a body or a query it was not given; what an engine, a connector or a phone is sent; the remote
  * connector's own door, which needs a signed assertion; anything on disk, which a chat with a shell reads; what is logged
- * while a real engine runs a turn; a write not listed in `CHAT_WRITES`, which is not asked as a chat; and the routes
- * `access-routes.ts` lists as not asked.
+ * while a real engine runs a turn; and the routes `access-routes.ts` lists as not asked.
  */
 
 // Copying a session forks the engine's transcript, which no test session has.
@@ -200,8 +198,7 @@ describe("a private note, asked for on a real gateway", () => {
     for (const reader of readers.filter((one) => !one.may)) {
       const stillSees = async (): Promise<number> => (await world.ask("GET", "/api/sessions", reader.headers)).status;
       const before = await stillSees();
-      const paths = reader.sessionId ? asked.filter((route) => CHAT_WRITES.has(route)) : asked;
-      const questions = paths.filter((route) => !(route in NOT_WRITTEN)).flatMap((route) => writes(world, route, FULL))
+      const questions = asked.filter((route) => !(route in NOT_WRITTEN)).flatMap((route) => writes(world, route, FULL))
         .filter((question) => FULL || reader.name === WRITES_EVERYTHING || question.missing)
         // What is written to a chat they may read changes it, as it should: only what names what is kept from them, or nothing.
         .filter((question) => !question.missing || asksForHidden(world, reader, question));
@@ -234,10 +231,10 @@ describe("a private note, asked for on a real gateway", () => {
     ];
     const remote = (await import("../../../gateway/remote-mcp/profile.js")).buildRemoteMcpTools(true, undefined, true);
     // A tool nobody has said how to call fails here, whichever belt it is on.
-    expect([...belts, ...remote].map((tool) => tool.name).filter((name) => !(name in TOOLS) && !TOOLS_NOT_CALLED.has(name))).toEqual([]);
+    expect([...belts, ...remote].map((tool) => tool.name).filter((name) => !(name in TOOLS))).toEqual([]);
     // So does one on a belt that is not called here: the belts above are picked by hand, and the builders read from the source.
     const called = new Set(belts.map((tool) => tool.name));
-    expect((await everyToolBuilt()).filter((name) => !called.has(name) && !TOOLS_NOT_CALLED.has(name))).toEqual([]);
+    expect((await everyToolBuilt()).filter((name) => !called.has(name))).toEqual([]);
     expect(illFitting(world, belts)).toEqual([]);
 
     const complaints: string[] = [];
@@ -497,7 +494,7 @@ describe("a private note, asked for on a real gateway", () => {
     const written = fs.readdirSync(logs).map((name) => fs.readFileSync(path.join(logs, name), "utf8")).join("\n");
     // It is the log of this run, or finding nothing in it says nothing.
     expect(written).toContain(world.marked.read);
-    const names = new RegExp(`${WORDS.fileName}(-\\d+)?\\.txt`, "g");
+    const names = new RegExp(`(${WORDS.fileName}|${WORDS.givenName})(-\\d+)?\\.txt`, "g");
     const said = [written, ...answered].join("\n").replace(names, "a file").split("\n")
       .flatMap((line) => Object.values(WORDS).filter((word) => line.includes(word)).map((word) => `${word}: ${line.slice(0, 200)}`));
     expect([...new Set(said)]).toEqual([]);

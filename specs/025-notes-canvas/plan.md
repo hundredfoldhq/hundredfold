@@ -242,8 +242,27 @@ or mind map lists it, a mind map's node while another hangs under it. What stays
 it with. If the change took such a thing out again itself, others' words in it come back, and the thing with them. A colour or a width alone goes with its row. A
 frame takes in what lies inside it by itself, so it is no reason to keep anything: what goes is taken off its list.
 
-A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.
-A person's change closes only once the tree is sound, or after the repair.
+A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. Somebody who types for hours never
+has 5 quiet minutes, and one undo would then take out all of it, so a change also ends after 30 minutes, at the next pause
+of 3 seconds, and at once when its records pass 8 MB, about 30,000 keys, which is undone in a second or so of processor
+time. An agent's save is always one change. A person's change closes only once the tree is sound, or after the repair.
+Giving access ends it too, after 2 seconds of waiting for a sound tree at most, and it ends before the gateway has the
+helper let the note go or stops, as the tree stands then.
+
+**What is kept, and when** (data-model.md "History"). The gateway decides when a change ends and writes its records; the
+helper makes them. Writing the whole record of an open change with every update would cost more with every key, so each
+update leaves a small record of its own, in its transaction, and the whole record replaces them when the change ends. Words
+and record are in the database together or neither is, and a stop in the middle of a change costs that change its exact
+undo, never a word.
+
+The helper is given at load only what late words read of the records kept, not the words in them: 90 days of whole records
+of a busy note could be more than a gateway has memory for, and every restart would read them again. An undo brings the
+records it needs with its own message. If they are more than one message may take, it is refused as `large` before it is
+sent, and the page points to the versions, as it does when an undo or a restore runs past the helper's time.
+
+Where no record of something can be made, it is accepted all the same: its change cannot be undone, a version of the note
+as it was before is kept from the stored bytes, and no undo goes past the gap, as it could only guess what became of the
+words.
 
 What follows about copies matters only for the second way.
 

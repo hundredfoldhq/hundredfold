@@ -15,14 +15,14 @@ export interface Present {
 
 interface Open {
   pages: Set<Present>
-  agents: Map<string, { who: NotePresence["who"]; leaves: NodeJS.Timeout }>
+  agents: Map<string, NotePresence & { leaves: NodeJS.Timeout }>
 }
 
 const has = (open: Open, id: string): boolean => [...open.pages].some((page) => page.who.id === id)
 
 function people(open: Open): NotePresence[] {
-  const byId = new Map([...open.pages].map((page) => [page.who.id, page.who]))
-  return [...byId.values(), ...[...open.agents.values()].map((agent) => agent.who)].map((who) => ({ who }))
+  const byId = new Map([...open.pages].map((page) => [page.who.id, { who: page.who }]))
+  return [...byId.values(), ...[...open.agents.values()].map(({ who, blocks }) => ({ who, ...(blocks && { blocks }) }))]
 }
 
 function tellAll(open: Open): void {
@@ -51,19 +51,18 @@ export class Presence {
   }
 
   /** Nobody is told of a note nobody has open. */
-  agent(noteId: string, name: string): void {
+  agent(noteId: string, name: string, blocks?: readonly string[]): void {
     const open = this.notes.get(noteId)
     if (!open) return
     const id = `agent:${name}`
-    const known = open.agents.get(id)
-    clearTimeout(known?.leaves)
+    clearTimeout(open.agents.get(id)?.leaves)
     const leaves = setTimeout(() => {
       open.agents.delete(id)
       tellAll(open)
     }, AGENT_HERE_MS)
     leaves.unref()
-    open.agents.set(id, { who: { id, name, kind: "agent" }, leaves })
-    if (!known) tellAll(open)
+    open.agents.set(id, { who: { id, name, kind: "agent" }, leaves, ...(blocks?.length && { blocks: [...blocks] }) })
+    tellAll(open)
   }
 
   private forget(noteId: string, open: Open): void {

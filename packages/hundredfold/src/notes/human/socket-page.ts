@@ -6,7 +6,6 @@
  * Nothing of the note is sent before `access.ts` has been asked again, and a close the gateway makes commits what it had
  * accepted and says so first.
  */
-import { randomUUID } from "node:crypto"
 import type { WebSocket } from "ws"
 import {
   NOTE_CLOSE, NOTE_FRAME, NOTE_PROTOCOL_VERSION, NOTE_QUERY, noticeFrame, readNoteFrame, type NoteNotice,
@@ -92,7 +91,7 @@ export class NotePage implements Present {
     unplaced: (items) => this.handBack(items),
     gone: () => void this.finish({ close: NOTE_CLOSE.denied }),
     stopped: (why) => void this.finish(ENDS[why]!),
-    agentSaved: (agent) => this.gateway.presence.agent(this.noteId, agent ?? "An agent"),
+    agentSaved: (agent, blocks) => this.gateway.presence.agent(this.noteId, agent ?? "An agent", blocks),
   }
 
   constructor(
@@ -112,23 +111,28 @@ export class NotePage implements Present {
     return standingOf(this.gateway, this.asker, this.noteId)
   }
 
-  /** Lets the page in, in the order the wire file gives: `hello`, `here`, then the gateway's sync step 1. */
+  /**
+   * Lets the page in, in the order the wire file gives: `hello`, `here`, the words still waiting to be put somewhere,
+   * then the gateway's sync step 1.
+   */
   open(query: URLSearchParams): void {
     const standing = this.standing()
     if ("close" in standing) return void this.finish(standing)
     if (!this.gateway.hasRoom(standing.writer, this.noteId)) return void this.finish({ close: NOTE_CLOSE.spent })
     this.edit = standing.edit
     this.who = { id: standing.writer, name: this.gateway.nameOf(standing.writer), kind: "person" }
-    // The note's stored document is not yet ever replaced, so its number is 0.
-    this.tell({ type: "hello", version: NOTE_PROTOCOL_VERSION, document: 0, you: this.who.id, edit: this.edit })
-    const document = query.get(NOTE_QUERY.document) ?? "0"
-    if (query.get(NOTE_QUERY.version) !== String(NOTE_PROTOCOL_VERSION) || document !== "0") {
+    this.note = this.gateway.notes().open(this.noteId)
+    const { document } = this.note
+    this.tell({ type: "hello", version: NOTE_PROTOCOL_VERSION, document, you: this.who.id, edit: this.edit })
+    // A page that has not had the document names none.
+    const had = query.get(NOTE_QUERY.document)
+    if (query.get(NOTE_QUERY.version) !== String(NOTE_PROTOCOL_VERSION) || (had !== null && had !== String(document))) {
       return void this.finish({ close: NOTE_CLOSE.newer })
     }
-    this.note = this.gateway.notes().open(this.noteId)
     // Listening before the document is asked for, so that nothing that happens meanwhile is missed.
     this.off = this.note.listen(this.listener, this.by)
     this.gateway.presence.join(this)
+    this.handBack(this.note.unplaced(this.by, () => !("close" in this.standing())) ?? [])
     void this.askWhatPageHas()
   }
 
@@ -230,12 +234,14 @@ export class NotePage implements Present {
    * Words of theirs that could be put nowhere. The page offers nothing of a saved update by itself, so they are told
    * ahead of the `saved` that covers them, while closing too, or that `saved` is not said.
    */
-  private handBack(items: readonly Unplaced[]): void {
+  private handBack(items: readonly Pick<Unplaced, "id" | "block" | "text">[]): void {
+    if (!items.length) return
     if ("close" in this.standing()) {
       this.untold = true
       return void this.check()
     }
-    this.tell({ type: "unplaced", items: items.map(({ block, text }) => ({ id: randomUUID(), block, text })) })
+    // Each has the id it is stored under, by which the person dismisses it.
+    this.tell({ type: "unplaced", items: items.map(({ id, block, text }) => ({ id: id!, block, text })) })
   }
 
   here(people: NotePresence[]): void {

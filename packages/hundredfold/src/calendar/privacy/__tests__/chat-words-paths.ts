@@ -152,7 +152,7 @@ export const BOARD_QUESTION_USES: Readonly<Record<string, { uses: number; why: s
   "calendar/privacy/calendar-replies.ts": { uses: 3, why: "whether a Todo is private, and the previews' boards" },
   "calendar/privacy/detect.ts": { uses: 3, why: "the board answers themselves; notesCarried sits beside them" },
   "calendar/privacy/feed.ts": { uses: 3, why: "the boards of a frame, with the chat's notes beside them; the boards a change is told for" },
-  "calendar/privacy/file-access.ts": { uses: 3, why: "which chats a file is in is asked of their boards; their notes are not asked yet (tasks.md T016)" },
+  "calendar/privacy/file-access.ts": { uses: 1, why: "what the chats a file is in carry, which is what a file in them carries" },
   "calendar/privacy/mark-readers.ts": { uses: 1, why: "which boards a scheduled dispatch may write to: a write, which a note does not limit" },
   "calendar/privacy/notice.ts": { uses: 3, why: "the board notice, with the note's beside it; a start that names Todos" },
   "calendar/privacy/readable.ts": { uses: 11, why: "`active` and `anyMarked` themselves, Todos, boards and lists of Todos" },
