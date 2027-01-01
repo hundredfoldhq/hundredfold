@@ -5,6 +5,7 @@
  * The helper takes messages one at a time in the order they were sent and answers each, so the oldest unanswered one is
  * what it was doing if it ends. Every note the gateway speaks of has been given to it with `load` first.
  */
+import type { Left } from "./change-types.js"
 import type { SearchText } from "./live-words.js"
 import type { Author, Refusal, Unplaced } from "./live-types.js"
 import type { Break } from "./repair.js"
@@ -19,6 +20,26 @@ export const CPU_ALLOWANCE_MS = 8_000
 /** What the helper's heap may grow to. */
 export const HEAP_LIMIT_MB = 1024
 
+/** A record and its trace, packed (`record-codec.ts`). */
+export interface Kept {
+  record: Uint8Array
+  trace: Uint8Array
+  /** The record's bytes unpacked. */
+  size: number
+  blocks: string[]
+  /** It holds something to list and undo. */
+  shown: boolean
+}
+
+/** What late words read of one change that is over. */
+export interface Traced {
+  trace: Uint8Array
+  /** Nobody for the gateway's own mending. */
+  by: Author | undefined
+  /** An undo or a restore. */
+  restores?: true
+}
+
 /** Work by name, with its data. */
 export interface Named {
   name: string
@@ -26,13 +47,20 @@ export interface Named {
 }
 
 export type ToHelper = { note: string } & (
-  /** The note's stored parts, oldest first, then what was accepted and is not written yet. */
-  | { kind: "load"; parts: Uint8Array[]; words: boolean }
+  /**
+   * The note's stored parts, oldest first, then what was accepted and is not written yet; and the traces of the changes
+   * kept, oldest first.
+   */
+  | { kind: "load"; parts: Uint8Array[]; traces: Traced[]; words: boolean }
   | { kind: "sync"; stateVector?: Uint8Array }
+  /** A kept version with the marks that mark nothing taken out, to be stored. Needs no note loaded. */
+  | { kind: "clean"; state: Uint8Array; parts?: number[] }
   | {
     kind: "apply"
     update: Uint8Array
     by: Author
+    /** The change still being typed that it is part of. */
+    change: string
     oneAction: boolean
     /** How many writers this update may add. */
     room: number
@@ -43,8 +71,22 @@ export type ToHelper = { note: string } & (
   | { kind: "save"; by: Author; work: Named; heavy: boolean; words: boolean }
   | { kind: "read"; work: Named }
   | { kind: "repair"; breaks: Break[]; words: boolean }
-  /** The whole document, for folding into the database. */
-  | { kind: "version" }
+  /** These changes are over: the record of each, of all of it. */
+  | { kind: "close"; changes: string[] }
+  /**
+   * Takes a change back: its records, the newest first, and every other record made since the first of them, the oldest
+   * first. `earlier` is the traces of those made before.
+   */
+  | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; earlier: Uint8Array[]; words: boolean }
+  /** Makes the note hold what a kept version held. */
+  | { kind: "restore"; by: Author; state: Uint8Array; parts?: number[]; words: boolean }
+  /** Takes out formatting that marks nothing. */
+  | { kind: "tidy" }
+  /**
+   * The whole document, for folding into the database. `keep`: compressed, to be kept as a version. `mend`: of a copy
+   * with its tree mended, if it is broken.
+   */
+  | { kind: "version"; keep?: boolean; mend?: boolean }
   | { kind: "words" }
   | { kind: "drop" }
 )
@@ -67,6 +109,8 @@ export interface Part {
   made: Uint8Array[]
   /** What is reported in its place if it cannot be committed. */
   otherwise?: Unplaced[]
+  /** Its record, if it is kept out of the history and has one of its own. */
+  history?: Kept
 }
 
 export interface AppliedUpdate extends Seen {
@@ -77,6 +121,10 @@ export interface AppliedUpdate extends Seen {
   unplaced: Unplaced[]
   /** How many writers the update added. */
   writers: number
+  /** What this update did, for the change it is part of. `UNRECORDED` where no record of it could be made. */
+  history?: Kept
+  /** As `history`, without what was found out about late words: kept instead if their writes cannot be committed. */
+  plain?: Kept | null
 }
 
 export interface Results {
@@ -87,10 +135,21 @@ export interface Results {
    * note is to be loaded again.
    */
   apply: AppliedUpdate | { waits: true; lacks: [number, number][] } | { refused: Refusal; dropped?: boolean }
-  save: (Seen & { made: Uint8Array[]; result: unknown }) | { refused: Refusal } | { threw: unknown }
+  save: (Seen & { made: Uint8Array[]; result: unknown; history?: Kept }) | { refused: Refusal } | { threw: unknown }
   read: (Seen & { result: unknown }) | { threw: unknown }
-  repair: Seen & { made: Uint8Array[] }
-  version: Seen & { state?: Uint8Array }
+  repair: Seen & { made: Uint8Array[]; history?: Kept }
+  /** By the id of each change that could be read. */
+  close: { records: [string, Kept][] }
+  clean: { state: Uint8Array }
+  /**
+   * `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be;
+   * `gap`: one made since could not.
+   */
+  undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
+  restore: (Seen & { made: Uint8Array[]; history?: Kept }) | { refused: Refusal }
+  tidy: Seen & { made: Uint8Array[] }
+  /** `files`: the sources of the files it holds, where it is to be kept. */
+  version: Seen & { state?: Uint8Array; files?: string[] }
   words: Seen
   drop: object
 }

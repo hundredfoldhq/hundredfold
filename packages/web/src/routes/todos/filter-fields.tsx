@@ -114,7 +114,7 @@ function sprintSpec(sprints: SprintWire[] | undefined): FieldSpec {
     field: "sprint", label: "Sprint", plural: "sprints",
     choices: [
       { value: "active", label: "Active sprint" },
-      { value: "none", label: "Backlog (no sprint)" },
+      { value: "none", label: "No sprint" },
       ...open.map((s) => ({ value: s.id, label: s.name, hint: s.status })),
       ...closed.map((s) => ({ value: s.id, label: s.name, group: "Closed" })),
     ],

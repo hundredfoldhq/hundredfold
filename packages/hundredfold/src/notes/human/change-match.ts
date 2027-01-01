@@ -216,21 +216,26 @@ const join: Shape = ({ blocks, cuts, tails, removed, churned, parents }) => {
 }
 
 /**
- * What the editor takes as a shortcut at the start of a paragraph to make a list item of it, by the kind of item:
- * the pattern of 0.22.4 in `affine-block-list/src/markdown.ts`. The fence below is from
- * `affine-block-code/src/markdown.ts`. Check both again when the editor is upgraded, and its shortcuts for a
- * heading or a quote on a list item, which drop the item's text and so copy nothing. The space that sets a
+ * What the editor takes as a shortcut at the start of a block to make another of it, by the flavour typed in and
+ * the kind made: the patterns of 0.22.4 in `affine-block-list/src/markdown.ts` and, for a list item made a
+ * heading or a quote, `affine-block-paragraph/src/markdown.ts`. The fence below is from
+ * `affine-block-code/src/markdown.ts`. Check them all again when the editor is upgraded. The space that sets a
  * shortcut off is in the text that goes, or not, as the update took it.
  */
-const SHORTCUTS: [kind: string, typed: RegExp][] = [
-  ["affine:list numbered", /^\d+\.\s?$/],
-  ["affine:list bulleted", /^[-*]\s?$/],
-  ["affine:list todo", /^\[[ x]?\]\s?$/],
+const SHORTCUTS: [from: string, kind: string, typed: RegExp][] = [
+  ["affine:paragraph", "affine:list numbered", /^\d+\.\s?$/],
+  ["affine:paragraph", "affine:list bulleted", /^[-*]\s?$/],
+  ["affine:paragraph", "affine:list todo", /^\[[ x]?\]\s?$/],
+  ...[1, 2, 3, 4, 5, 6].map(
+    (level): [string, string, RegExp] => ["affine:list", `affine:paragraph h${level}`, new RegExp(`^#{${level}}\\s?$`)],
+  ),
+  ["affine:list", "affine:paragraph quote", /^>\s?$/],
 ]
 
 const shortcut = (gone: Block, came: Block, start: string): boolean =>
-  prop(gone, "sys:flavour") === "affine:paragraph" &&
-  SHORTCUTS.some(([kind, typed]) => kindOf(came) === kind && typed.test(start))
+  SHORTCUTS.some(
+    ([from, kind, typed]) => prop(gone, "sys:flavour") === from && kindOf(came) === kind && typed.test(start),
+  )
 
 /** As much of a text as is read for a typed shortcut, which covers a list number of ten digits. */
 const TYPED = 12
@@ -239,7 +244,7 @@ const TYPED = 12
 const leftOf = (text: string): string[] => [
   text,
   ...Array.from({ length: Math.min(text.length, TYPED) }, (_, i) => i + 1)
-    .filter((at) => SHORTCUTS.some(([, typed]) => typed.test(text.slice(0, at))))
+    .filter((at) => SHORTCUTS.some(([, , typed]) => typed.test(text.slice(0, at))))
     .map((at) => text.slice(at)),
 ]
 

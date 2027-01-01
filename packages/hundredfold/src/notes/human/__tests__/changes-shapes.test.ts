@@ -97,14 +97,17 @@ function listShortcut(store: Store, id: string, prefix: string): void {
 }
 
 /** The heading shortcut on a list item: the other way round, the old block goes first. */
-function headingShortcut(store: Store, id: string, prefix: string): void {
+function headingShortcut(store: Store, id: string, prefix: string, made?: "h2"): void {
   const model = block(store, id)
   const parent = above(store, id)
   const index = at(store, id)
   model.text!.insert(" ", prefix.length)
   model.text!.delete(0, prefix.length + 1)
+  const text = model.text!.clone()
+  const children = [...model.children]
   store.deleteBlock(model, { deleteChildren: false })
-  store.addBlock("affine:paragraph", { id: "n", type: "h1", text: model.text!.clone() }, parent, index)
+  const type = made ?? (prefix === ">" ? "quote" : (`h${prefix.length}` as "h1"))
+  store.addBlock("affine:paragraph", { id: "n", type, text, children }, parent, index)
 }
 
 /** The code block shortcut: a code block, then a paragraph with what followed the prefix. */
@@ -214,6 +217,22 @@ const SHAPES: Shape[] = [
     missed: { a: "1.rest" },
   },
   {
+    does: "a heading shortcut typed at the start of a list item",
+    seed: [add("a", "##rest", 0, "affine:list")],
+    action: (store) => headingShortcut(store, "a", "##"),
+    copy: { id: "n", at: 0, length: 4 },
+    followed: { a: "##" },
+    missed: { a: "##rest" },
+  },
+  {
+    does: "a quote shortcut typed at the start of a list item with one under it",
+    seed: [add("a", ">rest", 0, "affine:list"), add("a1", "under", 0, "affine:list", "a")],
+    action: (store) => headingShortcut(store, "a", ">"),
+    copy: { id: "n", at: 0, length: 4 },
+    followed: { a: ">", a1: "under" },
+    missed: { a: ">rest", a1: "under" },
+  },
+  {
     does: "a code block shortcut with text after it",
     seed: [add("a", "```tsconst x")],
     action: (store) => codeShortcut(store, "a", "```ts"),
@@ -289,17 +308,23 @@ describe("the editor's shapes", () => {
     expect(undone(two, { then: true }).texts).toEqual({ a: "one two", m: "four", b: "three four" })
   })
 
-  // This pins the editor's present behaviour in 0.22.4, which is a bug: it takes the block out before it copies
-  // its text, so the words are lost and there is nothing to follow. `headingShortcut` repeats those steps by hand,
-  // so mending the editor does not fail this: whoever mends it changes both, and gives the shortcut its own entry
-  // in `change-match.ts`.
-  it("pins the editor as it is: a heading shortcut on a list item leaves no words to follow", () => {
-    on([add("a", "#rest", 0, "affine:list")], {}, ({ world, agent }) => {
-      const record = act(world, agent, (store) => headingShortcut(store, "a", "#"))
-      expect(texts(world)).toEqual({ n: "" })
-      expect(undoChange(world.server, record, [], {}).left).toEqual([])
-      expect(texts(world)).toEqual({ a: "#rest" })
-    })
+  const listItem = (prefix: string, made?: "h2"): Shape => ({
+    does: `"${prefix}" typed on a list item`,
+    seed: [add("a", `${prefix}rest`, 0, "affine:list")],
+    action: (store) => headingShortcut(store, "a", prefix, made),
+    copy: { id: "n", at: 0, length: 4 },
+    followed: { a: prefix },
+    missed: { a: `${prefix}rest` },
+  })
+
+  it.each([1, 2, 3, 4, 5, 6])("follows a list item into a heading of level %i", (level) => {
+    const shape = listItem("#".repeat(level))
+    expect(undone(shape, { then: true }).texts).toMatchObject(shape.followed)
+  })
+
+  it("takes no copy where the heading made is not the one the typed signs ask for", () => {
+    const shape = listItem("#", "h2")
+    expect(undone(shape, { then: true }).texts).toMatchObject(shape.missed)
   })
 
   it.each([

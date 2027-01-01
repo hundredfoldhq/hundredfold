@@ -47,7 +47,7 @@ import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
 import { useTodosTabOpener } from './use-todos-tab-opener'
 import { useTodoBoardTabOpener } from './use-todo-board-tab-opener'
 import { useSubagentTabOpener } from './use-subagent-tab-opener'
-import { useForgetClosedBoardTabs } from './use-forget-closed-board-tabs'
+import { useForgetClosedTabs } from './use-forget-closed-tabs'
 import { openRouteTab, withTabState, type RouteTab } from './route-tab'
 import { forgetNewChatDraft } from '@/components/chat/use-chat-draft'
 import { capWindowWidth, savedSidebarWidth } from '../sidebar-width-store'
@@ -561,7 +561,7 @@ export function useSplitWorkingSet(
    * what the pane falls back to. */
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
   const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
-  useForgetClosedBoardTabs(layout)
+  useForgetClosedTabs(layout)
   /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
   const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
   const { noteClosed, reopenClosed } = useClosedTabControls(shown, project, setLayout)

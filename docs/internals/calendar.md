@@ -718,7 +718,10 @@ The rest has no Undo there. Put it right like this:
 
 **Scheduler runs**, in the same place, has each run with what set it off, what it cost, what it changed and why, what it
 decided against and what was not applied. Skipped checks are listed too. A run's reasons are hidden from anyone who cannot
-read everything the run was shown, and the app says so.
+read everything the run was shown, or that an earlier run whose reasons it was given was shown, and the app says so.
+Access is checked when you read: a board you have lost since, or one made private since, hides the reasons again. A run
+from before Hundredfold recorded what it was shown has its reasons hidden from board members, and from everyone else
+while a board is private.
 
 ### Undo a run
 
@@ -806,6 +809,9 @@ What the read does change is who may read the agent. It is marked with the priva
 - What it messages, delegates to or spawns carries the marks on, so those sessions are read by the same people.
 - A scheduled dispatch starts nothing once the held session (a scheduler run, a member's chat) that armed it could no longer write to the Todo's board. One an ordinary session armed starts as scheduled, whatever it has read since.
 - Who may read a Todo, a Google event, a private board or a member's calendar is as it was.
+
+A scheduler run's reasons and summary can name any Todo the run looked at. An agent shown them is marked with the private
+boards those Todos are on at the time it reads, including a board made private since the run.
 
 #### Private words
 
@@ -1388,7 +1394,8 @@ run carried. If it read a Todo on a private board, sessions that are not on that
 appointments in Google, or give the block a neutral title such as "Appointment".
 
 **Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule
-fields, whoever's calendar it is on.
+fields, whoever's calendar it is on. Its history says when the scheduler changed its estimate but not why, since a reason
+can name other Todos: the reason is in [the run's record](#what-each-run-did).
 
 **What a run is shown.** A run's session gets the titles, times, deadlines and estimates of the open Todos on your
 calendar, including those on private boards you are on, and the titles of your busy blocks. It also gets your schedules,

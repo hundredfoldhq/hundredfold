@@ -56,13 +56,13 @@ Nothing shows a note until this stage is reviewed.
       after an hour.
 - [ ] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
       note can read (FR-032).
-- [ ] T016 FR-032 for files and for what a chat writes, with the access test (T070).
+- [x] T016 FR-032 for files and for what a chat writes, with the access test (T070).
 
 ## Stage 3: the live document (US2; FR-007, 008, 009, 012, 017, 019, 021)
 
 - [x] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
       Runs the tree repair and applies undos as in P4 and P5; a read, a save, a version and a fold wait for a sound tree.
-- [ ] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
+- [x] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
       person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
       made since, the change still being typed included, and closes a person's change only once the tree is sound (P5).
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
@@ -178,9 +178,8 @@ Nothing shows a note until this stage is reviewed.
       them: after the ``` habit a code block stands where the paragraph was and a new paragraph after it holds the rest; a
       paste of several blocks at the cursor moves the text after the cursor to the end of the last block pasted (it adds
       its blocks after a wait, so it may arrive as two updates, which only misses the copy).
-      Also from T001: `# ` or `> ` on a list item keeps its words since the patch for it. Still owed: give `change-match.ts`
-      the shortcut, and change the test that pins the old behaviour (`changes-shapes.test.ts`), which repeats the editor's
-      steps by hand and so does not fail by itself.
+      Also from T001: `# ` or `> ` on a list item keeps its words since the patch for it, and the recorder follows them
+      (`change-match.ts`). The page's browser test holds this shape with the others.
       The editor's store does not notice a block that is
       removed and put back in one update, so the page reloads that block.
       Before the page applies what arrives, it keeps the text of blocks changed here that the gateway has not confirmed. If
@@ -191,6 +190,9 @@ Nothing shows a note until this stage is reviewed.
       the note page"): the list item that lost its text, words being typed with an input method, table words in copied
       plain text, Undo and Redo as buttons and `pnpm dev`. The page offers back what the editor's `onUnplaced` hands it:
       a word that was being typed when its block was removed or turned into another, or the note locked.
+      Mend before the page is used: an undo or redo that makes or removes a block (Enter, then Ctrl+Z) leaves no caret until
+      a click, so the next letters typed go nowhere. The caret goes to where the change was, as it does for text. Test with
+      real keys: Enter, Ctrl+Z, then type; the same for Backspace that joins, and for redo.
       After a refused update (too large, a bad id; not `busy`) the page reloads before it writes again, since nothing later
       of the old one is taken. What the gateway never confirmed is offered to copy. A note that can take no new writer (4429) is
       still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).

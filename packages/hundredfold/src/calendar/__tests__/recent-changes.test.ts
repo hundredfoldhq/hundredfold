@@ -403,6 +403,7 @@ describe("a change about a private board's Todo", () => {
     const todo = await createTodo({ title: "open" });
     db.prepare(`INSERT INTO calendar_runs (id, owner, "trigger", status, session_id, started_at, fingerprint) VALUES ('run_x', '@operator', 'manual', 'applied', ?, ?, 'f')`)
       .run(session, at(MONDAY, "08:00"));
+    (await import("../runs/store.js")).recordRunTodos(db, "run_x", [todo]);
     const { commitChangeSet } = await import("../changes.js");
     const image = { todoId: todo, start: at(TUESDAY, "09:00"), end: at(TUESDAY, "10:00"), reason: "zebrafish first" };
     commitChangeSet(db, "@operator", { actor: "run:run_x", source: "run" }, (set) => set.record("block", "blk_x", null, image, "zebrafish first"));

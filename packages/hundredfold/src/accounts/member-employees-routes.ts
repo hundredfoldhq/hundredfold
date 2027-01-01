@@ -19,7 +19,7 @@ import { getHold } from "../sessions/held/held-sessions.js";
 import { getSession } from "../sessions/registry.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
-import { heldChatOf } from "./member-chat-access.js";
+import { chatHeldFor } from "./member-chat-access.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
 
 /**
@@ -194,8 +194,8 @@ function endChatsOf(ctx: MemberRouteContext, name: string): void {
       stopIfLive(ctx, id);
       continue;
     }
-    // By what it is, not by what they may still open: a chat kept from them by a note is stopped with the rest.
-    const chat = heldChatOf(db, ctx.principal.userId, id);
+    // Closed to them or not: the employee is gone either way.
+    const chat = chatHeldFor(db, ctx.principal.userId, id);
     if (!chat) continue;
     stopIfLive(ctx, chat.id);
     ctx.deps.emit?.("session:updated", { sessionId: chat.id });

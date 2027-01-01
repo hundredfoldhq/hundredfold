@@ -43,7 +43,8 @@ import { SessionLoadNotice } from './session-load-notice'
 import type { Session } from '@/components/chat/session-signals'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { FileDropOverlay } from '@/components/ui/file-drop-overlay'
-import { ChatPaneTitleBar, paneTitleBarState, paneViewControls } from '@/components/chat/chat-pane-title-bar'
+import { ChatPaneTitleBar, paneTitleBarState, paneViewControls, useRenamedTitle } from '@/components/chat/chat-pane-title-bar'
+import { ChatPaneSessionMenu } from '@/components/chat/chat-pane-session-menu'
 import { usePaneShownDoc, usePaneTabId, usePaneTabsKeep } from '@/components/chat/pane-tabs-context'
 import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
@@ -572,6 +573,7 @@ export function ChatPane({
   const showSessionHydration = useHydrationSpinner(Boolean(sessionId && hydrating && messages.length === 0 && !streamingText))
   const titleBarState = paneTitleBarState({ sessionId, currentSession, loading, turnPending,
     backgroundActivity, delegatedActivity, paneTitle, paneEmployee, portalName })
+  const [shownTitle, setShownTitle] = useRenamedTitle(titleBarState.session.id, titleBarState.title)
   // The view lock follows the live turn, not `turnPending`: a stopped turn has no answer, so it stays pending.
   const titleBarViewControls = paneViewControls(titleBarState.session, engineRegistry, loading || currentSession?.status === 'running')
   const paneDelegatedActivity = (titleBarState.session.delegatedActivity as DelegatedActivity | null | undefined) ?? null
@@ -736,7 +738,7 @@ export function ChatPane({
     >
       {fileDrop.dragOver && <FileDropOverlay />}
       {titleBar ? (
-        <ChatPaneTitleBar {...titleBarState} {...titleBarViewControls} active={isActive} backTo={paneBackTo} onClose={closeOffered ? onClose : undefined} sessionActions={sessionId ? sessionActions : undefined} viewMode={viewMode} />
+        <ChatPaneTitleBar {...titleBarState} title={shownTitle} onRenamed={setShownTitle} {...titleBarViewControls} active={isActive} backTo={paneBackTo} onClose={closeOffered ? onClose : undefined} sessionActions={sessionId ? sessionActions : undefined} viewMode={viewMode} />
       ) : null}
       {showSessionHydration && !shownFile && <ChatHydrationOverlay />}
 
@@ -857,7 +859,8 @@ export function ChatPane({
       {inspector}
       {/* The rail's dot stands in for the status while no view tells it: the bar is hidden, or it is a console's, which has none. */}
       {inspectorKey !== null && !phone ? (
-        <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab} />
+        <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab}
+          menu={sessionId && sessionActions ? <ChatPaneSessionMenu placement="rail" {...titleBarState} title={shownTitle} onRenamed={setShownTitle} {...titleBarViewControls} actions={sessionActions} viewMode={viewMode} /> : null} />
       ) : null}
       {sessionId ? null : (
         <NewChatStart value={selector} onChange={handleSelectorChange} employee={selectedEmployee ?? undefined} employeeRemote={selectedEmployeeRemote} onEffectiveProfile={setEffectiveProfile} />

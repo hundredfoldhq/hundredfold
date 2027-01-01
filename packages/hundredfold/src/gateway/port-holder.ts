@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { loadInstances, type Instance } from "../instances/directory.js";
-import { nameAliases } from "../shared/codename.js";
 import { resolveHomeIdentity } from "../shared/paths.js";
 import { readGatewayInfo } from "./gateway-info.js";
+import { isGatewayCommandLine } from "./home-gateway.js";
 import type { ProcessHundredfoldHomeLookup } from "./process-home.js";
 
 /** What holds a port this home may not take: another instance's gateway, or some other program. */
@@ -30,6 +30,8 @@ export interface HolderProbes {
   processName: (pid: number) => string;
 }
 
+export { isGatewayCommandLine };
+
 export function psField(pid: number, field: "command" | "comm"): string {
   if (process.platform === "win32") return "";
   try {
@@ -54,13 +56,6 @@ const HOST_PROBES: HolderProbes = {
   commandLine: (pid) => psField(pid, "command"),
   processName: executableName,
 };
-
-/** A detached daemon runs `daemon-entry.js`; a foreground gateway is the CLI's own `start`. */
-export function isGatewayCommandLine(command: string): boolean {
-  if (command.includes("daemon-entry.js")) return true;
-  const bins = nameAliases((names) => names.codename).join("|");
-  return new RegExp(`(^|[\\\\/\\s])(${bins})(\\.js)?(\\s.*)?\\sstart(\\s|$)`).test(command);
-}
 
 /** Whether `home`'s own gateway.json says this listener is its gateway. */
 export function recordsListener(home: string, { pid, port }: Pick<ListenerEvidence, "pid" | "port">): boolean {

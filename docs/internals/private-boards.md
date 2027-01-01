@@ -26,6 +26,32 @@ agents](#a-persons-own-agents) take them. Its Todos carry `personalBoard`, by th
 root. The app offers an **Agent** field and **Dispatch** on them for the person's own agents only; Dispatch later, auto-dispatch and
 mention are still not offered on them, and a board member's Todo offers none. An agent a Todo had before it moved there can still be taken off it.
 
+## What somebody who is not on it is told
+
+Nothing that names it, instance owners included. `Visibility.canReadBoard`, judged on the account behind the request, decides it on
+every route but the two that answer the configuration as it is written, `GET /api/config` (`gateway.todoDepartments`) and
+`GET /api/hooks` (a hook's `match`), since an owner reads those to change them:
+
+- `GET /api/departments` leaves it out. `/api/departments/:slug`, its archive routes and everything under `/api/boards/:department`
+  answer `404`, as for a department that does not exist.
+- `GET /api/org` leaves out its directory. Its department's agents stay in the roster with an empty `department`, there and in
+  Statistics. Moving an agent onto a private board or off it is its owner's to decide: `409 private_board` to anybody else.
+- A sub-task moved off the board onto an open one keeps its own department, which reads as `null`, and so does the board in the log
+  of any Todo that was moved off it (`gateway/hidden-department-names.ts`).
+- A refusal says "a private department" where it would name it. The same module does this to every refusal, at the point where a
+  reply is sent. It replaces what the caller typed as well, so a slug guessed right is confirmed by the refusal that quotes it.
+- The roster in an agent's prompt leaves the department out as the org tools do (`sessions/context/private-departments.ts`).
+- `GET /api/people` and `/api/people/invites` leave out roles on it and invites to it, and so does the list of what confirming the
+  operator's account closes.
+
+An instance owner who is on the board without owning it reads who is on it and changes nothing: the `/api/boards/:department` routes
+that invite, remove or change a role, and those that change or archive the department, answer `403 not_board_owner`. The Dispatcher the gateway starts for a Todo there is told of the
+board (`Visibility.mayBeToldOf`), since it has to know whose department the work is.
+
+While no operator's account is confirmed, every owner stands for the operator and is told of the operator's boards. A new board whose
+name is taken still gets a numbered slug, which says that something goes by that name, and a Todo
+moved off the board keeps its id, whose prefix was made from the board's name.
+
 ## A person's own agents
 
 Only the person makes one: `POST /api/personal-employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
@@ -195,7 +221,7 @@ is not theirs to see, change, send or cancel: it answers as an id that does not 
 
 **What it cannot stop.** This keeps things private between people who trust each other. An owner runs the company, and so can reach
 round it: on the gateway's machine, in its database or its configuration (who a messaging connector answers to, for one), or by
-asking an agent that has a shell to look there. The terminal, the files the app serves and the logs are not sorted by board.
+asking an agent that has a shell to look there. The terminal, custom apps and the logs are not sorted by board.
 Somebody who sets out to read another person's things should be a board member, not an owner.
 
 **A chat of the operator's that has read nothing private** is open to every owner, as before, and is not closed by the confirmation.
@@ -245,7 +271,12 @@ A scheduler run on a member's calendar is stricter: only that member reads it, w
 touched. See [Who can open a run](calendar.md#privacy).
 
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
-delegation in it, unless it is the session it reports to or one of its own children.
+delegation in it, unless it is the session it reports to (the last one that delegated into it, or the
+one that spawned it, which keeps the exception either way) or one of its own children. The same rule,
+with the same exceptions, covers pushing a file into it, naming it as the parent of a spawn or
+delegation, and tagging it with `~`; to compact, detach, re-attach or "send now" it is a session
+that does not exist. A session always pushes files into itself. Stopping is left to the stop route,
+which lets an agent stop only what it spawned or delegated to.
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
@@ -256,6 +287,21 @@ handed on, and nothing else:
 - every session it messages, spawns or delegates to carries the board too, so is read by the same people;
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
   except the session it reports to and its own children.
+
+**A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private
+board it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made
+private again without them), it is in none of their lists or Todo pages, it answers as a chat that does not exist when they
+open it, write in it, stop it or archive it, it sends them no live update, and their other agents cannot read it, write in it,
+stop it or see it listed. No further turn starts in it either, since its member could not read, stop or account for one: a
+queued message, a child's reply and every other delivery of the gateway's own is refused, and a start on its Todo begins a new
+chat. The whole chat closes, not only what came from the board, since the gateway does not know which words those were. Put
+back on the board, in any role, they have it again as it was. Their open pages are told to read again when a grant of theirs
+changes, and when a board one of their chats carries is made private or open.
+
+What their agent's tools read marks the chat, as any session's reads do. A member's agent lists the Todos of every board its
+person is on, private ones included, so a plain list marks the chat with each private board it returns a Todo of. Removing the
+agent still ends a closed chat, a turn that was running when it closed goes on to its end, and owners see and stop it as any of
+the member's chats (never its words).
 
 A chat only linked to a private Todo has no mark, and follows the Todo to its next board. The exception is a board that has projects,
 archived ones included: the chats of a Todo that leaves it, and those of its sub-Todos, are marked as it goes
@@ -270,6 +316,29 @@ and what it writes is read as written by whoever reads that place. Agents are st
 (the notice that opens a result carrying a private board's content), and that is an instruction, not a check.
 Private words made before then are still kept apart and are shown only to people who can read every board they came from
 ([private words](calendar.md#private-words)).
+
+**Files in a chat** are read by whoever may read the chat (`calendar/privacy/file-access.ts`, the one place that decides
+it, by asking who may read the session). To anybody else a file is one that does not exist: it is left out of the list, and
+reading, describing, deleting or probing it by its id or its path, from another chat's file links and the knowledge reader too,
+answers as for a file that was never there. That holds for a person and for a calling chat alike. Nor can they hand it on: attached to a message, a new chat, a delegation or a Todo it is an unknown file.
+
+- A file is in the chat whose upload folder holds it (uploaded there, pushed there, or a picture a tool call returned), and in
+  every chat it was given to since: on a message, a spawn or a delegation, or with a copy of the chat. The second kind is the
+  `file_chats` table, written by a trigger on `messages`, so that no path that stores a message can forget it.
+- A file in several chats is open to whoever may read any one of them, and any of those owners may delete it.
+- A file in no chat is every owner's, as before. That is one uploaded and not yet sent, one stored without a chat, and one from
+  before the table that no message shows and no chat's folder holds: nothing says whose it is, and closing it would take it
+  from everybody.
+- Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
+- An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
+  gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
+  no scheduler run's or member's own.
+- A session that gives such a file away marks the chat it gives it to as a message would, at that moment, so the file stays with
+  the board's members. A person's own agent hands on no mark of its person's board, and a person who attaches their own file to
+  an open chat hands on none either: the file is then open to whoever reads that chat, which is what they asked for.
+- Upgrading fills the table once from the messages already there. An older gateway opens the database and ignores the table,
+  and the trigger goes on recording under it. What only the newer code records (an agent's send, a copy's tool pictures) is missing
+  for that time, which can keep such a file from the readers of the second chat and opens nothing.
 
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,
@@ -300,7 +369,9 @@ its target as it is written, since it may be sent after that hour. Who may read 
 does not change, and none of its writes is held back at any time.
 
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
-no Todo.
+no Todo. Someone put on a board, given another role on it or taken off it is told at once, on their own
+sockets and nobody else's, to read their boards and Todos again. The operator is told the same when a change to who owns a
+member's private board, or to an account, puts them on it or takes them off it. That message does not say which board.
 
 Turning a board private or open again takes effect on the next request. While no board is private,
 none of the above does anything.
@@ -310,7 +381,10 @@ is private. The chat, what it messages, spawns or delegates to, a copy of it and
 people who may read the note: a member's own chat too, once the note is taken back from them. A chat reads a marked chat
 only through the one person it acts for, with nobody else behind it. The mark is written before the words reach the other
 chat, and they are not delivered if it can't be written; a request that is refused marks nothing. The connector's hour applies
-to what it hands on. As below, files, apps and the gateway log are not sorted by it. ([The design](../../specs/025-notes-canvas/plan.md), P8.)
+to what it hands on. Its files are read as the chat is, and one given on marks the chat that takes it. A file such a chat
+stores is one of its files even where it names no chat, and one it stores into another chat's folder marks that chat. It
+stores only in its own chat or one it may message, named by that chat's exact id, and at no path it names. Apps and the
+gateway log are not sorted by it. ([The design](../../specs/025-notes-canvas/plan.md), P8.)
 
 ## What the gateway cannot enforce
 
@@ -328,8 +402,12 @@ These are bound by the session's instructions only:
 - **Files on the host.** A session with a shell can write what it read to any file it can reach,
   and can read another session's files there, including engine transcripts.
 - **The network.** A session with a shell or a browser can send what it read anywhere.
-- **The host files API, custom apps and the gateway log.** The gateway does not sort files by board. An
-  app keeps what it is given, and log lines can name Todos.
+- **Custom apps, shared notes and the gateway log.** They are not sorted by board. An app keeps what it is given, and
+  log lines can name Todos and files.
+- **A file before it is sent.** One uploaded and not yet sent is in no chat, so every owner can read it until it is.
+- **Files on another machine.** An agent that runs on another host keeps its files there, and a chat's file links read that
+  host as they always did. Only the gateway's own store is judged by chat.
+- **What a browser has already opened.** It may keep its own copy of a file after the chat closes to its reader.
 - **Anything already synced out.** A work block [synced to an external
   calendar](calendar.md#what-is-read-and-written) carries its Todo's title there, and whoever that
   calendar is shared with reads it.

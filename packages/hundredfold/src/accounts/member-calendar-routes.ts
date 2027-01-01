@@ -12,6 +12,7 @@ import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
 import { calendarOn } from "../shared/calendar-config.js";
+import { notesOn } from "../shared/notes-config.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -230,9 +231,10 @@ async function maySeries(ctx: MemberRouteContext): Promise<boolean> {
 const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
   (await mayRecordProgress(ctx)) && mayUndo(ctx) && (await maySeries(ctx));
 
-/** The one switch a member's pages ask about; notes and chat are not theirs. */
+/** The switches a member's pages ask about. Notes are their own: agents' notes are not theirs, and nor is chat. */
 function features(ctx: MemberRouteContext): void {
-  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()) });
+  const config = ctx.deps.getConfig();
+  json(ctx.res, { notesEnabled: notesOn(config), calendarEnabled: calendarOn(config) });
 }
 
 export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {
@@ -253,9 +255,12 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
 
 type FixBody = { kind?: unknown };
 
+/** The fixes that change what the Todo is scheduled by, which take the role a scheduling change does. */
+const SCHEDULING_FIXES: ReadonlySet<unknown> = new Set(["make_hard", "shorten_estimate", "set_aside_order"]);
+
 /** A fix that changes the Todo's own fields takes what editing them takes; one that changes its scheduling, the role for that. */
 function mayApplyFix(ctx: MemberRouteContext, body: FixBody, granted: NonNullable<ReturnType<typeof grantedTodo>>): boolean {
-  if (body.kind === "make_hard" || body.kind === "shorten_estimate") return requireBoardRole(ctx, granted, "collaborator");
+  if (SCHEDULING_FIXES.has(body.kind)) return requireBoardRole(ctx, granted, "collaborator");
   if (body.kind !== "move_deadline" && body.kind !== "raise_priority") return true;
   try {
     assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, granted.item.id);

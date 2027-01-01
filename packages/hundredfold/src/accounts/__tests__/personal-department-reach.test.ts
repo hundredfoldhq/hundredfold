@@ -425,6 +425,20 @@ describe("a message to its chat", () => {
     expect(registry.listSessionsByWorkItem(s.opTodo).length).toBeGreaterThanOrEqual(0);
   });
 
+  it("holds for a file pushed into a chat, and never keeps the agent out of its own", async () => {
+    const file = { content: "ZGVudGlzdA==", filename: "note.txt" };
+    const planner = await chat(s.planner, "op");
+    expect((await tool(await chat("alice", "other"), "POST", `/api/sessions/${planner}/attachments`, file)).status).toBe(404);
+    // A child of the planner's that somebody else is behind: the planner reads it and writes nothing into it.
+    const child = await chat("alice", "other");
+    h.db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(planner, child);
+    const refused = await tool(planner, "POST", `/api/sessions/${child}/attachments`, file);
+    expect([refused.status, refused.body.code]).toEqual([409, "personal_employee"]);
+    // Its own chat takes a file whoever else has since written in it.
+    h.db.prepare("INSERT OR IGNORE INTO session_people (session_id, person, added_at) VALUES (?, ?, ?)").run(planner, s.other.slot, new Date().toISOString());
+    expect((await tool(planner, "POST", `/api/sessions/${planner}/attachments`, file)).status).toBe(201);
+  });
+
   it("is refused to a sibling whose person is a member now", async () => {
     const { mayMessageSession } = await import("../../gateway/private-session-gate.js");
     const { Visibility } = await import("../../calendar/privacy/readable.js");

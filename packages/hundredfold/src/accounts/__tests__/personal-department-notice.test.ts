@@ -96,6 +96,20 @@ describe("the notice on what it reads", () => {
   });
 });
 
+describe("a notice a route writes itself", () => {
+  it("is written again with the rest of the reply's boards, in the words for who reads it", async () => {
+    const made = await op("POST", "/api/boards", { name: "Ledger" });
+    const ledger = made.body.department as string;
+    const { routeNotice } = await import("../../calendar/privacy/notice.js");
+    const { armPrivateNotice } = await import("../../gateway/private-notice.js");
+    const res = {} as { __annotate?: (data: unknown) => unknown };
+    armPrivateNotice(res as never, { method: "GET", pathname: "/api/calendar", url: new URL("http://localhost/api/calendar") }, await chat(s.planner));
+    const sent = res.__annotate!({ ...routeNotice(h.db, { boards: [ledger] }), blocks: [{ todoId: s.opTodo }] }) as { privateNotice: string };
+    expect(sent.privateNotice).toContain(`PRIVATE BOARD "${ledger}": this carries content`);
+    expect(sent.privateNotice).toContain(WHAT_IT_MAY);
+  });
+});
+
 describe("what a colleague it hands work to is told", () => {
   it("is nothing for its person's board alone, whatever the planner has read", async () => {
     const planner = await chat(s.planner);

@@ -29,6 +29,14 @@ const element = document.getElementById('editor')!
 let editor: NoteEditor | null = null
 let showHistory: (mounted: NoteEditor | null) => void = () => {}
 
+/** Puts the block at `index` under the one before it, or after the one that follows. */
+function move(blocks: Y.Map<Y.Map<unknown>>, parent: Y.Array<string>, index: number, how: 'indent' | 'reorder'): void {
+  const [before, id] = [parent.get(index - 1), parent.get(index)]
+  parent.delete(index, 1)
+  if (how === 'indent') (blocks.get(before)!.get('sys:children') as Y.Array<string>).push([id])
+  else parent.insert(index + 1, [id])
+}
+
 const harness = {
   /** What the editor handed back as having no place in the note. */
   unplaced: [] as string[],
@@ -98,9 +106,9 @@ const harness = {
   },
   /**
    * Somebody else's copy of the note removes the block that holds `find`, puts a list item with its words in its
-   * place, or splits it at `at`.
+   * place, splits it at `at`, puts it under the block before it, or moves it down one.
    */
-  blockElsewhere(find: string, what: 'remove' | 'turn' | 'split', at = 0): void {
+  blockElsewhere(find: string, what: 'remove' | 'turn' | 'split' | 'indent' | 'reorder', at = 0): void {
     const other = new Y.Doc()
     Y.applyUpdate(other, Y.encodeStateAsUpdate(doc))
     const blocks = other.getMap<Y.Map<unknown>>('blocks')
@@ -109,6 +117,7 @@ const harness = {
     const index = parent.toArray().indexOf(id)
     const text = block.get('prop:text') as Y.Text
     other.transact(() => {
+      if (what === 'indent' || what === 'reorder') return move(blocks, parent, index, what)
       if (what !== 'remove') {
         const made = new Y.Map<unknown>()
         for (const [key, value] of block.entries()) made.set(key, value instanceof Y.Text ? new Y.Text(value.toString().slice(at)) : value instanceof Y.Array ? new Y.Array() : value)

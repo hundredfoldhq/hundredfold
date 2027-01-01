@@ -55,13 +55,35 @@ function noteOf(db: DatabaseType, noteId: string): Note | undefined {
 
 /* ── People ─────────────────────────────────────────────────────────────────── */
 
-/** What whoever holds these person slots can do with a note: it is theirs, it is shared with them, or neither. */
-function ofPerson(db: DatabaseType, slots: readonly string[], note: Note): NoteAccess {
-  if (note.owner !== null && slots.includes(note.owner)) return "owner";
-  const roles = db.prepare("SELECT role FROM human_note_people WHERE note_id = ? AND person IN (SELECT value FROM json_each(?))")
-    .pluck().all(note.id, JSON.stringify(slots)) as string[];
+/** A note that is theirs, shared with them under these roles, or neither. */
+function ofRoles(slots: readonly string[], owner: string | null, roles: readonly string[]): NoteAccess {
+  if (owner !== null && slots.includes(owner)) return "owner";
   if (roles.includes("edit")) return "edit";
   return roles.includes("read") ? "read" : "none";
+}
+
+/** The `since` of whoever sees all of a note's history, its owner. Every reading of the history is given one. */
+export const FROM_THE_START = ""
+
+/**
+ * From when whoever holds these person slots sees a note's history, its versions and their files: all of it for the owner,
+ * from their `since` on for anybody it is shared with, and nothing for anybody else. Whether they may see any of it now is
+ * `noteAccess`'s to say, and is asked first.
+ */
+export function historyFrom(db: DatabaseType, slots: readonly string[], noteId: string): string | undefined {
+  const note = noteOf(db, noteId);
+  if (!note) return undefined;
+  if (note.owner !== null && slots.includes(note.owner)) return FROM_THE_START;
+  const since = db.prepare("SELECT min(since) FROM human_note_people WHERE note_id = ? AND person IN (SELECT value FROM json_each(?))")
+    .pluck().get(noteId, JSON.stringify(slots)) as string | null;
+  return since ?? undefined;
+}
+
+/** What whoever holds these person slots can do with a note. */
+function ofPerson(db: DatabaseType, slots: readonly string[], note: Note): NoteAccess {
+  const roles = db.prepare("SELECT role FROM human_note_people WHERE note_id = ? AND person IN (SELECT value FROM json_each(?))")
+    .pluck().all(note.id, JSON.stringify(slots)) as string[];
+  return ofRoles(slots, note.owner, roles);
 }
 
 /** Whether a note's owner holds the owner role now, which only then lets the note be opened to agents or a department (FR-034). */
@@ -70,6 +92,9 @@ function isInstanceOwner(db: DatabaseType, owner: string | null): owner is strin
   const userId = memberIdOf(owner);
   return userId === undefined ? owner === OPERATOR_ASSIGNEE : isActiveOwner(db, userId);
 }
+
+/** What a stop of a chat with no agent's name is kept under (FR-021). No agent can be called this. */
+export const UNNAMED_AGENT = "@unnamed";
 
 const samePerson = (db: DatabaseType, left: string, right: string): boolean => left === right || personalSlots(db, left).includes(right);
 
@@ -214,7 +239,7 @@ function chatOf(db: DatabaseType, sessionId: string): Chat | undefined {
     acting: sourceLost || runs.length > 0 ? undefined : actingThrough(db, links),
     runs,
     departments: [...new Set(links.flatMap((link) => sessionScopeDepartment(link) ?? []))],
-    employees: links.flatMap((link) => link.employee ?? []),
+    employees: links.map((link) => link.employee || UNNAMED_AGENT),
   };
 }
 
@@ -288,6 +313,41 @@ export function noteAccess(db: DatabaseType, reader: Reader, noteId: string): No
   if (reader.kind !== "session" || note.deleted) return "none";
   const chat = chatOf(db, reader.sessionId);
   return chat ? ofChat(db, chat, note).access : "none";
+}
+
+export interface Reached {
+  id: string;
+  access: Exclude<NoteAccess, "none">;
+}
+
+const reached = (id: string, access: NoteAccess): Reached[] => (access === "none" ? [] : [{ id, access }]);
+
+/** Every note these person slots have anything of, from one query. */
+function reachedByPerson(db: DatabaseType, slots: readonly string[]): Reached[] {
+  const rows = db.prepare(`SELECT n.id, n.owner, n.deleted_at IS NOT NULL AS deleted,
+      (SELECT group_concat(p.role) FROM human_note_people p
+        WHERE p.note_id = n.id AND p.person IN (SELECT value FROM json_each(@slots))) AS roles
+    FROM human_notes n
+    WHERE n.purged_at IS NULL AND (n.owner IN (SELECT value FROM json_each(@slots))
+      OR n.id IN (SELECT note_id FROM human_note_people WHERE person IN (SELECT value FROM json_each(@slots))))`)
+    .all({ slots: JSON.stringify(slots) }) as { id: string; owner: string | null; deleted: number; roles: string | null }[];
+  return rows.flatMap((row) => {
+    const access = ofRoles(slots, row.owner, row.roles?.split(",") ?? []);
+    return row.deleted && access !== "owner" ? [] : reached(row.id, access);
+  });
+}
+
+/**
+ * Every note the reader can reach now, each with what `noteAccess` would answer, for a list: who is behind a chat is
+ * worked out once.
+ */
+export function reachableNotes(db: DatabaseType, reader: Reader): Reached[] {
+  if (reader.kind === "person") return reachedByPerson(db, reader.slots);
+  if (reader.kind !== "session") return [];
+  const chat = chatOf(db, reader.sessionId);
+  if (!chat) return [];
+  const ids = db.prepare("SELECT id FROM human_notes WHERE deleted_at IS NULL AND purged_at IS NULL").pluck().all() as string[];
+  return ids.flatMap((id) => reached(id, ofChat(db, chat, noteOf(db, id)!).access));
 }
 
 /**

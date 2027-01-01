@@ -141,7 +141,7 @@ async function fetchBoardPage(
 
 /** What the board holds against what its chips leave showing, over every status (the gateway counts the whole
  *  matched set before paging, so a limit-1 read carries the true count). `total` is the board's own scope with no
- *  chip set — Everything, a department — so "37 of 212" reads the same whichever sprints are ticked, All and Backlog
+ *  chip set — Everything, a department — so "37 of 212" reads the same whichever sprints are ticked, All and No sprint
  *  included. */
 export interface BoardScopeCount {
   shown: number

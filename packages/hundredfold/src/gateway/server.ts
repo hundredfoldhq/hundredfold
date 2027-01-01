@@ -99,7 +99,7 @@ import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
-import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { isReadBy, operatorMessages, ownerAccessMessages, socketReader, watchOperatorBoards } from "../calendar/privacy/feed.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -124,6 +124,8 @@ import { startWsHeartbeat, trackHeartbeat } from "./ws-heartbeat.js";
 import { ensureFilesDir, cleanupOldUploads } from "./files.js";
 import { setDictationConfig } from "../voice/dictation.js";
 import { noticeFileTexts } from "../notes/human/notice.js";
+import { tellNoteChanged } from "../notes/human/events.js";
+import { purgeExpiredNotes } from "../notes/human/purge.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
@@ -133,6 +135,8 @@ import { gatewayWatchCallbacks } from "./watch-callbacks.js";
 import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
+import { onBoardGrantChanged } from "../accounts/board-members.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
 import { retirePlugins } from "../shared/retired-plugins.js";
 import { stopAppRuntime } from "../apps/runtime.js";
@@ -470,16 +474,6 @@ export async function startGateway(
     try { cleanupOldUploads(30); } catch { /* best-effort */ }
   }, 24 * 60 * 60 * 1000);
   uploadCleanupTimer.unref?.();
-  // A note's files (notes/human/files.ts): an upload that never got into a note goes after a day, as a purged note's do.
-  const sweepNotes = (): void => {
-    try {
-      sweepNoteFiles(initDb(), HUNDREDFOLD_HOME);
-    } catch (error) {
-      logger.warn(`Could not clear out note files: ${String(error)}`);
-    }
-  };
-  sweepNotes();
-  setInterval(sweepNotes, 60 * 60 * 1000).unref();
   // Retention: sweep per-session Codex CODEX_HOME overlays on boot, then daily. An
   // overlay goes once its config.toml (rewritten every turn) is 14 days stale, or —
   // when that stamp is missing — once no session row claims it. The keep-list is
@@ -893,9 +887,7 @@ export async function startGateway(
   let publishToMembers: (event: string, payload: unknown) => void = () => {};
   // Who is behind each operator socket, so a frame carrying a private board reaches only those on it.
   const socketReaders = new WeakMap<import("ws").WebSocket, ReturnType<typeof socketReader>>();
-  const broadcast: GatewayEmit = (event, payload): void => {
-    publishToMembers(event, payload);
-    const messageFor = operatorMessages(initDb, event, payload);
+  const sendToOperatorSockets = (messageFor: ReturnType<typeof operatorMessages>): void => {
     for (const client of wsClients) {
       const message = messageFor(socketReaders.get(client));
       if (message !== null && client.readyState === 1) {
@@ -907,6 +899,10 @@ export async function startGateway(
         }
       }
     }
+  };
+  const broadcast: GatewayEmit = (event, payload): void => {
+    publishToMembers(event, payload);
+    sendToOperatorSockets(operatorMessages(initDb, event, payload));
   };
   // Voice mode (specs/009-voice-mode): null, and nothing below changes, unless `voice.enabled` at boot.
   const voice = createVoiceRuntime({
@@ -1001,6 +997,9 @@ export async function startGateway(
     knownDepartment: (slug) => isKnownDepartmentSlug(slug, apiContext),
   });
   publishToMembers = (event, payload) => accounts.memberSockets.publish(event, payload);
+  // An owner listens on an operator socket, which the accounts runtime does not hold: it tells members' sockets alone.
+  const stopOwnerAccess = onBoardGrantChanged((userId) => sendToOperatorSockets(ownerAccessMessages(`user:${userId}`)));
+  const stopOperatorBoards = watchOperatorBoards(() => sendToOperatorSockets(ownerAccessMessages(OPERATOR_ASSIGNEE)));
 
   // API context
   const apiContext: ApiContext = {
@@ -1025,6 +1024,22 @@ export async function startGateway(
     backgroundActivity,
     gatewayAuthToken,
   };
+  // People's notes: one deleted for 30 days is purged (notes/human/purge.ts). Of their files (notes/human/files.ts), an
+  // upload that never got into a note goes after a day, as a purged note's do.
+  const sweepNotes = (): void => {
+    try {
+      const db = initDb();
+      for (const { id, had } of purgeExpiredNotes({ db, home: HUNDREDFOLD_HOME, notes: apiContext.humanNotes })) {
+        tellNoteChanged(emit, id, "purged", had);
+      }
+      sweepNoteFiles(db, HUNDREDFOLD_HOME);
+    } catch (error) {
+      logger.warn(`Could not clear out people's notes: ${String(error)}`);
+    }
+  };
+  sweepNotes();
+  const noteSweepTimer = setInterval(sweepNotes, 60 * 60 * 1000);
+  noteSweepTimer.unref();
   // The board walk: below apiContext because a start goes through the same
   // Dispatcher spawn the dispatch route uses, which reads it. Seeding first
   // gives a fresh install its rules file and its cron job, and retires an old
@@ -1500,6 +1515,7 @@ export async function startGateway(
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
     registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    clearInterval(noteSweepTimer);
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks(); apiContext.workGrants?.stop();
 
     // Stop caffeinate
@@ -1582,11 +1598,16 @@ export async function startGateway(
 
     await stopAppRuntime();
 
+    // What was typed in a note and not written yet is written.
+    await apiContext.humanNotes?.close();
+
     // Stop the WS heartbeat sweep before tearing down the WS servers.
     stopWsHeartbeat();
     stopMemberSocketSweep();
     voice?.shutdown();
     shutdownTts();
+    stopOwnerAccess();
+    stopOperatorBoards();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 

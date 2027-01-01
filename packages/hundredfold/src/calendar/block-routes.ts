@@ -10,6 +10,7 @@ import { commitChangeSet, type ChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
 import { blockReason, isPrivateTodo, runNotice } from "./privacy/calendar-replies.js";
+import { runHearer } from "./privacy/run-words.js";
 import { addProgress } from "./progress.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
@@ -47,7 +48,7 @@ function blockView({ db, r }: Write, block: WorkBlock, heard: Set<string>) {
   const visibility = r.deps.visibility();
   return {
     id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, estimateMin, estimateKind,
-    private: isPrivateTodo(db, visibility, todoId), ...blockReason(db, visibility, id, reason, heard),
+    private: isPrivateTodo(db, visibility, todoId), ...blockReason(db, visibility, id, reason, runHearer(db, visibility, heard)),
   };
 }
 
@@ -156,7 +157,8 @@ function patchedBlock(write: Write, block: WorkBlock): WorkBlock {
   if (moved || pinned === false) refuseFixedMove(block);
   const done = doneAfter(write, block, minutesBetween(start, end));
   // Moving a block pins it, unless the same request says otherwise.
-  return { ...block, start, end, doneMin: done, pinned: pinned ?? (moved || block.pinned), reason: moved ? "Moved by hand" : block.reason };
+  const words = moved ? { reason: "Moved by hand", runId: null } : {};
+  return { ...block, start, end, doneMin: done, pinned: pinned ?? (moved || block.pinned), ...words };
 }
 
 /** What marking all of a block done does to it while its end is still ahead. */

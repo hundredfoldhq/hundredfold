@@ -157,7 +157,7 @@ export const TODOS_SCREENS = [
     },
   },
   {
-    // Two sprint choices at once, the Backlog (Todos in no sprint) and the running sprint: the header says how many
+    // Two sprint choices at once, No sprint and the running sprint: the header says how many
     // of the board's Todos show.
     name: 'board-sprint-multi',
     title: 'Todos board, several sprints',
@@ -173,7 +173,7 @@ export const TODOS_SCREENS = [
     ready: 'Draft the release checklist',
     prepare: async (page) => {
       await page.getByTestId('filter-chip-sprint').locator('visible=true').first().click()
-      await page.getByRole('checkbox', { name: /Backlog/ }).waitFor({ state: 'visible', timeout: 10_000 })
+      await page.getByRole('checkbox', { name: /no sprint/i }).waitFor({ state: 'visible', timeout: 10_000 })
       await page.mouse.move(0, 0)
       await page.waitForTimeout(600)
     },
@@ -197,8 +197,8 @@ export const TODOS_SCREENS = [
     },
   },
   {
-    name: 'board-sprint-backlog',
-    title: 'Todos board, Backlog',
+    name: 'board-sprint-none',
+    title: 'Todos board, No sprint',
     url: () => '/todos?sprint=none',
     ready: 'Tidy the settings layout',
   },

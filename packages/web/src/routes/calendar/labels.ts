@@ -1,4 +1,5 @@
-import type { AtRiskWire, BlockChangeWire, BusyKindWire, BusyWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
+import type { AtRiskWire, RunRiskWire, BlockChangeWire, BusyKindWire, BusyWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
+import { cancelledWords, EVERY_DAY, heldState, OUT_OF_ORDER, setAsideWords, shouldFollow, type OrderEnd } from "@/lib/orders"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { clock, clockRange, dayMonth, dayShort, dueLabel, todayIn, weekdayShort, zoned } from "./time"
 
@@ -17,6 +18,8 @@ export const UNPLACED_WHY: Record<UnplacedWhy, string> = {
   no_schedule: "Its schedule has no hours",
   no_single_slot: "No single gap is long enough",
   sprint_not_started: "Its sprint hasn't started",
+  /** Where what it waits for is told, `waitingFor` names it. */
+  waiting_for_order: "Waiting for another Todo",
 }
 
 /** What is shown where time has no title, or none its reader may have. */
@@ -53,10 +56,25 @@ export const offSpoken = (name: string | undefined): string => (NAMELESS.has(nam
 
 const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a meeting", override: "time you closed" } as const
 
-export function riskLine(item: AtRiskWire, zone: string, calendarZone: string): { state: string; detail: string } {
+type RiskWords = { state: string; detail: string }
+
+type OrderRisk = Extract<AtRiskWire | RunRiskWire, { kind: "held" | "out_of_order" }>
+
+function orderRiskLine(item: OrderRisk, mine: boolean): RiskWords {
+  if (item.kind === "held") return { state: heldState(mine), detail: cancelledWords([item.earlier]) }
+  return { state: OUT_OF_ORDER, detail: shouldFollow([item.todoId, item.title].filter(Boolean).join(" "), item.earlier) }
+}
+
+/** `mine`: whoever reads it may make the choice a held one waits for. */
+export function riskLine(item: AtRiskWire | RunRiskWire, zone: string, calendarZone: string, mine = true): RiskWords {
+  if (item.kind === "held" || item.kind === "out_of_order") return orderRiskLine(item, mine)
   if (item.kind === "needs_estimate") return { state: "Needs an estimate", detail: "" }
   if (item.kind === "unplaced") return { state: "Not placed", detail: `${UNPLACED_WHY[item.why]} · ${formatMinutes(item.min)} left` }
   if (item.kind === "conflict") return { state: "Conflict", detail: `Overlaps ${CONFLICT_WITH[item.with.kind]}` }
+  return deadlineLine(item, zone, calendarZone)
+}
+
+function deadlineLine(item: Extract<AtRiskWire, { kind: "deadline" }>, zone: string, calendarZone: string): RiskWords {
   const due = item.dueAt ? dueText(item.dueAt, zone, calendarZone) : ""
   const short = item.shortfallMin > 0 ? `Short by ${formatMinutes(item.shortfallMin)}` : ""
   return { state: DEADLINE_STATE[item.state], detail: [short, due && `${short ? "before" : "due"} ${due}`].filter(Boolean).join(" ") }
@@ -120,8 +138,9 @@ export const CHANGE_GROUPS: { kind: BlockChangeWire["kind"]; label: string }[] =
   { kind: "removed", label: "Removed" },
 ]
 
-/** What a quick fix would do, and where it leaves the deadline. */
-export function fixLabel(fix: FixWire, zone: string): string {
+/** What a quick fix would do, and where it leaves the deadline. `ends` are those a set-aside names, where they have been read. */
+export function fixLabel(fix: FixWire, zone: string, ends?: readonly (OrderEnd | null)[]): string {
+  if (fix.kind === "set_aside_order") return ends ? setAsideWords(ends, fix.orderIds!.length) : "Set aside what keeps it waiting"
   if (fix.kind === "move_deadline") return `Move deadline to ${fullDue(fix.dueAt!, fix.dateOnly === true, zone)}`
   if (fix.kind === "make_hard") return "Make the deadline hard"
   if (fix.kind === "shorten_estimate") return `Shorten estimate to ${formatMinutes(fix.estimateMin!)}`
@@ -130,7 +149,11 @@ export function fixLabel(fix: FixWire, zone: string): string {
   return "Unpin a work block"
 }
 
-export function fixOutcome(fix: FixWire): string {
+export function fixOutcome(fix: FixWire, everyDay = false): string {
+  return [everyDay && EVERY_DAY, outcomeOf(fix)].filter(Boolean).join(" · ")
+}
+
+function outcomeOf(fix: FixWire): string {
   if (fix.state === "on_track") return "Fits it all"
   if (fix.shortfallMin === 0) return `Leaves it ${DEADLINE_STATE[fix.state].toLowerCase()}`
   return `Still ${formatMinutes(fix.shortfallMin)} short`

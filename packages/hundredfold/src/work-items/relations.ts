@@ -13,6 +13,9 @@ import { appendWorkItemEvent, type WorkItemStatus } from './store.js';
  * - The `blocks` graph is a DAG: inserting an edge runs a BFS from dst over
  *   outgoing blocks edges inside the insert transaction; reaching src refuses
  *   with `relation-cycle` and the cycle path.
+ * - The calendar places a blocked Todo after its blocker, as it does for "Must
+ *   come after" (specs/024-calendar-order). The link is stored here and nothing
+ *   here changes for it.
  * - `duplicates` is a pure marker — no lifecycle coupling.
  * - Any identified caller adds; removal is the relation's creator or the
  *   operator. Self-relations are refused (belt: the table CHECK).

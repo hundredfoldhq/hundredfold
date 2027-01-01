@@ -86,6 +86,10 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
         expect(await status(url, agent), url).toBe(404);
       }
       expect(await status(`/api/sessions/${theirs}/duplicate`, undefined, "POST", {})).toBe(404);
+      // An agent writes into it no more than it reads it: a file, or any other write.
+      const file = { content: Buffer.from("neutral").toString("base64"), filename: "neutral.txt" };
+      expect(await status(`/api/sessions/${theirs}/attachments`, agent, "POST", file)).toBe(404);
+      expect(await status(`/api/sessions/${theirs}/compact`, agent, "POST", {})).toBe(404);
       expect(notesOf(db, agent)).toEqual([]);
     });
 
@@ -426,6 +430,14 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
   });
 
   describe("writing into a chat that may not be read", () => {
+    it("stops a chat a note closes to it where it started it, however far down, and otherwise finds none", async () => {
+      const note = makeNote(db, { owner: OTHER });
+      const above = chatOf("@operator");
+      const below = marked(note, { parent: chat({ parent: above }) });
+      expect(await status(`/api/sessions/${below}/stop`, above, "POST", {})).toBe(200);
+      expect(await status(`/api/sessions/${below}/stop`, chatOf("@operator"), "POST", {})).toBe(404);
+    });
+
     const delivered = (sessionId: string): number =>
       db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?").pluck().get(sessionId) as number;
     const newTodo = async (): Promise<string> =>
@@ -470,14 +482,16 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
     /** A scheduler run on the operator's calendar whose session is marked, with a block and a recorded change it gave a reason for. */
     async function markedRun(noteId: string) {
       const n = Math.random().toString(36).slice(2, 10);
-      const run = { id: `run_note_${n}`, block: `blk_note_${n}`, session: marked(noteId), owner: "@operator" };
+      const run = { id: `run_note_${n}`, block: `blk_note_${n}`, session: marked(noteId), owner: "@operator", summary: `heron summary ${n}` };
       const at = new Date().toISOString();
-      db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES (?, ?, 'manual', 'applied', 'f', ?, ?)")
-        .run(run.id, run.owner, at, run.session);
+      db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id, summary) VALUES (?, ?, 'manual', 'applied', 'f', ?, ?, ?)")
+        .run(run.id, run.owner, at, run.session, run.summary);
       db.prepare(`INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, run_id, reason, created_at, updated_at)
         VALUES (?, 'OPS-1', ?, '2027-01-04T09:00:00.000Z', '2027-01-04T10:00:00.000Z', 'run', ?, 'quokka reason', ?, ?)`).run(run.block, run.owner, run.id, at, at);
       db.prepare("INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, reason) VALUES (?, ?, ?, ?, 'run', 'config', 'config', 'quokka reason')")
         .run(`chg_note_${n}`, run.owner, at, `run:${run.id}`);
+      // What it was shown. With a private board, the words of a run with nothing recorded are given to nobody.
+      (await import("../../calendar/runs/store.js")).recordRunTodos(db, run.id, ["OPS-1"]);
       return run;
     }
 
@@ -487,28 +501,40 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       routes: await import("../../calendar/runs/routes.js"),
       earlier: await import("../../calendar/runs/earlier-words.js"),
       readable: await import("../../calendar/privacy/readable.js"),
+      words: await import("../../calendar/privacy/run-words.js"),
     });
 
     /** Each place that hands a run's words to a reader, with what it gave. */
     async function wordsFor(run: Awaited<ReturnType<typeof markedRun>>, reader: import("../../calendar/privacy/readable.js").Reader) {
-      const { replies, recent, routes, readable } = await modules();
+      const { replies, recent, routes, readable, words } = await modules();
       const visibility = new readable.Visibility(db, reader);
       const record = { id: run.id, sessionId: run.session, summary: "quokka summary", changes: [], rejected: [], atRisk: [] };
       return {
-        block: replies.blockReason(db, visibility, run.block, "quokka reason", new Set()).reason,
+        block: replies.blockReason(db, visibility, run.block, "quokka reason", words.runHearer(db, visibility, new Set())).reason,
         change: recent.recentChanges(db, visibility, { owner: run.owner, limit: 200, since: null, source: null }, new Set())
           .find((change) => change.actor === `run:${run.id}`)?.reason,
-        record: routes.runView(visibility, record as never, new Set()).summary,
+        record: routes.runView(visibility, record as never, new Set(), words.runHearer(db, visibility, new Set())).summary,
       };
     }
 
     const APP = { kind: "person" as const, slots: ["@operator"], owner: true };
+
+    /** The reason on the run's block as the calendar itself answers a chat. Other tests' blocks are on the same days. */
+    const calendarFor = async (sessionId: string, block: string): Promise<string | undefined> => {
+      const reply = await call("GET", "/api/calendar?owner=@operator&from=2027-01-04&to=2027-01-05", undefined, asSession(sessionId));
+      expect(reply.status).toBe(200);
+      return (reply.body.blocks as Array<{ id: string; reason: string }>).find((one) => one.id === block)?.reason;
+    };
 
     it("go to nobody who may not read the note its session is marked with", async () => {
       const run = await markedRun(makeNote(db, { owner: OTHER }));
       expect(await wordsFor(run, APP)).toEqual({ block: "", change: null, record: null });
       const agent = chat();
       expect(await wordsFor(run, { kind: "session", sessionId: agent, employee: "insider" })).toEqual({ block: "", change: null, record: null });
+      expect(await calendarFor(agent, run.block)).toBe("");
+      for (const url of ["/api/calendar/runs?owner=@operator", `/api/calendar/runs/${run.id}`]) {
+        expect(JSON.stringify((await call("GET", url)).body), url).not.toContain(run.summary);
+      }
       expect(notesOf(db, agent)).toEqual([]);
     });
 
@@ -517,9 +543,27 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       const run = await markedRun(note);
       const words = { block: "quokka reason", change: "quokka reason", record: "quokka summary" };
       expect(await wordsFor(run, APP)).toEqual(words);
+      for (const url of ["/api/calendar/runs?owner=@operator", `/api/calendar/runs/${run.id}`]) {
+        expect(JSON.stringify((await call("GET", url)).body), url).toContain(run.summary);
+      }
       const reader = chatOf("@operator");
       expect(await wordsFor(run, { kind: "session", sessionId: reader, employee: "insider" })).toEqual(words);
       expect(notesOf(db, reader)).toEqual([note]);
+      const another = chatOf("@operator");
+      expect(await calendarFor(another, run.block)).toBe("quokka reason");
+      expect(notesOf(db, another)).toEqual([note]);
+    });
+
+    it("keep the note in a reply's notice when it is written again for what else the reply carries", async () => {
+      const { routeNotice } = await import("../../calendar/privacy/notice.js");
+      const { armPrivateNotice } = await import("../private-notice.js");
+      const run = await markedRun(makeNote(db));
+      makePrivate(db, "home");
+      // A route names the run's session in no field of its reply, only to the notice it writes itself.
+      const reply = routeNotice(db, { sessions: [{ id: run.session }], boards: ["home"] });
+      const res = {} as { __annotate?: (data: unknown) => { privateNotice: string } };
+      armPrivateNotice(res as never, { method: "GET", pathname: "/api/calendar" } as never);
+      expect(res.__annotate!(reply).privateNotice).toMatch(/PRIVATE BOARD "home".*PRIVATE NOTE/);
     });
 
     it("reach a later run only where the calendar's owner may read the note, and mark that run", async () => {
@@ -527,8 +571,6 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       const visibility = () => new readable.Visibility(db, APP);
       const given = async (noteId: string) => {
         const from = await markedRun(noteId);
-        // With a private board, a run with nothing recorded as shown to it is not known, and its words go to no later run.
-        (await import("../../calendar/runs/store.js")).recordRunTodos(db, from.id, ["OPS-1"]);
         const to = { runId: (await markedRun(noteId)).id, sessionId: chat() };
         const reason = earlier.earlierReasons(db, visibility(), to)({ runId: from.id, reason: "quokka reason" }).reason;
         return { reason, marks: notesOf(db, to.sessionId) };
@@ -543,8 +585,12 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
     it("is no earlier reason on a block for somebody kept from any note, a run they may hear included", async () => {
       const { runView } = await import("../../calendar/runs/routes.js");
       const { Visibility } = await import("../../calendar/privacy/readable.js");
+      const { runHearer } = await import("../../calendar/privacy/run-words.js");
       const run = { id: "run_plain", sessionId: chat(), summary: "quokka summary", rejected: [], atRisk: [], changes: [{ todoId: "OPS-1", before: { reason: "quokka reason" }, after: {}, why: "" }] };
-      const before = () => (runView(new Visibility(db, { kind: "person", slots: ["@operator"], owner: true }), run as never, new Set()).changes[0] as unknown as { before: { reason: string } }).before.reason;
+      const before = () => {
+        const visibility = new Visibility(db, { kind: "person", slots: ["@operator"], owner: true });
+        return (runView(visibility, run as never, new Set(), runHearer(db, visibility, new Set())).changes[0] as unknown as { before: { reason: string } }).before.reason;
+      };
       marked(makeNote(db));
       expect(before()).toBe("quokka reason");
       marked(makeNote(db, { owner: OTHER }));

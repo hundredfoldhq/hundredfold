@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { contextOf, emptyRuns, fireRun, startRuns, stopRuns, submitAs, type RunsHarness } from "./runs-harness.js";
 import { at, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, settle } from "./placement-harness.js";
 import { clearNotes, makeNote, markNote } from "./note-marks-fixture.js";
+import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 
@@ -23,6 +24,7 @@ afterAll(() => stopRuns(h));
 beforeEach(() => {
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   emptyCalendar(h.db);
+  clearPrivacy(h.db);
   clearNotes(h.db);
   emptyRuns(h);
 });
@@ -76,6 +78,23 @@ describe.each([["somebody else's", OTHER, false], ["the operator's own", "@opera
     await contextOf(later.sessionId);
     const reply = await submitAs(later.sessionId, { changes: [move(earlier.block, "15:00", "16:00", "neutral")], summary: "neutral" });
     carries(reply.applied, REASON, "the block as it was");
+  });
+
+  // Without a private board and with one: the notice is written a second time on the way out only then.
+  it.each([false, true])("tells a later run that it was given a note's words, on its context and its submit (a board private: %s)", async (board) => {
+    const earlier = await notedRun(owner);
+    if (board) makePrivate(h.db, "finance");
+    // Something to run for, as above. The later run then moves the block the earlier one wrote on, so is answered its words.
+    await planned("Neutral second task", { estimateMin: 30 });
+    await settle();
+    const later = await fireRun(h);
+    const told = await contextOf(later.sessionId);
+    const answered = await submitAs(later.sessionId, { changes: [move(earlier.block, "15:00", "16:00", "neutral")], summary: "neutral" });
+    for (const [reply, where] of [[told, "its context"], [answered, "its submit"]] as const) {
+      carries(reply, REASON, where);
+      if (given) expect(reply.privateNotice, where).toContain("PRIVATE NOTE");
+      else expect(reply.privateNotice ?? "", where).not.toContain("PRIVATE NOTE");
+    }
   });
 
   it("has its reason told to no hook, whoever owns the note: a hook reads none", async () => {

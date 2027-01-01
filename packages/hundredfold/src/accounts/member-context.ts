@@ -5,6 +5,7 @@ import type { CalendarNotices } from "../calendar/notices.js";
 import type { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
+import type { LiveNotes } from "../notes/human/live-types.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import type { MemberStart } from "../gateway/member-start.js";
 import type { StopReason, StoppedBy } from "../sessions/held/member-chat-stops.js";
@@ -33,6 +34,8 @@ export interface MemberRouterDeps {
   emit?: GatewayEmit;
   /** The gateway's repair service, which keeps each calendar placed. */
   calendarRepair?: () => CalendarRepair;
+  /** People's notes that are open. */
+  humanNotes?: () => LiveNotes;
   /** The gateway's scheduler runs, and what switches its hourly job on when a calendar is turned on. */
   calendarRuns?: () => CalendarRuns;
   calendarTurnedOn?: () => void;

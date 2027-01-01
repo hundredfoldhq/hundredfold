@@ -142,7 +142,7 @@ export function NotesOverview({ onShowList }: { onShowList?: () => void }) {
   const { filter } = useNoteChoice(member)
 
   return (
-    <div data-notes-overview={filter} className="relative min-h-0 flex-1 overflow-y-auto @container/overview">
+    <div data-notes-overview={filter} data-scrollable className="relative min-h-0 flex-1 overflow-y-auto @container/overview">
       {onShowList && (
         <Button variant="ghost" size="icon" aria-label="Show the note list" onClick={onShowList} className="absolute left-2 top-2 text-[var(--text-tertiary)]">
           <PanelLeft size={18} aria-hidden />

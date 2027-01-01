@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { seesAll } from "./sees-all.js";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -65,7 +66,8 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext(events),
-    );
+    seesAll,
+  );
 
     expect(out.status).toBe(201);
     const payload = JSON.parse(out.body!);
@@ -109,7 +111,8 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext(events),
-    );
+    seesAll,
+  );
 
     expect(out.status).toBe(201);
     expect(JSON.parse(out.body!).media).toMatchObject({ width: 600, height: 1200 });
@@ -131,7 +134,8 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext([]),
-    );
+    seesAll,
+  );
     expect(out.status).toBe(400);
   });
 });

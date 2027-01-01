@@ -27,9 +27,9 @@ export interface HelperLink {
 export type StartHelper = () => HelperLink
 
 /** What a child process of Node is for, on Windows too. */
-const environment = (): NodeJS.ProcessEnv =>
+const environment = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv =>
   Object.fromEntries(["SystemRoot", "SystemDrive", "TEMP", "TMP", "TZ"].flatMap((name) =>
-    process.env[name] === undefined ? [] : [[name, process.env[name]]]))
+    env[name] === undefined ? [] : [[name, env[name]]]))
 
 /**
  * Starts the built helper as a process of its own, with a limit on its heap, none of the gateway's environment, and no

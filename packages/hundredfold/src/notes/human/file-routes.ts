@@ -5,12 +5,25 @@
  */
 import type { Database } from "better-sqlite3"
 import type { IncomingMessage, ServerResponse } from "node:http"
+import path from "node:path"
 import { streamFile } from "../../gateway/byte-range.js"
 import { MultipartUploadError, readMultipartFile, sanitizeUploadFilename } from "../../gateway/files.js"
 import { badRequest, json, matchRoute, notFound } from "../../gateway/route-helpers.js"
 import { appReader, noteAccess, type ActionRequest } from "./access.js"
 import { logger } from "../../shared/logger.js"
 import { fileInReach, isPicture, NOTE_FILE_MAX_BYTES, openNoteFile, storeNoteFile, WaitingFull, type Upload } from "./files.js"
+
+const NAME_MAX = 200
+
+/** A long name is cut short before its extension, which is what a download is opened by. */
+function shortName(name: string): string {
+  const characters = Array.from(name)
+  if (characters.length <= NAME_MAX) return name
+  const extension = Array.from(path.extname(name))
+  // Past this it is not an extension, only a dot somewhere in a long name.
+  const kept = extension.length <= 16 ? extension : []
+  return [...characters.slice(0, NAME_MAX - kept.length), ...kept].join("")
+}
 
 export type NoteFileRoute = { kind: "upload"; id: string } | { kind: "open"; id: string; source: string }
 
@@ -49,7 +62,7 @@ async function sentFile({ req, res }: Ask): Promise<{ bytes: Buffer; name: strin
     const sent = await readMultipartFile(req, NOTE_FILE_MAX_BYTES + 1)
     if (sent.truncated || sent.buffer.length > NOTE_FILE_MAX_BYTES) return void json(res, { error: "A file may be 25 MB at most" }, 413)
     if (sent.buffer.length === 0) return void badRequest(res, "Send the file as a multipart field named file, with something in it")
-    return { bytes: sent.buffer, name: sanitizeUploadFilename(sent.filename).slice(0, 200) }
+    return { bytes: sent.buffer, name: shortName(sanitizeUploadFilename(sent.filename)) }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return void json(res, { error: message }, error instanceof MultipartUploadError ? error.status : 400)
