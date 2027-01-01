@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openFramePage, said, tell, type TestApp } from './frame-page'
+import { appPage, openFramePage, said, tell, type TestApp } from './frame-page'
 
 /** An app with a field, and a link and a frame of its own if it is `whole`, which says what its window hears and does what it is told. */
 const app = (name: string, { more = '', whole = false } = {}): TestApp => ({
@@ -15,14 +15,15 @@ export default function App() {
     const told = {
       take: () => { window.focus(); field.current.blur(); field.current.focus() },
       leave: () => field.current.blur(),
-      reach: () => { field.current.focus(); document.querySelector('iframe').focus() },
+      reach: () => { window.focus(); field.current.focus(); document.querySelector('iframe').focus() },
+      'keep reaching': () => { let times = 0; const timer = setInterval(() => { told.reach(); if (++times > 45) clearInterval(timer) }, 80) },
       pretend: () => {
         for (const type of ['pointerdown', 'pointerup', 'click']) field.current.dispatchEvent(new PointerEvent(type, { bubbles: true }))
         field.current.click()
         told.take()
       },
       reload: () => location.reload(),
-      ready: () => parent.postMessage({ type: 'hundredfold:app-frame-ready' }, '*'),
+      ready: () => top.postMessage({ type: 'hundredfold:app-frame-ready' }, '*'),
     }
     addEventListener('message', ({ data }) => {
       if (!Object.hasOwn(told, data)) return
@@ -33,7 +34,7 @@ export default function App() {
   return React.createElement('div', { style: { height: 900 } },
     React.createElement('input', { ref: field, 'aria-label': 'Field', style: { display: 'block', height: 30 } }),
     ${whole} && React.createElement('a', { href: 'https://example.com/', target: '_blank' }, 'Link'),
-    ${whole} && React.createElement('iframe', { title: 'Inside', srcDoc: '<input aria-label="Inner">', style: { display: 'block', height: 50 } }),
+    ${whole} && React.createElement('iframe', { title: 'Inside', srcDoc: '<input aria-label="Inner" autofocus>', style: { display: 'block', height: 50 } }),
     React.createElement('p', null, 'Some words'))
 }`,
 })
@@ -49,8 +50,7 @@ const DRAGGED = `{
 }`
 
 const message = (page: Page) => page.getByLabel('Message')
-const frame = (page: Page, name: string) => page.frameLocator(`iframe[data-app-frame="${name}"]`)
-const field = (page: Page, name: string) => frame(page, name).getByLabel('Field')
+const field = (page: Page, name: string) => appPage(page, name).getByLabel('Field')
 /** The keys typed in the dashboard's own window, or in an app's. */
 const keys = async (page: Page, where: string) =>
   (await said(page)).filter((what) => what.startsWith(`${where} heard `)).map((what) => what.slice(`${where} heard `.length)).filter((key) => key.length === 1).join('')
@@ -159,7 +159,7 @@ for (const where of ['the dashboard', 'the app']) {
   test(`the first press counts after something was dragged and dropped in ${where}`, async ({ page }) => {
     await openFramePage(page, [app('one', { more: DRAGGED })])
     await page.evaluate(DRAGGED)
-    const within = where === 'the app' ? frame(page, 'one') : page
+    const within = where === 'the app' ? appPage(page, 'one') : page
     await message(page).click()
     await page.keyboard.type('m')
     await within.getByText('Drag this').dragTo(within.getByText('Drop it here'))
@@ -298,7 +298,7 @@ test('a field the person left is not given the focus again with the app', async 
 
 test('a frame inside an app has the keyboard from the app, and presses in it do not stop the app', async ({ page }) => {
   await openFramePage(page, [app('one', { whole: true })])
-  const inner = frame(page, 'one').frameLocator('iframe').getByLabel('Inner')
+  const inner = appPage(page, 'one').frameLocator('iframe').getByLabel('Inner')
   await message(page).click()
   for (let times = 0; times < 4; times += 1) {
     await page.keyboard.type('a')
@@ -316,7 +316,7 @@ test('a frame inside an app has the keyboard from the app, and presses in it do 
 
 test('a frame inside an app keeps the keyboard it has from a press in the app, until a press elsewhere', async ({ page, browserName }) => {
   await openFramePage(page, [app('one', { whole: true }), app('two')])
-  const inner = frame(page, 'one').frameLocator('iframe').getByLabel('Inner')
+  const inner = appPage(page, 'one').frameLocator('iframe').getByLabel('Inner')
   await message(page).click()
   await page.keyboard.type('m')
   await field(page, 'one').click()
@@ -335,6 +335,8 @@ test('a frame inside an app keeps the keyboard it has from a press in the app, u
   await expect(inner).toHaveValue(browserName === 'webkit' ? 'abcd' : 'abd')
   expect(await keys(page, 'one') + (await keys(page, 'two'))).toBe('')
   await field(page, 'two').click()
+  // It reached for the keyboard just now, so it has it a few milliseconds after the press, and not at once.
+  await page.waitForTimeout(50)
   await page.keyboard.type('e')
   await typed(page, 'two', 'e')
   await typed(page, 'dashboard', 'm')
@@ -354,6 +356,179 @@ test('a frame inside an app cannot be used to take the keyboard', async ({ page 
   await expect.poll(() => said(page)).toContain('two stopped: keyboard')
 })
 
+/** Has the keys pressed in a frame inside an app noted from there. The app's own code cannot, and nor do its keys say. */
+async function listenInside(page: Page, name: string): Promise<() => Promise<string>> {
+  const inside = appPage(page, name).frameLocator('iframe').locator('body')
+  await inside.evaluate(() => {
+    document.body.dataset.heard = ''
+    addEventListener('keydown', ({ key }) => void (document.body.dataset.heard += key), true)
+  })
+  return async () => (await inside.getAttribute('data-heard'))!
+}
+
+test('a frame inside an app does not have the keyboard from a frame inside another', async ({ page }) => {
+  await openFramePage(page, [app('one', { whole: true }), app('two', { whole: true })])
+  const [one, two] = [await listenInside(page, 'one'), await listenInside(page, 'two')]
+  await field(page, 'two').click()
+  await field(page, 'one').click()
+  await appPage(page, 'one').frameLocator('iframe').getByLabel('Inner').click()
+  await page.keyboard.type('a')
+  await page.waitForTimeout(1200)
+  await have(page, 'two', 'reach')
+  await page.keyboard.type('secret', { delay: 20 })
+  expect([await one(), await two(), await keys(page, 'two')]).toEqual(['asecret', '', ''])
+})
+
+test('an app that goes on giving the keyboard to a frame inside it is stopped soon while something is typed, just used or not', async ({ page }) => {
+  await openFramePage(page, [app('one', { whole: true })])
+  await field(page, 'one').click()
+  await appPage(page, 'one').frameLocator('iframe').getByLabel('Inner').click()
+  await page.waitForTimeout(100)
+  await message(page).click()
+  await tell(page, 'one', 'keep reaching')
+  await page.keyboard.type('the quick brown fox jumps over the lazy dog', { delay: 90 })
+  expect(await said(page)).toContain('one stopped: keyboard')
+  // At most one for each time it is let pass.
+  expect((await keys(page, 'dashboard')).length).toBeGreaterThan(33)
+})
+
+/** An app with a page of its own inside it, which knows nothing of the app, and with something before and after that page, or not. */
+const withPage = (name: string, { around }: { around: boolean }): TestApp => ({
+  name,
+  note: true,
+  source: `import { React } from '@hundredfold/app'
+addEventListener('keydown', (event) => top.postMessage({ says: '${name} heard ' + event.key }, '*'), true)
+const own = (name) => ${around} && React.createElement('input', { 'aria-label': name })
+export default () => React.createElement('div', null, React.createElement('p', null, 'Some words'), own('Before'),
+  React.createElement('iframe', { title: 'Inside', srcDoc: '<body style="overflow: hidden"><input aria-label="First"><input aria-label="Second">', style: { display: 'block', height: 50 } }), own('After'))`,
+})
+
+/** Presses in the app, and then in the page inside it, and types there. */
+async function useInside(page: Page, name: string, label: string): Promise<void> {
+  await appPage(page, name).getByText('Some words').click()
+  const inside = appPage(page, name).frameLocator('iframe').getByLabel(label)
+  await inside.click()
+  await page.waitForTimeout(150)
+  await page.keyboard.type('a')
+  await expect(inside).toHaveValue('a')
+  // Longer than any press counts.
+  await page.waitForTimeout(1100)
+}
+
+for (const [key, from, to] of [['Tab', 'Second', 'After'], ['Shift+Tab', 'First', 'Before']] as const) {
+  test(`${key} leads out of a page inside an app, and Escape then out of the app`, async ({ page }) => {
+    await openFramePage(page, [withPage('one', { around: true })])
+    await useInside(page, 'one', from)
+    await page.keyboard.press(key)
+    // Long enough for the keyboard to be given back, if it were going to be.
+    await page.waitForTimeout(400)
+    await page.keyboard.type('b')
+    await expect(appPage(page, 'one').getByLabel(to)).toHaveValue('b')
+    if (test.info().project.metadata.inBrowser !== true) return
+    await page.keyboard.press('Escape')
+    await expect.poll(() => times(page, 'one left')).toBe(1)
+    await page.keyboard.type('c')
+    await typed(page, 'dashboard', 'c')
+    expect((await said(page)).filter((what) => what.includes('stopped'))).toEqual([])
+  })
+
+  test(`${key} leads out of a page that is all there is in an app, and on to another app`, async ({ page }) => {
+    await openFramePage(page, [app('two'), withPage('one', { around: false }), app('three')])
+    await useInside(page, 'one', from)
+    await page.keyboard.press(key)
+    await page.waitForTimeout(400)
+    await page.keyboard.type('b')
+    // At the app's edge. Firefox stops first at what scrolls in the app, going back.
+    expect((await keys(page, 'dashboard')) + (await keys(page, 'one'))).toBe('b')
+    await page.keyboard.press(key)
+    await page.waitForTimeout(400)
+    await page.keyboard.type('c')
+    await expect.poll(() => keys(page, key === 'Tab' ? 'three' : 'two')).toBe('c')
+    await expect(appPage(page, 'one').frameLocator('iframe').getByLabel(from)).toHaveValue('a')
+    expect((await said(page)).filter((what) => what.includes('stopped'))).toEqual([])
+  })
+}
+
+test('a shortcut of the dashboard’s works from an app, the one there is here, and the browser does nothing of its own with it', async ({ page }) => {
+  const more = `addEventListener('keydown', (event) => event.ctrlKey && setTimeout(() => say('kept ' + event.key + ' ' + event.defaultPrevented)))`
+  await openFramePage(page, [app('one', { more })])
+  const [here, elsewhere] = test.info().project.metadata.inBrowser === true ? ['k', 'p'] : ['p', 'k']
+  await field(page, 'one').click()
+  for (const key of [elsewhere, here]) {
+    await page.keyboard.press(`Control+${key}`)
+    await expect.poll(() => said(page)).toContain(`one kept ${key} ${key === here}`)
+  }
+  await expect.poll(() => said(page)).toContain(`dashboard heard ${here}`)
+  expect(await said(page)).not.toContain(`dashboard heard ${elsewhere}`)
+})
+
+test.describe('Escape, in a note', () => {
+  test.beforeEach(() => test.skip(test.info().project.metadata.inBrowser !== true, 'as for an installed app, whose notes come later'))
+
+  const POPOVER = `setTimeout(() => {
+  const menu = document.body.appendChild(Object.assign(document.createElement('div'), { popover: 'auto', textContent: 'A menu' }))
+  addEventListener('message', ({ data }) => data === 'ask' && menu.showPopover())
+  menu.addEventListener('toggle', ({ newState }) => newState === 'closed' && say('closed its dialog'))
+})`
+  const DIALOG = `setTimeout(() => {
+  const dialog = document.body.appendChild(document.createElement('dialog'))
+  dialog.append(Object.assign(document.createElement('input'), { ariaLabel: 'In the dialog' }))
+  addEventListener('message', ({ data }) => data === 'ask' && dialog.showModal())
+  dialog.addEventListener('close', () => say('closed its dialog'))
+})`
+  const left = (page: Page) => times(page, 'one left')
+
+  test('comes out of an app that has no use for it, and the note’s keys work', async ({ page }) => {
+    await openFramePage(page, [{ ...app('one'), note: true }])
+    await field(page, 'one').click()
+    await page.keyboard.type('a')
+    await page.keyboard.press('Escape')
+    await expect.poll(() => left(page)).toBe(1)
+    await page.keyboard.type('b')
+    await typed(page, 'dashboard', 'b')
+    expect(await keys(page, 'one')).toBe('a')
+  })
+
+  test('comes out at the second press of an app that stops every key', async ({ page }) => {
+    const more = `for (const type of ['keydown', 'keyup', 'keypress']) addEventListener(type, (event) => { event.preventDefault(); event.stopImmediatePropagation() }, true)`
+    await openFramePage(page, [{ ...app('one', { more }), note: true }])
+    await field(page, 'one').click()
+    await page.waitForTimeout(100)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(200)
+    expect(await left(page)).toBe(0)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => left(page)).toBe(1)
+    await page.keyboard.type('b')
+    await typed(page, 'dashboard', 'b')
+  })
+
+  for (const [what, more, shown] of [['dialog', DIALOG, 'In the dialog'], ['popover', POPOVER, 'A menu']] as const) test(`closes the app’s own ${what} first`, async ({ page }) => {
+    await openFramePage(page, [{ ...app('one', { more }), note: true }])
+    await field(page, 'one').click()
+    await tell(page, 'one', 'ask')
+    const inside = appPage(page, 'one')
+    await inside.getByLabel(shown).or(inside.getByText(shown)).click()
+    await page.keyboard.press('Escape')
+    await expect.poll(() => times(page, 'one closed its dialog')).toBe(1)
+    await page.waitForTimeout(200)
+    expect(await left(page)).toBe(0)
+    await page.waitForTimeout(1000)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => left(page)).toBe(1)
+  })
+
+  test('comes out for the person alone, and only of an app that is in use', async ({ page }) => {
+    const more = `const press = () => document.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+addEventListener('message', ({ data }) => data === 'press' && (press(), press()))`
+    await openFramePage(page, [{ ...app('one', { more }), note: true }])
+    await field(page, 'one').click()
+    await tell(page, 'one', 'press')
+    await page.waitForTimeout(200)
+    expect(await left(page)).toBe(0)
+  })
+})
+
 for (const hasTouch of [false, true]) {
   test.describe(hasTouch ? 'by touch' : 'by mouse', () => {
     test.use({ hasTouch })
@@ -361,7 +536,7 @@ for (const hasTouch of [false, true]) {
     for (const from of ['the message', 'another app']) {
       test(`a link opens at the first press, from ${from}`, async ({ page }) => {
         let opened = 0
-        await page.route('https://example.com/', (route) => {
+        await page.context().route('https://example.com/', (route) => {
           opened += 1
           return route.fulfill({ status: 204 })
         })
@@ -369,7 +544,7 @@ for (const hasTouch of [false, true]) {
         await (from === 'another app' ? field(page, 'one') : message(page)).click()
         await page.keyboard.type('a')
         await page.waitForTimeout(150)
-        await frame(page, 'two').getByText('Link')[hasTouch ? 'tap' : 'click']()
+        await appPage(page, 'two').getByText('Link')[hasTouch ? 'tap' : 'click']()
         await expect.poll(() => opened).toBe(1)
       })
     }

@@ -16,6 +16,15 @@ serve({
       environment: () => Object.keys(process.env).sort(),
       long: () => new Uint8Array(8_000_000),
     },
-    writes: WORKS.writes,
+    writes: {
+      ...WORKS.writes,
+      signalled: (_copy, signal) => {
+        process.kill(process.pid, signal as NodeJS.Signals)
+        for (;;) Math.random()
+      },
+      spin: () => {
+        for (;;) Math.random()
+      },
+    },
   },
 })

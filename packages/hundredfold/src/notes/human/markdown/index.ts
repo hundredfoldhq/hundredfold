@@ -8,7 +8,7 @@
  */
 import type * as Y from "yjs"
 import { ensurePageNote, ensureRoot, makeBlock, type Sources } from "./build.js"
-import { type CanvasBlock, splitCanvas } from "./canvas.js"
+import { assertOneCanvas, type CanvasBlock, splitCanvas } from "./canvas.js"
 import { type CanvasMerge, checkCanvas, mergeCanvas } from "./canvas-merge.js"
 import { madeSince } from "./find-copy.js"
 import { type BroughtBack, type MergeContext, type Removed, settle } from "./change.js"
@@ -16,7 +16,7 @@ import { mentions } from "./mentioned.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
 import { blocksOf, eitherForm, type FileAddresses, idOf, pageNotes, sourceOf } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
-import { type NoteRead, noteFiles } from "./read.js"
+import { hasCanvas, type NoteRead, noteFiles } from "./read.js"
 import { assertSound } from "./sound.js"
 import { Tree } from "./tree.js"
 import { type Block, plain } from "./types.js"
@@ -118,12 +118,14 @@ function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markd
 /**
  * Merges what a writer sent, made against what they read, into the note as it is now. Throws, having changed
  * nothing: `CanvasLineError` when a line of the canvas block cannot be read or names nothing, `BrokenNoteError`
- * when the note's blocks are no tree just now.
+ * when the note's blocks are no tree just now. Throws `RewrittenTooMuch` part of the way through, so the document it
+ * was given is then to be thrown away.
  */
 export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: WriteOptions): Saved {
   if (markdown === read.markdown) return { broughtBack: [], removed: [] }
   assertSound(doc)
   const before = splitCanvas(read.markdown)
+  assertOneCanvas(markdown, before.page, before.canvas !== null)
   const sent = splitCanvas(markdown, before.canvas !== null)
   return change(doc, { read, before, after: sent, addOnly: false, markdown }, options)
 }
@@ -131,7 +133,10 @@ export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: 
 /** Adds at the end of the page, and to the canvas. Nothing is changed or removed. */
 export function appendToNote(doc: Y.Doc, markdown: string, options: WriteOptions): void {
   assertSound(doc)
-  const sent = splitCanvas(markdown)
+  // Text added after the block by a writer who meant it for the canvas is no different here from in a body.
+  const had = hasCanvas(doc)
+  assertOneCanvas(markdown, "", had)
+  const sent = splitCanvas(markdown, had)
   const nothing = { page: "", canvas: null }
   change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, markdown }, options)
 }
@@ -142,6 +147,7 @@ const repeats = (block: Block | undefined, title: string): boolean =>
 
 /** Fills an empty document with a new note: a page, its canvas, and what the Markdown says. */
 export function writeNote(doc: Y.Doc, note: { title: string; markdown: string }, options: WriteOptions): void {
+  assertOneCanvas(note.markdown, "", false)
   const sent = splitCanvas(note.markdown)
   const parsed = parse(sent.page, filesOf(doc, options).parsing)
   const blocks = repeats(parsed[0], note.title) ? parsed.slice(1) : parsed

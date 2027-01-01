@@ -131,7 +131,7 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
 | 4404 | deleted | the owner is told so and offered Restore. Everybody else is told what 4403 tells them |
 | 4409 | the gateway speaks another version, or the note's document was replaced | reloads the app, or the note, before it writes |
-| 4420 | this person, or this note, is past the time the helper gives in a minute | keeps the unsent words, and connects again after a minute |
+| 4420 | this person, or this note, is past the time the helper gives in a minute, or this person past what it gives in ten, or their changes keep ending it | keeps the unsent words, and connects again after a minute, as often as it takes |
 | 4422 | the note cannot be opened just now | says so. The saved words can still be read by search, and an earlier version restored |
 | 4429 | the note can take no new writer | keeps showing it, offers a copy of the note (`POST /api/human-notes/:id/copy`) and the person's unsent words to copy |
 

@@ -325,11 +325,12 @@ export function build(snap: Snap): unknown {
     return list
   }
   const text = new Y.Text()
+  // Characters go in a run at a time, anything else in a run one by one.
   text.applyDelta(
-    snap.runs.map(([, , items, attributes]) => ({
-      insert: typeof items === "string" ? items : (build(items[0]) as object),
-      attributes: attributes ?? {},
-    })),
+    snap.runs.flatMap(([, , items, attributes]) => {
+      const inserts = typeof items === "string" ? [items] : items.map((item) => build(item) as object)
+      return inserts.map((insert) => ({ insert, attributes: attributes ?? {} }))
+    }),
   )
   return text
 }
@@ -372,7 +373,13 @@ export function insertTexts(text: Y.Text, lots: [index: number, items: Inserted]
   text.applyDelta(delta)
 }
 
-export const insertText = (text: Y.Text, index: number, items: Inserted): void => insertTexts(text, [[index, items]])
+export function insertText(text: Y.Text, index: number, items: Inserted): void {
+  // Where there is no formatting to heed, `insert` finds its place from where it has been before, not from the start.
+  const plain = !(text as unknown as { _hasFormatting: boolean })._hasFormatting
+    && items.every(({ value, attributes }) => typeof value === "string" && !Object.keys(attributes).length)
+  if (!plain) return insertTexts(text, [[index, items]])
+  text.insert(index, items.map(({ value }) => value as string).join(""))
+}
 
 export interface Formatting {
   at: number

@@ -7,7 +7,7 @@ import type { FromFrame } from '../protocol'
 const sent: FromFrame[] = []
 const link = { send: (message: FromFrame) => void sent.push(message) } as unknown as FrameLink
 const click = HTMLAnchorElement.prototype.click
-joinDashboard(link, () => '/apps/meal-prep/recipes')
+joinDashboard(link, () => '/apps/meal-prep/recipes', () => ({ strokes: [{ key: 'k', modifiers: ['meta'] }, { key: 'F1' }], platform: 'linux' }))
 
 function clicked(attributes: Record<string, string>, inThePage = true): FromFrame[] {
   const anchor = document.createElement('a')
@@ -24,6 +24,30 @@ afterAll(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+describe('a key in a frame', () => {
+  /** What the dashboard is sent for it, and whether the browser does nothing of its own with it. */
+  const pressed = (key: string, more: KeyboardEventInit = {}) => {
+    sent.length = 0
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })
+    document.body.dispatchEvent(event)
+    return [sent.length, event.defaultPrevented]
+  }
+
+  it('goes to the dashboard when it is the dashboard’s, and only then', () => {
+    expect(pressed('k', { ctrlKey: true })).toEqual([1, true])
+    expect(sent).toEqual([{ type: 'key', key: 'k', code: '', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false }])
+    expect(pressed('F1')).toEqual([1, true])
+    for (const [key, more] of [['p', { ctrlKey: true }], ['c', { ctrlKey: true }], ['k', {}], ['k', { ctrlKey: true, shiftKey: true }]] as const) expect(pressed(key, more), key).toEqual([0, false])
+  })
+
+  it('stays the app’s when it has used it', () => {
+    const use = (event: Event) => event.preventDefault()
+    document.body.addEventListener('keydown', use)
+    expect(pressed('k', { ctrlKey: true })).toEqual([0, true])
+    document.body.removeEventListener('keydown', use)
+  })
+})
+
 describe('a link in a frame', () => {
   it('asks the dashboard to move or to open, reading a relative one as a browser would', () => {
     expect(clicked({ href: '/todos' })).toEqual([{ type: 'navigate', path: '/todos' }])
@@ -32,12 +56,13 @@ describe('a link in a frame', () => {
     expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
   })
 
-  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which an installed app can’t do', (attributes) => {
-    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which a frame can’t do', (attributes) => {
+    const what = attributes.href!.startsWith('blob') || attributes.href!.startsWith('data') ? 'save' : 'open'
+    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'cannot', what })])
   })
 
   it('says so for a file saved by clicking a link that is in no page', () => {
-    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'notify' })])
+    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'cannot', what: 'save' })])
   })
 
   it('does nothing for a script link', () => {

@@ -1,5 +1,5 @@
 /**
- * The dashboard's side of one app frame: the only way app code reaches anything in an installed app.
+ * The dashboard's side of one app frame: the only way app code in a frame reaches anything.
  *
  * SECURITY: treat every message as written by hostile code. The broker is made for one app id, which no message can
  * change; no message carries a gateway address or a method; each name that goes into an address is checked first; and
@@ -15,6 +15,7 @@ import { SHARED_KEY } from '../shared-store'
 import { isAppId } from '../types'
 import { assetPath, dashboardPath, refuse, text, webAddress } from './addresses'
 import { dashboardKey } from './forwarded-keys'
+import type { FrameCannot } from './guest'
 import type { FrameKey, FrameRequest, FrameResponse, StorageChange, ToFrame } from './protocol'
 
 export interface BrokerSocket {
@@ -31,6 +32,8 @@ export interface BrokerDeps {
   host: PageHost
   navigate(path: string): void
   notify(notice: HostNotice): void
+  /** Tells the person what an app cannot do in a frame. */
+  cannot(what: FrameCannot, address: string): void
   openExternal(url: string): void
   /** The paired gateway's origin, which no app's link may open. */
   gatewayOrigin(): string
@@ -198,7 +201,7 @@ function listenersFor(post: Send) {
 }
 
 /** What only a click or a key in the frame may do. The browser can bring the asking before word of the press that led to it. */
-function forThePerson(deps: BrokerDeps, act: () => void): void {
+export function forThePerson(deps: Pick<BrokerDeps, 'focused' | 'activated'>, act: () => void): void {
   const ifTheirs = () => {
     if (deps.focused() && deps.activated()) act()
   }
@@ -210,6 +213,7 @@ function forThePerson(deps: BrokerDeps, act: () => void): void {
 function dashboardMessages(deps: BrokerDeps): Record<string, (message: Message) => void> {
   return {
     notify: (message) => deps.notify(noticeOf(message.notice)),
+    cannot: (message) => deps.cannot(message.what === 'save' ? 'save' : 'open', text(message.address)),
     navigate: (message) => {
       const path = dashboardPath(message.path)
       if (deps.claimNavigation()) deps.navigate(path)

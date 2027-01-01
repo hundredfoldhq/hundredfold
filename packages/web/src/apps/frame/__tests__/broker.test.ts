@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PageHost } from '../../sdk/host'
 import { dispatchHostEvent, resetHostEvents } from '../../sdk/host-events'
 import { createAppBroker, type BrokerDeps, type BrokerSocket } from '../broker'
+import { frameKeys } from '../forwarded-keys'
 import { claimKey, resetPerson } from '../person'
 import type { ToFrame } from '../protocol'
 
@@ -26,7 +27,10 @@ function verb(name: string) {
   }
 }
 
+afterEach(() => vi.unstubAllGlobals())
 beforeEach(() => {
+  // An installed app, whose shortcuts differ in some from a browser's.
+  vi.stubGlobal('__HUNDREDFOLD_NATIVE__', { platform: 'linux' })
   resetHostEvents()
   resetPerson()
   sent = []
@@ -59,6 +63,7 @@ beforeEach(() => {
     host,
     navigate: vi.fn(),
     notify: vi.fn(),
+    cannot: vi.fn(),
     openExternal: vi.fn(),
     gatewayOrigin: () => 'http://127.0.0.1:8123',
     focused: () => focused,
@@ -275,6 +280,18 @@ describe('the broker of an app frame', () => {
     const b = broker()
     for (let i = 0; i < 50; i += 1) b.receive({ type: 'key', key, code: '', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false })
     expect(deps.pressKey).toHaveBeenCalledTimes(times)
+  })
+
+  it('presses the shortcuts of a browser in a browser, where some differ', () => {
+    vi.stubGlobal('__HUNDREDFOLD_NATIVE__', undefined)
+    const strokes = frameKeys().strokes.map(({ key }) => key)
+    const b = broker()
+    for (const key of ['p', 'w', 'n', 'Tab', '3']) b.receive({ type: 'key', key, code: '', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false })
+    expect(deps.pressKey).not.toHaveBeenCalled()
+    for (const key of ['k', ',', 'b']) b.receive({ type: 'key', key, code: '', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false })
+    expect(deps.pressKey).toHaveBeenCalledTimes(3)
+    expect(strokes).toContain('k')
+    expect(strokes).not.toContain('p')
   })
 
   it('presses nothing unless the person has just acted', () => {

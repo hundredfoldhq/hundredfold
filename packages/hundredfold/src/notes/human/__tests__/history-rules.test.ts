@@ -82,7 +82,7 @@ describe("a helper that ends at a note which is closed already", () => {
     vi.advanceTimersByTime(GUARD.closedMs - 1_000)
     const verdicts = Array.from({ length: GUARD.deaths }, () => guard.died("person", "note", false, true))
     expect(verdicts).not.toContain("closed")
-    expect(verdicts.at(-1)).toBe("all")
+    expect(verdicts.at(-1)).toBe("barred")
     vi.advanceTimersByTime(2_000)
     expect(guard.refusal(undefined, "note")).toBeUndefined()
   })

@@ -70,6 +70,7 @@ export const DECISIONS: ReadonlyMap<string, string> = new Map([
   ...at("the webhooks' prefix: what follows is a secret that names the hook", "gateway/request-handler.ts", "req.url.startsWith(HOOKS_PREFIX)"),
   ...at(STATIC, "gateway/request-handler.ts", 'url === "/"', 'url === "/index.html"'),
   ...at(STATIC, "gateway/server.ts", 'urlPath.startsWith("/assets/")'),
+  ...at(STATIC, "shared/app-frame-policy.ts", "decodeURIComponent(pathname) === `/:x`"),
   ...at("the voice socket's own address, written whole", "voice/paths.ts", "query !== void 0", 'requestUrl.split("?")[0].match(VOICE_PATH)'),
   ...at(OUTSIDE, "calendar/google/oauth.ts", "url.pathname === CALLBACK_PATH"),
   ...at(OUTSIDE, "connectors/telegram/auth-support.ts", 'URL(value).pathname === "/callback"', 'url.pathname !== "/callback"'),

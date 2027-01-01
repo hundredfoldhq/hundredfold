@@ -1,6 +1,6 @@
 // The routes a person's note page asks (specs/025-notes-canvas/contracts/gateway.md, "Human notes"). Nothing here is
 // kept outside the page's memory (FR-032).
-import { api, del, get, patch, post, put } from "@/lib/api"
+import { api, ApiError, del, get, patch, post, put } from "@/lib/api"
 import { authFetch } from "@/lib/auth"
 import type { HumanNote } from "../types"
 
@@ -18,6 +18,8 @@ export interface Audience {
 
 export interface OpenedNote {
   audience?: Audience
+  /** The agents stopped in this note, told to whoever may edit it. */
+  stopped?: Array<{ employee: string }>
   note: HumanNote & { deletedAt?: string | null }
   /** The text for the first draw, or null with why there is none. */
   markdown: string | null
@@ -44,3 +46,45 @@ export function sendFile(id: string, file: Blob) {
   form.append("file", file, file instanceof File ? file.name : "file")
   return authFetch(`${route(id)}/files`, { method: "POST", body: form })
 }
+
+/** One entry of a note's history, as a page is told of it (contracts/gateway.md, "History"). */
+export interface NoteChange {
+  id: string
+  /** A name. */
+  by: string
+  agent: boolean
+  startedAt: string
+  endedAt: string | null
+  kind: "edit" | "undo" | "restore" | "made"
+  /** The ids of the blocks it altered, whether or not they are still there. */
+  blocks: string[]
+  undoneBy: string | null
+  undoable: boolean
+  version: string | null
+}
+
+export interface Undone {
+  changeId: string | null
+  left: Array<{ block: string; what: "kept" | "gone" | "moved" | "setting" | "back" }>
+  exact: boolean
+}
+
+export const noteChanges = (id: string) => get<{ changes: NoteChange[] }>(`${route(id)}/changes`, { cache: "no-store" })
+
+/** An undo that cannot be done, with the version that is the way back instead, null where there is none. */
+export interface NotUndone {
+  error: string
+  refused: "large" | "unrecorded"
+  version: string | null
+}
+
+export async function undoChange(id: string, change: string): Promise<Undone | NotUndone> {
+  const res = await authFetch(`${route(id)}/changes/${encodeURIComponent(change)}/undo`, { method: "POST" })
+  const body = await res.json().catch(() => ({})) as Partial<NotUndone>
+  if (res.ok || (res.status === 409 && (body.refused === "large" || body.refused === "unrecorded"))) return body as Undone | NotUndone
+  throw new ApiError(res.status, body.error ?? `API error: ${res.status}`)
+}
+export const noteVersions = (id: string) => get<{ versions: Array<{ id: string; at: string }> }>(`${route(id)}/versions`, { cache: "no-store" })
+export const restoreVersion = (id: string, version: string) => post<Undone>(`${route(id)}/versions/${encodeURIComponent(version)}/restore`)
+export const stopAgent = (id: string, agent: string) => put<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`, {})
+export const letAgentBack = (id: string, agent: string) => del<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`)

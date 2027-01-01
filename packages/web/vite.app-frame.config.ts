@@ -3,8 +3,8 @@ import react from '@vitejs/plugin-react-swc'
 import { appAliases } from './vite.config'
 
 /**
- * The page of the frame a custom app runs in inside an installed app (src/apps/frame/runtime). It is not part of the
- * web UI: the desktop shell copies `out-app-frame/` into its own bundle (packages/shell/scripts/prepare-frontend.mjs).
+ * The page of the frame a custom app runs in (src/apps/frame/runtime): in an installed app always, and in a browser inside a
+ * note. It goes beside the web UI, which is built first, so the service worker's list of files to fetch at start has none of it.
  * The script is a classic one, because the frame's origin is opaque and a module script would fail its CORS check.
  */
 const PAGE = `<!doctype html>
@@ -37,8 +37,8 @@ export default defineConfig({
   define: { 'process.env.NODE_ENV': '"production"' },
   publicDir: false,
   build: {
-    outDir: 'out-app-frame',
-    emptyOutDir: true,
+    outDir: 'out',
+    emptyOutDir: false,
     sourcemap: false,
     lib: { entry: 'src/apps/frame/runtime/main.tsx', formats: ['iife'], name: 'HundredfoldAppFrame', fileName: () => 'app-frame.js' },
     rollupOptions: { output: { inlineDynamicImports: true } },

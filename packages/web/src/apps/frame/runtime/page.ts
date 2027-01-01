@@ -1,8 +1,7 @@
 /** What a browser does for a page in the dashboard that a frame has to do by hand: the look, links and keys. */
-import type { FrameLook, FromFrame } from '../protocol'
+import { matchesKeyStroke } from '@/lib/commands/keys'
+import type { FrameKeys, FrameLook, FromFrame } from '../protocol'
 import type { FrameLink } from './link'
-
-const TEXT_KEYS = new Set(['a', 'c', 'v', 'x', 'y', 'z'])
 
 let linked: HTMLElement[] = []
 
@@ -22,8 +21,6 @@ export function applyLook(look: FrameLook): void {
   for (const element of kept.values()) if (!linked.includes(element)) element.remove()
 }
 
-const notice = (title: string, description: string): FromFrame => ({ type: 'notify', notice: { title, description, level: 'info' } })
-
 const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toLowerCase()
 
 /**
@@ -32,14 +29,14 @@ const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toL
  */
 function linkMessage(href: string, saves: boolean, page: string): FromFrame | null {
   const scheme = schemeOf(href)
-  if (saves || scheme === 'blob' || scheme === 'data') return notice('The installed app can\u2019t save a file from an app', 'Open the app in a browser to download it.')
+  if (saves || scheme === 'blob' || scheme === 'data') return { type: 'cannot', what: 'save', address: '' }
   if (scheme === 'http' || scheme === 'https') return { type: 'open', url: href }
   if (href.startsWith('//')) return { type: 'open', url: `https:${href}` }
   if (!scheme) {
     const to = new URL(href, `http://dashboard.invalid${page}`)
     return { type: 'navigate', path: `${to.pathname}${to.search}${to.hash}` }
   }
-  return scheme === 'javascript' ? null : notice('Only web links open from an app in the installed app', href)
+  return scheme === 'javascript' ? null : { type: 'cannot', what: 'open', address: href }
 }
 
 function follow(link: FrameLink, anchor: Element, page: string): void {
@@ -65,11 +62,10 @@ function followDetachedClicks(link: FrameLink, page: () => string): void {
   }
 }
 
-function forwardKey(link: FrameLink, event: KeyboardEvent): void {
-  if (event.defaultPrevented) return
-  const held = event.ctrlKey || event.metaKey
-  if (!held && event.key !== 'F1') return
-  if (held && !event.shiftKey && !event.altKey && TEXT_KEYS.has(event.key.toLowerCase())) return
+/** A key that is the dashboard's goes to it, and the browser does nothing of its own with it, as in the dashboard. */
+function forwardKey(link: FrameLink, event: KeyboardEvent, { strokes, platform }: FrameKeys): void {
+  if (event.defaultPrevented || !strokes.some((stroke) => matchesKeyStroke(event, stroke, platform))) return
+  event.preventDefault()
   const { key, code, ctrlKey, metaKey, shiftKey, altKey } = event
   link.send({ type: 'key', key, code, ctrlKey, metaKey, shiftKey, altKey })
 }
@@ -103,10 +99,10 @@ export function followFocus(): () => void {
   }
 }
 
-export function joinDashboard(link: FrameLink, page: () => string): void {
+export function joinDashboard(link: FrameLink, page: () => string, keys: () => FrameKeys): void {
   document.addEventListener('click', (event) => followClick(link, event, page()))
   followDetachedClicks(link, page)
-  window.addEventListener('keydown', (event) => forwardKey(link, event))
+  window.addEventListener('keydown', (event) => forwardKey(link, event, keys()))
   let down: PointerEvent | null = null
   document.addEventListener('pointerdown', (event) => {
     down = event

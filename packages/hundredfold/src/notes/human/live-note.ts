@@ -5,14 +5,14 @@
 import type { Database } from "better-sqlite3"
 import { isDeepStrictEqual } from "node:util"
 import { logger } from "../../shared/logger.js"
-import { HEAP_HIGH, HelperDied, type HelperHost } from "./helper-host.js"
+import { HEAP_HIGH, HelperDied, type Ended, type HelperHost } from "./helper-host.js"
 import type { AppliedUpdate, Kept, Results, Seen, ToHelper } from "./helper-protocol.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
 import { fileKey } from "./file-sources.js"
 import { filesNow } from "./files.js"
 import { addVersion, endChange, endStale, newId, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
-import { GUARD, type Guard, type Verdict } from "./live-guard.js"
+import { GUARD, type Guard } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
 import type { Applied, Arrival, Author, Listener, Refusal, Unplaced, WriteKind } from "./live-types.js"
 import { Reported } from "./live-reported.js"
@@ -48,6 +48,9 @@ const REPAIR_AGAIN_MS = 30_000
 const VERSION_MS = 10 * 60_000
 
 export const nameOf = (by: Author): string => ("person" in by ? by.person : (by.agent ?? "unrecorded"))
+
+/** Whom what is asked of the helper is held against: a person, or for an agent its chat and never whom it works for. */
+export const countedAs = (by: Author): string => ("person" in by ? by.person : by.sessionId)
 
 /** A change of one write by code, or one the history does not list: over as soon as it is written. */
 export function whole(by: Author | undefined, kind: Kind, kept: Kept): HistoryWrite {
@@ -94,11 +97,25 @@ export function allowed(may: (() => boolean) | undefined): boolean {
   }
 }
 
-/** What a death at this kind of message refuses it with. Nothing where it is to be sent again. */
-function refusalAfter(kind: Sent | "load", verdict: Verdict, attempt: number): Refusal | undefined {
-  if (kind === "apply") return verdict === "again" ? "unreadable" : "busy"
-  // Taking back and restoring are more than the helper has for one thing: a version is the way back.
-  if (kind === "undo" || kind === "restore") return "large"
+/** What changes nothing, and so is done for somebody who may change nothing. */
+const READS = new Set<Sent>(["sync", "read", "words"])
+/** What somebody sent to change a note. Ending the helper at one of these is what bars: not at a read, or a load. */
+const CHANGES = new Set<Sent | "load">(["apply", "save", "undo", "restore", "tidy"])
+
+/**
+ * The ends that are the doing of the message at hand. Not a kill from outside, nor the gateway's patience running out,
+ * which a busy machine alone can do.
+ */
+const ITS_OWN = new Set<Ended>(["cpu", "memory", "crash"])
+/** What somebody asked for outright, which is refused for good where it ends the helper by itself. */
+const FOR_GOOD = new Set<Sent | "load">(["apply", "save", "undo", "restore"])
+
+/**
+ * What a death at this kind of message refuses it with. Nothing where it is to be sent again. `theirs`: it counted
+ * against whoever sent it, and what did so is refused for good, so that it is not sent, and counted, again.
+ */
+function refusalAfter(kind: Sent | "load", theirs: boolean, attempt: number): Refusal | undefined {
+  if (theirs && FOR_GOOD.has(kind)) return "large"
   const once = kind === "load" || kind === "sync" || kind === "read"
   return !once || attempt > 1 ? "busy" : undefined
 }
@@ -173,7 +190,7 @@ export class Note {
   }
 
   listensFor(person: string): boolean {
-    return [...this.listeners.values()].some((by) => by !== undefined && nameOf(by) === person)
+    return [...this.listeners.values()].some((by) => by !== undefined && countedAs(by) === person)
   }
 
   /* ── The queue ──────────────────────────────────────────────────────────── */
@@ -192,9 +209,9 @@ export class Note {
     }).catch((error: unknown) => logger.warn(`${what} of note ${this.id} failed: ${String(error)}`))
   }
 
-  protected check(person: string | undefined): void {
+  protected check(person: string | undefined, reading = false): void {
     if (this.gone) throw new Refused("gone")
-    const away = this.shared.guard.refusal(person, this.id)
+    const away = this.shared.guard.refusal(person, this.id, reading)
     if (away) throw new Refused(away)
     this.used = Date.now()
   }
@@ -202,9 +219,9 @@ export class Note {
   /* ── The helper ─────────────────────────────────────────────────────────── */
 
   /** Gives the helper the note, if the one running does not hold it. */
-  private async load(person: string | undefined): Promise<void> {
+  private async load(person: string | undefined, reading = false): Promise<void> {
     for (let attempt = 1; !this.shared.host.runs(this.loadedIn); attempt++) {
-      this.check(person)
+      this.check(person, reading)
       // Whatever was open was recorded by a helper that is gone.
       this.abandon()
       const payer = this.everLoaded ? this.reloadBy : person
@@ -221,7 +238,7 @@ export class Note {
           { kind: "load", note: this.id, parts, traces: past, words: this.unwritten.behind }, generation)
         this.loaded(generation, stored.log.length, answer, payer)
       } catch (error) {
-        this.lost(error, "load", payer, attempt, person)
+        this.lost(error, "load", payer, attempt)
       }
     }
   }
@@ -258,8 +275,9 @@ export class Note {
 
   /** Sends one message about the note, loading it first, and again for as long as that can help. */
   protected async send<K extends Sent>(sending: Sending<K>, person: string | undefined): Promise<Results[K]> {
+    const reading = typeof sending !== "function" && READS.has(sending.kind)
     for (let attempt = 1; ; attempt++) {
-      await this.load(person)
+      await this.load(person, reading)
       const message = typeof sending === "function" ? sending() : sending
       try {
         const answer = await this.shared.host.ask<K>(
@@ -298,15 +316,16 @@ export class Note {
   private blameClosed(person: string): void {
     const verdict = this.shared.guard.died(person, this.id, false, true)
     this.spent(person, { ms: GUARD.restartMs, heap: 0 })
-    if (verdict === "all") this.shared.stopPerson(person)
-    if (verdict !== "first") throw new Refused("spent")
+    if (verdict !== "barred") return
+    this.bar(person)
+    throw new Refused("spent")
   }
 
   /**
    * What follows a helper that ended: nothing, for the message to be sent again, or why it is refused. `person` is whom
-   * it is held against, and `asker` who is waiting for it.
+   * it is held against.
    */
-  private lost(error: unknown, kind: Sent | "load", person: string | undefined, attempt: number, asker = person): void {
+  private lost(error: unknown, kind: Sent | "load", person: string | undefined, attempt: number): void {
     if (!(error instanceof HelperDied)) throw error
     this.unload()
     // Another's doing, or the heap was full before this: the new helper starts empty.
@@ -314,7 +333,7 @@ export class Note {
       if (attempt < ATTEMPTS) return
       throw new Refused("busy")
     }
-    this.blame(kind, error.how === "slow" ? undefined : person, attempt, asker)
+    this.blame(kind, ITS_OWN.has(error.how) ? person : undefined, attempt)
   }
 
   /** The helper no longer holds the note: what it was recording is over. */
@@ -323,24 +342,26 @@ export class Note {
     this.abandon()
   }
 
-  private blame(kind: Sent | "load", person: string | undefined, attempt: number, asker: string | undefined): void {
+  private blame(kind: Sent | "load", person: string | undefined, attempt: number): void {
     this.reloadBy = person
-    const verdict = this.shared.guard.died(person, this.id, kind === "load")
+    const verdict = this.shared.guard.died(person, this.id, kind === "load", false, CHANGES.has(kind))
     this.spent(person, { ms: GUARD.restartMs, heap: 0 })
     if (kind === "repair") this.repairsFailed++
+    if (person !== undefined && this.shared.guard.isBarred(person)) this.bar(person)
     if (verdict === "closed") {
       this.shut()
       throw new Refused("closed")
     }
-    if (verdict === "all") this.turnOut(person!, asker)
-    const why = refusalAfter(kind, verdict, attempt)
+    const why = refusalAfter(kind, person !== undefined, attempt)
     if (why) throw new Refused(why)
   }
 
-  /** Turns a person away from every note. Whoever waits for another's reload is not turned away with them. */
-  private turnOut(person: string, asker: string | undefined): void {
-    this.shared.stopPerson(person)
-    if (person === asker) throw new Refused("spent")
+  /**
+   * Closes the connections of somebody now barred, once what is in hand has been answered: the connection that sent it
+   * is to hear why that is refused, and not only that it is turned away. They come back to read.
+   */
+  private bar(person: string): void {
+    this.quietly("Barring", () => this.shared.stopPerson(person))
   }
 
   private spent(person: string | undefined, { ms, heap }: { ms: number; heap: number }): void {
@@ -594,11 +615,11 @@ export class Note {
       this.listeners.delete(listener)
       this.left.add(listener)
       this.waiting.forget(listener)
-      const person = by && nameOf(by)
+      const person = by && countedAs(by)
       if (person === undefined || this.listensFor(person)) return
       this.given.delete(person)
       // Their change ends as they leave.
-      for (const change of this.open.ids((author) => nameOf(author) === person)) this.due(change)
+      for (const change of this.open.ids((author) => countedAs(author) === person)) this.due(change)
     }
   }
 
@@ -642,7 +663,7 @@ export class Note {
 
   /** Puts one update to the helper, and takes what it made of it. */
   private async admit(update: Uint8Array, by: Author, how: Arrival): Promise<Applied> {
-    const person = nameOf(by)
+    const person = countedAs(by)
     this.check(person)
     if (update.length > MAX_UPDATE_BYTES) throw new Refused("large")
     await this.load(person)
@@ -651,7 +672,7 @@ export class Note {
     let change = ""
     const result = await this.send<"apply">(() => ({
       kind: "apply", update, by, change: (change = this.open.idFor(by)), oneAction: how.oneAction ?? false,
-      watch: how.oneAction ? this.reported.watched(person) : undefined,
+      watch: how.oneAction ? this.reported.watched(nameOf(by)) : undefined,
       room: this.room(person, how.from), heavy: this.loadMs > NEAR_LOAD_MS, words,
     }), person)
     if (this.gone) throw new Refused("gone")
@@ -683,7 +704,7 @@ export class Note {
   }
 
   private async take(result: AppliedUpdate, by: Author, from: Listener | undefined, change: string): Promise<Applied> {
-    this.count(from, nameOf(by), result.writers)
+    this.count(from, countedAs(by), result.writers)
     const late = result.late.flatMap((part) => part.made)
     const history = this.historyOf(result, by, change)
     let unplaced = result.unplaced.map((item) => ({ ...item, id: newId() }))
@@ -695,7 +716,7 @@ export class Note {
       this.seen(result, this.seq)
       this.scheduleWrite()
     } else if (!this.keep(result, late, { by, from }, { history, unplaced, retracted })) {
-      await this.withdraw(late.length, nameOf(by), before, result.plain)
+      await this.withdraw(late.length, by, before, result.plain)
       const lost = result.late.flatMap((part) => part.otherwise ?? []).map((item) => ({ ...item, id: newId() }))
       if (lost.length) this.accept([], undefined, undefined, { unplaced: lost })
       if (lost.length) this.scheduleWrite()
@@ -757,11 +778,11 @@ export class Note {
    * Takes out what was written for late words, which the database would not have. The update stays, to be written, and
    * the document is loaded again without the rest.
    */
-  private async withdraw(parts: number, person: string, before: Uint8Array, plain: Kept | null | undefined): Promise<void> {
-    if (this.unwritten.trim(parts, person, plain)) this.seq--
+  private async withdraw(parts: number, by: Author, before: Uint8Array, plain: Kept | null | undefined): Promise<void> {
+    if (this.unwritten.trim(parts, nameOf(by), plain)) this.seq--
     this.drop()
     try {
-      await this.load(person)
+      await this.load(countedAs(by))
     } catch (error) {
       // What was taken out must not be told as saved: the vector from before the update claims too little, until a load.
       this.stateVector = before
@@ -883,19 +904,19 @@ export class Note {
 
   stateOf(by: Author): Promise<{ stateVector: Uint8Array } | { refused: Refusal }> {
     return this.answering(async () => {
-      this.check(nameOf(by))
-      await this.load(nameOf(by))
+      this.check(countedAs(by), true)
+      await this.load(countedAs(by), true)
       return { stateVector: this.stateVector }
     })
   }
 
   diff(by: Author, may: () => boolean, stateVector: Uint8Array | undefined):
     Promise<{ update: Uint8Array; stateVector: Uint8Array } | { refused: Refusal }> {
-    const person = nameOf(by)
+    const person = countedAs(by)
     return this.answering(async () => {
-      this.check(person)
+      this.check(person, true)
       // Loaded first, which says how large it is.
-      await this.load(person)
+      await this.load(person, true)
       if (!this.shared.roomToOpen(person, this)) return { refused: "spent" as const }
       // Counted from here, so that notes asked for side by side do not each find the same room.
       this.given.add(person)
@@ -1031,7 +1052,7 @@ export class Note {
     if (this.gone) throw new Refused("gone")
     // Behind from the moment anything is taken that the words last read do not have, whether or not they are written.
     if (this.unwritten.behind) {
-      this.check(person)
+      this.check(person, true)
       this.seen(await this.send<"words">({ kind: "words" }, person), this.seq)
     }
     const written = this.flush()
@@ -1048,7 +1069,7 @@ export class Note {
 
   recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }> {
     return this.answering(async () => {
-      await this.recordFilesNow(nameOf(by))
+      await this.recordFilesNow(countedAs(by))
       return { recorded: true as const }
     })
   }
@@ -1056,18 +1077,19 @@ export class Note {
   /* ── Code ───────────────────────────────────────────────────────────────── */
 
   /** Holds the note while `task` waits for a sound tree and runs in its turn. */
-  protected async whenSettled<T>(person: string, task: () => Promise<T>): Promise<T | { refused: Refusal }> {
+  protected async whenSettled<T>(person: string, task: () => Promise<T>, reading = false):
+    Promise<T | { refused: Refusal }> {
     this.hold()
     try {
       const loaded = await this.answering(async () => {
-        this.check(person)
-        await this.load(person)
+        this.check(person, reading)
+        await this.load(person, reading)
         return undefined
       })
       if (loaded) return loaded
       await this.sound()
       return await this.answering(async () => {
-        this.check(person)
+        this.check(person, reading)
         return task()
       })
     } finally {
@@ -1076,18 +1098,18 @@ export class Note {
   }
 
   async read<T>(by: Author, work: NamedRead<T>, may: () => boolean): Promise<{ result: T } | { refused: Refusal }> {
-    const answer = await this.whenSettled(nameOf(by), async () => {
-      const read = await this.send<"read">({ kind: "read", work }, nameOf(by))
+    const answer = await this.whenSettled(countedAs(by), async () => {
+      const read = await this.send<"read">({ kind: "read", work }, countedAs(by))
       if (!allowed(may)) return { refused: "denied" as const }
       return "threw" in read ? { threw: read.threw } : { result: read.result as T }
-    })
+    }, true)
     if ("threw" in answer) throw answer.threw
     return answer
   }
 
   async write<T>(by: Author, work: NamedWrite<T>, may: () => boolean, kind: WriteKind = "edit"):
     Promise<Applied & { result?: T }> {
-    const person = nameOf(by)
+    const person = countedAs(by)
     const answer = await this.whenSettled(person, async (): Promise<(Applied & { result?: T }) | { threw: unknown }> => {
       await this.versionIfDue(person)
       const heavy = this.loadMs > NEAR_LOAD_MS
@@ -1101,7 +1123,7 @@ export class Note {
       if (!allowed(may)) this.deny(person)
       if ("threw" in saved) return saved
       if (this.gone) return { refused: "gone" }
-      if (saved.made.length) this.commit(saved, saved.made, person, saved.history && [whole(by, kind, saved.history)])
+      if (saved.made.length) this.commit(saved, saved.made, nameOf(by), saved.history && [whole(by, kind, saved.history)])
       else this.seen(saved, this.seq)
       if (saved.made.length && "sessionId" in by) this.tell((listener) => listener.agentSaved?.(by.agent, saved.history?.blocks))
       this.treeSeen()

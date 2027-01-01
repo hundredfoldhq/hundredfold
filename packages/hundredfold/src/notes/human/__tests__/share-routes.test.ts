@@ -568,7 +568,7 @@ describe("copying a note", () => {
     const folders = fs.readdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "human-notes"))
     const files = w.h.db.prepare("SELECT count(*) FROM human_note_files").pluck().get()
     // The note is read, and the write of it into the new note is not done.
-    faults.dies = (message) => (message.kind === "save" ? { how: "crash" } : undefined)
+    faults.dies = (message) => (message.kind === "save" ? { how: "killed" } : undefined)
     const refused = await ask(w.op.cookie, "POST", at(id, "/copy"))
     faults.dies = undefined
     expect(refused.status, refused.text).toBe(503)

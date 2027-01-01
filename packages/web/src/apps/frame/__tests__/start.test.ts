@@ -34,7 +34,7 @@ describe('an app’s frame, as it starts', () => {
     const tell = (message: ToFrame) => port.onmessage!(new MessageEvent('message', { data: message }))
     tell({
       type: 'load', appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'command', commandId: 'go' },
-      state: {} as never, look: { attributes: [], bodyClass: '', sheets: [], css: [] }, storage: { local: [['count', '2']], session: [['tab', 'a']] },
+      state: {} as never, look: { attributes: [], bodyClass: '', sheets: [], css: [] }, keys: { strokes: [], platform: 'other' }, storage: { local: [['count', '2']], session: [['tab', 'a']] },
     })
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'loaded' }))
     expect(found).toEqual(['2', 'a', ''])

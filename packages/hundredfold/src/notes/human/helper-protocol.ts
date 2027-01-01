@@ -18,6 +18,8 @@ import type { Break } from "./repair.js"
  * minute (`live-guard.ts`).
  */
 export const CPU_ALLOWANCE_MS = 20_000
+/** What the helper says as it ends itself for that, which tells its end from a kill by anything else. */
+export const OUT_OF_TIME = "The notes helper is out of processor time"
 /** What the helper's heap may grow to. */
 export const HEAP_LIMIT_MB = 1024
 
