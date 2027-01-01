@@ -54,7 +54,7 @@ Nothing shows a note until this stage is reviewed.
       the instance**: another owner's socket gets no live frame of the chat; a message, a spawn and a delegation hand the
       mark on; a chat that reads a marked chat is marked; lists, copies and a purged note. A remote connector's hand-on ends
       after an hour.
-- [ ] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
+- [x] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
       note can read (FR-032).
 - [x] T016 FR-032 for files and for what a chat writes, with the access test (T070).
 
