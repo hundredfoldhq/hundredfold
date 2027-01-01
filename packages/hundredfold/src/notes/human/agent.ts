@@ -16,8 +16,9 @@ import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
 import {
-  addsTooMuch, isLong, TOO_LARGE, TOO_LARGE_A_CHANGE, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH, TOO_REWRITTEN,
+  addsTooMuch, isLong, startsTooDeep, TOO_DEEP, TOO_LARGE, TOO_LARGE_A_CHANGE, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH, TOO_REWRITTEN,
 } from "./agent-limits.js"
+import { BLOCKS_TOO_DEEP } from "./block-depth.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
@@ -238,15 +239,20 @@ function titled(res: ServerResponse, value: string): string | undefined {
 const mayEdit = (at: AgentNotes, noteId: string) => (): boolean => accessTo(at, noteId).access === "edit"
 
 /** Writes a new note's document. What came of it, or why it was refused. */
-const start = (at: AgentNotes, noteId: string, title: string, markdown: string): Promise<AgentStarted | Refusal> =>
-  holding(at, noteId, async (note) => {
+const start = (at: AgentNotes, noteId: string, title: string, markdown: string) =>
+  holding<AgentStarted | Refusal | { unsaved: string }>(at, noteId, async (note) => {
     const by = author(at)
-    const written = await note.write(by, agentStartOfNote(noteId, title, markdown), mayEdit(at, noteId), "made")
+    const written = await note.write(by, agentStartOfNote(noteId, title, markdown), mayEdit(at, noteId), "made").catch(gaveUp)
+    if ("unsaved" in written) return written
     if ("refused" in written) return written.refused
     // The title and words a list shows of it. If they cannot be read now they are when the note is next open.
     if (!("line" in written.result!)) await note.recordFiles(by)
     return written.result!
   })
+
+/** Why nothing was made of a new note's text: a line that cannot be read, or why its work gave up on it. */
+const notMade = (res: ServerResponse, wrote: { line: string } | { unsaved: string }): void =>
+  "line" in wrote ? json(res, { error: wrote.line }, 400) : json(res, { error: wrote.unsaved }, 413)
 
 export async function createForAgent(
   res: ServerResponse, at: AgentNotes, given: { title: string; body: string; folder: string },
@@ -256,7 +262,8 @@ export async function createForAgent(
   if (!person) return json(res, { error: NOBODY }, 403)
   const title = titled(res, given.title)
   if (title === undefined) return
-  if (addsTooMuch(given.body)) return json(res, { error: TOO_MUCH }, 413)
+  const over = tooMuch(given.body)
+  if (over) return json(res, { error: over }, 413)
   // As a person's own new note is given its owner.
   const owner = personalSlots(at.db, person).includes(OPERATOR_ASSIGNEE) ? OPERATOR_ASSIGNEE : person
   const noteId = addNote(at.db, { owner, title, folder: "" })
@@ -265,7 +272,7 @@ export async function createForAgent(
     const wrote = await start(at, noteId, title, given.body)
     if (wrote === "denied") return json(res, { error: NOBODY }, 403)
     if (typeof wrote === "string") return refused(res, pathOf(noteId), wrote)
-    if ("line" in wrote) return json(res, { error: wrote.line }, 400)
+    if (!("read" in wrote)) return notMade(res, wrote)
     read = wrote.read
   } finally {
     if (!read) {
@@ -310,12 +317,16 @@ type Save = AgentUpdate & {
 
 const wasMade = (wrote: AgentWrote): wrote is Extract<AgentWrote, { read: unknown }> => "read" in wrote
 
-/** What came of a save: as the note's work says, or that it rewrote too much to be made. */
-type SaveOutcome = AgentWrote | Refusal | { rewritten: true }
+/** Why a save the work gave up on was not made, in the words the agent is answered with. */
+const GIVEN_UP: ReadonlyMap<string, string> = new Map([[REWRITTEN_TOO_MUCH, TOO_REWRITTEN], [BLOCKS_TOO_DEEP, TOO_DEEP]])
+
+/** What came of a save: as the note's work says, or why the work gave up on it. */
+type SaveOutcome = AgentWrote | Refusal | { unsaved: string }
 
 /** The work threw, and so nothing of it is in the note. */
-function rewroteTooMuch(error: unknown): { rewritten: true } {
-  if (error instanceof Error && error.message === REWRITTEN_TOO_MUCH) return { rewritten: true }
+function gaveUp(error: unknown): { unsaved: string } {
+  const why = error instanceof Error ? GIVEN_UP.get(error.message) : undefined
+  if (why) return { unsaved: why }
   throw error
 }
 
@@ -325,8 +336,8 @@ const save = (at: AgentNotes, asked: Save, sent: string): Promise<SaveOutcome> =
     const { noteId, read, title, titleWas, body, append } = asked
     const by = author(at)
     const written = await note.write(by, agentSaveOfNote({ noteId, read, title, titleWas, body, append }), mayEdit(at, noteId))
-      .catch(rewroteTooMuch)
-    if ("rewritten" in written) return written
+      .catch(gaveUp)
+    if ("unsaved" in written) return written
     if ("refused" in written) return written.refused
     const wrote = written.result!
     // On the save's record once it is made, before anything more is waited for: sent again after a stop here, it is
@@ -353,10 +364,16 @@ function newTitle(res: ServerResponse, sent: string | undefined, titleWas: strin
   return title === undefined ? undefined : { title }
 }
 
+/** Why what is not in `had` is more than one save may add, if it is. */
+function tooMuch(text: string, had = ""): string | undefined {
+  if (addsTooMuch(text, had)) return TOO_MUCH
+  return startsTooDeep(text, had) ? TOO_DEEP : undefined
+}
+
 /** Whether what the save adds is no more than one save may: appended text is all new, a body only where it differs. */
 function fits(res: ServerResponse, { append, body }: AgentUpdate, had: string): boolean {
-  const over = append === undefined ? addsTooMuch(body ?? "", had) : addsTooMuch(append)
-  if (over) json(res, { error: TOO_MUCH }, 413)
+  const over = append === undefined ? tooMuch(body ?? "", had) : tooMuch(append)
+  if (over) json(res, { error: over }, 413)
   return !over
 }
 
@@ -389,7 +406,7 @@ function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was, body }:
   if (typeof wrote === "string") return notSaved(res, at, noteId, wrote)
   if ("line" in wrote) return json(res, { error: wrote.line }, 400)
   if ("renamed" in wrote) return json(res, { error: RENAMED }, 409)
-  if ("rewritten" in wrote) return json(res, { error: TOO_REWRITTEN }, 413)
+  if ("unsaved" in wrote) return json(res, { error: wrote.unsaved }, 413)
   tellNoteChanged(at.emit, noteId, "updated")
   const { read, broughtBack, removed } = wrote
   give(res, at, noteId, {
