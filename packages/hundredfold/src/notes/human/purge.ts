@@ -9,6 +9,7 @@ import { logger } from "../../shared/logger.js"
 import { removeNoteFiles } from "./files.js"
 import { purgeHistory } from "./history-store.js"
 import type { LiveNotes } from "./live-types.js"
+import { dropNewNote, markCopied } from "./note-rows.js"
 
 /** How long a deleted note can be restored. */
 export const NOTE_DELETED_DAYS = 30
@@ -22,7 +23,7 @@ export interface Purging {
 
 /** What is kept by note besides its row, its people, its files and its history, which `purgeHistory` takes. */
 const HELD = [
-  "human_note_docs", "human_note_updates", "human_note_reads", "human_note_stops", "human_note_departments",
+  "human_note_docs", "human_note_updates", "human_note_reads", "human_note_stops", "human_note_departments", "human_note_copies",
 ]
 
 /** Answers with everybody who still had the note, to be told it is gone. */
@@ -47,6 +48,27 @@ export function purgeNote({ db, home, notes }: Purging, noteId: string): string[
     logger.warn(`The files of note ${noteId} were not removed: ${error instanceof Error ? error.message : String(error)}`)
   }
   return had
+}
+
+/** Leaves nothing of a copy that was not finished. The mark goes last, so that stopping part way is finished next time. */
+export function dropCopy(db: Database, home: string, noteId: string): void {
+  purgeHistory(db, noteId)
+  removeNoteFiles(db, home, noteId)
+  db.transaction(() => {
+    dropNewNote(db, noteId)
+    markCopied(db, noteId)
+  }).immediate()
+}
+
+/** For the gateway's start, before anything can be asked of it: a copy it was making when it stopped is never finished. */
+export function dropUnfinishedCopies(db: Database, home: string): void {
+  for (const noteId of db.prepare("SELECT note_id FROM human_note_copies").pluck().all() as string[]) {
+    try {
+      dropCopy(db, home, noteId)
+    } catch (error) {
+      logger.warn(`The unfinished copy ${noteId} was not cleared: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
 }
 
 /** Purges what was deleted long enough ago. */

@@ -60,6 +60,9 @@ it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `b
 In all about 305 kB for a note of 1,000 blocks, a little over four times its Markdown.
 Kept for 7 days, and the newest 50 for each note.
 
+**`human_note_copies`** (`note_id`): the copies of notes being made. One still here when the gateway starts was stopped part
+way, and the new note is cleared with everything kept for it.
+
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in
 `<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file. One that was taken out of
 the note is given only to somebody who may see a version that has it. `sha256` is hex here. A block's `prop:sourceId`, and the

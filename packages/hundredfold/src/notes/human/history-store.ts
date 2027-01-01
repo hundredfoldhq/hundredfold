@@ -328,9 +328,9 @@ export const documentNumber = (db: Database, noteId: string): number =>
 
 /**
  * Puts a version in place of what is stored of a note that cannot be opened, keeping what was there aside, and gives the
- * note a new document number. In one transaction.
+ * note a new document number. In one transaction, with whatever `too` writes.
  */
-export function replaceStored(db: Database, noteId: string, version: VersionState, restored: HistoryWrite): void {
+export function replaceStored(db: Database, noteId: string, version: VersionState, restored: HistoryWrite, too?: () => void): void {
   const [state, ...log] = partsOf(version.state, version.parts)
   const at = new Date().toISOString()
   db.transaction(() => {
@@ -346,6 +346,7 @@ export function replaceStored(db: Database, noteId: string, version: VersionStat
     log.forEach((data, i) => update.run(noteId, i + 1, bytes(data)))
     db.prepare("UPDATE human_notes SET doc_number = doc_number + 1, words_behind = 1, updated_at = ?, updated_by = ? WHERE id = ?")
       .run(at, stored(restored.change.by)[0], noteId)
+    too?.()
     writeHistory(db, noteId, [restored], [])
   }).immediate()
 }
