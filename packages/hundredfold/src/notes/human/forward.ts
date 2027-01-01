@@ -524,16 +524,20 @@ function standing(places: Places, first: Move): UnitId[] {
  * page's answer to a sync lists all that was ever deleted, so being named proves nothing by itself, and what is known
  * to have been erased already is not erased again. Of what text a change took out, the list names the text too if the
  * sender saw it go: it was removed or replaced, not erased. Somebody who had seen a move out of a text that stayed
- * names all that it took, so there it counts only where the list names part of a moved stretch and not all of it.
+ * names all that it took, so there it counts only where the list names part of a moved stretch and not all of it. One
+ * action's own list is no such answer: who has the copy the gateway made has the letter no more, and cannot erase it.
  */
-function erasedUnseen(places: Places, deletes: Deletes, named: IdRanges, { from: [client, clock], length }: Move): UnitId[] {
+function erasedUnseen(
+  places: Places, { deletes, oneAction }: Erasing, named: IdRanges, { from: [client, clock], length, to }: Move,
+): UnitId[] {
   const hits = named.within([client, clock], length)
-  const whole = hits.reduce((sum, [from, to]) => sum + to - from, 0) === length
+  const whole = hits.reduce((sum, [start, end]) => sum + end - start, 0) === length
+  const seen = whole && !(oneAction && places.forwarded().has(to))
   return hits
-    .flatMap(([from, to]) => places.unerased([client, from], to - from))
-    .flatMap(([from, to]) => places.holders([client, from], to - from))
-    .filter(({ gone }) => (gone ? !hasId(deletes, gone.text) : !whole))
-    .flatMap(({ from, to }) => spanIds([[client, from, to - from]]))
+    .flatMap(([start, end]) => places.unerased([client, start], end - start))
+    .flatMap(([start, end]) => places.holders([client, start], end - start))
+    .filter(({ gone }) => (gone ? !hasId(deletes, gone.text) : !seen))
+    .flatMap((hit) => spanIds([[client, hit.from, hit.to - hit.from]]))
 }
 
 /** The ids an update writes, those the note had already too. */
@@ -610,7 +614,7 @@ function erasedCopies(places: Places, given: Erasing, moved: readonly Copy[]): U
   for (const move of places.allMoves()) {
     // A copy this very update wrote was moved there by its sender, as a split does, and not erased.
     if (within(added, move.to)) continue
-    for (const id of erasedUnseen(places, deletes, named, move)) {
+    for (const id of erasedUnseen(places, given, named, move)) {
       const to: UnitId = [move.to[0], move.to[1] + id[1] - move.from[1]]
       for (const copy of standing(places, { ...move, to }).filter((one) => !within(added, one))) found.set(unitKey(copy), copy)
     }
