@@ -11,6 +11,7 @@ import { openAppStorage } from './app-storage'
 import { createAppBroker, type BrokerDeps } from './broker'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type PersonReport, type ToFrame } from './protocol'
+import { watchStart } from './starting'
 
 export interface FrameSpec {
   appId: string
@@ -23,12 +24,16 @@ export interface FrameSpec {
   onStopped?: (reason: StopReason) => void
 }
 
-/** `keyboard`: its app kept taking the keyboard. `exposed`: the shell's own objects were in it, so it was given no app. */
-export type StopReason = 'keyboard' | 'exposed'
+/**
+ * `keyboard`: its app kept taking the keyboard. `exposed`: the shell's own objects were in it, so it was given no app.
+ * `late`: its page never came.
+ */
+export type StopReason = 'keyboard' | 'exposed' | 'late'
 
 const STOPPED: Record<StopReason, string> = {
   keyboard: 'it kept taking the keyboard',
   exposed: 'this app cannot run it safely',
+  late: 'it did not load',
 }
 
 export interface MountedFrame {
@@ -148,20 +153,23 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     connected?.close()
     connected = null
   }
-  const stop = (reason: StopReason) => {
+  const close = () => {
     window.removeEventListener('message', ready)
+    start.stop()
     disconnect()
     person.dispose()
+  }
+  const stop = (reason: StopReason) => {
+    close()
     frame.remove()
     spec.onStopped?.(reason)
     spec.onDone?.(STOPPED[reason])
   }
   const person = watchPerson(frame, { grabbing: () => stop('keyboard'), refocus: () => connected?.post({ type: 'refocus' }), ask: () => connected?.ask() })
-  const heed = heedPerson(frame, person)
+  const start = watchStart(frame, { again: () => putInAgain(frame, person, false), lost: () => stop('late') })
   const connect = () => {
     connects += 1
-    const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
-    connected = connectFrame(frame.contentWindow!, spec, depsFor(spec, person), task, heed)
+    connected = connectFrame(frame.contentWindow!, spec, depsFor(spec, person), spec.task.kind === 'view' ? { ...spec.task, path } : spec.task, heedPerson(frame, person))
   }
   const restart = () => {
     const held = person.holds()
@@ -172,8 +180,10 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
   }
   const ready = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return
-    if (event.data?.type === READY_MESSAGE) (connected ? restart : connect)()
-    else if (event.data?.type === EXPOSED_MESSAGE) stop('exposed')
+    if (event.data?.type === EXPOSED_MESSAGE) return stop('exposed')
+    if (event.data?.type !== READY_MESSAGE) return
+    start.ready()
+    ;(connected ? restart : connect)()
   }
   window.addEventListener('message', ready)
   return {
@@ -182,10 +192,6 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
       path = next
       connected?.post({ type: 'path', path })
     },
-    dispose() {
-      window.removeEventListener('message', ready)
-      disconnect()
-      person.dispose()
-    },
+    dispose: close,
   }
 }
