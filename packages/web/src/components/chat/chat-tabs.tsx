@@ -179,7 +179,8 @@ function MobileNavBar({ navTitle, titleEntering, subtitle, chatId, backTo, onBac
       <div className="pointer-events-none flex min-w-0 flex-col items-center">
         <span
           data-title-enter={titleEntering || undefined}
-          className="max-w-full truncate text-center text-body font-[var(--weight-semibold)] text-[var(--text-primary)]"
+          // A note whose own title is in view says it already (routes/notes/human/title-seen).
+          className="max-w-full truncate text-center text-body font-[var(--weight-semibold)] text-[var(--text-primary)] [html[data-note-title-shown]_&]:invisible"
         >
           {navTitle}
         </span>

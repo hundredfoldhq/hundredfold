@@ -56,6 +56,17 @@ CREATE TABLE IF NOT EXISTS human_note_stops (
   PRIMARY KEY (note_id, employee)
 )`;
 
+/** A page of a custom app, other than its first, that somebody pressed Start for in a note (FR-048). */
+const HUMAN_NOTE_APP_STARTS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_app_starts (
+  note_id TEXT NOT NULL,
+  person  TEXT NOT NULL,
+  app     TEXT NOT NULL,
+  path    TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  PRIMARY KEY (note_id, person, app, path)
+)`;
+
 /** The Yjs document, with no deleted text in it. */
 const HUMAN_NOTE_DOCS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_docs (
@@ -263,6 +274,7 @@ export const NOTES_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: 
     "CREATE INDEX IF NOT EXISTS idx_human_note_people_person ON human_note_people(person)"),
   table("human_note_departments", HUMAN_NOTE_DEPARTMENTS_TABLE_DDL),
   table("human_note_stops", HUMAN_NOTE_STOPS_TABLE_DDL),
+  table("human_note_app_starts", HUMAN_NOTE_APP_STARTS_TABLE_DDL),
   table("human_note_docs", HUMAN_NOTE_DOCS_TABLE_DDL),
   table("human_note_updates", HUMAN_NOTE_UPDATES_TABLE_DDL),
   table("human_note_reads", HUMAN_NOTE_READS_TABLE_DDL,

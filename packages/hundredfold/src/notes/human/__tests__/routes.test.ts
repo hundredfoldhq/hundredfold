@@ -125,10 +125,10 @@ describe("making and reading a note", () => {
     const drawn = await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)
     expect(drawn.status).toBe(200)
     // Only whoever may edit is told of stopped agents, and only the owner of departments.
-    expect(Object.keys(drawn.body).sort()).toEqual(["markdown", "note"])
+    expect(Object.keys(drawn.body).sort()).toEqual(["appStarts", "audience", "markdown", "note"])
     share(id, w.moSlot, "edit")
     expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "editor" })
-    expect(Object.keys((await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)).body).sort()).toEqual(["markdown", "note", "stopped"])
+    expect(Object.keys((await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)).body).sort()).toEqual(["appStarts", "audience", "markdown", "note", "stopped"])
   })
 
   it("says a note has a canvas while something is on it that is not the page", async () => {
@@ -375,10 +375,11 @@ describe("deleting, restoring and purging", () => {
       ["human_note_replaced", "at, part, data) VALUES (?, 'then', 0, x'00'"],
       ["human_note_copies", "note_id) VALUES (?"],
     ]) w.h.db.prepare(`INSERT INTO ${table} (${columns.startsWith("note_id") ? "" : "note_id, "}${columns})`).run(id)
+    w.h.db.prepare("INSERT INTO human_note_app_starts (note_id, person, app, path, at) VALUES (?, '@operator', 'zoo', '/a', 'then')").run(id)
     // Every table that keeps something by note is either emptied here or named as kept: a new one fails until it is.
     const byNote = w.h.db.prepare(`SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) p
       WHERE m.type = 'table' AND m.name LIKE 'human\\_note%' ESCAPE '\\' AND p.name = 'note_id' ORDER BY m.name`).pluck().all()
-    const emptied = ["changes", "copies", "departments", "docs", "files", "reads", "records", "replaced", "sources", "stops",
+    const emptied = ["app_starts", "changes", "copies", "departments", "docs", "files", "reads", "records", "replaced", "sources", "stops",
       "unplaced", "updates", "uploads", "versions"].map((name) => `human_note_${name}`)
     expect(byNote).toEqual([...emptied, "human_note_people"].sort())
     for (const table of emptied) expect(count(table, id), table).toBeGreaterThan(0)

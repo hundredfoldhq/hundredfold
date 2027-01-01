@@ -12,12 +12,16 @@ import { installPdfPolyfills } from '@/lib/pdf/polyfills'
 import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
+import type { BlobSource } from '@blocksuite/affine/sync'
+import { keepCaret } from './caret'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
 import { keepPastedAddresses } from './pasted-address'
 import { tellOfSlash } from './phone-keys'
 import { copyAndCut } from './copy-fallback'
+import { textChange } from './text-change'
+import { placeNow, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
 import { useHeldStyles } from './styles/registry'
 import { openWorkspace } from './workspace'
@@ -33,6 +37,10 @@ export interface NoteEditorOptions {
    * into another, or the note was locked. They are in the note nowhere, so the screen has to offer them.
    */
   onUnplaced?(words: string): void
+  /** Where the note's pictures and files are kept. Without it they stay in memory. */
+  files?: BlobSource
+  /** Shown above the page, and scrolled with it: the screen's title. Not used on the canvas. */
+  header?: HTMLElement
 }
 
 export interface NoteEditor {
@@ -47,6 +55,14 @@ export interface NoteEditor {
   canRedo(): boolean
   /** Told whenever either answer may have changed. Returns what stops the telling. */
   onHistory(listener: () => void): () => void
+  /** Renames the note, as one step of the history. A read-only note keeps its title. */
+  setTitle(title: string): void
+  /** Where typing goes now, in the words or the title, for an editor that replaces this one. Nowhere else counts. */
+  place(): NotePlace | undefined
+  /** Types `words` at a place, taking the focus and the caret there unless told not to. False where nothing takes text. */
+  typeAt(place: NotePlace, words: string, focus?: boolean): boolean
+  /** Writes a word still being composed into the note, ahead of the page being left. */
+  finish(): void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
   unmount(): void
 }
@@ -180,6 +196,36 @@ function historyOf(store: Store, host: HTMLElement, readOnly: boolean, mounted: 
   }
 }
 
+/** Writes the difference alone, so that words somebody else is typing in the title are kept. */
+function retitle(store: Store, next: string): void {
+  const text = (store.root as { props?: { title?: { yText: Y.Text } } } | null)?.props?.title?.yText
+  if (!text || store.readonly) return
+  const { at, remove, insert } = textChange(text.toString(), next)
+  store.transact(() => {
+    if (remove) text.delete(at, remove)
+    if (insert) text.insert(at, insert)
+  })
+}
+
+/** The note as the editor's own, ready to be drawn. */
+function openNote(options: NoteEditorOptions) {
+  const workspace = openWorkspace(options.doc, storeExtensions, options.files)
+  forgetImageProxy(workspace.store)
+  workspace.store.readonly = options.readOnly
+  if (!workspace.store.root) {
+    workspace.close()
+    throw new Error('This document holds no page to edit')
+  }
+  return workspace
+}
+
+function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean): Pick<NoteEditor, 'place' | 'typeAt'> {
+  return {
+    place: () => (mounted() ? placeNow(std, host) : undefined),
+    typeAt: (place, words, focus = true) => mounted() && typeAt(std, host, place, words, focus),
+  }
+}
+
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
@@ -187,19 +233,14 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   // Before the editor's widgets mount: each looks for it once.
   clipboardOverHttp()
   const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
-  const workspace = openWorkspace(options.doc, storeExtensions)
+  const workspace = openNote(options)
   const { store } = workspace
-  forgetImageProxy(store)
-  store.readonly = options.readOnly
-  if (!store.root) {
-    workspace.close()
-    throw new Error('This document holds no page to edit')
-  }
 
   // The theme first, so that the rest can set a variable of it anew.
   const releaseStyles = useHeldStyles(themeStyleSheet())
   const { host, container } = frame(mode, options.dark)
   element.append(host)
+  if (options.header && mode === 'page') container.before(options.header)
 
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
   // either here would do it twice, and every tool would then act twice.
@@ -211,10 +252,14 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   render(std, host, container)
 
   const history = historyOf(store, host, options.readOnly, () => mounted)
+  const stopCaret = keepCaret(std, store.history.undoManager)
 
   let mounted = true
   return {
     ...history,
+    setTitle: (title) => { if (mounted) retitle(store, title) },
+    ...placeOf(std, host, () => mounted),
+    finish: () => writeComposed(options.doc),
     unmount() {
       if (!mounted) return
       mounted = false
@@ -224,6 +269,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       // that happened then.
       host.remove()
       stopUnplaced()
+      stopCaret()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
       releaseStyles()

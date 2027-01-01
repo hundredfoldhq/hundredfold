@@ -69,6 +69,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/decisions/:/withdraw /api/sessions/:/compact /api/sessions/:/detach /api/sessions/:/reattach
     /api/sessions/:/queue/:/send-now /api/sessions/:/queue/send-now /api/scheduled-messages/:/send /api/callback-deliveries/:/requeue
     /api/terminals /api/terminals/hosts`),
+  ...list("nothing", "a press on Start for a custom app in a note, which answers with nothing", `
+    /api/human-notes/:/app-starts`),
   ...list("nothing", "stopping an agent in a note, which answers with the agents stopped there and no word of it", `
     /api/human-notes/:/stops/:`),
   ...list("nothing", "a note's versions, taking a change back, restoring and dismissing: ids and times, and no word of it", `

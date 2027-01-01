@@ -120,9 +120,9 @@ test.describe('the one list', () => {
     await context.close()
   })
 
-  test('New note is offered from the Agents filter, and makes a file in the folder last opened', async ({ browser }) => {
+  test('New note is offered under All, and under Agents makes a file in the folder last opened', async ({ browser }) => {
     const { context, page } = await open(browser, { unfolded: false })
-    await expect(sidebar(page).getByRole('button', { name: 'New note' })).toHaveCount(0)
+    await expect(sidebar(page).getByRole('button', { name: 'New note' })).toBeVisible()
 
     await filter(page, 'Agents').click()
     await fold(page, 'research').click()

@@ -1,55 +1,36 @@
-import { useContext } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { lazy, Suspense, useContext } from "react"
 import { useNavigate } from "react-router-dom"
-import { Button } from "@/components/ui/button"
 import { useShellSection } from "@/components/shell/shell-section"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { useFeatures } from "@/hooks/use-features"
 import { useMember } from "@/hooks/use-principal"
-import { api, ApiError } from "@/lib/api"
+import { ApiError } from "@/lib/api"
 import type { NoteRef } from "./note-address"
 import { NoteEditor } from "./note-editor"
 import { useAcceptSavedNote, useIsDark, useNotesShell } from "./note-shell"
 import { NoteUnavailable } from "./note-unavailable"
-import { HUMAN_NOTES_KEY, useHumanNotes } from "./people"
 import { useNote } from "./use-notes"
 
 const NOT_AVAILABLE = "This note is not available."
 const NOT_OPENED = "This note could not be opened."
 const OPENING = "Opening note…"
 
-/** A note in its own tab: an agent's in the Markdown editor; a person's has no page yet. */
+const HumanNotePage = lazy(() => import("./human/note-page"))
+
+/** A note in its own tab: an agent's in the Markdown editor, a person's on its page. */
 export default function NoteTabView({ tabId, note }: { tabId: string; note: NoteRef }) {
   const member = useMember() !== null
   const off = useFeatures().data?.notesEnabled === false
-  const { showList } = useNotesShell()
   // A board member does not get agents' notes (FR-018), and none is drawn where Notes is switched off (FR-026).
   if (off || (member && note.kind === "agent")) return <NoteUnavailable>{NOT_AVAILABLE}</NoteUnavailable>
-  if (note.kind === "human") return <HumanNoteView id={note.id} onShowList={showList} />
-  return <AgentNoteView tabId={tabId} path={note.path} />
-}
-
-/** A person's note, until its page is built. Its owner is offered a deleted one back. */
-function HumanNoteView({ id, onShowList }: { id: string; onShowList?: () => void }) {
-  const client = useQueryClient()
-  const list = useHumanNotes()
-  const note = list.data?.find((one) => one.id === id)
-  const restore = useMutation({
-    mutationFn: () => api.restoreHumanNote(id),
-    onSuccess: () => client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY }),
-  })
-  if (!list.data) {
-    return <NoteUnavailable onShowList={onShowList}>{list.isError ? NOT_OPENED : OPENING}</NoteUnavailable>
+  if (note.kind === "human") {
+    return (
+      <Suspense fallback={<NoteUnavailable>{OPENING}</NoteUnavailable>}>
+        <HumanNotePage key={note.id} id={note.id} tabId={tabId} />
+      </Suspense>
+    )
   }
-  if (!note?.deletedAt || note.role !== "owner") return <NoteUnavailable onShowList={onShowList}>{NOT_AVAILABLE}</NoteUnavailable>
-  return (
-    <NoteUnavailable
-      onShowList={onShowList}
-      action={<Button disabled={restore.isPending} onClick={() => restore.mutate()}>Restore</Button>}
-    >
-      {restore.isError ? "The note was not restored. Try again." : "This note is deleted."}
-    </NoteUnavailable>
-  )
+  return <AgentNoteView tabId={tabId} path={note.path} />
 }
 
 function AgentNoteView({ tabId, path }: { tabId: string; path: string }) {
