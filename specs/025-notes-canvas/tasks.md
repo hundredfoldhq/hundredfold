@@ -178,9 +178,8 @@ Nothing shows a note until this stage is reviewed.
       them: after the ``` habit a code block stands where the paragraph was and a new paragraph after it holds the rest; a
       paste of several blocks at the cursor moves the text after the cursor to the end of the last block pasted (it adds
       its blocks after a wait, so it may arrive as two updates, which only misses the copy).
-      Also from T001: `# ` or `> ` on a list item keeps its words since the patch for it. Still owed: give `change-match.ts`
-      the shortcut, and change the test that pins the old behaviour (`changes-shapes.test.ts`), which repeats the editor's
-      steps by hand and so does not fail by itself.
+      Also from T001: `# ` or `> ` on a list item keeps its words since the patch for it, and the recorder follows them
+      (`change-match.ts`). The page's browser test holds this shape with the others.
       The editor's store does not notice a block that is
       removed and put back in one update, so the page reloads that block.
       Before the page applies what arrives, it keeps the text of blocks changed here that the gateway has not confirmed. If
