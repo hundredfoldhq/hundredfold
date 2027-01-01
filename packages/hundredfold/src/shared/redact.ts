@@ -3694,32 +3694,61 @@ function namedSpans(part: string, outer: readonly string[], lenientOuter: readon
   });
 }
 
-/** What `namedSpans` finds of the part of `view` from `from` to `to`, inside the strings open where it starts. */
-function partSpans(view: string, from: number, to: number, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
-  const outer = [...openAt(from)];
+/** What `read` finds of the part of `view` from `from` to `to`, as places in `view`. */
+function partSpans(view: string, from: number, to: number, read: (part: string) => Span[]): Span[] {
   // A part cut in mid-line starts no line: without this, a rule for a line's `name:` would take all of its rest.
   const mark = from > 0 && view[from - 1] !== "\n" ? "," : "";
-  const found = namedSpans(mark + view.slice(from, to), outer, lenientAt ? [...lenientAt(from)] : outer);
-  return found.map(([a, b]): Span => [a - mark.length + from, b - mark.length + from]);
+  return read(mark + view.slice(from, to)).map(([a, b]): Span => [a - mark.length + from, b - mark.length + from]);
 }
 
 /**
- * What a name or a shape tells of `view`, a text whose colour codes were left out at `codes`, in the parts of it that
- * held one. Each part is no longer than a chunk, as a chunk of a long text is. The parts overlap, so that what a cut
- * parts is whole in one of them.
+ * The parts of `view` that held one of the `codes`, each ending where `endOfPart` says and overlapping the one before.
+ * One at a time: `endOfPart` may ask the strings open around a place, which reads forward only, and so may who reads
+ * the part. Where the next part ends is asked once this one has been read.
  */
-function uncolouredSpans(view: string, codes: readonly { at: number }[]): Span[] {
-  const openAt = openStrings(view, []);
-  const lenientAt = WORD_ENDS_IN_QUOTE.test(view) ? openStrings(view, [], endsWord) : undefined;
-  const spans: Span[] = [];
+function* codedParts(view: string, codes: readonly { at: number }[], endOfPart: (from: number) => number): Generator<Span> {
   let code = 0;
   for (let from = 0; ; ) {
-    const to = view.length - from <= REDACT_CHUNK ? view.length : cutBefore(view, from + REDACT_CHUNK - REDACT_SEAM, from + REDACT_CHUNK);
+    const to = endOfPart(from);
     while (code < codes.length && codes[code].at < from) code += 1;
-    if (code < codes.length && codes[code].at <= to) append(spans, partSpans(view, from, to, openAt, lenientAt));
-    if (to === view.length) return spans;
-    from = cutBefore(view, to - 2 * REDACT_SEAM, to - REDACT_SEAM);
+    if (code < codes.length && codes[code].at <= to) yield [from, to];
+    if (to === view.length) return;
+    // No overlap after a part too short for one: its cut is the last there was, and the next part must move on.
+    from = to - 2 * REDACT_SEAM > from ? cutBefore(view, to - 2 * REDACT_SEAM, to - REDACT_SEAM) : to;
   }
+}
+
+/** The strings open around the places of `view`, in both readings. Each is asked with places that only grow. */
+function viewStrings(view: string): { openAt: OpenStrings; lenientAt: OpenStrings | undefined } {
+  return { openAt: openStrings(view, []), lenientAt: WORD_ENDS_IN_QUOTE.test(view) ? openStrings(view, [], endsWord) : undefined };
+}
+
+/** What a name or a shape tells of `view`, in parts cut at any line break or space. */
+function namedPartSpans(view: string, codes: readonly { at: number }[]): Span[] {
+  const { openAt, lenientAt } = viewStrings(view);
+  const endOfPart = (from: number) => (view.length - from <= REDACT_CHUNK ? view.length : cutBefore(view, from + REDACT_CHUNK - REDACT_SEAM, from + REDACT_CHUNK));
+  const spans: Span[] = [];
+  for (const [from, to] of codedParts(view, codes, endOfPart)) {
+    const outer = [...openAt(from)];
+    append(spans, partSpans(view, from, to, (part) => namedSpans(part, outer, lenientAt ? [...lenientAt(from)] : outer)));
+  }
+  return spans;
+}
+
+/**
+ * What every rule tells of a part of `view` read as a text of its own, as many rules tell an option by what stands
+ * before it. These parts are cut as the chunks of a long text are, so that no cut parts a value from its name; `uncut`
+ * is `view` with no space where a code stood within a word, for a cut to go by.
+ */
+function ownPartSpans(view: string, uncut: string, codes: readonly { at: number }[]): Span[] {
+  const { openAt, lenientAt } = viewStrings(view);
+  const { gaps, far } = keyGaps(uncut);
+  // A value further from its key than a part is long would be in no part with it.
+  const spans = far.map((gap) => quotedValueSpan(view, gap.valueAt));
+  for (const [from, to] of codedParts(view, codes, chunkEnds({ text: uncut, gaps }, openAt))) {
+    append(spans, partSpans(view, from, to, (part) => lineAloneSpans(part, from, openAt, lenientAt)));
+  }
+  return spans;
 }
 
 /**
@@ -3730,8 +3759,9 @@ function colouredSpans(text: string): Span[] {
   /** Where the text goes on in `view` after each code, and how many characters have been dropped up to there. */
   const codes: { at: number; dropped: number }[] = [];
   let dropped = 0;
+  const isWithinWord = (code: string, at: number): boolean => WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length));
   const view = text.replace(COLOUR_CODES, (code: string, at: number) => {
-    const put = WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length)) ? " " : "";
+    const put = isWithinWord(code, at) ? " " : "";
     const after = at - dropped + put.length;
     dropped += code.length - put.length;
     codes.push({ at: after, dropped });
@@ -3741,7 +3771,17 @@ function colouredSpans(text: string): Span[] {
   const spans = cookieSpans(view);
   append(spans, cookieFieldSpans(view));
   if (NAMES_CREDENTIAL_HEADER.test(view)) append(spans, bareCredentialSpans(view, CREDENTIAL_HEADER, () => true));
-  append(spans, uncolouredSpans(view, codes));
+  append(spans, namedPartSpans(view, codes));
+  const uncut = text.replace(COLOUR_CODES, (code: string, at: number) => (isWithinWord(code, at) ? "_" : ""));
+  // The headers read above are no longer headers here: the rules for a plain one would run its value on over a line
+  // break that a string writes, and hide the lines after it.
+  const unnamed = view.replace(CREDENTIAL_HEADER, (header) => `_${header.slice(1)}`);
+  append(spans, ownPartSpans(unnamed, uncut, codes));
+  // A code can stand between a written line break and the first word of its line.
+  append(spans, writtenLineSpans(view));
+  // Over the whole text: the `curl` that an option is told by can be further back than a part reaches.
+  append(spans, curlUserSpans(view, [], curlCommands(view)));
+  append(spans, proxyUserSpans(view));
   append(spans, curlCookieSpans(view));
   append(spans, cookieItemSpans(view));
   const back = (at: number): number => {
@@ -4532,6 +4572,19 @@ function cutAt(cuttable: Cuttable, from: number, open: readonly string[], second
 }
 
 /**
+ * Where each chunk of a long text ends, asked by where it starts, with starts that only grow. `openAt` tells the
+ * strings open there.
+ */
+function chunkEnds(cuttable: Cuttable, openAt: OpenStrings): (from: number) => number {
+  const { text } = cuttable;
+  // A second reading of the quotes, where the two can differ: a plural's apostrophe read as opening a string would hide
+  // the next value's quote.
+  const twoReadings = MORE_THAN_CONTRACTIONS.test(text);
+  const openForCutAt = twoReadings && WORD_ENDS_IN_QUOTE.test(text) ? openStrings(text, [], isApostrophe) : openAt;
+  return (from) => cutAt(cuttable, from, openAt(from), twoReadings ? openForCutAt(from) : undefined);
+}
+
+/**
  * `redactText` over a text of any length. `redactText` can backtrack badly on one huge run of
  * unbroken characters, so a long text is cut into chunks it handles in bounded time, after its
  * private-key blocks, the one secret that spans lines, are taken out whole. Cuts fall at a line
@@ -4547,14 +4600,11 @@ export function redactLargeText(input: string): string {
   // A cut can fall inside a string, and the text kept before a cut can start in one. How that string escapes is
   // known only from its start.
   const openAt = openStrings(withoutKeys, []);
-  // The other readings differ only where a word ends in a `'`, and each is a pass over the whole text. A cut goes by
-  // the words before such a quote too: a plural's apostrophe read as opening a string would hide the next value's quote.
-  const differs = WORD_ENDS_IN_QUOTE.test(withoutKeys);
-  const lenientAt = differs ? openStrings(withoutKeys, [], endsWord) : openAt;
-  const openForCutAt = differs ? openStrings(withoutKeys, [], isApostrophe) : openAt;
+  // The other reading differs only where a word ends in a `'`, and is a pass over the whole text.
+  const lenientAt = WORD_ENDS_IN_QUOTE.test(withoutKeys) ? openStrings(withoutKeys, [], endsWord) : openAt;
+  const endOfChunk = chunkEnds(cuttable, openAt);
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
-  const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
   const lateIn = spansInOrder(addedSpans(withoutKeys));
   const late: Span[] = [];
   let carryLate: Span[] = [];
@@ -4564,7 +4614,7 @@ export function redactLargeText(input: string): string {
     const seam = Math.max(0, from - REDACT_SEAM);
     const aroundSeam = [...openAt(seam)];
     const lenientAroundSeam = [...lenientAt(seam)];
-    const to = cutAt(cuttable, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
+    const to = endOfChunk(from);
     const start = from;
     const whole: Whole = { isCurls: (at) => isCurls(start + at), listSpans: listSpansIn(from, to) };
     const chunkLate = lateIn(from, to);
