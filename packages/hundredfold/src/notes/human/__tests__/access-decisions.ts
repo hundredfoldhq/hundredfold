@@ -20,6 +20,7 @@ export const DECISIONS: ReadonlyMap<string, string> = new Map([
     "route.pathname === prefix", "route.pathname.startsWith(`:x/`)"),
   ...at("a message or file write, each written whole above", "gateway/private-session-gate.ts", "matchRoute(write, route.pathname)"),
   ...at(TABLE, "accounts/member-calendar-routes.ts", "matchRoute(pattern, pathname)"),
+  ...at(TABLE, "notes/human/routes.ts", "matchRoute(path, pathname)"),
   ...at("a table of handlers by whole path, each path a key of it", "accounts/routes-public.ts", "ROUTES[ctx.route.pathname]"),
   ...at("reads one value of a query by hand: no part of a path", "gateway/files.ts",
     'decodeURIComponent(rawKey.replace(/\\+/g, " ")) === name', 'part.indexOf("=")', "rawKey === name"),

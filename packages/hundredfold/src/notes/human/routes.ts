@@ -5,46 +5,71 @@
  * whatever else is wrong with what they sent.
  */
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { readJsonBody } from "../../gateway/http-helpers.js"
 import { badRequest, json, matchRoute, notFound } from "../../gateway/route-helpers.js"
-import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { logger } from "../../shared/logger.js"
 import { departmentScope } from "../../work-items/department-scope.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
-import {
-  appReader, mayActOnNote, noteAccess, reachableNotes, UNNAMED_AGENT, type NoteAccess, type PersonAction,
-} from "./access.js"
+import { appReader, mayActOnNote, reachableNotes, UNNAMED_AGENT } from "./access.js"
+import { copy } from "./copy-routes.js"
 import { tellNoteChanged } from "./events.js"
-import type { NoteFileGateway } from "./file-routes.js"
-import { markdownOfNote, startOfNote, titleOfNote, type LiveNote, type LiveNotes, type Refusal } from "./live.js"
+import { changes, dismiss, restoreVersion, undo, versions } from "./history-routes.js"
+import { markdownOfNote, startOfNote, titleOfNote, type Refusal } from "./live.js"
 import {
-  addNote, departmentsOf, dropNewNote, isDeleted, letAgentBack, listedNotes, markDeleted, markRestored, setFolder, stopAgent,
-  stopsOf, storedTitle, writerOf, writeSettings, type ListedNote, type NoteSettings,
+  addNote, departmentsOf, dropNewNote, isDeleted, letAgentBack, listedNotes, markDeleted, markRestored, peopleOf, setFolder,
+  stopAgent, stopsOf, storedTitle, writeSettings, type NoteSettings,
 } from "./note-rows.js"
 import { purgeNote } from "./purge.js"
+import {
+  access, answerNote, fields, forbidden, holding, listed, mayEdit, onlyOwner, refused, refusedAction, whileDeleted, writer,
+  type Ask, type NoteAsk, type NoteGateway,
+} from "./route-ask.js"
+import { share, unshare } from "./share-routes.js"
 
-const BODY_MAX_BYTES = 16 * 1024
+export type { NoteGateway }
+
 const TITLE_MAX = 500
 const FOLDER_MAX = 500
 
-type OnNote = "read" | "change" | "delete" | "restore" | "settings"
+type OnNote = "read" | "change" | "delete" | "restore" | "settings" | "changes" | "versions" | "copy"
+/** What is asked about one thing that belongs to a note, which the address names as well. */
+type OnPart = "stop" | "letBack" | "share" | "unshare" | "undo" | "restoreVersion" | "dismiss"
 export type NoteRoute =
   | { kind: "list" }
   | { kind: "make" }
   | { kind: OnNote; id: string }
-  | { kind: "stop" | "letBack"; id: string; employee: string }
+  | { kind: OnPart; id: string; part: string }
 
 const ON_ONE: Readonly<Record<string, "read" | "change" | "delete">> = { GET: "read", PATCH: "change", DELETE: "delete" }
 
+const WHOLE: ReadonlyArray<[method: string, path: string, kind: OnNote]> = [
+  ["POST", "/api/human-notes/:id/restore", "restore"],
+  ["PUT", "/api/human-notes/:id/access", "settings"],
+  ["GET", "/api/human-notes/:id/changes", "changes"],
+  ["GET", "/api/human-notes/:id/versions", "versions"],
+  ["POST", "/api/human-notes/:id/copy", "copy"],
+]
+
+const PARTS: ReadonlyArray<[method: string, path: string, kind: OnPart]> = [
+  ["PUT", "/api/human-notes/:id/stops/:part", "stop"],
+  ["DELETE", "/api/human-notes/:id/stops/:part", "letBack"],
+  ["PUT", "/api/human-notes/:id/people/:part", "share"],
+  ["DELETE", "/api/human-notes/:id/people/:part", "unshare"],
+  ["POST", "/api/human-notes/:id/changes/:part/undo", "undo"],
+  ["POST", "/api/human-notes/:id/versions/:part/restore", "restoreVersion"],
+  ["DELETE", "/api/human-notes/:id/unplaced/:part", "dismiss"],
+]
+
 /** What is asked of one part of a note, by the address of the part. */
 function partRoute(method: string, pathname: string): NoteRoute | undefined {
-  const restore = method === "POST" ? matchRoute("/api/human-notes/:id/restore", pathname) : null
-  if (restore) return { kind: "restore", id: restore.id! }
-  const settings = method === "PUT" ? matchRoute("/api/human-notes/:id/access", pathname) : null
-  if (settings) return { kind: "settings", id: settings.id! }
-  const stop = matchRoute("/api/human-notes/:id/stops/:employee", pathname)
-  if (!stop || (method !== "PUT" && method !== "DELETE")) return undefined
-  return { kind: method === "PUT" ? "stop" : "letBack", id: stop.id!, employee: stop.employee! }
+  for (const [asked, path, kind] of WHOLE) {
+    const found = asked === method ? matchRoute(path, pathname) : null
+    if (found) return { kind, id: found.id! }
+  }
+  for (const [asked, path, kind] of PARTS) {
+    const found = asked === method ? matchRoute(path, pathname) : null
+    if (found) return { kind, id: found.id!, part: found.part! }
+  }
+  return undefined
 }
 
 export function noteRoute(method: string, pathname: string): NoteRoute | undefined {
@@ -54,58 +79,6 @@ export function noteRoute(method: string, pathname: string): NoteRoute | undefin
   }
   const one = ON_ONE[method] ? matchRoute("/api/human-notes/:id", pathname) : null
   return one ? { kind: ON_ONE[method]!, id: one.id! } : partRoute(method, pathname)
-}
-
-export interface NoteGateway extends NoteFileGateway {
-  notes: () => LiveNotes
-  emit: GatewayEmit
-  /** What the operator is called, where a note says who it is from. */
-  operatorName: string
-}
-
-interface Ask {
-  req: IncomingMessage
-  res: ServerResponse
-  gateway: NoteGateway
-  /** The person slots of whoever is asking now: none for anybody but a person at the app. */
-  slots: () => readonly string[]
-}
-
-/** Somebody asking about one note, which they may read. */
-interface NoteAsk extends Ask {
-  noteId: string
-}
-
-const access = ({ gateway: { db }, slots, noteId }: NoteAsk): NoteAccess => noteAccess(db, { kind: "person", slots: slots() }, noteId)
-
-const mayEdit = (ask: NoteAsk): boolean => ["edit", "owner"].includes(access(ask))
-
-const writer = ({ slots }: Ask): string => writerOf(slots())
-
-const forbidden = (res: ServerResponse, error: string): void => json(res, { error }, 403)
-const onlyOwner = (res: ServerResponse): void => forbidden(res, "Only the note's owner can do this")
-const whileDeleted = (res: ServerResponse): void => json(res, { error: "This note is deleted. Restore it first." }, 409)
-
-const REFUSED: Partial<Record<Refusal, [number, string]>> = {
-  large: [413, "This would make the note larger than a note may be"],
-  spent: [429, "Too much has been asked of your notes in the last minute. Try again shortly."],
-  worn: [409, "This note can take no more writers"],
-  closed: [422, "This note cannot be opened just now"],
-}
-
-function refused(res: ServerResponse, why: Refusal): void {
-  if (why === "denied" || why === "gone") return notFound(res)
-  const [status, error] = REFUSED[why] ?? [503, "The note could not be reached just now. Try again."]
-  json(res, { error }, status)
-}
-
-/** The fields a request carries, or undefined once it has been told why not. */
-async function fields({ req, res }: Ask): Promise<Record<string, unknown> | undefined> {
-  const read = await readJsonBody(req, res, { allowEmpty: true, maxBytes: BODY_MAX_BYTES })
-  if (!read.ok) return undefined
-  const body = read.body ?? {}
-  if (typeof body === "object" && !Array.isArray(body)) return body as Record<string, unknown>
-  return void badRequest(res, "Send a JSON object")
 }
 
 /** One line. Null for what is not a title. */
@@ -125,25 +98,6 @@ function folderFrom(value: unknown): string | null {
 /** Undefined for a field that was not sent, null for one that is wrong. */
 const given = <T>(value: unknown, read: (value: unknown) => T | null): T | null | undefined =>
   value === undefined ? undefined : read(value)
-
-function listed({ gateway }: Ask, noteId: string, held: NoteAccess): ListedNote {
-  return listedNotes(gateway.db, [{ id: noteId, access: held as Exclude<NoteAccess, "none"> }], gateway.operatorName)[0]!
-}
-
-/** The note as it now is for whoever asked, who may have lost it meanwhile. */
-function answerNote(ask: NoteAsk, status = 200): void {
-  const held = access(ask)
-  return held === "none" ? notFound(ask.res) : json(ask.res, { note: listed(ask, ask.noteId, held) }, status)
-}
-
-async function holding<T>({ gateway, noteId }: NoteAsk, work: (note: LiveNote) => Promise<T>): Promise<T> {
-  const note = gateway.notes().open(noteId)
-  try {
-    return await work(note)
-  } finally {
-    note.release()
-  }
-}
 
 function list({ res, gateway: { db, operatorName }, slots }: Ask): void {
   json(res, { notes: listedNotes(db, reachableNotes(db, { kind: "person", slots: slots() }), operatorName) })
@@ -219,7 +173,7 @@ async function read(ask: NoteAsk): Promise<void> {
     ...text,
     // Whoever may edit may stop an agent here, so is told which are stopped.
     ...(held === "read" ? {} : { stopped: stopsOf(db, ask.noteId, operatorName) }),
-    ...(held === "owner" ? { departments: departmentsOf(db, ask.noteId) } : {}),
+    ...(held === "owner" ? { departments: departmentsOf(db, ask.noteId), people: peopleOf(db, ask.noteId, operatorName) } : {}),
   })
 }
 
@@ -263,14 +217,6 @@ async function change(ask: NoteAsk): Promise<void> {
   if (folder !== undefined && access(ask) === "owner") setFolder(ask.gateway.db, ask.noteId, folder)
   tellNoteChanged(ask.gateway.emit, ask.noteId, "updated")
   answerNote(ask)
-}
-
-/** Whether this is the owner at their own app (FR-036). Answers with the refusal otherwise. */
-function refusedAction(ask: NoteAsk, action: PersonAction): boolean {
-  const { gateway, req, res, noteId } = ask
-  if (mayActOnNote(gateway.db, { ...gateway, req }, noteId, action)) return false
-  onlyOwner(res)
-  return true
 }
 
 /** `?forever=1` purges a note in Deleted. */
@@ -349,16 +295,24 @@ function stops(ask: NoteAsk, employee: string, stop: boolean): void {
   json(ask.res, { stopped: stopsOf(db, ask.noteId, operatorName) })
 }
 
-type NoteWork = (ask: NoteAsk, route: Extract<NoteRoute, { id: string }>) => void | Promise<void>
+type NoteWork = (ask: NoteAsk, part: string) => void | Promise<void>
 
-const ON_NOTE: Record<Extract<NoteRoute, { id: string }>["kind"], NoteWork> = {
+const ON_NOTE: Record<OnNote | OnPart, NoteWork> = {
   read,
   change,
   delete: remove,
   restore,
   settings,
-  stop: (ask, route) => stops(ask, (route as { employee: string }).employee, true),
-  letBack: (ask, route) => stops(ask, (route as { employee: string }).employee, false),
+  changes,
+  versions,
+  copy,
+  stop: (ask, employee) => stops(ask, employee, true),
+  letBack: (ask, employee) => stops(ask, employee, false),
+  share,
+  unshare,
+  undo,
+  restoreVersion,
+  dismiss,
 }
 
 export async function answerNoteRoute(req: IncomingMessage, res: ServerResponse, route: NoteRoute, gateway: NoteGateway): Promise<void> {
@@ -374,5 +328,5 @@ export async function answerNoteRoute(req: IncomingMessage, res: ServerResponse,
   const one: NoteAsk = { ...ask, noteId: route.id }
   // Before anything else about the request is looked at.
   if (access(one) === "none") return notFound(res)
-  return ON_NOTE[route.kind](one, route)
+  return ON_NOTE[route.kind](one, "part" in route ? route.part : "")
 }

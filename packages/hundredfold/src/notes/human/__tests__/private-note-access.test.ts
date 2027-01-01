@@ -4,12 +4,12 @@ import path from "node:path";
 import { GATEWAY_EVENTS } from "@hundredfold/gateway-events";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildWorld, home, MARKED, WORDS, type Reader, type World } from "./access-planted.js";
+import type { StartHelper } from "../helper-host.js";
 import { ask, asksForHidden, bodyFor, changed, complaint, found, inTurns, kept, reads, state, writes, type Answer, type Method, type Question } from "./access-asking.js";
 import { DECISIONS, PATTERNS } from "./access-decisions.js";
 import { inventory, sourceFiles } from "./access-inventory.js";
 import { canonical, EVENTS_NOT_DRIVEN, EVENTS_SENT_LATE, LISTED_TWICE, NOT_REACHED, NOT_WRITTEN, ROUTES } from "./access-routes.js";
 import { connect, noteComplaints, socketComplaints } from "./access-sockets.js";
-import type { StartHelper } from "../helper-host.js";
 import { ENDS, handOnSites } from "./access-calls.js";
 import { HAND_ON_CALLS } from "./access-hand-ons.js";
 import { callTools, everyToolBuilt, illFitting, READING, TOOLS } from "./access-tools.js";
@@ -34,15 +34,15 @@ import { callTools, everyToolBuilt, illFitting, READING, TOOLS } from "./access-
  * while a real engine runs a turn; and the routes `access-routes.ts` lists as not asked.
  */
 
-// Copying a session forks the engine's transcript, which no test session has.
-vi.mock("../../../sessions/fork.js", () => ({ forkEngineSession: vi.fn(async () => ({ engineSessionId: "forked-thread" })) }));
-
-// The notes helper runs in this process: run from its source there is no built one to start.
+// The notes helper is a process of the built gateway, and a route that reads a note needs one: it runs in this process.
 const helper = vi.hoisted(() => ({ start: undefined as undefined | StartHelper }));
 vi.mock("../helper-host.js", async (original) => ({
   ...(await original<typeof import("../helper-host.js")>()),
   forkHelper: (): StartHelper => () => helper.start!(),
 }));
+
+// Copying a session forks the engine's transcript, which no test session has.
+vi.mock("../../../sessions/fork.js", () => ({ forkEngineSession: vi.fn(async () => ({ engineSessionId: "forked-thread" })) }));
 
 const FULL = process.env.HUNDREDFOLD_ACCESS_FULL === "1";
 /** In the normal run, who sends every write. The rest send the ones that name something of a chat. */
@@ -282,6 +282,9 @@ describe("a private note, asked for on a real gateway", () => {
       [owner, "POST", "/api/sessions/bulk-delete", "/api/sessions/bulk-delete"],
       [owner, "POST", "/api/human-notes/:/restore", `/api/human-notes/${ids.note}/restore`],
       [owner, "PUT", "/api/human-notes/:/access", `/api/human-notes/${ids.note}/access`],
+      // Taking back what somebody never had answers with the note, and changes nobody's standing.
+      [owner, "DELETE", "/api/human-notes/:/people/:", `/api/human-notes/${ids.note}/people/${ids.member}`],
+      [owner, "POST", "/api/human-notes/:/copy", `/api/human-notes/${ids.note}/copy`],
     ];
     for (const [reader, method, route, url] of proofs) {
       const reply = await world.ask(method, url, reader.headers, bodyFor(route, marked.copy));

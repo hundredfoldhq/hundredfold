@@ -36,7 +36,9 @@ const CHECKED: Array<[string, RouteEntry]> = [
   ...list("checked", "a note's pictures and files, for who may read the note and, to add one, who may edit it", `
     /api/human-notes/:/files /api/human-notes/:/files/:`),
   ...list("checked", "a person's notes: the list, one note, and what its owner does to it, each answering with the note", `
-    /api/human-notes /api/human-notes/: /api/human-notes/:/restore /api/human-notes/:/access`),
+    /api/human-notes /api/human-notes/: /api/human-notes/:/restore /api/human-notes/:/access /api/human-notes/:/people/:`),
+  ...list("checked", "a note's changes, which name a chat to somebody who may open it, and a copy of the note", `
+    /api/human-notes/:/changes /api/human-notes/:/copy`),
   ...list("checked", "the shared file store: a file is read by whoever may read a chat that holds it", `
     /api/files /api/files/: /api/files/:/meta /api/files/read`),
   ...list("checked", "a board member's own chats", `
@@ -69,6 +71,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/terminals /api/terminals/hosts`),
   ...list("nothing", "stopping an agent in a note, which answers with the agents stopped there and no word of it", `
     /api/human-notes/:/stops/:`),
+  ...list("nothing", "a note's versions, taking a change back, restoring and dismissing: ids and times, and no word of it", `
+    /api/human-notes/:/versions /api/human-notes/:/changes/:/undo /api/human-notes/:/versions/:/restore /api/human-notes/:/unplaced/:`),
   ...list("nothing", "names, counts and settings of the instance", `
     /api/status /api/features /api/config /api/onboarding /api/engines /api/engine-limits /api/engine-limits/boost
     /api/engine-limits/dated-resets /api/engine-limits/dated-resets/: /api/engine-limits/dated-resets/auto-use
@@ -201,6 +205,7 @@ export const NOT_REACHED: Readonly<Record<string, string>> = Object.fromEntries(
     /api/connectors/:/send /api/hooks/:/enabled /api/member/employees/: /api/member/projects/:
     /api/member/projects/:/archive /api/member/projects/:/unarchive /api/member/todos/:/attachments/:
     /api/people/:/employee-chats/:/stop /api/people/:/employee-chats/stop /api/people/:/reset-link /api/people/invites/:
+    /api/human-notes/:/changes/:/undo /api/human-notes/:/versions/:/restore /api/human-notes/:/unplaced/:
     /api/personal-employees/: /api/projects/: /api/projects/:/archive /api/projects/:/unarchive /api/sprints/:
     /api/sprints/:/start /api/work-items/:/attachments/:`),
   ...because("starting a shell would be its one answer, so no write is sent to it", "/api/terminals"),
