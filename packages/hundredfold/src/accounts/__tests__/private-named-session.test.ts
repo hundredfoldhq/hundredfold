@@ -45,7 +45,7 @@ async function instructions(sessionId: string, rank: "manager" | "employee" = "m
   return buildContext({
     source: "web", channel: "C1", user: "Olive", sessionId, connectors: ["slack"],
     employee: { name: "alice", displayName: "Alice", department: "ops", rank, engine: "claude", model: "sonnet", persona: "test agent" },
-    config: { gateway: { host: "127.0.0.1", port: 7777 }, engines: { default: "claude" } } as unknown as HundredfoldConfig,
+    config: { gateway: { host: "127.0.0.1", port: 8123 }, engines: { default: "claude" } } as unknown as HundredfoldConfig,
   });
 }
 
