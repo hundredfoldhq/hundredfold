@@ -360,8 +360,8 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
 - **FR-048**: An app in a note MUST start by itself only at its first page. At any other path it MUST wait for the reader to
   press Start. The press MUST be kept on the gateway for that person, note, app and exact path, and never in the note or in
   the browser. Only that person, in the app, can set it. Choosing **Always open here** counts as the press. Another app or
-  path, and a copy of the note, MUST wait again. It MUST go when the note is deleted, when the person loses the note, and
-  with their account.
+  path, and a copy of the note, MUST wait again. It MUST go when the note is deleted, when the person loses the note in any
+  way, a change of who the operator is included, and with their account. It MUST NOT come back with the note.
 - **FR-049**: Nothing typed in an app may reach the note, and nothing typed in the note may reach an app. An app MUST
   get the keyboard only by the reader's press in it, or Enter on its block, and one that takes it MUST have it taken back
   at once. One press MUST be enough, wherever the reader was typing. The keyboard alone MUST be enough to go into

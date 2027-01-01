@@ -573,7 +573,8 @@ would open, and has Start. The gateway keeps the press for that person, note, ap
 - **Always open here** keeps the press first and then changes the block. Nothing else counts as one: not a paste, an undo, a
   restore or a save by an agent.
 - It is asked again for another app or path, in a copy of the note, and after the note was deleted or the person lost it,
-  even if they have it back.
+  even if they have it back. Every change that can take a note from somebody removes their presses with it
+  ([data-model.md](data-model.md) lists them).
 - If the press cannot be kept, the app starts all the same, and is asked about the next time.
 
 - One small module counts for the whole window. It gives a place first to the app in use, then to those on screen that

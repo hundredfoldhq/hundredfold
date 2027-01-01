@@ -34,9 +34,22 @@ who can edit it.
 **`human_note_app_starts`** (`note_id`, `person`, `app`, `path`, `at`): the pages of custom apps, other than an app's first,
 that somebody pressed Start for in this note (FR-048). One row for each. `person` is the account that pressed, as for
 taking a text on (below), and `@operator` only where there is no account: with sign-in off, or from a paired browser. A row
-counts for exactly the one it names. The newest 200 of one person in one note are kept. Written in one transaction with the check that the person may read the note. Rows go in
-the transaction that deletes the note, takes the person's access back or removes the account, and are not copied with a
-note. They are in no history, and no agent reads or writes them.
+counts for exactly the one it names, so paired browsers share theirs, with each other and with what was pressed while sign-in
+was off. It counts for both views of the app at that path. The newest 200 of one person in one note are kept. Written in one
+transaction with the check that the person may read the note. They are not copied with a note, are in no history, and no agent
+reads or writes them.
+
+A row goes as soon as its person can no longer read the note, whatever took the note from them, and giving it back does not
+bring it back. One function removes every such row, and is called in the transaction of each change that can do it:
+
+| Change | Rows that go |
+| --- | --- |
+| The note is moved to Deleted, or purged | all of that note's |
+| A share is taken back, or the person leaves | that person's, for that note |
+| The operator's account is confirmed, handed over, recovered or unset | in the operator's notes, those of each owner account that is not the operator now; and every `@operator` row, in every note |
+| An owner is made a board member | theirs, in the notes they had only as the operator |
+| An account is removed | all of theirs |
+| An account is disabled | none: it is the same person who comes back. What they lose meanwhile goes as above |
 
 ## Content
 
@@ -255,5 +268,7 @@ live ──delete──> deleted ──30 days, or "delete for good"──> purg
 
 **An account is removed**: its unshared notes are purged. A shared note loses its owner, stays with its people, and is purged
 when the last of them goes. **An account is disabled**: nothing changes here; the access module stops answering for it.
-**The operator's account is confirmed or handed over**: nothing changes here either, because `@operator` is worked out when
-asked, as for private boards. **An owner is made a board member**: `open_to_company` becomes 0 and department rows go.
+**The operator's account is confirmed or handed over**: the notes do not change either, because `@operator` is worked out when
+asked, as for private boards. But somebody may lose them by it, so their presses on Start go (`human_note_app_starts`).
+**An owner is made a board member**: `open_to_company` becomes 0, department rows go, and so do their presses in notes they had
+only as the operator.
