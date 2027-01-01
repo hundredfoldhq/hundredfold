@@ -2,6 +2,8 @@ import type { WorkItemDetailWire } from "@/lib/api"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { LateSkeleton } from "../late-skeleton"
 import { RailRow } from "../rail-rows"
+import { useIsTaskMobile } from "../use-task-mobile"
+import { FieldGrid, FieldText } from "./field-row"
 import { scheduleFields } from "./fields"
 
 /* The Schedule group's rows while their values are on the way. What each row is called is known before its value is, so the names
@@ -17,18 +19,20 @@ const UNSET: TodoScheduleWire = {
 const WIDTHS = [64, 76, 52, 48, 52, 40]
 
 export function FieldsPending({ detail: { workItem } }: { detail: WorkItemDetailWire }) {
-  const labels = [...scheduleFields(UNSET, undefined, Boolean(workItem.dueAt)).map((field) => field.label), "Fixed time", "Preferred time", "Auto-schedule"]
+  const stacked = !useIsTaskMobile()
+  const short = scheduleFields(UNSET, undefined, Boolean(workItem.dueAt)).map((field) => field.label)
+  const row = (label: string, index: number, cell: boolean) => (
+    <RailRow key={label} quiet cell={cell}>
+      <FieldText label={label} stacked={cell}>
+        <LateSkeleton className={cell ? "my-[3px] h-3" : "h-3"} style={{ width: WIDTHS[index % WIDTHS.length] }} />
+      </FieldText>
+    </RailRow>
+  )
   const closed = workItem.status === "done" || workItem.status === "cancelled"
   return (
     <div data-testid="rail-schedule-pending" aria-hidden>
-      {labels.map((label, index) => (
-        <RailRow key={label} quiet>
-          <span className="flex min-w-0 flex-1 items-center justify-between gap-2 max-[700px]:min-h-11">
-            <span className="flex-none font-normal text-[var(--text-tertiary)]">{label}</span>
-            <LateSkeleton className="h-3" style={{ width: WIDTHS[index % WIDTHS.length] }} />
-          </span>
-        </RailRow>
-      ))}
+      <FieldGrid stacked={stacked}>{short.map((label, index) => row(label, index, stacked))}</FieldGrid>
+      {["Fixed time", "Preferred time", "Auto-schedule"].map((label, index) => row(label, short.length + index, false))}
       {/* An open Todo says whether it is on the calendar; a closed one says nothing of it. */}
       {!closed && (
         <div className="my-3 flex flex-col gap-2">

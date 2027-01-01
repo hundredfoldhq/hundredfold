@@ -1,5 +1,5 @@
 import { splitTitleId } from '@/components/chat/chat-tabs'
-import { CircleAlert, Clock3, Pin } from '@/components/ui/icon'
+import { CircleAlert, Clock3, Pin, Waveform } from '@/components/ui/icon'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import { useAgentEmoji } from '@/components/ui/agent-emoji'
 import { tabIcon } from '@/components/shell/tabs/registry'
@@ -160,6 +160,15 @@ interface ChatTabLabelProps {
   pinFades?: boolean
 }
 
+/** A voice call is on this chat, as its row in the chat list says. */
+function VoiceMark() {
+  return (
+    <span aria-hidden data-tab-voice-mark title="In voice mode" className="grid shrink-0 place-items-center text-[var(--accent)]">
+      <Waveform size={14} />
+    </span>
+  )
+}
+
 /** A chat's label: its lead glyph and ring, its title with a "#12" id set apart, and its marks. */
 function ChatTabLabel({ tab, active, focused, rename, numbered, titleId, nameSuffix, pinFades = false }: ChatTabLabelProps) {
   const state = tab.state ?? QUIET_TAB_STATUS
@@ -170,6 +179,7 @@ function ChatTabLabel({ tab, active, focused, rename, numbered, titleId, nameSuf
       {rename ? <TabRenameInput value={tab.title} onCommit={rename.onCommit} onCancel={rename.onCancel} /> : (
         <ChatTabTitle title={tab.title} preview={tab.preview} numbered={numbered} tone={titleTone(tab, active, focused)} titleId={titleId} nameSuffix={nameSuffix} />
       )}
+      {tab.voice ? <VoiceMark /> : null}
       <TabStatusMarks status={state} active={active} />
     </>
   )

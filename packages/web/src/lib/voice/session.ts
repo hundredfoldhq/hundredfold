@@ -3,7 +3,7 @@ import { contextFields, errorFields, traceContextState, voiceLog, voiceNow } fro
 import { startCapture, requestMicrophone } from "./capture-worklet"
 import { nativeBridge } from "@/platform/native-bridge"
 import { DEFAULT_CUE_SETTINGS, START_CUE_TAIL_MS, VoiceCuePlayer, wantedCue, type CueAudioContext, type CueInputs, type VoiceAlert, type VoiceCuePlayerLike } from "./cues"
-import { VoiceStore, dropHandoff, type VoiceController, type VoiceSessionStarter } from "./controller"
+import { VoiceStore, type VoiceController, type VoiceSessionStarter } from "./controller"
 import { OnsetDetector } from "./onset"
 import { rms } from "./pcm"
 import { VoicePlayer } from "./player"
@@ -332,7 +332,6 @@ export class BrowserVoiceSession implements VoiceController {
     if (this.store.snapshot.status === "off" && !this.ctx) return
     voiceLog.info("session_stop", { kind: "browser", status: this.store.snapshot.status, run_ms: this.runMs() })
     this.closing = true
-    dropHandoff(this)
     const saidBye = this.socket?.send({ type: "bye" }) === true
     this.socket?.close(1000, "bye")
     this.endKeptConversation(saidBye)
@@ -700,7 +699,6 @@ export class BrowserVoiceSession implements VoiceController {
   private giveUp(): void {
     const chimeMs = this.playAlert("gave_up")
     this.closing = true
-    dropHandoff(this)
     this.socket?.close(1000, "gave up")
     // The chime is heard before the audio context closes, not before the screen changes.
     this.teardown(chimeMs + ALERT_TAIL_MS)
@@ -927,7 +925,6 @@ export class BrowserVoiceSession implements VoiceController {
   private failStart(message: string): void {
     voiceLog.warn("session_start_failed", { message_chars: message.length, run_ms: this.runMs() })
     this.closing = true
-    dropHandoff(this)
     this.socket?.close(1000, "bye")
     this.teardown()
     this.apply({ type: "failed", message })

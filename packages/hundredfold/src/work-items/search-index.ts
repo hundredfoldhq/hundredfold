@@ -81,7 +81,12 @@ function storedSql(db: DatabaseType, type: string, name: string): string | undef
  * leaves index content byte-identical, which keeps boot off a full reindex.
  */
 export function migrateWorkItemSearchIndex(db: DatabaseType): void {
-  for (const { table, statements } of SEARCH_INDEXES) {
+  healSearchIndexes(db, SEARCH_INDEXES);
+}
+
+/** Create or correct external-content FTS5 indexes and their triggers, reseeding any that had drifted. */
+export function healSearchIndexes(db: DatabaseType, indexes: ReadonlyArray<{ table: string; statements: readonly string[] }>): void {
+  for (const { table, statements } of indexes) {
     let repaired = false;
     for (const statement of statements) {
       const { type, name } = declaredObject(statement);

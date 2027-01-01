@@ -12,8 +12,8 @@ set -euo pipefail
 # throwaway sandbox. Scrub them before anything reads them. The script's own inputs --
 # HUNDREDFOLD_VERIFY_* and HUNDREDFOLD_SANDBOX_HELPER -- are deliberately kept, and HUNDREDFOLD_REPO is
 # exported per-command below rather than inherited.
-unset HUNDREDFOLD_HOME HUNDREDFOLD_PORT HUNDREDFOLD_HOST HUNDREDFOLD_INSTANCE HUNDREDFOLD_GATEWAY_URL HUNDREDFOLD_GATEWAY_TOKEN HUNDREDFOLD_SESSION_ID
-eval "$(node "$(dirname "${BASH_SOURCE[0]}")/legacy-names.mjs" unset HOME PORT HOST INSTANCE GATEWAY_URL GATEWAY_TOKEN SESSION_ID)" # an older build's shell exports the old names, and a new build adopts them
+unset HUNDREDFOLD_HOME HUNDREDFOLD_PORT HUNDREDFOLD_HOST HUNDREDFOLD_INSTANCE HUNDREDFOLD_GATEWAY_URL HUNDREDFOLD_GATEWAY_TOKEN HUNDREDFOLD_SESSION_ID HUNDREDFOLD_SESSION_CAPABILITY
+eval "$(node "$(dirname "${BASH_SOURCE[0]}")/legacy-names.mjs" unset HOME PORT HOST INSTANCE GATEWAY_URL GATEWAY_TOKEN SESSION_ID SESSION_CAPABILITY)" # an older build's shell exports the old names, and a new build adopts them
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OPERATOR_HOME="$HOME"

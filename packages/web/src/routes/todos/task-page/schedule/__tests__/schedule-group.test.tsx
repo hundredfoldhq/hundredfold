@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memberCapabilities, movedCapabilities, OPERATOR_CAPABILITIES, type TodoCapabilities } from "@/lib/todo-capabilities"
 import { TodoCapabilitiesProvider } from "@/hooks/use-todo-capabilities"
 import { ApiError, type WorkItemDetailWire } from "@/lib/api"
@@ -87,7 +87,27 @@ beforeEach(() => {
   patchTodoSchedule.mockResolvedValue({ ...view, autoSchedule: true, estimateMin: 30, estimateKind: "default", version: 4 })
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe("the rail's Schedule group", () => {
+  it("pairs up the short fields, name over value, and leaves the rest a row each", async () => {
+    renderGroup()
+    const grid = () => screen.getByTestId("rail-field-grid")
+    await screen.findByTestId("rail-schedule-estimate")
+    const cells = [...grid().querySelectorAll("[data-testid^=rail-schedule-]")].map((cell) => cell.getAttribute("data-testid"))
+    expect(cells).toEqual(["estimate", "progress", "chunk", "cap", "schedule"].map((key) => `rail-schedule-${key}`))
+    expect(screen.getByTestId("rail-schedule-estimate").firstElementChild!.className).toContain("flex-col")
+    for (const key of ["fixed", "preferred", "auto"]) expect(grid().contains(screen.getByTestId(`rail-schedule-${key}`))).toBe(false)
+  })
+
+  it("keeps one field to a row on a phone", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderGroup()
+    const estimate = await screen.findByTestId("rail-schedule-estimate")
+    expect(screen.queryByTestId("rail-field-grid")).toBeNull()
+    expect(estimate.firstElementChild!.className).not.toContain("flex-col")
+  })
+
   it("is the two dates alone with the calendar off, and asks the schedule route nothing", async () => {
     getFeatures.mockResolvedValue({ calendarEnabled: false })
     renderGroup()

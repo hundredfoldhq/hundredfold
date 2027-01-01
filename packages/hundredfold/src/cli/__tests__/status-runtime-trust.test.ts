@@ -3,7 +3,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { startStandInGateway, stopStandIns } from "../../gateway/__tests__/helpers/stand-in-gateway.js";
+import { startListeningGateway, startStandInGateway, stopStandIns } from "../../gateway/__tests__/helpers/stand-in-gateway.js";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-status-runtime-trust-"));
 const previousHundredfoldHome = process.env.HUNDREDFOLD_HOME;
@@ -76,4 +76,18 @@ describe("status runtime endpoint trust", () => {
       else process.env.HUNDREDFOLD_PORT = previousPort;
     }
   });
+
+  it("asks a gateway on the port its record gives once it is seen to listen there", async () => {
+    const gateway = await startListeningGateway("foreground");
+    fs.rmSync(path.join(home, "gateway.pid"));
+    fs.writeFileSync(path.join(home, "gateway.json"), JSON.stringify({ port: gateway.port, host: "127.0.0.1", pid: gateway.pid, secret: "s" }));
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await runStatus();
+
+    expect(log).toHaveBeenCalledWith("Gateway: running");
+    expect(fetchMock).toHaveBeenCalledWith(`http://127.0.0.1:${gateway.port}/api/status`, expect.any(Object));
+  }, 30_000);
 });

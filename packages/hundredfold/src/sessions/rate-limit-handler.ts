@@ -313,12 +313,13 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       // The process that held the session's background tasks may have been released since the turn began (a hop that failed before
       // the wait): the retry leads with the note, and settle clears what it carried once the engine has read it.
       // The retry also carries any pause notice the wait earned (`retryPrompt`), built now that the wait is over.
-      const { promptToRun: retryPrompt, carriedLeftBackgroundTaskIds } = withLeftBackgroundTasksNote(getSession(session.id) ?? currentSession, opts.retryPrompt?.() ?? prompt);
+      const resumeSessionId = currentSession.engineSessionId ?? undefined;
+      const { promptToRun: retryPrompt, carriedLeftBackgroundTaskIds } = withLeftBackgroundTasksNote(getSession(session.id) ?? currentSession, opts.retryPrompt?.(resumeSessionId) ?? prompt);
       try {
         retryResult = await timedEngine(engine).run({
           prompt: retryPrompt,
           typedText: opts.typedText,
-          resumeSessionId: currentSession.engineSessionId ?? undefined,
+          resumeSessionId,
           systemPrompt,
           platformContextRefresh,
           cwd: spawnCwd(session, Boolean(remote)),

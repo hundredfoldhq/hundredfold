@@ -163,7 +163,9 @@ export interface RateLimitHandlerOpts extends RemoteTarget {
   /** The original prompt that hit the rate limit — used unchanged for retries. */
   prompt: string;
   /** The prompt a retry after the wait sends, asked for when the retry fires (and again on each later retry, so it should settle on one answer); `prompt` when absent. */
-  retryPrompt?: () => string;
+  retryPrompt?: (conversationId?: string) => string;
+  /** The turn's prompt for a fallback link's conversation (none for a fresh one), which may be owed something another is not; `prompt` when absent. */
+  promptOn?: (conversationId?: string) => string;
   /** The words of `prompt` the operator typed, as `TurnInput.typedText`. */
   typedText?: string;
   systemPrompt?: string;

@@ -159,6 +159,8 @@ export async function startSweepWorld(): Promise<SweepWorld> {
   writeAgent("lab", "scout");
   fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "lab", "department.yaml"), "name: lab\nscope: scoped\n");
   const h = await world.startWorld();
+  // Memory on, so that its routes answer: while it is off each is a 404 and the sweep would prove nothing about them.
+  h.context.config.memory = { enabled: true, backend: { type: "mem0", url: "http://127.0.0.1:1", apiKey: "test-key" } };
   // No engine runs here: the Dispatcher is told the gateway's tools can be attached, as the route tests are.
   (await import("../../mcp/attachment.js")).setHundredfoldAttachGate({ ok: true });
   completeQueue(h);
@@ -183,6 +185,20 @@ export async function makeProject(w: SweepWorld, department: string, name: strin
   return { id: made.id, ref: made.ref, name, slug: made.ref.split(":")[1], description };
 }
 
+/**
+ * What memory could hand on of a project: a line in its board's own store that spells it out, and lines in the company
+ * store that came from its Todos and the chats on them, which must not be followed back once the board is closed.
+ */
+async function remember(w: SweepWorld, secret: Secret, todos: readonly string[]): Promise<void> {
+  const { memoryService } = await import("../../memory/runtime.js");
+  const board = `board:${secret.ref.split(":")[0]}` as const;
+  memoryService().write({ stores: [board], store: board, text: `${secret.name}: ${secret.description}`, by: { kind: "person", id: w.s.op.slot }, rule: "named" });
+  for (const todoId of todos) {
+    const sessionId = (w.h.db.prepare("SELECT id FROM sessions WHERE work_item_id = ? LIMIT 1").pluck().get(todoId) as string | undefined) ?? null;
+    memoryService().write({ stores: ["company"], store: "company", text: "a line somebody remembered", by: { kind: "employee", id: "insider", sessionId, todoId }, rule: "default" });
+  }
+}
+
 /** The Todo, calendar, decision and dispatch writes a project sees in ordinary use. Answers the ids of what was made. */
 export async function useProject(w: SweepWorld, secret: Secret, titles: string): Promise<{ root: string; sub: string; other: string }> {
   const op = ownerCaller(w.h, "op", w.s.op);
@@ -203,6 +219,7 @@ export async function useProject(w: SweepWorld, secret: Secret, titles: string):
   }), "series");
   await settleHooks();
   w.used.push(root, sub, other);
+  await remember(w, secret, [root, sub, other]);
   return { root, sub, other };
 }
 
