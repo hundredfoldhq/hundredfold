@@ -319,7 +319,7 @@ describe("what the estimate of an undo counts", () => {
   }
 
   it("counts formatting to be put back", () => {
-    const marks = many(20_000, (i) => ({ spans: [[1, i * 50, 50] as [number, number, number]], key: "bold", before: null, after: true }))
+    const marks = many(13_000, (i) => ({ spans: [[1, i * 50, 50] as [number, number, number]], key: "bold", before: null, after: true }))
     refused({ steps: [step({ marks })] })
   })
 

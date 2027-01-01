@@ -22,6 +22,8 @@ interface Counting {
   made: number
   /** What a stretch the change copied counts for: each character of it is followed to where it is now. */
   copy(length: number): number
+  /** What a reformatted stretch counts for, as a part of one taken out. */
+  reformatted: number
 }
 
 /** Put back as it was, a text goes in a run at a time. */
@@ -32,6 +34,8 @@ const AS_IT_WAS: Counting = {
   text: 9,
   made: 3 / 4,
   copy: (length) => length / 4,
+  // As much as bringing it back: every text is gone to either way.
+  reformatted: 1,
 }
 
 /** Taken back by the rules, something is done for each character: where it is now, and what has become of it. */
@@ -42,10 +46,9 @@ const BY_RULES: Counting = {
   text: 0,
   made: 0.35,
   copy: (length) => (length * 2) / 3,
+  // Less to do than bringing it back, as it is still there.
+  reformatted: 2 / 3,
 }
-
-/** Formatting goes back on what is still there, which is less to do than bringing it back. */
-const REFORMATTED = 2 / 3
 
 /** A block to be moved is looked for, taken out and listed again. */
 const MOVE = 8
@@ -58,6 +61,11 @@ const ANCESTORS = 16
  * that many scattered in one take the square of their number. This many of those squared count for one.
  */
 const SCATTERED = 30
+
+/**
+ * What a stretch copied since the change counts for, beside a part for its length: each is read and followed.
+ */
+const FOLLOWED = 3
 
 /** What one record may hold and still be taken back. */
 export const UNDO_SIZE = 150_000
@@ -95,7 +103,7 @@ function wordsIn({ values, cuts, marks }: Step, counting: Counting): number {
     size += 1 + (before ? held(before, counting) : 0) + (after ? held(after, counting) : 0)
   }
   for (const { runs } of cuts) size += counting.stretch + held({ kind: "text", runs }, counting)
-  for (const { spans } of marks) size += REFORMATTED * (inSpans(spans, counting) + counting.text * spans.length)
+  for (const { spans } of marks) size += counting.reformatted * (inSpans(spans, counting) + counting.text * spans.length)
   return size
 }
 
@@ -168,7 +176,7 @@ export class UndoTooLarge extends Error {
 export function refuseLarge(record: ChangeRecord, later: readonly ChangeRecord[], asItWas = true): void {
   const counting = asItWas ? AS_IT_WAS : BY_RULES
   // What has been copied since is followed, whichever way.
-  let size = later.reduce((sum, one) => sum + copied(one, AS_IT_WAS.chars), 0)
+  let size = later.reduce((sum, one) => sum + copied(one, (length) => FOLLOWED + (length >> 5)), 0)
   // Put back as it was, the change's own copies are followed only where something comes back to stand for them.
   if (!asItWas || record.steps.some((step) => step.removed.length || step.cuts.length)) {
     size += copied(record, counting.copy)
