@@ -198,7 +198,7 @@ export function tooLarge(): never {
   throw new UndoTooLarge("This change is too large to take back")
 }
 
-/** How many items of texts and lists may be gone past in looking things up while a change is taken back. */
+/** How many items of texts and lists may be gone past while one record is taken back, in looking things up. */
 export const UNDO_ITEMS = 120_000_000
 
 /**
