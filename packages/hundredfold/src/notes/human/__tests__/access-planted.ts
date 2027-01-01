@@ -29,7 +29,7 @@ export const FIND = "zqfindme";
 export const WORDS: Readonly<Record<string, string>> = {
   noteTitle: "zqnotetitle", noteBody: "zqnotebody", noteFile: "zqnotefile", noteFileName: "zqnotefilename",
   prompt: "zqfirstprompt", reply: "zqreply", message: "zqqueued", sent: "zqsent", spawn: "zqspawned", delegation: "zqdelegated",
-  fileName: "zqfilename", fileBody: "zqfilebody", heartbeat: "zqheartbeat", later: "zqlater", question: "zqquestion",
+  fileName: "zqfilename", fileBody: "zqfilebody", givenName: "zqgivenname", givenBody: "zqgivenbody", heartbeat: "zqheartbeat", later: "zqlater", question: "zqquestion",
   compaction: "zqcompaction", runLog: "zqrunlog", toolInput: "zqtoolinput", toolOutput: "zqtooloutput",
   transcript: "zqtranscript", memberChat: "zqmemberchat", sharedMemberChat: "zqsharedmember", purged: "zqpurged",
   titleRead: "zqtitleread", titleSent: "zqtitlesent", titleSpawned: "zqtitlespawned", titleDelegated: "zqtitledelegated",
@@ -121,7 +121,7 @@ export interface World {
     /** The account of the board member the note is shared with. */
     sharedMember: string;
     todo: string; delegationTodo: string; heartbeat: string; scheduled: string; decision: string; cron: string;
-    queueItem: string; note: string; noteFile: string; message: string; hookRun: string; delivery: string; member: string; filePath: string;
+    queueItem: string; note: string; noteFile: string; message: string; hookRun: string; delivery: string; member: string; filePath: string; file: string; givenFile: string; givenPath: string;
     /** A Todo of the closed department that such a child works, and a file the child attached. */
     belowTodo: string; belowFile: string;
   };
@@ -428,10 +428,17 @@ export async function buildWorld(): Promise<World> {
   const attached = await done("POST", `/api/sessions/${read}/attachments`, byRead, {
     content: Buffer.from(`${WORDS.fileBody} ${FIND}`).toString("base64"), filename: `${WORDS.fileName}.txt`,
   });
+  const file = attached.id as string;
   const filePath = attached.path as string;
   const message = registry.insertMessage(read, "assistant", `${WORDS.reply} ${FIND} is kept at ${filePath}`);
   await done("POST", `/api/sessions/${sent}/message`, byRead, { message: `${WORDS.sent} ${FIND}` });
   await rename(sent, WORDS.titleSent);
+  // And a file a person gives one with a message, which was in no chat when it was uploaded.
+  const givenFile = (await done("POST", "/api/files", asOlive, {
+    content: Buffer.from(`${WORDS.givenBody} ${FIND}`).toString("base64"), filename: `${WORDS.givenName}.txt`,
+  })).id as string;
+  await done("POST", `/api/sessions/${sent}/message`, asOlive, { message: "neutral words", attachments: [givenFile] });
+  const givenPath = registry.getFile(givenFile)!.path!;
   const spawned = (await done("POST", "/api/sessions", byRead, { prompt: `${WORDS.spawn} ${FIND}`, employee: "bob", parentSessionId: read })).id as string;
   const assignedTodo = async (title: string): Promise<string> => {
     const id = (await done("POST", "/api/work-items", asOlive, { title, department: "ops" })).workItem.id as string;
@@ -605,7 +612,7 @@ export async function buildWorld(): Promise<World> {
       const kept = NOTES.filter((name) => !mayRead(reader, name));
       const held = MARKED.filter((name) => kept.includes(HOLDS(name)));
       // What else names the private note's chats: the records about the one that read it.
-      const records = kept.includes("private") ? [heartbeat, scheduled, decision, queueItem, filePath, read.slice(0, 8)] : [];
+      const records = kept.includes("private") ? [heartbeat, scheduled, decision, queueItem, file, filePath, givenFile, givenPath, read.slice(0, 8)] : [];
       hidden = {
         words: new Set(kept.flatMap((name) => (name === "private" ? PRIVATE_WORDS : WORDS_OF[name]))),
         chats: new Set([...held, ...kept.map((name) => `the ${name} note`)]),
@@ -617,7 +624,7 @@ export async function buildWorld(): Promise<World> {
     stoppedByAnyOwner: [marked.memberChat, marked.sharedMemberChat, marked.memberKept, marked.heldGiven, marked.heldStarted, marked.runTold],
     paused: (id) => queue!.isPaused(db.prepare("SELECT COALESCE(NULLIF(session_key, ''), source_ref) FROM sessions WHERE id = ?").pluck().get(id) as string),
     ids: {
-      todo, delegationTodo, heartbeat, scheduled, decision, cron, queueItem, note, noteFile, message: String(message), hookRun, delivery, member: cleo.id, filePath, sharedMember: mina.id, belowTodo, belowFile,
+      todo, delegationTodo, file, givenFile, givenPath, heartbeat, scheduled, decision, cron, queueItem, note, noteFile, message: String(message), hookRun, delivery, member: cleo.id, filePath, sharedMember: mina.id, belowTodo, belowFile,
     },
     async close() {
       for (const socket of sockets) socket.close();

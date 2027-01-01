@@ -654,6 +654,8 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
     throw new FileRequestError("custom upload paths are disabled or outside managed storage");
   }
 
+  // Who may read it is written before a byte of it is.
+  result.access?.storing(result.id, result.sessionId || null);
   // Session-scoped uploads land in date-bucketed dirs; everything else stays in FILES_DIR/<id>/.
   const sessionScoped = !!result.sessionId;
   const storageDir = sessionScoped
