@@ -27,16 +27,21 @@ async function open(browser: Browser, path: (page: Page) => Promise<string>): Pr
 }
 
 /** One pane holding one seeded chat as its tab, so the header has the same menu whatever ran before. */
-const openChat = (browser: Browser) => open(browser, async (page) => {
-  const chat = (await seededSessionIds(page))[0]!
-  await page.context().addInitScript((chat) => {
-    localStorage.setItem('hundredfold-chat-split-layout', JSON.stringify({
-      version: 2, auto: false, focusedGroupId: 'g1', focusHistory: [chat], pinned: [], nextId: 2, tabState: {},
-      root: { type: 'group', id: 'g1', tabs: [chat], activeTab: chat },
-    }))
-  }, chat)
-  return `/?session=${chat}`
-})
+async function openChat(browser: Browser): Promise<Page> {
+  const page = await open(browser, async (page) => {
+    const chat = (await seededSessionIds(page))[0]!
+    await page.context().addInitScript((chat) => {
+      localStorage.setItem('hundredfold-chat-split-layout', JSON.stringify({
+        version: 2, auto: false, focusedGroupId: 'g1', focusHistory: [chat], pinned: [], nextId: 2, tabState: {},
+        root: { type: 'group', id: 'g1', tabs: [chat], activeTab: chat },
+      }))
+    }, chat)
+    return `/?session=${chat}`
+  })
+  // The composer takes the keyboard once the chat has drawn: before that it would take it back from a menu button.
+  await expect(page.getByRole('textbox', { name: /message/i })).toBeFocused()
+  return page
+}
 
 /** The menu button in the chat's header. */
 const chatMenuButton = (page: Page) => page.getByRole('button', { name: /^Actions for / })

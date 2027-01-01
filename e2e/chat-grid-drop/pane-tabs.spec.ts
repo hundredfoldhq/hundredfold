@@ -265,6 +265,16 @@ test('tabs, their order and the preview mark survive a reload', async ({ browser
   await context.close()
 })
 
+/** Close Tab has no key on the web, where the browser keeps Ctrl/Cmd+W for its own tab: it is run from the command list. */
+async function closeShownTab(page: Page): Promise<void> {
+  await page.keyboard.press('F1')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.type('Close Tab')
+  await expect(page.getByRole('option', { selected: true })).toContainText('Close Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
 test('the tab shortcuts act on the strip beside them', async ({ browser }) => {
   const { context, page, ids: [a, b, c], dialogs } = await openWithChat(browser, {})
   await openFromSidebar(page, b)
@@ -274,29 +284,30 @@ test('the tab shortcuts act on the strip beside them', async ({ browser }) => {
   await expect.poll(() => tabIds(strip(page))).toEqual([a, b, c])
   await page.locator('body').click({ position: { x: 5, y: 5 } })
 
-  // Cmd+Opt+N picks the Nth tab of the focused group's strip.
-  await page.keyboard.press('Meta+Alt+2')
+  // Cmd+Opt+N (Ctrl+Alt+N off a Mac) picks the Nth tab of the focused group's strip.
+  await page.keyboard.press('ControlOrMeta+Alt+2')
   await expect(tab(page, b)).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('Meta+Alt+1')
+  await page.keyboard.press('ControlOrMeta+Alt+1')
   await expect(tab(page, a)).toHaveAttribute('aria-selected', 'true')
 
   // Cmd+Shift+] / [ cycle through them, wrapping.
-  await page.keyboard.press('Meta+Shift+]')
+  await page.keyboard.press('ControlOrMeta+Shift+]')
   await expect(tab(page, b)).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('Meta+Shift+[')
-  await page.keyboard.press('Meta+Shift+[')
+  await page.keyboard.press('ControlOrMeta+Shift+[')
+  await page.keyboard.press('ControlOrMeta+Shift+[')
   await expect(tab(page, c)).toHaveAttribute('aria-selected', 'true')
 
-  // Cmd+W closes the shown tab and the pane shows a neighbour.
-  await page.keyboard.press('Meta+w')
+  // Close Tab closes the shown tab and the pane shows a neighbour.
+  await closeShownTab(page)
   await expect.poll(() => tabIds(strip(page))).toHaveLength(2)
   await expect(tab(page, c)).toHaveCount(0)
 
-  // A close pressed straight after a switch closes the tab switched to, not the one it left.
-  await page.keyboard.press('Meta+Alt+1')
+  // A close straight after a switch closes the tab switched to, not the one it left.
+  await page.keyboard.press('ControlOrMeta+Alt+1')
   await expect(tab(page, a)).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('Meta+Shift+]')
-  await page.keyboard.press('Meta+w')
+  await page.keyboard.press('ControlOrMeta+Shift+]')
+  await expect(tab(page, b)).toHaveAttribute('aria-selected', 'true')
+  await closeShownTab(page)
   await expect(tab(page, b)).toHaveCount(0)
   await expect(pane(page, a)).toBeVisible()
   expect(dialogs).toEqual([])

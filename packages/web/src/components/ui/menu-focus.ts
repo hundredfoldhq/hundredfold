@@ -12,7 +12,8 @@ const MAX_WAIT_FRAMES = 40
  * (the dialog), or is anywhere else that is not the exiting surface.
  *
  * A menu asks for `atOnce`: focus still inside it as it starts to close is taken back then, so that a key pressed
- * while it fades out reaches the trigger and can open it again.
+ * while it fades out reaches the trigger and can open it again. That does not wait for a frame, which a busy page may
+ * not draw until the fade is over.
  */
 export function returnFocusTo(trigger: HTMLElement | null, { atOnce = false }: { atOnce?: boolean } = {}) {
   let frames = 0
@@ -27,5 +28,6 @@ export function returnFocusTo(trigger: HTMLElement | null, { atOnce = false }: {
     }
     if (leaving && frames++ < MAX_WAIT_FRAMES) requestAnimationFrame(look)
   }
-  requestAnimationFrame(look)
+  if (atOnce) setTimeout(look)
+  else requestAnimationFrame(look)
 }
