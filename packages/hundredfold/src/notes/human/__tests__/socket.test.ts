@@ -71,7 +71,7 @@ vi.mock("../../../gateway/ws-heartbeat.js", async (original) => ({
  * budget holds anybody to it.
  */
 const BUDGET_MS = GUARD.budgetMs
-GUARD.budgetMs = Infinity
+GUARD.budgetMs = GUARD.longBudgetMs = Infinity
 
 /** What the helper is made to do, for the tests that need it to. */
 const faults: Faults = {}
@@ -473,11 +473,28 @@ describe("an update that is not taken", () => {
     for (const frame of bad) await closedAfterSaved((page) => page.send(frame), NOTE_CLOSE.refused)
   }, 60_000)
 
-  it("meets a helper that dies, and the page is to send it again", async () => {
+  it("meets a helper that is stopped from outside, and the page is to send it again", async () => {
     await closedAfterSaved((page) => {
-      faults.dies = (message) => (message.kind === "apply" && message.update.length > 60 ? { how: "memory" } : undefined)
+      faults.dies = (message) => (message.kind === "apply" && message.update.length > 60 ? { how: "killed" } : undefined)
       type(page, "lost-with-the-helper ".repeat(5))
     }, 1013)
+  })
+
+  it("ends the helper by itself: refused for good, so that it counts once and its typist goes on", async () => {
+    const note = await w.make(w.mo)
+    const page = await w.open(w.mo, note)
+    faults.dies = (message) => (message.kind === "apply" && message.update.length > 60 ? { how: "cpu" } : undefined)
+    type(page, "a paste that takes too long ".repeat(5))
+    // Told so, the page keeps the words and does not send them again by itself, as it would after being stopped.
+    expect(await page.closed).toBe(NOTE_CLOSE.refused)
+    expect(page.notices("refused")).toEqual([{ type: "refused", why: "large" }])
+    // Counted once, they are not held back: their next page changes the note as before.
+    const next = await w.open(w.mo, note)
+    type(next, "short")
+    await next.saved(1)
+    const { markdown } = (await w.request(w.mo, "GET", `/api/human-notes/${note}`)).body
+    expect(markdown).toContain("short")
+    expect(markdown).not.toContain("too long")
   })
 
   it("is past the time its person has in a minute, and no other person's notes stop", async () => {
