@@ -250,8 +250,9 @@ function useHeader(): HTMLElement {
 
 /** The first drawing: what the reader has until the editor has drawn the note itself. */
 function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string | null | undefined; at: Ref<HTMLDivElement> }) {
+  // The editor always has room for a scrollbar, so this does too, and the words do not move sideways.
   return (
-    <div ref={at} data-note-words className="absolute inset-0 overflow-y-auto">
+    <div ref={at} data-note-words className="absolute inset-0 overflow-y-scroll">
       <div className={`${NOTE_COLUMN} pb-2 pt-4`}>{title}</div>
       <div className={`${NOTE_COLUMN} pb-10`}>
         <NoteWords markdown={markdown} />
