@@ -6,16 +6,34 @@
  * What is never spoken: fenced code, table rows, paths, links, ids, markdown
  * marks (the last three by `toSpeakable`). It stays in the chat as text.
  */
+import { TONES, type Tone } from "../shared/tone-tags.js";
 import { toSpeakable } from "./speakable.js";
 
-/** A sentence ends at a terminator followed by space, or at a line break (as `splitTtsSentences`). */
-const BOUNDARY = /(?<=[.!?…])\s+|\n+/g;
 /** Longest run spoken without a terminator before it is cut at a comma or space. */
 const MAX_UNBROKEN = 280;
 
 const TABLE_ROW = /^\s*\|.*\|\s*$|^[\s|:+-]{3,}$/;
 const LIST_MARKER = /^[ \t]*(?:[-*•]|\d+[.)])\s+/;
 const PATH_TOKEN = /(?<![\w])(?:~|\.{0,2})(?:\/[\w.@+~-]+){2,}\/?|(?<![\w/])[\w.-]+(?:\/[\w.@+-]+)+\.[A-Za-z0-9]{1,8}\b/g;
+
+/** A tone travels in the text as one private-use character, so it stays with its sentence however the text is cut. */
+const TONE_MARK_BASE = 0xe000;
+const TONE_MARKS = `[\\u{${TONE_MARK_BASE.toString(16)}}-\\u{${(TONE_MARK_BASE + TONES.length - 1).toString(16)}}]`;
+const TONE_MARK = new RegExp(TONE_MARKS, "gu");
+const LEADING_MARKS = new RegExp(`^(?:\\s*${TONE_MARKS})*`, "u");
+
+/** A sentence ends at a terminator followed by space or a tone, or at a line break (as `splitTtsSentences`). */
+const BOUNDARY = new RegExp(`(?<=[.!?…])(?:\\s+|(?=${TONE_MARKS}))|\\n+`, "gu");
+
+/** A sentence from the splitter as its words and the tone they were given: the first, when there are several. */
+export function takeTone(sentence: string): { text: string; tone?: Tone } {
+  const [mark] = sentence.match(TONE_MARK) ?? [];
+  if (!mark) return { text: sentence };
+  return { text: withoutMarks(sentence).trim(), tone: TONES[mark.charCodeAt(0) - TONE_MARK_BASE] };
+}
+
+/** What decides how a line is read, its first characters above all, is decided without the marks. */
+const withoutMarks = (text: string): string => text.replace(TONE_MARK, "");
 
 /** A fence opener or closer. */
 function isFence(line: string): boolean {
@@ -27,14 +45,15 @@ function isFence(line: string): boolean {
  * "1." is not a sentence end), so it must wait for its line to finish.
  */
 function undecidable(tail: string): boolean {
-  const t = tail.trimStart();
+  const t = withoutMarks(tail).trimStart();
   return t.startsWith("|") || (t.startsWith("`") && t.length < 3) || isFence(t) || /^\d+[.)](\s|$)/.test(t);
 }
 
-/** One spoken sentence from a raw chunk, or "" when nothing in it is worth saying. */
+/** One spoken sentence from a raw chunk, its tone in front, or "" when nothing in it is worth saying. */
 export function speakableSentence(raw: string): string {
-  const spoken = toSpeakable(raw).replace(PATH_TOKEN, " ").replace(/\s{2,}/g, " ").trim();
-  return /[\p{L}\p{N}]/u.test(spoken) ? spoken : "";
+  const [mark = ""] = raw.match(TONE_MARK) ?? [];
+  const spoken = toSpeakable(withoutMarks(raw).trimStart()).replace(PATH_TOKEN, " ").replace(/\s{2,}/g, " ").trim();
+  return /[\p{L}\p{N}]/u.test(spoken) ? mark + spoken : "";
 }
 
 export class SpeakableSplitter {
@@ -43,6 +62,8 @@ export class SpeakableSplitter {
   /** The line still being received. */
   private tail = "";
   private inFence = false;
+  /** A tone with no words after it on its line: the next sentence's. */
+  private carried = "";
 
   /** Take a reply delta; returns the sentences it completed. */
   push(delta: string): string[] {
@@ -55,35 +76,44 @@ export class SpeakableSplitter {
     return this.cut(false);
   }
 
+  /** What is pushed next is said in this tone, up to the end of its sentence, which {@link takeTone} reads it from. */
+  tone(tone: Tone): void {
+    this.tail += String.fromCharCode(TONE_MARK_BASE + TONES.indexOf(tone));
+  }
+
   /** The reply ended: what is left is spoken as it is. */
   flush(): string[] {
     if (this.tail) this.takeLine(this.tail);
     this.tail = "";
     const out = this.cut(true);
     this.pending = "";
+    this.carried = "";
     this.inFence = false;
     return out;
   }
 
   /** Whether text is held that has not yet made a sentence. */
   hasPending(): boolean {
-    return this.pending.trim() !== "" || this.tail.trim() !== "";
+    return takeTone(this.pending + this.tail).text.trim() !== "";
   }
 
   /** Forget everything held, as a barge-in does to a reply nobody will hear the rest of. */
   reset(): void {
     this.pending = "";
     this.tail = "";
+    this.carried = "";
     this.inFence = false;
   }
 
-  private takeLine(line: string): void {
+  private takeLine(marked: string): void {
+    const line = withoutMarks(marked);
     if (isFence(line)) {
       this.inFence = !this.inFence;
       return;
     }
     if (this.inFence || TABLE_ROW.test(line)) return;
-    this.pending += `${line.replace(LIST_MARKER, "")}\n`;
+    const [marks] = LEADING_MARKS.exec(marked)!;
+    this.pending += `${marks}${marked.slice(marks.length).replace(LIST_MARKER, "")}\n`;
   }
 
   private cut(final: boolean): string[] {
@@ -111,7 +141,14 @@ export class SpeakableSplitter {
       last = text.length;
     }
     this.consume(last, tail.length);
-    return sentences.map(speakableSentence).filter((sentence) => sentence.length > 0);
+    return sentences.map((sentence) => this.withCarried(sentence)).filter((sentence) => sentence.length > 0);
+  }
+
+  private withCarried(raw: string): string {
+    const marked = raw.match(TONE_MARK) ? raw : this.carried + raw;
+    const sentence = speakableSentence(marked);
+    this.carried = sentence ? "" : (marked.match(TONE_MARK)?.[0] ?? "");
+    return sentence;
   }
 
   /** Drop the first `used` characters of the scanned text from the buffers it came from. */

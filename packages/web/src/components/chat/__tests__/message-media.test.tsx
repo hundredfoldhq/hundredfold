@@ -10,8 +10,8 @@ import { stripAttachedFilesBlock } from '@/lib/conversations'
 import type { MediaAttachment } from '@/lib/conversations'
 import { mediaResponse } from '@/test/media-response'
 
-// VoiceMessage pulls in audio APIs jsdom lacks; we only test image/file rendering here.
-vi.mock('../voice-message', () => ({ VoiceMessage: () => null }))
+// VoiceMessage pulls in audio APIs jsdom lacks; stub it so audio routing can be asserted.
+vi.mock('../voice-message', () => ({ VoiceMessage: ({ src }: { src: string }) => <div data-testid="voice-message" data-src={src} /> }))
 
 const mixed: MediaAttachment[] = [
   { type: 'image', url: '/api/files/a', name: 'one.png' },
@@ -123,6 +123,13 @@ describe('MessageMedia (multi-file)', () => {
     fireEvent.click(screen.getByLabelText('Open one.png'))
     expect(screen.queryByLabelText('Previous image')).toBeNull()
     expect(screen.queryByLabelText('Next image')).toBeNull()
+  })
+
+  it('renders an audio attachment with the audio player instead of a file chip', () => {
+    render(<MessageMedia media={[{ type: 'audio', url: '/api/files/voice', name: 'voice.m4a', mimeType: 'audio/mp4' }]} isUser={false} />)
+
+    expect(screen.getByTestId('voice-message').getAttribute('data-src')).toBe('/api/files/voice')
+    expect(screen.queryByLabelText('Download voice.m4a')).toBeNull()
   })
 
   it('renders a legacy file-typed video as a player instead of a file chip', () => {

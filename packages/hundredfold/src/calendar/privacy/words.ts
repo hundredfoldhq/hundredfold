@@ -3,7 +3,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { recordMarks } from "./marks.js";
-import { privateBoards, type Visibility } from "./readable.js";
+import { markedReader, privateBoards, type Visibility } from "./readable.js";
 
 /**
  * Private words (plan calls C56 and C57): what was once given as a title, a note or a reason on a calendar that people off
@@ -227,7 +227,8 @@ export function noteHeard(heard: Set<string>, boards: readonly string[]): void {
  */
 export function hearWords(db: DatabaseType, visibility: Visibility, given: Words | undefined, heard: Set<string>): string | undefined {
   if (!given || !mayReadWords(db, visibility, given)) return undefined;
-  if (visibility.reader.kind === "session") recordMarks(db, visibility.reader.sessionId, given.boards);
+  const hearer = markedReader(visibility.reader);
+  if (hearer) recordMarks(db, hearer, given.boards);
   noteHeard(heard, given.boards);
   return given.words;
 }

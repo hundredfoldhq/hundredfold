@@ -2,7 +2,7 @@
 import * as Y from "yjs"
 import { fileSources } from "./file-sources.js"
 import { cardNotes } from "./markdown/note.js"
-import { elementsOf } from "./markdown/surface.js"
+import { appBlocks, elementsOf } from "./markdown/surface.js"
 
 export interface SearchText {
   title?: string
@@ -60,6 +60,6 @@ export function searchText(doc: Y.Doc): SearchText {
     title: title instanceof Y.Text ? title.toString() : undefined,
     body: words.filter(Boolean).join("\n"),
     files: fileSources(doc),
-    canvas: cardNotes(doc).length > 0 || (elementsOf(doc)?.size ?? 0) > 0,
+    canvas: cardNotes(doc).length > 0 || appBlocks(doc).length > 0 || (elementsOf(doc)?.size ?? 0) > 0,
   }
 }

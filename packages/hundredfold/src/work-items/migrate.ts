@@ -28,6 +28,7 @@ import { BUSY_KIND_TABLES, PLACEMENT_TABLES, placementRowsAreSound, PRIVATE_WORD
 import { CALENDAR_RUN_TABLES, runRowsAreSound } from "../calendar/runs/schema.js";
 import { CALENDAR_SERIES_TABLES, SERIES_PARENT_TABLES, seriesRowsAreSound } from "../calendar/series-schema.js";
 import { ORDER_TABLES } from "../calendar/orders/schema.js";
+import { MEMORY_TABLES } from "../memory/schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
 import { hasFiveOutcomeRunTable, widenRunOutcomes } from "./runs-migrate.js";
 import { WORK_ITEM_RUNS_DDL, WORK_ITEM_RUNS_TABLE_DDL, workItemRunRowsAreSound } from "./runs-schema.js";
@@ -568,6 +569,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ...PREFERRED_TIME_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...SERIES_PARENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...ORDER_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...MEMORY_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...NOTES_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
@@ -620,6 +622,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   PREFERRED_TIME_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   SERIES_PARENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   ORDER_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  MEMORY_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   NOTES_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**

@@ -7,7 +7,7 @@ import { registerHostNavigator } from './apps/sdk/host-bridge'
 import { lazyRoute } from './lib/lazy-route'
 import { registerRoutePrefetch } from './lib/route-prefetch'
 import { queryClient } from './lib/query-client'
-import { startKeyboardInset } from './platform'
+import { restorePressAfterDrag, startKeyboardInset } from './platform'
 import { RouteLoading } from './components/route-loading'
 import { RouteFailure } from './components/route-failure'
 import { PublicShell } from './routes/auth/public-shell'
@@ -16,7 +16,7 @@ import { OpenInAppBar } from './components/open-in-app-bar'
 import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
 import { WorkspaceShell } from './components/shell/workspace-shell'
 import { opensOnCalendar } from './components/shell/shell-section'
-import { CronPage, LimitsPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, WorkPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
+import { CronPage, LimitsPage, MemoryPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, WorkPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
 import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
 import type { NativeGatewayProfiles, NativeGatewayProfilesSnapshot } from './lib/native-gateway-profiles'
 import { nativeBridge } from './platform/native-bridge'
@@ -51,6 +51,7 @@ if (opensOnCalendar(window.location.pathname)) void loadCalendarWarm().catch(() 
 registerRoutePrefetch('/notes', NotesPage.prefetch)
 registerRoutePrefetch('/logs', LogsPage.prefetch)
 registerRoutePrefetch('/limits', LimitsPage.prefetch)
+registerRoutePrefetch('/memory', MemoryPage.prefetch)
 registerRoutePrefetch('/statistics', StatisticsPage.prefetch)
 registerRoutePrefetch('/auto-dispatch', AutoDispatchPage.prefetch)
 registerRoutePrefetch('/hooks', HooksPage.prefetch)
@@ -216,8 +217,9 @@ if (import.meta.env.PROD && !nativeBridge() && 'serviceWorker' in navigator) {
   })
 }
 
-// Runs for the life of the document, so the unsubscribe is deliberately dropped.
+// Both run for the life of the document, so the unsubscribes are deliberately dropped.
 startKeyboardInset()
+restorePressAfterDrag()
 
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('Root element #root not found')

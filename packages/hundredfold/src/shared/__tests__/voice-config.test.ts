@@ -92,6 +92,17 @@ describe("voiceConfigProblems", () => {
     expect(problems(["a"])).toEqual(["voice must be a mapping (got an array)"]);
   });
 
+  it("names what is wrong with a Ming setup", () => {
+    expect(problems({ tts: { provider: "ming" } })).toEqual([]);
+    expect(problems({ ming: "gpu" })).toEqual([expect.stringContaining("voice.ming must be a mapping")]);
+    expect(problems({ ming: { voice: "af_heart" } })).toEqual([expect.stringContaining("voice.ming.voice must be one of US_Emma, UK_George, UK_Charlotte")]);
+    expect(problems({ ming: { baseUrl: "http://user:hunter2secret@gpu" } })).toEqual([expect.stringMatching(/^voice\.ming\.baseUrl must not carry(?!.*hunter2secret)/)]);
+    const hosted = { provider: "openai", apiKey: "${OPENAI_API_KEY}" };
+    expect(problems({ stt: hosted, tts: { provider: "ming" }, language: "zh" })).toEqual([]);
+    expect(problems({ stt: hosted, tts: { provider: "ming" }, language: "fr" })).toEqual([expect.stringContaining('voice.language "fr" is not supported by the ming provider')]);
+    expect(problems({ stt: { provider: "ming" } })).toEqual([expect.stringContaining("voice.stt.provider must be one of")]);
+  });
+
   it("requires a baseUrl for openai-compatible and accepts only http(s)", () => {
     expect(problems({ stt: { provider: "openai-compatible" } })).toEqual(["voice.stt.baseUrl is required for the openai-compatible provider"]);
     expect(problems({ tts: { provider: "openai-compatible", baseUrl: "ftp://host" } })[0]).toContain("voice.tts.baseUrl must be an http or https URL");
@@ -308,6 +319,16 @@ describe("resolveVoiceConfig", () => {
     expect(JSON.stringify(resolved)).not.toMatch(/sk-/);
   });
 
+  it("speaks with Ming at its own address and in its own voice, and sends it nothing that belongs to the other speech server", () => {
+    const tts = { provider: "ming", baseUrl: "http://kokoro.example:8880", voice: "af_heart", model: "kokoro", apiKey: "${LOCAL_TTS_KEY}" };
+    expect(resolve({ enabled: true, tts, ming: { baseUrl: "http://gpu.example:8791/", voice: "UK_George" } })!.tts)
+      .toEqual({ provider: "ming", model: "ming-3.0-tts-0.5b", baseUrl: "http://gpu.example:8791", apiKeyRef: null, voice: "UK_George", speed: 1, off: null });
+    expect(resolve({ enabled: true, tts })!.tts).toMatchObject({ baseUrl: "http://127.0.0.1:8791", voice: "US_Emma" });
+    // Changing only the provider goes back to the other server as it was.
+    expect(resolve({ enabled: true, tts: { ...tts, provider: "openai-compatible" }, ming: { voice: "UK_George" } })!.tts)
+      .toMatchObject({ baseUrl: "http://kokoro.example:8880", voice: "af_heart", model: "kokoro", apiKeyRef: "${LOCAL_TTS_KEY}" });
+  });
+
   it("resolves the style prompt trimmed, and to empty when unset or blank", () => {
     expect(resolve({ enabled: true, stylePrompt: "  Short and funny.\n" })).toMatchObject({ stylePrompt: "Short and funny." });
     expect(resolve({ enabled: true, stylePrompt: "   " })).toMatchObject({ stylePrompt: "" });
@@ -387,7 +408,7 @@ describe("OpenAI as a speaking provider, retired", () => {
   });
 
   it("is not offered for speaking, and still is for listening", () => {
-    expect(problems({ tts: { provider: "nope" } })).toEqual([expect.stringContaining("voice.tts.provider must be one of local, openai-compatible (")]);
+    expect(problems({ tts: { provider: "nope" } })).toEqual([expect.stringContaining("voice.tts.provider must be one of local, openai-compatible, ming (")]);
     expect(problems({ stt: { provider: "nope" } })[0]).toContain("local, openai, openai-compatible");
   });
 

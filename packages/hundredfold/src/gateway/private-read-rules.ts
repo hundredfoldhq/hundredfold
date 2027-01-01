@@ -25,6 +25,11 @@ export type ReadRule =
    */
   | "projects"
   /**
+   * Memory entries (specs/017-memory-stores): a private board's store is closed to everyone, and an entry's Todo, session
+   * and project are named only to whoever may read them (memory/provenance.ts).
+   */
+  | "memory"
+  /**
    * Names, counts, settings or the caller's own: nothing on a Todo or in a session. A private board is still named to nobody
    * who is not on it (private-board-hidden-owner.test.ts asks every one of these routes), but where the configuration names it:
    * `/api/config` and `/api/hooks` answer what is written there, which an owner reads to change it.
@@ -56,6 +61,8 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/sessions/:id/tool-details/:toolId", "/api/sessions/:id/transcript", "/api/sessions/:id/waits"),
   ...rules("session-list", "/api/sessions", "/api/search/sessions", "/api/search/messages", "/api/engine-limits", "/api/engine-limits*"),
   ...rules("decision-gate", "/api/decisions/:id"),
+  ...rules("memory", "/api/memory/scope", "/api/memory/entries", "/api/memory/entries/:id", "/api/memory/stores",
+    "/api/memory/activity", "/api/memory/status"),
   ...rules("projects", "/api/projects", "/api/departments", "/api/departments/:slug"),
   ...rules("calendar", "/api/calendar/changes", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo", "/api/calendar",
     "/api/calendar*", "/api/calendar/settings", "/api/calendar/series", "/api/calendar/notices/upcoming", "/api/calendar/planned"),
@@ -82,6 +89,8 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/apps", "/api/apps*", "/api/apps/:id", "/api/apps/:id/assets/*", "/api/apps/:id/client.js", "/api/apps/:id/icon.svg", "/api/apps/:id/settings", "/api/apps/:id/shared/:key", "/api/apps/:id/timers",
     "/api/apps/:id/webhooks", "/api/apps/:id/webhooks/:name/calls", "/api/apps/:id/webhooks/:name/calls/:callId"),
   ...rules("write-only",
+    "/api/memory/recall", "/api/memory/adopt", "/api/memory/reindex", "/api/memory/entries/:id/archive",
+    "/api/memory/entries/:id/restore", "/api/memory/entries/:id/pin", "/api/memory/entries/:id/move",
     "/api/board-walk/tick", "/api/board-walk/turn/", "/api/boards", "/api/boards/:department/employees/:employee",
     "/api/calendar/run-turn/context", "/api/calendar/run-turn/submit",
     "/api/calendar/blocks", "/api/calendar/blocks/:id",

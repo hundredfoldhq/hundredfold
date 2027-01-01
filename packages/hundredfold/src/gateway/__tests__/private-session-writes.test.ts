@@ -156,7 +156,6 @@ describe("the writes that hand nothing back", () => {
     ["compact", "compact", {}],
     ["detach", "detach", {}],
     ["reattach", "reattach", { childSessionId: UNKNOWN }],
-    ["send now", "queue/send-now", {}],
   ];
 
   it.each(ROUTES)("%s answers as for no chat at all to a session that may not read it", async (_name, suffix, body) => {
@@ -172,6 +171,12 @@ describe("the writes that hand nothing back", () => {
       const reply = await call("POST", `/api/sessions/${target}/${suffix}`, body, asSession(asker));
       expect(reply.body, target).not.toEqual({ error: "Not found" });
     }
+  });
+
+  it("send all now is the operator's: every session is refused alike, whatever chat it names", async () => {
+    const refused = await Promise.all([marked, UNKNOWN, parent, child].map((id) => call("POST", `/api/sessions/${id}/queue/send-now`, {}, asSession(asker))));
+    expect(refused.map((reply) => reply.status)).toEqual([403, 403, 403, 403]);
+    expect(new Set(refused.map((reply) => JSON.stringify(reply.body))).size).toBe(1);
   });
 
   it("stop is left to the route, which lets only an ancestor or delegator stop", async () => {

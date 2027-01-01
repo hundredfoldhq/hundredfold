@@ -31,6 +31,7 @@ export function quickPlan(session: Session, engine: Engine, plan: TurnPlan): Tur
     quick: true,
     resolvedMcp: undefined,
     boardReminder: undefined,
+    memory: undefined,
     prepareContext: () => ({ fingerprint: "", refresh: undefined, systemPrompt: QUICK_SYSTEM_PROMPT }),
   };
 }

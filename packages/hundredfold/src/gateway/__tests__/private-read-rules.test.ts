@@ -42,7 +42,7 @@ const NOT_HANDED_OUT: Readonly<Record<string, string>> = {
   "search/global-search.ts": "entity-results.ts, which asks",
 };
 
-const literals = new Set(["gateway", "calendar"].flatMap((dir) => sourceFiles(path.join(src, dir))).flatMap((file) =>
+const literals = new Set(["gateway", "calendar", "memory"].flatMap((dir) => sourceFiles(path.join(src, dir))).flatMap((file) =>
   [...fs.readFileSync(file, "utf-8").matchAll(/["'`](\/api\/[A-Za-z0-9_/:.*-]*)/g)].map((match) => match[1])));
 
 describe("the private-board read inventory", () => {

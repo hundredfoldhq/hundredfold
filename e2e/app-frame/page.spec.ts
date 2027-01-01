@@ -178,7 +178,7 @@ test('a block that is moved on a slow connection has as long as a new one', asyn
 
 test('an app is given up at once where no browser would show it', async ({ page }) => {
   test.skip(test.info().project.metadata.inBrowser !== true, 'an installed app has an address of its own')
-  await openFramePage(page, [app('one')], { wait: true }, { at: 'http://my_box:7777' })
+  await openFramePage(page, [app('one')], { wait: true }, { at: 'http://my_box:8123' })
   await expect.poll(() => said(page), { timeout: 2_000 }).toEqual(['one stopped: address'])
   await expect(page.locator('iframe')).toHaveCount(0)
 })

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER, TOOL_CALL_HEADER, TOOL_CALL_HEADER_VALUE, ensureSessionCapability } from "../../mcp/identity.js";
 import { createParent, eventually, registry, resetCallbackState } from "./helpers/callback-harness.js";
 import { parkedRows, request, runningInterruptibleSession, send, transcriptTexts } from "./helpers/queue-delivery-harness.js";
 
@@ -272,6 +273,30 @@ describe("POST /api/sessions/:id/queue/send-now (all)", () => {
     expect(kills).toEqual([]);
     expect((await parkedRows(context, session.id)).map((row) => row.prompt)).toEqual(["held", "urgent while paused"]);
     await request(context, "POST", `/api/sessions/${session.id}/queue/resume`, {});
+    releaseNext();
+    releaseNext();
+    releaseNext();
+  });
+
+  it("refuses an agent session, leaving the running turn and the parked messages alone", async () => {
+    const { context, session, prompts, kills, releaseNext } = await runningInterruptibleSession("force-agent");
+    await send(context, session.id, "first parked", { delivery: "queue" });
+    await send(context, session.id, "second parked", { delivery: "queue" });
+    const before = await parkedRows(context, session.id);
+    const other = createParent("force-agent-other");
+
+    const refused = await request(context, "POST", `/api/sessions/${session.id}/queue/send-now`, {}, {
+      host: "gateway.test",
+      "content-type": "application/json",
+      [TOOL_CALL_HEADER]: TOOL_CALL_HEADER_VALUE,
+      [CALLER_SESSION_HEADER]: other.id,
+      [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(other.id),
+    });
+
+    expect(refused.status).toBe(403);
+    expect(kills).toEqual([]);
+    expect(await parkedRows(context, session.id)).toEqual(before);
+    expect(prompts).toEqual(["running turn"]);
     releaseNext();
     releaseNext();
     releaseNext();

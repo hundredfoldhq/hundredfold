@@ -43,6 +43,7 @@ export function tabStatusPhrases(status: TabStatus): string[] {
 }
 
 export interface TabNameExtras {
+  voice?: boolean
   pinned?: boolean
   preview?: boolean
   /** The Todo whose group the tab is drawn in. */
@@ -53,6 +54,7 @@ export interface TabNameExtras {
 export function tabAccessibleName(title: string, status: TabStatus, extras: TabNameExtras = {}): string {
   return [
     title,
+    ...(extras.voice ? ['in voice mode'] : []),
     ...tabStatusPhrases(status),
     ...(extras.pinned ? ['pinned'] : []),
     ...(extras.preview ? ['preview'] : []),

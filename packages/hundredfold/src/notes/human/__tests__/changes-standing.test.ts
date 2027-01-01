@@ -261,6 +261,24 @@ describe("undoing a change that took the same words out twice, or one of two cop
     expect(texts(doc)).toEqual(["hello world"])
   })
 
+  it("does not put them back exactly where one change took them out twice, which would bring both back", () => {
+    const doc = note(paragraph("hello world"))
+    const history = new History(doc)
+    const version = history.keep()
+    history.change(() => split(doc, "a", 5, "s"))
+    const restored = history.restore(version)
+    // Nothing of this change is written over by the taking back of the restore, so all of it looks as it left it.
+    const both = history.around(
+      () => textOf(doc, "a").delete(5, 6),
+      () => history.undo(restored),
+      () => textOf(doc, "s").delete(0, 6),
+    )
+    expect(texts(doc)).toEqual(["hello", ""])
+    expect(history.records[both].before).toBeDefined()
+    expect(history.undo(both).exact).toBe(false)
+    expect(texts(doc)).toEqual(["hello", " world"])
+  })
+
   it("brings them back once after three times", () => {
     const doc = note(paragraph("hello world"))
     const history = new History(doc)

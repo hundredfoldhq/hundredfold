@@ -118,6 +118,16 @@ undone like any other, but not put back exactly, and the answer to its undo says
 record. `size` is the record's, unpacked. `trace` is the same record with every word and value taken out, which is what
 late words read: who typed which ids, what was taken out, where copies went, and the elements drawn.
 
+A long change that a stop left has a record for every update. An undo takes neighbouring records that only put
+characters or blocks in, or only took characters out of texts, back as one, and leaves out what was typed and then
+erased again among them, unless a restore or an undo has copied it since. That takes back what one record at a time
+does. The differences: a block with no words in it or under it may be left or gone where it would not have been, and
+nothing is said of words that were typed and erased. Where too much is left to take back even so, for the size of the
+note, the change is refused as `large`, as below; so is one that has all but used up the helper's time and is not yet taken
+back. An undo's own records are not counted, so that what could be taken back can be put again. A version of the
+note is kept before such a change is taken back, and before that is: where putting it again is refused all the same,
+that version is the way back.
+
 Both are packed as a number for their shape, then the deflated bytes of the value, which keeps `undefined`, `NaN`, the
 infinities and `-0` as they were, as an undo compares exactly. One with a number this gateway does not know, as an older
 gateway finds after a newer one's backup, counts as not recorded: its change is shown and cannot be undone, and the note

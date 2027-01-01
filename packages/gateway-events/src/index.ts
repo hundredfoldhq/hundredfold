@@ -41,7 +41,8 @@ export interface GatewayEventMap {
   }
   "session:delta": {
     sessionId: string
-    type: "text" | "text_snapshot" | "thinking" | "tool_use" | "tool_update" | "tool_result" | "status" | "error" | "context" | "block"
+    type: "text" | "text_snapshot" | "thinking" | "tool_use" | "tool_update" | "tool_result" | "status" | "error" | "context" | "block" | "tone"
+    /** For `tone`, how the sentence that follows is to be spoken (shared/tone-tags.ts). A view has nothing to show for it. */
     content: string
     toolName?: string
     toolId?: string
