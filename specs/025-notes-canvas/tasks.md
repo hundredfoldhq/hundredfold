@@ -233,12 +233,14 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       (contracts/gateway.md). Tests: each kind of chat, an app's server code and frame, and the remote connector are
       refused; somebody who may not read the note gets the answer for one that does not exist; nobody is told of
       another's press, the owner included; one owner's press is not another's before the operator is confirmed; a
-      copy has none; a press that crosses with taking access back leaves no row. One function removes the presses of
-      whoever can no longer read a note, and every change in the table of data-model.md calls it in its own transaction;
-      purging a note clears the table as well (`HELD` in `G/notes/human/purge.ts`). A test for each row of that table:
-      make the change, give the note back, and the app waits for Start again. For the operator's notes, with two owner
-      accounts and a paired browser: confirmed, handed over, handed back, recovered, unset, and an owner made a board
-      member while nobody is confirmed. A disabled account that is enabled again still has its presses.
+      copy has none; a press that crosses with taking access back leaves no row. A press is judged as it
+      is read, by how its person has the note now and since when, in one function beside `noteAccess`; nothing is added to
+      the code that changes accounts. Purging a note clears the table (`HELD` in `G/notes/human/purge.ts`). Tests: take
+      the note away, give it back, and the app waits for Start again: deleted and restored, a share taken back or left,
+      and an account removed. For the operator's notes, with two owner accounts and a paired browser: confirmed, handed
+      over, handed back, recovered, unset, and an owner made a board member and an owner again while nobody is
+      confirmed. An owner the note is also shared with keeps their press, as does a disabled account that is enabled
+      again, in its own and shared notes.
 - [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by
       the table in P12, "The frame, in a browser", and the fonts for a page with no origin. The app's frame stands in
       the holder. The frame's two files are in the web build, the npm package and `pnpm dev`, and the service worker
@@ -322,8 +324,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       apps, one line more: "They will be able to tell which apps are in it."
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
-- [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section). What
-      T043 has each of them do to presses on Start still holds.
+- [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
 - [ ] T063 The remote connector: its person's notes, and the private notice. Tests: a reply that carries a member's words closes
       notes to it, and an hour later they open again; a chat it started within that hour stays closed; a second reply starts
       the hour again (FR-031).
