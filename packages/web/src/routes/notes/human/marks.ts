@@ -145,6 +145,9 @@ export function runStarts(order: readonly string[], marked: ReadonlySet<string>)
   return order.filter((id, index) => marked.has(id) && !marked.has(order[index - 1]!))
 }
 
+/** Where the editor draws its page with the narrow margin. */
+const NARROW_PAGE = 640
+
 export interface Marked {
   ids: string[]
   emoji: string
@@ -163,6 +166,8 @@ export function markStyles(note: string, order: readonly string[], agents: reado
       `${ids.map(of).join(",")}{position:relative}`,
       `${ids.map((id) => `${of(id)}::before`).join(",")}{content:"";position:absolute;left:-10px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--accent);pointer-events:none}`,
       `${starts.map((id) => `${of(id)}::after`).join(",")}{content:${JSON.stringify(emoji)};position:absolute;left:-25px;top:2px;font-size:12px;line-height:18px;pointer-events:none}`,
+      // A narrow page's margin is too thin for the picture beside the line, so there it sits on it.
+      `@container viewport (width <= ${NARROW_PAGE}px){${starts.map((id) => `${of(id)}::after`).join(",")}{left:-16px}}`,
     ]
   }).join("\n")
 }
