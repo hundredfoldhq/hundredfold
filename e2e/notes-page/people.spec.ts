@@ -103,7 +103,7 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
   const address = new URL(first.url()).pathname
   const note = address.split('/').at(-1)!
 
-  const second = { page: await invited(browser, first, 'Ada Fox') }
+  const second = { page: await invited(browser, first, 'Ivy Marsh') }
   await second.page.goto('/', { waitUntil: 'networkidle' })
   await second.page.goto(address, { waitUntil: 'networkidle' })
   await canvas(second.page)
