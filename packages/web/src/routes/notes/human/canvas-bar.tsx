@@ -126,16 +126,24 @@ function History({ editor }: { editor: NoteEditor }) {
   )
 }
 
-export function CanvasBar({ editor, readOnly }: { editor: NoteEditor & { canvas: Controls }; readOnly: boolean }) {
+interface CanvasBarProps {
+  editor: NoteEditor & { canvas: Controls }
+  readOnly: boolean
+  /** A phone: there is nothing to pick, and the bar says why. */
+  viewOnly: boolean
+}
+
+export function CanvasBar({ editor, readOnly, viewOnly }: CanvasBarProps) {
   const controls = editor.canvas
   const state = useCanvas(controls)
-  const tools = TOOLS.filter((one) => !readOnly || !one.draws)
+  const tools = viewOnly ? [] : TOOLS.filter((one) => !readOnly || !one.draws)
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1 p-3">
+      {viewOnly && <p data-note-canvas-view-only className="m-0 rounded-full bg-[var(--bg)] px-3 py-1 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">View only on a phone</p>}
       <div role="toolbar" aria-label="Canvas tools" data-note-canvas-bar className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[var(--radius-lg)] border border-[var(--separator)] bg-[var(--bg)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-overlay)]">
         {tools.map((one) => <Pick key={one.tool} one={one} state={state} controls={controls} />)}
-        {!readOnly && <History editor={editor} />}
-        <Between />
+        {!readOnly && !viewOnly && <History editor={editor} />}
+        {!viewOnly && <Between />}
         <One label="Zoom out" onClick={() => controls.zoomBy(1 / 1.25)}><Minus size={20} aria-hidden /></One>
         <span data-note-zoom className="min-w-11 text-center text-[length:var(--text-caption1)] tabular-nums text-[var(--text-secondary)]">{Math.round(state.zoom * 100)}%</span>
         <One label="Zoom in" onClick={() => controls.zoomBy(1.25)}><Plus size={20} aria-hidden /></One>

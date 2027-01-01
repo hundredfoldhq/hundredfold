@@ -32,6 +32,11 @@ export interface NoteEditorOptions {
   doc: Y.Doc
   mode: 'page' | 'canvas'
   readOnly: boolean
+  /**
+   * The canvas is only for looking at here, as on a phone: it pans and zooms and nothing else. The page is typed in as
+   * ever, so this is not `readOnly`. What is drawn inside the editor reads it off `.human-note[data-canvas-view-only]`.
+   */
+  canvasViewOnly?: boolean
   dark: boolean
   /**
    * Told of words that were being typed with an input method when their place went: the block was removed or turned
@@ -210,11 +215,14 @@ function retitle(store: Store, next: string): void {
   })
 }
 
+/** Whether nothing may be written through this editor. */
+const still = ({ readOnly, mode, canvasViewOnly }: NoteEditorOptions): boolean => readOnly || (mode === 'canvas' && !!canvasViewOnly)
+
 /** The note as the editor's own, ready to be drawn. */
 function openNote(options: NoteEditorOptions) {
   const workspace = openWorkspace(options.doc, storeExtensions, options.files)
   forgetImageProxy(workspace.store)
-  workspace.store.readonly = options.readOnly
+  workspace.store.readonly = still(options)
   if (!workspace.store.root) {
     workspace.close()
     throw new Error('This document holds no page to edit')
@@ -230,17 +238,23 @@ function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean):
 }
 
 /** The canvas's bar, the card a double click makes, and where the canvas is first looked at. */
-function canvasOf(std: BlockStdScope, host: HTMLElement) {
+function canvasOf(std: BlockStdScope, host: HTMLElement, viewOnly: boolean) {
   const stopCards = cardOnDoubleClick(std, host)
+  const controls = canvasControls(std)
+  if (viewOnly) host.dataset.canvasViewOnly = ''
   // Once the canvas has its size and its card.
-  const frame = requestAnimationFrame(() => requestAnimationFrame(() => showFirstCard(std)))
-  return { controls: canvasControls(std), stop: () => { cancelAnimationFrame(frame); stopCards() } }
+  const frame = requestAnimationFrame(() => requestAnimationFrame(() => {
+    showFirstCard(std)
+    // A finger that drags then moves the canvas, and one that taps selects nothing.
+    if (viewOnly) controls.choose('hand')
+  }))
+  return { controls, stop: () => { cancelAnimationFrame(frame); stopCards() } }
 }
 
 /** What runs beside the editor while it stands: the caret's keeping, and on a canvas what its bar works. */
-function keeping(std: BlockStdScope, host: HTMLElement, store: Store, mode: 'page' | 'edgeless') {
+function keeping(std: BlockStdScope, host: HTMLElement, store: Store, { canvasViewOnly }: NoteEditorOptions, mode: 'page' | 'edgeless') {
   const stopCaret = keepCaret(std, store.history.undoManager)
-  const canvas = mode === 'edgeless' ? canvasOf(std, host) : undefined
+  const canvas = mode === 'edgeless' ? canvasOf(std, host, !!canvasViewOnly) : undefined
   return { controls: canvas?.controls, stop: () => { stopCaret(); canvas?.stop() } }
 }
 
@@ -265,11 +279,11 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   const std = new BlockStdScope({ store, extensions: editorExtensions(mode, options.dark) })
   if (mode === 'edgeless') keepPastedAddresses(std)
   // After the above, so that a read-only note is asked first.
-  if (options.readOnly) holdStill(std, host)
+  if (still(options)) holdStill(std, host)
   const stopUnplaced = unplacedWords(options.doc, options.onUnplaced)
   render(std, host, container)
 
-  const history = historyOf(store, host, options.readOnly, () => mounted), held = keeping(std, host, store, mode)
+  const history = historyOf(store, host, still(options), () => mounted), held = keeping(std, host, store, options, mode)
 
   let mounted = true
   return {

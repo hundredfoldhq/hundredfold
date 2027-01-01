@@ -1,5 +1,5 @@
 // The canvas of a note, on a real gateway. Every word is made up.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
@@ -90,6 +90,60 @@ for (const theme of ['dark', 'light']) {
     await bar(page).getByRole('button', { name: 'Frame' }).click()
     await drag(page, [380, 470], [640, 660])
     await listed('frame')
+    await onAPhone(browser, page, theme)
     await first.context.close()
   })
+}
+
+/** A finger, which `page.mouse` is not. */
+async function swipe(page: Page, from: [number, number], to: [number, number]) {
+  const touch = await page.context().newCDPSession(page)
+  const at = (step: number) => [{ x: from[0] + (to[0] - from[0]) * step / 8, y: from[1] + (to[1] - from[1]) * step / 8 }]
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+  for (let step = 1; step <= 8; step++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step) })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.detach()
+}
+
+/** The same note on a phone: it can be moved about and looked at, and nothing on it can be changed. */
+async function onAPhone(browser: Browser, desk: Page, theme: string) {
+  await desk.mouse.click(1200, 700)
+  const deskCard = desk.getByText('Seeds to order.')
+  const before = await deskCard.boundingBox()
+  // A person, as the computer is: no token.
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })
+  await context.addInitScript((name) => { localStorage.setItem('hundredfold-onboarded', 'true'); localStorage.setItem('hundredfold-theme', name) }, theme)
+  const page = await context.newPage()
+  await page.goto(desk.url(), { waitUntil: 'networkidle' })
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).tap()
+  await expect(tabOf(page).getByText('View only on a phone')).toBeVisible()
+  await expect(bar(page).getByRole('button')).toHaveCount(3)
+  const card = page.getByText('Seeds to order.')
+  await expect(card).toBeAttached()
+  await bar(page).getByRole('button', { name: 'Fit everything' }).tap()
+  await page.waitForTimeout(600)
+  await shot(page, `phone-canvas-${theme}-390`)
+  const at = (await card.boundingBox())!
+  // A drag that starts on the card moves the canvas, not the card.
+  const middle: [number, number] = [at.x + at.width / 2, at.y + at.height / 2]
+  await swipe(page, middle, [middle[0] + 40, middle[1] + 120])
+  await expect.poll(async () => (await card.boundingBox())!.y - at.y).toBeGreaterThan(60)
+  await page.touchscreen.tap(middle[0] + 40, middle[1] + 120)
+  await page.touchscreen.tap(middle[0] + 40, middle[1] + 120)
+  await page.waitForTimeout(600)
+  await expect(over(page)).toHaveCount(0)
+  // Two taps made no card and opened none to type in.
+  await expect(page.locator('affine-edgeless-note')).toHaveCount(2)
+  await expect(page.locator('[data-note-tab] [contenteditable="true"]').filter({ visible: true })).toHaveCount(0)
+  await expect(card).toBeAttached()
+  await shot(page, `phone-canvas-moved-${theme}-390`)
+  // The page is typed in on a phone as ever.
+  await tabOf(page).getByRole('button', { name: 'Show as page' }).tap()
+  await tabOf(page).getByText('Beds along the south wall.').tap()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Twelve of them.')
+  await expect(desk.getByText('Twelve of them.', { exact: false })).toBeAttached()
+  expect(await deskCard.boundingBox()).toEqual(before)
+  await context.close()
 }

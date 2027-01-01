@@ -12,7 +12,7 @@ import { loadNoteEditor, type NoteEditor } from "@/lib/notes-editor"
 import { markInput } from "@/lib/notes-live/input-marks"
 import { raiseNotice } from "@/lib/notices"
 import { noteHref } from "../note-address"
-import { useIsDark, useNotesShell } from "../note-shell"
+import { isPhone, useIsDark, useNotesShell } from "../note-shell"
 import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
@@ -331,7 +331,7 @@ function Agents({ session, view, data, state, canvas }: BodyProps) {
 /** The canvas's bar, once there is a canvas to work. */
 function Tools({ view, state, canvas }: BodyProps) {
   const editor = canvas && state.drawn ? state.editor : null
-  return editor?.canvas ? <CanvasBar editor={{ ...editor, canvas: editor.canvas }} readOnly={readOnlyIn(view)} /> : null
+  return editor?.canvas ? <CanvasBar editor={{ ...editor, canvas: editor.canvas }} readOnly={readOnlyIn(view)} viewOnly={isPhone()} /> : null
 }
 
 function Body(props: BodyProps) {
@@ -353,6 +353,7 @@ function Body(props: BodyProps) {
           doc={view.doc}
           mode={canvas ? "canvas" : "page"}
           readOnly={readOnlyIn(view)}
+          canvasViewOnly={isPhone()}
           dark={dark}
           files={session.files}
           header={header}
