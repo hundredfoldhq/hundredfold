@@ -21,7 +21,7 @@ remote connector.
 | `POST .../copy` | who may read; a person | a note of the caller's own with what this one holds now, its files, and nothing of its history. See Copy |
 | `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
-| `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now |
+| `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now, and neither does how often a note is copied, or how much |
 | `GET .../export` | who may read | a zip: Markdown, and the pictures in the note now |
 | `GET /api/instruction-authors` | operator, person | jobs and hooks whose author is unrecorded or somebody else, with their names, prompts and each text's fingerprint |
 | `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
@@ -37,7 +37,8 @@ chat.
 
 `userId` is an account's id, and `people` is `[{ id, name, role }]`. Access is given only through the note's `cut`, so
 somebody new sees history from then on. Changing a role keeps that point; taking access back and giving it again does not.
-Taking it back waits for nothing, and a share that is still waiting for the note is then not given. An account that is not
+Taking it back waits for nothing, and a share that is still waiting for the note is then not given. Such a share, and one
+whose note was deleted or whose account was disabled while it waited, is answered 409, saying it was not shared. An account that is not
 there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
 with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
 
@@ -55,7 +56,7 @@ with `refused: "closed"` and what to do about it. Who loses a note is sent its i
 
 The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
 not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
-original was and the copy is the operator's. A deleted note is answered 409.
+original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts. Copies have no limit. A deleted note is answered 409.
 
 ## Events
 

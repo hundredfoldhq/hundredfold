@@ -53,6 +53,13 @@ export function addNote(db: Database, { owner, title, folder, open = owner === O
   return id
 }
 
+/** Says, in the transaction that makes the new note, that it is a copy which is not yet whole. */
+export const markCopying = (db: Database, noteId: string): void =>
+  void db.prepare("INSERT INTO human_note_copies (note_id) VALUES (?)").run(noteId)
+
+export const markCopied = (db: Database, noteId: string): void =>
+  void db.prepare("DELETE FROM human_note_copies WHERE note_id = ?").run(noteId)
+
 /** Takes back a note whose document could not be made: nobody has been told of it. */
 export function dropNewNote(db: Database, noteId: string): void {
   db.transaction(() => {

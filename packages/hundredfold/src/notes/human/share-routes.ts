@@ -40,23 +40,37 @@ const stillToGive = (ask: NoteAsk, userId: string): boolean => {
     && accountSlot(gateway.db, userId) !== undefined && !ownsIt(ask, userId)
 }
 
-/** Why it was not given. */
-async function give(ask: NoteAsk, userId: string, role: ShareRole): Promise<Refusal | undefined> {
+const hasIt = ({ gateway: { db }, noteId }: NoteAsk, person: string): boolean =>
+  db.prepare("SELECT 1 FROM human_note_people WHERE note_id = ? AND person = ?").get(noteId, person) !== undefined
+
+/** Why it was not given. `overtaken`: what it rested on changed while it waited for the note. */
+async function give(ask: NoteAsk, userId: string, role: ShareRole): Promise<Refusal | "overtaken" | undefined> {
   const person = memberIdentity(userId)
   const key = keyOf(ask, person)
   const mine = Symbol()
   pending.set(key, mine)
+  let given = false
   try {
     const cut = await holding(ask, (note) => note.cut({ person: writer(ask) }, (since) => {
-      if (pending.get(key) === mine && stillToGive(ask, userId)) addPerson(ask.gateway.db, ask.noteId, person, role, since)
+      if (pending.get(key) !== mine || !stillToGive(ask, userId)) return
+      addPerson(ask.gateway.db, ask.noteId, person, role, since)
+      given = true
     }))
-    return "refused" in cut ? cut.refused : undefined
+    if ("refused" in cut) return cut.refused
+    // A share asked for since this one answers for itself, and may already have given it.
+    const later = pending.has(key) && pending.get(key) !== mine
+    return given || later || hasIt(ask, person) ? undefined : "overtaken"
   } finally {
     if (pending.get(key) === mine) pending.delete(key)
   }
 }
 
-function notShared({ res }: NoteAsk, why: Refusal): void {
+function notShared({ res }: NoteAsk, why: Refusal | "overtaken"): void {
+  if (why === "overtaken") {
+    const error = "The note was not shared with them, as something changed while this waited. "
+      + "Check who has it, and share it again if you still want to."
+    return json(res, { error }, 409)
+  }
   if (why !== "closed") return refused(res, why)
   const error = "This note cannot be opened just now, so it cannot be shared yet. "
     + "Restore an earlier version from its history, or try again later."

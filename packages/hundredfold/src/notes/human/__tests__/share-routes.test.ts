@@ -12,6 +12,19 @@ import type { Faults, Running } from "./in-process.js"
  * history, and the copy they may take, asked on a real gateway with the notes helper run in the test's process.
  */
 
+/** Whether the words of a document can be read. */
+const reading = vi.hoisted(() => ({ fails: false }))
+vi.mock("../live-words.js", async (original) => {
+  const words = await original<typeof import("../live-words.js")>()
+  return {
+    ...words,
+    searchText: (doc: Y.Doc) => {
+      if (reading.fails) throw new Error("The words cannot be read")
+      return words.searchText(doc)
+    },
+  }
+})
+
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-share-routes-"))
 
 let w: AccessWorld
@@ -19,6 +32,8 @@ let helper: typeof import("./in-process.js")
 let blocks: typeof import("./live-world.js")
 let access: typeof import("../access.js")
 let events: typeof import("../events.js")
+let files: typeof import("../files.js")
+let purge: typeof import("../purge.js")
 
 const faults: Faults = {}
 const helpers: Running[] = []
@@ -32,6 +47,8 @@ beforeAll(async () => {
   blocks = await import("./live-world.js")
   access = await import("../access.js")
   events = await import("../events.js")
+  files = await import("../files.js")
+  purge = await import("../purge.js")
   w.h.context.humanNotes = helper.testNotes(w.h.db, {
     dies: (message) => faults.dies?.(message),
     changed: (id) => events.tellNoteChanged(w.h.context.emit, id, "updated"),
@@ -143,6 +160,58 @@ async function close(id: string): Promise<void> {
   faults.dies = undefined
 }
 
+/**
+ * Holds the first `count` calls of one of a note's methods, each before it is made or once it has answered, until it is
+ * let go. What is asked for after them is not held.
+ */
+function holds(method: "cut" | "read" | "undo" | "restore" | "write", count = 1, when: "before" | "after" = "before") {
+  const notes = w.h.context.humanNotes!
+  const real = notes.open.bind(notes)
+  const gates = Array.from({ length: count }, () => {
+    let reach = (): void => {}
+    let go = (): void => {}
+    const reached = new Promise<void>((resolve) => { reach = resolve })
+    const open = new Promise<void>((resolve) => { go = resolve })
+    return { reached, reach, open, go }
+  })
+  let next = 0
+  const spy = vi.spyOn(notes, "open").mockImplementation((noteId) => {
+    const hold = real(noteId)
+    const methods = hold as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+    const made = methods[method]!.bind(hold)
+    methods[method] = async (...args) => {
+      const gate = gates[next++]
+      if (!gate) return made(...args)
+      const answer = when === "after" ? await made(...args) : undefined
+      gate.reach()
+      await gate.open
+      return when === "after" ? answer : made(...args)
+    }
+    return hold
+  })
+  return { gates, opened: () => spy.mock.calls.length, restore: () => spy.mockRestore() }
+}
+
+/** Runs `meanwhile` while what `url` asks of a note waits, and gives the answer. */
+async function overtaken(
+  method: Parameters<typeof holds>[0], request: () => Promise<BoardReply>, meanwhile: () => unknown, when?: "before" | "after",
+): Promise<BoardReply & { opened: number }> {
+  const held = holds(method, 1, when)
+  try {
+    const answer = request()
+    await held.gates[0]!.reached
+    await meanwhile()
+    held.gates[0]!.go()
+    return { ...await answer, opened: held.opened() }
+  } finally {
+    held.restore()
+  }
+}
+
+const disable = (userId: string): void => void w.h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(userId)
+const enable = (userId: string): void => void w.h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(userId)
+const notesThere = (): number => w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get() as number
+
 /** What the feeds would tell these person slots of the events of one note. */
 function heard(id: string, slots: () => readonly string[]) {
   const emit = vi.spyOn(w.h.context, "emit")
@@ -217,38 +286,57 @@ describe("sharing a note", () => {
   })
 
   it.each([
-    ["taken back", async (id: string) => void await unshare(w.op.cookie, id, ids.mo), []],
-    ["asked for again, as less", async (id: string) => void await share(w.op.cookie, id, ids.mo, "read"), [{ role: "read" }]],
-    ["overtaken by the note's deletion", async (id: string) => void await ask(w.op.cookie, "DELETE", at(id)), []],
-  ])("gives nothing for a share that is %s while it waits for the note", async (_name, meanwhile, then) => {
+    ["taken back", async (id: string): Promise<void> => void await unshare(w.op.cookie, id, ids.mo), 409, []],
+    ["asked for again, as less", async (id: string): Promise<void> => void await share(w.op.cookie, id, ids.mo, "read"), 200, [{ role: "read" }]],
+    ["overtaken by the note's deletion", async (id: string): Promise<void> => void await ask(w.op.cookie, "DELETE", at(id)), 409, []],
+    ["overtaken by the account being disabled", (): void => disable(ids.mo), 409, []],
+    ["overtaken by the note changing hands", (id: string): void => void w.h.db.prepare("UPDATE human_notes SET owner = ? WHERE id = ?").run(`user:${ids.eve}`, id), 409, []],
+  ] as const)("gives nothing of its own for a share that is %s while it waits for the note", async (_name, meanwhile, status, then) => {
     const id = await make(w.op.cookie)
-    const notes = w.h.context.humanNotes!
-    const real = notes.open.bind(notes)
-    let waiting = (): void => {}
-    const asked = new Promise<void>((resolve) => { waiting = resolve })
-    let go = (): void => {}
-    const gate = new Promise<void>((resolve) => { go = resolve })
-    // The first share waits; what is asked for meanwhile does not.
-    const spy = vi.spyOn(notes, "open").mockImplementationOnce((noteId) => {
-      const hold = real(noteId)
-      const cut = hold.cut.bind(hold)
-      vi.spyOn(hold, "cut").mockImplementation(async (by, give) => {
-        waiting()
-        await gate
-        return cut(by, give)
-      })
-      return hold
-    })
+    const mo = heard(id, () => [w.moSlot])
     try {
-      const first = ask(w.op.cookie, "PUT", at(id, `/people/${ids.mo}`), { role: "edit" })
-      await asked
-      await meanwhile(id)
-      go()
-      await first
+      const first = await overtaken("cut", () => ask(w.op.cookie, "PUT", at(id, `/people/${ids.mo}`), { role: "edit" }), () => meanwhile(id))
+      expect(first.status, first.text).toBe(status)
+      if (status === 409) {
+        expect(first.body.error).toContain("was not shared")
+        expect(mo.actions()).not.toContain("updated")
+      }
       expect(rowsOf("human_note_people", id)).toMatchObject(then)
       expect(rowsOf("human_note_people", id)).toHaveLength(then.length)
     } finally {
-      spy.mockRestore()
+      mo.done()
+      enable(ids.mo)
+    }
+  })
+
+  it("leaves the later of two shares of one person to answer, where both wait", async () => {
+    const id = await make(w.op.cookie)
+    const held = holds("cut", 2)
+    try {
+      const to = (role: string) => ask(w.op.cookie, "PUT", at(id, `/people/${ids.mo}`), { role })
+      const first = to("edit")
+      await held.gates[0]!.reached
+      const second = to("read")
+      await held.gates[1]!.reached
+      held.gates[0]!.go()
+      expect((await first).status).toBe(200)
+      expect(rowsOf("human_note_people", id)).toEqual([])
+      held.gates[1]!.go()
+      expect((await second).status).toBe(200)
+      expect(rowsOf("human_note_people", id)).toMatchObject([{ role: "read" }])
+    } finally {
+      held.restore()
+    }
+  })
+
+  it("does not give it to an account that is disabled", async () => {
+    const id = await make(w.op.cookie)
+    disable(ids.mo)
+    try {
+      expect((await ask(w.op.cookie, "PUT", at(id, `/people/${ids.mo}`), { role: "read" })).status).toBe(404)
+      expect(rowsOf("human_note_people", id)).toEqual([])
+    } finally {
+      enable(ids.mo)
     }
   })
 })
@@ -335,6 +423,45 @@ describe("a note's changes and versions", () => {
     expect(theirs.map((change) => "sessionId" in change)).toEqual([false, false])
   })
 
+  it("does not give a second instance owner the chat of the operator's own agent, or a name for one not recorded", async () => {
+    const id = await make(w.op.cookie)
+    await share(w.op.cookie, id, ids.eve, "read")
+    const registry = await import("../../../sessions/registry.js")
+    // The operator's own agent, on the board that is theirs alone.
+    const chat = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${id}`, employee: "aide", noteBehind: ["@operator"] } as never).id
+    await write(id, types("by my agent. "), { agent: "aide", sessionId: chat })
+    await write(id, types("by whom. "), { sessionId: chat })
+    expect((await changesOf(w.op.cookie, id)).slice(-2).map((change) => change.sessionId)).toEqual([chat, chat])
+    const theirs = await changesOf(w.eve.cookie, id)
+    expect(theirs.map((change) => change.by)).toEqual(["aide", "An agent"])
+    expect(theirs.map((change) => "sessionId" in change)).toEqual([false, false])
+  })
+
+  it.each([
+    ["is made a reader", async (id: string): Promise<void> => void await share(w.op.cookie, id, ids.mo, "read"), 404],
+    ["has it taken back and given again", async (id: string): Promise<void> => {
+      await unshare(w.op.cookie, id, ids.mo)
+      await share(w.op.cookie, id, ids.mo, "edit")
+    }, 404],
+    ["owns it and sees it deleted", async (id: string): Promise<void> => void await ask(w.op.cookie, "DELETE", at(id)), 404],
+  ] as const)("takes nothing back and restores nothing for somebody who %s while it waits", async (name, meanwhile, status) => {
+    for (const method of ["undo", "restore"] as const) {
+      const id = await make(w.op.cookie)
+      await share(w.op.cookie, id, ids.mo, "edit")
+      const cookie = name.startsWith("owns") ? w.op.cookie : w.mo.cookie
+      await write(id, types("first. "))
+      // A version they may see, from after the note was given to them.
+      await share(w.op.cookie, id, ids.eve, "read")
+      await write(id, types("second. "))
+      const url = method === "undo"
+        ? `/changes/${(await changesOf(cookie, id)).at(-1)!.id}/undo`
+        : `/versions/${(await versionsOf(cookie, id)).at(-1)!.id}/restore`
+      const answer = await overtaken(method, () => ask(cookie, "POST", at(id, url)), () => meanwhile(id))
+      expect(answer.status, `${method}: ${answer.text}`).toBe(status)
+      expect(await drawn(w.op.cookie, id)).toContain("second.")
+    }
+  })
+
   it("lets whoever may edit take a change back and restore a version, and nobody else", async () => {
     const id = await make(w.op.cookie)
     await share(w.op.cookie, id, ids.mo, "read")
@@ -419,7 +546,10 @@ describe("copying a note", () => {
     expect(await copyOf(w.op.cookie, opened)).toMatchObject({ closedToAgents: true, locked: false })
     await ask(w.op.cookie, "PUT", at(opened, "/access"), { openToCompany: true })
     await share(w.op.cookie, opened, ids.mo, "read")
-    expect(await copyOf(w.mo.cookie, opened)).toMatchObject({ closedToAgents: true })
+    const members = await copyOf(w.mo.cookie, opened)
+    expect(members).toMatchObject({ closedToAgents: true })
+    // Closed in the row too, not only as a member's note never counts as open: it would open if they became an owner.
+    expect(w.h.db.prepare("SELECT open_to_company FROM human_notes WHERE id = ?").pluck().get(members.id)).toBe(0)
     // Somebody's closed note does not become one the company's agents read by the operator copying it.
     const theirs = await make(w.mo.cookie)
     await share(w.mo.cookie, theirs, ids.op, "read")
@@ -445,6 +575,179 @@ describe("copying a note", () => {
     expect(count()).toBe(before)
     expect(w.h.db.prepare("SELECT count(*) FROM human_note_files").pluck().get()).toBe(files)
     expect(fs.readdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "human-notes"))).toEqual(folders)
+  })
+})
+
+describe("a copy that should not be made, or not in full", () => {
+  /** A note with a file, which Mo may read. */
+  async function shared(): Promise<{ id: string; file: string }> {
+    const id = await make(w.op.cookie)
+    const file = await upload(w.op.cookie, id, `file-${notesThere()}`)
+    await write(id, attaches(file))
+    await share(w.op.cookie, id, ids.mo, "read")
+    return { id, file }
+  }
+
+  it.each([["once it is read", "read", "after"], ["as it is written", "write", "before"]] as const)(
+    "leaves nothing where access is taken back %s", async (_name, method, when) => {
+      const { id } = await shared()
+      const before = notesThere()
+      const answer = await overtaken(method, () => ask(w.mo.cookie, "POST", at(id, "/copy")), () => unshare(w.op.cookie, id, ids.mo), when)
+      expect(answer.status, answer.text).toBe(404)
+      expect(notesThere()).toBe(before)
+      // Taken back before anything was made for it, nothing was.
+      if (method === "read") expect(answer.opened).toBe(1)
+    })
+
+  it("leaves out a file whose bytes are not on the disk", async () => {
+    const { id, file } = await shared()
+    const other = await upload(w.op.cookie, id, "still-there")
+    await write(id, attaches(other))
+    const folder = path.join(process.env.HUNDREDFOLD_HOME!, "human-notes", id)
+    const gone = fs.readdirSync(folder, { recursive: true }).map(String)
+      .find((name) => fs.statSync(path.join(folder, name)).isFile() && fs.readFileSync(path.join(folder, name), "utf8").startsWith("file-"))!
+    fs.rmSync(path.join(folder, gone))
+    const copied = await ask(w.mo.cookie, "POST", at(id, "/copy"))
+    expect(copied.status, copied.text).toBe(201)
+    expect(await fileStatus(w.mo.cookie, copied.body.note.id, other)).toBe(200)
+    expect(await fileStatus(w.mo.cookie, copied.body.note.id, file)).toBe(404)
+  })
+
+  it("leaves nothing where there is no room on the disk, and says so", async () => {
+    const { id } = await shared()
+    const before = notesThere()
+    const full = vi.spyOn(fs.promises, "link").mockRejectedValueOnce(failing("ENOSPC"))
+    const answer = await ask(w.mo.cookie, "POST", at(id, "/copy"))
+    full.mockRestore()
+    expect(answer.status, answer.text).toBe(507)
+    expect(notesThere()).toBe(before)
+  })
+})
+
+const failing = (code: string): Error => Object.assign(new Error(code), { code })
+
+describe("a copy's files", () => {
+  const folder = (id: string): string => path.join(process.env.HUNDREDFOLD_HOME!, "human-notes", id)
+  const inodes = (id: string): number[] => fs.readdirSync(folder(id)).map((name) => fs.statSync(path.join(folder(id), name)).ino).sort()
+
+  /** A note with two files, one of them on the page twice, which Mo may read. */
+  async function held(): Promise<{ id: string; files: string[] }> {
+    const id = await make(w.op.cookie)
+    const both = [await upload(w.op.cookie, id, `one-${notesThere()}`), await upload(w.op.cookie, id, "two")]
+    for (const source of [both[0]!, both[0]!, both[1]!]) await write(id, attaches(source))
+    await share(w.op.cookie, id, ids.mo, "read")
+    return { id, files: both }
+  }
+
+  async function copied(id: string): Promise<string> {
+    const answer = await ask(w.mo.cookie, "POST", at(id, "/copy"))
+    expect(answer.status, answer.text).toBe(201)
+    return answer.body.note.id
+  }
+
+  const reads = async (id: string, sources: string[]): Promise<number[]> =>
+    Promise.all(sources.map((source) => fileStatus(w.mo.cookie, id, source)))
+
+  it("are the originals' bytes under a second name, which outlast the original", async () => {
+    const { id, files: sources } = await held()
+    const copy = await copied(id)
+    expect(inodes(copy)).toEqual(inodes(id))
+    expect(w.h.db.prepare("SELECT count(*) FROM human_note_copies").pluck().get()).toBe(0)
+    await ask(w.op.cookie, "DELETE", at(id))
+    expect((await ask(w.op.cookie, "DELETE", at(id, "?forever=1"))).status).toBe(200)
+    expect(fs.existsSync(folder(id))).toBe(false)
+    files.sweepNoteFiles(w.h.db, process.env.HUNDREDFOLD_HOME!, Date.now() + 48 * 60 * 60_000)
+    expect(await reads(copy, sources)).toEqual([200, 200])
+  })
+
+  it("are not taken by the sweep as they are linked, however old the original's are", async () => {
+    const { id, files: sources } = await held()
+    const old = new Date(Date.now() - 48 * 60 * 60_000)
+    for (const name of fs.readdirSync(folder(id))) fs.utimesSync(path.join(folder(id), name), old, old)
+    const real = fs.promises.link.bind(fs.promises)
+    const link = vi.spyOn(fs.promises, "link").mockImplementation(async (from, to) => {
+      await real(from, to)
+      files.sweepNoteFiles(w.h.db, process.env.HUNDREDFOLD_HOME!)
+    })
+    const copy = await copied(id).finally(() => link.mockRestore())
+    expect(await reads(copy, sources)).toEqual([200, 200])
+  })
+
+  it.each(["EXDEV", "EMLINK", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"])("are copied where the disk says %s to a link", async (code) => {
+    const { id, files: sources } = await held()
+    const link = vi.spyOn(fs.promises, "link").mockRejectedValue(failing(code))
+    const copy = await copied(id).finally(() => link.mockRestore())
+    expect(inodes(copy).filter((ino) => inodes(id).includes(ino))).toEqual([])
+    expect(await reads(copy, sources)).toEqual([200, 200])
+  })
+
+  it("leave the original's where the copy is deleted for good", async () => {
+    const { id, files: sources } = await held()
+    const copy = await copied(id)
+    await ask(w.mo.cookie, "DELETE", at(copy))
+    expect((await ask(w.mo.cookie, "DELETE", at(copy, "?forever=1"))).status).toBe(200)
+    expect(await reads(id, sources)).toEqual([200, 200])
+  })
+
+  it("are left as they are where one is at the new note already", async () => {
+    const { id, files: sources } = await held()
+    const real = fs.promises.link.bind(fs.promises)
+    const link = vi.spyOn(fs.promises, "link").mockImplementation(async (from, to) => {
+      await fs.promises.copyFile(from, to)
+      return real(from, to)
+    })
+    const copy = await copied(id).finally(() => link.mockRestore())
+    expect(await reads(copy, sources)).toEqual([200, 200])
+    expect(await reads(id, sources)).toEqual([200, 200])
+  })
+
+  it("leave nothing behind where the second cannot be had, and are not copied for another error", async () => {
+    const { id, files: sources } = await held()
+    const state = (): unknown[] => [
+      notesThere(), fs.readdirSync(path.dirname(folder(id))),
+      ...["files", "sources", "changes", "records", "copies"].map((table) => w.h.db.prepare(`SELECT count(*) FROM human_note_${table}`).pluck().get()),
+    ]
+    const before = state()
+    const real = fs.promises.link.bind(fs.promises)
+    const link = vi.spyOn(fs.promises, "link").mockImplementationOnce(real).mockRejectedValueOnce(failing("EIO"))
+    const copy = vi.spyOn(fs.promises, "copyFile")
+    try {
+      expect((await ask(w.mo.cookie, "POST", at(id, "/copy"))).status).toBe(500)
+      expect(copy).not.toHaveBeenCalled()
+    } finally {
+      link.mockRestore()
+      copy.mockRestore()
+    }
+    expect(state()).toEqual(before)
+    expect(await reads(id, sources)).toEqual([200, 200])
+  })
+
+  it("are cleared with their note at the next start where the gateway stopped part way", async () => {
+    const { id, files: sources } = await held()
+    const before = notesThere()
+    let reached = (): void => {}
+    let stop = (): void => {}
+    const there = new Promise<void>((resolve) => { reached = resolve })
+    const gate = new Promise<never>((_, reject) => { stop = () => reject(failing("EIO")) })
+    // Listed and not yet linked: where a gateway that is killed now would leave it.
+    const link = vi.spyOn(fs.promises, "link").mockImplementationOnce(() => { reached(); return gate })
+    try {
+      const answer = ask(w.mo.cookie, "POST", at(id, "/copy"))
+      await there
+      expect(notesThere()).toBe(before + 1)
+      const half = w.h.db.prepare("SELECT note_id FROM human_note_copies").pluck().get() as string
+      purge.dropUnfinishedCopies(w.h.db, process.env.HUNDREDFOLD_HOME!)
+      expect(notesThere()).toBe(before)
+      for (const table of ["files", "sources", "copies"]) {
+        expect(w.h.db.prepare(`SELECT count(*) FROM human_note_${table} WHERE note_id = ?`).pluck().get(half), table).toBe(0)
+      }
+      expect(fs.existsSync(folder(half))).toBe(false)
+      stop()
+      await answer
+    } finally {
+      link.mockRestore()
+    }
+    expect(await reads(id, sources)).toEqual([200, 200])
   })
 })
 
@@ -516,6 +819,7 @@ describe("the title a list, search and the note's details give", () => {
   beforeEach(() => void vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-03-01T10:00:00Z")))
   afterEach(() => {
     faults.dies = undefined
+    reading.fails = false
     vi.restoreAllMocks()
   })
 
@@ -553,6 +857,15 @@ describe("the title a list, search and the note's details give", () => {
     await tells(id, () => post(id, `/versions/${version}/restore`))
     faults.dies = undefined
     expect(await said(id)).toEqual(all("First"))
+  })
+
+  it("does not stop a version being restored over a closed note where its words cannot be read", async () => {
+    const id = await make(w.op.cookie, { title: "First" })
+    await share(w.op.cookie, id, ids.eve, "read")
+    const version = await firstVersion(id)
+    await close(id)
+    reading.fails = true
+    await post(id, `/versions/${version}/restore`)
   })
 
   it("is the document's once the note has been shared, which tidies it", async () => {

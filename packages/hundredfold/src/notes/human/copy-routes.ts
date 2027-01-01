@@ -7,9 +7,10 @@ import { json, notFound } from "../../gateway/route-helpers.js"
 import { logger } from "../../shared/logger.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { tellNoteChanged } from "./events.js"
-import { copyNoteFiles, isNoRoom, removeNoteFiles } from "./files.js"
+import { copyNoteFiles, isNoRoom } from "./files.js"
 import { contentOfNote, copyOfNote, type NoteContent, type Refusal } from "./live.js"
-import { addNote, dropNewNote, isDeleted } from "./note-rows.js"
+import { addNote, isDeleted, markCopied, markCopying } from "./note-rows.js"
+import { dropCopy } from "./purge.js"
 import { access, answerNote, holding, listed, mayEdit, refused, whileDeleted, writer, type NoteAsk } from "./route-ask.js"
 
 const mayCopy = (ask: NoteAsk) => (): boolean => access(ask) !== "none" && !isDeleted(ask.gateway.db, ask.noteId)
@@ -47,8 +48,12 @@ async function fill(from: NoteAsk, to: NoteAsk, { state, files }: NoteContent): 
 
 /** Makes the copy, and leaves nothing of it where that fails. */
 async function make(from: NoteAsk, content: NoteContent): Promise<void> {
-  const to = newRow(from)
   const { db, home, notes, emit } = from.gateway
+  const to = db.transaction(() => {
+    const row = newRow(from)
+    markCopying(db, row.noteId)
+    return row
+  }).immediate()
   let made = false
   try {
     const why = await fill(from, to, content)
@@ -61,10 +66,10 @@ async function make(from: NoteAsk, content: NoteContent): Promise<void> {
   } finally {
     if (!made) {
       notes().discard(to.noteId)
-      dropNewNote(db, to.noteId)
-      removeNoteFiles(db, home, to.noteId)
+      dropCopy(db, home, to.noteId)
     }
   }
+  markCopied(db, to.noteId)
   tellNoteChanged(emit, to.noteId, "made")
   answerNote(to, 201)
 }
