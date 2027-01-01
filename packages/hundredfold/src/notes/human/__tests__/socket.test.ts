@@ -354,12 +354,20 @@ describe("words that arrive for a place somebody removed", () => {
 
   const order = (page: Page): string[] => page.heard.map((one) => one.type).filter((type) => type === "unplaced" || type === "saved")
 
-  it("are told to whoever typed them before that update is said to be saved", async () => {
-    const { page, typed } = await late("nowhere-to-go")
+  const waiting = (noteId: string): string[] =>
+    w.db.prepare("SELECT id FROM human_note_unplaced WHERE note_id = ?").pluck().all(noteId) as string[]
+
+  it("are told to whoever typed them, and stored, before that update is said to be saved", async () => {
+    const { page, typed, note } = await late("nowhere-to-go")
+    /** What the database held of them as `saved` arrived. */
+    let kept: string[] | undefined
+    page.socket.on("message", () => { if (page.notices("saved").length) kept ??= waiting(note) })
     page.send(typed)
     await page.saved(1)
     expect(order(page)).toEqual(["unplaced", "saved"])
-    expect(page.notices("unplaced")[0]!.items).toEqual([{ id: expect.any(String), block: expect.any(String), text: "nowhere-to-go" }])
+    const id = page.notices("unplaced")[0]!.items[0]!.id
+    expect(page.notices("unplaced")[0]!.items).toEqual([{ id, block: expect.any(String), text: "nowhere-to-go" }])
+    expect(kept).toEqual([id])
   })
 
   it("are kept, and told again at each opening of theirs and to nobody else, until dismissed", async () => {
@@ -368,14 +376,30 @@ describe("words that arrive for a place somebody removed", () => {
     page.send(typed)
     page.close()
     await page.closed
-    const found = (): unknown[] => w.db.prepare("SELECT id FROM human_note_unplaced WHERE note_id = ?").pluck().all(note)
-    await expect.poll(() => found().length, { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => waiting(note).length, { timeout: 10_000 }).toBe(1)
     const again = await w.open(w.op, note)
     expect(again.heard.map((one) => one.type)).toEqual(["hello", "here", "unplaced", "sync:0", "sync:1"])
-    expect(again.notices("unplaced")[0]!.items).toEqual([{ id: found()[0], block: expect.any(String), text: "waits-to-be-put-somewhere" }])
+    expect(again.notices("unplaced")[0]!.items).toEqual([{ id: waiting(note)[0], block: expect.any(String), text: "waits-to-be-put-somewhere" }])
     const theirs = await w.open(w.mo, note)
     expect(theirs.notices("unplaced")).toEqual([])
     expect(theirs.bytes()).not.toContain("waits-to-be-put-somewhere")
+  })
+
+  it("are not lost to a connection dropped between the two, and the update sent again doubles nothing", async () => {
+    const { page, typed, note } = await late("told-then-cut-off")
+    // Gone the moment they arrive, before the page can count on any `saved`.
+    page.socket.on("message", () => { if (page.notices("unplaced").length) page.socket.terminate() })
+    page.send(typed)
+    await page.closed
+    const [told] = page.notices("unplaced")[0]!.items
+    const again = await w.open(w.op, note)
+    expect(again.notices("unplaced").flatMap((each) => each.items)).toEqual([told])
+    // The page kept the update, having no `saved` for it, and sends it again.
+    again.send(typed)
+    await again.saved(1)
+    expect(again.notices("unplaced")).toHaveLength(1)
+    expect(waiting(note)).toEqual([told!.id])
+    expect(await drawn(note)).not.toContain("told-then-cut-off")
   })
 
   it("are told even while the gateway is closing that page", async () => {
