@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { BoardCard, cardLayoutKey } from "../board/card"
 
@@ -83,6 +83,10 @@ function rowsOf(card: HTMLElement): HTMLElement[] {
 }
 
 describe("the four rows, in order", () => {
+  // The fixtures' dates are read in their own year, so the card names them without one.
+  beforeEach(() => { vi.setSystemTime(new Date("2026-08-01T12:00:00.000Z")) })
+  afterEach(() => { vi.useRealTimers() })
+
   const item = compact({
     id: "TSK-1",
     status: "executing",
@@ -109,11 +113,11 @@ describe("the four rows, in order", () => {
   })
 
   it("puts a start date that holds a backlog Todo beside the due date, and drops it once nothing is held", () => {
-    const ahead = renderCard(compact({ ...item, id: "TSK-11", status: "backlog", startAt: "2999-08-20T00:00:00.000Z" }), { enrichment })
+    const ahead = renderCard(compact({ ...item, id: "TSK-11", status: "backlog", startAt: "2026-08-20T00:00:00.000Z" }), { enrichment })
     expect(rowsOf(ahead.card)[3].textContent).toBe("Starts Aug 20· due Aug 29$4.20")
     ahead.unmount()
     // Work under way is not held by its start date, so its card does not claim it is.
-    const underWay = renderCard(compact({ ...item, id: "TSK-13", startAt: "2999-08-20T00:00:00.000Z" }), { enrichment })
+    const underWay = renderCard(compact({ ...item, id: "TSK-13", startAt: "2026-08-20T00:00:00.000Z" }), { enrichment })
     expect(rowsOf(underWay.card)[3].textContent).toBe("Aug 29$4.20")
     underWay.unmount()
     const passed = renderCard(compact({ ...item, id: "TSK-12", startAt: "2000-08-20T00:00:00.000Z" }), { enrichment })
@@ -348,11 +352,11 @@ describe("the cost on the bottom row", () => {
     expect(chip.className).not.toContain("flex-none")
     expect(rowsOf(armed.card)[3].lastElementChild!.getAttribute("data-testid")).toBe("card-cost")
     armed.unmount()
-    // With no date in the row, the cost still takes the right edge itself.
+    // With no date in the row, the cost still takes the right edge.
     const bare = renderCard(compact({ id: "TSK-31", status: "backlog" }), { enrichment: { tree: tree("TSK-31", { spendUsd: 5.22 }) } })
     const bareCost = rowsOf(bare.card)[3].querySelector('[data-testid="card-cost"]')!
     expect(rowsOf(bare.card)[3].lastElementChild).toBe(bareCost)
-    expect(bareCost.className).toContain("ml-auto")
+    expect((bareCost.previousElementSibling as HTMLElement).className).toContain("flex-1")
   })
 })
 
