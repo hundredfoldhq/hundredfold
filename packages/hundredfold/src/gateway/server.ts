@@ -128,7 +128,7 @@ import { tellNoteChanged } from "../notes/human/events.js";
 import { purgeExpiredNotes } from "../notes/human/purge.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
-import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
+import { followSkillSwitches } from "./follow-skill-switches.js";
 import { setWorkGrantsSwitch } from "../work-grants/skill.js";
 import { startWorkGrants } from "../work-grants/start.js";
 import { gatewayWatchCallbacks } from "./watch-callbacks.js";
@@ -1100,7 +1100,7 @@ export async function startGateway(
       currentConfig = loadConfig();
       noticeFileTexts({ hooks: currentConfig.hooks });
       resetCreditsOnGroupChange(previousConfig, currentConfig);
-      followWorkGrantsSwitch(previousConfig, currentConfig);
+      followSkillSwitches(previousConfig, currentConfig);
       void apiContext.workGrants?.configChanged();
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required

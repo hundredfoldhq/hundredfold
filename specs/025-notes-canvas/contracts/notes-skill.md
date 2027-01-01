@@ -31,6 +31,7 @@ sure, write an agent note and say where it is.
 
 - `list_notes` and `search_knowledge` leave people's notes out. Start the query with `people:` to look in them: `people:`
   lists them, `people: launch` searches them.
+- `read_note { path }` reads one and gives its revision.
 - Look there only when the task needs it. Every person's note you read, list or find by searching closes this chat to
   anybody who may not read that note. Search for a few exact words, and avoid a bare `people:`.
 - A link to a note, `/notes/people/<id>`, is the address `people/<id>.md`.
@@ -59,6 +60,8 @@ If the note already has a `canvas` block, keep every line of it and add yours. A
 use `append` with a block that holds just the new lines: it removes nothing.
 
 ## Safe update rule
+
+`update_note` changes a title or body, or adds with `append`.
 
 Before every update, read it before updating and pass its returned revision as expectedRevision. If the revision conflicts,
 read the Note again, reconcile the newer content, and retry; never overwrite concurrent changes blindly.
