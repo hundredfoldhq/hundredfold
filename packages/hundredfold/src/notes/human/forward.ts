@@ -46,7 +46,7 @@ import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
 import { addCopy, addSpan, append, spanIds, unitKey } from "./change-values.js"
-import { giveMarks, marksSeen } from "./forward-marks.js"
+import { giveMarks, marksSeen, type Given } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
 import { seenBy } from "./forward-seen.js"
 import { IdRanges } from "./id-ranges.js"
@@ -335,7 +335,7 @@ function around(tr: Y.Transaction, text: Y.Text, id: UnitId | undefined, side: S
  * Puts one run beside the neighbour its spot names, and takes the originals out of the text they are in, if they can
  * still be seen. By neighbour, not by index: an index cannot say on which side of an erased character.
  */
-function writeRun(tr: Y.Transaction, planned: Planned, made: Made): void {
+function writeRun(tr: Y.Transaction, planned: Planned, made: Made, marked: Map<Y.Text, Given[]>): void {
   const { units, spot, stands } = planned
   const item = Y.getItem(tr.doc.store, Y.createID(planned.text[0], planned.text[1])) as Y.Item
   const text = (item.content as Y.ContentType).type as Y.Text
@@ -349,7 +349,10 @@ function writeRun(tr: Y.Transaction, planned: Planned, made: Made): void {
   if (text._searchMarker) text._searchMarker.length = 0
   stands.forEach((stand, i) => made.set(unitKey(stand), [tr.doc.clientID, clock + i]))
   for (const unit of units) takeOut(tr, unit.id)
-  if (planned.marks) giveMarks(text, copy, planned.marks)
+  if (!planned.marks) return
+  const given = marked.get(text) ?? []
+  marked.set(text, given)
+  given.push({ clock, length: copy.length, marks: planned.marks })
 }
 
 const within = (spans: Span[], [client, clock]: UnitId): boolean =>
@@ -410,29 +413,43 @@ function erasedCopies(places: Places, deletes: Deletes, added: Span[]): UnitId[]
   return [...found.values()]
 }
 
+/** Whether a run is a mark, which is nobody's words. */
+const isMark = ({ units }: Planned): boolean => !!units[0].format
+
+/** The run whose writer a group is written as: its first of words, if it has any. */
+const leading = (group: Planned[]): Planned => group.find((planned) => !isMark(planned)) ?? group[0]
+
 /**
  * One write for each stretch of one writer's runs that are alike in being the sender's own, in the order planned: a
- * later one may stand beside an earlier.
+ * later one may stand beside an earlier. A mark goes with the words beside it: nothing says who set it, and a write
+ * for each mark and each stretch between two copies the whole note over and over.
  */
 function byWriter(writes: Planned[]): Planned[][] {
-  const groups: Planned[][] = []
+  const groups: { runs: Planned[]; lead?: Planned }[] = []
   for (const planned of writes) {
     const group = groups.at(-1)
-    const [first] = group ?? []
-    if (first && first.own === planned.own && isDeepStrictEqual(first.by, planned.by)) group!.push(planned)
-    else groups.push([planned])
+    const lead = isMark(planned) ? undefined : planned
+    const joins = group && (!lead || !group.lead ||
+      (group.lead.own === lead.own && isDeepStrictEqual(group.lead.by, lead.by)))
+    if (joins) {
+      group.runs.push(planned)
+      group.lead ??= lead
+    } else groups.push({ runs: [planned], lead })
   }
-  return groups
+  return groups.map(({ runs }) => runs)
 }
 
 function forwardingWrite(group: Planned[], made: Made): (copy: Y.Doc) => Stated {
   return (copy) => {
     const copies: Copy[] = []
     copy.transact((tr) => {
+      // Marks go on once all the words are in.
+      const marked = new Map<Y.Text, Given[]>()
       for (const planned of group) {
-        writeRun(tr, planned, made)
+        writeRun(tr, planned, made, marked)
         planned.units.forEach((unit, i) => addCopy(copies, unit.id, made.get(unitKey(planned.stands[i]))!))
       }
+      for (const [text, given] of marked) giveMarks(text, tr.doc.clientID, given)
     })
     return { copies, replaced: [] }
   }
@@ -497,7 +514,30 @@ function planAll(plan: Plan, units: Unit[]): void {
 /** The words of a writer's runs, to be reported if the write of them does not get in. */
 function wordsOf(group: Planned[]): Unplaced[] {
   const text = group.flatMap(({ units }) => units.map((unit) => unit.char ?? "")).join("")
-  return text ? [{ by: group[0].by, block: null, text }] : []
+  return text ? [{ by: leading(group).by, block: null, text }] : []
+}
+
+/**
+ * How many characters, embeds and marks one update may bring that need a place, and how many writes placing them may
+ * take, each of which copies the note. Past either, nothing is moved: the step would hold everybody up, or end the
+ * helper. What is limited is counted, so that the same update is answered alike on every machine.
+ */
+const LATE_UNITS = 100_000
+const LATE_WRITES = 100
+
+/** Every late word to its typist, with no place looked for: for more than one step can take. */
+function allUnplaced(plan: Plan, units: Unit[]): Unplaced[] {
+  for (const run of runsIn(units)) if (!run[0].erased) lose(plan, run, undefined)
+  return plan.unplaced
+}
+
+/** `erasedCopies`, or none where a record cannot be read: that leaves an erased letter standing, and costs no more. */
+function erasedIfRead(...given: Parameters<typeof erasedCopies>): UnitId[] {
+  try {
+    return erasedCopies(...given)
+  } catch {
+    return []
+  }
 }
 
 /** The step the live document runs after a page's update that changed something, or names something deleted. */
@@ -510,19 +550,22 @@ export function forwardLate({ doc, update, added, taken, by, oneAction, records 
   places.seen = seenBy(doc, update, oneAction ? deletes : undefined)
   const marks = marksSeen(places, units)
   const plan: Plan = { places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
+  const tooMany = taken.late.length + units.size > LATE_UNITS
   // What the update took out unseen is in the order it stood in.
-  planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
-  let erased: UnitId[] = []
-  try {
-    erased = erasedCopies(places, deletes, added)
-  } catch {
-    // Records that cannot be read leave an erased letter standing, and cost nothing else.
+  if (!tooMany) planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
+  const groups = byWriter(plan.writes)
+  if (tooMany || groups.length > LATE_WRITES) {
+    const words: Plan = { ...plan, unplaced: [] }
+    const unplaced = allUnplaced(words, [...(taken.late as Unit[]), ...units.values()])
+    append(unplaced, stranded(doc, { added, taken }, plan.authors))
+    return unplaced.length ? { writes: [], unplaced } : undefined
   }
+  const erased = erasedIfRead(places, deletes, added)
   append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
 
   const made: Made = new Map()
-  const writes: Aftermath["writes"] = byWriter(plan.writes).map((group) => {
-    const [{ by, own }] = group
+  const writes: Aftermath["writes"] = groups.map((group) => {
+    const { by, own } = leading(group)
     return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group), ...(own && { own }) }
   })
   if (erased.length) writes.push({ by, write: erasingWrite(erased, made), own: true })
