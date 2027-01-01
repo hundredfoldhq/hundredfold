@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import type { NoteChange } from "../api"
-import { anything, byAgent, did, inOrder, keepSeen, lastSeen, markStyles, runStarts, SEEN_MOST, seenUpTo, touched, unseen } from "../marks"
+import { anything, byAgent, did, inOrder, keepSeen, lastSeen, markStyles, runStarts, SEEN_MOST, seenUpTo, stopKey, stopWords, touched, unseen } from "../marks"
 
 const NOW = Date.parse("2030-03-02T12:00:00.000Z")
 
@@ -115,6 +115,17 @@ describe("what was changed", () => {
     expect(styles).not.toContain('[data-block-id="two"]::after')
     expect(styles).not.toContain('content:"x"')
     vi.unstubAllGlobals()
+  })
+})
+
+describe("stopping", () => {
+  const named = () => "Release agent"
+
+  it("holds one named agent, or says that it holds every agent without a name", () => {
+    expect(stopKey("release-agent")).toBe("release-agent")
+    expect(stopWords("release-agent", named)).toMatchObject({ stop: "Stop Release agent", letBack: "Let Release agent back" })
+    expect(stopKey("An agent")).toBe("@unnamed")
+    expect(stopWords("@unnamed", named)).toMatchObject({ stop: "Stop agents without a name in this note", letBack: "Let agents without a name in this note back" })
   })
 })
 

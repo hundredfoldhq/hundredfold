@@ -166,3 +166,16 @@ export function markStyles(note: string, order: readonly string[], agents: reado
     ]
   }).join("\n")
 }
+
+/** What a change records for an agent whose chat has no name, and what a stop for all such chats is kept under. */
+export const UNNAMED = "An agent"
+export const UNNAMED_STOP = "@unnamed"
+
+/** What a stop or a let-back is kept under. */
+export const stopKey = (agent: string): string => (agent === UNNAMED ? UNNAMED_STOP : agent)
+
+/** A stop for a chat with no name holds every such chat, so it says so. */
+export const stopWords = (stop: string, named: (agent: string) => string): { stop: string; letBack: string; stopped: string } =>
+  stop === UNNAMED_STOP
+    ? { stop: "Stop agents without a name in this note", letBack: "Let agents without a name in this note back", stopped: "Agents without a name are stopped in this note." }
+    : { stop: `Stop ${named(stop)}`, letBack: `Let ${named(stop)} back`, stopped: "It is stopped in this note." }

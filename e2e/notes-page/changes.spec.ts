@@ -40,17 +40,76 @@ function employ(chat: string): void {
   db.close()
 }
 
-/** The note becomes another account's, shared with the person at the app to read. No route makes that here. */
-function readOnlyNow(note: string): void {
+/** A chat of the sandbox's that has no employee. */
+function anotherChat(than: string): string {
+  const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
+  const found = db.prepare('SELECT id FROM sessions WHERE id != ? AND employee IS NULL LIMIT 1').get(than) as { id: string }
+  db.close()
+  return found.id
+}
+
+// The other specs take their chats from the person's list, which an employee's chat is not in.
+test.afterEach(() => {
+  const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  db.exec("UPDATE sessions SET employee = NULL WHERE employee = 'release-agent'")
+  db.close()
+})
+
+/** The note becomes another account's, shared with the person at the app. No route makes that here. */
+function sharedNow(note: string, role: 'read' | 'edit'): void {
   const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
   db.exec('PRAGMA busy_timeout = 5000')
   const at = '2026-01-01T00:00:00.000Z'
   db.prepare(`INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at)
     VALUES ('u1', 'ada@example.test', 'Ada Fox', 'member', 'active', ?, '@operator', ?)`).run(at, at)
   db.prepare("UPDATE human_notes SET owner = 'user:u1', locked = 0 WHERE id = ?").run(note)
-  db.prepare("INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, '@operator', 'read', ?)").run(note, at)
+  db.prepare("INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, '@operator', ?, ?)").run(note, role, at)
   db.close()
 }
+
+/** The note is the person's own again, which is when the sandbox's chats may read and write it. */
+function ownAgain(note: string): void {
+  const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = '@operator'").run(note)
+  db.prepare("UPDATE human_notes SET owner = '@operator' WHERE id = ?").run(note)
+  db.close()
+}
+
+test('lines below the screen keep their marks until they have been looked at', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  employ(first.chat)
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await ready(page)
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Long list')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Start here.')
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  const address = new URL(page.url()).pathname
+  const note = `people/${address.split('/').at(-1)}.md`
+  const agent = noteTools(first.chat)
+  await agent.start()
+  const read = await agent.call('read_note', { path: note })
+  const lines = Array.from({ length: 60 }, (_, index) => `Item ${index + 1}.`)
+  const saved = await agent.call('update_note', { path: note, expectedRevision: JSON.parse(read.text).note.revision, append: lines.join('\n\n') })
+  expect(saved.refused, saved.text).toBe(false)
+  await expect(notice(page)).toContainText('changed 60 lines')
+  await expect.poll(() => marked(page)).toHaveLength(60)
+  // Those on the screen go; the ones below it do not, and nothing is remembered as seen.
+  await expect.poll(async () => (await marked(page)).includes('Item 1.'), { timeout: 40_000 }).toBe(false)
+  expect(await marked(page)).toContain('Item 60.')
+  await page.reload({ waitUntil: 'networkidle' })
+  await ready(page)
+  await expect(notice(page)).toContainText('changed 60 lines')
+  await expect.poll(() => marked(page)).toContain('Item 60.')
+  agent.stop()
+  await first.context.close()
+})
 
 test('what an agent changed is marked, shown, taken back, and the agent stopped', async ({ browser }) => {
   test.setTimeout(240_000)
@@ -207,7 +266,7 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await expect(notice(page).getByRole('button', { name: 'Undo' })).toBeEnabled()
 
   // Somebody who can only read sees the marks, and has Show and close.
-  readOnlyNow(address.split('/').at(-1)!)
+  sharedNow(address.split('/').at(-1)!, 'read')
   await page.reload({ waitUntil: 'networkidle' })
   await ready(page)
   await expect(notice(page)).toContainText('Release agent changed 1 line')
@@ -222,36 +281,66 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await first.context.close()
 })
 
-test('lines below the screen keep their marks until they have been looked at', async ({ browser }) => {
+test('an editor who is not the owner stops agents without a name, and no named one, and lets them back', async ({ browser }) => {
   test.setTimeout(240_000)
   const first = await open(browser, { person: true })
   const page = first.page
   employ(first.chat)
+  const other = anotherChat(first.chat)
   await intoNotes(page)
   await sidebar(page).getByRole('button', { name: 'New note' }).click()
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
-  await page.keyboard.type('Long list')
+  await page.keyboard.type('Shared list')
   await page.keyboard.press('Enter')
   await page.keyboard.type('Start here.')
   await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
-  const address = new URL(page.url()).pathname
-  const note = `people/${address.split('/').at(-1)}.md`
-  const agent = noteTools(first.chat)
-  await agent.start()
-  const read = await agent.call('read_note', { path: note })
-  const lines = Array.from({ length: 60 }, (_, index) => `Item ${index + 1}.`)
-  const saved = await agent.call('update_note', { path: note, expectedRevision: JSON.parse(read.text).note.revision, append: lines.join('\n\n') })
-  expect(saved.refused, saved.text).toBe(false)
-  await expect(notice(page)).toContainText('changed 60 lines')
-  await expect.poll(() => marked(page)).toHaveLength(60)
-  // Those on the screen go; the ones below it do not, and nothing is remembered as seen.
-  await expect.poll(async () => (await marked(page)).includes('Item 1.'), { timeout: 40_000 }).toBe(false)
-  expect(await marked(page)).toContain('Item 60.')
+  const id = new URL(page.url()).pathname.split('/').at(-1)!
+  const agents = { named: noteTools(first.chat), unnamed: noteTools(other) }
+  const save = async (who: keyof typeof agents, append: string) => {
+    const read = await agents[who].call('read_note', { path: `people/${id}.md` })
+    expect(read.refused, read.text).toBe(false)
+    return (await agents[who].call('update_note', { path: `people/${id}.md`, expectedRevision: JSON.parse(read.text).note.revision, append })).refused
+  }
+  await agents.named.start()
+  await agents.unnamed.start()
+  expect(await save('unnamed', 'From no name.')).toBe(false)
+  expect(await save('named', 'From the release agent.')).toBe(false)
+  /** As an editor who is not the owner: what follows is pressed by one. */
+  const asEditor = async () => {
+    sharedNow(id, 'edit')
+    await page.reload({ waitUntil: 'networkidle' })
+    await ready(page)
+    await expect(tabOf(page)).toContainText('Ada Fox')
+  }
+
+  await asEditor()
+  const unnamed = tabOf(page).getByRole('region', { name: 'Changes by An agent' })
+  await unnamed.getByRole('button', { name: 'Stop agents without a name in this note' }).click()
+  await expect(unnamed).toContainText('Agents without a name are stopped in this note.')
+  await shot(page, 'changes-unnamed')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await ready(page)
+  await expect(unnamed).toContainText('Agents without a name are stopped in this note.')
+  await shot(page, 'changes-unnamed')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  ownAgain(id)
+  expect(await save('unnamed', 'Never this.')).toBe(true)
+  expect(await save('named', 'Still welcome.')).toBe(false)
+
+  await asEditor()
+  await tabOf(page).getByRole('button', { name: 'More' }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Let agents without a name in this note back'])
+  await page.getByRole('menuitem').click()
+  await expect(unnamed).not.toContainText('stopped')
+  ownAgain(id)
+  expect(await save('unnamed', 'Back again.')).toBe(false)
   await page.reload({ waitUntil: 'networkidle' })
   await ready(page)
-  await expect(notice(page)).toContainText('changed 60 lines')
-  await expect.poll(() => marked(page)).toContain('Item 60.')
-  agent.stop()
+  await expect(words(page)).toContainText('Back again.')
+  await expect(words(page)).not.toContainText('Never this.')
+
+  agents.named.stop()
+  agents.unnamed.stop()
   await first.context.close()
 })

@@ -11,12 +11,9 @@ import { raiseNotice } from "@/lib/notices"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { HUMAN_NOTES_KEY } from "../people"
 import { letAgentBack, noteVersions, restoreVersion, stopAgent } from "./api"
-import { did, markStyles } from "./marks"
+import { did, markStyles, stopKey, stopWords, UNNAMED } from "./marks"
 import { outcomeLine, takeBack, versionTime, type Outcome } from "./undo-changes"
 import { blockElement, useAgentChanges, type AgentChangesState, type WaitingChanges } from "./use-agent-changes"
-
-/** What a change records for an agent whose name is not known. Nobody can be stopped by it. */
-const UNNAMED = "An agent"
 
 export interface AgentChangesProps {
   id: string
@@ -97,7 +94,7 @@ function useStopping(id: string, name: (agent: string) => string) {
   return useMutation({
     mutationFn: ({ agent, stop }: { agent: string; stop: boolean }) => (stop ? stopAgent(id, agent) : letAgentBack(id, agent)),
     onSettled: () => client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY }),
-    onError: (_, { agent, stop }) => raiseNotice({ key: "note-stop", level: "error", title: `${name(agent)} was not ${stop ? "stopped" : "let back"}. Try again.` }),
+    onError: (_, { agent, stop }) => raiseNotice({ key: "note-stop", level: "error", title: `${stop ? stopWords(agent, name).stop : stopWords(agent, name).letBack}: that did not work. Try again.` }),
   })
 }
 
@@ -168,18 +165,27 @@ function useShow({ id, state }: NoticeProps) {
   }
 }
 
+/** Stop, or let back. For an unnamed agent the button says that it is every such agent. */
+function Stop({ agent, stopping, stopped, look }: NoticeProps) {
+  const key = stopKey(agent)
+  const words = stopWords(key, look.name)
+  const said = stopped ? words.letBack : words.stop
+  const short = stopped ? "Let back" : "Stop"
+  return (
+    <Button variant="ghost" size="sm" disabled={stopping.isPending} aria-label={said} onClick={() => stopping.mutate({ agent: key, stop: !stopped })}>
+      {agent === UNNAMED ? said : short}
+    </Button>
+  )
+}
+
 function Actions(props: NoticeProps & { waiting: WaitingChanges }) {
-  const { agent, waiting, undo, stopping, canEdit, stopped, look } = props
+  const { waiting, undo, canEdit } = props
   const show = useShow(props)
   return (
-    <span className="ml-auto flex items-center gap-1">
+    <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
       {waiting.touched.lines.length > 0 && <Button variant="ghost" size="sm" onClick={() => show(waiting)}>Show</Button>}
       {canEdit && <Button variant="ghost" size="sm" disabled={undo.busy} onClick={() => void undo.undo(waiting)}>Undo</Button>}
-      {canEdit && agent !== UNNAMED && (
-        <Button variant="ghost" size="sm" disabled={stopping.isPending} aria-label={`${stopped ? "Let back" : "Stop"} ${look.name(agent)}`} onClick={() => stopping.mutate({ agent, stop: !stopped })}>
-          {stopped ? "Let back" : "Stop"}
-        </Button>
-      )}
+      {canEdit && <Stop {...props} />}
     </span>
   )
 }
@@ -222,6 +228,12 @@ function Ways(props: NoticeProps) {
   )
 }
 
+/** The notice's words, and after them that a stop holds. */
+function withStop(text: string, stop: string | undefined): string {
+  if (!stop) return text
+  return `${text}${text.endsWith(".") ? "" : "."} ${stop}`
+}
+
 function Notice(props: NoticeProps) {
   const { agent, waiting, undo, state, stopped, look } = props
   const taking = undo.taking[agent]
@@ -233,8 +245,7 @@ function Notice(props: NoticeProps) {
   return (
     <Box label={`Changes by ${name}`} emoji={look.emoji(agent)} onClose={taking ? undefined : close}>
       <span className="min-w-0">
-        {said({ name, taking, outcome: undo.outcomes[agent], waiting })}
-        {stopped && " It is stopped in this note."}
+        {withStop(said({ name, taking, outcome: undo.outcomes[agent], waiting }), stopped ? stopWords(stopKey(agent), look.name).stopped : undefined)}
       </span>
       {!taking && <Ways {...props} />}
     </Box>
@@ -256,7 +267,7 @@ export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: Agen
       <style>{markStyles(id, state.order, state.agents.map((one) => ({ ids: one.marked, emoji: look.emoji(one.agent) })))}</style>
       <div data-note-agent-notices className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex max-h-[60%] flex-col items-center gap-2 overflow-y-auto p-3">
         {shown.map((agent) => (
-          <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(agent)} look={look} />
+          <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(stopKey(agent))} look={look} />
         ))}
       </div>
     </>

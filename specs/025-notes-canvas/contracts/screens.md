@@ -105,7 +105,8 @@ the help uses. On the canvas the same line is the first in More.
 - Whoever may edit also has Undo and Stop. Undo takes back what the notice counted, newest first, says how far it is, and
   stops at the first refusal, saying what was and was not taken back. Where a refusal names an earlier version, whoever may
   edit can restore it: the last thing in the notice, asked about first with the version's time and that everything written
-  since, by everybody, goes. The notice can then take the restore back. A stopped agent can be let back from the notice or from More.
+  since, by everybody, goes. The notice can then take the restore back. An agent whose chat has no
+  name can only be stopped with every other such agent, and the words say so. A stopped agent can be let back from the notice or from More.
 - A change is new until the reader has seen it: the browser keeps the id of the last one seen. With none kept, the last
   day's are new.
 

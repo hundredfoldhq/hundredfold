@@ -11,10 +11,8 @@ import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { raiseNotice } from "@/lib/notices"
 import { HUMAN_NOTES_KEY } from "../people"
 import type { HumanNote } from "../types"
+import { stopWords } from "./marks"
 import { deleteNote, letAgentBack, moveNote, setNoteAccess } from "./api"
-
-/** What a stop holds for agents whose chats have no name. */
-const UNNAMED_AGENT = "@unnamed"
 
 function useChange() {
   const client = useQueryClient()
@@ -57,8 +55,7 @@ function MoveDialog({ folder, onMove, onClose }: { folder: string; onMove(folder
  */
 export function NoteMore({ note, stopped }: { note: HumanNote; stopped: ReadonlyArray<{ employee: string }> }) {
   const member = useMember()
-  const named = useEmployeeNamer()
-  const name = (employee: string) => (employee === UNNAMED_AGENT ? "unnamed agents" : named(employee))
+  const name = useEmployeeNamer()
   const change = useChange()
   const [moving, setMoving] = useState(false)
   const owner = note.role === "owner"
@@ -74,8 +71,8 @@ export function NoteMore({ note, stopped }: { note: HumanNote; stopped: Readonly
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {stopped.map(({ employee }) => (
-            <DropdownMenuItem key={employee} className="min-h-11" onClick={() => change.mutate({ run: () => letAgentBack(note.id, employee), failed: `${name(employee)} was not let back. Try again.` })}>
-              <Play aria-hidden />Let {name(employee)} back
+            <DropdownMenuItem key={employee} className="min-h-11" onClick={() => change.mutate({ run: () => letAgentBack(note.id, employee), failed: `${stopWords(employee, name).letBack}: that did not work. Try again.` })}>
+              <Play aria-hidden />{stopWords(employee, name).letBack}
             </DropdownMenuItem>
           ))}
           {owner && (
