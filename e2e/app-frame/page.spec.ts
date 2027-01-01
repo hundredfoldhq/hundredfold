@@ -1,7 +1,7 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
-import { appPage, openFramePage, said, tell, type TestApp } from './frame-page'
+import { appPage, openFramePage, ORIGIN, said, tell, type TestApp } from './frame-page'
 
 /** An app that runs the code it is sent, as one that does not keep to the rules would have it. */
 const app = (name: string): TestApp => ({
@@ -94,6 +94,82 @@ test.describe('a page that comes to stand where the app’s was', () => {
       other.close()
     })
   }
+})
+
+test.describe('the page of the frames', () => {
+  test.beforeEach(() => test.skip(test.info().project.metadata.inBrowser !== true, 'an installed app serves it with a policy of its own'))
+
+  /** Puts the page in a plain frame, with no sandbox, and says what came of it. */
+  const inPlainFrame = (page: Page) =>
+    page.evaluate(async () => {
+      const heard: unknown[] = []
+      const frame = document.createElement('iframe')
+      const hear = (event: MessageEvent) => event.source === frame.contentWindow && heard.push(event.data?.type)
+      addEventListener('message', hear)
+      frame.src = '/app-frame.html'
+      await new Promise((resolve) => {
+        frame.onload = resolve
+        document.body.append(frame)
+      })
+      const { port1, port2 } = new MessageChannel()
+      const answered: unknown[] = []
+      port1.onmessage = (event) => answered.push(event.data)
+      frame.contentWindow!.postMessage({ type: 'hundredfold:app-frame-connect' }, '*', [port2, new MessageChannel().port2])
+      port1.postMessage({ type: 'load', appId: 'one', name: 'one', source: 'export default () => null', task: { kind: 'view', part: 'page', path: '/' }, state: {}, look: { attributes: [], bodyClass: '', sheets: [], css: [] }, storage: { local: [], session: [] } })
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      return { heard, answered, reached: frame.contentDocument !== null }
+    })
+
+  test('has no origin by its policy alone', async ({ page }) => {
+    await openFramePage(page, [app('one')])
+    expect((await inPlainFrame(page)).reached).toBe(false)
+  })
+
+  test('runs no app where it has an origin, by its script alone', async ({ page }) => {
+    await openFramePage(page, [app('one')], { policy: true })
+    expect(await inPlainFrame(page)).toEqual({ heard: [], answered: [], reached: true })
+  })
+
+  test('is framed by no other site', async ({ page }) => {
+    await openFramePage(page, [app('one')])
+    await page.route('http://other.invalid/', (route) => route.fulfill({ contentType: 'text/html', body: `<script>heard = []; addEventListener('message', (event) => heard.push(event.data))</script><iframe sandbox="allow-scripts" src="${ORIGIN}/app-frame.html"></iframe>` }))
+    await page.goto('http://other.invalid/')
+    await page.waitForTimeout(700)
+    expect(await page.evaluate('heard')).toEqual([])
+  })
+
+  test('is empty in a tab of its own', async ({ page }) => {
+    await openFramePage(page, [app('one')])
+    await page.goto(`${ORIGIN}/app-frame.html`)
+    await page.evaluate(() => window.postMessage({ type: 'hundredfold:app-frame-connect' }, '*', [new MessageChannel().port2, new MessageChannel().port2]))
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => [window.origin, document.body.innerText.trim()])).toEqual(['null', ''])
+  })
+
+  test('is given up when it never comes', async ({ page }) => {
+    await openFramePage(page, [app('one')], { script: true })
+    await page.waitForTimeout(8_000)
+    expect(await said(page)).toEqual([])
+    await expect.poll(() => said(page), { timeout: 4_000 }).toEqual(['one stopped: late'])
+    await expect(page.locator('iframe')).toHaveCount(0)
+  })
+
+  test('is back when its block is moved, and when it starts again', async ({ page }) => {
+    await openFramePage(page, [app('one'), app('two')])
+    await page.getByLabel('Message').focus()
+    for (const again of ["document.body.append(document.querySelector('[data-app=one]'))", "document.body.prepend(document.querySelector('[data-app=one]'))"]) {
+      await page.evaluate(again)
+      await expect(appPage(page, 'one').getByText('The app')).toBeVisible()
+      await expect(page.locator('iframe[data-app-frame="one"]')).toHaveCSS('opacity', '1')
+    }
+    await tell(page, 'one', { run: 'setTimeout(() => location.reload(), 20)' })
+    await expect.poll(async () => (await said(page)).filter((each) => each === 'one loaded').length).toBe(4)
+    await expect(appPage(page, 'one').getByText('The app')).toBeVisible()
+    await page.waitForTimeout(2_300)
+    expect((await said(page)).filter((each) => each.includes('stopped'))).toEqual([])
+    await page.keyboard.type('still here')
+    await expect(page.getByLabel('Message')).toHaveValue('still here')
+  })
 })
 
 test.describe('in a note', () => {

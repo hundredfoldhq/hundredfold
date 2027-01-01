@@ -10,7 +10,7 @@ import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { appFramePolicy } from '../../packages/hundredfold/src/shared/app-frame-policy'
 import '../../packages/web/src/apps/frame/testing/frame-page'
 
-const ORIGIN = 'http://tauri.localhost'
+export const ORIGIN = 'http://tauri.localhost'
 const WEB = path.resolve('packages/web')
 /** Set by the setup, in the process the workers start from. */
 const BUILT = (process.env.HUNDREDFOLD_APP_FRAME_BUILD ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hundredfold-app-frame-')))
@@ -55,7 +55,13 @@ ${apps.map(({ name, source, note }) => `<div data-app="${name}"${note ? ' data-n
 <script src="/dashboard.js"></script>`
 }
 
-export async function openFramePage(page: Page, apps: TestApp[]): Promise<void> {
+/** What the page of the frames goes without, to try what is left. */
+interface Without {
+  policy?: boolean
+  script?: boolean
+}
+
+export async function openFramePage(page: Page, apps: TestApp[], without: Without = {}): Promise<void> {
   const policy = policies()
   // Only in the dashboard's own window, as the shell has it.
   if (!inBrowser()) await page.addInitScript("if (window === top) window.__HUNDREDFOLD_NATIVE__ = { platform: 'linux', appFrames: true }")
@@ -63,13 +69,15 @@ export async function openFramePage(page: Page, apps: TestApp[]): Promise<void> 
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname
     const script = at.endsWith('.js')
+    if (without.script && at === '/app-frame.js') return route.abort()
     return route.fulfill({
       contentType: script ? 'text/javascript' : 'text/html',
-      headers: at === '/app-frame.html' ? { 'content-security-policy': policy.frame } : policy.dashboard ? { 'content-security-policy': policy.dashboard } : {},
+      headers: at === '/app-frame.html' ? (without.policy ? {} : { 'content-security-policy': policy.frame }) : policy.dashboard ? { 'content-security-policy': policy.dashboard } : {},
       body: at === '/' ? html(apps) : built(path.basename(at)),
     })
   })
   await page.goto(`${ORIGIN}/`)
+  if (without.script) return
   for (const { name } of apps) await expect.poll(() => said(page)).toContain(`${name} loaded`)
   // A press while an app is still starting can be reported late, and the keyboard is then given a moment after it.
   await page.waitForTimeout(300)
