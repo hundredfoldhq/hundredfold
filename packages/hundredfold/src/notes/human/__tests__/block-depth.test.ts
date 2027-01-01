@@ -5,6 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
+import { startsTooDeep } from "../agent-limits.js"
 import { MAX_BLOCK_DEPTH } from "../block-depth.js"
 import { findBreaks, repairTree, tooDeep } from "../repair.js"
 import type { LiveNote, LiveNotes } from "../live.js"
@@ -64,6 +65,55 @@ describe("a tree with blocks deeper than a note goes", () => {
     repairTree(doc)
     expect(findBreaks(doc)).toEqual([])
     expect(inOrder(doc)).toContain(`loose${ROOM + 4}`)
+  })
+})
+
+describe("mending many blocks at the bound", () => {
+  /** A note with `pairs` blocks side by side at the last level, each with one below it. */
+  function wide(pairs: number): Y.Doc {
+    const doc = made(ROOM - 1)
+    doc.transact(() => {
+      for (let i = 0; i < pairs; i++) {
+        addBlock(doc, `w${i}`, "affine:list", `a${ROOM - 2}`, { "prop:text": new Y.Text(`w${i}`) })
+        addBlock(doc, `x${i}`, "affine:list", `w${i}`, { "prop:text": new Y.Text(`x${i}`) })
+      }
+    })
+    return doc
+  }
+
+  it("keeps their order, in good time", () => {
+    const doc = wide(4000)
+    const words = inOrder(doc)
+    const from = performance.now()
+    repairTree(doc)
+    // Far more than it takes.
+    expect(performance.now() - from).toBeLessThan(5_000)
+    expect(findBreaks(doc)).toEqual([])
+    expect(inOrder(doc)).toEqual(words)
+  }, 60_000)
+
+  it("takes only what is past the bound, not what a listing left alone also names", () => {
+    const doc = made(ROOM + 10)
+    children(doc, `a${ROOM + 5}`).push(["a5"])
+    repairTree(doc, findBreaks(doc).filter((one) => one.block !== "a5"))
+    expect(findBreaks(doc).filter((one) => one.cutOff)).toEqual([])
+    expect(tooDeep(doc)).toBe(0)
+  })
+})
+
+describe("the start of a line an agent sends", () => {
+  it("is past the bound by its marks, and by how far in it is set with them", () => {
+    const deeper = Array.from({ length: 4 }, (_, i) => `${" ".repeat(i * 100)}${"- ".repeat(50)}word`).join("\n")
+    expect(startsTooDeep(deeper)).toBe(true)
+    expect(startsTooDeep(`> ${" ".repeat(400)}- word`)).toBe(true)
+    expect(startsTooDeep(`${"  ".repeat(ROOM - 1)}- word`)).toBe(false)
+    expect(startsTooDeep(`${" ".repeat(1000)}word`)).toBe(false)
+  })
+
+  it("counts no divider's own marks, in a quote or out of one", () => {
+    const divider = "- ".repeat(MAX_BLOCK_DEPTH + 5)
+    for (const line of [divider, `> ${divider}`, `> > ${divider}`]) expect(startsTooDeep(line), line).toBe(false)
+    expect(startsTooDeep(`${"> ".repeat(MAX_BLOCK_DEPTH + 1)}${divider}`)).toBe(true)
   })
 })
 

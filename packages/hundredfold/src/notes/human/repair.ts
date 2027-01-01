@@ -308,12 +308,11 @@ function mend(walk: Walk): void {
 }
 
 /**
- * Moves what hangs from `holder`, a block at the last level, up to that level, after it: in the order it was read, with
- * no block or word lost.
+ * What hangs deeper than a note goes from `holder`, a block at the last level, taken out of where it is: in the order it
+ * is read. `was` takes the listing each was taken from.
  */
-function lift({ tr, blocks, copies }: Walk, holder: string, under: string): void {
+function takeBelow({ tr, blocks }: Walk, holder: string, reached: Map<string, Spot>, was: Map<string, UnitId>): string[] {
   const order: string[] = []
-  const was = new Map<string, UnitId>()
   // Walked in the order it is read.
   const left = [holder]
   while (left.length) {
@@ -321,23 +320,51 @@ function lift({ tr, blocks, copies }: Walk, holder: string, under: string): void
     if (id !== holder) order.push(id)
     const list = childList(blocks, id)
     if (!list) continue
-    const refs = childRefs(list).filter(({ child }) => blocks.has(child) && child !== holder && !was.has(child))
-    for (const { child, ref } of refs) was.set(child, ref)
-    left.push(...refs.map(({ child }) => child).reverse())
-    takeOut(tr, list, refs.map(({ ref }) => ref))
+    const taken: ReturnType<typeof childRefs> = []
+    for (const one of childRefs(list)) {
+      // Only what is first come to past the bound, not what a listing too new to mend also names.
+      if (!isDeep(reached.get(one.child)) || was.has(one.child)) continue
+      was.set(one.child, one.ref)
+      taken.push(one)
+    }
+    if (!taken.length) continue
+    takeOut(tr, list, taken.map(({ ref }) => ref))
+    for (const { child } of taken.reverse()) left.push(child)
   }
-  if (!order.length) return
-  const list = childList(blocks, under)!
-  const at = list.toArray().indexOf(holder) + 1
-  list.insert(at, order)
-  childRefs(list).slice(at, at + order.length).forEach(({ child, ref }) => addCopy(copies, was.get(child)!, ref))
+  return order
 }
 
-/** Puts what stands deeper than a note goes at the last level. */
-function raise(walk: Walk): void {
-  for (const [id, { depth, under }] of reachable(walk.blocks)) {
-    if (depth === MAX_BLOCK_DEPTH) lift(walk, id, under!)
+/**
+ * Lists after each of `holders`, in the list of the block they hang from, what is taken from below it. That list is read
+ * once and filled from its end, so that no place still to be filled moves: very many may stand side by side.
+ */
+function liftUnder(walk: Walk, under: string, holders: string[], reached: Map<string, Spot>, was: Map<string, UnitId>): void {
+  const after = new Map(holders.map((id) => [id, takeBelow(walk, id, reached, was)]))
+  const list = childList(walk.blocks, under)!
+  const now = list.toArray()
+  for (let at = now.length - 1; at >= 0; at--) {
+    const order = after.get(now[at])
+    after.delete(now[at])
+    if (order?.length) list.insert(at + 1, order)
   }
+  for (const { child, ref } of childRefs(list)) {
+    const from = was.get(child)
+    if (from) addCopy(walk.copies, from, ref)
+  }
+}
+
+/** Puts what stands deeper than a note goes at the last level, each after the block there that it hung from. */
+function raise(walk: Walk): void {
+  const reached = reachable(walk.blocks)
+  const holders = new Map<string, string[]>()
+  for (const [id, { depth, under }] of reached) {
+    if (depth !== MAX_BLOCK_DEPTH) continue
+    const there = holders.get(under!)
+    if (there) there.push(id)
+    else holders.set(under!, [id])
+  }
+  const was = new Map<string, UnitId>()
+  for (const [under, ids] of holders) liftUnder(walk, under, ids, reached, was)
 }
 
 /**

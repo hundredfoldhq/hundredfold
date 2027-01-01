@@ -54,8 +54,23 @@ const MARK = />|[-+*]|\d+[.)]/g
 /** A line of one of these, spaced or not, is a divider and no list. */
 const DIVIDER = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 
-const marksBefore = (line: string): number =>
-  DIVIDER.test(line) ? 0 : (OPENING.exec(line)?.[0].match(MARK)?.length ?? 0)
+/** The quote marks a line starts with, and the spaces among and after them. */
+const QUOTES = /^(?:[ \t]*>)*[ \t]*/
+const INDENT = /^[ \t]*/
+
+/**
+ * How far down what a line says would stand, as far as its start tells: one block for each mark, and for a line with any,
+ * at least one for each four spaces it is set in, since that is what stands it under the lines above.
+ */
+function marksBefore(line: string): number {
+  const quotes = QUOTES.exec(line)![0]
+  const said = line.slice(quotes.length)
+  const quoted = quotes.split(">").length - 1
+  const marks = DIVIDER.test(said) ? quoted : (OPENING.exec(line)?.[0].match(MARK)?.length ?? 0)
+  if (!marks) return 0
+  const setIn = INDENT.exec(line)![0].length + (quoted ? Math.max(0, quotes.length - quotes.lastIndexOf(">") - 2) : 0)
+  return marks + Math.floor(setIn / 4)
+}
 
 /** A table's row has a pipe between its cells, and may be written with one before and after them or without. */
 const PIPE = /(?<!\\)\|/g
@@ -181,7 +196,7 @@ function saidBy(line: string): string[] {
 }
 
 /**
- * Whether a line of `text` that is not in `had` starts with more marks than a note's blocks go deep. Asked before the
+ * Whether a line of `text` that is not in `had` starts further down than a note's blocks go. Asked before the
  * text is read into blocks, so that nothing is made of it. What reaches that depth otherwise is asked about once made.
  */
 export function startsTooDeep(text: string, had = ""): boolean {
