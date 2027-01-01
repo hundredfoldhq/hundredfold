@@ -3687,9 +3687,7 @@ const SCHEME_FIRST = /(?:Bearer|Basic)[ \t]+/iy;
 /** The secrets that `part`, which starts inside the strings `outer`, tells by a name before them or by their own shape. */
 function namedSpans(part: string, outer: readonly string[], lenientOuter: readonly string[]): Span[] {
   const found = pairingSpans(part, outer, lenientOuter, urlPasswordSpans(part));
-  for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
-    for (const m of part.matchAll(pattern)) found.push([m.index, m.index + m[0].length]);
-  }
+  append(found, tokenShapeSpans(part));
   return found.map(([a, b]): Span => {
     const past = endOf(SCHEME_FIRST, part, a);
     return [past !== undefined && past < b ? past : a, b];
@@ -3781,6 +3779,7 @@ function colouredSpans(text: string): Span[] {
   append(spans, ownPartSpans(unnamed, uncut, codes));
   // A code can stand between a written line break and the first word of its line.
   append(spans, writtenLineSpans(view));
+  append(spans, writtenTokenSpans(view));
   // Over the whole text: the `curl` that an option is told by can be further back than a part reaches.
   append(spans, curlUserSpans(view, [], curlCommands(view)));
   append(spans, proxyUserSpans(view));
@@ -3918,9 +3917,7 @@ function ranOverTokenSpans(text: string): Span[] {
     while (read < text.length && !WHITESPACE.test(text[read])) read += 1;
     read = skipTo(text, read, LINE_END);
     const run = text.slice(at + 1, read).replace(/(?<!\\)\\+[nrt]/g, (written) => " ".repeat(written.length));
-    for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
-      for (const m of run.matchAll(pattern)) spans.push([at + 1 + m.index, at + 1 + m.index + m[0].length]);
-    }
+    append(spans, tokenShapeSpans(run).map(([a, b]): Span => [at + 1 + a, at + 1 + b]));
   }
   return spans;
 }
@@ -3930,6 +3927,7 @@ function addedSpans(text: string): Span[] {
   const spans = lateSpans(text);
   append(spans, writtenLineSpans(text));
   append(spans, ranOverTokenSpans(text));
+  append(spans, writtenTokenSpans(text));
   if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
   append(spans, cookieFieldSpans(text));
   append(spans, curlCookieSpans(text));
@@ -3954,16 +3952,37 @@ function beforeMark(text: string, from: number, end: number): number {
 }
 
 /**
- * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: a
- * bracket, a key or the string before it, or the start of the text. A shell's `--user=name:"` is none of these, nor is
- * its test `[ "`, where `\n` is two characters.
+ * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: the
+ * start of the text, or a bracket. A shell's `--user=name:"` is none of these, nor is its test `[ "`, where `\n` is
+ * two characters.
  */
-const JSON_OPENS = /(?:^|\[(?![ \t])|\\{0,7}"\s{0,8}[:,]|\[(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){1,8})\s{0,64}$/;
+const JSON_STARTS = /(?:^|\[(?![ \t])|\[(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){1,8})\s{0,64}$/;
+/**
+ * Or a key or the item before it. A shell and PowerShell write these too, as `Write-Host "a", "b"`, so they count only
+ * inside a bracket that opens as one of JSON does.
+ */
+const JSON_GOES_ON = /(?:\\{0,7}"\s{0,8}[:,]|[\]}]\s{0,8},)(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){0,8}\s{0,64}$/;
+const BRACKETS = /[{}[\]]/g;
+/** What follows the bracket of an object or a list in JSON, which a script's block does not start with. */
+const AFTER_OBJECT = /(?:\s|\\{1,16}[nrt]){0,256}(?:\\{0,16}"|\})/y;
+const AFTER_LIST = /(?:\s|\\{1,16}[nrt]){0,256}(?:\\{0,16}"|[[\]{\d-]|true|false|null)/y;
 
-/** Whether the `"` read at `i` opens a string of JSON. One that starts with `$(` is a shell's. */
-function opensJson(text: string, i: number, token: Quote): boolean {
+/** Keeps `open`, the brackets open in a string and whether each is JSON's, up to date over the text from `from` to `to`. */
+function readBrackets(open: boolean[], text: string, from: number, to: number): void {
+  for (const { 0: bracket, index } of text.slice(from, to).matchAll(BRACKETS)) {
+    if (bracket === "}" || bracket === "]") open.pop();
+    else open.push(standsFrom(bracket === "{" ? AFTER_OBJECT : AFTER_LIST, text, from + index + 1));
+  }
+}
+
+/**
+ * Whether the `"` read at `i` opens a string of JSON, in a JSON bracket where `inJson`. One that starts with `$(` is a
+ * shell's.
+ */
+function opensJson(text: string, i: number, token: Quote, inJson: boolean): boolean {
   if (token.quote !== '"' || text.startsWith("$(", token.end)) return false;
-  return JSON_OPENS.test(text.slice(Math.max(0, i - 80), i));
+  const before = text.slice(Math.max(0, i - 80), i);
+  return JSON_STARTS.test(before) || (inJson && JSON_GOES_ON.test(before));
 }
 
 const SECRET_OPTIONS = `(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})`;
@@ -3974,6 +3993,22 @@ const BEFORE_OPEN_VALUE = new RegExp(
 );
 /** Or such a value with its name in the same word. */
 const NAMED_OPEN_VALUE = new RegExp(String.raw`(?:x-api-key:|${SECRET_OPTIONS}=|${USER_FLAG}(?=[^:\s]{0,256}:))[^]`, "i");
+/** The name of an assignment that is hidden, from its secret word, and its `=`. */
+const SECRET_ASSIGNED = String.raw`(?:${ENV_SECRET_NAME.source})\w{0,64}`;
+const ASSIGNS_IN_WORD = new RegExp(String.raw`${SECRET_ASSIGNED}=.`, "i");
+const ASSIGNS_BEFORE_WORD = new RegExp(String.raw`${SECRET_ASSIGNED}${SPACE_OR_TAB}{0,16}=${SPACE_OR_TAB}{0,16}$`, "i");
+
+/** A quote, or what opens a command, a list or a block: such a value goes on to where that closes. */
+const NOT_BARE = /["'`]|\$[({]|(?:^|=)[([{]/;
+
+/** Whether `line` ends in the value of `NAME=value`, written bare. Any other value ends where it is closed. */
+function endsInAssignedValue(line: string): boolean {
+  let at = line.length;
+  while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
+  const word = line.slice(at);
+  if (word === "" || NOT_BARE.test(word)) return false;
+  return ASSIGNS_IN_WORD.test(word) || ASSIGNS_BEFORE_WORD.test(line.slice(Math.max(0, at - 96), at));
+}
 
 /** Whether the word of `line` that `at` stands in, or ends, is such a value or ends in one. */
 function isOpenValue(line: string, at: number): boolean {
@@ -3985,7 +4020,7 @@ function isOpenValue(line: string, at: number): boolean {
 /** Whether `line`, a written line or the end of one, ends in such a value. */
 function endsInOpenValue(line: string): boolean {
   // The last word can close a quoted header: `-H "Authorization: Bearer k"`.
-  if (isOpenValue(line, line.length)) return true;
+  if (isOpenValue(line, line.length) || endsInAssignedValue(line)) return true;
   // Or a quoted value, which goes back to its opening quote, over any spaces in it.
   let quote = line.length;
   while (quote > 0 && `\\"'`.includes(line[quote - 1])) quote -= 1;
@@ -3995,7 +4030,7 @@ function endsInOpenValue(line: string): boolean {
 }
 
 /** A plural's apostrophe, as in `the users' files`, which opens no string. */
-const PLURAL_APOSTROPHE = /'(?<=s') /y;
+const PLURAL_APOSTROPHE = /'(?<=s')(?=[,.;:!?)]{0,4} )/y;
 const opensNoPlural: NeverOpens = (text, at) => standsFrom(PLURAL_APOSTROPHE, text, at);
 
 const QUOTES = /(?<!\\)(\\*)(["'])/g;
@@ -4061,6 +4096,9 @@ function openValueLineEnds(text: string): number[] {
   /** Where each open string of JSON starts, by its quote's key. */
   const starts = new Map<string, number>();
   let from = 0;
+  /** The brackets open outside all strings, then in each open string. */
+  const brackets: boolean[][] = [[]];
+  let read = 0;
   const endsInValue = (at: number, backslashes: number): boolean => {
     const string = open.at(-1);
     const start = string === undefined ? undefined : starts.get(string);
@@ -4072,8 +4110,11 @@ function openValueLineEnds(text: string): number[] {
     return endsInOpenValue(line) && closesQuotes(line, level);
   };
   for (let i = skipTo(text, 0, QUOTE_ESCAPE_OR_BREAK); i < text.length; i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK)) {
+    readBrackets(brackets[open.length], text, read, i);
+    read = i;
     if (text[i] === "\n") {
       open.length = 0;
+      brackets.length = 1;
       i += 1;
       from = i;
       continue;
@@ -4086,10 +4127,14 @@ function openValueLineEnds(text: string): number[] {
     const depth = open.length;
     readInto(open, text, i, token, opensNoPlural);
     if (open.length > depth) {
-      if (opensJson(text, i, token)) starts.set(token.key, token.end);
+      if (opensJson(text, i, token, brackets[depth].at(-1) ?? false)) starts.set(token.key, token.end);
       else starts.delete(token.key);
     }
+    // One read can open two entries: a printed string's mark and its quote.
+    while (brackets.length <= open.length) brackets.push([]);
+    brackets.length = open.length + 1;
     i = token.end;
+    read = i;
   }
   return ends;
 }
@@ -4174,9 +4219,33 @@ function urlPasswordSpans(text: string): Span[] {
 }
 
 /** A JSON web token, an AWS access key's id, and a key or token that starts with its issuer's mark. */
-const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
-const AWS_KEY_ID = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;
-const PREFIXED_TOKEN = /\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g;
+const JWT_SHAPE = String.raw`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`;
+const AWS_KEY_ID_SHAPE = String.raw`(?:AKIA|ASIA)[0-9A-Z]{16}\b`;
+const PREFIXED_TOKEN_SHAPE = String.raw`(?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,}\b`;
+/**
+ * Also matches a run that starts as a token does and is none, which `isJwt` tells apart: left unread, each `eyJ` after
+ * a `-` in it would read it to its end again.
+ */
+const JWT = new RegExp(String.raw`\b(?:${JWT_SHAPE}|eyJ[A-Za-z0-9_-]*)`, "g");
+const isJwt = (match: string): boolean => match.includes(".");
+const AWS_KEY_ID = new RegExp(String.raw`\b${AWS_KEY_ID_SHAPE}`, "g");
+const PREFIXED_TOKEN = new RegExp(String.raw`\b${PREFIXED_TOKEN_SHAPE}`, "g");
+/** Any of them right after a written `\n`, `\r` or `\t`, whose letter leaves no `\b` before it. */
+const TOKEN_AFTER_WRITTEN_SPACE = new RegExp(String.raw`(?<=\\[nrt])(?:${JWT_SHAPE}|${AWS_KEY_ID_SHAPE}|${PREFIXED_TOKEN_SHAPE})`, "g");
+
+/** The tokens that `text` tells by their own shape. */
+function tokenShapeSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
+    for (const m of text.matchAll(pattern)) if (pattern !== JWT || isJwt(m[0])) spans.push([m.index, m.index + m[0].length]);
+  }
+  return spans;
+}
+
+/** The tokens at the start of a line that a string writes, or after a tab it writes. */
+function writtenTokenSpans(text: string): Span[] {
+  return [...text.matchAll(TOKEN_AFTER_WRITTEN_SPACE)].map((m): Span => [m.index, m.index + m[0].length]);
+}
 
 /** What the rules that pair a name with its value find in `s`, with `tails`, which were found before. */
 function pairingSpans(s: string, outer: readonly string[], lenientOuter: readonly string[], tails: readonly Span[]): Span[] {
@@ -4227,7 +4296,7 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, moving);
   // curl's `-u user:pass`; a bare `-u name` (git, sort) carries no password.
   s = hideHeaderValue(s, USER_PASSWORD, moving);
-  s = replaceMoving(s, JWT, () => "[REDACTED]", moving);
+  s = replaceMoving(s, JWT, (match) => (isJwt(match) ? "[REDACTED]" : match), moving);
   s = replaceMoving(s, AWS_KEY_ID, () => "[REDACTED]", moving);
   s = hideHeaderValue(s, AUTHORIZATION_HEADER, moving);
   s = redactSpans(s, pairingSpans(s, outer, lenientOuter, tails), late);
