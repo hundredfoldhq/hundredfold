@@ -151,6 +151,9 @@ shown in the history and it cannot be undone.
 - Where a change too large to record split a paragraph, words that arrive late for the part that moved stay where it was
   cut, and their typist is not told.
 
+One that is told: where somebody else removed a block you had typed in, undoing a long change that a stop interrupted may
+leave some of your own letters, and its answer says they were kept.
+
 **Large changes.** A change too large to record is kept, and history says it cannot be undone by itself. Taking back a
 change that is too large is refused, with nothing written. Words that arrive late for a block that such a change removed
 are reported to their typist.

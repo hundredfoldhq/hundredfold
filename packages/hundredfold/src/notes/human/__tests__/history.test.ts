@@ -8,9 +8,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { ChangeRecorder } from "../change-record.js"
+import type { ChangeRecord, Step } from "../change-types.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
 import { JOIN_AT, NoteHistory } from "../helper-history.js"
+import { together } from "../helper-undo.js"
 import { GUARD } from "../live-guard.js"
 import { writeParts } from "../live-store.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
@@ -353,6 +355,8 @@ describe("taking a change back", () => {
 
     const answer = await undone(note, change.id)
     expect(await words(note)).toBe("")
+    // All they did was type, so their records are taken back together, as one.
+    expect(recordsOf(answer.changeId!)).toBe(1)
     await undone(note, answer.changeId!)
     expect(await words(note)).toBe(typed.join(""))
   }, 60_000)
@@ -444,8 +448,8 @@ describe("taking a change back", () => {
 
 describe("the records of a change being typed", () => {
   /** A history that joins every two updates, and what each update of one change leaves of it. */
-  function typist() {
-    const history = new NoteHistory([], () => {}, { few: 2, many: 100 })
+  function typist(joinAt = { few: 2, many: 100 }) {
+    const history = new NoteHistory([], () => {}, joinAt)
     const doc = new Y.Doc()
     const text = doc.getMap<Y.Map<unknown>>("blocks")
     doc.transact(() => text.set("a", new Y.Map([["prop:text", new Y.Text()]])))
@@ -491,6 +495,53 @@ describe("the records of a change being typed", () => {
     all.push(type(), type(), type())
     expect(all.map((one) => one.history?.size).every(Boolean)).toBe(true)
     expect(counts(all)).toEqual([undefined, 2, undefined, undefined, 2])
+  })
+
+  it("are joined many at a time over those since the last such join, and not over an update a stretch missed", () => {
+    const type = typist({ few: 2, many: 4 })
+    const all = [type(), type(), type(), type()]
+    expect(counts(all)).toEqual([undefined, 2, undefined, 3])
+    const add = ChangeRecorder.prototype.add
+    const through = function (this: ChangeRecorder, ...args: Parameters<typeof add>) {
+      add.apply(this, args)
+    }
+    vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(through).mockImplementationOnce(through)
+      .mockImplementationOnce(() => {
+        throw new Error("broken recorder")
+      })
+    const after = [type(), type(), type(), type(), type()]
+    // The four are counted from the one after it: what is joined holds nothing from before.
+    expect(counts(after)).toEqual([undefined, undefined, 2, undefined, 3])
+  })
+})
+
+describe("records taken back together", () => {
+  const record = (did: Partial<Step>, more: Partial<ChangeRecord> = {}): ChangeRecord => ({
+    version: 1,
+    steps: [{ oneAction: true, removed: [], added: [], moves: [], values: [], cuts: [], puts: [], elements: [], marks: [], ...did }],
+    copies: [], replaced: [], returned: { ids: [], was: [] }, ...more,
+  })
+  const put = (from: number, length = 1): ChangeRecord => record({ puts: [[1, from, length]] })
+  const cut = (from: number): ChangeRecord => record({ cuts: [{ path: ["a", "prop:text"], kind: "text", runs: [[1, from, "x"]] }] })
+  /** How many steps each has, the newest first, as they are given. */
+  const steps = (...records: ChangeRecord[]) => together(records).map((one) => one.steps.length)
+
+  it("are the neighbours that only put in, or only took out, with their steps in the order they were made", () => {
+    expect(steps(put(2), put(1), put(0))).toEqual([3])
+    expect(steps(cut(1), cut(0))).toEqual([2])
+    expect(steps(put(3), cut(1), cut(0), put(1), put(0))).toEqual([1, 2, 2])
+    expect(together([put(1), put(0)])[0].steps.map((step) => step.puts[0][1])).toEqual([0, 1])
+  })
+
+  it("are not those that did anything else, or more than one thing", () => {
+    const moved = record({ puts: [[1, 9, 1]], moves: [{ id: "a" } as Step["moves"][number]] })
+    const both = record({ puts: [[1, 9, 1]], cuts: cut(0).steps[0].cuts })
+    const copied = record({ puts: [[1, 9, 1]] }, { copies: [[1, 0, 1, 9, 1]] })
+    for (const other of [moved, both, copied]) expect(steps(put(1), other, other, put(0))).toEqual([1, 1, 1, 1])
+  })
+
+  it("are no more than can be taken back at once", () => {
+    expect(steps(put(3_000, 1_500), put(1_500, 1_500), put(0, 500))).toEqual([1, 2])
   })
 })
 
