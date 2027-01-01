@@ -1,10 +1,12 @@
 /**
  * Ending a stand-in's usage-limit wait when the session's own target clears.
  *
- * A session that left its own target waits on the stand-in's limit with a
- * hand-back pending: it goes back to its own target at the override's `until`
- * at the latest. That can be days away, while the own target's health record may
- * already have been cleared (a usage reading showed headroom, a turn was served).
+ * A session that left its own target over a limit waits on the stand-in's limit
+ * with a hand-back pending: it goes back to its own target at the override's
+ * `until` at the latest. One that left a refused login has no such time. Either
+ * wait can be days long, while the own target's health record may already have
+ * been cleared (a usage reading showed headroom, a turn was served, someone
+ * signed in again).
  * The wait looks for that clear on entry, once a minute while it sleeps, and
  * after each wake, and hands the turn back as soon as it finds one.
  */
@@ -13,7 +15,7 @@ import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { getSession } from "./registry.js";
 import { ownTargetCleared } from "./engine-override.js";
 
-/** Why a wait with a hand-back pending should hand back now: the override's window has closed, or the own target was cleared. */
+/** Why a wait on a stand-in should hand back now: the override's window has closed, or the own target was cleared. */
 export type HandBackDue = "window" | "own-target-cleared";
 
 export interface OwnClearInput {
@@ -22,7 +24,7 @@ export interface OwnClearInput {
   config?: HundredfoldConfig;
 }
 
-/** The own-target check for a wait, read off the live row: its override is the one the hand-back's revert acts on. Only consulted with a hand-back pending (`handBackDue`, `withOwnClearWake`). */
+/** The own-target check for a wait, read off the live row: its override is the one the hand-back's revert acts on. False when none stands. */
 export function ownTargetClearedCheck(input: OwnClearInput): () => boolean {
   const { session, employee, config } = input;
   return () => ownTargetCleared(getSession(session.id) ?? session, employee, config);
@@ -30,8 +32,7 @@ export function ownTargetClearedCheck(input: OwnClearInput): () => boolean {
 
 /** Whether the wait should hand the turn back now, and why. */
 export function handBackDue(handBackAt: Date | undefined, ownCleared: () => boolean, nowMs: number = Date.now()): HandBackDue | undefined {
-  if (!handBackAt) return undefined;
-  if (nowMs >= handBackAt.getTime()) return "window";
+  if (handBackAt && nowMs >= handBackAt.getTime()) return "window";
   return ownCleared() ? "own-target-cleared" : undefined;
 }
 
@@ -39,10 +40,8 @@ export function handBackDue(handBackAt: Date | undefined, ownCleared: () => bool
 export function withOwnClearWake(
   watch: ((endMs: number) => number | undefined) | undefined,
   ownCleared: () => boolean,
-  handBackAt: Date | undefined,
   nowMs: () => number = Date.now,
-): ((endMs: number) => number | undefined) | undefined {
-  if (!handBackAt) return watch;
+): (endMs: number) => number | undefined {
   return (endMs) => {
     const watched = watch?.(endMs);
     if (!ownCleared()) return watched;
