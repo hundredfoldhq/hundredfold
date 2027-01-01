@@ -91,6 +91,11 @@ function revivePinned(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id !== ''))] : []
 }
 
+function revivePin(value: unknown): Pick<SplitLayout, 'callPin'> {
+  if (!isRecord(value) || typeof value.tabId !== 'string' || typeof value.added !== 'boolean') return {}
+  return { callPin: { tabId: value.tabId, added: value.added } }
+}
+
 export function restoreSplitLayout(raw: string | null): SplitLayout {
   if (!raw) return emptySplitLayout()
   try {
@@ -106,6 +111,7 @@ export function restoreSplitLayout(raw: string | null): SplitLayout {
         : [],
       // Ids the revived tree does not hold are dropped by normalizeLayout.
       pinned: revivePinned(parsed.pinned),
+      ...revivePin(parsed.callPin),
       // Never below what the tree already uses, or a new group could reuse a live id.
       nextId: Math.max(
         typeof parsed.nextId === 'number' && Number.isInteger(parsed.nextId) ? parsed.nextId : 1,
