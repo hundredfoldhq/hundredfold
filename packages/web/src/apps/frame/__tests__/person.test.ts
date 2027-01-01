@@ -4,20 +4,20 @@ import { claimKey, claimNavigation, claimOpen, resetPerson, watchPerson } from '
 /** A frame can focus itself. What counts is that the person gave it the focus. */
 let composer: HTMLTextAreaElement
 let frame: HTMLIFrameElement
-let under: boolean
 let person: ReturnType<typeof watchPerson>
 let grabbing: ReturnType<typeof vi.fn<() => void>>
+let refocus: ReturnType<typeof vi.fn<() => void>>
+let ask: ReturnType<typeof vi.fn<() => void>>
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   resetPerson()
   composer = document.body.appendChild(document.createElement('textarea'))
   frame = document.body.appendChild(document.createElement('iframe'))
-  under = false
-  const matches = frame.matches.bind(frame)
-  vi.spyOn(frame, 'matches').mockImplementation((selector) => (selector === ':hover' ? under : matches(selector)))
   grabbing = vi.fn<() => void>()
-  person = watchPerson(frame, grabbing)
+  refocus = vi.fn<() => void>()
+  ask = vi.fn<() => void>()
+  person = watchPerson(frame, { grabbing, refocus, ask })
   composer.focus()
 })
 
@@ -33,26 +33,86 @@ function takeFocus(): void {
   vi.runAllTimers()
 }
 
+/** As the person gives it, by a press: it is reported, and the focus comes with it. */
+function pressIn(): void {
+  person.press()
+  takeFocus()
+}
+
 describe('a frame taking the focus', () => {
-  it('hands it back when neither the pointer nor Tab gave it', () => {
+  it('hands it back when neither a press nor Tab gave it', () => {
     takeFocus()
     expect(document.activeElement).toBe(composer)
     expect(person.holds()).toBe(false)
   })
 
-  it('keeps it when the pointer is over the frame', () => {
-    under = true
+  it('hands it back with the pointer over the frame', () => {
+    const matches = frame.matches.bind(frame)
+    vi.spyOn(frame, 'matches').mockImplementation((selector) => selector === ':hover' || matches(selector))
     takeFocus()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('keeps it after a press in the frame, whichever is heard of first', () => {
+    pressIn()
     expect(document.activeElement).toBe(frame)
-    under = false
+    expect(person.holds()).toBe(true)
+    composer.focus()
+    HTMLElement.prototype.focus.call(frame)
+    person.press()
+    vi.runAllTimers()
     expect(person.holds()).toBe(true)
   })
 
-  it('keeps it when Tab moved it there', () => {
-    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+  it('is asked for it as soon as it says it has the keyboard, and soon if it never does', () => {
+    HTMLElement.prototype.focus.call(frame)
+    vi.advanceTimersByTime(1)
+    expect(document.activeElement).toBe(frame)
+    person.came()
+    expect(document.activeElement).toBe(composer)
+    HTMLElement.prototype.focus.call(frame)
+    vi.advanceTimersByTime(40)
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('is given none for a press long before, or before the person was back in the dashboard', () => {
+    person.press()
+    vi.advanceTimersByTime(1000)
+    takeFocus()
+    expect(document.activeElement).toBe(composer)
+    person.press()
+    composer.blur()
+    composer.focus()
+    takeFocus()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('keeps it when Tab moved it there, and not when Tab moved it in the dashboard', () => {
+    const tab = () => composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    tab()
     takeFocus()
     expect(document.activeElement).toBe(frame)
     expect(person.holds()).toBe(true)
+    const next = document.body.appendChild(document.createElement('input'))
+    composer.focus()
+    tab()
+    next.focus()
+    takeFocus()
+    expect(document.activeElement).toBe(next)
+  })
+
+  it('does not take a Tab that was used for something else for one that moved it', () => {
+    composer.addEventListener('keydown', (event) => event.preventDefault())
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    takeFocus()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('hears of Tab still once another frame is gone', () => {
+    watchPerson(document.body.appendChild(document.createElement('iframe')), { grabbing, refocus, ask }).dispose()
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    takeFocus()
+    expect(document.activeElement).toBe(frame)
   })
 
   it('does not take Ctrl+Tab, which a frame can have pressed, for Tab', () => {
@@ -62,9 +122,7 @@ describe('a frame taking the focus', () => {
   })
 
   it('counts as theirs no longer once they are back in the dashboard', () => {
-    under = true
-    takeFocus()
-    under = false
+    pressIn()
     composer.focus()
     vi.runAllTimers()
     takeFocus()
@@ -72,18 +130,14 @@ describe('a frame taking the focus', () => {
   })
 
   it('counts as theirs no longer after a press on something that takes no focus', () => {
-    under = true
-    takeFocus()
-    under = false
+    pressIn()
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
     vi.runAllTimers()
     expect(person.holds()).toBe(false)
   })
 
   it('stays theirs through a press that leaves the focus in the frame, and is not counted as taking it', () => {
-    under = true
-    takeFocus()
-    under = false
+    pressIn()
     composer.addEventListener('mousedown', (event) => event.preventDefault())
     composer.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
     vi.runAllTimers()
@@ -99,11 +153,12 @@ describe('a frame taking the focus', () => {
     vi.runAllTimers()
     expect(document.activeElement).toBe(frame)
     expect(person.holds()).toBe(true)
+    expect(refocus).toHaveBeenCalledTimes(1)
   })
 
   it('does not take one arriving a moment after Tab for Tab’s', () => {
     composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
-    vi.advanceTimersByTime(100)
+    vi.advanceTimersByTime(300)
     takeFocus()
     expect(document.activeElement).toBe(composer)
   })
@@ -133,58 +188,203 @@ describe('a frame taking the focus', () => {
   })
 })
 
-describe('a touch in the frame, which is not over it until it is a click', () => {
-  it('gives the app the focus it moved as the finger landed', () => {
+it('does not hear a late answer about a frame inside an app, which has been decided', () => {
+  takeFocus()
+  const next = document.body.appendChild(document.createElement('input'))
+  next.focus()
+  person.inner()
+  expect(ask).toHaveBeenCalled()
+  expect(document.activeElement).toBe(next)
+  expect(grabbing).not.toHaveBeenCalled()
+})
+
+describe('a press reported after the focus it moved', () => {
+  it('gives the app the focus it was refused', () => {
     takeFocus()
     expect(document.activeElement).toBe(composer)
-    under = true
-    expect(person.pressed()).toBe(true)
+    person.press()
     expect(document.activeElement).toBe(frame)
     expect(person.holds()).toBe(true)
+    expect(refocus).toHaveBeenCalledTimes(1)
   })
 
   it('does not give it one it took at another time, or did not take', () => {
-    expect(person.pressed()).toBe(false)
+    person.press()
     expect(document.activeElement).toBe(composer)
+    vi.advanceTimersByTime(1000)
     takeFocus()
     vi.advanceTimersByTime(1000)
-    person.pressed()
+    person.press()
     expect(document.activeElement).toBe(composer)
   })
 
-  it('never stops the app for it, whether it taps or drags', () => {
-    for (let i = 0; i < 20; i += 1) takeFocus()
+  it('does not give it one the person has since gone back from', () => {
+    takeFocus()
+    composer.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    vi.advanceTimersByTime(300)
+    person.press()
     expect(document.activeElement).toBe(composer)
-    under = true
-    person.pressed()
-    under = false
-    composer.focus()
-    for (let i = 0; i < 20; i += 1) takeFocus()
-    person.pressed()
-    composer.focus()
+  })
+
+  it('counts as the person using the app, with the focus on its way', () => {
+    person.press()
+    expect(person.holds()).toBe(true)
+    composer.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    vi.runAllTimers()
+    expect(person.holds()).toBe(false)
+  })
+
+  it('never stops the app for it', () => {
     composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
     for (let i = 0; i < 6; i += 1) {
       takeFocus()
-      person.pressed()
+      person.press()
       composer.focus()
     }
     expect(grabbing).not.toHaveBeenCalled()
   })
 })
 
-describe('a press the frame reports', () => {
-  it('is believed only under the pointer', () => {
-    expect(person.under()).toBe(false)
-    under = true
-    expect(person.under()).toBe(true)
+describe('the keyboard going from one app to another', () => {
+  let other: HTMLIFrameElement
+  let second: ReturnType<typeof watchPerson>
+  const stopped = vi.fn()
+  const askOther = vi.fn()
+
+  beforeEach(() => {
+    stopped.mockClear()
+    askOther.mockClear()
+    for (const each of [frame, document.body.appendChild(document.createElement('iframe'))]) each.setAttribute('data-app-frame', '')
+    other = document.body.lastElementChild as HTMLIFrameElement
+    second = watchPerson(other, { grabbing: stopped, refocus: vi.fn(), ask: askOther })
+    pressIn()
+    person.came()
+  })
+  afterEach(() => second.dispose())
+
+  /** The other has it, and each says so. In WebKit the document goes on naming the first. */
+  function goes(how: 'left' | 'tabbed' = 'left', named = true): void {
+    if (named) HTMLElement.prototype.focus.call(other)
+    second.came()
+    person[how]()
+    vi.runAllTimers()
+  }
+
+  it.each([['as the document says', true], ['in WebKit', false]])('goes back when the other took it, %s, and that one is stopped for the third', (_where, named) => {
+    for (const times of [0, 0, 1]) {
+      goes('left', named)
+      expect(document.activeElement).toBe(frame)
+      expect(person.holds()).toBe(true)
+      expect(stopped).toHaveBeenCalledTimes(times)
+      second.left()
+      person.came()
+    }
+    expect(refocus).toHaveBeenCalledTimes(3)
+    expect(grabbing).not.toHaveBeenCalled()
   })
 
-  it('leaves the frame nothing once the pointer has gone', () => {
-    under = true
-    person.under()
-    under = false
-    takeFocus()
+  it('stays with the other after a press in it, or Tab', () => {
+    second.press()
+    goes()
+    expect(second.holds()).toBe(true)
+    HTMLElement.prototype.focus.call(frame)
+    person.came()
+    second.tabbed()
+    vi.runAllTimers()
+    expect(person.holds()).toBe(true)
+  })
+
+  it('goes to none by the Tab it says it was left by, when a press in another moved it, or back to the same one', () => {
+    second.press()
+    person.tabbed()
+    HTMLElement.prototype.focus.call(other)
+    second.came()
+    expect(second.holds()).toBe(true)
+    second.tabbed()
+    second.came()
+    HTMLElement.prototype.focus.call(composer)
+    vi.runAllTimers()
+    HTMLElement.prototype.focus.call(other)
+    vi.runAllTimers()
     expect(document.activeElement).toBe(composer)
+  })
+
+  it.each([['before', true], ['after', false]])('goes to the one pressed in, when the other had it back %s the press was heard of', (_when, back) => {
+    vi.advanceTimersByTime(1000)
+    const again = () => {
+      person.left()
+      person.came()
+    }
+    if (back) again()
+    second.press()
+    if (!back) again()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(other)
+    expect(second.holds()).toBe(true)
+    expect(person.holds()).toBe(false)
+  })
+
+  it('goes where the dashboard gives it, just after a press in another too, and that is not undone', () => {
+    person.left()
+    second.press()
+    HTMLElement.prototype.focus.call(other)
+    second.came()
+    vi.runAllTimers()
+    expect(second.holds()).toBe(true)
+    frame.focus()
+    second.left()
+    person.came()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(frame)
+    expect(person.holds()).toBe(true)
+    expect(second.holds()).toBe(false)
+  })
+
+  it('goes on by Tab from an app that was not the last pressed in', () => {
+    second.press()
+    goes()
+    second.tabbed()
+    HTMLElement.prototype.focus.call(frame)
+    person.came()
+    vi.advanceTimersByTime(1000)
+    person.tabbed()
+    HTMLElement.prototype.focus.call(other)
+    second.came()
+    vi.runAllTimers()
+    expect(second.holds()).toBe(true)
+  })
+
+  it('has every other app asked when it goes unsaid, and comes back from a frame inside one', () => {
+    for (const each of [ask, askOther]) each.mockClear()
+    person.left()
+    expect(ask).not.toHaveBeenCalled()
+    expect(askOther).toHaveBeenCalledTimes(1)
+    second.inner()
+    expect(refocus).toHaveBeenCalledTimes(1)
+    second.inner()
+    expect(refocus).toHaveBeenCalledTimes(1)
+    for (const times of [0, 1]) {
+      person.left()
+      second.inner()
+      expect(stopped).toHaveBeenCalledTimes(times)
+    }
+  })
+
+  it('does not soon stop an app for a frame inside it that the person may have pressed in', () => {
+    for (let i = 0; i < 20; i += 1) {
+      person.left()
+      second.innerUsed()
+    }
+    expect(stopped).not.toHaveBeenCalled()
+    person.left()
+    second.innerUsed()
+    expect(stopped).toHaveBeenCalledTimes(1)
+  })
+
+  it('is nobody’s to answer for when it goes to another window', () => {
+    person.left()
+    vi.runAllTimers()
+    expect(person.holds()).toBe(true)
   })
 })
 
