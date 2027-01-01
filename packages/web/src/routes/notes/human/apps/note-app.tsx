@@ -93,6 +93,9 @@ interface RunningProps extends ShownApp {
   visit: ReturnType<typeof useVisit>
 }
 
+/** A press in an app closes an open menu and puts the note's pane in front. It is raised round the editor, which would take it for its own. */
+const pressedIn = (element: HTMLElement) => element.closest("[data-note-body]")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))
+
 /** An app that can be drawn: running, or waiting to be started. */
 function Running({ element, actions, place, row, inUse, name, visit }: RunningProps) {
   const waits = place.path !== "/" && !visit.started
@@ -100,7 +103,7 @@ function Running({ element, actions, place, row, inUse, name, visit }: RunningPr
   const start = () => visit.change({ started: true, stopped: null })
   const guest: FrameGuest = {
     moved: (at) => visit.change({ at }),
-    pressed: () => {},
+    pressed: () => void pressedIn(element),
     using: actions.using,
     left: actions.leave,
     stopped: (stopped) => visit.change({ stopped }),

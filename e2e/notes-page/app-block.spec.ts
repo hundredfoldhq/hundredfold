@@ -233,6 +233,21 @@ test('Move up and Move down in its menu move it a block at a time, each one step
   await context.close()
 })
 
+test('a press in an app closes an open menu, and the note has no keys', async ({ browser }) => {
+  const { context, page, block, app, field, doc } = await noteWithApp(browser)
+  await block.getByRole('button', { name: 'More for Seed box' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Small' })).toBeVisible()
+  const before = doc()
+  await app.getByText('At /').click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await field.click()
+  await page.keyboard.type('a')
+  await page.keyboard.press('Control+b')
+  await expect(field).toHaveValue('a')
+  expect(doc()).toBe(before)
+  await context.close()
+})
+
 test('what is chosen in its menu can be undone by the keyboard at once', async ({ browser }) => {
   const { context, page, gateway, block, field, id } = await noteWithApp(browser)
   const choose = async (name: string) => {
