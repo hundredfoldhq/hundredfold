@@ -1,4 +1,5 @@
-import ReactMarkdown, { type Options } from "react-markdown";
+import { useMemo } from "react";
+import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 // PrismAsyncLight ships NO grammars by default (the full `Prism` build bundles
 // ~200, ~250KB gzip). We register only the languages the app's file/markdown
@@ -61,6 +62,222 @@ function headingTags(underPageTitle: boolean | undefined) {
   return underPageTitle ? (["h2", "h3", "h4", "h5", "h6"] as const) : (["h1", "h2", "h3", "h4", "h5"] as const);
 }
 
+interface DocumentLook {
+  compact: boolean;
+  isDark: boolean;
+  fileLinks: boolean;
+  underPageTitle: boolean | undefined;
+}
+
+/** How each element of a document is drawn. React takes a component it has not seen for another element and builds everything
+ *  under it anew, so these are made once per look and never while rendering (see `components` in MarkdownView). */
+function documentComponents({ compact, isDark, fileLinks, underPageTitle }: DocumentLook): Components {
+  const [H1, H2, H3, H4, H5] = headingTags(underPageTitle);
+  const codeTheme = isDark ? oneDark : oneLight;
+  return {
+    h1: ({ children }) => (
+      <H1
+        className={
+          compact
+            ? "mb-[var(--space-2)] mt-[var(--space-3)] text-title3 font-[var(--weight-bold)]"
+            : "text-title1 font-[var(--weight-bold)] mt-[var(--space-6)] mb-[var(--space-3)]"
+        }
+        style={{ color: "var(--text-primary)" }}
+      >
+        {children}
+      </H1>
+    ),
+    h2: ({ children, id, className }) => className === "sr-only" ? (
+      // GFM's own "Footnotes" label: announced, never drawn.
+      <H2 id={id} className="sr-only">{children}</H2>
+    ) : (
+      <H2
+        className={
+          compact
+            ? "mb-[var(--space-2)] mt-[var(--space-3)] text-headline font-[var(--weight-semibold)]"
+            : "text-title2 font-[var(--weight-semibold)] mt-[var(--space-6)] mb-[var(--space-2)] pb-[var(--space-1)]"
+        }
+        style={
+          compact
+            ? { color: "var(--text-primary)" }
+            : {
+                color: "var(--text-primary)",
+                borderBottom: "1px solid var(--separator)",
+              }
+        }
+      >
+        {children}
+      </H2>
+    ),
+    h3: ({ children }) => (
+      <H3
+        className={
+          compact
+            ? "mb-[var(--space-1)] mt-[var(--space-3)] text-subheadline font-[var(--weight-semibold)]"
+            : "text-title3 font-[var(--weight-semibold)] mt-[var(--space-5)] mb-[var(--space-2)]"
+        }
+        style={{ color: "var(--text-primary)" }}
+      >
+        {children}
+      </H3>
+    ),
+    h4: ({ children }) => (
+      <H4
+        className={
+          compact
+            ? "mb-[var(--space-1)] mt-[var(--space-2)] text-footnote font-[var(--weight-semibold)]"
+            : "text-subheadline font-[var(--weight-semibold)] mt-[var(--space-4)] mb-[var(--space-1)]"
+        }
+        style={{ color: "var(--text-primary)" }}
+      >
+        {children}
+      </H4>
+    ),
+    h5: ({ children }) => <H5>{children}</H5>,
+    p: ({ children }) => (
+      <p className={compact ? "mb-[var(--space-2)] last:mb-0" : "mb-[var(--space-4)]"}>{children}</p>
+    ),
+    a: ({ children, href }) => (fileLinks && href ? renderFileTargetLink(href, children) : null) ?? (href ? (
+      <InAppLink href={href} rel="noreferrer" style={{ color: "var(--accent)" }} className="underline">
+        {children}
+      </InAppLink>
+    ) : (
+      <a style={{ color: "var(--accent)" }} className="underline">{children}</a>
+    )),
+    ul: ({ children }) => (
+      <ul
+        className={
+          compact
+            ? "mb-[var(--space-2)] ml-[var(--space-5)] list-disc space-y-[var(--space-1)] last:mb-0"
+            : "list-disc ml-[var(--space-6)] mb-[var(--space-4)] space-y-[var(--space-1)]"
+        }
+      >
+        {children}
+      </ul>
+    ),
+    ol: ({ children, start }) => (
+      <ol
+        start={start}
+        className={
+          compact
+            ? "mb-[var(--space-2)] ml-[var(--space-5)] list-decimal space-y-[var(--space-1)] last:mb-0"
+            : "list-decimal ml-[var(--space-6)] mb-[var(--space-4)] space-y-[var(--space-1)]"
+        }
+      >
+        {children}
+      </ol>
+    ),
+    blockquote: ({ children }) => (
+      <blockquote
+        className={compact ? "my-[var(--space-2)] pl-[var(--space-3)]" : "pl-[var(--space-4)] my-[var(--space-4)]"}
+        style={{
+          borderLeft: "3px solid var(--separator)",
+          color: "var(--text-tertiary)",
+        }}
+      >
+        {children}
+      </blockquote>
+    ),
+    strong: ({ children }) => (
+      <strong
+        className="font-[var(--weight-semibold)]"
+        style={{ color: "var(--text-primary)" }}
+      >
+        {children}
+      </strong>
+    ),
+    table: ({ children }) => (
+      <div className={compact ? "mb-[var(--space-2)] overflow-x-auto" : "overflow-x-auto mb-[var(--space-4)]"}>
+        <table
+          className="border-collapse w-full text-subheadline"
+          style={{ border: "1px solid var(--separator)" }}
+        >
+          {children}
+        </table>
+      </div>
+    ),
+    th: ({ children }) => (
+      <th
+        className="text-left px-[var(--space-3)] py-[var(--space-2)] font-[var(--weight-semibold)]"
+        style={{
+          border: "1px solid var(--separator)",
+          color: "var(--text-primary)",
+          background: "var(--fill-tertiary)",
+        }}
+      >
+        {children}
+      </th>
+    ),
+    td: ({ children }) => (
+      <td
+        className="px-[var(--space-3)] py-[var(--space-2)]"
+        style={{ border: "1px solid var(--separator)" }}
+      >
+        {children}
+      </td>
+    ),
+    hr: () => (
+      <hr
+        className={compact ? "my-[var(--space-3)]" : "my-[var(--space-6)]"}
+        style={{ border: 0, borderTop: "1px solid var(--separator)" }}
+      />
+    ),
+    pre: ({ children }) => <>{children}</>,
+    code(props) {
+      const { children, className, node, ...rest } = props as {
+        children?: React.ReactNode;
+        className?: string;
+        node?: unknown;
+        inline?: boolean;
+      };
+      const match = /language-(\w+)/.exec(className ?? "");
+      const source = String(children ?? "");
+      const text = source.replace(/\n$/, "");
+      // Inline code (no language class and no newline) → styled <code>.
+      const isInline = !match && !source.includes("\n");
+      if (isInline) {
+        return (
+          <code
+            style={{
+              background: "var(--fill-secondary)",
+              color: "var(--accent)",
+              padding: "2px 6px",
+              borderRadius: "6px",
+              fontSize: "var(--text-footnote)",
+              fontFamily: "var(--font-mono)",
+            }}
+            {...rest}
+          >
+            {children}
+          </code>
+        );
+      }
+      return (
+        <CodeBlockChrome
+          code={text}
+          language={match ? match[1] : "text"}
+          className={compact ? "mb-[var(--space-2)]" : "mb-[var(--space-4)]"}
+        >
+          <SyntaxHighlighter
+            language={match ? match[1] : "text"}
+            style={codeTheme}
+            customStyle={{
+              margin: 0,
+              maxWidth: "100%",
+              fontSize: "var(--text-footnote)",
+              fontFamily: "var(--font-mono)",
+            }}
+            codeTagProps={{ style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }}
+            wrapLongLines
+          >
+            {text}
+          </SyntaxHighlighter>
+        </CodeBlockChrome>
+      );
+    },
+  };
+}
+
 /** GitHub-flavored markdown rendering with highlighted fenced code blocks.
  *  Shared by the file viewer and the skills pages so documents read the same
  *  everywhere. */
@@ -97,10 +314,13 @@ export function MarkdownView({
   /** For a document on a page that has its own level-1 heading: each of the document's headings is announced one level down and looks the same. */
   underPageTitle?: boolean;
 }) {
-  const [H1, H2, H3, H4, H5] = headingTags(underPageTitle);
   const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans, sessionTags ? content : undefined);
-  const codeTheme = isDark ? oneDark : oneLight;
   const compact = density === "compact";
+  // Kept from render to render: with new components each time, every render of a page would take its paragraphs out of the
+  // document and put new ones in, losing a selection in them and, in WebKit, the scroll offset of the page around them.
+  // Apart from the mentions, whose components change with the roster: that redraws the chips and leaves the text alone.
+  const drawn = useMemo(() => documentComponents({ compact, isDark, fileLinks, underPageTitle }), [compact, isDark, fileLinks, underPageTitle]);
+  const components = useMemo(() => ({ ...mentionComponents, ...drawn }), [mentionComponents, drawn]);
   return (
     // `relative` holds the screen-reader-only footnotes label, which is positioned absolutely, inside the document:
     // going to it then scrolls whatever scrolls the document, not a clipping frame further out.
@@ -114,209 +334,7 @@ export function MarkdownView({
       <ReactMarkdown
         remarkPlugins={[sessionTags ? [remarkGfm, { singleTilde: false }] : remarkGfm, ...(extraRemarkPlugins ?? [])]}
         rehypePlugins={rehypePlugins}
-        components={{
-          ...mentionComponents,
-          h1: ({ children }) => (
-            <H1
-              className={
-                compact
-                  ? "mb-[var(--space-2)] mt-[var(--space-3)] text-title3 font-[var(--weight-bold)]"
-                  : "text-title1 font-[var(--weight-bold)] mt-[var(--space-6)] mb-[var(--space-3)]"
-              }
-              style={{ color: "var(--text-primary)" }}
-            >
-              {children}
-            </H1>
-          ),
-          h2: ({ children, id, className }) => className === "sr-only" ? (
-            // GFM's own "Footnotes" label: announced, never drawn.
-            <H2 id={id} className="sr-only">{children}</H2>
-          ) : (
-            <H2
-              className={
-                compact
-                  ? "mb-[var(--space-2)] mt-[var(--space-3)] text-headline font-[var(--weight-semibold)]"
-                  : "text-title2 font-[var(--weight-semibold)] mt-[var(--space-6)] mb-[var(--space-2)] pb-[var(--space-1)]"
-              }
-              style={
-                compact
-                  ? { color: "var(--text-primary)" }
-                  : {
-                      color: "var(--text-primary)",
-                      borderBottom: "1px solid var(--separator)",
-                    }
-              }
-            >
-              {children}
-            </H2>
-          ),
-          h3: ({ children }) => (
-            <H3
-              className={
-                compact
-                  ? "mb-[var(--space-1)] mt-[var(--space-3)] text-subheadline font-[var(--weight-semibold)]"
-                  : "text-title3 font-[var(--weight-semibold)] mt-[var(--space-5)] mb-[var(--space-2)]"
-              }
-              style={{ color: "var(--text-primary)" }}
-            >
-              {children}
-            </H3>
-          ),
-          h4: ({ children }) => (
-            <H4
-              className={
-                compact
-                  ? "mb-[var(--space-1)] mt-[var(--space-2)] text-footnote font-[var(--weight-semibold)]"
-                  : "text-subheadline font-[var(--weight-semibold)] mt-[var(--space-4)] mb-[var(--space-1)]"
-              }
-              style={{ color: "var(--text-primary)" }}
-            >
-              {children}
-            </H4>
-          ),
-          h5: ({ children }) => <H5>{children}</H5>,
-          p: ({ children }) => (
-            <p className={compact ? "mb-[var(--space-2)] last:mb-0" : "mb-[var(--space-4)]"}>{children}</p>
-          ),
-          a: ({ children, href }) => (fileLinks && href ? renderFileTargetLink(href, children) : null) ?? (href ? (
-            <InAppLink href={href} rel="noreferrer" style={{ color: "var(--accent)" }} className="underline">
-              {children}
-            </InAppLink>
-          ) : (
-            <a style={{ color: "var(--accent)" }} className="underline">{children}</a>
-          )),
-          ul: ({ children }) => (
-            <ul
-              className={
-                compact
-                  ? "mb-[var(--space-2)] ml-[var(--space-5)] list-disc space-y-[var(--space-1)] last:mb-0"
-                  : "list-disc ml-[var(--space-6)] mb-[var(--space-4)] space-y-[var(--space-1)]"
-              }
-            >
-              {children}
-            </ul>
-          ),
-          ol: ({ children, start }) => (
-            <ol
-              start={start}
-              className={
-                compact
-                  ? "mb-[var(--space-2)] ml-[var(--space-5)] list-decimal space-y-[var(--space-1)] last:mb-0"
-                  : "list-decimal ml-[var(--space-6)] mb-[var(--space-4)] space-y-[var(--space-1)]"
-              }
-            >
-              {children}
-            </ol>
-          ),
-          blockquote: ({ children }) => (
-            <blockquote
-              className={compact ? "my-[var(--space-2)] pl-[var(--space-3)]" : "pl-[var(--space-4)] my-[var(--space-4)]"}
-              style={{
-                borderLeft: "3px solid var(--separator)",
-                color: "var(--text-tertiary)",
-              }}
-            >
-              {children}
-            </blockquote>
-          ),
-          strong: ({ children }) => (
-            <strong
-              className="font-[var(--weight-semibold)]"
-              style={{ color: "var(--text-primary)" }}
-            >
-              {children}
-            </strong>
-          ),
-          table: ({ children }) => (
-            <div className={compact ? "mb-[var(--space-2)] overflow-x-auto" : "overflow-x-auto mb-[var(--space-4)]"}>
-              <table
-                className="border-collapse w-full text-subheadline"
-                style={{ border: "1px solid var(--separator)" }}
-              >
-                {children}
-              </table>
-            </div>
-          ),
-          th: ({ children }) => (
-            <th
-              className="text-left px-[var(--space-3)] py-[var(--space-2)] font-[var(--weight-semibold)]"
-              style={{
-                border: "1px solid var(--separator)",
-                color: "var(--text-primary)",
-                background: "var(--fill-tertiary)",
-              }}
-            >
-              {children}
-            </th>
-          ),
-          td: ({ children }) => (
-            <td
-              className="px-[var(--space-3)] py-[var(--space-2)]"
-              style={{ border: "1px solid var(--separator)" }}
-            >
-              {children}
-            </td>
-          ),
-          hr: () => (
-            <hr
-              className={compact ? "my-[var(--space-3)]" : "my-[var(--space-6)]"}
-              style={{ border: 0, borderTop: "1px solid var(--separator)" }}
-            />
-          ),
-          pre: ({ children }) => <>{children}</>,
-          code(props) {
-            const { children, className, node, ...rest } = props as {
-              children?: React.ReactNode;
-              className?: string;
-              node?: unknown;
-              inline?: boolean;
-            };
-            const match = /language-(\w+)/.exec(className ?? "");
-            const source = String(children ?? "");
-            const text = source.replace(/\n$/, "");
-            // Inline code (no language class and no newline) → styled <code>.
-            const isInline = !match && !source.includes("\n");
-            if (isInline) {
-              return (
-                <code
-                  style={{
-                    background: "var(--fill-secondary)",
-                    color: "var(--accent)",
-                    padding: "2px 6px",
-                    borderRadius: "6px",
-                    fontSize: "var(--text-footnote)",
-                    fontFamily: "var(--font-mono)",
-                  }}
-                  {...rest}
-                >
-                  {children}
-                </code>
-              );
-            }
-            return (
-              <CodeBlockChrome
-                code={text}
-                language={match ? match[1] : "text"}
-                className={compact ? "mb-[var(--space-2)]" : "mb-[var(--space-4)]"}
-              >
-                <SyntaxHighlighter
-                  language={match ? match[1] : "text"}
-                  style={codeTheme}
-                  customStyle={{
-                    margin: 0,
-                    maxWidth: "100%",
-                    fontSize: "var(--text-footnote)",
-                    fontFamily: "var(--font-mono)",
-                  }}
-                  codeTagProps={{ style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }}
-                  wrapLongLines
-                >
-                  {text}
-                </SyntaxHighlighter>
-              </CodeBlockChrome>
-            );
-          },
-        }}
+        components={components}
       >
         {content}
       </ReactMarkdown>

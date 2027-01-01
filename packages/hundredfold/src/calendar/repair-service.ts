@@ -118,7 +118,7 @@ export class CalendarRepair {
 
   /** A change to a calendar's rows: that one is repaired, and with a Todo or a repeat, the calendars of what waits for it. */
   private calendarChanged(set: CommittedSet): void {
-    // The placer's own writes leave nothing to repair.
+    // The placer's own writes ask for no repair. Another may still move work (plan §2, Placing again): the next change or sweep does.
     if (set.source === "placer") return;
     const cause = causeOfSet(set);
     this.request(set.owner, cause);

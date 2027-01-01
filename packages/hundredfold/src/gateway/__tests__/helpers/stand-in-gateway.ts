@@ -8,6 +8,7 @@ import { envName, setEnv } from "../../../shared/codename-env.js";
 import { resolveHomeIdentity } from "../../../shared/home.js";
 
 const IDLE = "setInterval(() => {}, 1000);";
+const LISTENING = 'require("node:net").createServer().listen(0, "127.0.0.1", function () { console.log(this.address().port); });';
 const children: ChildProcess[] = [];
 
 async function start(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
@@ -17,9 +18,9 @@ async function start(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
   return child.pid!;
 }
 
-function scriptNamed(name: string): string {
+function scriptNamed(name: string, code = IDLE): string {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "stand-in-")), name);
-  fs.writeFileSync(file, IDLE);
+  fs.writeFileSync(file, code);
   return file;
 }
 
@@ -46,13 +47,29 @@ export function startStandInForwarder(): Promise<number> {
   return start([scriptNamed("legacy-forwarder.js"), "start"], { PATH: process.env.PATH ?? "" });
 }
 
-/** The daemon an older build started from inside a session of `sessionHome`: it sets its own names and inherits the current ones. */
+/** The environment an older build's daemon has when started from inside a session of `sessionHome`: its own names, and the current ones inherited. */
+export function olderDaemonEnv(home: string, sessionHome: string): NodeJS.ProcessEnv {
+  return {
+    [envName("HOME")]: sessionHome,
+    [envName("HOME_IDENTITY")]: resolveHomeIdentity(sessionHome),
+    [envName("HOME", LEGACY_NAMES)]: home,
+  };
+}
+
 export function startStandInOlderDaemon(home: string, sessionHome: string): Promise<number> {
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "" };
-  env[envName("HOME")] = sessionHome;
-  env[envName("HOME_IDENTITY")] = resolveHomeIdentity(sessionHome);
-  env[envName("HOME", LEGACY_NAMES)] = home;
-  return start([scriptNamed("daemon-entry.js")], env);
+  return start([scriptNamed("daemon-entry.js")], { PATH: process.env.PATH ?? "", ...olderDaemonEnv(home, sessionHome) });
+}
+
+async function listening(args: string[], env: NodeJS.ProcessEnv): Promise<{ pid: number; port: number }> {
+  const child = spawn(process.execPath, args, { env: { PATH: process.env.PATH ?? "", ...env }, stdio: ["ignore", "pipe", "ignore"] });
+  children.push(child);
+  const [printed] = await once(child.stdout, "data");
+  return { pid: child.pid!, port: Number(String(printed)) };
+}
+
+/** A gateway that listens, on a port of its own: a detached daemon, or a foreground `start`. `env` is all it has beside PATH. */
+export function startListeningGateway(shape: "daemon" | "foreground", env: NodeJS.ProcessEnv = {}): Promise<{ pid: number; port: number }> {
+  return listening(shape === "daemon" ? [scriptNamed("daemon-entry.js", LISTENING)] : [scriptNamed("hundredfold.js", LISTENING), "start"], env);
 }
 
 /** A child that has ended under a parent that never collects it. */
@@ -66,12 +83,8 @@ export async function startZombie(): Promise<number> {
 }
 
 /** A live process that listens on a port of its own and whose command says nothing of a gateway. */
-export async function startListener(): Promise<{ pid: number; port: number }> {
-  const code = 'require("node:net").createServer().listen(0, "127.0.0.1", function () { console.log(this.address().port); });';
-  const child = spawn(process.execPath, ["-e", code], { env: { PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "ignore"] });
-  children.push(child);
-  const [printed] = await once(child.stdout, "data");
-  return { pid: child.pid!, port: Number(String(printed)) };
+export function startListener(env: NodeJS.ProcessEnv = {}): Promise<{ pid: number; port: number }> {
+  return listening(["-e", LISTENING], env);
 }
 
 /** A live process that is no gateway: what holds a dead gateway's number after a reboot. */

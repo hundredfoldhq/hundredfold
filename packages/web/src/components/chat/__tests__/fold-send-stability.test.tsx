@@ -104,6 +104,7 @@ describe('a send never moves what the reader can see', () => {
     // The transcript opens pinned to the bottom; the reader then scrolls up to
     // where the test wants them, which is what disengages auto-follow.
     settle(frames)
+    act(() => { state.top = CONTENT_H - VIEWPORT_H; fireEvent.scroll(scroller) })
     act(() => {
       fireEvent.wheel(scroller, { deltaY: -100 })
       state.top = scrollTop

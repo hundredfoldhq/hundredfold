@@ -666,6 +666,20 @@ describe("private boards (FR-073)", () => {
     expect(reply.rejected).toEqual([expect.objectContaining({ rule: "FR-020" })]);
   });
 
+  it.each([
+    ["the Todo a change is for", (secret: string) => [{ op: "estimate", todoId: secret, estimateMin: 30, why: "x" }]],
+    ["a change's reason", (secret: string, open: string) => [{ op: "estimate", todoId: open, estimateMin: 30, why: secret }]],
+  ] as const)("does not name the board in a submit reply that repeats %s", async (_what, changes) => {
+    const open = await placedTodo("open work");
+    const secret = await hiddenTodo();
+    const run = await fireRun(h);
+    await contextOf(run.sessionId);
+    const reply = await submitAs(run.sessionId, report(changes(secret, open)));
+    expect(JSON.stringify(reply)).toContain(secret);
+    expect(reply).not.toHaveProperty("privateNotice");
+    expect(JSON.stringify(reply)).not.toContain("home");
+  });
+
   const marks = (sessionId: string) =>
     h.db.prepare("SELECT department FROM session_private_marks WHERE session_id = ? ORDER BY department").pluck().all(sessionId);
 
@@ -879,25 +893,6 @@ describe("private boards (FR-073)", () => {
     await check("twice");
   });
 
-  it("gives a run's reason in the history of a Todo whatever private boards the run was shown", async () => {
-    const [plain, open] = [await placedTodo("plain guess", {}), await placedTodo("open guess", {})];
-    const historyOf = async (id: string) => JSON.stringify(await expectStatus(call("GET", `/api/work-items/${id}`), 200));
-    const estimate = async (todoId: string, why: string) => {
-      const run = await fireRun(h);
-      await contextOf(run.sessionId);
-      await submitAs(run.sessionId, report([{ op: "estimate", todoId, estimateMin: 90, why }]));
-    };
-    // Shown nothing private, a run says why in the history as it wrote it.
-    await estimate(plain, "Looks bigger");
-    expect(await historyOf(plain)).toContain("Looks bigger");
-    await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
-    makePrivate(h.db, "home", { personalOwner: "@operator" });
-    await estimate(open, "Smaller than the zebrafish plan");
-    // Having been shown something private limits no write: the history says what the run said, as it did before.
-    expect(await historyOf(open)).toContain("Smaller than the zebrafish plan");
-    expect((await readRuns())[0]!.changes[0]!.why).toBe("Smaller than the zebrafish plan");
-  });
-
   it("gives a member's run the titles their own boards give them, and no other", async () => {
     const { createUser } = await import("../../accounts/users.js");
     const { upsertGrant } = await import("../../accounts/board-members.js");
@@ -921,6 +916,28 @@ describe("private boards (FR-073)", () => {
     const told = await contextOf(run.sessionId);
     expect(told.todos.map((entry: { todoId: string }) => entry.todoId)).toEqual([held]);
     expect(JSON.stringify(told)).not.toContain("zebrafish");
+  });
+
+  it("does not name a board a member is off in their run's submit reply", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { updateOwnerSettings } = await import("../store.js");
+    const member = createUser(h.db, { email: "kit@example.test", displayName: "Kit", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    upsertGrant(h.db, { userId: member.id, department: "platform", role: "collaborator", grantedBy: "@operator" });
+    const owner = `user:${member.id}`;
+    updateOwnerSettings(h.db, owner, { enabled: true }, h.context.getConfig());
+    const mine = await placedTodo("open work", { estimateMin: 60 }, { department: "platform" });
+    const { version } = (await expectStatus(call("GET", `/api/work-items/${mine}`), 200)).workItem;
+    await expectStatus(call("PATCH", `/api/work-items/${mine}`, { humanAssignee: owner, expectedVersion: version }), 200);
+    await settle();
+    const secret = await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
+    makePrivate(h.db, "home", { personalOwner: "user:someone", changedBy: "user:someone" });
+    const run = await fireRun(h, owner);
+    await contextOf(run.sessionId);
+    const reply = await submitAs(run.sessionId, report([{ op: "estimate", todoId: secret, estimateMin: 30, why: "x" }]));
+    expect(JSON.stringify(reply)).toContain(secret);
+    expect(reply).not.toHaveProperty("privateNotice");
+    expect(JSON.stringify(reply)).not.toContain("home");
   });
 
   it.each([

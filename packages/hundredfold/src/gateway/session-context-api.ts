@@ -179,7 +179,8 @@ function refusalResponse(res: ServerResponse, availability: CompactRefused): voi
 }
 
 /** Who may compact a session: the operator, or an agent that spawned it or
- *  delegated to it, as for `POST /api/sessions/:id/stop`. */
+ *  delegated to it. To an agent, a chat it may not write into is missing before
+ *  this is asked, which `/stop` alone does not do (private-session-gate.ts). */
 const callerMayCompact = (res: ServerResponse, session: Session, caller: CallerIdentity): boolean =>
   callerMayActOnSession(res, session, caller, {
     verb: "compact",

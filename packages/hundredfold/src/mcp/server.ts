@@ -19,6 +19,8 @@ import { buildConnectorTools } from "./connector-tools.js";
 import { buildHeartbeatTools } from "./heartbeat-tools.js";
 import { buildVoiceTools } from "./voice-tools.js";
 import { buildCalendarTools } from "./calendar-tools.js";
+import { buildMemoryTools } from "./memory-tools.js";
+import { MEMORY_TOOL_ENV, memoryConfigured } from "../shared/memory-config.js";
 import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
 import { toolsFor } from "./toolsets.js";
@@ -110,7 +112,8 @@ export { runWithPrivateNotice } from "./private-notice.js";
  * company-reference search, scoped knowledge, Notes, cost reads,
  * cron reads, the delegation transaction, Todos/work-items, managed
  * files, connectors, session-armed heartbeats, hanging up a voice call, and the
- * calendar unless `calendar.enabled` is false (`calendarEnabled`, which a caller passes; left out, the belt has none).
+ * calendar unless `calendar.enabled` is false (`calendarEnabled`, which a caller passes; left out, the belt has none),
+ * and `memory` while `memory.enabled` is true (`memoryEnabled`, the same way).
  * Growth discipline: the belt budget lives in the GRS-017 design §7 and the
  * GRS-020 design §4 (net context diet positive — measured in
  * mcp/__tests__/context-diet.test.ts and knowledge-diet.test.ts); at this
@@ -118,7 +121,9 @@ export { runWithPrivateNotice } from "./private-notice.js";
  * revisit the SDK question only if a future group needs capabilities beyond
  * tools/list + tools/call (resources, prompts, progress).
  */
-export function buildTools(opts?: { notesEnabled?: boolean; calendarEnabled?: boolean; knowledge?: KnowledgeSearchWording }): HundredfoldMcpTool[] {
+export function buildTools(
+  opts?: { notesEnabled?: boolean; calendarEnabled?: boolean; memoryEnabled?: boolean; knowledge?: KnowledgeSearchWording },
+): HundredfoldMcpTool[] {
   const notesEnabled = opts?.notesEnabled ?? true;
   return [
     ...buildOrgTools(),
@@ -136,6 +141,7 @@ export function buildTools(opts?: { notesEnabled?: boolean; calendarEnabled?: bo
     ...buildVoiceTools(),
     ...buildDecisionTools(),
     ...(opts?.calendarEnabled === true ? buildCalendarTools() : []),
+    ...(opts?.memoryEnabled === true ? buildMemoryTools() : []),
   ];
 }
 
@@ -152,6 +158,20 @@ export function notesEnabledFromConfig(): boolean {
 export function calendarEnabledFromConfig(): boolean {
   try {
     return calendarOn(loadConfig());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Read once at MCP startup, like {@link notesEnabledFromConfig}: whether the belt carries `memory`. The gateway says so
+ * itself where there may be no config.yaml to read. Else it is what config.yaml asks for, since this process is not
+ * given the backend's key and cannot tell whether it is there.
+ */
+export function memoryEnabledFromConfig(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env[MEMORY_TOOL_ENV] === "1") return true;
+  try {
+    return memoryConfigured(loadConfig());
   } catch {
     return false;
   }
@@ -314,7 +334,7 @@ export function runHundredfoldMcpServer(opts?: {
     callerSessionId: opts?.callerSessionId ?? process.env[HUNDREDFOLD_SESSION_ID_ENV] ?? undefined,
     sessionCapability: opts?.sessionCapability ?? process.env[HUNDREDFOLD_SESSION_CAPABILITY_ENV] ?? undefined,
   };
-  const belt = () => departmentBelt(buildTools, { notesEnabled: notesEnabledFromConfig(), calendarEnabled: calendarEnabledFromConfig(), knowledge: knowledgeWordingFromConfig() });
+  const belt = () => departmentBelt(buildTools, { notesEnabled: notesEnabledFromConfig(), calendarEnabled: calendarEnabledFromConfig(), memoryEnabled: memoryEnabledFromConfig(), knowledge: knowledgeWordingFromConfig() });
   const tools = toolsFor(opts?.toolset, belt, serverLog);
   const input = opts?.input ?? process.stdin;
   const output = opts?.output ?? process.stdout;

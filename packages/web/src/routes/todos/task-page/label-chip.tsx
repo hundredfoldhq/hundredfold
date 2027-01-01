@@ -35,10 +35,11 @@ export function RemoveButton({
 
 export function LabelChip({ label, onRemove }: { label: WorkItemLabelWire; onRemove?: () => void }) {
   return (
-    <span className="flex h-6 items-center gap-[5px] rounded-[11px] bg-[var(--fill-tertiary)] px-[9px] text-[11.5px] font-medium text-[var(--text-secondary)]">
-      <span className="size-[5px] rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />
-      {label.name}
-      {onRemove && <RemoveButton label={`Remove label ${label.name}`} onClick={onRemove} className="relative -mr-1 size-4 after:absolute after:-inset-1 after:content-[''] pointer-coarse:after:-inset-2" />}
+    <span className="flex h-6 min-w-0 max-w-full items-center gap-[5px] rounded-[11px] bg-[var(--fill-tertiary)] px-[9px] text-[11.5px] font-medium text-[var(--text-secondary)]">
+      <span className="size-[5px] flex-none rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />
+      {/* A name longer than the rail is cut, so its × stays on the chip. */}
+      <span className="min-w-0 truncate" title={label.name}>{label.name}</span>
+      {onRemove && <RemoveButton label={`Remove label ${label.name}`} onClick={onRemove} className="relative -mr-1 size-4 flex-none after:absolute after:-inset-1 after:content-[''] pointer-coarse:after:-inset-2" />}
     </span>
   )
 }

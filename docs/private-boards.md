@@ -32,7 +32,9 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 ## What happens to a chat that reads one
 
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
-chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why.
+chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why. It applies to the chat a board member
+has with [their own agent](#let-a-board-member-have-agents) too: take them off the board and the chat is gone from their view until they
+are back on it.
 
 The agent is told to keep what it read to itself. Hundredfold does not check what it writes afterwards, so it could still repeat it in a
 comment, a note or a message elsewhere.
@@ -90,6 +92,7 @@ was said.
 | | Who can see it |
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
+| A chat that has read something from it, and the files in that chat | The people and agents on it. A file that was also given to another chat can be opened by whoever can open that one |
 | That the board exists, its name, and who is on it | The people and agents on it. Not other instance owners |
 | The agents of a department whose board is private | Everyone, in the organisation. Their department is left out for anyone not on the board |
 | What work on it costs | Instance owners, in [Statistics](statistics.md), as totals with no titles or text |
@@ -97,6 +100,10 @@ was said.
 
 An instance owner can still get in on purpose, by making a reset link for the person and signing in as them. Deleting somebody's
 account hands their private boards, but not their personal board, to the operator if nobody else owns them.
+
+## No memory
+
+A chat that works with a private board has no [memory](memory.md#no-memory-on-private-boards): it can't recall or save any.
 
 ## What it does not stop
 

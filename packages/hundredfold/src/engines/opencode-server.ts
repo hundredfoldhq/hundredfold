@@ -1435,9 +1435,9 @@ export function remoteServeSshArgs(o: {
     tunnelPort: o.staging.tunnelPort,
     gatewayPort: o.gatewayPort,
     remoteCwd: o.spec.remoteCwd!,
+    sessionId: o.sessionId,
     remoteEnv: {
       HUNDREDFOLD_HOME: o.staging.sessionHome,
-      HUNDREDFOLD_SESSION_ID: o.sessionId,
       ...remoteOpencodeProcessEnv(o.processOptions),
       ...serverWaitCap(o.staging.destination, o.facts.opencodeVersion),
       ...(o.staging.opencodeConfigPath ? { OPENCODE_CONFIG: o.staging.opencodeConfigPath } : {}),

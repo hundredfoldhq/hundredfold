@@ -20,13 +20,15 @@ export const APPS = [
 ];
 export const GROUPS = { "PLT-214": { label: "PLT-214", tone: "blue", title: "Nightly export times out on large tenants" } };
 
-export function openTabs(ctx, { a1 = "chat", a2 = "triage", focus = 1, cal = false } = {}) {
+export function openTabs(ctx, { a1 = "chat", a2 = "triage", focus = 1, cal = false, mem = false } = {}) {
   const { data } = ctx;
   const h = s => ctx.href(s);
   const chat = data.panes[0].tabs[1], triage = data.panes[1].tabs[1];
   const k1 = data.consoles.tabs[0];
+  // Memory joins the app tabs on its own screens only, so every other screen keeps the strip it had.
+  const apps = mem ? [...APPS, { key: "memory", title: "Memory", icon: "brain", screen: "mem-list" }] : APPS;
   const p1 = [
-    ...APPS.map(a => ({ key: a.key, kind: "app", title: a.title, icon: a.icon, href: h(a.screen) })),
+    ...apps.map(a => ({ key: a.key, kind: "app", title: a.title, icon: a.icon, href: h(a.screen) })),
     { key: "todo", kind: "todo", title: data.todoDetail.id, group: "PLT-214", href: h("todo") },
     { key: "chat", kind: "chat", title: chat.title, who: chat.who, status: chat.status, group: "PLT-214", href: h("chat") },
     { key: "console", kind: "console", title: k1.title, status: k1.status, group: "PLT-214", href: h("console") },
@@ -51,6 +53,7 @@ const GUTTER = `<div class="h-gutter" role="separator" aria-orientation="vertica
 
 // shell(ctx, o): the workspace every desktop screen uses.
 //  o.cal      true once the Calendar tab has been opened (View all): it joins pane 1's strip as a regular tab
+//  o.mem      true on the Memory screens: its app tab joins the others
 //  o.rail     rail item that is current (the section)
 //  o.sidebar  the section's sidebar html ("" for sections whose rail item just opens a tab)
 //  o.a1/o.a2  active tab keys in pane 1 / pane 2; o.focus 1|2

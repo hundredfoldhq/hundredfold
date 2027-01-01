@@ -47,6 +47,7 @@ export interface Ids {
   hookRuns: string[];
   sprints: string[];
   accounts: string[];
+  memories: string[];
 }
 
 /**
@@ -80,6 +81,7 @@ export function idsNow(db: DatabaseType, used: readonly string[]): Ids {
     hookRuns: newest("board_hook_runs", 4),
     sprints: newest("sprints", 1),
     accounts: all("SELECT id FROM users WHERE instance_role = 'owner' ORDER BY rowid"),
+    memories: newest("memory_entries", 8),
   };
 }
 
@@ -89,6 +91,7 @@ const fixed = (...values: string[]) => () => values;
 /** By route: the first rule that matches and names the parameter fills it. */
 const FILLS: ReadonlyArray<readonly [RegExp, Fill]> = [
   [/\/(work-items|todos)\/:id/, { id: (ids) => ids.todos, cid: (ids) => ids.comments, aid: fixed("att_000000000000"), sessionId: (ids) => ids.sessions }],
+  [/\/memory\/entries\/:id/, { id: (ids) => ids.memories }],
   [/\/(sessions|chats)\/:id/, {
     id: (ids) => ids.sessions, itemId: fixed("1"), mode: fixed("list"), agentId: fixed("a1"), toolId: fixed("t1"),
     fileId: fixed("f1"), aid: fixed("att_000000000000"), cid: (ids) => ids.comments, messageId: fixed("m1"),
@@ -107,7 +110,7 @@ const FILLS: ReadonlyArray<readonly [RegExp, Fill]> = [
   [/\/hooks\/:name/, { name: fixed("record") }],
   [/\/(org\/employees|personal-employees|member\/employees)\//, { name: fixed("alice", "insider", "mallorys-planner"), id: fixed("x") }],
   [/\/sprints\/:id/, { id: (ids) => ids.sprints.length > 0 ? ids.sprints : ["spr_000000000000"], action: fixed("start") }],
-  [/\/(apps|cron|skills|heartbeats|connectors|instances|pins|scheduled-messages|callback-deliveries|labels|sessions|people|invites|tokens)/, {
+  [/\/(apps|cron|files|skills|heartbeats|connectors|instances|pins|scheduled-messages|callback-deliveries|labels|sessions|people|invites|tokens)/, {
     id: fixed("x"), name: fixed("x"), key: fixed("x"), fn: fixed("x"), callId: fixed("x"),
   }],
   [/\/work-grants\//, { host: fixed("local"), id: fixed("0000000000000000") }],
@@ -179,6 +182,8 @@ export function queriesFor(route: string, secret: Secret, ids: Ids, url: string)
     "/api/calendar/planned": [todos],
     "/api/calendar/series": [`board=${board}`, `board=${secret.ref}`],
     "/api/calendar/runs": ["limit=50"],
+    "/api/memory/entries": [`project=${secret.ref}`, ...searched],
+    "/api/member/memory/entries": [`project=${secret.ref}`, ...searched],
     "/api/hooks/runs": ["limit=200"],
     "/api/sessions": ["limit=200", "scope=recent&limit=200"],
     "/api/sessions/:id/messages": ["limit=200"],

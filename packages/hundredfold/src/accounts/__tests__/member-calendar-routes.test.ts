@@ -41,7 +41,7 @@ const read = (member: Member) => h.as(member, "GET", `/api/calendar?${range}`);
 
 describe("a member's calendar", () => {
   it("tells the member the calendar is on", async () => {
-    expect((await h.as(mia, "GET", "/api/features")).body).toEqual({ notesEnabled: false, calendarEnabled: true });
+    expect((await h.as(mia, "GET", "/api/features")).body).toEqual({ notesEnabled: false, calendarEnabled: true, memoryEnabled: false });
   });
 
   it("is their own by default, holds their blocks, and is nobody else's to name", async () => {
@@ -101,11 +101,14 @@ describe("a member's calendar", () => {
   });
 
   it("shows and undoes a run on their own calendar, and nobody else's", async () => {
-    const { insertRun } = await import("../../calendar/runs/store.js");
+    const { insertRun, recordRunTodos } = await import("../../calendar/runs/store.js");
     const at = "2027-01-04T09:00:00.000Z";
+    const shown = store.createWorkItem({ title: "roster", department: "ops" });
     const applied = (owner: string) => {
       const id = insertRun(h.db, { owner, trigger: "manual", status: "applied", fingerprint: "", startedAt: at, endedAt: at });
       h.db.prepare("UPDATE calendar_runs SET summary = 'zebrafish' WHERE id = ?").run(id);
+      // A run's words are given to whoever may read what it was shown.
+      recordRunTodos(h.db, id, [shown.id]);
       return id;
     };
     const [own, operators, vics] = [applied(`user:${mia.userId}`), applied("@operator"), applied(`user:${vic.userId}`)];

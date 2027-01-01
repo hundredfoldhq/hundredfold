@@ -130,13 +130,14 @@ export function remotePiExtensionSource(entryDir: string): string {
 
 function piExtensionSource(serverModuleUrl: string, piMcpModuleUrl: string): string {
   return `import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { buildTools, calendarEnabledFromConfig, knowledgeWordingFromConfig, notesEnabledFromConfig, runWithPrivateNotice } from ${JSON.stringify(serverModuleUrl)};
+import { buildTools, calendarEnabledFromConfig, knowledgeWordingFromConfig, memoryEnabledFromConfig, notesEnabledFromConfig, runWithPrivateNotice } from ${JSON.stringify(serverModuleUrl)};
 import { projectPiTool } from ${JSON.stringify(piMcpModuleUrl)};
 
 export default function hundredfoldMcpExtension(pi: ExtensionAPI): void {
   for (const tool of buildTools({
     notesEnabled: notesEnabledFromConfig(),
     calendarEnabled: calendarEnabledFromConfig(),
+    memoryEnabled: memoryEnabledFromConfig(),
     knowledge: knowledgeWordingFromConfig(),
   })) {
     pi.registerTool({

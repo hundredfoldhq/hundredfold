@@ -17,6 +17,8 @@ import type { Session } from '@/components/chat/session-signals'
 import { MobileSessionTabs, type MobileSessionTab } from './mobile-session-tabs'
 import { useOffListTabSessions, type TabSession } from './use-off-list-tab-sessions'
 import { phoneStripIds, stripNeighbour } from './phone-strip'
+import { markCallTab } from './layout/call-pin'
+import { useLiveCallSessionId } from '@/lib/voice/live-call'
 
 type TabSessions = ReadonlyArray<TabSession> | undefined
 
@@ -110,6 +112,7 @@ export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
   const unread = useTabUnreadCounts()
   // An app's tab is named from its row, which arrives after the layout is restored.
   useAppDirectory()
+  const callChatId = useLiveCallSessionId()
   const named = useBoardTabNames(ids)
   // Pressing a tab moves between tabs already open: it does not replay an open's entrance. Nor does closing the
   // tab in front, which brings the one beside it forward.
@@ -123,7 +126,7 @@ export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
 
   // Titles come from the session list, so until it arrives every chat would read "Chat".
   if (!enabled || !sessions || ids.length < 2) return undefined
-  const tabs = stripItems(layout, ids, lookup, unread).map(named)
+  const tabs = stripItems(layout, ids, lookup, unread).map((item) => markCallTab(named(item), callChatId))
   return (
     <MobileSessionTabs
       tabs={tabs}

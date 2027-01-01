@@ -232,7 +232,8 @@ async function flipOnto(w: Walk, found: Found, hop: FallbackHop): Promise<Engine
  *  with the note on any background task the session was left without (the process that held it was released when the turn
  *  moved off its engine), read from the live row, so a link that fails and moves on leaves them owed to the next. */
 function promptFor(w: Walk, substitution: EngineSubstitution): string {
-  const { session, prompt } = w.input.opts;
+  const { session, promptOn } = w.input.opts;
+  const prompt = promptOn?.(substitution.resumeSessionId) ?? w.input.opts.prompt;
   const base = substitution.resumeSessionId ? resumedPrompt(session.id, substitution.syncedThrough ?? session.createdAt, prompt) : handoffPrompt(session.id, prompt);
   const { promptToRun, carriedLeftBackgroundTaskIds } = withLeftBackgroundTasksNote(getSession(session.id) ?? session, base);
   w.carried = carriedLeftBackgroundTaskIds;

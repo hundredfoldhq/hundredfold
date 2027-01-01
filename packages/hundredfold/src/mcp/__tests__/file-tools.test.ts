@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { seesAll } from "../../gateway/__tests__/sees-all.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -68,7 +69,7 @@ function routeFetch(calls: string[] = []): typeof fetch {
     await files.handleFilesRequest(req as any, cap.res, { method: init?.method ?? "GET", pathname: url.pathname, url }, {
       getConfig: () => ({ gateway: {}, engines: {} }),
       emit: () => {},
-    } as any);
+    } as any, seesAll);
     return { status: cap.status, text: async () => cap.text } as unknown as Response;
   }) as unknown as typeof fetch;
 }
