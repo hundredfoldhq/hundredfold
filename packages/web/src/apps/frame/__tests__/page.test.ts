@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { showAssets } from '../runtime/assets'
 import type { FrameLink } from '../runtime/link'
 import { followFocus, joinDashboard } from '../runtime/page'
+import { pressReader } from '../runtime/presses'
 import type { FromFrame } from '../protocol'
 
 const sent: FromFrame[] = []
@@ -15,7 +16,7 @@ function clicked(attributes: Record<string, string>, inThePage = true): FromFram
   if (inThePage) document.body.appendChild(anchor)
   sent.length = 0
   anchor.click()
-  return sent.filter((message) => message.type !== 'pointer')
+  return [...sent]
 }
 
 beforeEach(() => document.body.replaceChildren())
@@ -47,17 +48,20 @@ describe('a link in a frame', () => {
 })
 
 describe('a press in a frame', () => {
-  const press = (type: string, pointerType: string) => {
-    sent.length = 0
-    document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
-    return sent.length
-  }
-
-  it('is told of as a mouse goes down, and as a touch becomes a click, when the dashboard can tell the frame is under it', () => {
-    expect([press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([1, 0])
-    expect([press('pointerdown', 'touch'), press('click', 'touch')]).toEqual([0, 1])
-    // A scroll, and then a click no touch made.
-    expect([press('pointerdown', 'touch'), press('pointercancel', 'touch'), press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([0, 0, 1, 0])
+  it('is told of as a mouse goes down, and as a touch is lifted or held for a menu, but not as one scrolls', () => {
+    const told = vi.fn()
+    const read = pressReader(told)
+    const heard = (type: string, pointerType = 'mouse', isTrusted = true) => {
+      told.mockClear()
+      read({ type, pointerType, isTrusted })
+      return told.mock.calls.length
+    }
+    expect([heard('pointerdown'), heard('contextmenu'), heard('pointerup')]).toEqual([1, 0, 0])
+    expect([heard('pointerdown', 'touch'), heard('pointerup', 'touch'), heard('pointerup', 'touch')]).toEqual([0, 1, 0])
+    expect([heard('pointerdown', 'touch'), heard('contextmenu', 'touch'), heard('pointercancel', 'touch')]).toEqual([0, 1, 0])
+    expect([heard('pointerdown', 'touch'), heard('pointercancel', 'touch'), heard('pointerup', 'touch')]).toEqual([0, 0, 0])
+    // Only what the browser raised.
+    expect([heard('pointerdown', 'mouse', false), heard('pointerdown', 'touch'), heard('pointerup', 'touch', false)]).toEqual([0, 0, 0])
   })
 
   it('has no mouse events when its pointerdown was prevented, as in a browser', () => {

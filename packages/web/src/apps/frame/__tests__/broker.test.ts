@@ -15,7 +15,6 @@ let sockets: (BrokerSocket & { path: string; closed: boolean })[]
 let verbs: unknown[][]
 let focused: boolean
 let activated: boolean
-let underPointer: boolean
 let opens: number
 let navigations: number
 let deps: BrokerDeps
@@ -36,7 +35,6 @@ beforeEach(() => {
   verbs = []
   focused = true
   activated = true
-  underPointer = true
   opens = 1
   navigations = 100
   const host = {
@@ -64,13 +62,11 @@ beforeEach(() => {
     openExternal: vi.fn(),
     gatewayOrigin: () => 'http://127.0.0.1:8123',
     focused: () => focused,
-    underPointer: () => underPointer,
     claimOpen: () => opens-- > 0,
     claimNavigation: () => navigations-- > 0,
     claimKey,
     activated: () => activated,
     pressKey: vi.fn(),
-    pointerDown: vi.fn(),
     store: vi.fn(),
     onLoaded: vi.fn(),
     onDone: vi.fn(),
@@ -231,16 +227,6 @@ describe('the broker of an app frame', () => {
     b.receive({ type: 'open', url: 'http://localhost:3000/' })
     b.receive({ type: 'open', url: 'http://example.com:8123/' })
     expect(deps.openExternal).toHaveBeenCalledTimes(2)
-  })
-
-  it('passes on a press only from the frame under the pointer', () => {
-    const b = broker()
-    underPointer = false
-    b.receive({ type: 'pointer' })
-    expect(deps.pointerDown).not.toHaveBeenCalled()
-    underPointer = true
-    b.receive({ type: 'pointer' })
-    expect(deps.pointerDown).toHaveBeenCalledTimes(1)
   })
 
   it('reads a file of the app’s own assets', async () => {
