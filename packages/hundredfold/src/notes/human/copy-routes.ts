@@ -58,6 +58,8 @@ async function make(from: NoteAsk, content: NoteContent): Promise<void> {
   try {
     const why = await fill(from, to, content)
     if (why) return refused(from.res, why)
+    // A copy left marked is cleared at the next start, so one whose mark cannot be taken off is not made.
+    markCopied(db, to.noteId)
     made = true
   } catch (error) {
     if (!isNoRoom(error)) throw error
@@ -69,7 +71,6 @@ async function make(from: NoteAsk, content: NoteContent): Promise<void> {
       dropCopy(db, home, to.noteId)
     }
   }
-  markCopied(db, to.noteId)
   tellNoteChanged(emit, to.noteId, "made")
   answerNote(to, 201)
 }

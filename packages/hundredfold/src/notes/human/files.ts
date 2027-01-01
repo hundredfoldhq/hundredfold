@@ -238,7 +238,8 @@ async function linkOrCopy(from: string, to: string): Promise<void> {
       return fs.promises.copyFile(from, to, fs.constants.COPYFILE_EXCL)
     })
     .catch((error: unknown) => {
-      if (codeOf(error) !== "EEXIST") throw error
+      // The original's can have gone since it was looked at, as with a purge, and is then left out like any that is not there.
+      if (codeOf(error) !== "EEXIST" && codeOf(error) !== "ENOENT") throw error
     })
 }
 

@@ -164,7 +164,7 @@ async function close(id: string): Promise<void> {
  * Holds the first `count` calls of one of a note's methods, each before it is made or once it has answered, until it is
  * let go. What is asked for after them is not held.
  */
-function holds(method: "cut" | "read" | "undo" | "restore" | "write", count = 1, when: "before" | "after" = "before") {
+function holds(method: "cut" | "read" | "undo" | "restore" | "write" | "recordFiles", count = 1, when: "before" | "after" = "before") {
   const notes = w.h.context.humanNotes!
   const real = notes.open.bind(notes)
   const gates = Array.from({ length: count }, () => {
@@ -720,6 +720,50 @@ describe("a copy's files", () => {
     }
     expect(state()).toEqual(before)
     expect(await reads(id, sources)).toEqual([200, 200])
+  })
+
+  it("leave no note where the mark cannot be taken off the finished copy", async () => {
+    const { id } = await held()
+    const before = notesThere()
+    const real = w.h.db.prepare.bind(w.h.db)
+    let failed = false
+    const prepare = vi.spyOn(w.h.db, "prepare").mockImplementation(((sql: string) => {
+      if (failed || !sql.startsWith("DELETE FROM human_note_copies")) return real(sql)
+      failed = true
+      throw Object.assign(new Error("full"), { code: "SQLITE_FULL" })
+    }) as typeof w.h.db.prepare)
+    const answer = await ask(w.mo.cookie, "POST", at(id, "/copy")).finally(() => prepare.mockRestore())
+    expect(failed).toBe(true)
+    expect(answer.status, answer.text).toBe(507)
+    expect(notesThere()).toBe(before)
+  })
+
+  it("leave out one that has gone since it was looked at", async () => {
+    const { id, files: sources } = await held()
+    const real = fs.promises.link.bind(fs.promises)
+    const link = vi.spyOn(fs.promises, "link").mockImplementationOnce(async (from, to) => {
+      fs.rmSync(from)
+      return real(from, to)
+    })
+    const copy = await copied(id).finally(() => link.mockRestore())
+    expect((await reads(copy, sources)).sort()).toEqual([200, 404])
+  })
+
+  it("are cleared with everything kept for their note where it was already written", async () => {
+    const { id } = await held()
+    const before = notesThere()
+    const kept = (noteId: string): number[] => ["files", "sources", "changes", "records", "versions", "copies"]
+      .map((table) => w.h.db.prepare(`SELECT count(*) FROM human_note_${table} WHERE note_id = ?`).pluck().get(noteId) as number)
+    // Written and not yet finished.
+    const answer = await overtaken("recordFiles", () => ask(w.mo.cookie, "POST", at(id, "/copy")), () => {
+      const half = w.h.db.prepare("SELECT note_id FROM human_note_copies").pluck().get() as string
+      const [, , changes, records] = kept(half)
+      expect([changes, records]).not.toContain(0)
+      purge.dropUnfinishedCopies(w.h.db, process.env.HUNDREDFOLD_HOME!)
+      expect(kept(half)).toEqual([0, 0, 0, 0, 0, 0])
+    })
+    expect(answer.status, answer.text).toBe(404)
+    expect(notesThere()).toBe(before)
   })
 
   it("are cleared with their note at the next start where the gateway stopped part way", async () => {
