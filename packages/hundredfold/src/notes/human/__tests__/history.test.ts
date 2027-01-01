@@ -8,7 +8,7 @@ import type { ChangeRecord, Step } from "../change-types.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
 import { NoteHistory } from "../helper-history.js"
-import { together } from "../helper-undo.js"
+import { MOST_TOGETHER, together } from "../helper-undo.js"
 import { GUARD } from "../live-guard.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
@@ -358,6 +358,34 @@ describe("taking a change back", () => {
     await undone(note, answer.changeId!)
     expect(await words(note)).toBe(typed)
   })
+
+  it.each([
+    ["in a short note", 0, MOST_TOGETHER.records],
+    // The more blocks there are to read for each, the fewer it may be.
+    ["in a long note, which takes fewer", 1_000, Math.floor(MOST_TOGETHER.reads / 1_004)],
+  ])("is refused as large, with a version to go to, where a stop left it as too much to take back, %s", async (_, more, most) => {
+    const { note, page } = await fresh()
+    await note.write(OTHER, writing((doc) => {
+      for (let i = 0; i < more; i++) addParagraph(doc, `more${i}`, "")
+      return { result: textOf(doc, "first").insert(0, "w".repeat(most)) }
+    }), yes, "made")
+    await pass(11 * MINUTE)
+    await page.open(note)
+    joined(note, page)
+    // Typing at the end and erasing from the start by turns, which leaves nothing to put together.
+    for (let i = 0; i <= most; i++) await say(note, page, i % 2 ? erase(0, 1) : type("k"))
+    await pass(250)
+    const before = await words(note)
+    const [change] = edits(note).filter((one) => one.by === "user:1")
+    helpers.at(-1)!.end("crash")
+    await pass(0)
+
+    const answer = await note.undo(change.id, PERSON, yes, FROM_THE_START)
+    expect(answer).toEqual({ refused: "large", version: expect.any(String) })
+    expect(await words(note)).toBe(before)
+    await note.restore((answer as { version: string }).version, PERSON, yes, FROM_THE_START)
+    expect(await words(note)).toBe("w".repeat(most))
+  }, 120_000)
 
   it("is refused as large where it takes more than the helper has", async () => {
     const { note, page } = await fresh()

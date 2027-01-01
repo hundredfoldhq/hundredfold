@@ -1,5 +1,6 @@
 /** Takes a change back, by its records (`changes.ts`), and lets what that wrote into the note as one write. */
 import type * as Y from "yjs"
+import { UndoTooLarge } from "./change-cost.js"
 import { undoChange } from "./changes.js"
 import type { ChangeRecord, Left, Snap, Span, Step } from "./change-types.js"
 import type { Log, NoteDoc } from "./helper-note.js"
@@ -29,6 +30,13 @@ function sortOf({ steps, copies, replaced, returned, gone, carried, stated }: Ch
   const into = steps.some((step) => step.puts.length || step.added.length)
   return more || out === into ? undefined : out ? "out" : "into"
 }
+
+/**
+ * How much one change may still be once its records are put together. Each is taken back with reads of every block of the
+ * note, and undoing that reads them about three times as often again: past this the helper's time can run out. So no more
+ * than `records` of them, and no more than `reads` of them times the blocks of the note.
+ */
+export const MOST_TOGETHER = { records: 600, reads: 150_000 }
 
 /** How much one record may hold that was made of several, far under what may be taken back at once. */
 const TOGETHER = { into: 2_000, out: 500 }
@@ -217,14 +225,19 @@ export function undoRecords(
   if (written.length !== target.length) return { refused: "unreadable" }
   const own = together(written)
   const others = read(later)
-  // One of these that cannot be read costs only knowing that words are in the note again.
-  const before = read(earlier)
+  // One of these that cannot be read costs only knowing that words are in the note again. Only what they copied is read
+  // of them, and a long history has many that copied nothing, which each record taken back would go through.
+  const before = read(earlier).filter(({ copies, carried }) => copies.length || carried?.length)
   // Without one of those, what became of the change's words cannot be known.
   if (others.length !== later.length) return { gap: true }
   const records: ChangeRecord[] = []
   const left = new Map<string, Left>()
   let exact = true
   const takeBack = (copy: Y.Doc): void => {
+    const blocks = copy.getMap("blocks").size
+    // A change that ended is one record, however large the note.
+    const most = Math.max(1, Math.min(MOST_TOGETHER.records, Math.floor(MOST_TOGETHER.reads / blocks)))
+    if (own.length > most) throw new UndoTooLarge("This change is too large to take back")
     own.forEach((record, i) => {
       // Those of the change made after this one are later too, and so is what was done in taking them back.
       const since = [...others, ...own.slice(0, i).reverse(), ...records]
