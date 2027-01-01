@@ -29,12 +29,12 @@ const element = document.getElementById('editor')!
 let editor: NoteEditor | null = null
 let showHistory: (mounted: NoteEditor | null) => void = () => {}
 
-/** Puts the block at `index` under the one before it, or swaps the two. */
+/** Puts the block at `index` under the one before it, or after the one that follows. */
 function move(blocks: Y.Map<Y.Map<unknown>>, parent: Y.Array<string>, index: number, how: 'indent' | 'reorder'): void {
   const [before, id] = [parent.get(index - 1), parent.get(index)]
   parent.delete(index, 1)
   if (how === 'indent') (blocks.get(before)!.get('sys:children') as Y.Array<string>).push([id])
-  else parent.insert(index - 1, [id])
+  else parent.insert(index + 1, [id])
 }
 
 const harness = {
@@ -106,7 +106,7 @@ const harness = {
   },
   /**
    * Somebody else's copy of the note removes the block that holds `find`, puts a list item with its words in its
-   * place, splits it at `at`, puts it under the block before it, or swaps the two.
+   * place, splits it at `at`, puts it under the block before it, or moves it down one.
    */
   blockElsewhere(find: string, what: 'remove' | 'turn' | 'split' | 'indent' | 'reorder', at = 0): void {
     const other = new Y.Doc()

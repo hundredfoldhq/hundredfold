@@ -1,5 +1,5 @@
 diff --git a/src/inline/services/event.ts b/src/inline/services/event.ts
-index b48b07134effc0facde8ae660f58b4f6598da818..db015f5cc985975ef0be17e48987a5baad00ac90 100644
+index b48b07134effc0facde8ae660f58b4f6598da818..306b05c1ef4a36e1b27c1d6bbd5d4576b674ee04 100644
 --- a/src/inline/services/event.ts
 +++ b/src/inline/services/event.ts
 @@ -1,4 +1,5 @@
@@ -73,7 +73,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..db015f5cc985975ef0be17e48987a5ba
      const range = this.editor.rangeService.getNativeRange();
      if (
        this.editor.isReadonly ||
-@@ -141,51 +188,297 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -141,51 +188,315 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      }
    };
  
@@ -265,10 +265,28 @@ index b48b07134effc0facde8ae660f58b4f6598da818..db015f5cc985975ef0be17e48987a5ba
 +    // A line is taken off the screen while the note is being drawn, when nothing may be written to it. A note being
 +    // closed says so first, and is not being drawn.
 +    if (closing) keep();
-+    else queueMicrotask(keep);
++    else this._keepSoon(keep);
 +  }
  
 -    event.preventDefault();
++  // Once the drawing is over, or at once if the note is closed before then: the element may be taken off the page
++  // before anybody says so.
++  private _keepSoon(keep: () => void) {
++    const doc = this.editor.yText.doc;
++    let kept = false;
++    const once = () => {
++      if (kept) return;
++      kept = true;
++      window.removeEventListener('hundredfold:closing', closed);
++      keep();
++    };
++    const closed = (event: Event) => {
++      if ((event as CustomEvent<{ doc: unknown }>).detail.doc === doc) once();
++    };
++    window.addEventListener('hundredfold:closing', closed);
++    queueMicrotask(once);
++  }
++
 +  private readonly _onFocusOut = () => {
 +    // After the browser has had the chance to end it itself.
 +    setTimeout(() => {
@@ -304,10 +322,10 @@ index b48b07134effc0facde8ae660f58b4f6598da818..db015f5cc985975ef0be17e48987a5ba
 +      if (stale) this.editor.rerenderWholeEditor();
 +      return;
 +    }
-+
+ 
 +    const native = this.editor.rangeService.getNativeRange();
 +    const inRoot = !!native && this._isRangeCompletelyInRoot(native);
- 
++
 +    // Nothing was composed: the caret only passed through a word. Drawing the line again would drop whatever has
 +    // been selected since, which also went unheard while the keyboard was composing. A line with an embed is drawn
 +    // again all the same, to make the embed what it was.
@@ -395,7 +413,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..db015f5cc985975ef0be17e48987a5ba
      if (!this.editor.rootElement) return;
      // embeds is not editable and it will break IME
      const embeds = this.editor.rootElement.querySelectorAll(
-@@ -196,11 +489,11 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -196,11 +507,11 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      });
  
      const range = this.editor.rangeService.getNativeRange();
@@ -412,7 +430,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..db015f5cc985975ef0be17e48987a5ba
  
      this.editor.slots.inputting.next(event.data ?? '');
    };
-@@ -218,6 +511,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -218,6 +529,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      )
        return;
  
@@ -420,7 +438,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..db015f5cc985975ef0be17e48987a5ba
      this.editor.slots.inputting.next(event.data ?? '');
    };
  
-@@ -369,6 +663,12 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -369,6 +681,12 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
        'keydown',
        this._onKeyDown
      );

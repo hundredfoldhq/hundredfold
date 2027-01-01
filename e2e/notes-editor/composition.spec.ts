@@ -308,6 +308,23 @@ test('a word still being composed is in the note as soon as the editor is taken 
   expect(after.flat().map((one) => one.insert).join('')).toContain(LINE.replace('doing', 'doings'))
 })
 
+// A screen may take the editor's element off the page first, and only then say it is done with it.
+const REMOVE_AND_UNMOUNT = `document.querySelector('editor-host').remove(), ${harness}.unmount()`
+
+test('a word still being composed is in the note when the editor is taken off the page and then closed', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S)
+  const after = (await page.evaluate(`(${REMOVE_AND_UNMOUNT}, ${harness}.texts())`)) as Delta[][]
+  expect(after.flat().map((one) => one.insert).join('')).toContain(LINE.replace('doing', 'doings'))
+})
+
+test('a word with no place left is handed back when the editor is taken off the page and then closed', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S)
+  const given = await page.evaluate(`(${harness}.blockElsewhere('who is doing', 'remove'), ${REMOVE_AND_UNMOUNT}, ${harness}.unplaced)`)
+  expect(given).toEqual(['doings'])
+})
+
 test('a word being composed in a line somebody else splits is kept', async ({ page }) => {
   await inTheWord(page)
   await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', 'split', 44)`, `composer.end('doings')`)
