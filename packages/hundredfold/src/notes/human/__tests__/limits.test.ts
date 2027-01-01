@@ -398,6 +398,14 @@ describe("what the estimate of an undo counts", () => {
     refused({ steps: [step({ added: added as never })] })
   })
 
+  it("keeps the formatting of what it puts into a text that shows none of its own", () => {
+    const doc = new Y.Doc()
+    const text = doc.getText("t")
+    text.insert(0, "some  words")
+    insertText(text, 5, [...'bold'].map((value) => ({ value, attributes: { bold: true } })))
+    expect(text.toDelta()).toEqual([{ insert: "some " }, { insert: "bold", attributes: { bold: true } }, { insert: " words" }])
+  })
+
   it("puts marks named like an object's own properties back beside what it leaves alone", () => {
     const doc = new Y.Doc()
     const text = doc.getText("t")

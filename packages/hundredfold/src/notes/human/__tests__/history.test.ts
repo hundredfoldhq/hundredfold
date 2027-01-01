@@ -422,6 +422,21 @@ describe("versions", () => {
     expect(edits(note).at(-1)).toMatchObject({ kind: "restore", undoable: false, version: after.at(-1)!.id })
   })
 
+  it("names the agent, and not its chat, as the last to change a note it restored", async () => {
+    const { id, note, page } = await fresh()
+    const mine = joined(note, page)
+    await say(note, page, type("morning "))
+    await mine.leave()
+    await pass(11 * MINUTE)
+    joined(note, page)
+    await say(note, page, type("evening"))
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
+
+    await note.restore(version.id, AGENT, yes, FROM_THE_START)
+
+    expect(db.prepare("SELECT updated_by FROM human_notes WHERE id = ?").pluck().get(id)).toBe("scribe")
+  })
+
   it("does not restore one from before the reader came, or for whoever may no longer", async () => {
     const { note, page } = await fresh()
     joined(note, page)
@@ -472,12 +487,16 @@ describe("a version that ends the helper as it is made ready for a closed note",
     await pass(250)
     const version = note.versions(yes, FROM_THE_START)!.at(-1)!
     await close(note)
+    // A connection of theirs to another note, which they are turned away from once it counts for enough.
+    const stopped: string[] = []
+    ;(await fresh()).note.listen({ stopped: (why) => stopped.push(why) }, PERSON)
     const started = helpers.length
     faults.dies = (message) => (message.kind === "clean" ? { how } : undefined)
     const answers: unknown[] = []
     for (let i = 0; i < 6; i++) answers.push(await note.restore(version.id, PERSON, yes, FROM_THE_START))
     faults.dies = undefined
     expect(answers).toEqual([{ refused: "busy" }, ...Array(5).fill({ refused: "spent" })])
+    expect(stopped).toEqual(["spent"])
     expect(helpers.length - started).toBeLessThan(3)
     // Somebody else may still try, and the note is not lost to all.
     await expect(note.restore(version.id, OTHER, yes, FROM_THE_START)).resolves.toMatchObject({ exact: true })

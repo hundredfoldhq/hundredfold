@@ -346,6 +346,19 @@ describe("somebody who keeps ending the helper", () => {
     expect((await watching.page.send(other.note, type("no ")))[0]).toEqual({ refused: "spent" })
   })
 
+  it("can read a note where the helper has to be given it again part way", async () => {
+    const { id, note } = await fresh(MAKER)
+    await ends()
+    await ends()
+    let once = true
+    faults.dies = (message) => {
+      if (message.kind !== "read" || message.note !== id || !once) return undefined
+      once = false
+      return { how: "killed" }
+    }
+    await expect(note.read(PERSON, reading((doc) => words(doc)), yes)).resolves.toEqual({ result: "" })
+  })
+
   it("is an agent's chat, and neither its other chats nor whoever it works for", async () => {
     const chat: Author = { agent: "scribe", sessionId: "chat-1" }
     const another: Author = { agent: "scribe", sessionId: "chat-2" }
@@ -530,6 +543,9 @@ describe("shutting down", () => {
     expect(await saving).toMatchObject(answered ? { seq: expect.any(Number) } : { refused: "busy" })
     expect(words(onDisk(db, id))).toBe(answered ? "late kept " : "kept ")
     expect(words(onDisk(db, other.id))).toBe(answered ? "agent " : "")
+    // The stop is over, and the same live notes can be asked again.
+    await expect(live.open(other.id).diff(person("2"), yes)).resolves.toHaveProperty("update")
+    await live.close()
 
     // The page sends again what it was never told of, and it stands once.
     faults = {}
@@ -574,6 +590,11 @@ describe("which ends are the doing of what was asked", () => {
     const since = new Date(0).toISOString()
     const [change] = undone.changes(yes, since)!
     expect(await undone.undo(change.id, person("c"), yes, since)).toMatchObject({ refused: why })
+    faults = {}
+
+    const restored = await ending("restore")
+    const [version] = restored.versions(yes, since)!
+    expect(await restored.restore(version.id, person("d"), yes, since)).toEqual({ refused: why })
   })
 })
 

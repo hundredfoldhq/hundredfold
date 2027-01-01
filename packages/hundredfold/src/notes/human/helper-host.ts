@@ -21,6 +21,9 @@ export const HEAP_HIGH = (HEAP_LIMIT_MB / 2) * 1024 * 1024
  */
 export type Ended = "cpu" | "killed" | "memory" | "crash" | "slow"
 
+/** The signals something else stops a process with: a terminal's interrupt, a service manager's stop. */
+const STOPS = new Set<NodeJS.Signals | null>(["SIGTERM", "SIGINT", "SIGHUP"])
+
 /** One helper, as the host speaks to it. */
 export interface HelperLink {
   send(message: ToHelper & { id: number }): void
@@ -71,6 +74,7 @@ export function forkHelper(
         })
         child.on("close", (_code, signal) => {
           if (/heap out of memory|Allocation failed/.test(noise)) return over("memory")
+          if (STOPS.has(signal)) return over("killed")
           if (signal !== "SIGKILL") return over("crash")
           over(noise.includes(OUT_OF_TIME) ? "cpu" : "killed")
         })

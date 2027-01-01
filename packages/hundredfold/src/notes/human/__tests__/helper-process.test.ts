@@ -72,6 +72,16 @@ describe("the helper as a process", () => {
     })
   }, 60_000)
 
+  // Something else stopping it is nobody's doing, and the write is to be made again. A fault of its own is the write's.
+  it.skipIf(process.platform === "win32").each([
+    ["SIGTERM", "busy"], ["SIGINT", "busy"], ["SIGHUP", "busy"], ["SIGABRT", "large"],
+  ])("ended by %s at a write, answers it as %s", async (signal, refused) => {
+    await withHelper(async (_live, open) => {
+      const write = { name: "signalled", data: signal } as never
+      await expect(open().write(PERSON, write, yes)).resolves.toEqual({ refused })
+    })
+  }, 60_000)
+
   it("does not hold up a stop while it is held", async () => {
     // Allowed far more processor time than the test takes, so that only the stop ends it.
     const live = createLiveNotes(db, { helper: forkHelper(child, HEAP_MB, 60_000) })

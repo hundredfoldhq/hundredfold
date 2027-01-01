@@ -18,6 +18,10 @@ serve({
     },
     writes: {
       ...WORKS.writes,
+      signalled: (_copy, signal) => {
+        process.kill(process.pid, signal as NodeJS.Signals)
+        for (;;) Math.random()
+      },
       spin: () => {
         for (;;) Math.random()
       },

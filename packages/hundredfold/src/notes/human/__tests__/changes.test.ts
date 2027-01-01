@@ -1144,6 +1144,31 @@ describe("embeds in something removed", () => {
     return structuredClone(recorder.close())
   }
 
+  it("are known by their new ids once put back among formatted words, so that an older change is undone whole", () => {
+    const doc = new Y.Doc()
+    const text = new Y.Text()
+    doc.transact(() => {
+      block(doc, "a", "paragraph", [], [["prop:text", text]])
+      block(doc, "note", "note", ["a"])
+      block(doc, "page", "page", ["note"])
+    })
+    const written = recorded(doc, () => {
+      text.insert(0, "ab")
+      text.insert(2, "cd", { bold: true })
+      // One that holds things of its own, which are written with it.
+      text.insertEmbed(4, new Y.Map([["t", new Y.Text("deep")]]))
+      text.insert(5, "ef", { bold: null })
+    })
+    const removal = recorded(doc, () => text.delete(1, 5))
+    const since = recorded(doc, () => text.insert(0, "Q"))
+    const back = undoChange(doc, removal, [since], {})
+    expect(text.length).toBe(8)
+
+    undoChange(doc, written, [removal, since, back.record], {})
+
+    expect(text.toDelta()).toEqual([{ insert: "Q" }])
+  })
+
   it.each([["as it was", false], ["by the rules", true]])("are all put back %s, and undone again", (_, typed) => {
     const doc = withEmbeds()
     const had = held(doc)

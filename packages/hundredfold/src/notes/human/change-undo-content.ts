@@ -96,7 +96,8 @@ function spotFor(context: UndoContext, cut: Cut): Spot | null {
 
 /**
  * The ids and values of what this document has put into `seq` since its clock stood at `from`, in order. Read off the
- * last of its own writing, as going along `seq` to the place takes the length of all before it.
+ * last of its own writing, as going along `seq` to the place takes the length of all before it. Asked in the
+ * transaction that wrote them, before any is joined to what was there.
  */
 function putSince(seq: Sequence, from: number): { client: number; clock: number; value: unknown }[] {
   const doc = seq.doc as Y.Doc
@@ -107,7 +108,7 @@ function putSince(seq: Sequence, from: number): { client: number; clock: number;
     // What an embed or a block holds is written with it, into itself.
     if (!(item instanceof Y.Item) || item.parent !== seq || !item.countable) continue
     const value = stretchOf(item)
-    for (let at = item.length - 1; at >= Math.max(0, from - item.id.clock); at--) {
+    for (let at = item.length - 1; at >= 0; at--) {
       found.push({ client: item.id.client, clock: item.id.clock + at, value: value[at] })
     }
   }

@@ -238,7 +238,7 @@ export class Note {
           { kind: "load", note: this.id, parts, traces: past, words: this.unwritten.behind }, generation)
         this.loaded(generation, stored.log.length, answer, payer)
       } catch (error) {
-        this.lost(error, "load", payer, attempt, person)
+        this.lost(error, "load", payer, attempt)
       }
     }
   }
@@ -323,9 +323,9 @@ export class Note {
 
   /**
    * What follows a helper that ended: nothing, for the message to be sent again, or why it is refused. `person` is whom
-   * it is held against, and `asker` who is waiting for it.
+   * it is held against.
    */
-  private lost(error: unknown, kind: Sent | "load", person: string | undefined, attempt: number, asker = person): void {
+  private lost(error: unknown, kind: Sent | "load", person: string | undefined, attempt: number): void {
     if (!(error instanceof HelperDied)) throw error
     this.unload()
     // Another's doing, or the heap was full before this: the new helper starts empty.
@@ -333,7 +333,7 @@ export class Note {
       if (attempt < ATTEMPTS) return
       throw new Refused("busy")
     }
-    this.blame(kind, ITS_OWN.has(error.how) ? person : undefined, attempt, asker)
+    this.blame(kind, ITS_OWN.has(error.how) ? person : undefined, attempt)
   }
 
   /** The helper no longer holds the note: what it was recording is over. */
@@ -342,7 +342,7 @@ export class Note {
     this.abandon()
   }
 
-  private blame(kind: Sent | "load", person: string | undefined, attempt: number, asker: string | undefined): void {
+  private blame(kind: Sent | "load", person: string | undefined, attempt: number): void {
     this.reloadBy = person
     const verdict = this.shared.guard.died(person, this.id, kind === "load", false, CHANGES.has(kind))
     this.spent(person, { ms: GUARD.restartMs, heap: 0 })
@@ -352,7 +352,7 @@ export class Note {
       this.shut()
       throw new Refused("closed")
     }
-    const why = refusalAfter(kind, person !== undefined && person === asker, attempt)
+    const why = refusalAfter(kind, person !== undefined, attempt)
     if (why) throw new Refused(why)
   }
 
