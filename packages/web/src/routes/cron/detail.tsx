@@ -124,6 +124,9 @@ export default function CronDetailPage() {
     onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
   })
 
+  // A refused enable or disable is said until it is tried again, or until another setting of the job saves.
+  const toggleRefused = toggle.isError && !(keepTodo.isSuccess && keepTodo.submittedAt >= toggle.submittedAt)
+
   const { trigger, triggered } = useTriggerCronJob(id)
 
   const next = useMemo(
@@ -169,7 +172,11 @@ export default function CronDetailPage() {
             </Banner>
           ) : job ? (
             <>
-
+              {toggleRefused && (
+                <InlineMessage level="error" className="mt-4 px-2">
+                  {toggle.error instanceof Error ? toggle.error.message : "Couldn't change it"}
+                </InlineMessage>
+              )}
               {trigger.isError && (
                 <Banner level="error" className="mt-4">
                   {trigger.error instanceof Error ? trigger.error.message : "Couldn't trigger the job"}
