@@ -87,16 +87,26 @@ interface Open {
   recorder: ChangeRecorder
 }
 
-/** Records one update, both by itself and as part of the change it belongs to. */
+/**
+ * Records one update, both by itself and as part of the change it belongs to. A change's first update is the whole of it
+ * so far, and is recorded once: a large one takes long enough as it is.
+ */
 class OfUpdate implements Recorder {
-  private readonly part = new ChangeRecorder()
-  failed = false
-  /** Its record before anything was written for late words, or found out about them. */
-  plain?: ChangeRecord
+  /** Nothing for the first update of a change, whose own recorder then stands for both. */
+  private readonly part?: ChangeRecorder
   private readonly change: ChangeRecorder
+  failed = false
+  /** Its record as it was before anything was written for late words, or found out about them. Unset if neither was. */
+  plain?: ChangeRecord
+  private keepPlain = false
 
-  constructor(readonly of: Open) {
+  constructor(readonly of: Open, first: boolean) {
     this.change = of.recorder
+    if (!first) this.part = new ChangeRecorder()
+  }
+
+  private get own(): ChangeRecorder {
+    return this.part ?? this.change
   }
 
   lose(): void {
@@ -104,14 +114,15 @@ class OfUpdate implements Recorder {
   }
 
   beforeLate(): void {
-    // A copy: an open record is made of the recorder's own lists, which go on growing.
-    this.plain = structuredClone(this.part.record())
+    this.keepPlain = true
   }
 
   private both(work: (recorder: ChangeRecorder) => void): void {
     try {
+      // A copy, made only now that it is about to be altered: an open record shares the recorder's own lists.
+      if (this.keepPlain) this.plain ??= this.own.record()
       work(this.change)
-      work(this.part)
+      if (this.part) work(this.part)
     } catch (error) {
       this.failed = true
       throw error
@@ -131,9 +142,9 @@ class OfUpdate implements Recorder {
     return this.change.record()
   }
 
-  /** This update is over. The change may not be. */
+  /** This update is over, and the change may not be: its record, to be read at once. */
   close(): ChangeRecord {
-    return this.part.close()
+    return this.part ? this.part.close() : this.change.peek()
   }
 }
 
@@ -160,7 +171,8 @@ export class NoteHistory {
 
   /** What an update of this author's, part of the change `id`, is recorded by. */
   recording(id: string, by: Author): Recording & { of: OfUpdate } {
-    const of = new OfUpdate(this.open.get(id) ?? { by, recorder: new ChangeRecorder() })
+    const held = this.open.get(id)
+    const of = new OfUpdate(held ?? { by, recorder: new ChangeRecorder() }, !held)
     return {
       of,
       recorder: of,

@@ -448,6 +448,11 @@ export class ChangeRecorder {
     if (this.stated) record.stated = true
   }
 
+  /** The record as it stands, not copied: it shares what this holds, so it is read at once and not altered. */
+  peek(): ChangeRecord {
+    return this.closed ?? this.asItStands()
+  }
+
   /**
    * The change is over: answers with its record, and stops watching the document. The first to close it is handed the
    * record itself, which a large change takes long to copy. Ask `record` for it first if it is to be altered.
