@@ -2,6 +2,7 @@ import type http from "node:http";
 import { calendarServices, emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
 import { memberChats } from "./member-chats.js";
 import { memberStart } from "./member-start.js";
+import { watchSlowRequest } from "./stall-watch.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
@@ -152,6 +153,7 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependencies) {
   const remoteMcp = deps.remoteMcp ?? createRemoteMcpHandler({ getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken });
   return (req: http.IncomingMessage, res: http.ServerResponse): void | Promise<void> => {
+    watchSlowRequest(req, res);
     // Webhooks answer before anything reads or rewrites the request: a handler checks signatures over what its caller
     // sent. No login and no CORS; the secret in the address is the credential.
     if (req.url?.startsWith(HOOKS_PREFIX)) return handleHook(req, res);
