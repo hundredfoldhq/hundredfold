@@ -197,6 +197,17 @@ program
   });
 
 program
+  .command("ming-server")
+  .description("Run the Ming speech server for voice mode, on a Linux machine with an NVIDIA card (installs it the first time)")
+  .option("--host <address>", "Address to listen on; 0.0.0.0 to serve other machines (there is no key)", "127.0.0.1")
+  .option("-p, --port <port>", "Port to listen on", "8791")
+  .option("--dir <path>", "Where Ming is installed (default: models/ming in the instance home)")
+  .action(async (opts: { host: string; port: string; dir?: string }) => {
+    const { runMingServer } = await import("../src/cli/ming-server.js");
+    process.exitCode = await runMingServer(opts);
+  });
+
+program
   .command("create <name>")
   .description("Create a new Hundredfold instance")
   .option("-p, --port <port>", "Set gateway port (auto-assigned if omitted)")
