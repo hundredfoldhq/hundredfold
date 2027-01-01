@@ -170,6 +170,22 @@ test('a title clicked before the editor is ready takes what is typed, and holds 
   await context.close()
 })
 
+test('what follows Enter in a title held for the editor goes into the words', async ({ browser }) => {
+  const { context, page, words, ready } = await waiting(browser)
+  await title(page).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' zz')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('body words')
+  await ready()
+  await expect.poll(words).toContain('"prop:title":"Garden plan zz"')
+  await expect.poll(words).toContain('body words')
+  await page.keyboard.type('!')
+  await expect.poll(words).toContain('body words!')
+  await expect(title(page)).toHaveValue('Garden plan zz')
+  await context.close()
+})
+
 test('what is typed in the title while the note is loaded afresh stays in the title', async ({ browser }) => {
   const { context, page } = await open(browser)
   const gateway = await standIn(page)

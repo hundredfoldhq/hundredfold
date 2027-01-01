@@ -46,9 +46,8 @@ export function holdNote(noteId: string, make: () => NoteSession = () => new Not
     // Once nobody is looking, it goes as soon as it has nothing left to save.
     const stop = session.subscribe(() => queueMicrotask(() => drop(noteId)))
     held.set(noteId, (one = { session, screens: 0, stop }))
-  } else if (one.screens === 0 && one.session.ended) {
-    // Kept for its words alone: the note may open by now, and they stay with it.
-    one.session.again()
+  } else if (one.screens === 0) {
+    one.session.look()
   }
   one.screens++
   const { session } = one

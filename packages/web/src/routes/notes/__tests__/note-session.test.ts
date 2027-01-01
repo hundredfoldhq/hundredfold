@@ -132,6 +132,23 @@ describe("a note that could not be opened", () => {
     await vi.advanceTimersByTimeAsync(0)
   })
 
+  it("is tried again if it is closed only after a screen has come back to it", async () => {
+    const { gateway, session, type } = open()
+    const first = holdNote("n4", () => session)
+    gateway.commits = false
+    type("q")
+    first.release()
+    await vi.advanceTimersByTimeAsync(0)
+    const again = holdNote("n4", () => { throw new Error("made a second time") })
+    await closed(gateway)
+    expect(await closing(gateway, NOTE_CLOSE.closed, 20_000)).not.toEqual([])
+    // Nothing of it is left held for the tests after this one.
+    for (const offer of again.session.snapshot.offers) again.session.dismiss(offer.key)
+    again.release()
+    await vi.advanceTimersByTimeAsync(0)
+    session.close()
+  })
+
   it("is not tried again once it may not be read", async () => {
     const { gateway, session } = open()
     await closed(gateway)

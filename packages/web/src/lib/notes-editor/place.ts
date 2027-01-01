@@ -69,14 +69,20 @@ function typeInTitle(std: BlockStdScope, host: HTMLElement, at: number, words: s
   const title = (std.store.root as { props?: { title?: { yText: { length: number; insert(at: number, text: string): void } } } } | null)?.props?.title?.yText
   if (!title || std.store.readonly) return false
   const index = Math.min(at, title.length)
-  const line = words.replace(/\n+/g, ' ')
-  if (line) std.store.transact(() => title.insert(index, line))
+  if (words) std.store.transact(() => title.insert(index, words))
   const field = titleField(host)
   if (!focus || !field) return true
   field.focus({ preventScroll: true })
   // Once the field has been given the new title, which would put the caret at its end.
-  requestAnimationFrame(() => field.setSelectionRange(index + line.length, index + line.length))
+  requestAnimationFrame(() => field.setSelectionRange(index + words.length, index + words.length))
   return true
+}
+
+/** A title is one line: what was typed after Enter belongs in the words. */
+function typeFromTitle(std: BlockStdScope, host: HTMLElement, at: number, words: string, focus: boolean): boolean {
+  const [line = '', ...after] = words.split('\n')
+  const taken = typeInTitle(std, host, at, line, focus && !after.length)
+  return taken && after.length ? typeAt(std, host, { start: true }, after.join('\n'), focus) : taken
 }
 
 /** Where typing goes now: the title, or the caret in the words. */
@@ -93,7 +99,7 @@ export function placeNow(std: BlockStdScope, host: HTMLElement): NotePlace | und
  * place has no text to take the words.
  */
 export function typeAt(std: BlockStdScope, host: HTMLElement, place: NotePlace, words: string, focus: boolean): boolean {
-  if ('title' in place) return typeInTitle(std, host, place.title, words, focus)
+  if ('title' in place) return typeFromTitle(std, host, place.title, words, focus)
   const found = resolve(std, host, place)
   const text = found && textOf(std, found.block)
   if (!found || !text || std.store.readonly) return false

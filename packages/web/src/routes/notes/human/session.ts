@@ -209,9 +209,14 @@ export class NoteSession {
     this.retryTimer = undefined
   }
 
-  /** Connects anew, for a note that was closed on and can be opened again. */
-  again(): void {
+  /** A screen shows the note again. One that had ended, kept for its words alone, may open by now. */
+  look(): void {
     this.resting = false
+    if (this.ended) this.again()
+  }
+
+  /** Connects anew, for a note that was closed on and can be opened again. The offers stay. */
+  again(): void {
     clearTimeout(this.retryTimer)
     this.retryTimer = undefined
     this.link.close()
