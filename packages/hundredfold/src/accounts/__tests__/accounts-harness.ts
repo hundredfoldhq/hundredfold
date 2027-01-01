@@ -67,6 +67,7 @@ function makeRes() {
       return this;
     },
     end(buf?: Buffer | string) { if (buf) chunks.push(Buffer.isBuffer(buf) ? buf : Buffer.from(buf)); return this; },
+    once() { return this; },
   } as unknown as ServerResponse;
   return {
     res,

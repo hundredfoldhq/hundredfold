@@ -41,8 +41,7 @@ import { rateLimitAccount, recordAccountRateLimit } from "./rate-limit-account.j
 import { walkFallbackChain } from "./fallback-walk.js";
 import { beginLimitProbe, endLimitProbe } from "./limit-probe.js";
 import { chainExhaustedLastError, withSignedOut } from "./fallback-hop.js";
-import { standingOverrideUntil } from "./engine-override.js";
-import { earlier, handBack, handBackAt as accountHandBackAt } from "./rate-limit-handback.js";
+import { earlier, handBack, standInWait } from "./rate-limit-handback.js";
 import { getEngineSessionRef, getSession, updateSessionForAttempt, nextEngineSessionFields } from "./registry.js";
 import { withLeftBackgroundTasksNote } from "./left-background-tasks.js";
 import { runtimeSessionSource } from "./context.js";
@@ -137,7 +136,6 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
     await hooks.onBillingFailure?.(walk.signedOut ? { signedOut: walk.signedOut } : {});
     return { kind: "billing" };
   }
-  const targetReason = walk.reason;
   // A signed-out fallback link stays named for the whole wait: no reset renews it, and every retry rewrites lastError.
   const { signedOut } = walk;
   // Nothing usable in the chain — fall through to wait-and-retry.
@@ -150,9 +148,8 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
   );
   // A session on a substitute Claude account goes back to its own at the
   // override's `until`, which can be days before a weekly-limited substitute
-  // resets, so the wait ends there at the latest. So does one on any stand-in
-  // whose chain just ran out: it waits for its own target, which is when the override ends.
-  const handBackAt = accountHandBackAt(session) ?? (walk.walked ? standingOverrideUntil(session) : undefined);
+  // resets, so the wait ends there at the latest.
+  const { handBackAt, reason: targetReason, hop, exhausted } = standInWait(session, walk);
   const resumeAt = earlier(limitResetAt, handBackAt);
   const threadFields = originalResult.sessionId?.trim() ? nextEngineSessionFields(session, session.engine, originalResult.sessionId) : {};
   // A stand-in's wait ends when its own target does: the window closed while this turn ran, or the own target was cleared.
@@ -173,7 +170,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
     status: "waiting",
     lastActivity: new Date().toISOString(),
     // A chain that ran out names the own target and when it reopens; any other wait keeps its wording.
-    lastError: walk.exhausted ? chainExhaustedLastError(walk.exhausted.own, resumeAt, signedOut) : withSignedOut((resumeAt
+    lastError: exhausted ? chainExhaustedLastError(exhausted.own, resumeAt, signedOut) : withSignedOut((resumeAt
       ? `${engineLabel} usage limit — resumes ${resumeAt.toISOString()}`
       : `${engineLabel} usage limit — waiting for reset`) + (targetReason ? `; ${targetReason}` : ""), signedOut),
   });
@@ -184,8 +181,8 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
   stampSessionPause(session.id, "usage-limit");
 
   await hooks.onWaitingStart?.({
-    resumeAt: resumeAt ?? null, rateLimit, ...(targetReason ? { reason: targetReason } : {}), ...(walk.hop ? { hop: walk.hop } : {}),
-    ...(walk.exhausted ? { exhausted: walk.exhausted } : {}), ...(signedOut ? { signedOut } : {}),
+    resumeAt: resumeAt ?? null, rateLimit, ...(targetReason ? { reason: targetReason } : {}), ...(hop ? { hop } : {}),
+    ...(exhausted ? { exhausted } : {}), ...(signedOut ? { signedOut } : {}),
   });
 
   // Keep lastActivity fresh while waiting (UI / status endpoints).
@@ -234,7 +231,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       if (wake) noteEarlyReset(session.id, attemptToken, engineLabel, wake.reset, signedOut);
       return wake?.atMs;
     } : undefined;
-    const earlyWake = withOwnClearWake(resetWake, ownCleared, handBackAt);
+    const earlyWake = withOwnClearWake(resetWake, ownCleared);
     /** The retry reached its host: close any streak, and give the limit a fresh grace from now. */
     const hostAnswered = () => {
       if (hostStreak.active()) deadlineMs = Math.max(deadlineMs, Date.now() + RESET_GRACE_MS);
@@ -313,12 +310,13 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       // The process that held the session's background tasks may have been released since the turn began (a hop that failed before
       // the wait): the retry leads with the note, and settle clears what it carried once the engine has read it.
       // The retry also carries any pause notice the wait earned (`retryPrompt`), built now that the wait is over.
-      const { promptToRun: retryPrompt, carriedLeftBackgroundTaskIds } = withLeftBackgroundTasksNote(getSession(session.id) ?? currentSession, opts.retryPrompt?.() ?? prompt);
+      const resumeSessionId = currentSession.engineSessionId ?? undefined;
+      const { promptToRun: retryPrompt, carriedLeftBackgroundTaskIds } = withLeftBackgroundTasksNote(getSession(session.id) ?? currentSession, opts.retryPrompt?.(resumeSessionId) ?? prompt);
       try {
         retryResult = await timedEngine(engine).run({
           prompt: retryPrompt,
           typedText: opts.typedText,
-          resumeSessionId: currentSession.engineSessionId ?? undefined,
+          resumeSessionId,
           systemPrompt,
           platformContextRefresh,
           cwd: spawnCwd(session, Boolean(remote)),
@@ -426,7 +424,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
 function noteHandBack(sessionId: string, due: "window" | "own-target-cleared"): void {
   logger.info(
     due === "own-target-cleared"
-      ? `Session ${sessionId}: its own target's limit was cleared while it waited on a stand-in; handing the turn back to it now`
+      ? `Session ${sessionId}: its own target was cleared while it waited on a stand-in; handing the turn back to it now`
       : `Session ${sessionId}: the stand-in's window closed; handing the turn back to its own target`,
   );
 }

@@ -272,6 +272,100 @@ describe("names and tokens after a colour code", () => {
     }
   });
 
+  it("are hidden where they are curl's options and others read with them", { timeout: 60_000 }, () => {
+    for (const code of [`${ESC}[32m`, "\\x1b[1;32m", `${ESC}[1m${ESC}[31m`]) {
+      for (const command of [
+        `curl -U me:${VALUE} http://h.test`,
+        `curl -vU me:${VALUE} http://h.test`,
+        `curl -Ume:${VALUE} http://h.test`,
+        `curl -U "me:two words ${VALUE}" h`,
+        `curl -x h -U 'me:${VALUE}' h`,
+        `curl -vu me:${VALUE} http://h.test`,
+        `--oauth2-bearer ${VALUE}`,
+      ]) {
+        expectHidden(`${code}${command}`, "y\n".repeat(16_380));
+        expectHidden(command.split(" ").map((word) => `${code}${word}`).join(" "), "y\n".repeat(16_380));
+      }
+    }
+    expect(redactText(`${ESC}[32mcurl -U me:${VALUE} http://h.test${ESC}[0m\nok`)).toBe(`${ESC}[32mcurl -U [REDACTED] http://h.test${ESC}[0m\nok`);
+    // Its `curl` is further back than one part of a long text reaches.
+    for (const option of ["-U", "-vu"]) expect(redactLargeText(`${ESC}[32mcurl ${"-H a:b ".repeat(10_000)}${option} me:${VALUE} h`), option).not.toContain(VALUE);
+  });
+
+  it("have the whole of a long value hidden wherever a long text is cut", { timeout: 60_000 }, () => {
+    const long = "Zq9X".repeat(2_500);
+    const lines = (length: number) => "step ok: compiled a module\n".repeat(Math.ceil(length / 27));
+    for (const value of [`password: ${long}`, `password: "${long}"`, `eyJ${long}.${long.slice(0, 5_000)}.${long.slice(0, 100)}`]) {
+      for (let at = 22_000; at <= 68_000; at += 2_999) {
+        const out = redactLargeText(`${ESC}[0m${lines(at)}${ESC}[32m${value}\n${lines(20_000)}after`);
+        expect(out, `${value.slice(0, 12)} ${at}`).not.toContain("Zq9X");
+        expect(out.match(/compiled a module/g)?.length).toBe(Math.ceil(at / 27) + Math.ceil(20_000 / 27));
+      }
+    }
+    // Further from its name than a part is long, with a code between them.
+    expect(redactLargeText(`${ESC}[32mpassword${ESC}[0m:${" ".repeat(40_000)}"${VALUE}"\nok`)).not.toContain(VALUE);
+  });
+
+  it("have both sides of a code inside a long value hidden wherever a long text is cut", { timeout: 60_000 }, () => {
+    const line = "step ok: compiled a module\n";
+    for (const name of ["password", "secret", "x-api-key"]) {
+      for (let lines = 700; lines <= 2_300; lines += 37) {
+        const value = `${"Zq9X".repeat(1_250)}${ESC}[0m${"Wv7K".repeat(1_250)}`;
+        const out = redactLargeText(`${ESC}[0m${line.repeat(lines)}${ESC}[32m${name}: ${value}\n${line.repeat(741)}after`);
+        expect(out, `${name} ${lines}`).not.toMatch(/Zq9X|Wv7K/);
+      }
+    }
+  });
+
+  it("are read in parts cut at any space too, which finds what a cut by the quotes does not", () => {
+    // A line's value over a chunk long: its quoted words are hidden by a part that starts after its name.
+    const value = `${"a".repeat(26_000)} it's "${"Wv7K".repeat(2_000)}" end`;
+    const out = redactLargeText(`${ESC}[32mpassword: ${value}\nok`);
+    // The line's tail past the last such part stays, as it did before the second reading.
+    expect(out.match(/Wv7K/g)?.length ?? 0).toBeLessThanOrEqual(312);
+  });
+
+  it("are hidden where they start a line that a string writes", () => {
+    for (const code of [`${ESC}[32m`, "\\u001b[32m"]) {
+      for (const command of [`--oauth2-bearer ${VALUE}`, `--oauth2-bearer="${VALUE}"`, `curl -U me:${VALUE} h`]) {
+        expectHidden(`ok\\n${code}${command}\\nok`, "y\n".repeat(16_380));
+      }
+    }
+    expect(redactText(`ok\\n${ESC}[32m--oauth2-bearer ${VALUE}\\nok`)).toBe(`ok\\n${ESC}[32m--oauth2-bearer [REDACTED]\\nok`);
+  });
+
+  it("keep the lines after a header in a string that writes them", () => {
+    const files = Array.from({ length: 3_000 }, (_, i) => `src/file${i}.ts`);
+    for (const header of ["Authorization: Bearer", "x-api-key:"]) {
+      for (const before of ["$ run\n", "$ run\r\n", "$ run\n\t", "$ run\n> ", ""]) {
+        const log = (lines: string[]) => JSON.stringify({ out: `${before}${ESC}[32m${header} ${VALUE}${ESC}[0m\n${lines.join("\n")}\ndone ok\n` });
+        const short = redactText(log(files.slice(0, 3)));
+        expect(short, `${header} ${before}`).toBe(log(files.slice(0, 3)).replace(VALUE, "[REDACTED]"));
+        const long = redactLargeText(log(files));
+        expect(long).not.toContain(VALUE);
+        expect(long.match(/src\/file\d+\.ts/g)?.length, `${header} ${before}`).toBe(files.length);
+      }
+    }
+  });
+
+  it("are read inside the strings open where their own part starts, not where a later part does", () => {
+    const line = "step ok: compiled a module\n";
+    // The last part starts inside a string. An escaped quote ends the value of the first where that is read inside one.
+    const last = `say "${"word ".repeat(1_200)}\n${ESC}[32m${line.repeat(300)}`;
+    for (const option of ["-u", "-U", "--proxy-user"]) {
+      for (let lines = 700; lines <= 1_000; lines += 12) {
+        const out = redactLargeText(`${ESC}[32mcurl ${ESC}[32m${option} ${ESC}[32m"me:a\\"${VALUE}"\n${line.repeat(lines)}${last}`);
+        expect(out, `${option} ${lines}`).not.toContain(VALUE);
+        expect(out.match(/compiled a module/g)?.length).toBe(lines + 300);
+      }
+    }
+  });
+
+  it("move on past a part that is shorter than the overlap", () => {
+    const text = `${ESC}[32mok\n${"a".repeat(100_000)}\n${ESC}[32mpassword: ${VALUE}`;
+    expect(redactLargeText(text)).not.toContain(VALUE);
+  });
+
   it("does not go round again where taking codes out makes more of them", () => {
     const nested = `${`${ESC}[`.repeat(5_000)}${"31m".repeat(5_000)}password: ${VALUE}`;
     expect(() => redactLargeText(nested)).not.toThrow();

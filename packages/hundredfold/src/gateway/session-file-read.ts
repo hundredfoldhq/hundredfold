@@ -313,7 +313,7 @@ export async function handleSessionFileRoutes(
         by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context),
         by.kind === "session" ? peopleBehindChat(initDb(), by.callerId) : noteBehindRequest(req, context),
       );
-      await handleSessionAttachment(req, res, attachment.id, context, who.seen);
+      await handleSessionAttachment(req, res, attachment.id, context, who.seen, by);
     }
     return true;
   }

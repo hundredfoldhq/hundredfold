@@ -22,6 +22,8 @@ import { appendWorkItemEvent, getWorkItem, linkSession, type WorkItem } from "..
 import { persistAndEmitActivityBlock, type ChatActivityContext } from "./chat-activity.js";
 import { fileIdsToMedia, rehomeAttachmentsToSession } from "./files.js";
 import { surfaceManagerVisibility } from "./manager-visibility.js";
+import { handOver } from "./hand-over.js";
+import type { CallerIdentity } from "./session-comm-guards.js";
 import type { RouteTodoClaim } from "./todo-claim.js";
 import { REPLACED_SESSION_META_KEY } from "./delegation-fresh-session.js";
 import { resolveAttachmentPaths } from "./web-session-dispatch.js";
@@ -50,6 +52,10 @@ export interface DelegationAnnouncement {
   roster: Map<string, Employee> | undefined;
   title: string;
   dispatchedAt: number;
+  /** Who delegated: the card and the manager's notice carry their words. */
+  caller: CallerIdentity;
+  /** Whether the delegator may message this session, which the manager's notice is. */
+  mayTell(manager: Session): boolean;
 }
 
 /** The delegation card in the delegator's chat. A reused session's card is
@@ -75,7 +81,7 @@ function putHandoffCard(parentSessionId: string, input: DelegationAnnouncement):
     },
   };
   try {
-    applyBlockEnvelope(parentSessionId, handoffEnvelope, title);
+    handOver(input.caller, () => applyBlockEnvelope(parentSessionId, handoffEnvelope, title), () => [parentSessionId]);
     input.context.emit("session:delta", { sessionId: parentSessionId, type: "block", content: title, block: handoffEnvelope });
   } catch (blockErr) {
     logger.warn(`Delegation ${workItem.id} handoff block failed: ${blockErr instanceof Error ? blockErr.message : blockErr}`);
@@ -90,17 +96,12 @@ declare const BRIEFED: unique symbol;
 export type Briefed = Session & { readonly [BRIEFED]: true };
 
 /**
- * The task is the calling chat's words, so every chat that gets them takes its note marks: the delegate, and the chat named as
- * parent, whose card quotes the title. The delegate takes its parent's as well. Written before the task is stored anywhere, or
- * in the same write.
+ * The delegate takes the note marks of the chat named as its parent, before the task is stored anywhere or in the same write.
+ * The caller's own marks, boards and notes alike, reach the delegate and the parent's card with the writes that store the
+ * caller's words there (`hand-over.ts`).
  */
-export function handOnDelegation(caller: string | undefined, parentSessionId: string | undefined, delegate: Session): Briefed {
-  const db = initDb();
-  if (parentSessionId) inheritNoteMarks(db, parentSessionId, delegate.id);
-  if (caller) {
-    inheritNoteMarks(db, caller, delegate.id);
-    if (parentSessionId) inheritNoteMarks(db, caller, parentSessionId);
-  }
+export function handOnDelegation(parentSessionId: string | undefined, delegate: Session): Briefed {
+  if (parentSessionId) inheritNoteMarks(initDb(), parentSessionId, delegate.id);
   return delegate as Briefed;
 }
 
@@ -120,6 +121,7 @@ export function announceDelegation(input: DelegationAnnouncement): void {
       childSession: session,
       workItemId: workItem.id,
       title: input.title,
+      mayTell: input.mayTell,
     });
   }
   // The delegation card above is the atomic response's sole transcript row.

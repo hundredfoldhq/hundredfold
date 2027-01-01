@@ -11,6 +11,7 @@ import { splitSeriesRefs } from "../gateway/project-ref-request.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
+import { memoryOn } from "../shared/memory-config.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
 import { initDb } from "../shared/db.js";
@@ -234,7 +235,8 @@ const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
 /** The switches a member's pages ask about. Notes are their own: agents' notes are not theirs, and nor is chat. */
 function features(ctx: MemberRouteContext): void {
   const config = ctx.deps.getConfig();
-  json(ctx.res, { notesEnabled: notesOn(config), calendarEnabled: calendarOn(config) });
+  // `memoryOn` is what their memory routes answer by, so the link is there exactly when those are.
+  json(ctx.res, { notesEnabled: notesOn(config), calendarEnabled: calendarOn(config), memoryEnabled: memoryOn(config as HundredfoldConfig) });
 }
 
 export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {

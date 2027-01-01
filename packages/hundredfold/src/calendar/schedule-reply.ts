@@ -9,7 +9,7 @@ import { ordersViewer } from "./orders/view.js";
 import { mayReadCalendar, plannedOf } from "./planned.js";
 import type { Visibility } from "./privacy/readable.js";
 import { projectsNamed } from "./project-names.js";
-import { sessionOf } from "./request.js";
+import { hearerOf } from "./request.js";
 import { repeatOf } from "./repeat-line.js";
 import { scheduleView } from "./todo-schedule.js";
 
@@ -23,7 +23,7 @@ export function scheduleBody(db: DatabaseType, config: HundredfoldConfig, caller
   const repeat = repeatOf(db, caller, visibility, view.seriesId);
   const board = boardOfTodo(db, visibility, item.id);
   const project = board ? projectsNamed(visibility, [item.id]).get(item.id) : undefined;
-  const asked = { db, now: Date.now(), reads: readsEndOf(db, caller, visibility), sessionId: sessionOf(caller) };
+  const asked = { db, now: Date.now(), reads: readsEndOf(db, caller, visibility), sessionId: hearerOf(caller) };
   const orders = ordersViewer({ ...asked, config }).ofTodo(item.id);
   return {
     ...view,

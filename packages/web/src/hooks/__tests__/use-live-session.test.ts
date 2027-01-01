@@ -2142,6 +2142,19 @@ describe("a switch made outside this view", () => {
     expect(result.current.session?.status).toBe("idle")
   })
 
+  it("takes a rename made elsewhere, in the record and in the meta the page titles the chat from", async () => {
+    getSession.mockResolvedValue(record({ title: "Before" }))
+    const { subscribe, emit } = makeBus()
+    const onMeta = vi.fn()
+    const { result } = renderHook(() => useLiveSession("s1", { subscribe, onMeta }))
+    await act(async () => { await Promise.resolve() })
+
+    getSession.mockResolvedValue(record({ title: "After" }))
+    await act(async () => { emit("session:updated", { sessionId: "s1" }); await Promise.resolve() })
+    expect(result.current.session?.title).toBe("After")
+    expect(onMeta).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: "s1", title: "After" }))
+  })
+
   it("keeps the same record when nothing about the target changed", async () => {
     getSession.mockResolvedValue(record({}))
     const { subscribe, emit } = makeBus()

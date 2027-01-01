@@ -19,6 +19,20 @@ describe("the voice envelope", () => {
     expect(buildVoiceEnvelope({ text: "and three plus three", prompt: PROMPT, full: false })).toBe(`${VOICE_REMINDER}\n\n`);
   });
 
+  it("says how to ask for a tone only where the voice has them, in the first turn's block", () => {
+    expect(buildVoiceEnvelope({ text: "hi", prompt: PROMPT, full: true })).not.toContain("[tone:");
+    const envelope = buildVoiceEnvelope({ text: "hi", prompt: PROMPT, full: true, tones: true });
+    expect(envelope).toContain("[tone:fearful] or [tone:disgusted] in front of a sentence");
+    expect(withoutVoiceEnvelope(`${envelope}hi`)).toBe("hi");
+    expect(buildVoiceEnvelope({ text: "hi", prompt: PROMPT, full: false, tones: true })).toBe(`${VOICE_REMINDER}\n\n`);
+  });
+
+  it("a tone tag is read out of an engine's transcript, not out of what a person wrote", () => {
+    const entry = (type: string) => transcriptEntryText({ type, message: { role: type, content: "[tone:sad] It broke." } })?.content;
+    expect(entry("assistant")).toBe("It broke.");
+    expect(entry("user")).toBe("[tone:sad] It broke.");
+  });
+
   it("a prompt that starts with a slash gets nothing, not even a note", () => {
     expect(buildVoiceEnvelope({ text: "/compact", prompt: PROMPT, full: true })).toBe("");
     expect(buildVoiceEnvelope({ text: "  /model opus", prompt: PROMPT, full: false, notes: [interruptedNote("hi")] })).toBe("");

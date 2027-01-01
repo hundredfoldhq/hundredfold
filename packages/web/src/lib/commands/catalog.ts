@@ -38,6 +38,7 @@ export const COMMAND_CATALOG: readonly CommandMeta[] = [
   { id: 'keyboard-shortcuts', title: 'Keyboard Shortcuts', category: 'Help', aliases: ['keys', 'keybindings'], keybindings: [one('?'), chord(key('k', 'meta'), key('s', 'meta'))] },
   { id: 'open-settings', title: 'Open Settings', category: 'Navigation', aliases: ['preferences'], keybindings: [one(',', 'meta')] },
   { id: 'open-todos', title: 'Open Todos', category: 'Navigation', aliases: ['board', 'tasks'] },
+  { id: 'open-memory', title: 'Open Memory', category: 'Navigation', aliases: ['remember', 'memories'] },
   { id: 'open-statistics', title: 'Statistics', category: 'Navigation', aliases: ['token', 'usage', 'spend', 'cost'] },
   { id: 'statistics-7d', title: 'Statistics: Last 7 Days', category: 'Navigation', aliases: ['token', 'usage', 'spend', 'cost', 'week'] },
   { id: 'statistics-30d', title: 'Statistics: Last 30 Days', category: 'Navigation', aliases: ['token', 'usage', 'spend', 'cost', 'month'] },

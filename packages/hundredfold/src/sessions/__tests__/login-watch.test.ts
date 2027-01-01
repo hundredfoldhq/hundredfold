@@ -36,6 +36,7 @@ vi.mock("../../shared/logger.js", () => ({
 import { registerRemoteLoginReader, type RemoteLoginFacts } from "../../shared/engine-logins.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
 import { DEFAULT_LOGIN_WARNING_KEY } from "../../shared/claude-auth-outage.js";
+import { readEngineHealth } from "../../shared/engine-health.js";
 import { registerAccountRoster } from "../../shared/engine-limits-accounts.js";
 import { engineAvailable } from "../../shared/models.js";
 import { observeClaudeTurnOutcome, refuseClaudeLaunch } from "../claude-auth-watch.js";
@@ -454,6 +455,18 @@ describe("Claude: one alert for one expired login, on every profile and account,
       settle();
       expect(hoisted.sent).toHaveLength(1);
       expect(hoisted.sent[0]).toContain("Claude authentication failed");
+    });
+
+    it("the pass that reads the renewed login clears what health held against it", async () => {
+      await checkEngineLogins(config(), NOW);
+      settle();
+      observeClaudeTurnOutcome(worker(), AUTH_FAILED, at(60_000));
+      const held = () => Object.entries(readEngineHealth(at(16 * 60_000))).find(([key]) => key.startsWith("claude:"))?.[1];
+      await checkEngineLogins(config(), at(2 * 60_000));
+      expect(held()).toMatchObject({ state: "exhausted" });
+      renew(workDir());
+      await checkEngineLogins(config(), at(15 * 60_000));
+      expect(held()).toMatchObject({ state: "ok", clearedAt: at(15 * 60_000).toISOString() });
     });
 
     it("a refusal after the profile was signed in again is news, and is told", async () => {

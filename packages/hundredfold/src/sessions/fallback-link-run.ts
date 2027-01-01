@@ -3,6 +3,7 @@ import { QUICK_SYSTEM_PROMPT, runsQuick } from "./quick-preset.js";
 import { verifyLocalClaudeProfile } from "../shared/claude-profile-signin.js";
 import type { HundredfoldConfig } from "../shared/config-types.js";
 import { linkHealthKey } from "../shared/fallback-chain-health.js";
+import { isLoginRefusal } from "../shared/login-refusal.js";
 import type { ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
 import { logger } from "../shared/logger.js";
 import type { EngineName } from "../shared/models.js";
@@ -47,15 +48,22 @@ export function claudeLinkRefusal(opts: WalkInput["opts"], choice: SubstituteCho
  * How a link's result moves the walk, or undefined when it does not (an answer,
  * or an ordinary failure, ends the walk there). A limit moves it on from any
  * link; a model the engine refuses and a Claude login that is down move it on
- * from a fallback link, which every link the walk runs is.
+ * from a fallback link, which every link the walk runs is. A walk off a refused login (`signedOutWalk`) moves
+ * on from a link of any engine that refuses its own, since the turn has still reached nobody.
  */
-export function linkFailure(result: LinkResult, engine: string): LinkFailure | undefined {
+export function linkFailure(result: LinkResult, engine: string, signedOutWalk = false): LinkFailure | undefined {
   if (result.error?.startsWith("Interrupted")) return undefined;
   const limit = detectRateLimit(result);
   if (limit.limited) return limitFailure(result, limit.resetsAt);
   if (!result.error) return undefined;
-  if (engine === "claude" && (result.profileNotReady || isClaudeAuthFailure(result.error))) return { reason: "auth", isLimit: false };
+  if (isLoginDown(result, engine, signedOutWalk)) return { reason: "auth", isLimit: false };
   return isInvalidModelFailure(result.error) ? { reason: "invalid-model", isLimit: false } : undefined;
+}
+
+/** Whether a link's failure is its own login: a Claude account that cannot serve, or, off a refused login, any engine's refusal. */
+function isLoginDown(result: LinkResult, engine: string, signedOutWalk: boolean): boolean {
+  if (engine === "claude" && (result.profileNotReady || isClaudeAuthFailure(result.error))) return true;
+  return signedOutWalk && isLoginRefusal(result.error);
 }
 
 /** A limit as the walk reads it: why, when it reopens, and the error text an opencode failure is recorded from. */

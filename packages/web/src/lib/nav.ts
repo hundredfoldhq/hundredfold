@@ -13,6 +13,7 @@ import {
   MoreHorizontal,
   NotebookPen,
   Calendar,
+  Brain,
   SquareTerminal,
   Layers3,
   type IconComponent,
@@ -48,6 +49,9 @@ const BASE_NAV_ITEMS: NavItem[] = [
   { id: "skills", href: "/skills", label: "Skills", icon: Zap },
   { id: "settings", href: "/settings", label: "Settings", icon: Settings },
 ]
+
+/** After Engines, where memory is on. */
+const MEMORY_NAV_ITEM: NavItem = { id: "memory", href: "/memory", label: "Memory", icon: Brain }
 
 /** The phone draws this as a link. The desktop rail does not: there Notes is a section (pill-nav.tsx). */
 export const NOTES_NAV_ITEM: NavItem = { id: "notes", href: "/notes", label: "Notes", icon: NotebookPen }
@@ -111,15 +115,30 @@ function defaultMore(items: NavItem[]): NavItem[] {
   return [CONSOLES_NAV_ITEM, ...items.filter((item) => !settings.includes(item)), ...settings]
 }
 
-export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}, apps: readonly NavItem[] = [], workEnabled = false): Navigation {
+/** The pages listed only while their own switch is on. By name, so that one's switch cannot be read as another's. */
+export interface SwitchedPages {
+  work?: boolean
+  memory?: boolean
+}
+
+export const switchedPages = (features: { workGrantsEnabled?: boolean; memoryEnabled?: boolean }): SwitchedPages =>
+  ({ work: features.workGrantsEnabled === true, memory: features.memoryEnabled === true })
+
+/** `items` with each switched page that is on. Work sits after Auto-Dispatch: both are about what the agents are running. */
+function withSwitched(items: NavItem[], pages: SwitchedPages): NavItem[] {
+  return items.flatMap((item) => {
+    if (item.id === "limits" && pages.memory) return [item, MEMORY_NAV_ITEM]
+    if (item.id === "auto-dispatch" && pages.work) return [item, WORK_NAV_ITEM]
+    return [item]
+  })
+}
+
+export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}, apps: readonly NavItem[] = [], pages: SwitchedPages = {}): Navigation {
   const optional = [
     ...(calendarEnabled ? [CALENDAR_NAV_ITEM] : []),
     ...(notesEnabled ? [NOTES_NAV_ITEM] : []),
   ]
-  const listed = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
-  // Work sits after Auto-Dispatch: both are about what the agents are running.
-  const after = listed.findIndex((item) => item.id === "auto-dispatch") + 1
-  const base = workEnabled ? [...listed.slice(0, after), WORK_NAV_ITEM, ...listed.slice(after)] : listed
+  const base = withSwitched([...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)], pages)
   // Apps follow the built-in destinations in their default order: the operator's lists place them, never the app.
   const items = [...base, ...apps]
   const pinnedItems = listedItems([...items, CONSOLES_NAV_ITEM], order.bottomBar ?? defaultBottomBar(notesEnabled, calendarEnabled))

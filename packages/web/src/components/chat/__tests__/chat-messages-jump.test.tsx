@@ -146,7 +146,8 @@ describe('ChatMessages jump on a virtualised thread', () => {
 
   it('appears when detached and lands at the true bottom', async () => {
     stickState.real = true
-    const layout = installVirtualLayout(ROW_H, VIEWPORT_H)
+    // Bound during the opening commit, so the open lands at the bottom and reading up is a climb.
+    const layout = installVirtualLayout(ROW_H, VIEWPORT_H, undefined, { eagerBinding: true })
     render(<ChatMessages messages={longThread} loading={false} />)
 
     // Read up: the affordance appears and the last message is nowhere near.

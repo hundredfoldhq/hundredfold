@@ -1,6 +1,7 @@
 export { readUnreportedImages } from "./clipboard-images"
 export { selectionFeedback } from "./feedback"
 export { getPlatform, installPlatform } from "./platform"
+export { restorePressAfterDrag } from "./press-after-drag"
 export { canShareFiles, copyText, openExternal, share } from "./sharing"
 export { startKeyboardInset } from "./viewport"
 export type { Capability, OperationResult, Platform, Runtime } from "./contracts"

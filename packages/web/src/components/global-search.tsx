@@ -62,6 +62,8 @@ export interface GlobalSearchProps {
   initialScope?: SearchKind
   /** Seeds the field, so the keystroke that opened the palette is not lost. */
   initialQuery?: string
+  /** What was typed before the field could take it, handed over once (`usePaletteTypeAhead`). */
+  takeTypedAhead?: () => string
   /** Told when the palette closes itself (Escape, a click outside, a pick), so the shell knows it is not showing. */
   onClosed?: () => void
 }
@@ -116,7 +118,7 @@ function afterFocusReturn(run: () => void, returnExpected: boolean): void {
   })
 }
 
-export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
+export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, takeTypedAhead, onClosed }: GlobalSearchProps) {
   // Only a dialog that took focus from somewhere hands it back on close; otherwise no focus return is coming.
   const returnFocusExpected = useRef(document.activeElement !== null && document.activeElement !== document.body)
   const { settings } = useSettings()
@@ -136,12 +138,13 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const changeOpen = useCallback((next: boolean) => {
     setOpen(next)
     if (next) return
+    takeTypedAhead?.()
     setQuery("")
     setVerb(null)
     setLiteral(false)
     setScope(initialScope)
     onClosed?.()
-  }, [initialScope, onClosed])
+  }, [initialScope, onClosed, takeTypedAhead])
 
   useEffect(() => {
     if (!open) return
@@ -358,6 +361,10 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
             <input
               ref={field}
               autoFocus
+              onFocus={() => {
+                const typed = takeTypedAhead?.()
+                if (typed) setQuery(current => current + typed)
+              }}
               value={fieldText}
               readOnly={verb !== null && !verb.argumentHint}
               onChange={event => setQuery(commandsMode ? `${COMMAND_PREFIX}${event.target.value}` : event.target.value)}

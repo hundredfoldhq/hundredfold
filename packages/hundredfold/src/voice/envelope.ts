@@ -18,6 +18,7 @@
  * it into text for the model.
  */
 
+import { TONES } from "../shared/tone-tags.js";
 import { MAX_STYLE_PROMPT_CHARS } from "../shared/voice-config.js";
 
 export const VOICE_PROMPT_OPEN = "[Voice mode]";
@@ -37,6 +38,8 @@ export interface VoiceEnvelopeInput {
   styleCleared?: boolean;
   /** The full prompt goes on this turn, not just the reminder. */
   full: boolean;
+  /** What speaks the reply can change its tone: say how to ask for one. */
+  tones?: boolean;
   /** Extra one-line facts for this turn: an interruption, work moved to the background. */
   notes?: readonly string[];
 }
@@ -63,6 +66,11 @@ function safePrompt(prompt: string): string {
   }
   return text.trim();
 }
+
+/** How to ask for a tone; the tags never reach the chat (shared/tone-tags.ts). */
+export const VOICE_TONES =
+  `Where a feeling fits, put ${TONES.map((tone) => `[tone:${tone}]`).join(", ").replace(/, (?=[^,]*$)/, " or ")} in front of a sentence to have that one sentence ` +
+  "spoken that way; leave most sentences plain, and never mention the tags, which the user neither sees nor hears.";
 
 /** Heading of the style directions inside the full prompt block. */
 export const VOICE_STYLE_HEADING = "Style directions from the user (follow these in how you sound):";
@@ -99,6 +107,7 @@ export function buildVoiceEnvelope(input: VoiceEnvelopeInput): string {
   const style = safePrompt(input.style ?? "");
   if (input.full) {
     lines.push(VOICE_PROMPT_OPEN, safePrompt(input.prompt));
+    if (input.tones) lines.push(VOICE_TONES);
     if (style) lines.push("", VOICE_STYLE_HEADING, style);
     lines.push(VOICE_PROMPT_CLOSE, VOICE_TRANSCRIBED);
   } else {
