@@ -478,14 +478,11 @@ describe('what is offered when the link ends', () => {
 })
 
 describe('a connection that does not work', () => {
-  it('is given up when it opens and says nothing', () => {
-    const { gateway, press } = open()
-    gateway.drop()
-    press(' Held.')
-    vi.advanceTimersByTime(500)
-    const before = gateway.connections.length
+  it('is given up when it opens and says nothing, with nothing waiting to be sent', () => {
+    const { gateway, link } = open(new StandIn(), false)
     vi.advanceTimersByTime(NOTE_SILENCE_MS + 1000)
-    expect(gateway.connections.length).toBeGreaterThan(before)
+    expect(gateway.connections).toHaveLength(2)
+    expect(link.state.unsaved).toBe(false)
   })
 
   it('is found out when the page is looked at again after a quiet while', () => {
@@ -509,14 +506,78 @@ describe('a connection that does not work', () => {
   })
 
   it('is heard no more once it has been let go', () => {
-    const { gateway, doc } = open()
+    const { gateway, doc, link } = open()
     const old = gateway.connection
     gateway.drop()
     vi.advanceTimersByTime(500)
     old.onmessage?.({ data: noticeFrame({ type: 'access', edit: false }).buffer })
     old.onclose?.({ code: NOTE_CLOSE.denied })
     gateway.run()
+    expect(link.state).toMatchObject({ status: 'live', edit: true })
+    expect(link.state.end).toBeUndefined()
     expect(allText(doc)).toBe('Apples and pears.')
     expect(gateway.connections).toHaveLength(2)
+  })
+})
+
+/** Picks a caption's block and writes it, as one action. */
+function captioned() {
+  const world = open()
+  const caption = (words: string, key = 'prop:caption'): void => {
+    world.link.act()
+    blocks(world.doc).get('a')!.set(key, words)
+    world.link.settle()
+  }
+  /** Delivers what the page sent, and what the gateway answers, without committing. */
+  const deliver = (): void => void world.gateway.run()
+  return { ...world, caption, deliver }
+}
+
+describe('captions and names, which the gateway hands back none of', () => {
+  it('offers one written into a block somebody removed, once it is said to be saved', () => {
+    const { gateway, adrift, caption, reconnect } = captioned()
+    gateway.drop()
+    caption('My long caption')
+    gateway.change((theirs) => blocks(theirs).delete('a'))
+    reconnect()
+    expect(adrift).toEqual(['My long caption'])
+  })
+
+  it('offers nothing for one the note holds', () => {
+    const { gateway, link, adrift, caption, deliver } = captioned()
+    caption('Held')
+    deliver()
+    expect(link.state.unsaved).toBe(false)
+    link.close()
+    expect(adrift).toEqual([])
+    expect(blocks(gateway.doc).get('a')!.get('prop:caption')).toBe('Held')
+  })
+
+  it('offers nothing for one the gateway had, though its answer was lost', () => {
+    const { gateway, link, adrift, caption, deliver } = captioned()
+    gateway.commits = false
+    caption('Fine')
+    deliver()
+    gateway.commit()
+    gateway.drop()
+    vi.advanceTimersByTime(500)
+    end(gateway, NOTE_CLOSE.denied)
+    gateway.run()
+    expect(link.state.end).toBe('denied')
+    expect(adrift).toEqual([])
+  })
+
+  it('offers one the gateway never had, a name too, and one in a block that arrives whole', () => {
+    const { gateway, doc, link, caption } = captioned()
+    gateway.drop()
+    caption('A caption')
+    caption('plan.pdf', 'prop:name')
+    link.act()
+    doc.transact(() => {
+      paragraph(doc, 'n', 'x')
+      blocks(doc).get('n')!.set('prop:caption', 'Pasted caption')
+    })
+    link.settle()
+    expect(link.unconfirmed()).toEqual(expect.arrayContaining(['A caption', 'plan.pdf', 'Pasted caption']))
   })
 })

@@ -36,6 +36,9 @@ export function runsOf(parent: Y.AbstractType<unknown>, pick: (item: Y.Item) => 
   return runs
 }
 
+/** Whether the text itself was made by this transaction. */
+export const isMade = (tr: Y.Transaction, text: Y.AbstractType<unknown>): boolean => !!text._item && isNew(tr, text._item)
+
 const isNew = (tr: Y.Transaction, item: Y.Item): boolean => item.id.clock >= (tr.beforeState.get(item.id.client) ?? 0)
 
 const parentOf = (struct: unknown): Y.AbstractType<unknown> | undefined =>

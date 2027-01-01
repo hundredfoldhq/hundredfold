@@ -1,7 +1,8 @@
 /**
  * Random rounds (the acceptance for this client): after any mix of typing key by key and in the middle of text, splits,
  * joins, undo, blocks removed or turned into others by somebody else, drops, delays and refusals, every typed character
- * is in the note, was in it, or has been offered back, and is never offered twice.
+ * is in the note, was in it, or has been offered back, and is never offered twice. The page offers nothing that is or
+ * was in the note.
  */
 import { NOTE_CLOSE, type NoteUnplaced } from '@hundredfold/gateway-events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -33,6 +34,8 @@ function page(seed: number) {
   const typed = new Set<string>()
   /** Taken out again by this page's own undo. */
   const undone = new Set<string>()
+  /** Ever, though a redo or a later undo put it back. */
+  const tookBack = new Set<string>()
   const adrift: string[] = []
   const unplaced = new Map<string, string>()
   let doc!: Y.Doc
@@ -57,9 +60,11 @@ function page(seed: number) {
   /** A few keys, each its own press, somewhere in a paragraph. */
   const type = (): void => {
     if (!live()) return
-    const text = textIn(doc, one(here()))
+    const id = one(here())
+    const text = textIn(doc, id)
     let at = next(text.length + 1)
-    for (let n = next(5); n >= 0; n--) {
+    // No page types on into a block that has gone, or a document whose link has ended and is loaded afresh.
+    for (let n = next(5); n >= 0 && live() && blocks(doc).has(id); n--) {
       const ch = String.fromCharCode(key++)
       act(() => text.insert(at++, ch))
       typed.add(ch)
@@ -81,8 +86,10 @@ function page(seed: number) {
     const redo = next(3) === 0
     act(() => void (redo ? history.redo() : history.undo()))
     const after = new Set(keysIn(allText(doc)))
-    for (const ch of before) if (!after.has(ch)) undone.add(ch)
+    for (const ch of before) if (!after.has(ch)) undone.add(ch), tookBack.add(ch)
     for (const ch of after) undone.delete(ch)
+    // What an undo puts back is typed anew, and unsaved until the gateway has it again.
+    for (const ch of after) if (!before.includes(ch)) tookBack.add(ch)
   }
   const byOther = (write: (theirs: Y.Doc, id: string) => void) => (): void => {
     const ids = [...blocks(gateway.doc).keys()]
@@ -129,18 +136,26 @@ function page(seed: number) {
     one(acts)()
   }
   settle()
-  return { gateway, link, typed, undone, adrift, unplaced }
+  return { gateway, link, typed, undone, tookBack, adrift, unplaced }
 }
 
 /** What went wrong in one round, and what it did. */
 function judged(seed: number) {
-  const { gateway, link, typed, undone, adrift, unplaced } = page(seed)
+  const { gateway, link, typed, undone, tookBack, adrift, unplaced } = page(seed)
   const note = new Set(keysIn(allText(gateway.doc)))
   const ever = new Set([...gateway.everSaved].flatMap(keysIn))
   const own = keysIn(adrift.join(''))
   const told = new Set(keysIn([...unplaced.values()].join('')))
   const wrong: string[] = link.state.unsaved ? [`round ${seed}: still unsaved`] : []
-  if (new Set(own).size !== own.length) wrong.push(`round ${seed}: a key offered twice by the page`)
+  const say = (ch: string, what: string): void => void wrong.push(`round ${seed}: key ${ch.charCodeAt(0) - FIRST_KEY} ${what}`)
+  // Offered by the page only what the gateway never had. Not held to it: a key its own undo took out or put back.
+  for (const ch of own.filter((one) => !tookBack.has(one))) {
+    if (note.has(ch)) say(ch, 'offered though it is in the note')
+    else if (ever.has(ch)) say(ch, 'offered though it was saved')
+    if (told.has(ch)) say(ch, 'offered by the page and the gateway both')
+  }
+  const once = own.filter((ch) => !tookBack.has(ch))
+  if (new Set(once).size !== once.length) wrong.push(`round ${seed}: a key offered twice by the page`)
   for (const ch of typed) {
     const offered = own.includes(ch) || told.has(ch)
     if (!offered && !note.has(ch) && !ever.has(ch) && !undone.has(ch)) wrong.push(`round ${seed}: key ${ch.charCodeAt(0) - FIRST_KEY} lost`)

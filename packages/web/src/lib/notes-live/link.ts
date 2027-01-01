@@ -254,7 +254,7 @@ class Link implements NoteLink {
     const type = decoding.readVarUint(decoder)
     if (type === syncProtocol.messageYjsSyncStep1) return this.gatewayHas(decoding.readVarUint8Array(decoder))
     const update = decoding.readVarUint8Array(decoder)
-    this.words.gateway.sent(update, type === syncProtocol.messageYjsSyncStep2)
+    this.words.gateway.sent(update)
     Y.applyUpdate(this.options.doc, update, this)
     if (type === syncProtocol.messageYjsSyncStep2) this.update({ status: 'live', synced: true })
   }
@@ -315,7 +315,7 @@ class Link implements NoteLink {
   private saved(upTo: number): void {
     const before = this.outbox.size
     const { entry, updates } = this.outbox.saved(upTo)
-    this.words.confirmed(entry, updates)
+    const captions = this.words.confirmed(entry, updates)
     if (this.outbox.size < before) {
       this.silences = 0
       clearTimeout(this.silenceTimer)
@@ -323,6 +323,7 @@ class Link implements NoteLink {
       this.watchSilence()
     }
     this.report()
+    if (captions.length) this.options.onAdrift(captions)
   }
 
   /* ── The end, and telling the page ──────────────────────────────────────── */

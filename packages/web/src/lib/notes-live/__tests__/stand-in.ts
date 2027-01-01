@@ -27,11 +27,13 @@ class Connection implements LinkSocket {
   counted = 0
   confirmed = 0
   gone = false
+  /** The gateway has closed it, and takes nothing more, though the page may not have heard yet. */
+  shut = false
 
   constructor(readonly url: string) {}
 
   send(frame: Frame): void {
-    if (!this.gone) this.toGateway.push(frame)
+    if (!this.gone && !this.shut) this.toGateway.push(frame)
   }
 
   close(): void {
@@ -110,6 +112,7 @@ export class StandIn {
     if (notice) this.notice(notice, connection)
     connection.toPage.push({ close: code })
     connection.toGateway.length = 0
+    connection.shut = true
   }
 
   private refuse(): void {
