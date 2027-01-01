@@ -142,11 +142,12 @@ describe("the helper as a process", () => {
     const built = await bundle(path.join(HERE, "../helper-entry.ts"), path.join(folder, "entry.mjs"))
     const inside = Object.keys(built.metafile.inputs)
     expect(inside.some((file) => file.endsWith("helper-note.ts"))).toBe(true)
-    expect(inside.filter((file) => /shared\/|live-store|live-note|better-sqlite3/.test(file))).toEqual([])
+    // Of what is shared, only the protocol's: constants and judges of plain values, which the page has too.
+    expect(inside.filter((file) => /shared\/(?!gateway-events\.)|live-store|live-note|better-sqlite3/.test(file))).toEqual([])
     const outside = built.metafile.outputs[Object.keys(built.metafile.outputs)[0]].imports.map((one) => one.path)
     // The document, and what turns it into Markdown and back.
     expect([...new Set(outside.filter((name) => !name.startsWith("node:")))].sort()).toEqual([
-      "fractional-indexing", "mdast-util-from-markdown", "mdast-util-gfm", "mdast-util-math", "micromark-extension-gfm",
+      "@hundredfold/gateway-events", "fractional-indexing", "mdast-util-from-markdown", "mdast-util-gfm", "mdast-util-math", "micromark-extension-gfm",
       "micromark-extension-math", "yjs",
     ])
   }, 30_000)

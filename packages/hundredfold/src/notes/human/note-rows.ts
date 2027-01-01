@@ -151,9 +151,17 @@ export const storedTitle = (db: Database, noteId: string): unknown => db.prepare
 export const setFolder = (db: Database, noteId: string, folder: string): void =>
   void db.prepare("UPDATE human_notes SET folder = ? WHERE id = ?").run(folder, noteId)
 
-/** False if there was nothing to do: it is deleted already. */
+/**
+ * False if there was nothing to do: it is deleted already. What was pressed for in it goes with it, so that it waits again
+ * once it is restored (FR-048).
+ */
 export const markDeleted = (db: Database, noteId: string): boolean =>
-  db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL").run(new Date().toISOString(), noteId).changes > 0
+  db.transaction(() => {
+    const deleted = db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL")
+      .run(new Date().toISOString(), noteId).changes > 0
+    if (deleted) db.prepare("DELETE FROM human_note_app_starts WHERE note_id = ?").run(noteId)
+    return deleted
+  }).immediate()
 
 export const markRestored = (db: Database, noteId: string): boolean =>
   db.prepare("UPDATE human_notes SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL").run(noteId).changes > 0
@@ -227,4 +235,30 @@ export const addPerson = (db: Database, noteId: string, person: string, role: Sh
 
 /** False if there was nothing to take back. */
 export const removePerson = (db: Database, noteId: string, person: string): boolean =>
-  db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(noteId, person).changes > 0
+  db.transaction(() => {
+    db.prepare("DELETE FROM human_note_app_starts WHERE note_id = ? AND person = ?").run(noteId, person)
+    return db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(noteId, person).changes > 0
+  }).immediate()
+
+/* ── Presses on Start ───────────────────────────────────────────────────────── */
+
+export interface AppStart {
+  app: string
+  path: string
+}
+
+/** The newest of one person in one note; older ones are dropped. */
+export const APP_STARTS_KEPT = 200
+
+/** Keeps a press, or moves one already kept to `at`. Who may press is the caller's to have asked. */
+export function keepAppStart(db: Database, noteId: string, person: string, { app, path }: AppStart, at: string): void {
+  db.prepare(`INSERT INTO human_note_app_starts (note_id, person, app, path, at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (note_id, person, app, path) DO UPDATE SET at = excluded.at`).run(noteId, person, app, path, at)
+  db.prepare(`DELETE FROM human_note_app_starts WHERE rowid IN (SELECT rowid FROM human_note_app_starts
+    WHERE note_id = ? AND person = ? ORDER BY at DESC, rowid DESC LIMIT -1 OFFSET ?)`).run(noteId, person, APP_STARTS_KEPT)
+}
+
+/** One person's presses made since `since`, and no one else's. */
+export const appStartsSince = (db: Database, noteId: string, person: string, since: string): AppStart[] =>
+  db.prepare("SELECT app, path FROM human_note_app_starts WHERE note_id = ? AND person = ? AND at > ? ORDER BY at, rowid")
+    .all(noteId, person, since) as AppStart[]
