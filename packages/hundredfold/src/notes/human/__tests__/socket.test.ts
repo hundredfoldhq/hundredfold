@@ -874,6 +874,44 @@ describe("who is here, and the limits", () => {
     expect(await drawn(note)).toContain("still-being-applied")
   }, 30_000)
 
+  it("waits out an apply of over 30 seconds, says nothing of failure, and takes the words once", async () => {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "read")
+    const page = await w.open(w.op, note)
+    let slow = true
+    faults.lasts = (message) => {
+      if (message.kind !== "apply" || !slow) return undefined
+      slow = false
+      return 34_000
+    }
+    let made!: Uint8Array
+    page.doc.once("update", (update: Uint8Array) => (made = update))
+    type(page, "slow-to-apply")
+    const typed = Date.now()
+    // What needs nothing of the helper still goes: who has come, and the answer to a ping.
+    const other = w.page(w.mo, note)
+    await page.until(() => page.notices("here").at(-1)!.people.length === 2)
+    await pause(31_000)
+    const ponged = new Promise((resolve) => page.socket.once("pong", resolve))
+    page.socket.ping()
+    await ponged
+    expect(page.code()).toBeUndefined()
+    expect([...page.notices("saved"), ...page.notices("refused")]).toEqual([])
+    // What a page does after 30 seconds unconfirmed: it leaves, comes back and sends the same again.
+    page.close()
+    const again = w.page(w.op, note)
+    await again.until(() => again.notices("hello").length === 1 && again.notices("here").length > 0)
+    expect(Date.now() - typed).toBeLessThan(34_000)
+    await again.load()
+    again.send(noteFrame(NOTE_FRAME.update, made))
+    await again.saved(1)
+    expect((await drawn(note)).split("slow-to-apply")).toHaveLength(2)
+    await other.load()
+    expect(wordsIn(other)).toBe("slow-to-apply")
+    expect(other.code()).toBeUndefined()
+    expect(again.code()).toBeUndefined()
+  }, 60_000)
+
   it("closes a removed account's page", async () => {
     const note = await w.make(w.mo)
     const page = await w.open(w.mo, note)
