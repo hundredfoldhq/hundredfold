@@ -89,7 +89,7 @@ const COOKIE_LINE_END = /[\r\n]|(?<!\\)\\+[nr]/g;
  * serialised, and a mark amid it may take a name that they go by.
  */
 function partedCookieAt(value: string, next: RegExp, found: readonly Span[]): number | undefined {
-  const codeless = withoutCodes(value, () => "");
+  const codeless = withoutCodes(value, COLOUR_OR_ERASE_CODES, () => "");
   if (codeless.codes.length === 0) return undefined;
   const added = placesWithCodes(codeless, namedCookiesIn(codeless.view, next)).find(
     ([a, b]) => !found.some(([from, to]) => from <= a && b <= to),
@@ -3471,6 +3471,8 @@ const COOKIE_VALUE = /[^\s;,"'\\]+|[,'](?=[^\s;,"'\\)\]}])/y;
 const COOKIE_QUOTED = { '"': /[^"\\\r\n]*/y, "'": /[^'\\\r\n]*/y };
 /** One of a terminal's colour codes, as it is or as a string writes it. */
 const COLOUR_CODE = String.raw`(?:\x1b|(?<!\\)\\+(?:u001b|x1b|033|e))\[[0-9;]{0,32}m`;
+/** A terminal's code that erases the rest of a line. */
+const ERASE_CODE = String.raw`(?:\x1b|(?<!\\)\\+(?:u001b|x1b|033|e))\[[0-2]?K`;
 const LEADING_CODES = new RegExp(`(?:${COLOUR_CODE})*`, "iy");
 /** A step through a value that holds `plain`: also over the codes that `more` of it stands after. */
 const colouredStep = (plain: string, more: string): RegExp => new RegExp(String.raw`(?:${COLOUR_CODE})+(?=${more})|${plain}|\x1b`, "iy");
@@ -3828,17 +3830,20 @@ function ownPartSpans(view: string, uncut: string, codes: readonly { at: number 
   return spans;
 }
 
+/** A colour code, or the one that erases the rest of a line, which `grep --color` writes after each of its own. */
+const COLOUR_OR_ERASE_CODES = new RegExp(`(?:${COLOUR_CODE}|${ERASE_CODE})+`, "gi");
+
 /** A text with its colour codes left out: where it goes on after each, and how much has been dropped up to there. */
 interface Codeless {
   view: string;
   codes: { at: number; dropped: number }[];
 }
 
-/** `text` with `put` for each of its colour codes. */
-function withoutCodes(text: string, put: (code: string, at: number) => string): Codeless {
+/** `text` with `put` for each match of `pattern`, its codes. */
+function withoutCodes(text: string, pattern: RegExp, put: (code: string, at: number) => string): Codeless {
   const codes: Codeless["codes"] = [];
   let dropped = 0;
-  const view = text.replace(COLOUR_CODES, (code: string, at: number) => {
+  const view = text.replace(pattern, (code: string, at: number) => {
     const kept = put(code, at);
     const after = at - dropped + kept.length;
     dropped += code.length - kept.length;
@@ -3870,12 +3875,7 @@ function placesWithCodes({ view, codes }: Codeless, spans: readonly Span[]): Spa
  */
 function colouredSpans(text: string): Span[] {
   const isWithinWord = (code: string, at: number): boolean => WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length));
-  let parted = false;
-  const coded = withoutCodes(text, (code, at) => {
-    if (!isWithinWord(code, at)) return "";
-    parted = true;
-    return " ";
-  });
+  const coded = withoutCodes(text, COLOUR_CODES, (code, at) => (isWithinWord(code, at) ? " " : ""));
   const { view, codes } = coded;
   if (codes.length === 0) return [];
   const spans = cookieSpans(view);
@@ -3895,17 +3895,21 @@ function colouredSpans(text: string): Span[] {
   append(spans, proxyUserSpans(view));
   append(spans, curlCookieSpans(view));
   append(spans, cookieItemSpans(view));
-  const found = placesWithCodes(coded, spans);
-  // The space that parts two words also ends a cookie's name, so the cookies are read without it too.
-  if (parted) {
-    const codeless = withoutCodes(text, () => "");
-    const cookies = cookieSpans(codeless.view);
-    append(cookies, cookieFieldSpans(codeless.view));
-    append(cookies, curlCookieSpans(codeless.view));
-    append(cookies, cookieItemSpans(codeless.view));
-    append(found, placesWithCodes(codeless, cookies));
-  }
-  return found;
+  return placesWithCodes(coded, spans);
+}
+
+/**
+ * The cookies of `text` read with its codes left out entirely: a space where a code parts a word would end a cookie's
+ * name. Only the cookies, as the other rules take an erase-line code for a part of the value it stands in.
+ */
+function codelessCookieSpans(text: string): Span[] {
+  const codeless = withoutCodes(text, COLOUR_OR_ERASE_CODES, () => "");
+  if (codeless.codes.length === 0) return [];
+  const spans = cookieSpans(codeless.view);
+  append(spans, cookieFieldSpans(codeless.view));
+  append(spans, curlCookieSpans(codeless.view));
+  append(spans, cookieItemSpans(codeless.view));
+  return placesWithCodes(codeless, spans);
 }
 
 /**
@@ -4042,6 +4046,7 @@ function addedSpans(text: string): Span[] {
   append(spans, curlCookieSpans(text));
   append(spans, cookieItemSpans(text));
   append(spans, colouredSpans(text));
+  append(spans, codelessCookieSpans(text));
   append(spans, writtenHeaderSpans(text));
   // Read here too, where `curl` still stands: the value of an empty `secret =` on the line before takes it.
   append(spans, proxyUserSpans(text));

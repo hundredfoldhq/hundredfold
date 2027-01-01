@@ -502,3 +502,19 @@ describe("a colour code in a cookie's name, or before the quote of its value", (
     }
   });
 });
+
+describe("a cookie that `grep --color` printed", () => {
+  // It writes the code that erases the rest of a line after each colour code.
+  it("is hidden with that code in its header's name, its own name or its value", () => {
+    for (const [on, off] of [[`${ESC}[01;31m${ESC}[K`, `${ESC}[m${ESC}[K`], ["\\u001b[01;31m\\u001b[K", "\\u001b[m\\u001b[K"]]) {
+      expectHidden(`${on}Cookie${off}: sid=${VALUE}; x=1`);
+      for (const code of [on, off]) {
+        for (const cookie of [`sid=${code}${VALUE}`, `sid=abc${code}${VALUE}`, `s${code}id=${VALUE}`]) {
+          expectHidden(`Cookie: ${cookie}`);
+          expectHiddenInObjects([{ cookie }, ["curl", "-b", cookie]]);
+        }
+      }
+    }
+    expect(redactText(`Cookie: sid=abc\\x1b[K${VALUE}\nkept line`)).toBe("Cookie: sid=[REDACTED]\nkept line");
+  });
+});
