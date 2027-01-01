@@ -54,6 +54,11 @@ export class Words {
   private readonly open = new Map<string, Typed>()
   private inserted: Run[] = []
   private deleted: Run[] = []
+  /**
+   * Found not to be in the note, by where they stood, and held until nothing else typed there is still on its way: a
+   * word typed key by key is confirmed a letter at a time, and is offered whole.
+   */
+  private readonly lost = new Map<Y.AbstractType<unknown>, Char[]>()
   /** Text others have put in while something was unconfirmed: the gateway puts late words beside a copy as new text. */
   private arrived: string[] = []
   readonly gateway = new GatewayNote()
@@ -92,15 +97,30 @@ export class Words {
    */
   confirmed(entry: number, updates: Uint8Array[]): string[] {
     this.gateway.saved(updates)
-    const lost: Char[] = []
     for (const [id, typed] of this.open) {
       if (typed.entry > entry) continue
-      if (!this.gateway.holds(typed.ids)) lost.push({ id, ch: typed.ch })
+      if (!this.gateway.holds(typed.ids)) this.lose(typed.parent, { id, ch: typed.ch })
       this.open.delete(id)
     }
-    const adrift = joined(lost).filter((text) => !this.arrived.some((there) => there.includes(text)))
+    const waiting = new Set([...this.open.values()].map(({ parent }) => parent))
+    const adrift: string[] = []
+    for (const [parent, chars] of this.lost) {
+      if (waiting.has(parent)) continue
+      adrift.push(...this.stillAdrift(chars))
+      this.lost.delete(parent)
+    }
     if (!this.open.size) this.arrived = []
     return adrift
+  }
+
+  private lose(parent: Y.AbstractType<unknown>, char: Char): void {
+    const chars = this.lost.get(parent)
+    if (chars) chars.push(char)
+    else this.lost.set(parent, [char])
+  }
+
+  private stillAdrift(chars: Char[]): string[] {
+    return joined(chars).filter((text) => !this.arrived.some((there) => there.includes(text)))
   }
 
   /** Every unconfirmed word the gateway is not known to have: first those still standing, as they stand. */
@@ -112,7 +132,7 @@ export class Words {
     const words = standing.filter((chars) => chars.length).map(textOf)
     const shown = new Set(standing.flat().map(({ id }) => id))
     const gone = [...wanted].filter(([id]) => !shown.has(id)).map(([id, { ch }]) => ({ id, ch }))
-    return [...words, ...joined(gone)]
+    return [...[...this.lost.values()].flatMap((chars) => this.stillAdrift(chars)), ...words, ...joined(gone)]
   }
 
   forget(): void {
@@ -120,6 +140,7 @@ export class Words {
     this.inserted = []
     this.deleted = []
     this.arrived = []
+    this.lost.clear()
     this.gateway.destroy()
   }
 }

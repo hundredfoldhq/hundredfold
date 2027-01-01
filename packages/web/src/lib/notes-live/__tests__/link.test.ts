@@ -274,6 +274,15 @@ describe('words that have nowhere to go', () => {
     expect(adrift).toEqual([' Lost?'])
   })
 
+  it('offers a word typed key by key as one, not a letter at a time', () => {
+    const { gateway, press, adrift, reconnect } = open()
+    gateway.drop()
+    for (const key of ' Lost?') press(key)
+    gateway.doc.transact(() => blocks(gateway.doc).delete('a'))
+    reconnect()
+    expect(adrift).toEqual([' Lost?'])
+  })
+
   it('offers nothing when the words were put somewhere else', () => {
     const { gateway, press, adrift } = open()
     gateway.commits = false
