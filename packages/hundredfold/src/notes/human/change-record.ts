@@ -87,12 +87,14 @@ function madePlace(reading: Reading, id: string): Place | undefined {
 
 /** The parents above `from` as they were before the transaction. */
 function ancestorsBefore(reading: Reading, parents: Parents, from: string): string[] {
-  const up: string[] = []
+  const up = new Set<string>()
   let current = from
   for (;;) {
     const next = reading.lost.get(current)?.parent ?? (reading.made.has(current) ? undefined : parents(current))
-    if (!next || next === from || up.includes(next)) return up
-    up.push(next)
+    if (!next || next === from || up.has(next)) return [...up]
+    up.add(next)
+    // Kept for each block, which for blocks deep in one another is the square of their depth.
+    if (up.size % 16 === 0) spend()
     current = next
   }
 }
