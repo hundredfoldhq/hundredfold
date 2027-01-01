@@ -76,8 +76,6 @@ export class NotePage implements Present {
   private gone = false
   private unanswered = 0
   private unansweredBytes = 0
-  /** Words of theirs could not be handed back, so nothing more is said to be saved on this connection. */
-  private untold = false
   private readonly receipts = new Receipts()
 
   private readonly listener: Listener = {
@@ -232,14 +230,11 @@ export class NotePage implements Present {
 
   /**
    * Words of theirs that could be put nowhere. The page offers nothing of a saved update by itself, so they are told
-   * ahead of the `saved` that covers them, while closing too, or that `saved` is not said.
+   * ahead of the `saved` that covers them, while closing too and whatever the reason: they are the person's own words,
+   * with a block's id and nothing else of the note, so access that has just ended does not hold them back.
    */
   private handBack(items: readonly Pick<Unplaced, "id" | "block" | "text">[]): void {
     if (!items.length) return
-    if ("close" in this.standing()) {
-      this.untold = true
-      return void this.check()
-    }
     // Each has the id it is stored under, by which the person dismisses it.
     this.tell({ type: "unplaced", items: items.map(({ id, block, text }) => ({ id: id!, block, text })) })
   }
@@ -250,7 +245,7 @@ export class NotePage implements Present {
 
   /** Says how far what the page sent is saved, which is nothing of the note and is said while closing too. */
   private confirm(): void {
-    const upTo = this.untold ? undefined : this.receipts.upTo()
+    const upTo = this.receipts.upTo()
     if (upTo !== undefined) this.tell({ type: "saved", upTo })
   }
 

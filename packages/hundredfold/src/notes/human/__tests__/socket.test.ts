@@ -329,11 +329,11 @@ describe("an update that is not taken", () => {
 
 describe("words that arrive for a place somebody removed", () => {
   /** A page that has typed into a paragraph another has removed since, and has not heard of it. */
-  async function late(words: string): Promise<{ page: Page; typed: Uint8Array; note: string }> {
+  async function late(words: string, typist = w.op): Promise<{ page: Page; typed: Uint8Array; note: string }> {
     const note = await w.make(w.op)
     w.share(note, w.mo, "edit")
-    const mine = await w.open(w.op, note)
-    const theirs = await w.open(w.mo, note)
+    const mine = await w.open(typist, note)
+    const theirs = await w.open(typist === w.op ? w.mo : w.op, note)
     const made: Uint8Array[] = []
     const keep = (update: Uint8Array): void => void made.push(update)
     mine.doc.on("update", keep)
@@ -400,6 +400,27 @@ describe("words that arrive for a place somebody removed", () => {
     expect(again.notices("unplaced")).toHaveLength(1)
     expect(waiting(note)).toEqual([told!.id])
     expect(await drawn(note)).not.toContain("told-then-cut-off")
+  })
+
+  it("are told to somebody whose access ended before the answer, and nothing else of the note with them", async () => {
+    const { page, typed, note } = await late("typed-before-access-ended", w.mo)
+    const held = gateway.notes!.open(note)
+    const { tellNoteChanged } = await import("../events.js")
+    // Taken back once the gateway has let the update in, and the page's close begun, before it is answered.
+    const off = held.listen({
+      changed: () => {
+        w.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(note)
+        tellNoteChanged(() => {}, note, "updated")
+      },
+    })
+    const heard = page.heard.length
+    page.send(typed)
+    expect(await page.closed).toBe(NOTE_CLOSE.denied)
+    off()
+    held.release()
+    expect(page.heard.slice(heard).map((one) => one.type)).toEqual(["unplaced", "saved"])
+    const [items] = page.notices("unplaced").map((each) => each.items)
+    expect(items).toEqual([{ id: expect.any(String), block: expect.any(String), text: "typed-before-access-ended" }])
   })
 
   it("are told even while the gateway is closing that page", async () => {
