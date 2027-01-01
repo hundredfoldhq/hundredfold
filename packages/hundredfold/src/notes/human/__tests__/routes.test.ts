@@ -125,10 +125,10 @@ describe("making and reading a note", () => {
     const drawn = await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)
     expect(drawn.status).toBe(200)
     // Only whoever may edit is told of stopped agents, and only the owner of departments.
-    expect(Object.keys(drawn.body).sort()).toEqual(["appStarts", "audience", "markdown", "note"])
+    expect(Object.keys(drawn.body).sort()).toEqual(["appStarts", "apps", "audience", "markdown", "note"])
     share(id, w.moSlot, "edit")
     expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "editor" })
-    expect(Object.keys((await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)).body).sort()).toEqual(["appStarts", "audience", "markdown", "note", "stopped"])
+    expect(Object.keys((await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)).body).sort()).toEqual(["appStarts", "apps", "audience", "markdown", "note", "stopped"])
   })
 
   it("says a note has a canvas while something is on it that is not the page", async () => {
@@ -150,6 +150,23 @@ describe("making and reading a note", () => {
     expect(await hasCanvas()).toBe(true)
     await write(id, (doc) => elementsOf(doc)!.delete("shape"))
     expect(await hasCanvas()).toBe(false)
+  })
+
+  it("draws a note with the size of each app on its page, and counts one straight on the canvas", async () => {
+    const id = await make(w.op.cookie)
+    const first = (doc: Y.Doc, flavour: string): string =>
+      [...blocks.blocks(doc).keys()].find((key) => blocks.blocks(doc).get(key)!.get("sys:flavour") === flavour)!
+    const app = (name: string, xywh: string, width: number) =>
+      ({ "prop:app": name, "prop:xywh": xywh, "prop:width": width, "prop:height": 360 })
+    await write(id, (doc) => {
+      blocks.addBlock(doc, "onPage", "affine:embed-app", first(doc, "affine:note"), app("meal-prep", "[0,0,0,0]", 420))
+      blocks.addBlock(doc, "onCanvas", "affine:embed-app", first(doc, "affine:surface"), app("timer-two", "[0,0,480,360]", 0))
+    })
+    const drawn = await ask(w.op.cookie, "GET", `/api/human-notes/${id}`)
+    expect(drawn.body.markdown).toContain("```app\nmeal-prep\n```")
+    expect(drawn.body.markdown).toContain("app onCanvas: timer-two")
+    expect(drawn.body.apps).toEqual([{ width: 420, height: 360 }])
+    expect((await inList(w.op.cookie, id))!.hasCanvas).toBe(true)
   })
 
   it("leaves nothing of a note whose document could not be made", async () => {

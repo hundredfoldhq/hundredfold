@@ -14,7 +14,7 @@ import { appStart, appStartsOf } from "./app-starts.js"
 import { copy } from "./copy-routes.js"
 import { tellNoteChanged } from "./events.js"
 import { changes, dismiss, restoreVersion, undo, versions } from "./history-routes.js"
-import { markdownOfNote, startOfNote, titleOfNote, type Refusal } from "./live.js"
+import { markdownOfNote, startOfNote, titleOfNote, type DrawnNote, type Refusal } from "./live.js"
 import {
   addNote, departmentsOf, dropNewNote, isDeleted, letAgentBack, listedNotes, markDeleted, markRestored, peopleOf, setFolder,
   stopAgent, stopsOf, storedTitle, writeSettings, type NoteSettings,
@@ -153,15 +153,16 @@ async function make(ask: Ask): Promise<void> {
   answerNote(one, 201)
 }
 
-/** The text for the first draw, or why there is none. */
-async function firstDraw(ask: NoteAsk): Promise<{ markdown: string | null; problem?: Refusal }> {
+/** The text for the first draw and the sizes of its apps, or why there is none. */
+async function firstDraw(ask: NoteAsk): Promise<{ markdown: string | null; apps: DrawnNote["apps"]; problem?: Refusal }> {
   const may = (): boolean => access(ask) !== "none"
+  const without = (problem: Refusal) => ({ markdown: null, apps: [], problem })
   try {
     const read = await holding(ask, (note) => note.read({ person: writer(ask) }, markdownOfNote(ask.noteId), may))
-    return "refused" in read ? { markdown: null, problem: read.refused } : { markdown: read.result }
+    return "refused" in read ? without(read.refused) : read.result
   } catch (error) {
     logger.warn(`Note ${ask.noteId} could not be drawn as text: ${String(error)}`)
-    return { markdown: null, problem: "unreadable" }
+    return without("unreadable")
   }
 }
 

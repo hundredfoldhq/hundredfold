@@ -110,8 +110,9 @@ meal-prep
 
 - The line is the app's id, as `hundredfold app list` gives it. A page inside the app comes after it, as in
   `meal-prep/freezer`. With ` panel` at the end, the app's sidebar panel is shown in place of its page.
-- To add one, add the block. To move it, move the block: it is the same app in the same size. To remove it, take the block
-  out. To open it at another page, change the line.
+- To add one, add the block. To move it, move the block: within the page, or within one card, it is the same app in the
+  same size. Moved between the page and a card, or from card to card, it is a new block, as wide as the note. To remove it,
+  take the block out. To open it at another page, change the line.
 - Its size is left out of the text, as a picture's is, and kept in the note. A new one is as wide as the note.
 - An app at any page but its first waits for the reader to press Start, and the reader sees which page it is.
 - Whether there is such an app is not checked. If there is none, the reader sees that.
@@ -148,11 +149,12 @@ arrow a7 -> b2: if they say yes
 - Changing a card's text changes the card. Removing a line removes that card, app or arrow.
 - A body with no `canvas` block at all leaves the canvas as it is.
 - A line it cannot read refuses the whole save with that line's number, and nothing changes.
+- So does an `app` line with the name of a card or a text, and a `card` line with the name of an app.
 - Shapes, frames and pen strokes that hold text are listed as `text <name>: ...`, and can be reworded. So is the label of an
   arrow with a loose end.
 - Cards and texts come in the order a reader sees them, row by row from the top and along a row from the left, then the
   arrows. So moving one can change the text, and its revision, with no word changed.
-- A note has one canvas block. A second one with a card, text or arrow line in it refuses the save, whether or not its other
+- A note has one canvas block. A second one with a card, app, text or arrow line in it refuses the save, whether or not its other
   lines can be read. A `canvas` code sample the page already held stays code, as does one inside a list item or a quote, and
   so does one followed by an empty block. Anywhere else, a longer fence around it keeps it as code.
 
