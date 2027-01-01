@@ -288,7 +288,8 @@ for (const how of ['indent', 'reorder'] as const) {
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
     await inTheWord(page)
-    await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', '${how}')`, `composer.end('doings')`)
+    // A line taken off the screen gets no end from the browser, and not every engine leaves a caret to send one to.
+    await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', '${how}')`, `getSelection().anchorNode && composer.end('doings')`)
     await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', 'doings'))
     await expect(shown(page, 'who is')).toContainText('doings')
     expect(await unplaced(page)).toEqual([])
