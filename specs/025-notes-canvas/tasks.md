@@ -242,8 +242,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       the app. Tests, in Chromium, Firefox and WebKit, one for each row of that table and each of these: an app that reports
       what it can see finds no referrer, no style of a note, no event about one and nothing of the page around it; it cannot
       fetch; it is hidden and taken down when it goes to another page or site, and not when its block is moved or it reloads
-      itself; Escape twice comes out of an app that stops every key. The policy
-      is right behind a proxy with `https`, and one that changes the `Host`. The installed apps' own frame tests still pass,
+      itself; Escape twice comes out of an app that stops every key. The page is always served with its policy, and its script
+      runs nothing in a page that has an origin: each is tested without the other. The policy is right behind a proxy with
+      `https`, and one that changes the `Host`. The installed apps' own frame tests still pass,
       and `docs/internals/app-frames.md` no longer says that the web UI is unchanged.
 - [ ] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
       [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033 and T041. An app straight on the
@@ -275,7 +276,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 - [ ] T049 The whole of it: US9 from start to end with two browsers and an agent; SC-013 and SC-014; on a real phone and
       in the desktop app on Linux, and the box in the Mac and Windows apps. Its parts of T070, T071 and T072.
       `docs/apps.md` and `docs/notes.md` say how to put an app in a note, that it starts again when moved, and that
-      sharing a note shows which apps are in it. The `create-app` skill says that an app's page may be drawn as small as
+      sharing a note shows which apps are in it. `docs/notes.md` also says: "A custom app that is turned on can do whatever
+      the person using it can. It can follow every chat they can open as it is written, and that includes a chat that has
+      just read one of your notes." The `create-app` skill says that an app's page may be drawn as small as
       240 by 120: the smallest block, less its bar.
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)

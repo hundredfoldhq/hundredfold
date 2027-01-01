@@ -496,7 +496,7 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
   instructions, skills and agent notes, which another instance owner can edit. So can somebody's words that a remote
   connector's own app still holds after the hour in FR-031. A custom app that is turned on can do
-  what the person using it can. On a Todo that somebody else wrote on, or
+  whatever the person using it can, and can follow every chat they can open, one that has read a note included. On a Todo that somebody else wrote on, or
   whose project they described, the app MUST say that its agents cannot reach the operator's notes. Where the writer was
   only not recorded, it MUST say that instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
