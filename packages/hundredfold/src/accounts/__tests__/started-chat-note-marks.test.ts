@@ -160,6 +160,18 @@ describe("a chat a note-marked session starts by dispatching", () => {
   });
 });
 
+describe("who is behind a Dispatcher", () => {
+  it("is the one who wrote the Todo as well as the one who pressed", async () => {
+    // Written with the gateway's token, pressed by a signed-in owner.
+    const id = await todo("ops", "one writes, another presses", {
+      name: "the token",
+      send: async (method, url, body) => world.replyOf(await w.h.request(method, url, { bearer: true, body })),
+    });
+    const sent = await ok(op(), "POST", `/api/work-items/${id}/dispatch`, {});
+    expect(writersOf(sent.sessionId)).toEqual(["@operator", expect.stringMatching(/^user:/)]);
+  });
+});
+
 describe("a chat a note-marked session's comment wakes", () => {
   it.each([
     { how: "as itself", as: (agent: Agent) => agent.caller },
