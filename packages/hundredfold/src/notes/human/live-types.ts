@@ -142,7 +142,8 @@ export type Applied =
  *   shortly. A page keeps its document, and what the note lacks of it is sent when it connects again.
  * - `denied`: `may` said no.
  * - `spent`: what this person, or this note, has asked of the helper is past what one may in a minute. For a while
- *   nothing is taken or given. A page keeps its unsent words.
+ *   nothing is taken or given. Or this person's changes have kept ending the helper: for a while, longer each time, they
+ *   may change nothing, though they can still read. A page keeps its unsent words.
  * - `closed`: the note cannot be opened within the helper's limits. Its saved words can still be read by search, and an
  *   earlier version restored.
  */

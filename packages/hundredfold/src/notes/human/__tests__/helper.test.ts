@@ -46,10 +46,10 @@ const person = (name: string): Author => ({ person: `user:${name}` })
 const words = (doc: Y.Doc): string => textOf(doc, "first").toString()
 const type = (typed: string) => (doc: Y.Doc) => textOf(doc, "first").insert(0, typed)
 
-async function fresh(): Promise<{ id: string; note: LiveNote }> {
+async function fresh(by: Author = PERSON): Promise<{ id: string; note: LiveNote }> {
   const id = addNoteRow(db)
   const note = live.open(id)
-  await note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
+  await note.write(by, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
   return { id, note }
 }
 
@@ -111,20 +111,23 @@ describe("a helper that ends", () => {
     const [cut] = one.page.make((doc) => textOf(doc, "first").delete(0, textOf(doc, "first").length))
     const sent = [paste, cut].map((update) => bad.note.apply(update, PERSON, { from: one.listener }))
     const other = two.page.send(good.note, type("fine "))
-    expect(await Promise.all(sent)).toEqual([{ refused: "busy" }, { refused: "busy" }])
+    // Refused for good, so that the page does not send it again.
+    expect(await Promise.all(sent)).toEqual([{ refused: "unreadable" }, { refused: "unreadable" }])
     expect((await other)[0]).toHaveProperty("seq")
     expect(words(await loaded(bad.note))).toBe("original ")
-    // Sent again from a new connection, in one, it ends the helper again: refused for good.
+    // Sent again all the same, in one, it ends the helper again: they may change nothing for a while, and still read.
     const again = await connect(bad.note)
     expect(await bad.note.apply(Y.mergeUpdates([paste, cut]), PERSON, { from: again.listener }))
       .toEqual({ refused: "unreadable" })
     faults = {}
-    // That person is turned away from this note for a while, and from no other.
-    await expect(bad.note.diff(PERSON, yes)).resolves.toEqual({ refused: "spent" })
-    await expect(good.note.diff(PERSON, yes)).resolves.toHaveProperty("update")
-    expect(words(await loadedBy(bad.note, person("3")))).toBe("original ")
-    await pass(GUARD.awayMs + 1)
-    await expect(bad.note.diff(PERSON, yes)).resolves.toHaveProperty("update")
+    for (const { note } of [bad, good]) {
+      const { page } = await connect(note)
+      expect(await page.send(note, type("no "))).toEqual([{ refused: "spent" }])
+    }
+    expect(words(await loaded(bad.note))).toBe("original ")
+    await pass(GUARD.barsMs[0] + 1)
+    const { page } = await connect(good.note)
+    expect((await page.send(good.note, type("again ")))[0]).toHaveProperty("seq")
   })
 
   it("answers nothing for a helper given up, so that words moved by it stand once", async () => {
@@ -146,7 +149,7 @@ describe("a helper that ends", () => {
       return { how: "crash", after: true }
     }
     const [update] = page.make(type("typed"))
-    expect(await note.apply(update, PERSON, { from: listener })).toEqual({ refused: "busy" })
+    expect(await note.apply(update, PERSON, { from: listener })).toEqual({ refused: "unreadable" })
     const again = await connect(note)
     // The old helper's answer turns up once the new one is at work.
     const late = started.flatMap((helper) => helper.late)
@@ -177,7 +180,8 @@ describe("a helper that ends", () => {
       answers.push(await bad.note.apply(update, people[i], { from: listener }))
     }
     expect(answers).toEqual([
-      { refused: "busy" }, { refused: "busy" }, { refused: "closed" }, { refused: "closed" }, { refused: "closed" },
+      { refused: "unreadable" }, { refused: "unreadable" }, { refused: "closed" }, { refused: "closed" },
+      { refused: "closed" },
     ])
     for (const { stopped } of connections.slice(3)) expect(stopped).toEqual(["closed"])
     faults = {}
@@ -195,21 +199,6 @@ describe("a helper that ends", () => {
     const note = live.open(bad.id)
     await expect(note.diff(PERSON, yes)).resolves.toEqual({ refused: "closed" })
     expect(words(onDisk(db, bad.id))).toBe("")
-  })
-
-  it("turns a person away from every note after it ended at three of them", async () => {
-    const notes = [await fresh(), await fresh(), await fresh(), await fresh()]
-    const answers = []
-    for (const { id, note } of notes.slice(0, 3)) {
-      const { page, listener } = await connect(note)
-      endsAt("apply", id)
-      const [update] = page.make(type("x"))
-      answers.push(await note.apply(update, PERSON, { from: listener }))
-    }
-    faults = {}
-    expect(answers).toEqual([{ refused: "busy" }, { refused: "busy" }, { refused: "spent" }])
-    await expect(notes[3].note.diff(PERSON, yes)).resolves.toEqual({ refused: "spent" })
-    await expect(notes[3].note.diff(person("2"), yes)).resolves.toHaveProperty("update")
   })
 
   it("keeps the note when may says no after the helper has applied, and takes the next update", async () => {
@@ -245,14 +234,6 @@ describe("a helper with much in memory", () => {
     expect(seen).toEqual([`load ${old.id}`, `sync ${old.id}`])
   })
 })
-
-async function loadedBy(note: LiveNote, by: Author): Promise<Y.Doc> {
-  const answer = await note.diff(by, yes)
-  if ("refused" in answer) throw new Error(`Refused: ${answer.refused}`)
-  const doc = new Y.Doc()
-  Y.applyUpdate(doc, answer.update)
-  return doc
-}
 
 describe("a message that takes long", () => {
   it("is allowed no more than a minute allows, and has twice its processor time to be answered in", () => {
@@ -305,6 +286,103 @@ describe("a message that takes long", () => {
     expect(words(await loaded(note))).toBe("large here abc")
     await pass(250)
     expect(words(onDisk(db, id))).toBe("large here abc")
+  })
+})
+
+describe("somebody who keeps ending the helper", () => {
+  /** Makes the notes, so that being turned away is not in the way of that. */
+  const MAKER = person("maker")
+
+  /** Sends what ends the helper, to a note of its own, and answers with what that was told. */
+  async function ends(by: Author = PERSON): Promise<unknown> {
+    const { id, note } = await fresh(MAKER)
+    const { page, listener } = await connect(note, by)
+    endsAt("apply", id)
+    const [update] = page.make(type("x"))
+    const answer = await note.apply(update, by, { from: listener })
+    faults = {}
+    return answer
+  }
+
+  /** Whether a change of theirs to some other note is taken. */
+  async function mayChange(by: Author = PERSON): Promise<boolean> {
+    const { note } = await fresh(MAKER)
+    const answer = await note.write(by, writing((doc) => ({ result: void type("y ")(doc) })), yes)
+    if ("seq" in answer) return true
+    expect(answer).toEqual({ refused: "spent" })
+    return false
+  }
+
+  const [first, second, third] = GUARD.barsMs
+
+  it("may change nothing for longer each time, from the second, and starts over after a day", async () => {
+    // Once is no more than that: what did it is refused for good, and no more of theirs is.
+    expect(await ends()).toEqual({ refused: "unreadable" })
+    expect(await mayChange()).toBe(true)
+    for (const wait of [first, second, third, third]) {
+      expect(await ends()).toEqual({ refused: "unreadable" })
+      await pass(wait - 1_000)
+      expect(await mayChange()).toBe(false)
+      expect(await mayChange(person("2"))).toBe(true)
+      await pass(2_000)
+      expect(await mayChange()).toBe(true)
+    }
+    vi.setSystemTime(Date.now() + GUARD.forgetMs)
+    await ends()
+    expect(await mayChange()).toBe(true)
+  })
+
+  it("can still read, and is told which connections are closed to them", async () => {
+    const other = await fresh(MAKER)
+    const watching = await connect(other.note)
+    const beside = await connect(other.note, person("2"))
+    await ends()
+    await ends()
+    await pass(0)
+    expect([watching.stopped, beside.stopped]).toEqual([["spent"], []])
+    await expect(other.note.diff(PERSON, yes)).resolves.toHaveProperty("update")
+    await expect(other.note.stateVector(PERSON)).resolves.toHaveProperty("stateVector")
+    await expect(other.note.read(PERSON, reading((doc) => words(doc)), yes)).resolves.toEqual({ result: "" })
+    expect((await watching.page.send(other.note, type("no ")))[0]).toEqual({ refused: "spent" })
+  })
+
+  it("is an agent's chat, and neither its other chats nor whoever it works for", async () => {
+    const chat: Author = { agent: "scribe", sessionId: "chat-1" }
+    const another: Author = { agent: "scribe", sessionId: "chat-2" }
+    await ends(chat)
+    await ends(chat)
+    expect([await mayChange(chat), await mayChange(another), await mayChange(PERSON)]).toEqual([false, true, true])
+  })
+
+  it("has nothing counted for a helper that ended at what they read", async () => {
+    for (let i = 0; i < 3; i++) {
+      const { id, note } = await fresh(MAKER)
+      endsAt("sync", id)
+      await note.diff(PERSON, yes)
+      faults = {}
+    }
+    expect(await mayChange()).toBe(true)
+  })
+
+  it("has nothing counted for a helper that had no memory left before", async () => {
+    for (let i = 0; i < 3; i++) {
+      const { note } = await fresh(MAKER)
+      const { page, listener } = await connect(note)
+      faults.holds = () => HEAP_HIGH + 1
+      await page.send(note, type("before "))
+      faults.holds = undefined
+      // Once: sent again to the helper that follows, which starts empty, it is taken.
+      let once = true
+      faults.dies = (message) => {
+        if (message.kind !== "apply" || !once) return undefined
+        once = false
+        return { how: "memory" }
+      }
+      const [update] = page.make(type("x"))
+      expect(await note.apply(update, PERSON, { from: listener })).toHaveProperty("seq")
+      faults = {}
+    }
+    expect(await mayChange()).toBe(true)
   })
 })
 

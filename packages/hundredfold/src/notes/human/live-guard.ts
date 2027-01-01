@@ -1,6 +1,6 @@
 /**
- * What one person, and one note, may ask of the helper: so much of its time in a minute, and so many times of ending it
- * in ten. It only counts and answers; the live notes close and turn away.
+ * What one person, and one note, may ask of the helper: so much of its time in a minute, and so many times of ending it.
+ * It only counts and answers; the live notes close and turn away. It is all kept in memory: a restart forgets it.
  */
 import { CPU_ALLOWANCE_MS } from "./helper-protocol.js"
 
@@ -15,11 +15,18 @@ export const GUARD = {
   budgetMs: 2 * CPU_ALLOWANCE_MS + 5_000,
   /** How long somebody, or a note, past it is turned away. */
   awayMs: 60_000,
+  /**
+   * How long somebody who keeps ending the helper may change nothing, on any note: from the second time, longer each
+   * time. They can still read.
+   */
+  barsMs: [60_000, 10 * 60_000, 60 * 60_000],
+  /** Somebody who has not ended it for this long starts over. */
+  forgetMs: 24 * 60 * 60_000,
   /** What having to start the helper again counts for, beside the time of the message. */
   restartMs: 2_000,
   /** The window in which deaths are counted. */
   deathWindowMs: 10 * 60_000,
-  /** A note closes at this many in that window, and a person is turned away from all notes. */
+  /** A note closes at this many in that window. */
   deaths: 3,
   /** How long a note stays closed, unless it is restored. */
   closedMs: 10 * 60_000,
@@ -29,20 +36,17 @@ export const GUARD = {
 
 interface Death {
   at: number
-  person?: string
   note: string
 }
 
 /** What to do about a death. */
 export type Verdict =
-  /** The first of this person's on this note. */
-  | "first"
-  /** The second: turned away from this note for a while. */
-  | "again"
-  /** The note is closed. */
+  /** Counted, if it was anybody's doing, and no more. */
+  | "counted"
+  /** Whoever did it may change nothing for a while. */
+  | "barred"
+  /** The note is closed. Whoever did it may be barred besides. */
   | "closed"
-  /** The person is turned away from every note for a while. */
-  | "all"
 
 const PERSON = "person:"
 const NOTE = "note:"
@@ -53,6 +57,9 @@ export class Guard {
   private readonly shut = new Map<string, number>()
   private readonly writers = new Map<string, { at: number; count: number }[]>()
   private deaths: Death[] = []
+  /** By person: how many times they have ended the helper since they last started over, and when last. */
+  private readonly ended = new Map<string, { count: number; at: number }>()
+  private readonly barred = new Map<string, number>()
 
   constructor(private readonly log: (message: string) => void) {}
 
@@ -69,16 +76,21 @@ export class Guard {
     return false
   }
 
-  /** Why nothing is to be done for this person on this note just now, if nothing is. */
-  refusal(person: string | undefined, note: string): "spent" | "closed" | undefined {
+  /** Whether this person may change nothing, for having ended the helper. */
+  isBarred(person: string): boolean {
+    return this.isAway(person, this.barred)
+  }
+
+  /** Why nothing is to be done for this person on this note just now, if nothing is. `reading` changes nothing. */
+  refusal(person: string | undefined, note: string, reading = false): "spent" | "closed" | undefined {
     if (this.isAway(note, this.shut)) return "closed"
-    return this.isTurnedAway(person, note) ? "spent" : undefined
+    return this.isTurnedAway(person, note, reading) ? "spent" : undefined
   }
 
   /** Whether the note's time is spent, or this person is turned away, whether or not the note is closed. */
-  isTurnedAway(person: string | undefined, note: string): boolean {
+  isTurnedAway(person: string | undefined, note: string, reading = false): boolean {
     return this.isAway(NOTE + note) || (person !== undefined &&
-      (this.isAway(PERSON + person) || this.isAway(`${PERSON}${person} ${NOTE}${note}`)))
+      (this.isAway(PERSON + person) || (!reading && this.isBarred(person))))
   }
 
   private add(key: string, ms: number, person?: string): boolean {
@@ -114,29 +126,36 @@ export class Guard {
 
   /**
    * The helper ended at this message. `loading`: it was loading the note, which closes at the second. `shut`: the note
-   * is closed already, so only who asked is counted, and closing it again would forget them.
+   * is closed already, so only who asked is counted, and closing it again would forget them. `changing`: it was sent to
+   * change the note, so it counts against whoever sent it.
    */
-  died(person: string | undefined, note: string, loading = false, shut = false): Verdict {
+  died(person: string | undefined, note: string, loading = false, shut = false, changing = true): Verdict {
     this.deaths = this.since(this.deaths, GUARD.deathWindowMs)
-    this.deaths.push({ at: Date.now(), person, note })
-    const onNote = this.deaths.filter((death) => death.note === note)
-    if (!shut && onNote.length >= (loading ? GUARD.deaths - 1 : GUARD.deaths)) {
+    this.deaths.push({ at: Date.now(), note })
+    this.log(`The notes helper ended at note ${note}${person === undefined ? "" : `, at what ${person} asked`}`)
+    const barred = person !== undefined && changing && this.count(person)
+    if (!shut && this.tooMany(note, loading)) {
       this.close(note)
       return "closed"
     }
-    this.log(`The notes helper ended at note ${note}${person === undefined ? "" : `, at what ${person} asked`}`)
-    return person === undefined ? "first" : this.ofPerson(person, note, onNote)
+    return barred ? "barred" : "counted"
   }
 
-  private ofPerson(person: string, note: string, onNote: Death[]): Verdict {
-    const theirs = this.deaths.filter((death) => death.person === person)
-    if (theirs.length >= GUARD.deaths) {
-      this.away.set(PERSON + person, Date.now() + GUARD.awayMs)
-      return "all"
-    }
-    if (onNote.filter((death) => death.person === person).length < 2) return "first"
-    this.away.set(`${PERSON}${person} ${NOTE}${note}`, Date.now() + GUARD.awayMs)
-    return "again"
+  private tooMany(note: string, loading: boolean): boolean {
+    const onNote = this.deaths.filter((death) => death.note === note)
+    return onNote.length >= (loading ? GUARD.deaths - 1 : GUARD.deaths)
+  }
+
+  /** Counts one against `person`, and says whether they are barred for it. */
+  private count(person: string): boolean {
+    const now = Date.now()
+    const before = this.ended.get(person)
+    const count = before && now - before.at < GUARD.forgetMs ? before.count + 1 : 1
+    this.ended.set(person, { count, at: now })
+    if (count < 2) return false
+    this.barred.set(person, now + GUARD.barsMs[Math.min(count - 2, GUARD.barsMs.length - 1)])
+    this.log(`${person} has ended the notes helper ${count} times, and may change no note for a while`)
+    return true
   }
 
   /** How many more writers this person may bring the note. */

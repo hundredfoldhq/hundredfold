@@ -165,7 +165,8 @@ tells. Changes are written within 250 ms. After a crash, an open page sends agai
   notes and for each note: past what a minute allows, connections are closed and turned away for a while. What one
   message and one minute are allowed fits large accepted work on slower machines and on Node 22. A note that
   ends the helper again and again, or cannot be loaded within its limits, is closed for a while; its saved words can still
-  be read by search.
+  be read by search. Somebody whose changes keep ending the helper waits longer each time before they can change
+  anything, and can read meanwhile. An agent counts as its chat.
 
 Every write goes through one place (the helper's `helper-note.ts`):
 

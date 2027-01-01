@@ -20,7 +20,7 @@ import { forkHelper, HelperHost, type StartHelper } from "./helper-host.js"
 import { purgeHistory, sweepHistory } from "./history-store.js"
 import { Guard } from "./live-guard.js"
 import { HistoryNote } from "./live-history.js"
-import { nameOf, type Note, type Shared } from "./live-note.js"
+import { countedAs, type Note, type Shared } from "./live-note.js"
 import { noteExists } from "./live-store.js"
 import type {
   Applied, Arrival, Author, ChangeEntry, Listener, LiveNote, LiveNotes, Refusal, Returned, Undid, NotUndone, VersionEntry, WriteKind,
@@ -195,7 +195,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     host,
     guard: new Guard(log),
     stopPerson(person) {
-      for (const note of notes.values()) note.stop((by) => by !== undefined && nameOf(by) === person, "spent")
+      for (const note of notes.values()) note.stop((by) => by !== undefined && countedAs(by) === person, "spent")
     },
     changed: telling(options.changed, log),
     relieve: relief(notes),
