@@ -214,10 +214,12 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       if (!mounted) return
       mounted = false
       const textUndo = textUndoManagers(host, store)
+      // A word still being composed is written now, while there is still a note to write it to.
+      window.dispatchEvent(new CustomEvent('hundredfold:closing', { detail: { doc: options.doc } }))
       // Removing the host is what unmounts the scope. If the caller's element has already left the document,
       // that happened then.
       host.remove()
-      // After the removal, which is when a word still being composed is written or handed over.
+      // After both, either of which may hand a word over.
       stopUnplaced()
       for (const manager of textUndo) manager.destroy()
       workspace.close()

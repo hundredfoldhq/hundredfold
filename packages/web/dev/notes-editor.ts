@@ -98,9 +98,9 @@ const harness = {
   },
   /**
    * Somebody else's copy of the note removes the block that holds `find`, puts a list item with its words in its
-   * place, or splits it at `at`.
+   * place, splits it at `at`, puts it under the block before it, or swaps the two.
    */
-  blockElsewhere(find: string, what: 'remove' | 'turn' | 'split', at = 0): void {
+  blockElsewhere(find: string, what: 'remove' | 'turn' | 'split' | 'indent' | 'reorder', at = 0): void {
     const other = new Y.Doc()
     Y.applyUpdate(other, Y.encodeStateAsUpdate(doc))
     const blocks = other.getMap<Y.Map<unknown>>('blocks')
@@ -109,6 +109,13 @@ const harness = {
     const index = parent.toArray().indexOf(id)
     const text = block.get('prop:text') as Y.Text
     other.transact(() => {
+      if (what === 'indent' || what === 'reorder') {
+        const before = parent.get(index - 1)
+        parent.delete(index, 1)
+        if (what === 'indent') (blocks.get(before)!.get('sys:children') as Y.Array<string>).push([id])
+        else parent.insert(index - 1, [id])
+        return
+      }
       if (what !== 'remove') {
         const made = new Y.Map<unknown>()
         for (const [key, value] of block.entries()) made.set(key, value instanceof Y.Text ? new Y.Text(value.toString().slice(at)) : value instanceof Y.Array ? new Y.Array() : value)

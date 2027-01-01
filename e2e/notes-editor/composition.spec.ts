@@ -282,6 +282,31 @@ for (const what of ['remove', 'turn'] as const) {
   })
 }
 
+for (const how of ['indent', 'reorder'] as const) {
+  test(`a word being composed in a line somebody else moves (${how}) is kept`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+    await inTheWord(page)
+    await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', '${how}')`, `composer.end('doings')`)
+    await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', 'doings'))
+    await expect(shown(page, 'who is')).toContainText('doings')
+    expect(await unplaced(page)).toEqual([])
+    await shown(page, 'Order the paint').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' today', { delay: 10 })
+    await expect.poll(() => words(page, 'Order the paint')).toBe('Order the paint today')
+    expect(errors).toEqual([])
+  })
+}
+
+test('a word still being composed is in the note as soon as the editor is taken away', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S)
+  const after = (await page.evaluate(`(${harness}.unmount(), ${harness}.texts())`)) as Delta[][]
+  expect(after.flat().map((one) => one.insert).join('')).toContain(LINE.replace('doing', 'doings'))
+})
+
 test('a word being composed in a line somebody else splits is kept', async ({ page }) => {
   await inTheWord(page)
   await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', 'split', 44)`, `composer.end('doings')`)
