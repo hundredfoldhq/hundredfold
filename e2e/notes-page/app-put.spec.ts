@@ -195,6 +195,18 @@ test('a selected block goes up and down by the keys, an app as well, each one st
   await context.close()
 })
 
+test('a selected list item goes with what is under it, selected as well', async ({ browser }) => {
+  const { context, page, gateway, tab } = await note(browser, { markdown: 'First line.\n\n- Order seeds\n  - Kale\n\nLast line.', at: 3 })
+  await tab.getByText('Order seeds', { exact: true }).click()
+  for (const keys of ['Escape', 'Shift+ArrowDown', 'Control+Alt+ArrowUp']) {
+    await page.waitForTimeout(150)
+    await page.keyboard.press(keys)
+  }
+  await expect.poll(() => order(gateway)).toEqual(['Order seeds', 'First line.', 'Last line.', 'seed-box'])
+  await expect(tab.getByText('Kale', { exact: true })).toBeVisible()
+  await context.close()
+})
+
 const DRAWN = `import { Card, React } from '@hundredfold/app'
 const e = React.createElement
 const cards = (count, width) => Array.from({ length: count }, (_, at) => e(Card, { key: at, style: { width } }, 'Card ' + (at + 1)))
@@ -206,6 +218,7 @@ for (const [what, drawn, foot, corners] of [
   ['one card in a column', `inside(${COLUMN}, cards(1))`, true, false],
   ['two cards in a column', `inside(${COLUMN}, cards(2))`, true, true],
   ['a card with room round it', "inside({ flexDirection: 'column', padding: 16 }, cards(1))", 16, true],
+  ['a card that stops short', "e(Card, { style: { maxHeight: 90 } }, 'Card 1')", false, true],
   ['cards in a row', "inside({}, cards(2, 120))", false, true],
   ['more cards than there is room for', `inside(${COLUMN}, cards(12))`, false, true],
 ] as const) test(`the last card of an app in a note: ${what}`, async ({ browser }) => {
@@ -222,6 +235,22 @@ for (const [what, drawn, foot, corners] of [
     await last.scrollIntoViewIfNeeded()
     expect((await box(last)).y).toBeLessThan(frame.y + frame.height)
   }
+  await context.close()
+})
+
+test('a card keeps the width it asks for when the app turns its column into a row', async ({ browser }) => {
+  const turns = `() => {
+  const [row, setRow] = React.useState(false)
+  const turn = e('button', { onClick: () => setRow(true) }, 'Side by side')
+  return inside({ flexDirection: row ? 'row' : 'column' }, e(Card, { style: { width: row ? 120 : undefined } }, turn))
+}`
+  const { context, tab } = await note(browser, { at: 1, source: DRAWN.replace(/\(\) => $/, '') + turns })
+  const app = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame()
+  const width = async () => Math.round((await box(app.locator('[data-slot=card]'))).width)
+  await expect.poll(width).toBeGreaterThan(400)
+  await app.getByRole('button', { name: 'Side by side' }).click()
+  await expect.poll(() => app.locator('[data-slot=card]').evaluate((card) => getComputedStyle(card.parentElement!).flexDirection)).toBe('row')
+  await expect.poll(width).toBe(120)
   await context.close()
 })
 

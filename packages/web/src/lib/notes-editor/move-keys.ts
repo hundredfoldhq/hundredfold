@@ -6,11 +6,18 @@ import { BlockSelection, LifeCycleWatcher, type BlockStdScope, type UIEventHandl
 import type { BlockModel, Store } from '@blocksuite/affine/store'
 import { AppBlockComponent } from './app-block/block'
 
+/** Whether the block is under one of these, and so goes where that one goes. */
+function isUnder(store: Store, block: BlockModel, blocks: readonly BlockModel[]): boolean {
+  for (let above = store.getParent(block); above; above = store.getParent(above)) if (blocks.includes(above)) return true
+  return false
+}
+
 /** The blocks together, past the one above or below them. Those that do not stand next to each other stay. */
 export function moveBlocks(store: Store, blocks: readonly BlockModel[], by: -1 | 1): void {
-  const parent = blocks[0] && store.getParent(blocks[0])
+  const own = blocks.filter((block) => !isUnder(store, block, blocks))
+  const parent = own[0] && store.getParent(own[0])
   if (!parent) return
-  const places = blocks.map((block) => parent.children.indexOf(block)).sort((a, b) => a - b)
+  const places = own.map((block) => parent.children.indexOf(block)).sort((a, b) => a - b)
   const [first, last] = [places[0]!, places.at(-1)!]
   const beside = parent.children[by < 0 ? first - 1 : last + 1]
   if (first < 0 || last - first !== places.length - 1 || !beside) return
