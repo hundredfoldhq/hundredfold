@@ -126,12 +126,13 @@ import { setDictationConfig } from "../voice/dictation.js";
 import { noticeFileTexts } from "../notes/human/notice.js";
 import { tellNoteChanged } from "../notes/human/events.js";
 import { dropUnfinishedCopies, purgeExpiredNotes } from "../notes/human/purge.js";
+import { sweepReads } from "../notes/human/agent-reads.js";
 import { liveNotesOf } from "../notes/human/api.js";
 import { createNoteSockets, noteSocketId } from "../notes/human/socket.js";
 import { notesOn } from "../shared/notes-config.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
-import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
+import { followSkillSwitches } from "./follow-skill-switches.js";
 import { setWorkGrantsSwitch } from "../work-grants/skill.js";
 import { startWorkGrants } from "../work-grants/start.js";
 import { gatewayWatchCallbacks } from "./watch-callbacks.js";
@@ -1036,6 +1037,7 @@ export async function startGateway(
         tellNoteChanged(emit, id, "purged", had);
       }
       sweepNoteFiles(db, HUNDREDFOLD_HOME);
+      sweepReads(db);
     } catch (error) {
       logger.warn(`Could not clear out people's notes: ${String(error)}`);
     }
@@ -1105,7 +1107,7 @@ export async function startGateway(
       currentConfig = loadConfig();
       noticeFileTexts({ hooks: currentConfig.hooks });
       resetCreditsOnGroupChange(previousConfig, currentConfig);
-      followWorkGrantsSwitch(previousConfig, currentConfig);
+      followSkillSwitches(previousConfig, currentConfig);
       void apiContext.workGrants?.configChanged();
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required

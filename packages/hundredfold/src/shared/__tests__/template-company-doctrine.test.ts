@@ -322,7 +322,7 @@ describe("template company doctrine", () => {
           "create_note",
           "update_note",
           "expectedRevision",
-          "`knowledge/`",
+          "`knowledge/<folder>/<name>.md`",
           "`docs/` remains read-only",
         ],
       },

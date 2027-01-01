@@ -12,7 +12,8 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
-import { liveNotesOf, notesAnswer } from "../notes/human/api.js";
+import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
+import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -2205,7 +2206,10 @@ export async function handleApiRequest(
       if (q && q.length > SEARCH_QUERY_ROUTE_CHAR_CAP) {
         return badRequest(res, `q is too long (${q.length} chars, max ${SEARCH_QUERY_ROUTE_CHAR_CAP}) — shorten the query`);
       }
-      return json(res, listNotes({ home: hundredfoldHome, ...(q ? { query: q } : {}) }));
+      const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
+      const words = peopleWords(q);
+      if (chat && words !== undefined) return listForAgent(res, chat, words);
+      return json(res, { ...listNotes({ home: hundredfoldHome, ...(q ? { query: q } : {}) }), ...(chat ? { peopleHint: PEOPLE_HINT } : {}) });
     }
 
     if (method === "GET" && pathname === "/api/notes/read") {
@@ -2214,6 +2218,8 @@ export async function handleApiRequest(
         return badRequest(res, "path contains control bytes — pass a path returned by list_notes exactly");
       }
       if (!rawPath) return badRequest(res, "path is required");
+      const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
+      if (chat && isPeoplePath(rawPath)) return await readForAgent(res, chat, rawPath);
       const result = readNote(rawPath, hundredfoldHome);
       if (!result.ok) return noteStoreFailureResponse(res, result);
       return json(res, { note: result.value });
@@ -2228,6 +2234,8 @@ export async function handleApiRequest(
       if (typeof body.title !== "string") return badRequest(res, "title is required and must be a string");
       if (body.body !== undefined && typeof body.body !== "string") return badRequest(res, "body must be a string");
       if (body.folder !== undefined && typeof body.folder !== "string") return badRequest(res, "folder must be a string");
+      const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
+      if (chat && meansPeople(body.folder)) return await createForAgent(res, chat, { title: body.title, body: body.body ?? "", folder: body.folder as string });
       const result = createNote({
         title: body.title,
         ...(typeof body.body === "string" ? { body: body.body } : {}),
@@ -2253,6 +2261,11 @@ export async function handleApiRequest(
       if (body.title === undefined && body.body === undefined && body.append === undefined) {
         return badRequest(res, "at least one of title, body, or append is required");
       }
+      const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
+      if (chat && isPeoplePath(body.path)) {
+        const { path, expectedRevision, title, body: text, append } = body as Record<string, string>;
+        return await updateForAgent(res, chat, { path: path!, expectedRevision: expectedRevision!, title, body: text, append });
+      }
       const result = updateNote({
         path: body.path,
         expectedRevision: body.expectedRevision,
@@ -2276,7 +2289,10 @@ export async function handleApiRequest(
       if (q.length > SEARCH_QUERY_ROUTE_CHAR_CAP) {
         return badRequest(res, `q is too long (${q.length} chars, max ${SEARCH_QUERY_ROUTE_CHAR_CAP}) — shorten the query`);
       }
-      return json(res, { query: q, results: searchKnowledge(q, hundredfoldHome) });
+      const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
+      const words = peopleWords(q);
+      if (chat && words !== undefined) return searchForAgent(res, chat, q, words);
+      return json(res, { query: q, results: searchKnowledge(q, hundredfoldHome), ...(chat ? { peopleHint: PEOPLE_HINT } : {}) });
     }
 
     // GET /api/knowledge/read — read ONE file inside the active Hundredfold instance.
