@@ -839,6 +839,105 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     expect(reg.listSessions().length).toBe(beforeSessions + 1);
   });
 
+  /** A keyed delegation of a new Todo whose first start failed: the Todo is made and waits in the backlog. */
+  async function failedKeyedStart(request: { task: string; idempotencyKey: string; employee?: string; engine?: string }) {
+    engineAvailable = false;
+    const failed = await call("POST", "/api/delegations", request);
+    engineAvailable = true;
+    expect(failed.status).toBe(502);
+    return failed.body.workItemId as string;
+  }
+
+  it("starts the delegate when a keyed delegation is sent again while its start is still owed", async () => {
+    const request = { employee: "qa-emp", task: "Owed start", idempotencyKey: "retry-owed" };
+    const todoId = await failedKeyedStart(request);
+    const beforeItems = workItemCount();
+    const again = await call("POST", "/api/delegations", request);
+    expect(again.status).toBe(201);
+    expect(again.body.workItemId).toBe(todoId);
+    expect(reg.getSession(again.body.sessionId)?.workItemId).toBe(todoId);
+    expect(workItemCount()).toBe(beforeItems);
+  });
+
+  it.each([
+    { left: "given to somebody else", status: "backlog", assignee: "qa-manager" },
+    { left: "given to nobody", status: "backlog", assignee: null },
+    { left: "closed", status: "done", assignee: "qa-emp" },
+    { left: "cancelled", status: "cancelled", assignee: "qa-emp" },
+    { left: "blocked", status: "blocked", assignee: "qa-emp" },
+  ])("starts nothing for a keyed delegation sent again once its Todo was $left, and says what stands", async ({ left, status, assignee }) => {
+    const request = { employee: "qa-emp", task: `Errand ${left}`, idempotencyKey: `retry-${left}` };
+    const todoId = await failedKeyedStart(request);
+    dbModule.initDb().prepare("UPDATE work_items SET status = ?, assignee = ? WHERE id = ?").run(status, assignee, todoId);
+    const before = store.getWorkItem(todoId)!;
+    const beforeSessions = reg.listSessions().length;
+
+    const again = await call("POST", "/api/delegations", request);
+
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({
+      workItemId: todoId, sessionId: null, employee: assignee, status: null,
+      todoStatus: status, title: `Errand ${left}`, replayed: true,
+    });
+    expect(reg.listSessions().length).toBe(beforeSessions);
+    expect(store.getWorkItem(todoId)).toEqual(before);
+  });
+
+  it("leaves the Todo on the board it was moved to when it starts an owed retry", async () => {
+    const request = { employee: "qa-emp", task: "Moved while owed", idempotencyKey: "retry-moved" };
+    const todoId = await failedKeyedStart(request);
+    const moved = await call("POST", `/api/work-items/${todoId}/department`, { department: "operations", confirm: true });
+    expect(moved.status).toBe(200);
+    const again = await call("POST", "/api/delegations", request);
+    expect(again.status).toBe(201);
+    expect(reg.getSession(again.body.sessionId)?.workItemId).toBe(todoId);
+    expect(store.getWorkItem(todoId)).toMatchObject({ department: "operations", assignee: "qa-emp" });
+  });
+
+  it("lets the session that delegated send an owed start again", async () => {
+    const parentId = await createOperatorSession("retrying delegator");
+    const headers = { [CALLER_SESSION_HEADER]: parentId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(parentId) };
+    const request = { employee: "qa-emp", task: "Owed from a session", idempotencyKey: "retry-session" };
+    engineAvailable = false;
+    const failed = await call("POST", "/api/delegations", request, headers);
+    engineAvailable = true;
+    const again = await call("POST", "/api/delegations", request, headers);
+    expect(again.status).toBe(201);
+    expect(again.body.workItemId).toBe(failed.body.workItemId);
+    expect(reg.getSession(again.body.sessionId)?.parentSessionId).toBe(parentId);
+  });
+
+  it("starts nothing for a keyed engine delegation sent again once its Todo was given to an agent", async () => {
+    const request = { engine: "codex", task: "Bare engine errand", idempotencyKey: "retry-engine" };
+    const todoId = await failedKeyedStart(request);
+    dbModule.initDb().prepare("UPDATE work_items SET assignee = 'qa-emp' WHERE id = ?").run(todoId);
+    const beforeSessions = reg.listSessions().length;
+    const again = await call("POST", "/api/delegations", request);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ workItemId: todoId, sessionId: null, employee: "qa-emp" });
+    expect(reg.listSessions().length).toBe(beforeSessions);
+  });
+
+  it("starts nothing for a keyed delegation sent again once a session busy on another Todo worked its Todo and put it back", async () => {
+    const request = { employee: "qa-emp", task: "Worked in passing", idempotencyKey: "retry-in-passing" };
+    const todoId = await failedKeyedStart(request);
+    const busyId = createEmployeeSession("qa-emp", "busy-elsewhere");
+    const other = store.createWorkItem({ title: "The other Todo", source: "human", status: "executing", assignee: "qa-emp" });
+    store.linkSession(other.id, busyId, "test", "execute");
+    const headers = { [CALLER_SESSION_HEADER]: busyId, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(busyId) };
+    for (const status of ["executing", "backlog"]) {
+      const moved = await call("POST", `/api/work-items/${todoId}/status`, { status }, headers);
+      expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    }
+    // That session keeps its link to the other Todo.
+    expect(reg.listSessionsByWorkItem(todoId)).toHaveLength(0);
+    const beforeSessions = reg.listSessions().length;
+    const again = await call("POST", "/api/delegations", request);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ workItemId: todoId, sessionId: null, employee: "qa-emp", todoStatus: "backlog", replayed: true });
+    expect(reg.listSessions().length).toBe(beforeSessions);
+  });
+
   // The session key is the turn lane SessionQueue serializes on. Keyed
   // on the Todo alone, a second delegation of the same item parked its brief
   // behind the first delegate's whole turn, and the reconciler reported the

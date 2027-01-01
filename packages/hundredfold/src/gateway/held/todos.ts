@@ -40,8 +40,7 @@ import { parseMentions } from "../../work-items/mentions.js";
 import { memberStartRefusal, ownEmployeeRefusal, startPuttingInProgress } from "../member-start.js";
 import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
-import { listSessionsByWorkItem } from "../../sessions/registry.js";
-import { isExecutionAttempt } from "../../work-items/link-role.js";
+import { executorStanding, startOwed } from "../delegation-retry.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { actorOfHeld, behindOf, starterOf, type HeldContext } from "./context.js";
 
@@ -616,26 +615,18 @@ function delegatedBefore(held: HeldContext, { workItemId, key }: DelegateRequest
   return getWorkItemBySourceRef("connector", memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(key)}`)) ?? undefined;
 }
 
-/**
- * Whether the start of an earlier delegation is still owed: its Todo waits where it was made, given to the same agent, and no
- * session was ever started to work it. A Todo somebody has since closed, moved on or given away is not started again.
- */
-function startOwed(prior: WorkItem, { employee }: DelegateRequest): boolean {
-  return prior.status === "backlog" && prior.assignee === employee && !listSessionsByWorkItem(prior.id).some(isExecutionAttempt);
-}
-
 /** A delegation sent again with the key of one that was started is answered as the first was: the Todo it made and the session it started, and nothing more. */
 function answerReplay(held: HeldContext, prior: WorkItem): void {
-  // The Todo was made by this delegation and started at once: the session it started is the oldest that worked it.
-  const session = listSessionsByWorkItem(prior.id).filter(isExecutionAttempt).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
-  json(held.res, { workItemId: prior.id, sessionId: session?.id ?? null, employee: prior.assignee, status: session?.status ?? null, title: prior.title, replayed: true }, 200);
+  // The Todo was made by this delegation and started at once: the session it started is the first that worked it.
+  const { sessionId, status } = executorStanding(prior.id);
+  json(held.res, { workItemId: prior.id, sessionId, employee: prior.assignee, status, title: prior.title, replayed: true }, 200);
 }
 
 /** The delegation to carry out, which for one whose start failed is a delegation of the Todo it already made; undefined (answered) for a replay. */
 function stillToMake(held: HeldContext, request: DelegateRequest): DelegateRequest | undefined {
   const prior = delegatedBefore(held, request);
   if (!prior) return request;
-  if (!startOwed(prior, request)) return void answerReplay(held, prior);
+  if (!startOwed(prior, request.employee)) return void answerReplay(held, prior);
   return { ...request, workItemId: prior.id, resumed: true };
 }
 

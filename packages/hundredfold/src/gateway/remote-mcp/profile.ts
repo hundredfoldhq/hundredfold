@@ -60,9 +60,11 @@ const REMOTE_MCP_DESCRIPTIONS: Record<string, string> = {
 const REMOTE_MCP_HINTS: Partial<Record<string, (result: Record<string, unknown>) => string>> = {
   send_to_session: (result) =>
     `Queued. The session answers in its own transcript: read_session { sessionId: "${String(result.sessionId)}" } to see it.`,
-  delegate_task: (result) =>
-    `Todo ${String(result.workItemId ?? "?")} tracks this; session ${String(result.sessionId ?? "?")} is working it. ` +
-    "Read progress with read_session or get_work_item.",
+  // A retry that started nothing has no session to read: the tool's own hint says so, and holds on this door too.
+  delegate_task: (result) => result.replayed && !result.sessionId
+    ? String(result.hint)
+    : `Todo ${String(result.workItemId ?? "?")} tracks this; session ${String(result.sessionId ?? "?")} is working it. `
+      + "Read progress with read_session or get_work_item.",
   list_work_item_attachments: () =>
     "Metadata only: attachment bytes are not readable over this connector. Open the Todo in the Hundredfold web UI to view or download them.",
 };
