@@ -532,6 +532,29 @@ describe("the transcripts of chats that may hold private memory", () => {
     expect((await w.as(closed, "POST", `/api/sessions/${chat.id}/message`, { message: "say it" })).status).toBe(404);
   });
 
+  it("are told nothing of a closed chat's delegation to somebody they manage, and are by the operator's own chat", async () => {
+    const managed = path.join(process.env.HUNDREDFOLD_HOME!, "org", "support", "managed-agent.yaml");
+    fs.writeFileSync(managed, "name: managed-agent\ndisplayName: managed-agent\ndepartment: support\nrank: employee\nreportsTo: vault-agent\nengine: claude\nmodel: sonnet\npersona: test\n");
+    try {
+      const chat = await holding();
+      const behind = chatsBehind(chat.id);
+      const told = () => w.h.db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'manager-visibility'").pluck().get(chat.id);
+      // The board's other agent: membership alone would let it message the chat.
+      const closed = await said(inGroup(), "support-agent");
+      const open = await said(operator(), "support-agent");
+      registry.updateSession(chat.id, { status: "running" });
+      const delegate = (from: string) => w.as(from, "POST", "/api/delegations", { employee: "managed-agent", task: "look it up" });
+      const first = await delegate(closed);
+      expect(first.status, first.text).toBeLessThan(300);
+      expect([told(), chatsBehind(chat.id)]).toEqual([0, behind]);
+      const second = await delegate(open);
+      expect(second.status, second.text).toBeLessThan(300);
+      expect(told()).toBe(1);
+    } finally {
+      fs.rmSync(managed, { force: true });
+    }
+  });
+
   it("are opened again to a chat that operatorId has since made the operator's own", async () => {
     const chat = await holding();
     configure({ telegram: null });
