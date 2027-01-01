@@ -8,8 +8,7 @@ export const BACK_MS = 2000
 /** How long a new frame has to have it. One that was moved is as new: it loads all of it again. */
 export const FIRST_MS = 10_000
 /**
- * How long a new frame that has loaded, without saying that it is ready, is left before it is put in again, and how often. WebKit
- * gives two frames the same load of the page's script, and drops it for both when one of them goes.
+ * How long a new frame that has loaded, without saying that it is ready, is left before it is put in again, and how often.
  */
 export const AGAIN_MS = [250, 1000]
 
