@@ -51,11 +51,11 @@ export class OpenChanges {
       this.open.set(key, change)
     }
     change.lost ||= isUnrecorded(kept)
-    const { blocks, shown, record, trace, size } = change.lost ? { ...UNRECORDED, blocks: kept.blocks } : kept
+    const { blocks, shown, record, trace, size, joined } = change.lost ? { ...UNRECORDED, blocks: kept.blocks } : kept
     change.bytes += size
     this.arm(change, change.bytes > MAX_CHANGE_BYTES ? 0 : Date.now() - change.started < LONG_MS ? QUIET_MS : PAUSE_MS)
     const startedAt = new Date(change.started).toISOString()
-    return { change: { id, by, kind: "edit", startedAt }, blocks, shown, record, trace, size, lost: change.lost }
+    return { change: { id, by, kind: "edit", startedAt }, blocks, shown, record, trace, size, lost: change.lost, joined }
   }
 
   private find(id: string): Open | undefined {

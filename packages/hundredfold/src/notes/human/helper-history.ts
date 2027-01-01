@@ -86,9 +86,19 @@ export class Watched implements Recorder {
   }
 }
 
+/**
+ * How many updates' records are joined into one. A change left by a stop is taken back a record at a time, each reading
+ * the whole note, so there have to be few of them.
+ */
+export const JOIN_AT = 128
+
 interface Open {
   by: Author
   recorder: ChangeRecorder
+  /** Records the updates since the last join. Nothing until the first, which the change's own recorder stands for. */
+  stretch?: ChangeRecorder
+  /** How many records have been kept of those updates. */
+  loose: number
 }
 
 /**
@@ -99,6 +109,8 @@ class OfUpdate implements Recorder {
   /** Nothing for the first update of a change, whose own recorder then stands for both. */
   private readonly part?: ChangeRecorder
   private readonly change: ChangeRecorder
+  /** Set once the stretch has failed, which costs a join and nothing of the change. */
+  unjoined = false
   failed = false
   /** Its record as it was before anything was written for late words, or found out about them. Unset if neither was. */
   plain?: ChangeRecord
@@ -131,6 +143,16 @@ class OfUpdate implements Recorder {
       this.failed = true
       throw error
     }
+    this.stretched(work)
+  }
+
+  private stretched(work: (recorder: ChangeRecorder) => void): void {
+    if (!this.of.stretch || this.unjoined) return
+    try {
+      work(this.of.stretch)
+    } catch {
+      this.unjoined = true
+    }
   }
 
   add(...args: Parameters<ChangeRecorder["add"]>): void {
@@ -160,7 +182,7 @@ export class NoteHistory {
   private readonly open = new Map<string, Open>()
   private past?: Recorded[]
 
-  constructor(private readonly traces: Traced[], private readonly log: Log) {}
+  constructor(private readonly traces: Traced[], private readonly log: Log, private readonly joinAt = JOIN_AT) {}
 
   /** What late words read of the changes that are over. A trace this gateway cannot read is left out. */
   private over(): Recorded[] {
@@ -180,7 +202,7 @@ export class NoteHistory {
   /** What an update of this author's, part of the change `id`, is recorded by. */
   recording(id: string, by: Author): Recording & { of: OfUpdate } {
     const held = this.open.get(id)
-    const of = new OfUpdate(held ?? { by, recorder: new ChangeRecorder() }, !held)
+    const of = new OfUpdate(held ?? { by, recorder: new ChangeRecorder(), loose: 0 }, !held)
     return {
       of,
       recorder: of,
@@ -207,14 +229,41 @@ export class NoteHistory {
         const history = small(of.close())
         if (history) this.open.set(id, of.of)
         else if (!held) this.stop(of.of.recorder)
+        if (history) this.join(of, history)
         return { history, plain: of.plain && (small(of.plain) ?? null) }
       } catch (error) {
         this.log(`An update could not be recorded: ${String(error)}`)
       }
     }
     this.open.delete(id)
-    this.stop(of.of.recorder)
+    this.letGo(of.of)
     return { history: UNRECORDED }
+  }
+
+  /**
+   * After `joinAt` records, one record of all those updates goes with this one, to take their place. What was found out
+   * about late words may yet be taken out of this update's record and not of that one, so no join holds such an update.
+   */
+  private join({ of: change, plain, unjoined }: OfUpdate, history: Kept): void {
+    change.loose++
+    const broken = unjoined || plain !== undefined
+    if (!broken && change.loose < this.joinAt) return
+    if (!broken) {
+      try {
+        const record = (change.stretch ?? change.recorder).standing()
+        history.joined = { ...keptOf(record), count: change.loose }
+      } catch (error) {
+        this.log(`Records could not be joined: ${String(error)}`)
+      }
+    }
+    if (change.stretch) this.stop(change.stretch)
+    change.stretch = new ChangeRecorder()
+    change.loose = 0
+  }
+
+  private letGo({ recorder, stretch }: Open): void {
+    this.stop(recorder)
+    if (stretch) this.stop(stretch)
   }
 
   /** Takes a recorder that is not to be gone on with off the document. */
@@ -251,6 +300,7 @@ export class NoteHistory {
       const change = this.open.get(id)
       if (!change) return []
       this.open.delete(id)
+      if (change.stretch) this.stop(change.stretch)
       try {
         const kept = this.made(change.recorder.close(), change.by)
         return kept ? [[id, kept]] : []
