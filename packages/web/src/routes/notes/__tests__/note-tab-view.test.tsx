@@ -6,6 +6,7 @@ import { CHATS_SECTION, NOTES_SECTION, ShellSectionProvider, type ShellSection }
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { preloadMenuPopup } from "@/components/ui/menu-root"
 import { ApiError } from "@/lib/api"
+import { createBrowserGatewayTransport, installGatewayTransport } from "@/lib/gateway-transport"
 import { queryClient as appQueryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
 import { formatEditedAt } from "../note-editor"
@@ -16,8 +17,8 @@ import NoteTabView from "../note-tab-view"
 const mocks = vi.hoisted(() => ({
   readNote: vi.fn(),
   updateNote: vi.fn(),
-  listHumanNotes: vi.fn(),
-  restoreHumanNote: vi.fn(),
+  openNote: vi.fn(),
+  restoreNote: vi.fn(),
   copyText: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
   notesEnabled: true,
@@ -31,11 +32,15 @@ vi.mock("@/lib/api", async (importOriginal) => {
       ...actual.api,
       readNote: mocks.readNote,
       updateNote: mocks.updateNote,
-      listHumanNotes: mocks.listHumanNotes,
-      restoreHumanNote: mocks.restoreHumanNote,
     },
   }
 })
+
+vi.mock("../human/api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../human/api")>(),
+  openNote: mocks.openNote,
+  restoreNote: mocks.restoreNote,
+}))
 
 vi.mock("@/platform", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/platform")>(),
@@ -136,8 +141,6 @@ beforeEach(() => {
   setMobile(false)
   mocks.member = null
   mocks.notesEnabled = true
-  mocks.listHumanNotes.mockReset().mockResolvedValue({ notes: [] })
-  mocks.restoreHumanNote.mockReset().mockResolvedValue({})
   mocks.readNote.mockReset().mockResolvedValue({ note: productDocument })
   mocks.updateNote.mockReset().mockImplementation(async (input: {
     path: string; expectedRevision: string; title: string; body: string
@@ -583,46 +586,68 @@ describe("a note's tab left and come back to", () => {
 })
 
 describe("a person's note in its tab", () => {
-  const deleted = { id: "n1", title: "Launch budget", folder: "", updatedAt: "2026-07-14T08:42:00.000Z", preview: "", hasCanvas: false, role: "owner", deletedAt: "2026-07-15T08:00:00.000Z" }
+  const held = { id: "n1", title: "Launch budget", folder: "", updatedAt: "2026-07-14T08:42:00.000Z", preview: "", hasCanvas: false, role: "owner" }
+  const deleted = { ...held, deletedAt: "2026-07-15T08:00:00.000Z" }
+  /** A socket nothing is ever heard from. */
+  const silent = () => ({ binaryType: "arraybuffer", send: vi.fn(), close: vi.fn(), onmessage: null, onclose: null }) as never
+  let restoreTransport = () => {}
 
-  it("does not call it unavailable before the list has come", async () => {
-    mocks.listHumanNotes.mockReturnValue(new Promise(() => {}))
+  beforeEach(() => {
+    mocks.openNote.mockReset().mockResolvedValue({ note: held, markdown: "Beans go by the south wall." })
+    mocks.restoreNote.mockReset().mockResolvedValue({})
+    restoreTransport = installGatewayTransport({
+      ...createBrowserGatewayTransport({ origin: window.location.origin, request: vi.fn(), navigate: vi.fn() }),
+      openSocket: silent,
+    })
+  })
+  afterEach(() => restoreTransport())
+
+  it("does not call it unavailable before the note has come", async () => {
+    mocks.openNote.mockReturnValue(new Promise(() => {}))
     renderNote("/notes/people/n1")
 
     expect(await screen.findByText("Opening note…")).toBeTruthy()
     expect(screen.queryByText("This note is not available.")).toBeNull()
   })
 
-  it("says it could not be opened when the list fails", async () => {
-    mocks.listHumanNotes.mockRejectedValue(new ApiError(500, "no"))
+  it("says it is not available when the reader may not have it", async () => {
+    mocks.openNote.mockRejectedValue(new ApiError(404, "not found"))
+    renderNote("/notes/people/n1")
+
+    expect(await screen.findByText("This note is not available.")).toBeTruthy()
+    expect(mocks.readNote).not.toHaveBeenCalled()
+  })
+
+  it("says it could not be opened when the gateway fails", async () => {
+    mocks.openNote.mockRejectedValue(new ApiError(500, "no"))
     renderNote("/notes/people/n1")
 
     expect(await screen.findByText("This note could not be opened.")).toBeTruthy()
   })
 
-  it("has no page yet, and says it is not available", async () => {
+  it("shows its title and words before the editor, with nothing to type in", async () => {
     renderNote("/notes/people/n1")
 
-    expect(await screen.findByText("This note is not available.")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
-    expect(mocks.readNote).not.toHaveBeenCalled()
+    expect(await screen.findByText("Beans go by the south wall.")).toBeTruthy()
+    const title = screen.getByRole("textbox", { name: "Title" }) as HTMLTextAreaElement
+    expect(title.value).toBe("Launch budget")
+    expect(title.readOnly).toBe(true)
   })
 
   it("offers its owner a deleted one back", async () => {
-    mocks.listHumanNotes.mockResolvedValue({ notes: [deleted] })
+    mocks.openNote.mockResolvedValue({ note: deleted, markdown: "Beans." })
     renderNote("/notes/people/n1")
 
     fireEvent.click(await screen.findByRole("button", { name: "Restore" }))
-    await waitFor(() => expect(mocks.restoreHumanNote).toHaveBeenCalledWith("n1"))
-    expect(screen.queryByText("Launch budget")).toBeNull()
+    await waitFor(() => expect(mocks.restoreNote).toHaveBeenCalledWith("n1"))
+    expect(screen.queryByText("Beans.")).toBeNull()
   })
 
   it("offers nobody else a deleted one", async () => {
-    mocks.listHumanNotes.mockResolvedValue({ notes: [{ ...deleted, role: "editor" }] })
+    mocks.openNote.mockResolvedValue({ note: { ...deleted, role: "editor" }, markdown: "Beans." })
     renderNote("/notes/people/n1")
 
-    await screen.findByText("This note is not available.")
-    await act(async () => {})
+    await screen.findByText("This note has been deleted.")
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
   })
 })
