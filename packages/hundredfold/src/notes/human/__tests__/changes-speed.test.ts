@@ -337,4 +337,19 @@ describe("taking back a very large change", () => {
     expect(cpu() - from).toBeLessThan(8_000)
     expect(text.toString()).toBe("ab".repeat(20_000))
   }, 120_000)
+
+  // By the rules, as somebody has typed in it since: each word goes back by itself.
+  it("puts 1,000 words back into a long text that somebody has typed in since", () => {
+    const words = "word ".repeat(10_000)
+    const doc = note(1, () => words)
+    const text = textOf(doc, "b0")
+    const { record: made } = record(doc, () => {
+      for (let i = 999; i >= 0; i--) text.delete(i * 50, 4)
+    })
+    const { record: since } = record(doc, () => text.insert(1, "Q"))
+    const from = cpu()
+    undoChange(doc, made, [since], {})
+    expect(cpu() - from).toBeLessThan(6_000)
+    expect(text.toString().replace("Q", "")).toBe(words)
+  }, 120_000)
 })

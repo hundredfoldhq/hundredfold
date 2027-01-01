@@ -17,8 +17,8 @@ import {
   plain,
   snapshot,
   spanIds,
+  stretches,
   unitKey,
-  units,
   unitsIn,
   untouched,
   type Sequence,
@@ -94,10 +94,24 @@ function spotFor(context: UndoContext, cut: Cut): Spot | null {
   return fits(seq, cut.kind) ? { seq, index: seq.length } : null
 }
 
+/** The ids and values of `length` units from `index`, without making anything of those before them. */
+function unitsAt(seq: Sequence, index: number, length: number): { client: number; clock: number; value: unknown }[] {
+  const found: { client: number; clock: number; value: unknown }[] = []
+  let before = 0
+  for (const { client, clock, value } of stretches(seq, live)) {
+    for (let i = Math.max(0, index - before); i < value.length && found.length < length; i++) {
+      found.push({ client, clock: clock + i, value: value[i] })
+    }
+    if (found.length === length) break
+    before += value.length
+  }
+  return found
+}
+
 function insertUnits(context: UndoContext, { seq, index }: Spot, items: Item[]): void {
   if (seq instanceof Y.Text) insertText(seq, index, items)
   else seq.insert(index, items.map((item) => build(item.value as Snap)))
-  const fresh = [...units(seq, live)].slice(index, index + items.length)
+  const fresh = unitsAt(seq, index, items.length)
   items.forEach((item, i) => {
     context.restored(item.id, [fresh[i].client, fresh[i].clock])
     if (typeof item.value !== "string") linkCopies(item.value, fresh[i].value, context.restored)
@@ -234,8 +248,8 @@ const shares = (a: string, b: string): boolean => {
   return [...b].some((c) => found.has(c))
 }
 
-/** A run cut into the stretches that were put in at once, which have ids in a row. */
-function stretches({ chars }: PutRun): string[] {
+/** A run cut into the parts that were put in at once, which have ids in a row. */
+function putAtOnce({ chars }: PutRun): string[] {
   const found: string[] = []
   chars.forEach(({ was, at }, i) => {
     const before = chars[i - 1]?.was
@@ -351,7 +365,7 @@ export function keepStranded(context: UndoContext): void {
       const there = !step.oneAction || run.chars.some(({ ids }) => ids.some((id) => beside.get(step)!.has(unitKey(id))))
       return holds(run.text, text) || (there && shares(text, run.text))
     }
-    if (lost.some(mayHold) || stretches(run).some((part) => holds(pool, part))) keep(context, run)
+    if (lost.some(mayHold) || putAtOnce(run).some((part) => holds(pool, part))) keep(context, run)
   }
 }
 

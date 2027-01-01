@@ -3,7 +3,7 @@ import * as Y from "yjs"
 import type { ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
 import type { Copied } from "./changes.js"
 import { doublesOf, type Doubles, type Stretch } from "./change-family.js"
-import { addCopy, append, eachSpan, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
+import { addCopy, append, eachSpan, idsIn, spanIds, stretches, unitKey, live, type Sequence } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 import { addedThings, finishingOf, thingFinder, type Added, type Finishing } from "./change-hanging.js"
 
@@ -237,16 +237,19 @@ export class UndoContext {
 
   /** Where the units that can still be seen are now, by the id asked for. */
   locate(ids: UnitId[]): Map<string, Found> {
-    const wanted = new Map<Sequence, Set<string>>()
+    const wanted = new Map<Sequence, Wanted>()
     for (const id of ids) {
       const item = this.item(id)
       if (!item || item.deleted) continue
       const seq = item.parent as Sequence
-      const set = wanted.get(seq) ?? new Set<string>()
-      wanted.set(seq, set.add(unitKey(id)))
+      const items = wanted.get(seq) ?? new Map<string, Set<number>>()
+      wanted.set(seq, items)
+      const start = unitKey([item.id.client, item.id.clock])
+      const offsets = items.get(start) ?? new Set<number>()
+      items.set(start, offsets.add(id[1] - item.id.clock))
     }
     const found = new Map<string, Found>()
-    for (const [seq, set] of wanted) collect(seq, set, found)
+    for (const [seq, items] of wanted) collect(seq, items, found)
     return found
   }
 
@@ -365,13 +368,24 @@ export function wordsBack(
   return doublesOf(stretchesOf(record), { doc, record, later, earlier, there })
 }
 
-function collect(seq: Sequence, wanted: Set<string>, found: Map<string, Found>): void {
+/** By the first id of each item that holds one: which of its units are asked for. */
+type Wanted = Map<string, Set<number>>
+
+/**
+ * Goes along the items of `seq`, not its units: this is asked again for each piece that is put back, and a long text
+ * has far more units than items.
+ */
+function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): void {
   let index = 0
-  for (const unit of units(seq, live) as Generator<Unit>) {
-    const key = unitKey([unit.client, unit.clock])
-    if (wanted.has(key)) {
-      found.set(key, { seq, index, value: unit.value, attributes: unit.attributes })
+  let left = wanted.size
+  for (const { client, clock, value, attributes } of stretches(seq, live)) {
+    const offsets = wanted.get(unitKey([client, clock]))
+    if (offsets) {
+      for (const at of offsets) {
+        found.set(unitKey([client, clock + at]), { seq, index: index + at, value: value[at], attributes })
+      }
+      if (!--left) return
     }
-    index++
+    index += value.length
   }
 }
