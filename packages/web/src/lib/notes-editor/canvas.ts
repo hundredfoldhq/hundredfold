@@ -39,6 +39,8 @@ export interface CanvasControls {
   setPenWidth(width: number): void
   zoomBy(factor: number): void
   fit(): void
+  /** Brings the block to the middle of the view, whichever card it is in. */
+  show(block: string): void
 }
 
 const TOOL_NAMES: Record<string, CanvasTool> = {
@@ -108,7 +110,32 @@ export function canvasControls(std: BlockStdScope): CanvasControls {
     setPenWidth(next) { penWidth = next; record(std, colour, penWidth); tell() },
     zoomBy: (factor) => gfx.viewport.setZoom(gfx.viewport.zoom * factor, undefined, false),
     fit: () => gfx.fitToScreen({ smooth: false }),
+    show: (block) => showOnCanvas(std, block),
   }
+}
+
+function cardOf(std: BlockStdScope, block: string) {
+  let model = std.store.getModelById(block)
+  while (model && model.flavour !== 'affine:note') model = std.store.getParent(model)
+  return model as { xywh?: string } | null
+}
+
+/** A card far from the view is not drawn, so the view goes to the card first and then to the line in it. */
+function showOnCanvas(std: BlockStdScope, block: string): void {
+  const view = std.get(GfxControllerIdentifier).viewport
+  const card = cardOf(std, block)
+  if (!card?.xywh) return
+  const [x, y, width, height] = JSON.parse(card.xywh) as [number, number, number, number]
+  const zoom = Math.min(1, view.zoom)
+  const middle = x + width / 2
+  view.setViewport(zoom, [middle, y + height / 2], false)
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const line = std.host.querySelector(`[data-block-id="${CSS.escape(block)}"]`)?.getBoundingClientRect()
+    if (!line?.height) return
+    const shown = std.host.getBoundingClientRect()
+    const below = line.top + line.height / 2 - (shown.top + shown.height / 2)
+    view.setViewport(zoom, [middle, view.center.y + below / zoom], false)
+  }))
 }
 
 /** The note's own card at the top of the view, as large as it was written where the view is wide enough. */

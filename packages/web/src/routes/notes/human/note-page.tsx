@@ -351,7 +351,7 @@ function Around({ field, header, footer, drawn, doc, onCanvas }: AroundProps) {
 /** What agents changed, marked once the editor has drawn the note. */
 function Agents({ session, view, data, state, canvas }: BodyProps) {
   const stopped = (data?.stopped ?? []).map((one) => one.employee)
-  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} onCanvas={canvas} />
+  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} onCanvas={canvas} canvas={canvas ? state.editor?.canvas : undefined} />
 }
 
 /** The canvas's bar, once there is a canvas to work. */

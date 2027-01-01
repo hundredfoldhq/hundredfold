@@ -423,3 +423,55 @@ test('what is typed at the end of a long note stays above the notices', async ({
   agent.stop()
   await first.context.close()
 })
+
+test('on the canvas the notice is at the top, and Show goes to the card however far the view is from it', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await first.context.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
+  employ(first.chat)
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await ready(page)
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Stall plan')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Borrow a table.')
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  const id = new URL(page.url()).pathname.split('/').at(-1)!
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  const canvas = tabOf(page).locator('.affine-edgeless-viewport')
+  await expect(canvas).toBeVisible()
+  await page.waitForTimeout(1500)
+  // The view goes a long way from the card.
+  await tabOf(page).getByRole('button', { name: 'Move around' }).click()
+  for (let swipe = 0; swipe < 3; swipe++) {
+    await page.mouse.move(500, 300)
+    await page.mouse.down()
+    await page.mouse.move(1300, 780, { steps: 6 })
+    await page.mouse.up()
+  }
+  const inView = () => canvas.evaluate((view) => {
+    const line = [...view.querySelectorAll('v-line')].find((one) => one.textContent === 'Bring the jam.')?.getBoundingClientRect()
+    const shown = view.getBoundingClientRect()
+    return !!line?.height && line.top > shown.top && line.bottom < shown.bottom && line.right > shown.left && line.left < shown.right
+  })
+
+  const agent = noteTools(first.chat)
+  await agent.start()
+  const read = await agent.call('read_note', { path: `people/${id}.md` })
+  const saved = await agent.call('update_note', { path: `people/${id}.md`, expectedRevision: JSON.parse(read.text).note.revision, append: 'Bring the jam.' })
+  expect(saved.refused, saved.text).toBe(false)
+  await expect(notice(page)).toContainText('Release agent changed 1 line')
+  const [box, view] = [(await notice(page).boundingBox())!, (await canvas.boundingBox())!]
+  expect(box.y - view.y).toBeLessThan(40)
+  expect(await inView()).toBe(false)
+  await shot(page, 'canvas-notice')
+  await notice(page).getByRole('button', { name: 'Show' }).click()
+  await expect.poll(inView).toBe(true)
+  await expect.poll(() => marked(page)).toEqual(['Bring the jam.'])
+  await shot(page, 'canvas-shown')
+  agent.stop()
+  await first.context.close()
+})
