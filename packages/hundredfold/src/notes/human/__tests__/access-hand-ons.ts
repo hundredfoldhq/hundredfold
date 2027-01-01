@@ -120,7 +120,7 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "notes/human/agent.ts saved → give": [1, ITSELF],
   "notes/human/agent.ts searchForAgent → marked": [1, "G: a search marks the chat with what it returned"],
   "notes/human/agent.ts updateForAgent → readForAgent": [1, ITSELF],
-  "notes/human/agent.ts updateForAgent → saved": [1, ITSELF],
+  "notes/human/agent.ts updateForAgent → saved": [2, ITSELF],
   "sessions/registry.ts claimSessionDelivery → markDelivery": [1, "R: who the gateway delivers its words to"],
   "voice/decision-port.ts answer → answerDecision": [1, ITSELF],
 };
