@@ -337,7 +337,7 @@ test('somebody the note is shared with sees it from the share on, and may only u
   await expect(change(ada.page, /You/)).toHaveCount(1)
   await expect(words(owner)).toContainText('Ada brings bread.')
   await openHistory(owner)
-  const hers = change(owner, /Ada Fox/)
+  const hers = change(owner, /Ada Fox changed/)
   await expect(hers).toHaveCount(1)
   await addLine(owner, 'Olive brings plums.')
   await expect(change(ada.page, /(Olive Reed|Operator) changed/)).toHaveCount(1)

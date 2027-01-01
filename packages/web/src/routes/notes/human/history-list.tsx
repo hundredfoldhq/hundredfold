@@ -60,16 +60,35 @@ function whyNot(change: NoteChange): string | undefined {
 
 const mayUndo = (change: NoteChange, canEdit: boolean): boolean => canEdit && !whyNot(change) && change.kind !== "made"
 
-function Acts({ change, ...list }: { change: NoteChange } & HistoryListProps) {
+/** What came of asking, or why there is nothing to ask, with the version that is the way back where there is one. */
+function Answered({ change, ...list }: { change: NoteChange } & HistoryListProps) {
   const outcome = list.actions.outcomes[change.id]
+  if (outcome) {
+    return (
+      <>
+        <p className={QUIET}>{said(outcome)}</p>
+        {outcome.stopped?.version && <Before version={outcome.stopped.version} {...list} />}
+      </>
+    )
+  }
   const why = whyNot(change)
+  if (!why) return null
+  return (
+    <>
+      <p className={QUIET}>{why}</p>
+      {change.undoneBy === null && <Before version={change.version} {...list} />}
+    </>
+  )
+}
+
+function Acts({ change, ...list }: { change: NoteChange } & HistoryListProps) {
+  // Refused with a version to go back to, it is not asked again.
+  const refused = !!list.actions.outcomes[change.id]?.stopped?.version
   return (
     <div className="flex flex-col items-start gap-1.5 pb-2 pl-[42px] pr-2 text-[length:var(--text-footnote)]">
       {change.sessionId && <Chat id={change.sessionId} />}
-      {outcome ? <p className={QUIET}>{said(outcome)}</p> : why && <p className={QUIET}>{why}</p>}
-      {outcome?.stopped?.version && <Before version={outcome.stopped.version} {...list} />}
-      {!outcome && why && change.undoneBy === null && <Before version={change.version} {...list} />}
-      {mayUndo(change, list.canEdit) && !outcome?.stopped?.version && (
+      <Answered change={change} {...list} />
+      {mayUndo(change, list.canEdit) && !refused && (
         <Button variant="secondary" size="sm" disabled={list.actions.busy} onClick={() => void list.actions.undo(change.id)}>
           {change.kind === "restore" ? "Take back the restore" : "Undo this change"}
         </Button>
