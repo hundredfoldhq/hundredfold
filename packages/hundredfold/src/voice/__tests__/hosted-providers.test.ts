@@ -744,6 +744,45 @@ describe("registry", () => {
     expect(createTtsProvider(resolve(own))).toBeInstanceOf(OpenAiCompatibleTtsProvider);
   });
 
+  it("speaks through the Ming server at voice.ming, and says it was Ming that failed", async () => {
+    const audio = pcm(30, 800);
+    const server = await httpServer((_request, res) => { res.writeHead(200, { "Content-Type": "audio/pcm" }); res.end(audio); });
+    const ming = createTtsProvider(resolve({ tts: { provider: "ming" }, ming: { baseUrl: server.url, voice: "UK_George" } }));
+    expect(ming.id).toBe("ming");
+    expect((await drain(synth(ming))).equals(audio)).toBe(true);
+    expect(server.seen[0]!.url).toBe("/v1/audio/speech");
+    expect(JSON.parse(server.seen[0]!.body.toString())).toMatchObject({ voice: "UK_George", response_format: "pcm" });
+    expect(JSON.parse(server.seen[0]!.body.toString())).not.toHaveProperty("emotion");
+    await drain(ming.synthesize("x", { language: "en", tone: "sad", signal: new AbortController().signal }));
+    expect(JSON.parse(server.seen[1]!.body.toString())).toMatchObject({ input: "x", emotion: "sad" });
+    const broken = await httpServer((_request, res) => { res.writeHead(500); res.end(JSON.stringify({ error: { message: "Ming failed: FloatingPointError" } })); });
+    const failing = createTtsProvider(resolve({ tts: { provider: "ming" }, ming: { baseUrl: broken.url } }));
+    await expect(drain(synth(failing))).rejects.toThrow("the Ming server failed (HTTP 500): Ming failed: FloatingPointError");
+  });
+
+  it("asks Ming for one sentence at a time, in order, and goes on after one that is cut off or fails", async () => {
+    const waiting: Array<{ text: string; res: http.ServerResponse }> = [];
+    const server = await httpServer((request, res) => { waiting.push({ text: JSON.parse(request.body.toString()).input, res }); });
+    const ming = createTtsProvider(resolve({ tts: { provider: "ming" }, ming: { baseUrl: server.url } }));
+    const cut = new AbortController();
+    const ask = (text: string, signal = new AbortController().signal) => drain(ming.synthesize(text, { language: "en", signal })).then((audio) => audio.length, () => "failed");
+    const replies = [ask("one"), ask("two", cut.signal), ask("three"), ask("four")];
+    const turn = async (count: number) => { await until(() => waiting.length === count); return waiting[count - 1]!; };
+    const first = await turn(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(waiting.map((request) => request.text)).toEqual(["one"]);
+    first.res.end(pcm(10));
+    expect((await turn(2)).text).toBe("two");
+    cut.abort();
+    const third = await turn(3);
+    expect(third.text).toBe("three");
+    third.res.writeHead(500).end();
+    const fourth = await turn(4);
+    expect(fourth.text).toBe("four");
+    fourth.res.end(pcm(10));
+    expect(await Promise.all(replies)).toEqual([pcm(10).length, "failed", "failed", pcm(10).length]);
+  });
+
   it("closing the shared local speech stops its sidecar and cancels a running install", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "voice-registry-"));
     const cancel = vi.spyOn(SpeechInstaller.prototype, "cancel");

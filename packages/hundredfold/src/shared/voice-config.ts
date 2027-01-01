@@ -25,7 +25,7 @@ export interface VoiceSttConfig {
 }
 
 export interface VoiceTtsConfig extends VoiceSttConfig {
-  /** `local` | `openai-compatible`. Defaults to `local`. An old `openai` is accepted and leaves speaking off. */
+  /** `local` | `openai-compatible` | `ming`. Defaults to `local`. An old `openai` is accepted and leaves speaking off. */
   provider?: string;
   /** Provider default when absent; for `local`, the operator's chosen Kokoro voice. */
   voice?: string;
@@ -42,6 +42,13 @@ export interface VoiceConfig {
   language?: string;
   stt?: VoiceSttConfig;
   tts?: VoiceTtsConfig;
+  /** The Ming server, for `tts.provider: ming`. Apart from `tts`, so changing what speaks loses neither setup. */
+  ming?: {
+    /** The server's root, without `/v1`. Defaults to this machine, at the server's own default port. */
+    baseUrl?: string;
+    /** Defaults to `US_Emma`. */
+    voice?: string;
+  };
   /** The gateway's voice activity detection. */
   vad?: {
     /** Speech probability threshold, 0..1. Defaults to 0.5. */
@@ -113,10 +120,14 @@ export interface VoiceConfig {
 // ── validation and defaults ─────────────────────────────────────────────────
 
 export const VOICE_STT_PROVIDERS = ["local", "openai", "openai-compatible"] as const;
-export type VoiceProviderId = (typeof VOICE_STT_PROVIDERS)[number];
 
 /** What can be chosen to speak with. `openai` was one of them: see {@link SPEAKING_RETIRED_REASON}. */
-export const VOICE_TTS_PROVIDERS = ["local", "openai-compatible"] as const;
+export const VOICE_TTS_PROVIDERS = ["local", "openai-compatible", "ming"] as const;
+export type VoiceProviderId = (typeof VOICE_STT_PROVIDERS)[number] | (typeof VOICE_TTS_PROVIDERS)[number];
+
+/** The voices the Ming server offers (`VOICES` in ming_server.py). The first is the default. */
+export const MING_VOICES = ["US_Emma", "UK_George", "UK_Charlotte"] as const;
+const DEFAULT_MING_BASE_URL = "http://127.0.0.1:8791";
 
 /** Why speaking is off for a config that still asks OpenAI for it, written out or as a compatible server at its address. */
 export const SPEAKING_RETIRED_REASON =
@@ -173,17 +184,18 @@ export const DEFAULT_CUE_VOLUME = 0.3;
 
 export const DEFAULT_HOLDING_LINE = "Still working on the last thing. I'll come to that as soon as it's done.";
 
-/** Per provider: the model and voice used when the config names none. A retired speaking provider has none. */
+/** Per provider: the model and voice used when the config names none, blank for the half a provider does not do. */
 export const VOICE_PROVIDER_DEFAULTS: Record<VoiceProviderId, { sttModel: string; ttsModel: string; ttsVoice: string }> = {
   local: { sttModel: DEFAULT_LOCAL_STT_MODEL, ttsModel: "kokoro-v1.0", ttsVoice: "af_heart" },
   openai: { sttModel: "gpt-live-transcribe", ttsModel: "", ttsVoice: "" },
   "openai-compatible": { sttModel: "whisper-1", ttsModel: "tts-1", ttsVoice: "alloy" },
+  ming: { sttModel: "", ttsModel: "ming-3.0-tts-0.5b", ttsVoice: MING_VOICES[0] },
 };
 
 export interface ResolvedVoiceSide {
   provider: VoiceProviderId;
   model: string;
-  /** `openai-compatible` endpoint root, else null. */
+  /** `openai-compatible` or `ming` endpoint root, else null. */
   baseUrl: string | null;
   /** The `${VAR}` reference as written; the key itself is read at provider construction, never held here. */
   apiKeyRef: string | null;
@@ -299,6 +311,11 @@ function ttsProblems(tts: Obj | undefined): string[] {
   return [...nonEmptyString("voice.tts.voice", tts.voice), ...inRange("voice.tts.speed", tts.speed, [VOICE_SPEED_MIN, VOICE_SPEED_MAX], false)];
 }
 
+function mingProblems(ming: Obj | undefined): string[] {
+  if (!ming) return [];
+  return [...baseUrlProblems("voice.ming.baseUrl", ming.baseUrl, false), ...oneOf("voice.ming.voice", ming.voice, MING_VOICES)];
+}
+
 function vadProblems(vad: Obj | undefined): string[] {
   if (!vad) return [];
   return [
@@ -381,6 +398,9 @@ function languageProblems(language: unknown, providers: unknown[]): string[] {
   if (providers.includes("local") && !/^en(-|$)/.test(language)) {
     return [`voice.language "${language}" is not supported by the local provider, which speaks English only; use an English code or switch stt.provider and tts.provider`];
   }
+  if (providers.includes("ming") && !/^(en|zh)(-|$)/.test(language)) {
+    return [`voice.language "${language}" is not supported by the ming provider, which speaks English and Chinese; switch tts.provider`];
+  }
   return [];
 }
 
@@ -395,6 +415,7 @@ export function voiceConfigProblems(voice: unknown, home: string = HUNDREDFOLD_H
   const stt = sideProblems("voice.stt", voice.stt);
   const tts = sideProblems("voice.tts", voice.tts);
   const parts = {
+    ming: block("voice.ming", voice.ming),
     vad: block("voice.vad", voice.vad), filter: block("voice.filter", voice.filter), bargeIn: block("voice.bargeIn", voice.bargeIn), autoBackground: block("voice.autoBackground", voice.autoBackground),
     limits: block("voice.limits", voice.limits), local: block("voice.local", voice.local), cues: block("voice.cues", voice.cues),
   };
@@ -402,7 +423,7 @@ export function voiceConfigProblems(voice: unknown, home: string = HUNDREDFOLD_H
     ...boolean("voice.enabled", voice.enabled),
     ...oneOf("voice.mode", voice.mode, MODES),
     ...languageProblems(voice.language, [stt.side?.provider ?? "local", tts.side?.provider ?? "local"]),
-    ...stt.problems, ...tts.problems, ...ttsProblems(tts.side),
+    ...stt.problems, ...tts.problems, ...ttsProblems(tts.side), ...mingProblems(parts.ming.value),
     ...vadProblems(parts.vad.value), ...filterProblems(parts.filter.value), ...bargeInProblems(parts.bargeIn.value), ...autoBackgroundProblems(parts.autoBackground.value),
     ...cuesProblems(parts.cues.value),
     ...textProblems("voice.prompt", voice.prompt, MAX_PROMPT_CHARS), ...promptFileProblems(voice.promptFile, home),
@@ -498,8 +519,15 @@ function resolveSide(raw: Obj, kind: "stt" | "tts"): ResolvedVoiceSide {
 
 function resolveTts(voice: Obj): ResolvedVoiceConfig["tts"] {
   const tts = sub(voice, "tts");
+  const speed = setting(tts, "speed", VOICE_SPEED_DEFAULT);
+  if (tts.provider === "ming") {
+    // The rest of `tts` belongs to the other speaking providers: Ming gets neither their voice nor their key.
+    const ming = sub(voice, "ming");
+    const { ttsModel: model, ttsVoice } = VOICE_PROVIDER_DEFAULTS.ming;
+    return { provider: "ming", model, baseUrl: setting(ming, "baseUrl", DEFAULT_MING_BASE_URL).replace(/\/+$/, ""), apiKeyRef: null, voice: setting(ming, "voice", ttsVoice), speed, off: null };
+  }
   const side = resolveSide(tts, "tts");
-  return { ...side, voice: setting(tts, "voice", VOICE_PROVIDER_DEFAULTS[side.provider].ttsVoice), speed: setting(tts, "speed", VOICE_SPEED_DEFAULT), off: speakingOffReason(side.provider, side.baseUrl) };
+  return { ...side, voice: setting(tts, "voice", VOICE_PROVIDER_DEFAULTS[side.provider].ttsVoice), speed, off: speakingOffReason(side.provider, side.baseUrl) };
 }
 
 /** How much longer than `silenceMs` an utterance spoken over the assistant waits, when nothing says otherwise. */
