@@ -15,12 +15,15 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
-import { addsTooMuch, isLong, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH } from "./agent-limits.js"
+import {
+  addsTooMuch, isLong, TOO_LARGE, TOO_LARGE_A_CHANGE, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH, TOO_REWRITTEN,
+} from "./agent-limits.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
   agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentRead, type AgentStarted, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
 } from "./live.js"
+import { REWRITTEN_TOO_MUCH } from "./markdown/align.js"
 import { addNote, dropNewNote, listedNotes } from "./note-rows.js"
 
 /** What `list_notes` and `search_knowledge` say of people's notes whenever they are not asked for them. It never changes. */
@@ -82,7 +85,7 @@ async function holding<T>(at: AgentNotes, noteId: string, work: (note: LiveNote)
 const missing = (res: ServerResponse, path: string): void => json(res, { error: `no such note: ${path}` }, 404)
 
 const REFUSED: Partial<Record<Refusal, [number, string]>> = {
-  large: [413, "This would make the note larger than a note may be"],
+  large: [413, TOO_LARGE],
   spent: [429, "Too much has been asked of this note in the last minute. Try again shortly."],
   worn: [409, "This note can take no more writers"],
   closed: [422, "This note cannot be opened just now"],
@@ -307,12 +310,23 @@ type Save = AgentUpdate & {
 
 const wasMade = (wrote: AgentWrote): wrote is Extract<AgentWrote, { read: unknown }> => "read" in wrote
 
+/** What came of a save: as the note's work says, or that it rewrote too much to be made. */
+type SaveOutcome = AgentWrote | Refusal | { rewritten: true }
+
+/** The work threw, and so nothing of it is in the note. */
+function rewroteTooMuch(error: unknown): { rewritten: true } {
+  if (error instanceof Error && error.message === REWRITTEN_TOO_MUCH) return { rewritten: true }
+  throw error
+}
+
 /** Writes the save into the note. Nothing has been changed where it answers with a refusal. */
-const save = (at: AgentNotes, asked: Save, sent: string): Promise<AgentWrote | Refusal> =>
-  holding(at, asked.noteId, async (note) => {
+const save = (at: AgentNotes, asked: Save, sent: string): Promise<SaveOutcome> =>
+  holding<SaveOutcome>(at, asked.noteId, async (note) => {
     const { noteId, read, title, titleWas, body, append } = asked
     const by = author(at)
     const written = await note.write(by, agentSaveOfNote({ noteId, read, title, titleWas, body, append }), mayEdit(at, noteId))
+      .catch(rewroteTooMuch)
+    if ("rewritten" in written) return written
     if ("refused" in written) return written.refused
     const wrote = written.result!
     // On the save's record once it is made, before anything more is waited for: sent again after a stop here, it is
@@ -362,15 +376,20 @@ function toSave(res: ServerResponse, at: AgentNotes, asked: AgentUpdate): Save |
 }
 
 /** Saves being made now, by note, text and save. The same one sent again meanwhile waits for it, and is answered as it is. */
-const making = new Map<string, Promise<AgentWrote | Refusal>>()
+const making = new Map<string, Promise<SaveOutcome>>()
 
-function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was, body }: Save, wrote: AgentWrote | Refusal, sent: string): void {
-  // A save that ran out of time leaves the note as busy as anything else does, and would run out again: a long note's is
-  // taken for that.
-  if (wrote === "busy" && isLong(was.markdown)) return json(res, { error: body === undefined ? TOO_LONG : TOO_LONG_TO_CHANGE }, 413)
+/** What is said of a save that could not be made: a long note takes no smaller change of its text either. */
+function refusedAsLarge(had: string, changed: boolean): string {
+  if (isLong(had)) return changed ? TOO_LONG_TO_CHANGE : TOO_LONG
+  return changed ? TOO_LARGE_A_CHANGE : TOO_LARGE
+}
+
+function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was, body }: Save, wrote: SaveOutcome, sent: string): void {
+  if (wrote === "large") return json(res, { error: refusedAsLarge(was.markdown, body !== undefined) }, 413)
   if (typeof wrote === "string") return notSaved(res, at, noteId, wrote)
   if ("line" in wrote) return json(res, { error: wrote.line }, 400)
   if ("renamed" in wrote) return json(res, { error: RENAMED }, 409)
+  if ("rewritten" in wrote) return json(res, { error: TOO_REWRITTEN }, 413)
   tellNoteChanged(at.emit, noteId, "updated")
   const { read, broughtBack, removed } = wrote
   give(res, at, noteId, {
