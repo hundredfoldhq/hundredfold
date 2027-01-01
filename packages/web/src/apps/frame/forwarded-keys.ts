@@ -57,3 +57,9 @@ export function dashboardKey(message: Record<string, unknown>): { key: FrameKey;
   const command = forwardedCommand(key)
   return command ? { key, changes: CHANGING.includes(command) } : null
 }
+
+/**
+ * Presses a key on the dashboard: at the window, where its shortcuts are heard, and not in the page, where a note's editor would take
+ * it for its own. Returns whether nothing used it.
+ */
+export const pressInDashboard = (key: KeyboardEventInit): boolean => window.dispatchEvent(new KeyboardEvent('keydown', key))

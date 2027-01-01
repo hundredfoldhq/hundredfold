@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { edgesOf } from '../edges'
 
 const frame = () => document.body.appendChild(document.createElement('iframe'))
@@ -24,6 +24,24 @@ describe('the stops for Tab at the edges of an app', () => {
     edges.stops(false)
     expect(stops()).toEqual([-1, 'frame', -1])
     expect(document.activeElement).toBe(last)
+  })
+
+  it('have a shortcut pressed there go to the dashboard, no key to what hears keys on the page, and Tab to the browser', () => {
+    edgesOf(frame(), 'Meal prep').stops(true)
+    const onPage = vi.fn()
+    const atWindow = vi.fn((event: KeyboardEvent) => event.key === 'k' && event.ctrlKey && event.preventDefault())
+    document.addEventListener('keydown', onPage)
+    window.addEventListener('keydown', atWindow)
+    const press = (key: string, ctrlKey = false) => {
+      atWindow.mockClear()
+      const event = new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true })
+      document.body.lastElementChild!.dispatchEvent(event)
+      return [atWindow.mock.calls.length, event.defaultPrevented]
+    }
+    expect([press('k', true), press('Tab', true), press('Backspace'), press('Tab')]).toEqual([[1, true], [1, false], [0, false], [0, false]])
+    expect(onPage).not.toHaveBeenCalled()
+    document.removeEventListener('keydown', onPage)
+    window.removeEventListener('keydown', atWindow)
   })
 
   it('go with the frame', () => {

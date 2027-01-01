@@ -79,6 +79,7 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
   app's: [Tab leads out of that](#who-has-the-keyboard), into the app or past it. A page inside that keeps Tab for itself is the one
   exception.
 - A Tab the note's editor uses, to indent a line, goes into no app.
+- A shortcut pressed in an app, or while Tab has stopped at its edge, goes to the dashboard and not to the note's editor.
 - When a frame is taken down the guest is told why, and draws what stands in its place.
 
 ## The only way out

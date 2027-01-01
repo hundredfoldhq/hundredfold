@@ -11,10 +11,10 @@ import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { openAppStorage } from './app-storage'
 import { createAppBroker, forThePerson, type BrokerDeps } from './broker'
 import { edgesOf } from './edges'
-import { frameKeys } from './forwarded-keys'
+import { frameKeys, pressInDashboard } from './forwarded-keys'
 import { cannotNotice, noteLink, OTHER_APP, type FrameGuest } from './guest'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
-import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameAsk, type FrameKey, type FrameLook, type FrameReport, type FrameTask, type ToFrame } from './protocol'
+import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameAsk, type FrameLook, type FrameReport, type FrameTask, type ToFrame } from './protocol'
 import { noPlace, watchInstalled, watchPage, type PageWatch } from './page-watch'
 import type { Seat } from './seat'
 
@@ -87,10 +87,6 @@ function watchLook(changed: (look: FrameLook) => void): () => void {
   return () => observer.disconnect()
 }
 
-function press(key: FrameKey): void {
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
-}
-
 /** In a note a link opens no other app, and moves the dashboard only for somebody who is using this one. */
 function navigateFromNote(spec: FrameSpec, guest: FrameGuest, asked: string, deps: Pick<BrokerDeps, 'notify' | 'focused' | 'activated'>): void {
   const link = noteLink(spec.appId, asked)
@@ -118,7 +114,7 @@ function depsFor(spec: FrameSpec, person: Person): Omit<BrokerDeps, 'store'> {
     claimNavigation,
     claimKey,
     activated,
-    pressKey: press,
+    pressKey: (key) => void pressInDashboard({ ...key, cancelable: true }),
     onLoaded: () => spec.onLoaded?.(),
     onDone: (error) => spec.onDone?.(error),
   }
