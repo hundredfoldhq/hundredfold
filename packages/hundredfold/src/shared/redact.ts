@@ -3884,18 +3884,14 @@ function placesWithCodes({ view, codes }: Codeless, spans: readonly Span[]): Spa
 }
 
 /**
- * What is told apart once the colour codes are left out, but for a space where one stands between two words. The last
- * letter of a code stands right before a name or a token, which then starts no word of its own.
+ * What is told apart in `view`, a text with its codes left out, which goes on after each at `codes`. `uncut` is `view`
+ * with no space where a code stood within a word, for a cut to go by.
  */
-function colouredSpans(text: string): Span[] {
-  const coded = withoutCodes(text, COLOUR_CODES, (code, at) => (isWithinWord(text, code, at) ? " " : ""));
-  const { view, codes } = coded;
-  if (codes.length === 0) return [];
+function spansInView(view: string, uncut: string, codes: readonly { at: number }[]): Span[] {
   const spans = cookieSpans(view);
   append(spans, cookieFieldSpans(view));
   if (NAMES_CREDENTIAL_HEADER.test(view)) append(spans, bareCredentialSpans(view, CREDENTIAL_HEADER, () => true));
   append(spans, namedPartSpans(view, codes));
-  const uncut = text.replace(COLOUR_CODES, (code: string, at: number) => (isWithinWord(text, code, at) ? "_" : ""));
   // The headers read above are no longer headers here: the rules for a plain one would run its value on over a line
   // break that a string writes, and hide the lines after it.
   const unnamed = view.replace(CREDENTIAL_HEADER, (header) => `_${header.slice(1)}`);
@@ -3908,14 +3904,25 @@ function colouredSpans(text: string): Span[] {
   append(spans, proxyUserSpans(view));
   append(spans, curlCookieSpans(view));
   append(spans, cookieItemSpans(view));
-  return placesWithCodes(coded, spans);
+  return spans;
 }
 
 /**
- * The cookies of `text` read with its codes left out entirely: a space where a code parts a word would end a cookie's
- * name. Only the cookies, as the other rules take an erase-line code for a part of the value it stands in.
+ * What is told apart once the colour codes are left out, but for a space where one stands between two words. The last
+ * letter of a code stands right before a name or a token, which then starts no word of its own.
  */
-function codelessCookieSpans(text: string): Span[] {
+function colouredSpans(text: string): Span[] {
+  const coded = withoutCodes(text, COLOUR_CODES, (code, at) => (isWithinWord(text, code, at) ? " " : ""));
+  if (coded.codes.length === 0) return [];
+  const uncut = text.replace(COLOUR_CODES, (code: string, at: number) => (isWithinWord(text, code, at) ? "_" : ""));
+  return placesWithCodes(coded, spansInView(coded.view, uncut, coded.codes));
+}
+
+/**
+ * The same with the codes left out entirely, the erase-line ones too, as a code can part a name: `pass`, a code, `word`.
+ * A reading besides the others, as the rules take an erase-line code for a part of the value it stands in.
+ */
+function codelessSpans(text: string): Span[] {
   // Without an erase code or a code within a word, this view is the one that `colouredSpans` reads.
   let differs = false;
   const codeless = withoutCodes(text, COLOUR_OR_ERASE_CODES, (code, at) => {
@@ -3923,10 +3930,22 @@ function codelessCookieSpans(text: string): Span[] {
     return "";
   });
   if (!differs) return [];
-  const spans = cookieSpans(codeless.view);
-  append(spans, cookieFieldSpans(codeless.view));
-  append(spans, curlCookieSpans(codeless.view));
-  append(spans, cookieItemSpans(codeless.view));
+  const { view, codes } = codeless;
+  // Cookies over the view as it is: a marked line end could cut short what is a cookie's value.
+  const spans = cookieSpans(view);
+  append(spans, cookieFieldSpans(view));
+  append(spans, curlCookieSpans(view));
+  append(spans, cookieItemSpans(view));
+  // The codes can have hidden where a value ends at a written line break, so that is marked again.
+  const ends = /\\[nr]/.test(view) ? openValueLineEnds(view) : [];
+  const marked = [0, ...ends].map((from, i) => view.slice(from, ends[i])).join(LINE_END_MARK);
+  let passed = 0;
+  const moved = codes.map(({ at }) => {
+    while (passed < ends.length && ends[passed] <= at) passed += 1;
+    return { at: at + passed };
+  });
+  const unmarked = { view: marked, codes: ends.map((end, i) => ({ at: end + i + 1, dropped: -(i + 1) })) };
+  append(spans, placesWithCodes(unmarked, spansInView(marked, marked, moved)));
   return placesWithCodes(codeless, spans);
 }
 
@@ -4064,7 +4083,7 @@ function addedSpans(text: string): Span[] {
   append(spans, curlCookieSpans(text));
   append(spans, cookieItemSpans(text));
   append(spans, colouredSpans(text));
-  append(spans, codelessCookieSpans(text));
+  append(spans, codelessSpans(text));
   append(spans, writtenHeaderSpans(text));
   // Read here too, where `curl` still stands: the value of an empty `secret =` on the line before takes it.
   append(spans, proxyUserSpans(text));

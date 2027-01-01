@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { redactLargeText, redactText } from "../redact.js";
+
+const VALUE = "fixtureToken123456";
+const ESC = "\u001b";
+
+/** A text as written, in a JSON string, and in a JSON string inside one. */
+function encodings(text: string): string[] {
+  return [text, JSON.stringify({ out: text }), JSON.stringify({ a: JSON.stringify({ out: text }) })];
+}
+
+/** Hidden in every encoding, also in a text long enough to be read in chunks. */
+function expectHidden(text: string): void {
+  for (const encoded of encodings(text)) {
+    expect(redactText(encoded), encoded).not.toContain(VALUE);
+    expect(redactLargeText(`${encoded}${" ".repeat(40_000)}`), encoded).not.toContain(VALUE);
+  }
+}
+
+/** The colour codes that stand around what `grep --color` matched, as it is and as a string writes it. */
+const GREP: [string, string][] = [
+  [`${ESC}[01;31m${ESC}[K`, `${ESC}[m${ESC}[K`],
+  ["\\u001b[01;31m\\u001b[K", "\\u001b[m\\u001b[K"],
+];
+/** Colour codes alone, and the erase-line code alone. */
+const OTHERS: [string, string][] = [
+  [`${ESC}[01;31m`, `${ESC}[m`],
+  ["\\e[01;31m", "\\e[m"],
+  [`${ESC}[K`, `${ESC}[K`],
+];
+
+const named = (on: string, off: string): string[] => [
+  `${on}password${off}: ${VALUE}`,
+  `pass${on}word${off}: ${VALUE}`,
+  `${on}Authorization${off}: Bearer ${VALUE}`,
+  `Author${on}ization${off}: Bearer ${VALUE}`,
+  `Authorization: ${on}Bearer${off} ${VALUE}`,
+  `api_${on}key${off}=${VALUE}`,
+  `${on}api_key${off}=${VALUE}`,
+  `${on}x-api-key${off}: ${VALUE}`,
+  `x-${on}api${off}-key: ${VALUE}`,
+  `mysql ${on}--password${off} ${VALUE}`,
+  `mysql --${on}pass${off}word=${VALUE}`,
+  `export API_${on}TOKEN${off}=${VALUE}`,
+];
+
+describe("a terminal code in or around a secret's name", () => {
+  it.each([...GREP, ...OTHERS])("leaves the value hidden, with %j and %j", (on, off) => {
+    for (const text of named(on, off)) expectHidden(text);
+  }, 60_000);
+
+  it("keeps the lines after it, as they are or as a string writes them", () => {
+    for (const [on, off] of GREP) {
+      const password = `${on}password${off}: ${VALUE}`;
+      const token = `export API_${on}TOKEN${off}=${VALUE}`;
+      for (const line of [password, token]) {
+        const text = `${line}\nkept line one\nkept line two`;
+        for (const encoded of encodings(text)) {
+          const out = redactText(encoded);
+          expect(out, encoded).not.toContain(VALUE);
+          expect(out, encoded).toContain("kept line one");
+          expect(out, encoded).toContain("kept line two");
+        }
+      }
+    }
+  });
+
+  it("changes nothing where no secret is named", () => {
+    for (const [on, off] of [...GREP, ...OTHERS]) {
+      for (const text of [`the ${on}word${off} list: kept`, `pass${on}age${off}: kept`, `${on}keyboard${off}=kept`]) {
+        for (const encoded of encodings(text)) expect(redactText(encoded), encoded).toBe(encoded);
+      }
+    }
+  });
+
+  it("is read once on a long line", () => {
+    for (const unit of [`pass${ESC}[Kword: a; `, `${ESC}[Kpassword${ESC}[K=x `, `a${ESC}[K`, "--pass\\u001b[Kword ", `pwd=${ESC}[K\\n`]) {
+      const text = unit.repeat(Math.ceil(100_000 / unit.length));
+      const started = performance.now();
+      redactLargeText(text);
+      expect(performance.now() - started, unit).toBeLessThan(5_000);
+    }
+  }, 60_000);
+});
