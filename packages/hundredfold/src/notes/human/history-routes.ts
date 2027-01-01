@@ -37,12 +37,12 @@ function chatsOpenTo({ gateway: { db }, slots }: NoteAsk): (sessionId: string) =
   return (id) => member !== undefined && ownChatOf(db, member, id) !== undefined
 }
 
-/** A change as a page is told of it: who by name, and the chat only to somebody who may open it. */
+/** A change as a page is told of it: who by name and whether that is the reader, and the chat only to somebody who may open it. */
 function shown(ask: NoteAsk): (entry: ChangeEntry) => object {
   const { db, operatorName } = ask.gateway
   const opens = chatsOpenTo(ask)
   return ({ by, sessionId, ...entry }) => {
-    if (sessionId === null) return { ...entry, by: nameOfWriter(db, by, operatorName), agent: false }
+    if (sessionId === null) return { ...entry, by: nameOfWriter(db, by, operatorName), agent: false, ...(ask.slots().includes(by) ? { you: true } : {}) }
     const name = by === "unrecorded" ? "An agent" : by
     return { ...entry, by: name, agent: true, ...(opens(sessionId) ? { sessionId } : {}) }
   }
