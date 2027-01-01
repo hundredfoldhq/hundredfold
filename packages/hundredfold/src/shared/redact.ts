@@ -3444,6 +3444,25 @@ const COOKIE_NAME = new RegExp(String.raw`${COOKIE_GAP}{0,8}[^\s;=,"'\\(){}<>]{1
 const COOKIE_VALUE = /[^\s;,"'\\]+|[,'](?=[^\s;,"'\\)\]}])/y;
 /** What a quoted value holds, spaces too. */
 const COOKIE_QUOTED = { '"': /[^"\\\r\n]*/y, "'": /[^'\\\r\n]*/y };
+/** One of a terminal's colour codes, as it is or as a string writes it. */
+const COLOUR_CODE = String.raw`(?:\x1b|(?<!\\)\\+(?:u001b|x1b|033|e))\[[0-9;]{0,32}m`;
+const LEADING_CODES = new RegExp(`(?:${COLOUR_CODE})*`, "iy");
+/** A step through a value that holds `plain`: also over the codes that `more` of it stands after. */
+const colouredStep = (plain: string, more: string): RegExp => new RegExp(String.raw`(?:${COLOUR_CODE})+(?=${more})|${plain}|\x1b`, "iy");
+/** Each kind of value, as it is read over colour codes. */
+const COLOURED_VALUE = {
+  unquoted: colouredStep(
+    String.raw`[^\s;,"'\\\x1b]+|[,'](?=[^\s;,"'\\)\]}])`,
+    String.raw`[^\s;,"'\\]|[,'](?=[^\s;,"'\\)\]}])`,
+  ),
+  '"': colouredStep(String.raw`[^"\\\r\n\x1b]+`, String.raw`[^"\\\r\n]`),
+  "'": colouredStep(String.raw`[^'\\\r\n\x1b]+`, String.raw`[^'\\\r\n]`),
+  /** A word of a shell's command line. */
+  bare: colouredStep(String.raw`[^\s;|&"'\\<>()\x60\x1b]+`, String.raw`[^\s;|&"'\\<>()\x60]`),
+};
+type ValueKind = keyof typeof COLOURED_VALUE;
+/** How far each kind of value has been read over colour codes: a value that starts before that ends there too. */
+type Reached = Partial<Record<ValueKind, number>>;
 const COOKIE_QUOTE = /\\{0,7}["']/y;
 /** Where the next cookie of a header can start, or what ends the search for it: the line, or the next header. */
 const nextCookie = (separator: string): RegExp =>
@@ -3454,7 +3473,7 @@ const NEXT_COOKIE = nextCookie(";");
 const NEXT_SET_COOKIE = nextCookie(",");
 
 /** Where the value of the cookie at `at` stands, and where the text goes on. None where no `name=` starts there. */
-function cookieAt(text: string, at: number): { value: Span; end: number } | undefined {
+function cookieAt(text: string, at: number): { value: Span; end: number; kind: ValueKind } | undefined {
   COOKIE_NAME.lastIndex = at;
   const name = COOKIE_NAME.exec(text);
   if (!name) return undefined;
@@ -3463,7 +3482,20 @@ function cookieAt(text: string, at: number): { value: Span; end: number } | unde
   let to = from;
   if (quote) to = endOf(COOKIE_QUOTED[quote], text, from) ?? from;
   else for (let next = endOf(COOKIE_VALUE, text, to); next !== undefined; next = endOf(COOKIE_VALUE, text, to)) to = next;
-  return { value: [from, to], end: quote ? (endOf(COOKIE_QUOTE, text, to) ?? to) : to };
+  return { value: [from, to], end: quote ? (endOf(COOKIE_QUOTE, text, to) ?? to) : to, kind: quote ?? "unquoted" };
+}
+
+/**
+ * The whole of the value that starts at `from`, where colour codes part it and it goes on past `to`. Codes before its
+ * first character are left as they are.
+ */
+function pastColourCodes(text: string, [from, to]: Span, kind: ValueKind, reached: Reached): Span[] {
+  if (from < (reached[kind] ?? 0)) return [];
+  const start = endOf(LEADING_CODES, text, from) ?? from;
+  let end = start;
+  for (let next = endOf(COLOURED_VALUE[kind], text, end); next !== undefined; next = endOf(COLOURED_VALUE[kind], text, end)) end = next;
+  reached[kind] = end;
+  return end > Math.max(start, to) ? [[start, end]] : [];
 }
 
 /** Past the next `separator` of the header's line, where `pattern` finds one. */
@@ -3473,15 +3505,23 @@ function pastSeparator(text: string, at: number, pattern: RegExp): number | unde
   return found?.[1] ? pattern.lastIndex : undefined;
 }
 
-/** The values of one header's cookies, from `at`, the next of them found by `next`. */
-function headerCookieSpans(text: string, at: number, next: RegExp): Span[] {
+/**
+ * The values of one header's cookies, from `at`, the next of them found by `next`, and where the last of them ends as
+ * far as a colour code.
+ */
+function headerCookieSpans(text: string, at: number, next: RegExp, reached: Reached = {}): { spans: Span[]; read?: number } {
   const spans: Span[] = [];
+  let read: number | undefined;
   for (let from: number | undefined = at; from !== undefined; ) {
     const cookie = cookieAt(text, from);
-    if (cookie) spans.push(cookie.value);
+    if (cookie) {
+      spans.push(cookie.value);
+      append(spans, pastColourCodes(text, cookie.value, cookie.kind, reached));
+      read = cookie.value[1];
+    }
     from = pastSeparator(text, cookie?.end ?? from, next);
   }
-  return spans;
+  return { spans, read };
 }
 
 /**
@@ -3490,13 +3530,14 @@ function headerCookieSpans(text: string, at: number, next: RegExp): Span[] {
  */
 function cookieSpans(text: string): Span[] {
   const spans: Span[] = [];
+  const reached: Reached = {};
   let read = 0;
   for (const m of text.matchAll(COOKIE_HEADER)) {
     // A name inside a value already read.
     if (m.index < read) continue;
-    const found = headerCookieSpans(text, m.index + m[0].length, m[1] ? NEXT_SET_COOKIE : NEXT_COOKIE);
-    append(spans, found.filter(([from, to]) => to > from));
-    read = found.at(-1)?.[1] ?? read;
+    const found = headerCookieSpans(text, m.index + m[0].length, m[1] ? NEXT_SET_COOKIE : NEXT_COOKIE, reached);
+    append(spans, found.spans.filter(([from, to]) => to > from));
+    read = found.read ?? read;
   }
   return spans;
 }
@@ -3545,7 +3586,7 @@ function closesAt(slashes: number, level: number): boolean {
 
 /** Where the values of the cookies in `value`, a string of them, stand. */
 function cookiesIn(value: string, next: RegExp): Span[] {
-  return headerCookieSpans(value, 0, next).filter(([from, to]) => to > from);
+  return headerCookieSpans(value, 0, next).spans.filter(([from, to]) => to > from);
 }
 
 /**
@@ -3584,8 +3625,11 @@ function cookieFieldSpans(text: string): Span[] {
 /** Curl's `-b` or `--cookie` up to its value, also behind other flags and glued to it: `-sbname=x`. */
 const CURL_COOKIE = new RegExp(String.raw`(?<=\s|\\[nrt])(?:-${FLAGS_BEFORE_USER}{0,24}b|--cookie(?![\w-]))(?:${USER_GAP}|=)?`, "g");
 const AT_COOKIE_STRING = new RegExp(String.raw`\$?(${OPENING_QUOTE})`, "y");
-/** A cookie written as a word of its own: its name, and all of the value up to where the shell ends the word. */
-const BARE_COOKIE = /([^\s;=,"'\\(){}<>|&-][^\s;=,"'\\(){}<>|&]{0,255}=(?:\\{0,7}["'])?)([^\s;|&"'\\<>()\x60]+)/y;
+/** The name of a cookie written as a word of its own, its `=`, and a quote that opens its value. */
+const BARE_NAME = String.raw`[^\s;=,"'\\(){}<>|&-][^\s;=,"'\\(){}<>|&]{0,255}=(?:\\{0,7}["'])?`;
+const AT_BARE_NAME = new RegExp(BARE_NAME, "y");
+/** Such a cookie with all of its value, up to where the shell ends the word. */
+const BARE_COOKIE = new RegExp(String.raw`(${BARE_NAME})([^\s;|&"'\\<>()\x60]+)`, "y");
 
 /** A `;` that a backslash keeps in the shell's word, and any space it keeps the same way: another cookie follows. */
 const ESCAPED_SEPARATOR = /(?:\\{0,7}["'])?\\{1,16};(?:\\{1,16}[ \t])*/y;
@@ -3598,11 +3642,19 @@ const BARE_PART = /[^\s;|&"'\\<>()\x60]*/y;
  */
 function bareCookieSpans(text: string, at: number): Span[] {
   const spans: Span[] = [];
+  const reached: Reached = {};
   for (let from: number | undefined = at; from !== undefined; ) {
     BARE_COOKIE.lastIndex = from;
     const bare = BARE_COOKIE.exec(text);
     if (bare) spans.push([from + bare[1].length, from + bare[0].length]);
-    const next: number | undefined = endOf(ESCAPED_SEPARATOR, text, bare ? from + bare[0].length : (endOf(BARE_PART, text, from) ?? from));
+    let end = bare ? from + bare[0].length : (endOf(BARE_PART, text, from) ?? from);
+    // A code can also stand before the first character of the value, where no word is read.
+    const value = endOf(AT_BARE_NAME, text, from);
+    for (const whole of value === undefined ? [] : pastColourCodes(text, [value, bare ? end : value], "bare", reached)) {
+      spans.push(whole);
+      end = whole[1];
+    }
+    const next: number | undefined = endOf(ESCAPED_SEPARATOR, text, end);
     from = next !== undefined && text[next] !== "-" ? next : undefined;
   }
   return spans;
@@ -3670,7 +3722,7 @@ function cookieItemSpans(text: string): Span[] {
 }
 
 /** Terminals' colour codes, as they are or as a string writes them. The last letter of one stands right before the next word. */
-const COLOUR_CODES = new RegExp(String.raw`(?:(?:\x1b|(?<!\\)\\+(?:u001b|x1b|033|e))\[[0-9;]{0,32}m)+`, "gi");
+const COLOUR_CODES = new RegExp(`(?:${COLOUR_CODE})+`, "gi");
 const WORD_CHAR = /\w/;
 
 /** Past the last line break, as it is or as a string writes it, between `from` and `to`, else past the last space, else `to`. */
