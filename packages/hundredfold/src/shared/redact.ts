@@ -74,10 +74,35 @@ const LEADING_COOKIE_NAME = /^\s{0,64}(set-)?cookie\s{0,8}:/i;
 
 /** A string of cookies, as a header holds them, with or without its name, with their values hidden. */
 function hideCookies(value: string, next: RegExp): string {
+  const spans = namedCookiesIn(value, next);
+  const from = partedCookieAt(value, next, spans);
+  if (from !== undefined) spans.push([from, skipTo(value, from, COOKIE_LINE_END)]);
+  return redactSpans(value, spans);
+}
+
+/** Where a line of a string of cookies ends, as it is or as a string writes it. */
+const COOKIE_LINE_END = /[\r\n]|(?<!\\)\\+[nr]/g;
+
+/**
+ * The first place of a value that is found only with the colour codes left out, as one can part a name or stand before
+ * the quote that opens a value. All of the line from there is hidden: the text rules read this string again once it is
+ * serialised, and a mark amid it may take a name that they go by.
+ */
+function partedCookieAt(value: string, next: RegExp, found: readonly Span[]): number | undefined {
+  const codeless = withoutCodes(value, () => "");
+  if (codeless.codes.length === 0) return undefined;
+  const added = placesWithCodes(codeless, namedCookiesIn(codeless.view, next)).find(
+    ([a, b]) => !found.some(([from, to]) => from <= a && b <= to),
+  );
+  return added?.[0];
+}
+
+/** Where the values of the cookies in `value` stand, past the header's name where it starts with one. */
+function namedCookiesIn(value: string, next: RegExp): Span[] {
   const named = LEADING_COOKIE_NAME.exec(value);
-  if (!named) return redactSpans(value, cookiesIn(value, next));
+  if (!named) return cookiesIn(value, next);
   const at = named[0].length;
-  return value.slice(0, at) + redactSpans(value.slice(at), cookiesIn(value.slice(at), named[1] ? NEXT_SET_COOKIE : NEXT_COOKIE));
+  return cookiesIn(value.slice(at), named[1] ? NEXT_SET_COOKIE : NEXT_COOKIE).map(([a, b]): Span => [a + at, b + at]);
 }
 
 /** Curl's `-b` or `--cookie` as a whole item, also behind other flags, and at the start of one that holds the cookies. */
@@ -3803,22 +3828,55 @@ function ownPartSpans(view: string, uncut: string, codes: readonly { at: number 
   return spans;
 }
 
+/** A text with its colour codes left out: where it goes on after each, and how much has been dropped up to there. */
+interface Codeless {
+  view: string;
+  codes: { at: number; dropped: number }[];
+}
+
+/** `text` with `put` for each of its colour codes. */
+function withoutCodes(text: string, put: (code: string, at: number) => string): Codeless {
+  const codes: Codeless["codes"] = [];
+  let dropped = 0;
+  const view = text.replace(COLOUR_CODES, (code: string, at: number) => {
+    const kept = put(code, at);
+    const after = at - dropped + kept.length;
+    dropped += code.length - kept.length;
+    codes.push({ at: after, dropped });
+    return kept;
+  });
+  return { view, codes };
+}
+
+/** The places of `view` as places in the text that it was made from. */
+function placesWithCodes({ view, codes }: Codeless, spans: readonly Span[]): Span[] {
+  const back = (at: number): number => {
+    let low = 0;
+    let high = codes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (codes[middle].at <= at) low = middle + 1;
+      else high = middle;
+    }
+    return at + (low > 0 ? codes[low - 1].dropped : 0);
+  };
+  // A mark that ends a span stands after any code there, which is not a part of the value.
+  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(beforeMark(view, a, b) - 1) + 1]);
+}
+
 /**
  * What is told apart once the colour codes are left out, but for a space where one stands between two words. The last
  * letter of a code stands right before a name or a token, which then starts no word of its own.
  */
 function colouredSpans(text: string): Span[] {
-  /** Where the text goes on in `view` after each code, and how many characters have been dropped up to there. */
-  const codes: { at: number; dropped: number }[] = [];
-  let dropped = 0;
   const isWithinWord = (code: string, at: number): boolean => WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length));
-  const view = text.replace(COLOUR_CODES, (code: string, at: number) => {
-    const put = isWithinWord(code, at) ? " " : "";
-    const after = at - dropped + put.length;
-    dropped += code.length - put.length;
-    codes.push({ at: after, dropped });
-    return put;
+  let parted = false;
+  const coded = withoutCodes(text, (code, at) => {
+    if (!isWithinWord(code, at)) return "";
+    parted = true;
+    return " ";
   });
+  const { view, codes } = coded;
   if (codes.length === 0) return [];
   const spans = cookieSpans(view);
   append(spans, cookieFieldSpans(view));
@@ -3837,18 +3895,17 @@ function colouredSpans(text: string): Span[] {
   append(spans, proxyUserSpans(view));
   append(spans, curlCookieSpans(view));
   append(spans, cookieItemSpans(view));
-  const back = (at: number): number => {
-    let low = 0;
-    let high = codes.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (codes[middle].at <= at) low = middle + 1;
-      else high = middle;
-    }
-    return at + (low > 0 ? codes[low - 1].dropped : 0);
-  };
-  // A mark that ends a span stands after any code there, which is not a part of the value.
-  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(beforeMark(view, a, b) - 1) + 1]);
+  const found = placesWithCodes(coded, spans);
+  // The space that parts two words also ends a cookie's name, so the cookies are read without it too.
+  if (parted) {
+    const codeless = withoutCodes(text, () => "");
+    const cookies = cookieSpans(codeless.view);
+    append(cookies, cookieFieldSpans(codeless.view));
+    append(cookies, curlCookieSpans(codeless.view));
+    append(cookies, cookieItemSpans(codeless.view));
+    append(found, placesWithCodes(codeless, cookies));
+  }
+  return found;
 }
 
 /**

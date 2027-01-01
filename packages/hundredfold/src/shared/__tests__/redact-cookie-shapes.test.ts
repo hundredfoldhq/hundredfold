@@ -19,6 +19,13 @@ function expectHidden(text: string, before = "y ".repeat(16_380)): void {
   }
 }
 
+/** Hidden by both readings of a structured value. */
+function expectHiddenInObjects(values: unknown[]): void {
+  for (const value of values) {
+    for (const out of [redactJson(value), redactToolInput(value)]) expect(JSON.stringify(out), JSON.stringify(value)).not.toContain(VALUE);
+  }
+}
+
 function expectUnchanged(text: string): void {
   for (const encoded of encodings(text)) expect(redactText(encoded), encoded).toBe(encoded);
 }
@@ -433,6 +440,65 @@ describe("a cookie's value with a colour code in it", () => {
         redactLargeText(text);
         expect(performance.now() - started, pre + unit).toBeLessThan(5_000);
       }
+    }
+  });
+});
+
+describe("a colour code in a cookie's name, or before the quote of its value", () => {
+  const codes = ["\\e[32m", "\\x1b[0m", "\\033[1;31m", "\\u001b[39m", `${ESC}[32m`];
+
+  it("leaves the value hidden where the code parts the name", () => {
+    for (const code of codes) {
+      const name = `sess${code}ion`;
+      for (const text of [
+        `Cookie: ${name}=${VALUE}`,
+        `Set-Cookie: ${name}=${VALUE}; Path=/`,
+        `{"cookie":"${name}=${VALUE}"}`,
+        `curl -b ${name}=${VALUE} https://h.test`,
+        `curl -b '${name}=${VALUE}' https://h.test`,
+        JSON.stringify(["curl", "-b", `${name}=${VALUE}`]),
+      ]) expectHidden(text);
+      expect(redactText(`Cookie: ${name}=${VALUE}\nkept line`)).toBe(`Cookie: ${name}=[REDACTED]\nkept line`);
+    }
+  });
+
+  it("leaves the value hidden in a structured value", () => {
+    for (const code of codes) {
+      for (const cookie of [`sess${code}ion=${VALUE}`, `s=${code}"${VALUE}"`, `a=1; sess${code}ion=${code}"${VALUE}"`, `${code}Cookie: s="${VALUE}"`]) {
+        // Of a `set-cookie`, only the first pair is a cookie.
+        const response = cookie.startsWith("a=1") ? [] : [{ "set-cookie": [cookie] }];
+        expectHiddenInObjects([{ cookie }, ...response, ["curl", "-b", cookie], { command: "curl", args: ["-b", cookie] }]);
+        expectHidden(JSON.stringify({ cookie }));
+      }
+    }
+  });
+
+  it("keeps the lines after a structured value", () => {
+    const code = "\\e[32m";
+    for (const end of ["\n", "\r\n", "\\n"]) {
+      expect(redactJson({ cookie: `s=${code}"${VALUE}"${end}kept line` })).toEqual({ cookie: `s=${code}"[REDACTED]${end}kept line` });
+    }
+  });
+
+  // The text rules read a structured value again, and go by a name that the cookie's mark may stand in place of.
+  it("leaves nothing after the mark for a later reading to show", () => {
+    const value = redactJson({ cookie: `sess\\e[32mion=--password ${VALUE}` });
+    expect(redactText(JSON.stringify(value))).not.toContain(VALUE);
+  });
+
+  it("changes nothing in a value that is found without leaving out the codes", () => {
+    expect(redactJson({ cookie: `s=${VALUE}; theme=dark` })).toEqual({ cookie: "s=[REDACTED]; theme=[REDACTED]" });
+    expect(redactJson({ "set-cookie": `\\e[32ms=${VALUE}; Path=/` })).toEqual({ "set-cookie": "\\e[32ms=[REDACTED]" });
+    expect(redactJson({ "set-cookie": `s=${VALUE}\\e[0m; Path=/` })).toEqual({ "set-cookie": "s=[REDACTED]\\e[0m; Path=/" });
+  });
+
+  it("is read once on a long line", () => {
+    for (const unit of ["Cookie: sess\\e[32mion=a; ", 'a\\e[32mb=\\e[0m"x"; ', "sess\\e[32mion=a curl -b x\\e[0my=1 "]) {
+      const text = unit.repeat(Math.ceil(100_000 / unit.length));
+      const started = performance.now();
+      redactLargeText(text);
+      redactJson({ cookie: text });
+      expect(performance.now() - started, unit).toBeLessThan(5_000);
     }
   });
 });
