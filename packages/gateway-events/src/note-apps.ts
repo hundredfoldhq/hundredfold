@@ -37,6 +37,14 @@ export const isAppPart = (value: unknown): value is AppPart => value === "page" 
 /** A width or a height of an app block, in pixels. */
 export const isAppSize = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= APP_SIZE_MAX
 
+/**
+ * The app a block's values name, as every reader of a note reads them: no path is `/` and no part is the page. Null where
+ * one is not plain. Such a block, which only a stored note can hold, is drawn as one that can't be shown and is in no text.
+ */
+export function appPlace(app: unknown, path: unknown = "/", part: unknown = "page"): AppPlace | null {
+  return isAppId(app) && isAppPath(path) && isAppPart(part) ? { app, path, part } : null
+}
+
 /** `meal-prep`, `meal-prep/freezer`, and either with ` panel` for the app's sidebar panel. */
 export const appLine = ({ app, path, part }: AppPlace): string =>
   `${app}${path === "/" ? "" : path}${part === "panel" ? " panel" : ""}`
@@ -46,6 +54,5 @@ export function readAppLine(words: string): AppPlace | null {
   const found = LINE.exec(words.trim())
   if (!found) return null
   const [, app, below, panel] = found
-  const path = below || "/"
-  return isAppId(app) && isAppPath(path) ? { app, path, part: panel ? "panel" : "page" } : null
+  return appPlace(app, below || "/", panel ? "panel" : "page")
 }

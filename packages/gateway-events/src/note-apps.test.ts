@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { APP_PATH_MAX, appLine, isAppId, isAppPart, isAppPath, isAppSize, readAppLine, type AppPlace } from "./note-apps.js"
+import { APP_PATH_MAX, appLine, appPlace, isAppId, isAppPart, isAppPath, isAppSize, readAppLine, type AppPlace } from "./note-apps.js"
 
 const long = `/${"a".repeat(APP_PATH_MAX - 1)}`
 
@@ -25,6 +25,19 @@ describe("what a plain app, path, part and size are", () => {
     for (const part of ["", "Page", "widget", null, undefined]) expect(isAppPart(part), String(part)).toBe(false)
     for (const size of [0, 1, 360.5, 10_000]) expect(isAppSize(size), String(size)).toBe(true)
     for (const size of [-1, 10_000.5, Infinity, -Infinity, NaN, "360", null, undefined]) expect(isAppSize(size), String(size)).toBe(false)
+  })
+})
+
+describe("the app a block's values name", () => {
+  it("is at `/` with no path and the page with no part", () => {
+    expect(appPlace("meal-prep")).toEqual({ app: "meal-prep", path: "/", part: "page" })
+    expect(appPlace("meal-prep", "/freezer", "panel")).toEqual({ app: "meal-prep", path: "/freezer", part: "panel" })
+  })
+
+  it("is none where one of them is not plain", () => {
+    for (const [app, path, part] of [[undefined], ["Meal"], ["meal-prep", "/.."], ["meal-prep", null], ["meal-prep", "/", "widget"]]) {
+      expect(appPlace(app, path, part), JSON.stringify([app, path, part])).toBeNull()
+    }
   })
 })
 

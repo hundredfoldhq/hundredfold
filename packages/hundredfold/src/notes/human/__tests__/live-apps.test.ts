@@ -159,6 +159,21 @@ describe("a bad block that is in a note already", () => {
     expect(textOf(doc, "first").toString()).toBe("typed")
   })
 
+  it("is each thing the rule leaves out, saved by code and then found in the stored note", async () => {
+    const { id, note } = await fresh()
+    const written = await note.write(AGENT, writing((doc) => ({
+      result: void BAD.forEach(([key, , value], n) => app(doc, { [key]: value() }, `app${n}`)),
+    })), yes)
+    expect(written).toHaveProperty("seq")
+    note.release()
+    await live.close()
+    live = testNotes(db)
+    const again = live.open(id)
+    const page = await Page.open(again)
+    await taken(page, again, (doc) => void textOf(doc, "first").insert(0, "typed"))
+    expect([...blocks(page.doc).keys()].filter((key) => key.startsWith("app"))).toHaveLength(BAD.length)
+  })
+
   it("is changed by a page only into a plain one, and can be taken out", async () => {
     const half = await stored({ "prop:path": "/..", "prop:width": -5 })
     await refused(half.page, half.note, (doc) => void block(doc, "app").set("prop:width", 360))
