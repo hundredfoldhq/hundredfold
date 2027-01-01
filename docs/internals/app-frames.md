@@ -1,11 +1,10 @@
-# Custom apps in an installed app: the isolation model
+# Custom apps in a frame: the isolation model
 
 Contributor notes. For how to use this, see [Custom apps: In the Linux and phone apps](../apps.md#in-the-linux-and-phone-apps).
 
-In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. An installed app cannot do
-the same: its dashboard holds the shell's bridge (the paired gateway's requests; on a computer, saving to Downloads and
-starting a gateway; on a phone, native voice and notifications). So there the page runs in a frame, and this is what
-holds it. The Linux, Android, iPhone and iPad apps share all of it but [how the shell is kept out of the frame](#platforms).
+In a tab of its own in a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. In a note it
+never does: there it runs in a frame, in a browser too ([below](#in-a-browser)). An installed app always uses a frame: its dashboard holds the shell's bridge (the paired gateway's requests; on a computer, saving to Downloads and
+starting a gateway; on a phone, native voice and notifications). This is what holds such a frame. The Linux, Android, iPhone and iPad apps share all of it but [how the shell is kept out of the frame](#platforms).
 
 ## What is protected, and what is not
 
@@ -24,7 +23,7 @@ Not protected, by design:
   `host.connectors.send` and the rest act on the whole gateway. They are the agreed app API, the same as in the web UI.
 - **The window staying usable.** A frame shares the window's main thread, so an app that loops hangs the app, and one can
   fill its frame with anything. Turn it off in **Settings > Apps** from a browser.
-- The web UI, which is unchanged.
+- An app in a tab of its own in a browser. Nothing here changes it.
 
 ## The frame
 
@@ -49,9 +48,40 @@ Not protected, by design:
   neither the bridge, Tauri's internals nor an IPC object. If it finds one it says so and is taken down, and the app is
   not run. This is for an update of a web view or of Tauri that changes what a frame is given.
 
+## In a browser
+
+The gateway serves `app-frame.html` from the web build with a policy of its own (`gateway/app-frame-page.ts`,
+`shared/app-frame-policy.ts`). The policy goes with the file, so the page is always served with it.
+
+- The page has no origin of its own and no network, and only the gateway's own pages may frame it. Its policy names the gateway by
+  the address its reader reached it at, behind a proxy too. No browser takes an IPv6 address in a policy, or a
+  name with an underscore. Nothing may frame the page there, and an app says so at once (`canFrameAt`).
+- It runs nothing in a tab of its own, or anywhere it has an origin. It takes orders from the page at the top, once.
+- The frame stands in a **holder** (`seat.ts`): an empty frame of the dashboard's whose policy allows `/app-frame.html` and nothing
+  else. The dashboard's own page has no such policy, because an app in a tab of its own may show other sites.
+- Only the document the dashboard put there is given the app. `page-watch.ts` hides the frame when that page goes, and takes it down
+  if the page is not back in 2 seconds. A new frame has 10 seconds to have it, and so does one whose block was moved, which loads all of
+  it again. One that has loaded and does not say it is ready is put in again, twice at most. What keeps other sites out is the holder's
+  policy, and the watch comes after it.
+- An app whose block was moved is no longer in use, until the person presses in it again.
+- The holder is as light or as dark as the dashboard, so what is behind an app shows through it.
+- The web build, the npm package and `pnpm dev` have the page, which is the same one in each. The service worker leaves it alone.
+
+## In a note
+
+`FramedAppView` takes a `guest` (`guest.ts`) where the frame stands in a note. The app is not told that it does.
+
+- A link to the app's own pages is the guest's: it shows that page where the app is.
+- Another page of the dashboard opens only for somebody who is using the app just then, and another app's page does not open. What is
+  judged is what the address comes to once the router has read it, and that is what is opened.
+- A web link opens in a new tab that is told nothing of this one.
+- A press in the app is told to the guest. It is not raised on the frame, where the note's editor would hear it.
+- When a frame is taken down the guest is told why, and draws what stands in its place.
+
 ## The only way out
 
-The frame gets a `MessagePort` from the dashboard, and then the app's source over it. `apps/frame/broker.ts` answers,
+The frame gets two `MessagePort`s from the dashboard. One only [says what the person does in the frame](#who-has-the-keyboard).
+The app's source comes over the other, and everything the app asks for goes back over it. `apps/frame/broker.ts` answers,
 and is made for one app id that no message can change. A message names an operation, never a gateway address or a method.
 
 | Message | What the dashboard does |
@@ -64,28 +94,51 @@ and is made for one app id that no message can change. A message names an operat
 | `storage` | keeps a write to this app's own `localStorage` or `sessionStorage` ([below](#storage)) |
 | `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI. Neither carries events about people's notes |
 | `notify` | a notice |
-| `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds |
+| `cannot` | tells the person that an app in a frame cannot save a file, or open a link that is not a web page |
+| `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds. [In a note](#in-a-note) it is judged first |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
 | `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
-| `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut. A touch is reported when it becomes a click: before that the frame does not count as under it |
 
 The dashboard also loads the app's source, its icon and its row, as it does in the browser.
 
-**The frame the person is using** is one they gave the focus to (`person.ts`). The dashboard hears nothing that happens
-inside a frame, and WebKit lets a frame that has been used focus itself again, so focus that arrives with no pointer over
-the frame and no Tab is handed back to where it was, unless the dashboard gave it (a closing palette does). A frame that
-takes it a third time in ten seconds while something is being typed in the dashboard is taken down, with a notice naming
-the app. With nothing being typed that is the twenty-first time: a drag may move the focus a few times and be harmless, but
-an app taking it in a tight loop would freeze the window and keep the first key from ever arriving.
+A document is connected once. A frame whose page starts again is put in again, up to four times, so that only a document no
+app code has run in is ever given the ports.
 
-A finger is not over the frame as it lands: Android says so once the touch is a click, or after it has been held for a fifth
-of a second, and never for a drag or a scroll. So a focus an app moves as it is touched is handed back like any other, and
-the dashboard gives it again when the frame reports the press and is then under it. A frame that was not touched has
-nothing to report that would be believed. A touch whose `touchstart` the app cancels never becomes a click, so a focus
-moved in one is not given again.
+## Who has the keyboard
 
-The press is replayed on the `<iframe>` element, without a place. No real press is ever heard there, so a gesture that reads
-where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+**What is typed goes where it was being typed until the person presses in the app.** The frame the person is using is one they gave
+the focus to (`person.ts`): by a press in it, by Tab, or by something of the dashboard's that gives it back, as a closing palette
+does. A focus that arrives any other way goes back to where it was, in the dashboard or in another app's frame. Where the pointer
+is does not matter.
+
+The dashboard hears nothing that happens inside a frame, so the frame's own script tells it (`runtime/presses.ts`), on the port
+that is for nothing else:
+
+| Report | When |
+|---|---|
+| `press` | a mouse or pen goes down, or a finger is lifted or held for a menu. A scroll is not a press |
+| `came` | the frame has the keyboard |
+| `left` | it has it no longer |
+| `tabbed` | the same, by Tab. A Tab the app used, to indent, is not one |
+| `inner`, `innerUsed` | asked by the dashboard: a frame inside this one has the keyboard, and was perhaps just pressed in |
+
+The script starts before any app code, reports only what the browser itself raised, reads that as the browser has it, and keeps that port
+to itself. A press gives its frame a focus that comes within a second of it, before or after, unless the person has been back in the
+dashboard since. What only a press may do, such as opening a link, waits a moment for word of one: the two come by different ports, in
+either order. An app that starts again while it is in use keeps the keyboard.
+
+A press is also replayed on the `<iframe>` element, so its pane comes forward and open menus shut. It is replayed without a place, as no
+real press is ever heard there, so a gesture that reads where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+
+**A press in a frame inside an app's page does not give the app the keyboard.** No browser tells the page of
+one. Pressed in first, the app has the keyboard, and a frame inside it has it from there, as a field would. Such presses count toward taking the app down only as they do with nothing being typed.
+
+A frame that takes the focus a third time in ten seconds while something is being typed is taken down, with a notice naming the app.
+With nothing being typed that is the twenty-first time: a touch that turns into a scroll may move the focus a few times and be
+harmless, but an app taking it in a tight loop would freeze the window and keep the first key from ever arriving.
+
+`playwright.app-frame.config.ts` runs this in Chromium, Firefox and WebKit, as in an installed app and as in a browser, with no
+gateway or shell. `e2e/apps/app-frame.spec.ts` tries the page as a real gateway serves it.
 
 ## Storage
 
@@ -144,7 +197,7 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
   IPC key, which it does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.
 - A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android,
-  iPhone and iPad a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
+  iPhone and iPad, and in a browser, a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
 - `alert`, `confirm` and `prompt` are the platform's dialogs, over the whole window. Android's say nothing of who asks, so the
   frame's script has them name the app before any app code runs (`runtime/dialogs.ts`), and keeps the plain ones where that code cannot get at them, and the script runs only in a frame
   the dashboard made. The app still writes the rest, and chooses its name.
@@ -158,6 +211,5 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
 - The gateway's own address is refused as this computer knows it, loopback spellings included. It can still be reached by
   another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
   runs the app's page with full authority.
-- The focus check reads the pointer. On a phone that is where the last tap or held press was. An app under a resting pointer can take the keyboard, and any other can hold it for the
-  moment before it is handed back, twice while something is being typed, before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
-  keyboard from another's frame.
+- A frame that takes the keyboard has it for the few milliseconds until it is handed back, and a key pressed in them is lost to
+  where it was meant for, and can reach the app. It can do so twice in ten seconds while something is being typed before it is taken down.

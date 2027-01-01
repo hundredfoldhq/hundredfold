@@ -15,7 +15,7 @@ function clicked(attributes: Record<string, string>, inThePage = true): FromFram
   if (inThePage) document.body.appendChild(anchor)
   sent.length = 0
   anchor.click()
-  return sent.filter((message) => message.type !== 'pointer')
+  return [...sent]
 }
 
 beforeEach(() => document.body.replaceChildren())
@@ -32,12 +32,13 @@ describe('a link in a frame', () => {
     expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
   })
 
-  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which an installed app can’t do', (attributes) => {
-    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which a frame can’t do', (attributes) => {
+    const what = attributes.href!.startsWith('blob') || attributes.href!.startsWith('data') ? 'save' : 'open'
+    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'cannot', what })])
   })
 
   it('says so for a file saved by clicking a link that is in no page', () => {
-    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'notify' })])
+    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'cannot', what: 'save' })])
   })
 
   it('does nothing for a script link', () => {
@@ -47,19 +48,6 @@ describe('a link in a frame', () => {
 })
 
 describe('a press in a frame', () => {
-  const press = (type: string, pointerType: string) => {
-    sent.length = 0
-    document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
-    return sent.length
-  }
-
-  it('is told of as a mouse goes down, and as a touch becomes a click, when the dashboard can tell the frame is under it', () => {
-    expect([press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([1, 0])
-    expect([press('pointerdown', 'touch'), press('click', 'touch')]).toEqual([0, 1])
-    // A scroll, and then a click no touch made.
-    expect([press('pointerdown', 'touch'), press('pointercancel', 'touch'), press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([0, 0, 1, 0])
-  })
-
   it('has no mouse events when its pointerdown was prevented, as in a browser', () => {
     const button = document.body.appendChild(document.createElement('button'))
     const heard = vi.fn()
@@ -81,16 +69,38 @@ describe('the focus the dashboard gives back', () => {
     const refocus = followFocus()
     const [field, other] = [document.createElement('input'), document.createElement('input')]
     document.body.append(field, other)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     field.focus()
     field.blur()
+    window.dispatchEvent(new FocusEvent('blur'))
+    vi.runAllTimers()
     refocus()
     expect(document.activeElement).toBe(field)
+    field.blur()
+    vi.runAllTimers()
+    refocus()
+    expect(document.activeElement).toBe(document.body)
+    vi.useRealTimers()
     other.focus()
     refocus()
     expect(document.activeElement).toBe(other)
     other.remove()
     refocus()
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it('goes to the frame in here that had it, which is given it anew', () => {
+    const refocus = followFocus()
+    const inside = document.body.appendChild(document.createElement('iframe'))
+    inside.focus()
+    const given = vi.spyOn(inside, 'focus')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    window.dispatchEvent(new FocusEvent('blur'))
+    vi.runAllTimers()
+    vi.useRealTimers()
+    refocus()
+    expect(given).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(inside)
   })
 })
 
