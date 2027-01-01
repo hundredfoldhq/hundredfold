@@ -108,6 +108,7 @@ test('a phone has Undo and Redo as buttons', async ({ browser }) => {
   await note.getByRole('button', { name: 'Undo' }).tap()
   await expect(note.getByText('Soon.', { exact: false })).toHaveCount(0)
   await note.getByRole('button', { name: 'Redo' }).tap()
+  if (process.env.HUNDREDFOLD_VERIFY_SHOTS) await page.screenshot({ path: `${process.env.HUNDREDFOLD_VERIFY_SHOTS}/phone-undo-dark-390.png` })
   await expect(note.getByText('Soon.', { exact: false })).toBeVisible()
   await context.close()
 })

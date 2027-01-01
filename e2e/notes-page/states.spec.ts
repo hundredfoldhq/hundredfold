@@ -5,6 +5,7 @@ import { DESKTOP, PHONE } from '../notes-tabs/notes-app'
 import { ID, open, standIn, type Gateway, type Sample } from './notes-page'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
+const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
 
 interface Opened {
   page: Page
@@ -15,6 +16,7 @@ interface Opened {
 
 async function openNote(browser: Browser, { sample, viewport = DESKTOP }: { sample?: Partial<Sample>; viewport?: typeof DESKTOP } = {}): Promise<Opened> {
   const { context, page, errors } = await open(browser, { viewport })
+  await context.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
   const gateway = await standIn(page, sample)
   await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
   await expect(note(page)).toHaveAttribute('data-note-ready', 'true')
@@ -34,18 +36,20 @@ async function typeAtEnd(page: Page, words: string): Promise<void> {
 
 const saved = (gateway: Gateway): string => JSON.stringify(gateway.live.doc.getMap('blocks').toJSON())
 
-/** One picture of the page as it is, light and dark, wide and narrow. */
+/** One picture of the page as it is, in whichever theme this run is in. */
 async function picture(page: Page, name: string): Promise<void> {
   if (!SHOTS) return
-  const dark = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate((to) => document.documentElement.setAttribute('data-theme', to), theme)
-    await page.screenshot({ path: `${SHOTS}/${name}-${theme}-${page.viewportSize()!.width}.png` })
-  }
-  await page.evaluate((to) => document.documentElement.setAttribute('data-theme', to!), dark)
+  await page.screenshot({ path: `${SHOTS}/${name}-${THEME}-${page.viewportSize()!.width}.png` })
 }
 
 for (const [where, viewport] of [['wide', DESKTOP], ['narrow', PHONE]] as const) {
+  test(`an open note, ${where}`, async ({ browser }) => {
+    const { page, done } = await openNote(browser, { viewport })
+    await expect(saving(page)).toHaveText('Saved')
+    await picture(page, 'open')
+    await done()
+  })
+
   test.describe(`on a ${where} screen`, () => {
     test('offline keeps what is typed, and sends it when the network is back', async ({ browser }) => {
       const { page, gateway, errors, done } = await openNote(browser, { viewport })

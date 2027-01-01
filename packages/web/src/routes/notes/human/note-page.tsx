@@ -264,7 +264,7 @@ function Body(props: BodyProps) {
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
-    <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none" onBeforeInput={onKeep} onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
+    <div data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onBeforeInput={onKeep} onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
       {pictures.shown}
       {live && (
         <EditorHost
