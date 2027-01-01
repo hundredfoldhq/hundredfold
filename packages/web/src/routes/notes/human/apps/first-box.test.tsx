@@ -31,6 +31,12 @@ describe("an app in the first drawing of a note", () => {
     expect(container.querySelectorAll("pre")).toHaveLength(2)
   })
 
+  it("is not taken from somebody's own code in a language called app", () => {
+    const { container, drawn } = boxes(`${fence("meal-prep", "app code")}\n\n${fence("meal-prep\n")}\n\n${fence("meal-prep")}`, [{ width: 320, height: 240 }])
+    expect(drawn).toEqual([["Meal prep", "320px", "240px"]])
+    expect(container.querySelectorAll("pre")).toHaveLength(2)
+  })
+
   it("says no more than that it is an app where the reader knows no such app", () => {
     expect(boxes(fence("other")).drawn[0]![0]).toBe("Custom app")
   })
