@@ -181,6 +181,18 @@ describe("what a change is", () => {
     expect(change).toMatchObject({ by: "scribe", sessionId: "session-1", endedAt: expect.any(String) })
     expect(recordsOf(change.id)).toBe(1)
   })
+  it("says so while the edit is still being typed, before its record is made whole", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("hello world"))
+    await pass(6 * MINUTE)
+    await say(note, page, erase(10, 1), erase(9, 1))
+    await pass(250)
+    expect(edits(note).at(-1)).toMatchObject({ endedAt: null, removedOnly: true })
+    await say(note, page, type("d"))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBeUndefined()
+  })
+
   it("says of an edit that all it did was take out, and of no other", async () => {
     const { id, note, page } = await fresh()
     const shape = () => new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,1,1]"]])
