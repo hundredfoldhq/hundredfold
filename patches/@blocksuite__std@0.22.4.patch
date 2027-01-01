@@ -1,5 +1,5 @@
 diff --git a/src/inline/services/event.ts b/src/inline/services/event.ts
-index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b68118051f51eec 100644
+index b48b07134effc0facde8ae660f58b4f6598da818..306b05c1ef4a36e1b27c1d6bbd5d4576b674ee04 100644
 --- a/src/inline/services/event.ts
 +++ b/src/inline/services/event.ts
 @@ -1,4 +1,5 @@
@@ -73,7 +73,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b681180
      const range = this.editor.rangeService.getNativeRange();
      if (
        this.editor.isReadonly ||
-@@ -141,51 +188,289 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -141,51 +188,315 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      }
    };
  
@@ -241,8 +241,8 @@ index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b681180
 -    this.editor.rerenderWholeEditor();
 -    await this.editor.waitForUpdate();
 +  // Words that have no place left in the note are handed to whoever offers them back to the person.
-+  private _handOver(words: string) {
-+    if (!words || words === this._held?.text) return;
++  private _handOver(words: string, had = this._held?.text) {
++    if (!words || words === had) return;
 +    window.dispatchEvent(new CustomEvent('hundredfold:unplaced-words', { detail: { words, doc: this.editor.yText.doc } }));
 +  }
  
@@ -250,17 +250,43 @@ index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b681180
 -    if (!inlineRange) return;
 +  // The line is being taken off the screen under a composition, which the browser then drops without an end: it was
 +  // removed, turned into another kind of block or moved, or the note is being closed.
-+  private _leave() {
++  private _leave(closing = false) {
 +    if (!this.holds || !this._composed) return;
 +    let type: Y.AbstractType<unknown> | null = this.editor.yText;
 +    while (type && !type._item?.deleted) type = (type._item?.parent ?? null) as Y.AbstractType<unknown> | null;
-+    const change = type || this.editor.isReadonly ? null : this._change(this._data);
-+    if (change) this._write(new CompositionEvent('compositionend', { data: this._data }), change.range, change.data);
-+    else this._handOver(this._data);
++    const data = this._data;
++    const had = this._held?.text;
++    const change = type || this.editor.isReadonly ? null : this._change(data);
 +    this._drop();
++    const keep = () => {
++      if (change) this._write(new CompositionEvent('compositionend', { data }), change.range, change.data);
++      else this._handOver(data, had);
++    };
++    // A line is taken off the screen while the note is being drawn, when nothing may be written to it. A note being
++    // closed says so first, and is not being drawn.
++    if (closing) keep();
++    else this._keepSoon(keep);
 +  }
  
 -    event.preventDefault();
++  // Once the drawing is over, or at once if the note is closed before then: the element may be taken off the page
++  // before anybody says so.
++  private _keepSoon(keep: () => void) {
++    const doc = this.editor.yText.doc;
++    let kept = false;
++    const once = () => {
++      if (kept) return;
++      kept = true;
++      window.removeEventListener('hundredfold:closing', closed);
++      keep();
++    };
++    const closed = (event: Event) => {
++      if ((event as CustomEvent<{ doc: unknown }>).detail.doc === doc) once();
++    };
++    window.addEventListener('hundredfold:closing', closed);
++    queueMicrotask(once);
++  }
++
 +  private readonly _onFocusOut = () => {
 +    // After the browser has had the chance to end it itself.
 +    setTimeout(() => {
@@ -387,7 +413,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b681180
      if (!this.editor.rootElement) return;
      // embeds is not editable and it will break IME
      const embeds = this.editor.rootElement.querySelectorAll(
-@@ -196,11 +481,11 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -196,11 +507,11 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      });
  
      const range = this.editor.rangeService.getNativeRange();
@@ -404,7 +430,7 @@ index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b681180
  
      this.editor.slots.inputting.next(event.data ?? '');
    };
-@@ -218,6 +503,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -218,6 +529,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
      )
        return;
  
@@ -412,13 +438,16 @@ index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b681180
      this.editor.slots.inputting.next(event.data ?? '');
    };
  
-@@ -369,6 +655,9 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+@@ -369,6 +681,12 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
        'keydown',
        this._onKeyDown
      );
 +    this.editor.disposables.addFromEvent(document, 'focusout', this._onFocusOut);
 +    this.editor.disposables.addFromEvent(document, 'visibilitychange', this._onVisibilityChange);
 +    this.editor.disposables.add({ dispose: () => this._leave() });
++    this.editor.disposables.addFromEvent(window, 'hundredfold:closing', event => {
++      if ((event as CustomEvent<{ doc: unknown }>).detail.doc === this.editor.yText.doc) this._leave(true);
++    });
      if (rootElement) {
        this.editor.disposables.addFromEvent(rootElement, 'click', this._onClick);
      }
