@@ -155,7 +155,10 @@ CREATE TABLE IF NOT EXISTS human_note_records (
   since     INTEGER
 )`;
 
-/** Late words that could not be put anywhere, for whoever typed them, until they dismiss them. */
+/**
+ * Late words that could not be put anywhere, for whoever typed them, until they dismiss them. Where nothing says who
+ * typed them they are whoever sent the update's, and `typist_known` is 0.
+ */
 const HUMAN_NOTE_UNPLACED_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_unplaced (
   id         TEXT PRIMARY KEY,
@@ -164,6 +167,7 @@ CREATE TABLE IF NOT EXISTS human_note_unplaced (
   session_id TEXT,
   block      TEXT,
   text       TEXT NOT NULL,
+  typist_known INTEGER NOT NULL,
   at         TEXT NOT NULL
 )`;
 

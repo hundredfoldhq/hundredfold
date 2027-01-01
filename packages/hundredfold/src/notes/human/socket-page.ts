@@ -12,6 +12,7 @@ import {
   type NoteNotice, type NotePresence,
 } from "../../shared/gateway-events.js"
 import { logger } from "../../shared/logger.js"
+import { historyFrom } from "./access.js"
 import type { Applied, Author, Listener, LiveNote, LiveNotes, Refusal, Unplaced } from "./live-types.js"
 import type { Load } from "./socket-load.js"
 import { answerFrame, askFrame, readSync, updateFrame } from "./socket-frames.js"
@@ -166,8 +167,15 @@ export class NotePage implements Present {
     // Listening before the document is asked for, so that nothing that happens meanwhile is missed.
     this.off = this.note.listen(this.listener, this.by)
     this.gateway.presence.join(this)
-    this.handBack(this.note.unplaced(this.by, () => !("close" in this.standing())) ?? [])
+    this.handWaiting()
     void this.askWhatPageHas()
+  }
+
+  /** What is still waiting for them to put somewhere. */
+  private handWaiting(): void {
+    const since = historyFrom(this.gateway.db(), this.asker.slots() ?? [], this.noteId)
+    if (since === undefined) return
+    this.handBack(this.note!.unplaced(this.by, () => !("close" in this.standing()), since) ?? [])
   }
 
   private async askWhatPageHas(): Promise<void> {

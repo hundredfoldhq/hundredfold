@@ -104,9 +104,9 @@ class Hold implements LiveNote {
 
   versions = (may: () => boolean, since: string): VersionEntry[] | undefined => this.note.versions(may, since)
 
-  unplaced = (by: Author, may: () => boolean): Returned[] | undefined => this.note.unplaced(by, may)
+  unplaced = (by: Author, may: () => boolean, since: string): Returned[] | undefined => this.note.unplaced(by, may, since)
 
-  dismiss = (id: string, by: Author, may: () => boolean): boolean => this.note.dismiss(id, by, may)
+  dismiss = (id: string, by: Author, may: () => boolean, since: string): boolean => this.note.dismiss(id, by, may, since)
 
   undo = async (changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | { refused: Refusal } | NotUndone | undefined> => {

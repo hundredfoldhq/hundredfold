@@ -323,6 +323,22 @@ describe("who may not have it", () => {
     expect(Date.now() - taken).toBeLessThan(5_000)
   }, 30_000)
 
+  it("tells and closes open pages at once where access is changed or taken back by the routes that share", async () => {
+    const note = await w.make(w.op)
+    const share = (method: "PUT" | "DELETE", role?: "read" | "edit") =>
+      w.request(w.op, method, `/api/human-notes/${note}/people/${w.mo.id}`, role && { role })
+    expect((await share("PUT", "edit")).status).toBe(200)
+    const page = await w.open(w.mo, note)
+    // Well within what is left to the asking done every few seconds.
+    const changed = Date.now()
+    expect((await share("PUT", "read")).status).toBe(200)
+    await page.until(() => page.notices("access").length === 1)
+    expect(page.notices("access")).toEqual([{ type: "access", edit: false }])
+    expect((await share("DELETE")).status).toBe(200)
+    expect(await page.closed).toBe(NOTE_CLOSE.denied)
+    expect(Date.now() - changed).toBeLessThan(2_000)
+  }, 20_000)
+
   it("closes a deleted note's pages at once, the owner's as one they can restore", async () => {
     const note = await w.make(w.op)
     w.share(note, w.mo, "edit")
@@ -572,6 +588,24 @@ describe("words that arrive for a place somebody removed", () => {
     expect(theirs.bytes()).not.toContain("waits-to-be-put-somewhere")
   })
 
+  it("are not told again across a break in access, where nothing says who typed them", async () => {
+    const { page, typed, note } = await late("who-typed-this", w.mo)
+    page.send(typed)
+    await page.saved(1)
+    const [row] = waiting(note)
+    w.db.prepare("UPDATE human_note_unplaced SET typist_known = 0 WHERE id = ?").run(row)
+    const before = await w.open(w.mo, note)
+    expect(before.notices("unplaced").flatMap((each) => each.items.map((item) => item.text))).toEqual(["who-typed-this"])
+    w.db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(note, w.mo.slot)
+    await pause(5)
+    w.share(note, w.mo, "edit")
+    const after = await w.open(w.mo, note)
+    expect(after.notices("unplaced")).toEqual([])
+    expect(after.bytes()).not.toContain("who-typed-this")
+    expect((await w.request(w.mo, "DELETE", `/api/human-notes/${note}/unplaced/${row}`)).status).toBe(404)
+    expect(waiting(note)).toEqual([row])
+  })
+
   it("are not lost to a connection dropped between the two, and the update sent again doubles nothing", async () => {
     const { page, typed, note } = await late("told-then-cut-off")
     // Gone the moment they arrive, before the page can count on any `saved`.
@@ -666,6 +700,18 @@ describe("who is here, and the limits", () => {
     expect(over.heard).toEqual([])
   }, 30_000)
 
+  it("counts a page against its person until its connection is gone, not only until it lets the note go", async () => {
+    const note = await w.make(w.mo)
+    const pages: Page[] = []
+    for (let opened = 0; opened < 32; opened++) pages.push(await w.open(w.mo, note))
+    // One that is being closed and never answers.
+    pages[0]!.socket.pause()
+    pages[0]!.send(new Uint8Array([99]))
+    await pause(200)
+    expect(await w.page(w.mo, note).closed).toBe(NOTE_CLOSE.spent)
+    pages[0]!.socket.resume()
+  }, 30_000)
+
   it("does not read a frame much past the largest update, and keeps what it had taken", async () => {
     const note = await w.make(w.op)
     const page = await w.open(w.op, note)
@@ -732,6 +778,26 @@ describe("who is here, and the limits", () => {
     while (![...serverSide.wss!.clients].some((one) => one.isPaused)) await pause(10)
     for (const page of pages) await page.saved(200)
     expect([...serverSide.wss!.clients].filter((one) => one.isPaused)).toEqual([])
+  }, 30_000)
+
+  it("reads every page of theirs again once they are no longer ahead, one already answered included", async () => {
+    const held = await w.make(w.op)
+    const bulk = await w.open(w.op, held)
+    const aside = await w.open(w.op, await w.make(w.op))
+    let slow = true
+    faults.lasts = (message) => {
+      if (message.kind !== "apply" || message.note !== held || !slow) return undefined
+      slow = false
+      return 3_000
+    }
+    for (let typed = 0; typed < 300; typed++) type(bulk, "a")
+    while (![...serverSide.wss!.clients].some((one) => one.isPaused)) await pause(10)
+    // Read, answered while the other page still has them ahead, and with more behind it that is not read yet.
+    type(aside, "one")
+    await aside.saved(1)
+    type(aside, "two")
+    await aside.saved(2)
+    await bulk.saved(300)
   }, 30_000)
 
   it("does not take a page for dead while it has stopped reading it", async () => {

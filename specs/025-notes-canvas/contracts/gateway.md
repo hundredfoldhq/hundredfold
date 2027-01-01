@@ -120,4 +120,6 @@ again, and one whose document a restore has replaced is closed with 4409, before
 
 An `unplaced` item is an id, a block's id where it is known, and letters its person typed, and nothing else of the note:
 a person is sent their own waiting items whatever `since` they now have, and as a page of theirs closes. Letters whose
-typist the records no longer name are told to whoever sent the update that found them.
+typist the records no longer name are told to whoever sent the update that found them, and kept as of no known typist:
+such an item from before that person's `since` is not listed to them and cannot be dismissed by them, and no route or
+notice says that anything was left out.

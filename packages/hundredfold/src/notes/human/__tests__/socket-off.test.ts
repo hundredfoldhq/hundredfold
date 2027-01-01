@@ -96,6 +96,10 @@ describe("with sign-in off", () => {
     const stopped = stop()
     stop = async () => {}
     expect(await Promise.all([waiting.closed, closing.closed])).toEqual([1012, 1012])
+    // One that comes while the rest of the gateway is still stopping is not taken up.
+    const late = open()
+    expect(await late.closed).toBe(1006)
+    expect(late.heard).toEqual([])
     // A gateway that takes 5 seconds to stop is ended where it is.
     expect(Date.now() - asked).toBeLessThan(3_000)
     await stopped

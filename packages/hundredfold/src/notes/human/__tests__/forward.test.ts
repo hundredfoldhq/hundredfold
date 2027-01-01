@@ -20,6 +20,8 @@ let db: ReturnType<typeof initDb>
 let live: LiveNotes
 let history: Recorded[]
 let unplaced: Unplaced[]
+/** Set by a test: the records of a change cannot be read, and this counts the tries. */
+let unreadable: { reads: number } | undefined
 
 /** What `work` writes to `copy`, kept as the history keeps it. */
 function recorded(by: Author, copy: Y.Doc, work: (doc: Y.Doc) => Stated, replaced: Stated["replaced"] = []): Stated {
@@ -44,7 +46,14 @@ const opened = (): LiveNotes =>
     afterUpdate: (arrived) => {
       // The last of what the live document keeps is the change at hand. The test keeps the rest itself.
       const current = (): Recorded => arrived.records().at(-1)!
-      const done = forwardLate({ ...arrived, records: () => [...history, current()] })
+      const done = forwardLate({
+        ...arrived,
+        records: () => {
+          if (!unreadable) return [...history, current()]
+          unreadable.reads++
+          throw new Error("These records cannot be read")
+        },
+      })
       // Read when it is asked for, as it stands then: the live document adds to it once the writes are in.
       history.push({ by: arrived.by, get record() { return current().record } })
       unplaced.push(...(done?.unplaced ?? []))
@@ -61,6 +70,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   history = []
   unplaced = []
+  unreadable = undefined
   live = opened()
 })
 afterEach(async () => {
@@ -370,9 +380,68 @@ describe.each([
     await apply(note, held, BEN)
     expect(unplaced).toEqual([lost(ANN, "table", "late")])
   })
+
+  it("are put down to whoever removed them, as of no known typist, where nothing records them", async () => {
+    const note = await fresh(withTable)
+    const held = (await Page.open(note, BEN)).make(removeLine(axis, id))
+    await apply(note, (await Page.open(note)).make(startCell(other, "late")))
+    history = []
+    await apply(note, held, BEN)
+    expect(unplaced).toEqual([{ ...lost(BEN, "table", "late"), unknownTypist: true }])
+  })
 })
 
 const OTHER: Author = { person: "user:3" }
+const MOVER: Author = { person: "user:4" }
+
+/** A split of `id` at its start: all it says goes to a new paragraph. */
+const splitOff = (id: string) => (doc: Y.Doc): void => {
+  doc.transact(() => {
+    addParagraph(doc, "split", textOf(doc, id).toString())
+    textOf(doc, id).delete(0, textOf(doc, id).length)
+  })
+}
+
+describe("words removed late that somebody else has moved since", () => {
+  it.each<[string, Array<(doc: Y.Doc) => void>]>([
+    ["joined to the paragraph before", [join("first", "second")]],
+    ["split off, joined back and joined on", [splitOff("second"), join("second", "split"), join("first", "second")]],
+    ["made another kind and joined on", [(doc) => void intoTask("second", "task")(doc), join("first", "task")]],
+  ])("are each told to whoever typed them, once they have been %s", async (_name, moves) => {
+    const note = await fresh((doc) => addParagraph(doc, "second", ""))
+    const removal = (await Page.open(note, BEN)).make((doc) => void remove("first")(doc))
+    await apply(note, (await Page.open(note)).make(typing("ANNS", "second")))
+    await apply(note, (await Page.open(note, OTHER)).make(typing(" CAROLS", "second")), OTHER)
+    for (const move of moves) await apply(note, (await Page.open(note, MOVER)).make(move), MOVER)
+    await apply(note, removal, BEN)
+    expect(unplaced.map(({ by, text }) => [by, text])).toEqual([[ANN, "ANNS"], [OTHER, " CAROLS"]])
+  })
+
+  it("are told to whoever typed them where the gateway carried them over a join that had not seen them", async () => {
+    const note = await fresh((doc) => addParagraph(doc, "second", ""))
+    const removal = (await Page.open(note, BEN)).make((doc) => void remove("first")(doc))
+    const joined = (await Page.open(note, MOVER)).make(join("first", "second"))
+    await apply(note, (await Page.open(note)).make(typing("ANNS", "second")))
+    await apply(note, joined, MOVER)
+    await apply(note, removal, BEN)
+    expect(unplaced.map(({ by, text }) => [by, text])).toEqual([[ANN, "ANNS"]])
+  })
+
+  it("are reported with the records read once where they cannot be read, and in one piece", async () => {
+    const note = await fresh(withTable)
+    const removal = (await Page.open(note, BEN)).make(removeLine("columns", "c1"))
+    const cell = (doc: Y.Doc) => table(doc).get("prop:cells.r2:c1.text") as Y.Text
+    await apply(note, (await Page.open(note)).make(startCell("r2:c1", "a".repeat(300))))
+    // Three stretches, each of which the records would be asked about.
+    await apply(note, (await Page.open(note, OTHER)).make(appendTo(cell, "b")), OTHER)
+    await apply(note, (await Page.open(note)).make(appendTo(cell, "c")))
+    unreadable = { reads: 0 }
+    await apply(note, removal, BEN)
+    expect(unplaced).toEqual([{ ...lost(BEN, "table", `${"a".repeat(300)}bc`), unknownTypist: true }])
+    // Once to name typists, and once to look for where late words go.
+    expect(unreadable.reads).toBeLessThanOrEqual(2)
+  })
+})
 
 const appendTo = (text: (doc: Y.Doc) => Y.Text, words: string) => (doc: Y.Doc): void => {
   const found = text(doc)

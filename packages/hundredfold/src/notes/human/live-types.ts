@@ -212,6 +212,8 @@ export interface Unplaced {
   /** The block they were typed into, if that is known. */
   block: string | null
   text: string
+  /** Nothing says who typed them: they are `by` whoever sent the update. */
+  unknownTypist?: true
 }
 
 export interface Arrived {
@@ -280,9 +282,12 @@ export interface LiveHistory {
    * be opened: it opens again by itself after a while, and restoring a version opens it at once.
    */
   cut(by: Author, give: (since: string) => void): Promise<{ since: string } | { refused: Refusal }>
-  /** Late words of this author's that could not be put anywhere, until they dismiss them. */
-  unplaced(by: Author, may: () => boolean): Returned[] | undefined
-  dismiss(id: string, by: Author, may: () => boolean): boolean
+  /**
+   * Late words of this author's that could not be put anywhere, until they dismiss them. What nothing says they typed is
+   * there from their `since` on only: to them it is an id that names nothing otherwise.
+   */
+  unplaced(by: Author, may: () => boolean, since: string): Returned[] | undefined
+  dismiss(id: string, by: Author, may: () => boolean, since: string): boolean
   /**
    * Goes up when a version is restored over a note that could not be opened. A page that has an older document cannot be
    * merged with this one: it reloads before it writes.
