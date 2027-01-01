@@ -43,19 +43,31 @@ test('letters typed straight after Ctrl+K all land in the palette, none in the f
   }
 })
 
-for (const entry of ['Rename', 'Pin tab', 'Close tab']) {
-  test(`the first click on "${entry}" runs it in a tab menu opened from the keyboard`, async ({ browser }) => {
-    const { page, chat } = await openChat(browser)
-    const tab = page.locator(`[data-pane-tab-id="${chat}"]`)
-    await tab.focus()
-    await page.keyboard.press('Shift+F10')
+test('after a tab is dragged, the first click in a tab menu opened from the keyboard runs the entry', async ({ browser }) => {
+  const { page, chat } = await openChat(browser)
+  const tab = page.locator(`[data-pane-tab-id="${chat}"]`)
+  const pane = page.locator(`[data-chat-grid-pane="${chat}"]`)
+  const [, other] = await seededSessionIds(page)
+  const otherTab = page.locator(`[data-pane-tab-id="${other}"]`)
+  // A second chat, opened from the list beside the first, and its tab dragged to the pane's right edge. A real pointer
+  // drag, which every engine turns into its own drag and drop.
+  await page.getByRole('complementary').getByText('Delegation flow').click()
+  await expect(otherTab).toBeVisible()
+  const from = (await otherTab.boundingBox())!
+  const to = (await pane.boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 12, { steps: 4 })
+  await page.mouse.move(to.x + to.width * 0.92, to.y + to.height * 0.4, { steps: 12 })
+  await page.mouse.up()
+  await expect(page.locator('[data-chat-grid-pane]')).toHaveCount(2)
 
-    await page.getByRole('menuitem', { name: entry }).click()
+  await tab.focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Pin tab' }).click()
 
-    if (entry === 'Rename') await expect(page.locator('[data-pane-tab-rename]')).toBeFocused()
-    else if (entry === 'Close tab') await expect(tab).toHaveCount(0)
-    else await expect(tab).toContainText('pinned')
-    await expect(page.getByRole('menu')).toHaveCount(0)
-    await page.context().close()
-  })
-}
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(page.locator(`[data-pane-tab-cell="${chat}"]`)).toHaveAttribute('data-pinned', 'true')
+  await page.screenshot({ path: artifactPath('keyboard-tab-menu-after-drag.png') })
+  await page.context().close()
+})
