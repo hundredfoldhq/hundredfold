@@ -9,7 +9,7 @@ vi.mock("mdast-util-from-markdown", async (original) => {
 })
 
 const reads = vi.mocked(fromMarkdown)
-const bold = (words: string) => [{ insert: words, attributes: { bold: true } }]
+const bold = (words: string) => [{ insert: words, attributes: { bold: true as const } }]
 
 describe("a check of a written line", () => {
   beforeEach(() => reads.mockClear())
