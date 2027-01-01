@@ -23,6 +23,7 @@ import type { ApiContext } from "./api.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER, UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/identity.js";
 import { resolveCallerIdentity, type CallerIdentity } from "./session-comm-guards.js";
 import { handOver } from "./hand-over.js";
+import { markStoredFile } from "./stored-file-marks.js";
 import { verifyGatewayAuth } from "./auth.js";
 import { badRequest, clientGone, json, notFound, serverError, type ParsedRoute } from "./route-helpers.js";
 import { streamFile } from "./byte-range.js";
@@ -132,7 +133,11 @@ function isInlineImageMime(mime: string): boolean {
   return (TOOL_IMAGE_MIMES as readonly string[]).includes(mime.toLowerCase());
 }
 
-class FileRequestError extends Error {}
+class FileRequestError extends Error {
+  constructor(message: string, readonly status = 400) {
+    super(message);
+  }
+}
 
 function rejectUnidentifiedToolCaller(req: HttpRequest, res: ServerResponse): boolean {
   if (!req.headers[TOOL_CALL_HEADER] && !req.headers[CALLER_SESSION_HEADER]) return false;
@@ -645,8 +650,8 @@ interface UploadResult {
   open: boolean;
   /** When set, the file is stored date-bucketed under UPLOADS_DIR/<date>/<sessionId>/ instead of FILES_DIR. */
   sessionId?: string | null;
-  /** What the caller may read: a custom path may not write over a file kept from them. */
-  access?: FileAccess;
+  /** Who stores it, where a request does: a custom path may not write over a file kept from them, and what they hold goes with the file. */
+  seen?: Visibility;
 }
 
 /** Save buffer to managed storage and optionally to a custom path. */
@@ -654,7 +659,7 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   // Always sanitize the filename — it ends up as a path segment on disk and in headers.
   const safeName = sanitizeUploadFilename(result.filename);
   const customPath = resolveCustomUploadPath(result.customPath);
-  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || result.access?.canReadPath(customPath) === false)) {
+  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || (result.seen && !new FileAccess(result.seen).canReadPath(customPath)))) {
     throw new FileRequestError("custom upload paths are disabled or outside managed storage");
   }
 
@@ -673,6 +678,10 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   let meta: FileMeta;
   let mimetype: string;
   try {
+    // Once the name is claimed, so a name that cannot be stored marks nothing, and before a byte of the file is written.
+    const into = result.sessionId ? sanitizeSessionId(result.sessionId) : undefined;
+    const refused = result.seen && markStoredFile(result.seen, { id: result.id, into, copied: !!customPath });
+    if (refused) throw new FileRequestError(refused.error, refused.status);
     await fs.promises.writeFile(storagePath, result.buffer);
 
     mimetype = mimeFromFilename(safeName);
@@ -891,12 +900,12 @@ async function handleMultipartUpload(req: HttpRequest, res: ServerResponse, cont
           customPath,
           open,
           sessionId,
-          access: new FileAccess(seen()),
+          seen: seen(),
         }, context);
         json(res, meta, 201);
       } catch (err) {
         if (err instanceof FileRequestError) {
-          badRequest(res, err.message);
+          json(res, { error: err.message }, err.status);
           resolve();
           return;
         }
@@ -967,12 +976,12 @@ async function handleJsonUpload(req: HttpRequest, res: ServerResponse, context: 
       customPath,
       open,
       sessionId,
-      access: new FileAccess(seen()),
+      seen: seen(),
     }, context);
     json(res, meta, 201);
   } catch (err) {
     if (err instanceof FileRequestError) {
-      return badRequest(res, err.message);
+      return json(res, { error: err.message }, err.status);
     }
     serverError(res, err instanceof Error ? err.message : "Upload failed");
   }

@@ -333,10 +333,15 @@ answers as for a file that was never there. That holds for a person and for a ca
 - A file is in the chat whose upload folder holds it (uploaded there, pushed there, or a picture a tool call returned), and in
   every chat it was given to since: on a message, a spawn or a delegation, or with a copy of the chat. The second kind is the
   `file_chats` table, written by a trigger on `messages`, so that no path that stores a message can forget it.
+- A file a session stores through `/api/files` is one of that session's own chat too, where that chat is closed to anybody:
+  it holds a private board, or is a scheduler run's or a member's. Naming another chat to store it in marks that chat as a
+  pushed file would, so the session must be able to push into it; a folder that names no chat is refused, and so is a custom
+  path for a second copy. Both are written before the file is (`gateway/stored-file-marks.ts`).
 - A file in several chats is open to whoever may read any one of them, and any of those owners may delete it.
-- A file in no chat is every owner's, as before. That is one uploaded and not yet sent, one stored without a chat, and one from
-  before the table that no message shows and no chat's folder holds: nothing says whose it is, and closing it would take it
-  from everybody.
+- A file in no chat is every owner's, as before. That is one a person uploaded and has not yet sent, one stored without a chat
+  by a person or by a session whose chat is open to everybody, and one from before the table that no message shows and no
+  chat's folder holds: nothing says whose it is, and closing it would take it from everybody. A session that stores with the
+  gateway's token is taken for a person unless it sends both its caller-session header and that session's capability.
 - Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
 - An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
   gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
