@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto"
 import type * as Y from "yjs"
 import { nameOf, PAGE, writeCanvas, type CanvasBlock } from "./canvas.js"
+import { readingOrder } from "./place-card.js"
 import { assertSound } from "./sound.js"
 import {
   addressOf,
@@ -123,33 +124,50 @@ function part(doc: Y.Doc, blocks: Block[], into: NoteRead): Written {
   return write(blocks, { isNoteFile: (address) => eitherForm((one) => Object.hasOwn(into.files, one), address) })
 }
 
-/** Arrows with the names the canvas block uses: the page's cards all go by one. */
-export function namedArrows(doc: Y.Doc): (ReadArrow & { label: string })[] {
+/** Whether the note has anything the canvas block lists. */
+export const hasCanvas = (doc: Y.Doc): boolean => cardNotes(doc).length + canvasWords(doc).length + arrows(doc).length > 0
+
+/** The reading order of what the canvas block has a line for. */
+const canvasOrder = (doc: Y.Doc): Map<string, number> =>
+  readingOrder(doc, [...cardNotes(doc).map(idOf), ...canvasWords(doc).map((words) => words.name)])
+
+/**
+ * Arrows with the names the canvas block uses: the page's cards all go by one. In the order of what they come from, the
+ * page first, and then of what they go to.
+ */
+export function namedArrows(doc: Y.Doc, order = canvasOrder(doc)): (ReadArrow & { label: string })[] {
   const page = new Set(pageNotes(doc).map(idOf))
   const name = (id: string): string => (page.has(id) ? PAGE : nameOf(id))
+  const at = (id: string): number => (page.has(id) ? -1 : (order.get(id) ?? order.size))
   return arrows(doc)
     .map(({ id, from, to, element }) => ({
       id,
       from: name(from),
       to: name(to),
       label: (element.get("text") as Y.Text | undefined)?.toString() ?? "",
+      places: [at(from), at(to)] as const,
     }))
-    .sort((a, b) => `${a.from} ${a.to} ${a.label}`.localeCompare(`${b.from} ${b.to} ${b.label}`))
+    .sort((a, b) => a.places[0] - b.places[0] || a.places[1] - b.places[1]
+      || `${a.from} ${a.to} ${a.label}`.localeCompare(`${b.from} ${b.to} ${b.label}`))
+    .map(({ places: _places, ...arrow }) => arrow)
 }
 
 function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlock {
-  const cards = cardNotes(doc).map((card, i) => {
+  const order = canvasOrder(doc)
+  /** What says nowhere it is comes last, as it was found. */
+  const at = (id: string): number => order.get(id) ?? order.size
+  const cards = cardNotes(doc).map((card) => {
     const name = nameOf(idOf(card))
     const written = part(doc, readBlocks(doc, card, files), into)
     into.cards[name] = written.owners
-    return { name, text: written.markdown, line: i }
+    return { name, text: written.markdown, line: at(idOf(card)) }
   })
   const texts = canvasWords(doc).map((words) => {
     const name = nameOf(words.name)
     if ("text" in words) into.texts[name] = readText(words.text)
-    return { name, text: wordsOf(words), line: 0 }
+    return { name, text: wordsOf(words), line: at(words.name) }
   })
-  into.arrows = namedArrows(doc)
+  into.arrows = namedArrows(doc, order)
   for (const { id, element } of arrows(doc)) {
     const label = element.get("text") as Y.Text | undefined
     if (label) into.texts[id] = readText(label)

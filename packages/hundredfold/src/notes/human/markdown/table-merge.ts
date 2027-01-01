@@ -2,7 +2,7 @@
  * A table's change: rows and columns are matched as blocks are, then cells are merged one at a time. What somebody
  * has typed in keeps its row and column.
  */
-import { align, type Item } from "./align.js"
+import { align, RewrittenTooMuch, type Item } from "./align.js"
 import { newId, textFrom } from "./build.js"
 import { keyBetween } from "./order-keys.js"
 import { cellKey, standsBefore, tableShape, type TableShape, textOf, type YBlock } from "./note.js"
@@ -40,7 +40,8 @@ interface Side {
 
 /** Which new line is which old one. A line that has no old one gets a new id. */
 function lines(part: Side["part"], old: string[], before: Delta[][], after: Delta[][]): Side {
-  const { pairs, moved } = align(items(before), items(after))
+  const { pairs, moved, guessed } = align(items(before), items(after))
+  if (guessed) throw new RewrittenTooMuch()
   return { part, old, moved, ids: after.map((_, i) => (pairs.has(i) ? old[pairs.get(i)!] : newId())) }
 }
 

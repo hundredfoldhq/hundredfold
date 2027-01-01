@@ -7,6 +7,7 @@ import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
 import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
 import { swapFunctions } from '../hundredfold/scripts/swap-functions.mjs'
+import { appFramePage } from './vite.app-frame-dev'
 import { notesEditorDevDeps } from './vite.notes-editor-dev'
 import { notesEditorStyles } from './vite.notes-editor-styles'
 
@@ -213,6 +214,8 @@ export const appAliases: Record<string, string> = {
   '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
   // Another pure leaf: the chain editor refuses a chain in the config loader's words.
   '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),
+  // And another: where the page of an app's frame can be framed, by the rule its policy is made by.
+  '@hundredfold/app-frame-policy': path.resolve(__dirname, '../hundredfold/src/shared/app-frame-policy.ts'),
   // A pure leaf again: what the token analytics screen asks for and is answered.
   '@hundredfold/usage-analytics-wire': path.resolve(__dirname, '../hundredfold/src/shared/usage-analytics-wire.ts'),
   // The same leaf treatment as the line above, and for the same reason: the
@@ -237,6 +240,7 @@ export default defineConfig(() => {
       preloadUiFont(),
       shellWarmScript(),
       pdfjsData(),
+      appFramePage(__dirname),
       VitePWA({
         // Registered from main.tsx instead, so the one call site is greppable.
         injectRegister: null,
@@ -288,9 +292,10 @@ export default defineConfig(() => {
             // route resolves to the same index, and a per-URL cache would make
             // /todos offline depend on having visited /todos while online.
             {
-              // Nor a webhook's address: its reply is whatever an app wrote, and would be kept as the dashboard.
+              // Nor a webhook's address: its reply is whatever an app wrote, and would be kept as the dashboard. Nor what a
+              // frame shows, such as the page a custom app runs in.
               urlPattern: ({ request, url }: { request: Request; url: URL }) =>
-                request.mode === 'navigate' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hooks/'),
+                request.mode === 'navigate' && request.destination === 'document' && url.pathname !== '/app-frame.html' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hooks/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: `${CODENAME}-app-shell`,
