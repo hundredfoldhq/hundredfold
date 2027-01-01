@@ -196,16 +196,20 @@ export function arrowsGoWithTheirEnds(std: BlockStdScope): () => void {
   }
 }
 
+const onPageToo = (block: object): boolean => (block as Placed).props?.displayMode !== NoteDisplayMode.EdgelessOnly
+
 /**
  * A card the page shows holds what is written in the note, so the canvas cannot remove it: not by a key, the eraser, a
- * menu or a frame's removal. Installed after `arrowsGoWithTheirEnds`, so that a card which stays keeps its arrows.
+ * menu or a frame's removal. A cut leaves it out, so that pasting gives back what was there. A card made here is for the canvas alone, a copy of that one too, which would otherwise
+ * say everything twice on the page. Installed after `arrowsGoWithTheirEnds`, so that a card which stays keeps its arrows.
  */
 export function theNotesCardStays(std: BlockStdScope): () => void {
   const { store } = std
   const { deleteBlock } = store
+  const history = store.history.undoManager
   store.deleteBlock = (model, options) => {
     const block = typeof model === 'string' ? store.getModelById(model) : model
-    if (block?.flavour === 'affine:note' && (block as Placed).props?.displayMode !== NoteDisplayMode.EdgelessOnly) {
+    if (block?.flavour === 'affine:note' && onPageToo(block)) {
       // The eraser fades what it is about to take.
       const drawn = std.view.getBlock(block.id)
       if (drawn) drawn.style.opacity = '1'
@@ -213,7 +217,27 @@ export function theNotesCardStays(std: BlockStdScope): () => void {
     }
     deleteBlock.call(store, model, options)
   }
-  return () => { store.deleteBlock = deleteBlock }
+  const made = store.slots.blockUpdated.subscribe((event) => {
+    if (event.type !== 'add' || !event.isLocal || event.flavour !== 'affine:note' || history.undoing || history.redoing) return
+    // Once what is making it is done with it.
+    queueMicrotask(() => {
+      const card = store.getModelById(event.id)
+      if (card && onPageToo(card)) store.updateBlock(card, { displayMode: NoteDisplayMode.EdgelessOnly })
+    })
+  })
+  // Ahead of the editor, which copies what is selected and then removes it.
+  const cutting = () => {
+    const gfx = std.get(GfxControllerIdentifier)
+    const chosen = gfx.selection.selectedElements
+    const goes = chosen.filter((thing) => !('flavour' in thing && thing.flavour === 'affine:note' && onPageToo(thing)))
+    if (std.event.active && !gfx.selection.editing && goes.length < chosen.length) gfx.selection.set({ elements: goes.map((thing) => thing.id), editing: false })
+  }
+  document.addEventListener('cut', cutting, { capture: true })
+  return () => {
+    document.removeEventListener('cut', cutting, { capture: true })
+    made.unsubscribe()
+    store.deleteBlock = deleteBlock
+  }
 }
 
 /**

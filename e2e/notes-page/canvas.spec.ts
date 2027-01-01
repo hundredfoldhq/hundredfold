@@ -522,6 +522,30 @@ test('the card that holds the page cannot be removed from the canvas', async ({ 
   await expect(card).toContainText('Show the words.')
   expect(await card.evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
   await shot(page, 'card-kept')
+  // A copy is the canvas's own: the page says nothing twice, and the copy can be removed again.
+  for (const copy of ['paste', 'duplicate']) {
+    await chooseCard()
+    if (copy === 'paste') {
+      await page.keyboard.press('ControlOrMeta+c')
+      await page.waitForTimeout(700)
+      await page.mouse.move(900, 700)
+      await page.keyboard.press('ControlOrMeta+v')
+    } else {
+      await over(page).getByRole('button', { name: 'More' }).click()
+      await page.locator('editor-menu-action').filter({ hasText: 'Duplicate' }).click()
+    }
+    await expect(card, copy).toHaveCount(2)
+    await page.waitForTimeout(700)
+    await asPage(page)
+    await expect(tabOf(page).locator('affine-paragraph').filter({ hasText: 'Show the words.' }), copy).toHaveCount(1)
+    await asCanvas(page)
+    const made = card.nth(1)
+    const at = (await made.boundingBox())!
+    await page.mouse.click(1300, 780)
+    await page.mouse.click(at.x + 20, at.y + at.height - 8)
+    await page.keyboard.press('Delete')
+    await expect(card, copy).toHaveCount(1)
+  }
   await asPage(page)
   await expect(tabOf(page).locator('affine-paragraph').first()).toContainText('Show the words.')
   await first.context.close()
