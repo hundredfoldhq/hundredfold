@@ -14,7 +14,8 @@ const TYPED = "a type error";
 
 /**
  * Every call that hands a mark on, as `handOnSites` finds them: how many, and what shows one missing. A is
- * private-note-access, R note-marks-routes, M note-marks-member, C note-marks-calendar, L note-marks-live, and B the
+ * private-note-access, R note-marks-routes, M note-marks-member, C note-marks-calendar, L note-marks-live, F
+ * note-marks-files, and B the
  * private-board tests, for a call a note's mark also goes another way round, or cannot reach.
  */
 export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
@@ -27,7 +28,9 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "calendar/hooks/payload.ts narrowedWords → runHearer": [1, "C: told to no hook"],
   "calendar/hooks/payload.ts tellHook → narrowedWords": [1, "C: told to no hook"],
   "calendar/privacy/calendar-replies.ts calendarReply → runHearer": [1, "C: a read of the calendar and of the runs"],
-  "calendar/privacy/file-access.ts markGiven → inheritMarks": [1, "nothing alone: a file is given where the words are, which the calls of those ways hand on"],
+  "calendar/privacy/file-access.ts markGiven → inheritMarks": [1, "F: a file given on with a message"],
+  "calendar/privacy/file-access.ts markGiven → recordNoteMarks": [1, "F: the chat that gives a file on"],
+  "calendar/privacy/file-access.ts storing → inheritNoteMarks": [1, "F: a file stored into another chat"],
   "calendar/privacy/marks.ts copyMarks → recordNoteMarks": [1, "R: mark a copy"],
   "calendar/privacy/marks.ts inheritMarks → inheritNoteMarks": [1, "R: who the gateway delivers its words to"],
   "calendar/privacy/marks.ts inheritNoteMarks → recordNoteMarks": [1, "R: who a message, a spawn and a delegation go to"],
@@ -51,6 +54,7 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "decisions/service.ts claimAnswer → inheritNoteMarks": [1, "R: who is told the answer to its question"],
   "decisions/service.ts recordAnswer → claimAnswer": [1, ITSELF],
   "gateway/api.ts handleApiRequest → copyMarks": [1, "R: mark a copy"],
+  "gateway/api.ts handleApiRequest → handleFilesRequest": [1, ITSELF],
   "gateway/api.ts handleApiRequest → handOnDelegation": [2, TYPED],
   "gateway/api.ts handleApiRequest → handOnNoteMarks": [1, "R: none of the words when the mark can't be written"],
   "gateway/api.ts handleApiRequest → inheritNoteMarks": [1, "R: none of the words when the mark can't be written"],
@@ -63,6 +67,12 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "gateway/files.ts handleAttachmentMultipart → finalizeAttachment": [1, ITSELF],
   "gateway/files.ts handleSessionAttachment → handleAttachmentJson": [1, ITSELF],
   "gateway/files.ts handleSessionAttachment → handleAttachmentMultipart": [1, ITSELF],
+  "gateway/files.ts finalizeAttachment → saveFile": [1, ITSELF],
+  "gateway/files.ts handleFilesRequest → handleJsonUpload": [1, ITSELF],
+  "gateway/files.ts handleFilesRequest → handleMultipartUpload": [1, ITSELF],
+  "gateway/files.ts handleJsonUpload → saveFile": [1, ITSELF],
+  "gateway/files.ts handleMultipartUpload → saveFile": [1, ITSELF],
+  "gateway/files.ts saveFile → storing": [1, "F: what a chat that read a note stores"],
   "gateway/held-router.ts answer → recordHeld": [1, "B: what a held chat is handed"],
   "gateway/held-router.ts recordHeld → recordReceived": [1, "B: what a held chat is handed"],
   "gateway/held/chats.ts givenWords → recordNoteMarks": [1, "M: takes the mark of a chat it reads"],

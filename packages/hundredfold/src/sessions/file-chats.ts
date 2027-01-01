@@ -81,6 +81,11 @@ export function recordFilesGiven(db: DatabaseType, fileIds: unknown, sessionId: 
   for (const id of fileIds) if (typeof id === "string") record.run(sessionId, id);
 }
 
+/** A file a chat is storing, named as its own before the file has a row: nothing is ever in the store and in no chat. */
+export function recordFileStored(db: DatabaseType, fileId: string, sessionId: string): void {
+  db.prepare("INSERT OR IGNORE INTO file_chats (file_id, session_id) VALUES (?, ?)").run(fileId, sessionId);
+}
+
 /** A copy of a chat has the chat's files, the pictures its tool calls returned included, which no message's media names. */
 export function copyFileChats(db: DatabaseType, from: string, to: string): void {
   db.prepare("INSERT OR IGNORE INTO file_chats (file_id, session_id) SELECT file_id, ? FROM file_chats WHERE session_id = ?").run(to, from);

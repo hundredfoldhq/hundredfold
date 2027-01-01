@@ -1,14 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getFile, type FileMeta } from "../../sessions/file-registry.js";
-import { chatsOfFile, chatsOfFiles, chatsOfPath } from "../../sessions/file-chats.js";
+import { chatsOfFile, chatsOfFiles, chatsOfPath, recordFileStored } from "../../sessions/file-chats.js";
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import type { Visibility } from "./readable.js";
 import { closedOwnerOf, closedRunSessions } from "./run-sessions.js";
 import { canReadSession, hiddenSessionIds } from "./session-access.js";
-import { privateBoardsCarried } from "./detect.js";
-import { inheritMarks, recordMarks } from "./marks.js";
+import { notesCarried, privateBoardsCarried } from "./detect.js";
+import { inheritMarks, inheritNoteMarks, notesHandedOn, recordMarks, recordNoteMarks } from "./marks.js";
+import { mayPutFileInto } from "../../gateway/private-session-gate.js";
 import { matchRoute, type ParsedRoute } from "../../gateway/route-helpers.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 
@@ -25,9 +26,9 @@ export class FileAccess {
 
   constructor(private readonly visibility: Visibility) {}
 
-  /** Whether any chat could be closed to this reader: a board is private, or somebody's run or chat is theirs alone. */
+  /** Whether any chat could be closed to this reader: a board is private or a chat has read a note, or somebody's run or chat is theirs alone. */
   private get someClosed(): boolean {
-    return (this.closing ??= this.visibility.active || closedRunSessions(initDb(), () => this.visibility.reader).length > 0);
+    return (this.closing ??= this.visibility.anyMarked || closedRunSessions(initDb(), () => this.visibility.reader).length > 0);
   }
 
   private readsChat(id: string): boolean {
@@ -70,19 +71,46 @@ export class FileAccess {
   }
 
   /**
-   * The reader, a session, gives these files to a chat. Doing so hands on what is in them, so where that is private the
-   * sender is marked as if it had read them, and the chat takes what the sender hands on (marks.ts): otherwise a file sent
-   * from a closed chat to an open one would be everybody's. Called as the files are given, whatever the request answers.
-   * A person who gives a file away means to, and marks nothing.
+   * The reader, a session, gives these files to a chat. Doing so hands on what is in them, so where that is private or of a
+   * note the sender is marked as if it had read them, and the chat takes what the sender hands on (marks.ts): otherwise a
+   * file sent from a closed chat to an open one would be everybody's. Called as the files are given, whatever the request
+   * answers. A person who gives a file away means to, and marks nothing.
    */
   markGiven(fileIds: unknown, to: string): void {
     const { reader } = this.visibility;
-    if (reader.kind !== "session" || !Array.isArray(fileIds) || !this.visibility.active) return;
-    const files = fileIds.flatMap((id) => (typeof id === "string" ? this.find(id) ?? [] : []));
-    const boards = [...new Set(files.flatMap((file) => privateBoardsOf(chatsOfFile(initDb(), file))))].filter((board) => this.visibility.canReadBoard(board));
-    if (boards.length === 0) return;
+    if (reader.kind !== "session" || !Array.isArray(fileIds) || !this.visibility.anyMarked) return;
+    const carried = fileIds.flatMap((id) => (typeof id === "string" ? this.find(id) ?? [] : []))
+      .map((file) => carriedBy(chatsOfFile(initDb(), file)));
+    const boards = [...new Set(carried.flatMap((one) => one.boards))].filter((board) => this.visibility.canReadBoard(board));
+    const notes = [...new Set(carried.flatMap((one) => one.notes))].filter((note) => this.visibility.canReadNote(note));
+    if (boards.length + notes.length === 0) return;
     recordMarks(initDb(), reader.sessionId, boards);
+    recordNoteMarks(initDb(), reader.sessionId, notes);
     inheritMarks(initDb(), reader.sessionId, to);
+  }
+
+  /** Whether the reader is a session that has read a note, so that what it stores may be the note's words (FR-032). */
+  get storesNoteWords(): boolean {
+    const { reader } = this.visibility;
+    return reader.kind === "session" && this.visibility.noteMarked && notesHandedOn(initDb(), reader.sessionId).length > 0;
+  }
+
+  /**
+   * The reader is about to store a new file, in the folder of the chat `into` where one is named. A session that has read a
+   * note stores only where it could put a file: in its own chat, or one it may message, named by that chat's exact id. That
+   * chat takes its note marks, and the file is one of the session's own chat, so that it is closed as that is even where no
+   * other chat ever holds it. False, with nothing marked, where it may not store there: the caller then writes nothing.
+   */
+  storing(fileId: string, into: string | null): boolean {
+    const { reader } = this.visibility;
+    if (reader.kind !== "session" || !this.storesNoteWords) return true;
+    if (into) {
+      const target = getSession(into);
+      if (!target || !mayPutFileInto(this.visibility, target)) return false;
+      inheritNoteMarks(initDb(), reader.sessionId, into);
+    }
+    recordFileStored(initDb(), fileId, reader.sessionId);
+    return true;
   }
 
   /** Whether a path on this machine may be read, by its name and by where it leads. One outside the store is not judged here. */
@@ -102,14 +130,16 @@ function leadsTo(target: string): string {
 }
 
 /**
- * The private boards a file in these chats carries: none when it is also in an open chat. A scheduler run's session or a
- * member's own chat is never that one: it may carry no board, and is closed all the same.
+ * The private boards and the notes a file in these chats carries: none when it is also in an open chat. A scheduler run's
+ * session or a member's own chat is never that one: it may carry nothing, and is closed all the same.
  */
-function privateBoardsOf(chats: readonly string[]): string[] {
-  const carriedBy = (id: string) => privateBoardsCarried(initDb(), { sessions: [getSession(id) ?? { id }] });
-  const carried = chats.map((id) => ({ id, boards: carriedBy(id) }));
-  const isOpen = carried.some(({ id, boards }) => boards.length === 0 && closedOwnerOf(initDb(), id) === undefined);
-  return isOpen ? [] : carried.flatMap(({ boards }) => boards);
+function carriedBy(chats: readonly string[]): { boards: string[]; notes: string[] } {
+  const carried = chats.map((id) => {
+    const content = { sessions: [getSession(id) ?? { id }] };
+    return { id, boards: privateBoardsCarried(initDb(), content), notes: notesCarried(initDb(), content) };
+  });
+  const isOpen = carried.some(({ id, boards, notes }) => boards.length + notes.length === 0 && closedOwnerOf(initDb(), id) === undefined);
+  return isOpen ? { boards: [], notes: [] } : { boards: carried.flatMap((one) => one.boards), notes: carried.flatMap((one) => one.notes) };
 }
 
 /** The routes that read a file by its path in the instance. */
@@ -123,11 +153,12 @@ function chatsOfRead({ pathname, url }: ParsedRoute): string[] {
 }
 
 /**
- * The chats whose private content a read of a stored file hands over, so that a session given it is marked as if it had
+ * The chats whose private or note content a read of a stored file hands over, so that a session given it is marked as if it had
  * read the chat (gateway/private-mark-recorder.ts). None when one of them is open.
  */
 export function chatsBehindFile(route: ParsedRoute): string[] {
   if (!["GET", "HEAD"].includes(route.method) || !(route.pathname.startsWith("/api/files/") || PATH_READS.includes(route.pathname))) return [];
   const chats = chatsOfRead(route);
-  return privateBoardsOf(chats).length > 0 ? chats : [];
+  const { boards, notes } = carriedBy(chats);
+  return boards.length + notes.length > 0 ? chats : [];
 }
