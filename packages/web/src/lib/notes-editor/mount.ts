@@ -105,6 +105,11 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
   copyAndCut(std, host)
 }
 
+/** A word still being composed is written now, while there is still a note to write it to. */
+function writeComposed(doc: Y.Doc): void {
+  window.dispatchEvent(new CustomEvent('hundredfold:closing', { detail: { doc } }))
+}
+
 /** Passes on what the editor could put nowhere (see our patch to its composition handling). */
 function unplacedWords(doc: Y.Doc, tell: NoteEditorOptions['onUnplaced']): () => void {
   const listen = (event: Event) => {
@@ -214,12 +219,10 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       if (!mounted) return
       mounted = false
       const textUndo = textUndoManagers(host, store)
-      // A word still being composed is written now, while there is still a note to write it to.
-      window.dispatchEvent(new CustomEvent('hundredfold:closing', { detail: { doc: options.doc } }))
+      writeComposed(options.doc)
       // Removing the host is what unmounts the scope. If the caller's element has already left the document,
       // that happened then.
       host.remove()
-      // After both, either of which may hand a word over.
       stopUnplaced()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
