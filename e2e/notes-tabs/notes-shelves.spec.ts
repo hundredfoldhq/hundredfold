@@ -1,26 +1,13 @@
 /**
  * The Notes list, overview and an agent note's file (spec 025, contracts/screens.md "The sidebar", "The overview", "An
- * agent note"). People's notes come from a stand-in: the gateway has no route for them yet. Every note and name is made up.
+ * agent note"). People's notes are the gateway's own, asked for as the app asks. Every note and name is made up.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { DESKTOP, PHONE, alpha, intoNotes, open, row, seedNotes, shown, sidebar, tab, tabsOf, writeNote } from './notes-app'
+import { DESKTOP, PHONE, alpha, intoNotes, open, row, seedNotes, shown, sidebar, tab, tabsOf, writeNote, seedPeople } from './notes-app'
 
 test.beforeEach(seedNotes)
-
-const PEOPLE = [
-  { id: 'sample1', title: 'Garden plan', folder: 'Home', updatedAt: '2026-01-03T00:00:00.000Z', preview: 'Beans by the south wall.', hasCanvas: true, role: 'owner' },
-  { id: 'sample2', title: 'Reading list', folder: '', updatedAt: '2026-01-02T00:00:00.000Z', preview: 'For a quiet hour.', hasCanvas: false, role: 'owner', locked: true },
-  { id: 'sample3', title: 'Boat shed rota', folder: '', updatedAt: '2026-01-01T00:00:00.000Z', preview: 'Who opens up.', hasCanvas: false, role: 'viewer', owner: { id: 'u1', name: 'Ada Fox' } },
-]
-
-/** The stand-in for a route the gateway does not have yet, then the app read again with it. */
-async function withPeople(page: Page): Promise<void> {
-  await page.route('**/api/human-notes', (route) => route.fulfill({ json: { notes: PEOPLE } }))
-  await page.reload({ waitUntil: 'networkidle' })
-  await intoNotes(page)
-}
 
 const filter = (page: Page, name: string) => sidebar(page).getByRole('radio', { name })
 const fold = (page: Page, name: string | RegExp) => sidebar(page).getByRole('button', { name, exact: typeof name === 'string' })
@@ -53,8 +40,9 @@ test.describe('an agent note\'s file while a save fails', () => {
 
 test.describe('the one list', () => {
   test('holds the reader\'s own, shared and agents\' notes; folders open in place and stay as left', async ({ browser }) => {
-    const { context, page, errors } = await open(browser, { unfolded: false })
-    await withPeople(page)
+    await seedPeople(browser)
+    const { context, page, errors } = await open(browser, { unfolded: false, person: true })
+    await intoNotes(page)
 
     await expect(sidebar(page).getByRole('region')).toHaveCount(3)
     await expect(row(page, 'Garden plan')).toBeVisible()
@@ -105,9 +93,9 @@ test.describe('the one list', () => {
   })
 
   test('the filter shows one kind alone, in the list and the overview, and search covers it and says so', async ({ browser }) => {
-    const { context, page } = await open(browser, { unfolded: false, at: '/notes' })
+    await seedPeople(browser)
+    const { context, page } = await open(browser, { unfolded: false, at: '/notes', person: true })
     await intoNotes(page)
-    await withPeople(page)
 
     await expect(cards(page)).toHaveCount(3)
     await expect(fileRows(page)).toHaveCount(3)
@@ -208,9 +196,8 @@ test.describe('an agent note', () => {
 })
 
 test('on a phone the list fills the screen, filter included, and there is no sidebar', async ({ browser }) => {
-  const { context, page, errors } = await open(browser, { viewport: PHONE, at: '/notes', unfolded: false })
-  await page.route('**/api/human-notes', (route) => route.fulfill({ json: { notes: PEOPLE } }))
-  await page.reload({ waitUntil: 'networkidle' })
+  await seedPeople(browser)
+  const { context, page, errors } = await open(browser, { viewport: PHONE, at: '/notes', unfolded: false, person: true })
 
   await expect(page.getByRole('radiogroup', { name: 'Show' })).toBeVisible()
   await expect(page.getByRole('link', { name: /Garden plan/ })).toBeVisible()

@@ -430,6 +430,14 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
   });
 
   describe("writing into a chat that may not be read", () => {
+    it("stops a chat a note closes to it where it started it, however far down, and otherwise finds none", async () => {
+      const note = makeNote(db, { owner: OTHER });
+      const above = chatOf("@operator");
+      const below = marked(note, { parent: chat({ parent: above }) });
+      expect(await status(`/api/sessions/${below}/stop`, above, "POST", {})).toBe(200);
+      expect(await status(`/api/sessions/${below}/stop`, chatOf("@operator"), "POST", {})).toBe(404);
+    });
+
     const delivered = (sessionId: string): number =>
       db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?").pluck().get(sessionId) as number;
     const newTodo = async (): Promise<string> =>

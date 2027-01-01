@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS human_notes (
   updated_by      TEXT NOT NULL,
   deleted_at      TEXT,
   purged_at       TEXT,
-  words_behind    INTEGER NOT NULL DEFAULT 0 CHECK (words_behind IN (0, 1))
+  words_behind    INTEGER NOT NULL DEFAULT 0 CHECK (words_behind IN (0, 1)),
+  doc_number      INTEGER NOT NULL DEFAULT 0,
+  has_canvas      INTEGER NOT NULL DEFAULT 0 CHECK (has_canvas IN (0, 1))
 )`;
 
 const HUMAN_NOTE_PEOPLE_TABLE_DDL = `
@@ -110,8 +112,9 @@ CREATE TABLE IF NOT EXISTS human_note_uploads (
 )`;
 
 /**
- * What changed a note, and what undoing it needs. A `repair` is the gateway mending a broken block tree by itself, `by`
- * `nobody`: later undos need its record, it is never shown in the history and it cannot be undone.
+ * What changed a note. A `repair` is the gateway mending a broken block tree by itself, `by` `nobody`, and a `late` change
+ * is words that arrived late put where they belong: later undos need their records, they are never shown in the history
+ * and cannot be undone. `shown` is 0 for those, and for anything else the history does not list.
  */
 const HUMAN_NOTE_CHANGES_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_changes (
@@ -121,19 +124,69 @@ CREATE TABLE IF NOT EXISTS human_note_changes (
   session_id TEXT,
   started_at TEXT NOT NULL,
   ended_at   TEXT,
-  kind       TEXT NOT NULL CHECK (kind IN ('edit', 'undo', 'restore', 'made', 'repair')),
+  kind       TEXT NOT NULL CHECK (kind IN ('edit', 'undo', 'restore', 'made', 'repair', 'late')),
   blocks     TEXT NOT NULL CHECK (json_valid(blocks)),
-  record     TEXT NOT NULL CHECK (json_valid(record)),
-  undone_by  TEXT
+  shown      INTEGER NOT NULL CHECK (shown IN (0, 1)),
+  undone_by  TEXT,
+  version_id TEXT,
+  undoes     TEXT
 )`;
 
-/** `state` is compressed. */
+/**
+ * The records of the changes, in the order `num`: one for a change that is over, and one for each update of a change
+ * still open, or left so by a stop. `record` and `trace` are packed (`record-codec.ts`); `size` is the record's unpacked.
+ * `since` is set on the record of a whole change: where the first of the rows it replaced stood. A `record` that is one
+ * zero byte stands where none could be made.
+ */
+const HUMAN_NOTE_RECORDS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_records (
+  num       INTEGER PRIMARY KEY,
+  note_id   TEXT NOT NULL,
+  change_id TEXT NOT NULL,
+  size      INTEGER NOT NULL,
+  trace     BLOB NOT NULL,
+  record    BLOB NOT NULL,
+  since     INTEGER
+)`;
+
+/** Late words that could not be put anywhere, for whoever typed them, until they dismiss them. */
+const HUMAN_NOTE_UNPLACED_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_unplaced (
+  id         TEXT PRIMARY KEY,
+  note_id    TEXT NOT NULL,
+  person     TEXT NOT NULL,
+  session_id TEXT,
+  block      TEXT,
+  text       TEXT NOT NULL,
+  at         TEXT NOT NULL
+)`;
+
+/**
+ * What was stored of a note that could not be opened when a version was restored over it, kept so that a wrong restore
+ * can be put right by hand. Nothing reads it.
+ */
+const HUMAN_NOTE_REPLACED_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_replaced (
+  note_id TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  part    INTEGER NOT NULL,
+  data    BLOB NOT NULL,
+  PRIMARY KEY (note_id, at, part)
+)`;
+
+/**
+ * `state` is compressed. It is one update, or with `parts`, their lengths, several: the stored bytes as they were, which
+ * may still hold what had been removed by then. Those are only ever read into a document, never given as they are.
+ * `files` are the hashes of the files it holds, which whoever may see the version may have.
+ */
 const HUMAN_NOTE_VERSIONS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_versions (
   id      TEXT PRIMARY KEY,
   note_id TEXT NOT NULL,
   at      TEXT NOT NULL,
-  state   BLOB NOT NULL
+  state   BLOB NOT NULL,
+  parts   TEXT CHECK (parts IS NULL OR json_valid(parts)),
+  files   TEXT CHECK (files IS NULL OR json_valid(files))
 )`;
 
 /**
@@ -210,6 +263,12 @@ export const NOTES_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: 
     "CREATE INDEX IF NOT EXISTS idx_human_note_changes_note ON human_note_changes(note_id, started_at)"),
   table("human_note_versions", HUMAN_NOTE_VERSIONS_TABLE_DDL,
     "CREATE INDEX IF NOT EXISTS idx_human_note_versions_note ON human_note_versions(note_id, at)"),
+  table("human_note_records", HUMAN_NOTE_RECORDS_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_human_note_records_note ON human_note_records(note_id, num)",
+    "CREATE INDEX IF NOT EXISTS idx_human_note_records_change ON human_note_records(change_id)"),
+  table("human_note_unplaced", HUMAN_NOTE_UNPLACED_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_human_note_unplaced_note ON human_note_unplaced(note_id, person)"),
+  table("human_note_replaced", HUMAN_NOTE_REPLACED_TABLE_DDL),
   table("text_authors", TEXT_AUTHORS_TABLE_DDL,
     "CREATE INDEX IF NOT EXISTS idx_text_authors_ref ON text_authors(kind, ref)"),
   table("session_note_people", SESSION_NOTE_PEOPLE_TABLE_DDL),

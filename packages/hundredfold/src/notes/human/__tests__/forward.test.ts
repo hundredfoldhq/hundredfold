@@ -42,9 +42,11 @@ beforeAll(() => {
 const opened = (): LiveNotes =>
   testNotes(db, {
     afterUpdate: (arrived) => {
-      const done = forwardLate({ ...arrived, records: () => [...history, ...arrived.records()] })
+      // The last of what the live document keeps is the change at hand. The test keeps the rest itself.
+      const current = (): Recorded => arrived.records().at(-1)!
+      const done = forwardLate({ ...arrived, records: () => [...history, current()] })
       // Read when it is asked for, as it stands then: the live document adds to it once the writes are in.
-      history.push({ by: arrived.by, get record() { return arrived.records()[0].record } })
+      history.push({ by: arrived.by, get record() { return current().record } })
       unplaced.push(...(done?.unplaced ?? []))
       // What is part of the update's change is in its record, and has none of its own.
       return done && {
@@ -78,6 +80,8 @@ async function fresh(build: (doc: Y.Doc) => void = () => {}): Promise<LiveNote> 
     textOf(doc, "first").insert(0, "milk")
     build(doc)
   })
+  // What was typed to set the note up is a change that is over.
+  note.listen({}, page.by)()
   history = []
   return note
 }
@@ -123,8 +127,18 @@ const agentDoes = (note: LiveNote, work: ReturnType<typeof intoTask>): Promise<u
 
 const typing = (words: string, id = "first") => (doc: Y.Doc): void => textOf(doc, id).insert(textOf(doc, id).length, words)
 
-const apply = async (note: LiveNote, updates: Uint8Array[], by: Author = ANN) =>
-  Promise.all(updates.map(async (update) => await note.apply(update, by, { oneAction: true })))
+/** Applies each update as a change of its own: its writer leaves after it, which ends what they were typing. */
+const apply = async (note: LiveNote, updates: Uint8Array[], by: Author = ANN) => {
+  const answers = []
+  for (const update of updates) {
+    const off = note.listen({}, by)
+    answers.push(await note.apply(update, by, { oneAction: true }))
+    off()
+    // Asked in the note's turn after it, so that the change is over once this is answered.
+    await note.stateVector(by)
+  }
+  return answers
+}
 
 /** The words of every block that is in the note. */
 const words = async (note: LiveNote): Promise<Record<string, string>> =>
@@ -611,7 +625,7 @@ describe("what the live document does with what the step says", () => {
     })
     await apply(note, held)
     expect(await words(note)).toEqual({ task: "milk" })
-    expect(heard).toEqual([{ by: ANN, block: null, text: " and eggs" }])
+    expect(heard).toEqual([{ id: expect.any(String), by: ANN, block: null, text: " and eggs" }])
     // The record names what the note never got.
     await undone(note, made)
     expect(await words(note)).toEqual({ task: "milk" })
@@ -639,6 +653,8 @@ describe("what the live document does with what the step says", () => {
     await apply(note, (await Page.open(note, BEN)).make(typing(" eggs")), BEN)
     await apply(note, (await Page.open(note, AGENT)).make(typing(" jam")), AGENT)
     vi.advanceTimersByTime(1_000)
+    // What that set going is done before a test breaks the database.
+    await note.stateVector(ANN)
     return { note, late }
   }
 
@@ -742,7 +758,7 @@ describe("what the live document does with what the step says", () => {
         textOf(doc, "first").insert(0, "milk")
       }),
     )
-    expect(heard).toEqual([{ by: BEN, block: null, text: "lost" }])
+    expect(heard).toEqual([{ id: expect.any(String), by: BEN, block: null, text: "lost" }])
     expect(completed).toEqual(["milk kept"])
   })
 })

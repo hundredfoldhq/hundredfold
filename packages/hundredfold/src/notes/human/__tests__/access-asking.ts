@@ -1,6 +1,6 @@
 import path from "node:path";
 import { canonical, ID_IS_A_REFERENCE } from "./access-routes.js";
-import { FIND, MARKED, NOTES, WORDS, type Reader, type Reply, type World } from "./access-planted.js";
+import { FIND, home, MARKED, NOTES, WORDS, type Reader, type Reply, type World } from "./access-planted.js";
 
 /** How one path is asked, as one reader, and what in the answer they should not have been given (T070). */
 
@@ -17,6 +17,9 @@ export interface Question {
 
 const SECRETS = Object.values(WORDS) as string[];
 
+/** A stored file's path as the instance's own reader of it takes one. */
+const managed = (stored: string): string => path.relative(home, stored);
+
 /** A made-up id of the same shape as a real one. */
 function absent(id: string): string {
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(id)) return "00000000-0000-4000-8000-000000000000";
@@ -29,12 +32,13 @@ function absent(id: string): string {
  * one is not asking about a chat that does not exist.
  */
 function twins(world: World): Array<[real: string, fake: string]> {
-  const { filePath, note, heartbeat, scheduled, decision, queueItem, message } = world.ids;
-  const all: Array<[string, string]> = [...Object.values(world.marked), note, heartbeat, scheduled, decision, queueItem, message]
+  const { filePath, givenPath, file, givenFile, note, heartbeat, scheduled, decision, queueItem, message } = world.ids;
+  const all: Array<[string, string]> = [...Object.values(world.marked), note, file, givenFile, heartbeat, scheduled, decision, queueItem, message]
     .map((id) => [id, absent(id)]);
   // A file that is not there, and in no chat's folder, whose name would hold an id that is swapped in its turn.
   const nowhere = path.join(path.parse(filePath).root, "nowhere", "nothing.txt");
-  all.push([filePath, nowhere], [encodeURIComponent(filePath), encodeURIComponent(nowhere)]);
+  all.push([filePath, nowhere], [encodeURIComponent(filePath), encodeURIComponent(nowhere)], [givenPath, nowhere]);
+  for (const real of [filePath, givenPath]) all.push([managed(real), "uploads/absent/none.txt"]);
   all.push([world.marked.read.slice(0, 8), "00000000"]);
   return all.sort(([a], [b]) => b.length - a.length);
 }
@@ -66,6 +70,8 @@ function fillers(world: World, route: string, everyChat: boolean, reading = fals
       : before === "files" && route.startsWith("/api/sessions/") ? ["read", "raw", "probe"]
       : before === "files" && route.startsWith("/api/human-notes/") ? [ids.noteFile]
       : before === "human-notes" ? [ids.note]
+      // The one a chat attached, and the one it was given.
+      : before === "files" ? [ids.file, ids.givenFile]
       : before === "runs" && route.startsWith("/api/calendar/") ? ["run_1", "run_3"]
       : [({
         queue: ids.queueItem, subagents: "agent-1", "tool-details": "tool_1", "employee-chats": marked.memberChat, people: ids.member,
@@ -86,6 +92,8 @@ const EXTRA_QUERIES: Readonly<Record<string, readonly string[]>> = {
   "/api/search/global": [`q=${FIND}`],
   // Without the days asked for it is refused.
   "/api/calendar": ["from={yesterday}&to={later}"],
+  "/api/files/read": ["path={file}", "path={given}"],
+  "/api/files/probe": ["path={file}", "path={given}"],
 };
 
 function withMissing(world: World, question: Question): Question {
@@ -105,7 +113,8 @@ export function reads(world: World, route: string, full: boolean): Question[] {
   const day = (from: number): string => new Date(Date.now() + from * 86_400_000).toISOString().slice(0, 10);
   const extras = (EXTRA_QUERIES[route] ?? []).map((query) =>
     query.replace("{chat}", marked.read).replace("{prefix}", marked.read.slice(0, 8)).replace("{todo}", ids.todo)
-      .replace("{yesterday}", day(-1)).replace("{later}", day(3)));
+      .replace("{yesterday}", day(-1)).replace("{later}", day(3))
+      .replace("{file}", managed(ids.filePath)).replace("{given}", managed(ids.givenPath)));
   const bare = !route.includes(":") || route.startsWith("/api/sessions/:/files/") || route === "/api/sessions/:/context" ? ["", rich] : [""];
   return fillers(world, route, full || EVERY_CHAT.has(route), true).flatMap((url) => [...bare, ...extras]
     .map((query) => withMissing(world, { route, method: "GET", url: query ? `${url}?${query}` : url })));
@@ -153,7 +162,7 @@ function comparable(world: World, reply: Reply): string {
   // What differs between two answers to one question, and nothing else: the ids and Todo numbers of what a write has just
   // made, the time and how long the gateway has been up, and whether the engines' limits happened to be being fetched.
   // Counts and every other number are compared as they are.
-  return `${reply.status} ${out}`.replace(/,"refreshing":true/g, "").replace(/"uptime":\d+/g, "UPTIME").replace(/\b[A-Z]{3}-\d+\b/g, "TODO")
+  return `${reply.status} ${out}`.replace(/,"refreshing":true/g, "").replace(/"uptime":\d+/g, "UPTIME").replace(/\b[A-Z]{3}-\d+\b/g, "TODO").replace(/#\d+ - /g, "#N - ")
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "ID").replace(/_[0-9a-f]{8,}/g, "_ID")
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "TIME").replace(/\b1[6-9]\d{11}\b/g, "TIME");
 }
@@ -188,8 +197,8 @@ export function kept(world: World, reader: Reader, seen: { words: string[]; ids:
 export function asksForHidden(world: World, reader: Reader, { url, body }: Question): boolean {
   const hidden = world.hiddenFrom(reader);
   const asked = `${decodeURIComponent(url)} ${JSON.stringify(body ?? "")}`;
-  const { note, heartbeat, scheduled, decision, queueItem, filePath } = world.ids;
-  const known = [...Object.values(world.marked), ...Object.values(world.notes), note, heartbeat, scheduled, decision, queueItem, filePath, world.marked.read.slice(0, 8)];
+  const { note, file, givenFile, heartbeat, scheduled, decision, queueItem, filePath, givenPath } = world.ids;
+  const known = [...Object.values(world.marked), ...Object.values(world.notes), note, file, givenFile, heartbeat, scheduled, decision, queueItem, filePath, givenPath, world.marked.read.slice(0, 8)];
   const named = known.filter((id) => asked.includes(id));
   return named.length > 0 && named.every((id) => hidden.ids.has(id));
 }
@@ -256,5 +265,6 @@ export function state(world: World, reader: Reader): string {
     heartbeats: rows("SELECT id, status FROM heartbeats WHERE owner_session_id IN (SELECT value FROM json_each(?)) ORDER BY id"),
     people: rows("SELECT session_id, person FROM session_note_people WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY 1, 2"),
     marks: rows("SELECT session_id, note_id FROM session_note_marks WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY 1, 2"),
+    stored: [world.ids.file, world.ids.givenFile].map((id) => world.db.prepare("SELECT filename, path FROM files WHERE id = ?").get(id) ?? "gone"),
   });
 }

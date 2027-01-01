@@ -1,3 +1,4 @@
+import { notesCarried } from "../calendar/privacy/detect.js";
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
@@ -11,12 +12,14 @@ import { reportingParentSessionId } from "../work-items/employee-session-delegat
 import type { Session } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
+import { sessionIsWithinReach } from "./session-reach-guard.js";
 
 /**
  * Private boards on the routes about one session (FR-078). One call in `handleApiRequest`, beside the Todo gate: a
  * caller who may not read a session is answered as for a session that does not exist. An agent's session is the one
  * exception on two counts: it writes into the chat it reports to and into its own children whatever they carry, and
- * stopping is left to the route, which says who may stop. Lists and searches are narrowed where they are queried.
+ * stopping is left to the route, which says who may stop. A chat that a note closes to an agent is the exception: it is
+ * unknown to it, unless the agent may stop it. Lists and searches are narrowed where they are queried.
  *
  * A scheduler run's session closed to the caller (call C38) is unknown to them on every route, whatever its method. The
  * operator may still stop one, and the answer says nothing of what it holds.
@@ -109,6 +112,9 @@ export function messageClosedToSender(route: ParsedRoute, seen: () => Visibility
 
 const isOwnChat = ({ reader }: Visibility, target: Session): boolean => reader.kind === "session" && reader.sessionId === target.id;
 
+/** Whether a file may be put into this chat: a session may always put one in its own, and elsewhere only where it may message. */
+export const mayPutFileInto = (seen: Visibility, target: Session): boolean => isOwnChat(seen, target) || mayMessageSession(seen, target);
+
 /** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
 function sentByPersonalEmployee(reader: Extract<Reader, { kind: "session" }>, target: Session): boolean {
   const db = initDb();
@@ -141,11 +147,17 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDeliv
 
 /** {@link mayUse} for a caller that is no person: an agent's session, or one that could not be identified. */
 function mayAgentUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
-  if (isPost(route, FILE_WRITE)) return isOwnChat(seen, session) || mayMessageSession(seen, session);
+  if (isPost(route, FILE_WRITE)) return mayPutFileInto(seen, session);
   if (answersWithContent(route)) return canReadSession(seen, session);
   // Stopping says only whether it was running, and only to whoever the route lets stop it. Every other write is answered
   // as for no chat at all, or its refusal would say the id is real.
-  return isPost(route, "/api/sessions/:id/stop") || mayWriteInto(seen, session);
+  return mayWriteInto(seen, session) || (isPost(route, "/api/sessions/:id/stop") && leftToTheRoute(seen, session));
+}
+
+/** Whether a stop goes on to the route: not for a chat a note closes to an agent that may not stop it (FR-032). */
+function leftToTheRoute(seen: Visibility, session: Session): boolean {
+  const kept = seen.noteMarked && notesCarried(initDb(), { sessions: [{ id: session.id }] }).some((note) => !seen.canReadNote(note));
+  return !kept || (seen.reader.kind === "session" && sessionIsWithinReach(session, seen.reader.sessionId));
 }
 
 /** Whether this request is the gateway making a delivery it claimed into the named chat (the ledger says so, not the request). */

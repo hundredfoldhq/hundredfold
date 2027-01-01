@@ -6,6 +6,8 @@
 import type { Database } from "better-sqlite3"
 import * as Y from "yjs"
 import { recordNoteFiles } from "./files.js"
+import { writeHistory, type HistoryWrite } from "./history-store.js"
+import type { Unplaced } from "./live-types.js"
 import type { SearchText } from "./live-words.js"
 
 const bytes = (data: Uint8Array): Buffer => Buffer.from(data.buffer, data.byteOffset, data.byteLength)
@@ -48,10 +50,14 @@ export interface Flush {
   search?: SearchText
   /** Whether the index is now behind the document, if that is not as it was. */
   behind?: boolean
+  /** What the updates recorded, and late words of theirs that could not be placed. */
+  history?: HistoryWrite[]
+  unplaced?: Unplaced[]
 }
 
-function index(db: Database, noteId: string, { title, body }: SearchText): void {
+function index(db: Database, noteId: string, { title, body, canvas }: SearchText): void {
   if (title !== undefined) db.prepare("UPDATE human_notes SET title = ? WHERE id = ?").run(title, noteId)
+  db.prepare("UPDATE human_notes SET has_canvas = ? WHERE id = ?").run(Number(canvas), noteId)
   const row = db.prepare("SELECT num, title FROM human_notes WHERE id = ?").get(noteId) as { num: number; title: string }
   db.prepare("DELETE FROM human_notes_fts WHERE rowid = ?").run(row.num)
   db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, ?)").run(row.num, row.title, body)
@@ -68,7 +74,8 @@ export const noteExists = (db: Database, noteId: string): boolean =>
  * In one transaction, committed when this returns: it outlives the gateway being killed, though not the machine losing
  * power. Answers with how many rows it added, or nothing for a note that has been purged meanwhile.
  */
-export function writeParts(db: Database, noteId: string, { updates, by, search, behind }: Flush): number | undefined {
+export function writeParts(db: Database, noteId: string, flush: Flush): number | undefined {
+  const { updates, by, search, behind, history = [], unplaced = [] } = flush
   return db.transaction(() => {
     if (!noteExists(db, noteId)) return undefined
     const insert = db.prepare(`INSERT INTO human_note_updates (note_id, seq, data)
@@ -84,6 +91,7 @@ export function writeParts(db: Database, noteId: string, { updates, by, search, 
       recordNoteFiles(db, noteId, search.files)
     }
     if (behind !== undefined) db.prepare("UPDATE human_notes SET words_behind = ? WHERE id = ?").run(Number(behind), noteId)
+    writeHistory(db, noteId, history, unplaced)
     return rows.length
   }).immediate()
 }

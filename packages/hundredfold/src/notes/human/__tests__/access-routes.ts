@@ -35,6 +35,10 @@ const CHECKED: Array<[string, RouteEntry]> = [
     /api/work-items/:/sessions /api/decisions/: /api/cron/:/runs /api/callback-deliveries/dead-letter /api/hooks/runs`),
   ...list("checked", "a note's pictures and files, for who may read the note and, to add one, who may edit it", `
     /api/human-notes/:/files /api/human-notes/:/files/:`),
+  ...list("checked", "a person's notes: the list, one note, and what its owner does to it, each answering with the note", `
+    /api/human-notes /api/human-notes/: /api/human-notes/:/restore /api/human-notes/:/access`),
+  ...list("checked", "the shared file store: a file is read by whoever may read a chat that holds it", `
+    /api/files /api/files/: /api/files/:/meta /api/files/read`),
   ...list("checked", "a board member's own chats", `
     /api/member/chats /api/member/chats/:`),
 ];
@@ -62,6 +66,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/decisions/:/withdraw /api/sessions/:/compact /api/sessions/:/detach /api/sessions/:/reattach
     /api/sessions/:/queue/:/send-now /api/sessions/:/queue/send-now /api/scheduled-messages/:/send /api/callback-deliveries/:/requeue
     /api/terminals /api/terminals/hosts`),
+  ...list("nothing", "stopping an agent in a note, which answers with the agents stopped there and no word of it", `
+    /api/human-notes/:/stops/:`),
   ...list("nothing", "names, counts and settings of the instance", `
     /api/status /api/features /api/config /api/onboarding /api/engines /api/engine-limits /api/engine-limits/boost
     /api/engine-limits/dated-resets /api/engine-limits/dated-resets/: /api/engine-limits/dated-resets/auto-use
@@ -104,6 +110,7 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/member/todos/:/attachments/: /api/member/todos/:/comments /api/member/todos/:/comments/:
     /api/member/todos/:/deadline-fixes /api/member/todos/:/person /api/member/todos/:/project /api/member/todos/:/schedule
     /api/member/todos/:/start /api/member/todos/:/status /api/member/todos/:/tree`),
+  ...list("nothing", "whether a file's path would open: one of a chat kept from the reader answers as one that is not there", `/api/files/probe`),
   ...list("nothing", "agent notes and knowledge files, which no human note is kept in (FR-012)", `
     /api/notes /api/notes/read /api/knowledge/read /api/knowledge/search`),
   ...list("nothing", "answers before the gateway's sign-in: the remote connector's door, app links and webhooks", `
@@ -113,8 +120,6 @@ const NOTHING: Array<[string, RouteEntry]> = [
 
 /** Not asked. */
 const UNASKED: Array<[string, RouteEntry]> = [
-  ...list("unasked", "the shared file store: a task of its own", `
-    /api/files /api/files/: /api/files/:/meta /api/files/probe /api/files/read`),
   ...list("unasked", "the log is not sorted by reader and instance owners can open it (docs/private-boards.md): an accepted limit. What is checked is that no planted word or title is written to it, and that a person who is not an owner is refused it", `
     /api/logs /api/logs/tail`),
   ...list("unasked", "a webhook's secret address: none is made here, and it takes what an outside service sends", `/hooks/`),
@@ -167,14 +172,6 @@ export const ID_IS_A_REFERENCE: ReadonlySet<string> = new Set([
   "/api/people/:/employee-chats",
 ]);
 
-/** The paths a chat's writes are asked on. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set([
-  "/api/sessions/:", "/api/sessions/:/message", "/api/sessions/:/scheduled-messages", "/api/sessions/:/duplicate",
-  "/api/sessions/:/archive", "/api/sessions/:/unarchive", "/api/sessions/:/reset", "/api/sessions/:/queue",
-  "/api/sessions/:/queue/:", "/api/sessions/:/queue/pause", "/api/sessions/:/queue/resume", "/api/sessions/bulk-delete",
-  "/api/scheduled-messages/:", "/api/decisions/:/answer", "/api/decisions/:/withdraw", "/api/heartbeats/:",
-]);
-
 /** Routes a writing method is not sent to, though they are read: the write itself would spoil the world for what follows. */
 export const NOT_WRITTEN: Readonly<Record<string, string>> = {
   "/api/config": "rewrites the gateway's settings",
@@ -223,5 +220,4 @@ export const EVENTS_NOT_DRIVEN: Readonly<Record<string, string>> = Object.fromEn
   ...["hooks:run", "apps:changed", "app:notice", "work-grants:changed", "voice:install"]
     .map((event) => [event, "nothing that sends it is set up here: no hook, app, work host or speech install. It names no chat"]),
   ...EVENTS_SENT_LATE.map((event) => [event, "sent later than a short run waits. It names no chat"]),
-  ["human-notes:changed", "nothing in the gateway sends it yet. Whatever serves the live document has to have it heard here"],
 ]);
