@@ -3,14 +3,20 @@ import { chatPersonOf } from "../../sessions/held/member-chats.js";
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
+import { chatClosed } from "./chat-access.js";
 import { privateBoardsCarried, sessionsCarrying } from "./detect.js";
 import { personSlots, Visibility } from "./readable.js";
 import { closedOwnerOf, closedRunSessions, opensClosed } from "./run-sessions.js";
+import { SHARED_CHAT } from "./session-chats.js";
 
 /**
  * Who may read a session (FR-073, FR-078): one carrying private content, by being linked to a private Todo or by
  * having received some, is read by the members of those boards. A scheduler run's is first of all its calendar owner's
  * (run-sessions.ts), private boards or none. A session always reads itself.
+ *
+ * A session closed to private memory by a chat behind it (chat-access.ts) reads no chat that may hold some of it: one
+ * carrying a private board whose memory store is in use (specs/017-memory-stores, FR-053), and so none of that chat's
+ * files. Private boards' Todos, and boards with no store, are read as before.
  */
 
 interface SessionRef {
@@ -50,13 +56,52 @@ export function isClosedRun(visibility: Visibility, sessionId: string): boolean 
   return owner !== undefined && sessionId !== ownId(visibility) && !opensClosed(visibility.reader, owner);
 }
 
+const STORED_BOARDS_SQL = `SELECT privacy.department FROM board_privacy privacy
+  JOIN memory_stores store ON store.id = 'board:' || privacy.department WHERE privacy.private = 1`;
+
+/** The private boards whose memory store is in use. */
+const storedBoards = (db: DatabaseType): string[] => db.prepare(STORED_BOARDS_SQL).pluck().all() as string[];
+
+// A chat is given its parent's chats in the write that makes it, under the time it was made (sessions/registry.ts).
+const MADE_CLOSED_SQL = `SELECT 1 FROM sessions child
+  JOIN session_chats chat ON chat.session_id = child.id AND chat.added_at = child.created_at
+ WHERE child.id = ? AND child.parent_session_id = ? AND chat.chat = ?`;
+
+/**
+ * Whether `parent` made this chat with a shared chat already behind it, so that it has had no private memory from its
+ * first turn. A shared chat is nobody's own under any settings. A one-to-one chat behind it says nothing: `operatorId`
+ * may have named it then, and the chat have recalled some.
+ */
+const madeClosed = (db: DatabaseType, parent: string, id: string): boolean =>
+  db.prepare(MADE_CLOSED_SQL).pluck().get(id, parent, SHARED_CHAT) === 1;
+
+/** Whether a chat behind the reader keeps it from this session, for what its transcript may hold of private memory. */
+function keptFromMemory(visibility: Visibility, session: SessionRef): boolean {
+  const reader = ownId(visibility);
+  if (!visibility.active || reader === undefined || session.id === reader) return false;
+  const db = initDb();
+  const stored = new Set(storedBoards(db));
+  if (!privateBoardsCarried(db, { sessions: [session] }).some((board) => stored.has(board))) return false;
+  return chatClosed(db, reader) && !madeClosed(db, reader, session.id);
+}
+
+/** `keptFromMemory` asked the other way round, for a list. */
+function sessionsKeptFromMemory(db: DatabaseType, visibility: Visibility): string[] {
+  const reader = ownId(visibility);
+  if (!visibility.active || reader === undefined) return [];
+  const holding = sessionsCarrying(db, storedBoards(db)).filter((id) => id !== reader);
+  if (holding.length === 0 || !chatClosed(db, reader)) return [];
+  return holding.filter((id) => !madeClosed(db, reader, id));
+}
+
 export function canReadSession(visibility: Visibility, session: SessionRef): boolean {
-  return !isClosedRun(visibility, session.id) && carriesOnlyReadable(visibility, session);
+  return !isClosedRun(visibility, session.id) && carriesOnlyReadable(visibility, session) && !keptFromMemory(visibility, session);
 }
 
 /** `canReadSession` for the rows of a list: the runs are read once for all of them, not once a row. */
 export function sessionReader(visibility: Visibility): (session: SessionRef) => boolean {
-  const closed = new Set(closedRunSessions(initDb(), () => visibility.reader));
+  const db = initDb();
+  const closed = new Set([...closedRunSessions(db, () => visibility.reader), ...sessionsKeptFromMemory(db, visibility)]);
   return (session) => (!closed.has(session.id) || session.id === ownId(visibility)) && carriesOnlyReadable(visibility, session);
 }
 
@@ -68,13 +113,14 @@ function boardsNamed(db: DatabaseType, named: readonly string[]): Set<string> {
 
 /**
  * The sessions a list or search leaves out: the runs the reader may not open, those carrying a board the reader is not
- * on, and for an agent session also those carrying any private board that no session it names carries. Empty while no
- * board is private and no run is closed to the reader.
+ * on, for an agent session also those carrying any private board that no session it names carries, and for one closed to
+ * private memory those that may hold some. Empty while no board is private and no run is closed to the reader.
  */
 export function hiddenSessionIds(db: DatabaseType, visibility: Visibility, named: readonly string[] = []): string[] {
   const closed = closedRunSessions(db, () => visibility.reader);
   const carrying = visibility.active ? sessionsCarrying(db, visibility.hiddenBoards(boardsNamed(db, named))) : [];
-  if (closed.length + carrying.length === 0) return [];
+  const kept = sessionsKeptFromMemory(db, visibility);
+  if (closed.length + carrying.length + kept.length === 0) return [];
   const own = ownId(visibility);
-  return [...new Set([...closed, ...carrying])].filter((id) => id !== own);
+  return [...new Set([...closed, ...carrying, ...kept])].filter((id) => id !== own);
 }

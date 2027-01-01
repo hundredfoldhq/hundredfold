@@ -1,3 +1,4 @@
+import { mayMessageSession } from "./private-session-gate.js";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
@@ -243,14 +244,24 @@ function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: 
   if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.());
 }
 
+/** The edit asked for, or nothing with the refusal answered. */
+async function allowedEdit(req: IncomingMessage, res: ServerResponse, actor: { kind: string }, row: ScheduledMessage, options: ScheduledMessagesApiOptions) {
+  const body = await readObjectBody(req, res);
+  const changes = body && readEdit(res, body);
+  if (!changes) return undefined;
+  // New words are a new send: a session that may no longer message the chat rewrites nothing into it.
+  const target = changes.message !== undefined && actor.kind === "session" ? getSession(row.targetSessionId) : undefined;
+  if (target && !mayMessageSession(options.visibility(), target)) return notFound(res), undefined;
+  return changes;
+}
+
 async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): Promise<void> {
   const row = rowFor(res, id, options);
   if (!row) return;
   const caller = options.resolveCaller();
   const actor = actorOf(res, caller);
   if (!actor || !mayChange(res, actor, row, "edit")) return;
-  const body = await readObjectBody(req, res);
-  const changes = body && readEdit(res, body);
+  const changes = await allowedEdit(req, res, actor, row, options);
   if (!changes) return;
   // A change of time alone hands no words over.
   const edited = handOver(caller, () => updatePendingScheduledMessage(id, changes),

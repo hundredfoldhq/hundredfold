@@ -1,3 +1,4 @@
+import { isChatToken } from "../calendar/privacy/session-chats.js";
 import { randomBytes } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { DecisionAnswerer, DecisionOption, DecisionRow, DecisionState, DecisionSurface, DecisionWithdrawReason } from "./types.js";
@@ -193,7 +194,7 @@ export function markAnswered(
           SET state = 'answered', answer_option = ?, answer_text = ?, answered_by = ?, answer_surface = ?, answered_at = ?, answered_behind = ?, delivered_to = ?, version = version + 1
         WHERE id = ? AND state = 'open' AND version = ?`,
     )
-    .run(fields.option, fields.text, fields.by, fields.surface, fields.at, fields.behind ? JSON.stringify(fields.behind) : null, fields.deliveredTo, fields.id, fields.version).changes === 1;
+    .run(fields.option, fields.text, fields.by, fields.surface, fields.at, fields.behind ? JSON.stringify(fields.behind.filter((token) => !isChatToken(token))) : null, fields.deliveredTo, fields.id, fields.version).changes === 1;
 }
 
 /** `open → withdrawn`. True only for the writer whose update changed the row. */

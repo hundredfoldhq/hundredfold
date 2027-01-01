@@ -221,10 +221,11 @@ and [Alerts](alerts.md).
 
 | Key | What it does |
 |---|---|
-| `connectors.slack` | `appToken`, `botToken`, `allowFrom`, `ignoreOldMessagesOnBoot`. See [Slack](connector-slack.md) |
-| `connectors.discord` | `botToken`, `allowFrom`, `guildId`, `channelId`, `ignoreOldMessagesOnBoot`. See [Discord](connector-discord.md) |
-| `connectors.telegram` | `botToken`, `allowFrom`, `ignoreOldMessagesOnBoot`, `telegramAuth`. See [Telegram](connector-telegram.md) |
-| `connectors.whatsapp` | `authDir`, `allowFrom`, `ignoreOldMessagesOnBoot`. See [WhatsApp](connector-whatsapp.md) |
+| `connectors.slack` | `appToken`, `botToken`, `allowFrom`, `operatorId`, `ignoreOldMessagesOnBoot`. See [Slack](connector-slack.md) |
+| `connectors.discord` | `botToken`, `allowFrom`, `operatorId`, `guildId`, `channelId`, `ignoreOldMessagesOnBoot`. See [Discord](connector-discord.md) |
+| `connectors.telegram` | `botToken`, `allowFrom`, `operatorId`, `ignoreOldMessagesOnBoot`, `telegramAuth`, `addressEmployees` (off by default: a message may [name the agent it is for](connectors.md#write-to-one-agent)). See [Telegram](connector-telegram.md) |
+| `connectors.whatsapp` | `authDir`, `allowFrom`, `operatorId`, `ignoreOldMessagesOnBoot`. See [WhatsApp](connector-whatsapp.md) |
+| `connectors.<type>.operatorId` | [Your own account](connectors.md#say-which-account-is-yours). Only its one-to-one chat may use private memory |
 | `connectors.<type>.employee` | The agent that answers there. Without one, your main assistant does |
 | `connectors.instances` | A list, for several connectors of one type. Each has an `id`, a `type` and the keys above |
 

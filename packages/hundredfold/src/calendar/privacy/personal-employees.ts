@@ -7,6 +7,8 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getUserByEmail, getUserById } from "../../accounts/users.js";
 import { accountStandsForOperator, isActiveOwner, operatorMode } from "../operator-mode.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
+import { chatClosed, isOperatorsOwnChat } from "./chat-access.js";
+import { chatsOf, isChatToken } from "./session-chats.js";
 import { BEHIND_EMAIL_PREFIX, BEHIND_NOBODY, BEHIND_OPERATOR, BEHIND_UNKNOWN, BEHIND_UNRECORDED, peopleOf } from "./session-people.js";
 
 /**
@@ -75,8 +77,14 @@ function standsFor(db: DatabaseType, token: string, slots: readonly string[]): b
   if (token === BEHIND_NOBODY) return true;
   const operator = slots.includes(OPERATOR_ASSIGNEE);
   if (token === BEHIND_OPERATOR) return operator;
+  if (isChatToken(token)) return operator && isOperatorsOwnChat(token);
   // From before the records counts as an unknown does: it is not somebody we can name.
   if (token === BEHIND_UNKNOWN || token === BEHIND_UNRECORDED) return operator && !operatorMode(db).closed;
+  return namedStandsFor(db, token, slots);
+}
+
+/** {@link standsFor} for a token that names an account: a remote connector's email, or a person. */
+function namedStandsFor(db: DatabaseType, token: string, slots: readonly string[]): boolean {
   // A connector's email is the account that has it now, and unknown while none has.
   if (token.startsWith(BEHIND_EMAIL_PREFIX)) {
     const user = getUserByEmail(db, token.slice(BEHIND_EMAIL_PREFIX.length));
@@ -106,7 +114,8 @@ export function onlyTheMemberBehind(db: DatabaseType, behind: readonly string[],
 
 /** The same for a session, by its rows as they are now. One indexed read, and no walk up the parents. */
 export function sessionHasOnlyPersonBehind(db: DatabaseType, sessionId: string, person: string): boolean {
-  return onlyPersonBehind(db, peopleOf(db, sessionId), person);
+  const people = peopleOf(db, sessionId);
+  return people.length > 0 && onlyPersonBehind(db, [...people, ...chatsOf(db, sessionId)], person);
 }
 
 /**
@@ -120,6 +129,19 @@ export function anotherAccountBehind(db: DatabaseType, sessionId: string, person
   // What is from before the records says nothing of who is behind it now: it is ignored, as a chat with no row is.
   const behind = peopleOf(db, sessionId).filter((token) => token !== BEHIND_UNRECORDED);
   return behind.length > 0 && !onlyPersonBehind(db, behind, person);
+}
+
+/**
+ * Whether `employee` is one of the operator's own agents: not another owner's, a member's, or a stray. Where several owners
+ * share the operator's place (no one account is confirmed), an account's agents are nobody's in particular and are not.
+ */
+export function isOperatorsOwnEmployee(db: DatabaseType, employee: string): boolean {
+  const standing = employeeStanding(db, employee);
+  if (standing.kind !== "personal" || !standing.activeOwner) return false;
+  if (standing.person === OPERATOR_ASSIGNEE) return true;
+  const userId = memberIdOf(standing.person);
+  if (userId === undefined || !accountStandsForOperator(db, userId)) return false;
+  return operatorMode(db).closed || db.prepare("SELECT COUNT(*) FROM users WHERE status = 'active' AND instance_role = 'owner'").pluck().get() === 1;
 }
 
 /** The person who owns the personal board `department`, or undefined when it is not one. */
@@ -449,6 +471,8 @@ function reaches(db: DatabaseType, person: string, starter: Starter, onOwnBoard:
 
 /** Whether a session reaches the person's employee: one of their other personal employees, or any chat with nobody else behind it. */
 function sessionReaches(db: DatabaseType, person: string, starter: Extract<Starter, { kind: "session" }>): boolean {
+  // Whatever its employee, a session with a chat behind it that is not the operator's own reaches nobody's.
+  if (starter.sessionId && chatClosed(db, starter.sessionId)) return false;
   return sessionIsOfPerson(db, person, starter.employee)
     || (starter.sessionId !== undefined && starter.sessionId !== "" && sessionHasOnlyPersonBehind(db, starter.sessionId, person));
 }

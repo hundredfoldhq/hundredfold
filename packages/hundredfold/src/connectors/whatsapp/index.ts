@@ -379,6 +379,7 @@ export class WhatsAppConnector implements Connector {
     // If allowFrom is set, also allow those specific JIDs.
     if (!isSelfChat && !(await this.isAllowed(message, jid))) return;
     if (!this.handler) return;
+    const directSender = isSelfChat ? "self" : jid.endsWith("@lid") ? await this.phoneJidFor(message, jid) : jid;
 
     // Disappearing, view-once and captioned-document messages hold the words and the file inside a wrapper.
     const content = normalizeMessageContent(message.message);
@@ -432,6 +433,7 @@ export class WhatsAppConnector implements Connector {
       thread: undefined,
       user: jid.replace("@s.whatsapp.net", ""),
       userId: jid,
+      ...(directSender?.endsWith("@s.whatsapp.net") || directSender === "self" ? { directSender } : {}),
       text,
       // A forwarded message is somebody else's words.
       typedText: isForwarded(content) ? undefined : text,

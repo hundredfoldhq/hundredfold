@@ -120,10 +120,16 @@ describe("the private-board rows", () => {
     // writers store is written here by the writer and the whole check is run on it.
     const { BEHIND_EMAIL_PREFIX, addPeople, startPeople } = await import("../../calendar/privacy/session-people.js");
     const { db } = freshDatabase("people-tokens.db");
-    startPeople(db, "s1", ["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`]);
-    addPeople(db, "s2", [`${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]);
+    // A session's source is read as people are added, to tell one from a chat app.
+    db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT); INSERT INTO sessions VALUES ('s1', 'web'), ('s2', 'telegram')");
+    startPeople(db, "s1", ["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`, "chat:shared"]);
+    addPeople(db, "s2", [`${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`, "chat:telegram:1001"]);
     const stored = db.prepare("SELECT person FROM session_people").pluck().all() as string[];
     expect(stored).toEqual(expect.arrayContaining(["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`, `${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]));
+    // An older release refuses to open a database with a chat among the people: chats have a table of their own.
+    expect(stored.filter((person) => person.startsWith("chat:"))).toEqual([]);
+    // The check covers the Todo tables' own database here, as for every other test in this file.
+    db.exec("DROP TABLE sessions");
     expect(schema.privacyRowsAreSound(db)).toBe(true);
     expect(() => migrate.verifyCurrentWorkItemSchema(db)).not.toThrow();
     db.close();

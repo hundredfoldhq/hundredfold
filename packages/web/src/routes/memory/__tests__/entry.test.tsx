@@ -152,7 +152,7 @@ describe("an entry's details", () => {
   })
 
   it("say where it came from and what happened to it, newest first, leaving out what the viewer may not read", async () => {
-    held.set("one", detail(entry("one", { todoId: "SUP-7", recallCount: 2, lastUsedAt: "2026-01-07T09:00:00.000Z" }), {
+    held.set("one", detail(entry("one", { todoId: "SUP-7", recallCount: 2, lastUsedAt: `${new Date().getFullYear()}-01-07T09:00:00.000Z` }), {
       history: [line("write", { actor: { kind: "employee", id: "ada", name: "Ada" } }), line("edit", { detail: { before: "old words", after: "fact one" } })],
     }))
     open()
@@ -762,6 +762,14 @@ describe("the actions", () => {
     expect(await dialog.findByText("This entry changed while this was open. The text above is as it is now.")).toBeTruthy()
     fireEvent.click(dialog.getByRole("button", { name: "Delete it anyway" }))
     await waitFor(() => expect(api.remove.mock.calls).toEqual([["one", 2]]))
+  })
+
+  it.each([[true, 1], [false, 0]])("move says a pin comes off where there is one (pinned: %s)", async (pinned, told) => {
+    held.set("one", detail(entry("one", { pinned })))
+    open()
+    await press("Move…")
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.queryAllByText("Moving it takes its pin off.")).toHaveLength(told)
   })
 
   it("move to a store that takes entries, and keep the dialog where it failed", async () => {

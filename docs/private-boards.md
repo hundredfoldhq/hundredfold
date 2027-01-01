@@ -32,12 +32,15 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 ## What happens to a chat that reads one
 
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
-chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why. It applies to the chat a board member
-has with [their own agent](#let-a-board-member-have-agents) too: take them off the board and the chat is gone from their view until they
-are back on it.
+chats it messages or hands work to, and for a chat given the text of its message by a
+[reply on Telegram](connectors.md#write-to-one-agent). If a chat has gone missing for somebody, this is usually why. It applies to the
+chat a board member has with [their own agent](#let-a-board-member-have-agents) too: take them off the board and the chat is gone from
+their view until they are back on it.
 
-The agent is told to keep what it read to itself. Hundredfold does not check what it writes afterwards, so it could still repeat it in a
-comment, a note or a message elsewhere.
+Such a chat can no longer save to shared [memory](memory.md#after-a-chat-has-read-something-private). Of what it writes, only
+memory is limited, and it can't ask a question in its own chat when neither the operator nor any other instance owner is on the
+board. The agent is told to keep what it read to itself, and Hundredfold does not check what else it writes, so it could still
+repeat it in a comment, a note or a message elsewhere.
 
 ## Make agents of your own
 
@@ -51,7 +54,8 @@ personal board included. Nobody else can start it, message it or give it work.
 ![The Agents on Personal dialog, listing one agent with Change and Remove buttons and an Add an agent button](../assets/docs/private-boards-agents.png)
 
 - You start it, or your other personal agents do. A board hook on your personal board, a repeating Todo there and your calendar's scheduler
-  can too. Cron jobs, connectors and [Auto-Dispatch](auto-dispatch.md) never do.
+  can too. Cron jobs and [Auto-Dispatch](auto-dispatch.md) never do. A chat app does only when you name the agent in your own
+  [one-to-one Telegram chat](connectors.md#say-which-account-is-yours).
 - It can talk to the company's agents and tell them what they need to help you. How much it tells them is up to its instructions.
 - Its description is kept out of the app for everyone else. Its name is not.
 
@@ -92,6 +96,7 @@ was said.
 | | Who can see it |
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
+| What is in the board's [memory store](memory.md#private-and-personal-stores) | The people and agents on it, and chats acting for one of them (a chat started on a Todo, on that Todo's board alone) |
 | A chat that has read something from it, and the files in that chat | The people and agents on it. A file that was also given to another chat can be opened by whoever can open that one |
 | That the board exists, its name, and who is on it | The people and agents on it. Not other instance owners |
 | The agents of a department whose board is private | Everyone, in the organisation. Their department is left out for anyone not on the board |
@@ -101,9 +106,13 @@ was said.
 An instance owner can still get in on purpose, by making a reset link for the person and signing in as them. Deleting somebody's
 account hands their private boards, but not their personal board, to the operator if nobody else owns them.
 
-## No memory
+## Memory
 
-A chat that works with a private board has no [memory](memory.md#no-memory-on-private-boards): it can't recall or save any.
+While [memory](memory.md) is on, a private board has a store of its own, and your personal board has your personal store. Only those
+on the board read it. A chat that has read it, or anything else private, saves to shared memory no more. See
+[Private and personal stores](memory.md#private-and-personal-stores).
+
+Opening a private board opens its store too: chats of that department then recall what is in it.
 
 ## What it does not stop
 
@@ -116,6 +125,11 @@ A chat that works with a private board has no [memory](memory.md#no-memory-on-pr
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.
 - **An agent repeating what it read.** It is asked not to, and nothing checks.
+- **An agent answering in a chat app.** Its answers go to the Telegram, Slack, Discord or WhatsApp chat it was asked in, private
+  content included, for whoever is in that chat. That can be somebody who can't open the agent's chat in Hundredfold. See
+  [Write to one agent](connectors.md#write-to-one-agent). Private *memory stores* are narrower: only
+  [your own one-to-one chat](memory.md#private-memory-in-a-chat-app) reads them, and any other chat in an app also can't
+  open a chat that has read a board with a memory store in use.
 - **The log, custom apps and the terminal.** These are not sorted by board, and instance owners can open them.
 - **What a chat was told while the board was open.** Making a board private closes the chats of its Todos. A chat whose Todo had
   already moved to another board stays open, with whatever it was told. A chat that was closed opens again if its Todo later moves

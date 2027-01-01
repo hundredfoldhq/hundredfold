@@ -53,6 +53,8 @@ interface Section {
   summary: string; // compact fallback when budget is tight
   /** Kept whole until every OPTIONAL and STANDARD section has been summarized or dropped. */
   required?: boolean;
+  /** Summarized ahead of every other section: what it gives up can be asked for again. */
+  yieldsFirst?: boolean;
 }
 
 /**
@@ -306,7 +308,7 @@ export function buildContext(opts: BuildContextOptions): string {
     sections.push({ tier: Tier.ESSENTIAL, required: true, ...included });
   }
   sections.push(...(departmentScopeSections(opts) as Section[]));
-  for (const section of memorySections(opts)) sections.push({ tier: Tier.ESSENTIAL, required: true, summary: section.content, ...section });
+  for (const section of memorySections(opts)) sections.push({ tier: Tier.ESSENTIAL, required: true, ...section });
 
   // ── STANDARD: Relationship-scoped role orientation ──────────
   const hundredfoldMcpAttached = opts.hundredfoldMcpAttached === true;
@@ -976,6 +978,10 @@ function trimContext(sections: Section[], maxChars: number): string {
   const assemble = (): string => parts.filter((part): part is string => Boolean(part)).join("\n\n");
   let result = assemble();
   if (result.length <= maxChars) return result;
+
+  // The pinned memories give way to their count before anything else is shortened: they can be recalled.
+  sections.forEach((section, i) => { if (section.yieldsFirst) parts[i] = section.summary; });
+  result = assemble();
 
   // Preserve orientation with compact summaries before omitting whole tiers.
   // Oversized personas and voice instructions can dominate the budget. Compact

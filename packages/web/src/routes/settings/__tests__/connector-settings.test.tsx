@@ -141,4 +141,20 @@ describe('Settings connectors', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/not saved/i)
     expect(savedAllowLists().at(-1)).toEqual([123])
   })
+
+  it("saves your account ID once it is finished, for a connector and for an instance", async () => {
+    apiMocks.getConfig.mockResolvedValue({ config: { connectors: { telegram: { operatorId: 1001 }, instances: [{ id: 'tg-second', type: 'telegram' }] } }, revision: 'rev-1' })
+    renderSettingsAt(SettingsPage, 'connectors')
+
+    // Slack, Discord, Telegram, WhatsApp, then each instance.
+    const fields = await screen.findAllByRole('textbox', { name: /Your account ID/ })
+    expect(fields).toHaveLength(5)
+    expect((fields[2] as HTMLInputElement).value).toBe('1001')
+
+    fireEvent.change(fields[4]!, { target: { value: '2002' } })
+    expect(apiMocks.updateConfig).not.toHaveBeenCalled()
+    fireEvent.blur(fields[4]!)
+    await waitFor(() => expect(apiMocks.updateConfig).toHaveBeenCalled())
+    expect(apiMocks.updateConfig.mock.calls.at(-1)![0].connectors.instances[0].operatorId).toBe('2002')
+  })
 })

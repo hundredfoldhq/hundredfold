@@ -1,13 +1,15 @@
 /**
  * Adopting an existing bank into a store (FR-030): its entries keep their ids and strengths, and the store takes the
- * bank's namespace, so nothing has to be embedded again. A run is repeatable. Like the service, this takes the store it
- * is given and never asks who is asking. No reason it gives quotes what was sent.
+ * bank's namespace, so nothing has to be embedded again. A run is repeatable. A row may say which store its entry belongs
+ * in, which is filed as a suggestion and moves nothing. Like the service, this takes the store it
+ * is given and never asks who is asking. No reason it gives quotes what was sent, or says where what is taken is.
  */
 import type { Database } from "better-sqlite3";
 import { recordActivity } from "./activity.js";
 import { findEntry } from "./entries.js";
 import { queueDelete, queuePut } from "./outbox.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
+import { MAX_NOTE_LENGTH, raiseSuggestion } from "./suggestions.js";
 import { ARCHIVE_FLOOR } from "./strength.js";
 import { checkKind, checkText, MemoryError, type Actor, type EntryKind, type StoreId } from "./types.js";
 
@@ -23,6 +25,8 @@ export interface AdoptInput {
   entries: readonly unknown[];
   dryRun: boolean;
   by: Actor;
+  /** The store a row's `suggest` names, or null when it is none the caller may read. */
+  suggestible(name: string): StoreId | null;
 }
 
 export interface AdoptResult {
@@ -45,9 +49,13 @@ interface Row {
   recallCount: number;
   lastRecalledAt: string | null;
   archivedAt: string | null;
+  suggest: { store: StoreId; note: string | null } | null;
 }
 
 class BadRow extends Error {}
+
+/** The same words whatever has the id: it may be in a store the operator may not read. */
+const ID_IN_USE = "this id is in use";
 
 /** An id is put in a path, ours and the backend's, so it is held to what needs no care there. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -109,7 +117,20 @@ function archivedAtOf(fields: Fields, now: Date): string | null {
   return null;
 }
 
-function rowOf(value: unknown, now: Date): Row {
+function suggestOf({ suggest }: Fields, input: AdoptInput): Row["suggest"] {
+  if (!given(suggest)) return null;
+  const { store, note } = (typeof suggest === "object" ? suggest : {}) as Fields;
+  const said = given(note) ? note : "";
+  if (typeof store !== "string" || typeof said !== "string" || said.includes("\0") || [...said].length > MAX_NOTE_LENGTH) {
+    throw new BadRow(`suggest takes a store and a note of at most ${MAX_NOTE_LENGTH} characters`);
+  }
+  const named = input.suggestible(store);
+  // The same words for a store the caller may not read and for one there is none of.
+  if (named === null) throw new BadRow("suggest names an unknown store");
+  return { store: named, note: said.trim() || null };
+}
+
+function rowOf(value: unknown, input: AdoptInput, now: Date): Row {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new BadRow("not an object");
   const fields = value as Fields;
   const id = idOf(fields);
@@ -126,6 +147,7 @@ function rowOf(value: unknown, now: Date): Row {
     recallCount: countOf(fields),
     lastRecalledAt: timeOf(fields, "lastRecalledAt"),
     archivedAt: archivedAtOf(fields, now),
+    suggest: suggestOf(fields, input),
   };
 }
 
@@ -133,7 +155,7 @@ const exists = (db: Database, sql: string, ...values: string[]): boolean => db.p
 
 /**
  * Whether a row is to be added, or has been before: it is here, was adopted here and has moved since, or was deleted
- * for good. An id that means something else is refused, without saying where it is.
+ * for good. An id that means something else is in use.
  */
 function isNew(db: Database, store: StoreId, id: string): boolean {
   const held = findEntry(db, id);
@@ -141,29 +163,34 @@ function isNew(db: Database, store: StoreId, id: string): boolean {
     if (held.store === store || exists(db, "SELECT 1 FROM memory_activity WHERE entry_id = ? AND action = 'adopt' AND store = ?", id, store)) {
       return false;
     }
-    throw new BadRow("this id belongs to an entry in another store");
+    throw new BadRow(ID_IN_USE);
   }
   if (exists(db, "SELECT 1 FROM memory_activity WHERE entry_id = ? AND action = 'delete'", id)) return false;
-  if (exists(db, "SELECT 1 FROM memory_entries WHERE index_ref = ?", id)) throw new BadRow("this id is the index copy of another entry");
+  if (exists(db, "SELECT 1 FROM memory_entries WHERE index_ref = ?", id)) throw new BadRow(ID_IN_USE);
   return true;
 }
 
 interface Sorted {
   adopt: Row[];
   skipped: number;
+  /** Skipped, though the store holds the entry, so what the row suggests still applies. */
+  present: Row[];
   rejected: AdoptResult["rejected"];
 }
 
 function sort(db: Database, input: AdoptInput, now: Date): Sorted {
-  const sorted: Sorted = { adopt: [], skipped: 0, rejected: [] };
+  const sorted: Sorted = { adopt: [], skipped: 0, present: [], rejected: [] };
   const taken = new Set<string>();
   input.entries.forEach((value, index) => {
     try {
-      const row = rowOf(value, now);
+      const row = rowOf(value, input, now);
       if (!taken.has(row.id) && isNew(db, input.store, row.id)) {
         taken.add(row.id);
         sorted.adopt.push(row);
-      } else sorted.skipped += 1;
+      } else {
+        sorted.skipped += 1;
+        sorted.present.push(row);
+      }
     } catch (error) {
       if (!(error instanceof BadRow || error instanceof MemoryError)) throw error;
       sorted.rejected.push({ line: index + 1, reason: error.message });
@@ -178,7 +205,7 @@ const isAdopted = (db: Database, store: StoreId): boolean =>
 
 function assertNamespaceFree(db: Database, { store, namespace }: AdoptInput): void {
   const holder = db.prepare("SELECT id FROM memory_stores WHERE namespace = ?").pluck().get(namespace) as StoreId | undefined;
-  if (holder !== undefined && holder !== store) throw new MemoryError("namespace_in_use", "Another store has that namespace.");
+  if (holder !== undefined && holder !== store) throw new MemoryError("namespace_in_use", "That namespace is in use.");
   if (isAdopted(db, store) && namespaceOf(db, store) !== namespace) {
     throw new MemoryError("namespace_in_use", "This store was adopted from a bank with another namespace.");
   }
@@ -216,17 +243,27 @@ function insert(db: Database, { store, by }: AdoptInput, row: Row, now: Date): v
   recordActivity(db, { action: "adopt", entryId: row.id, store, by }, now);
 }
 
+/** File what the rows suggest, for those whose entry is in this store and live. */
+function suggestMoves(db: Database, store: StoreId, rows: readonly Row[], now: Date): void {
+  for (const { id, suggest } of rows) {
+    const held = suggest && findEntry(db, id);
+    if (!held || held.store !== store || held.archived_at !== null || suggest.store === store) continue;
+    raiseSuggestion(db, { entry: held, kind: "move", target: suggest.store, source: "import", note: suggest.note }, now);
+  }
+}
+
 /** One batch, in one transaction. A dry run answers the same and changes nothing. */
 export function adoptBatch(db: Database, input: AdoptInput, now: Date): AdoptResult {
   return db.transaction((): AdoptResult => {
     assertStoreTakesNew(db, input.store);
     assertNamespaceFree(db, input);
-    const { adopt, skipped, rejected } = sort(db, input, now);
+    const { adopt, skipped, present, rejected } = sort(db, input, now);
     if (!input.dryRun && adopt.length > 0) {
       // Before the first entry's Activity line, which is what says the store has been given its bank.
       if (!isAdopted(db, input.store)) giveNamespace(db, input, now);
       for (const row of adopt) insert(db, input, row, now);
     }
+    if (!input.dryRun) suggestMoves(db, input.store, [...adopt, ...present], now);
     const fading = adopt.filter((row) => row.archivedAt === null && row.strength < ARCHIVE_FLOOR).length;
     return { adopted: adopt.length, skipped, fading, rejected };
   }).immediate();

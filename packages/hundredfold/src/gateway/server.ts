@@ -103,6 +103,7 @@ import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedU
 import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, ownerAccessMessages, socketReader, watchOperatorBoards } from "../calendar/privacy/feed.js";
 import { memoryMessages, setMemoryEmitter } from "../memory/live.js";
+import { LEGACY_ENABLED } from "../shared/connector-config.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -319,14 +320,6 @@ export interface NormalizedConnector {
   /** Config handed to the connector constructor (always carries `id`). */
   config: Record<string, unknown>;
 }
-
-/** When a legacy top-level connector counts as configured. */
-const LEGACY_ENABLED: Record<string, (config: any) => boolean> = {
-  slack: (config) => Boolean(config.appToken && config.botToken),
-  discord: (config) => Boolean(config.botToken),
-  telegram: (config) => Boolean(config.botToken),
-  whatsapp: () => true,
-};
 
 /**
  * Flatten both config forms into one list: the legacy top-level connectors
@@ -848,7 +841,7 @@ export async function startGateway(
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
       const emp = instance.employee ? employeeRegistry.get(instance.employee) : undefined;
-      routeConnectorMessage(sessionManager, msg, connector, emp).catch((err) => {
+      routeConnectorMessage(sessionManager, msg, connector, emp, employeeRegistry).catch((err) => {
         reportRegistryFault(err, `connector ${instance.id}`);
         logger.error(`${instance.id} route error: ${err instanceof Error ? err.message : err}`);
       });

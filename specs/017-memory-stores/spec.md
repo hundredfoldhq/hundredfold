@@ -51,6 +51,12 @@ The operator's recommendations were adopted as decisions (they can still be chan
 - Q: Does the private mark travel with a reply, or is the reply withheld? → A: it travels.
   Spec 013 already builds this; this feature reuses it.
 
+### Session 2026-12-31
+
+- Q: Where may an agent in a chat app use private memory? → A: only in a one-to-one chat with the operator, from the account
+  the settings name as theirs. Groups, and anyone else the connector lets in, get none. The operator can also reach their own
+  personal agents there (FR-048 to FR-053). This settles plan Q5.
+
 ### Session 2026-12-29
 
 Projects (spec 018) and private boards (spec 013) are on `main`, and the operator approved the build.
@@ -198,8 +204,8 @@ store, with a deposit into an empty store.
 ### User Story 6 - Reach a named employee from a connector (Priority: P3)
 
 A user sends a request from their phone to the agent it is for, without it passing through a shared
-coordinator session. Whether that may be one of their own agents, who alone read their personal store, is
-open (plan Q5); until it is answered they are refused, as today.
+coordinator session. Telegram only for now. The operator may name one of their own agents, who alone read their personal store,
+from their own one-to-one chat (FR-051); everywhere else those are refused.
 
 **Acceptance Scenarios**:
 
@@ -209,6 +215,13 @@ open (plan Q5); until it is answered they are refused, as today.
    connector's reply feature, **Then** the reply goes to the same employee.
 3. **Given** a name that is no employee, or one who cannot be reached by a connector, **When**
    a message starts with it, **Then** the user is told and no session receives it.
+4. **Given** an answer from one employee, **When** the user replies to it with a message that starts
+   with another's `@<employee>`, **Then** the one typed receives it, or the user is told it cannot be
+   reached.
+5. **Given** something an employee posted to the chat by itself or from a cron job, **When** the user
+   replies to it, **Then** that employee receives the reply with the text it answers.
+6. **Given** an addressed employee, **When** its session answers, **Then** the answer is headed by its
+   display name, and a reply to it gives the employee the answer without that line.
 
 ---
 
@@ -239,6 +252,11 @@ default, replacing state files read by hand.
    instructions contain it; a session on B does not.
 2. **Given** an entry pinned in a private store, **When** any unmarked session starts, **Then**
    its instructions do not contain it.
+3. **Given** a session that is not marked, **When** it pins an entry of the store it writes to, or
+   unpins one a session pinned there, **Then** it is done and Activity shows it; in any other
+   store it is refused.
+4. **Given** an entry a person pinned, **When** a session asks to unpin, edit or archive it,
+   **Then** it is refused.
 
 ### Edge Cases
 
@@ -272,7 +290,8 @@ default, replacing state files read by hand.
   written meanwhile are indexed again beside the adopted ones.
 - **A board is made private, or stops being private.** Its store follows on the next request.
 - **A department is archived.** Its store is readable on the page and takes no new writes.
-- **A user's account is disabled or deleted.** Nobody reads or deposits into their store.
+- **A user's account is disabled or deleted.** Nobody deposits into their store or moves an entry into it, and their
+  own account reads nothing; other members of the board still read it (FR-005b).
 - **A refused write names a private store.** Activity shows that name only to someone who may
   read that store. The refused text is never recorded.
 - **Two people edit one entry.** The second is told it changed and shown the current text.
@@ -374,7 +393,10 @@ default, replacing state files read by hand.
   when it acts for someone; and, when either of those applies, what is refused once it is marked.
 - **FR-021**: The section MUST NOT reveal a private store the session may not read.
 - **FR-022**: When a session's memory rules change after it started, its next turn MUST say so
-  on every engine. The refusal message MUST repeat the reason. A slash command's turn is left
+  on every engine. A notice is owed when where the session writes, what it recalls by default,
+  its mark, or whether it may name company changes; not when only the list of other private
+  stores it may name does. A refusal for the mark MUST repeat the reason. A private store the
+  session may no longer read is refused as if it did not exist. A slash command's turn is left
   as written, and the turn after it carries the notice.
 - **FR-023**: The product documentation MUST describe the routing in full and say what is
   enforced and what is instruction only.
@@ -422,13 +444,78 @@ default, replacing state files read by hand.
   coordinator's chat among them, keeps what it may write today. This applies only where
   memory is on.
 - **FR-035**: In the last phase, pinned entries MUST be put in the instructions of sessions by
-  scope, within a fixed size, with a note when some were left out.
+  scope, within a fixed size, with a note when some were left out. From then a session that is
+  not marked MAY pin in the store it writes to, and unpin there what a session pinned; a
+  person's pin is a person's to remove. A move to another store takes a pin off.
 
 **Connector routing**
 
-- **FR-036**: A connector message MUST be routable to a named employee by starting it with
-  `@<employee>`, or by replying to that employee's message. Nothing else about the message
-  decides where it goes. It is a setting of each connector, off by default.
+- **FR-036**: A Telegram connector's message MUST be routable to a named employee by starting it
+  with `@<employee>`, or by replying to a message that employee sent. Nothing else about the message
+  decides where it goes. It is a setting of each Telegram connector, `addressEmployees`, off by
+  default. On another connector it has no effect and is reported as a config problem.
+  - A typed `@<employee>` wins over a reply. One that cannot be reached is refused; the message does
+    not fall back to the employee replied to.
+  - A message an employee sent is any the gateway sent into the chat for them: answers, follow-ups,
+    command answers, `send_connector_message` and cron deliveries. The sender comes from what the
+    gateway recorded on sending, by chat and message id, every part of a long answer included. The
+    record is bounded per chat. A reply to anything else, or to a message with no record, is routed
+    as before. The employee is given the text of the message replied to.
+  - The text given with a reply is a hand-over, as when one session messages another. What is kept of a
+    sent message includes the private boards its session handed on when it was sent (spec 013's rule,
+    with its exception for a person's own agent), for every way an employee's message is sent and every
+    part of a long one. The session given the text MUST be marked with those boards before its turn
+    starts. A command quotes nothing, so it marks nothing, and the answer to `/new` carries nothing.
+  - When those boards could not be read as the message was sent, or the mark cannot be recorded, the
+    text MUST be left out. The user's own words are still delivered.
+  - An answer goes to the chat it was asked in, private content included. Nothing holds it back.
+  - A message starting with the bot's own @username is not an address, the whole name compared
+    ignoring case, even where an employee shares it. Every other `@name` at the start is one.
+  - An employee who cannot be reached is answered in the same words as an unknown name. A refused
+    reply names nobody, since its sender typed no name.
+  - A chat's own session records no sender, even where it still carries the employee its connector
+    was once bound to. A record belongs to the bot that sent the message.
+  - An addressed employee's session stays theirs for that chat when `/new` has replaced it or it is
+    duplicated: what it still sends there is recorded and headed as below.
+  - When who a message is for cannot be found out, the chat is told it was not delivered. An album is
+    decided as one, and only refused for this when no part's reply could be looked up.
+  - What an addressed employee's session answers in the chat (turn answers, follow-ups, command
+    answers) MUST start with its display name on a line of its own, on the first message only of an
+    answer sent in several. It is added on sending, so it is in no transcript, escaped for the
+    message's formatting, kept to one line and within the length limit, and left out of the text
+    given with a reply. The main assistant's answers, `send_connector_message` and cron deliveries
+    are not labelled. With the setting off or the connector bound, messages are unchanged.
+
+**Chat apps**
+
+- **FR-048**: In a chat app, a private store MUST be read only in the operator's own one-to-one chat: from the account the
+  connector's `operatorId` names, or WhatsApp's note-to-self chat. `operatorId` is never guessed from `allowFrom` or any
+  other setting, and unset or invalid means no chat of that connector counts. A connector that cannot tell that a message is
+  from a one-to-one chat MUST treat it as shared.
+- **FR-049**: The chats behind a session MUST be kept and MUST travel wherever its people do: spawn, delegation, message,
+  comment, reply, copy and attachment. A session with any chat behind it that is not the operator's own reads no private
+  store, by any route, and files nothing under `personal`. A session that came from a chat app with no chats recorded counts
+  as shared, and the first write into it does not change that. A session an app starts counts as shared from the start,
+  since the gateway cannot prove who called the app. Which chat is the operator's is judged against the config on
+  each request.
+- **FR-050**: Closing reads MUST NOT move writes. Such a session writes where it would have, is told nothing of what that
+  store holds, and is not told the store's name when it is private.
+- **FR-051**: The operator's own one-to-one Telegram chat MUST reach the operator's own personal agents by `@<employee>`
+  and reply (FR-036). Another owner's and a member's agents, a connector's `employee`, and every other chat are refused. A
+  session with a chat behind it that is not the operator's own reaches no personal agent by message, spawn, delegation or
+  comment.
+- **FR-052**: No chat token MUST reach a column an older release copies into the people behind a session.
+- **FR-053**: A session with a chat behind it that is not the operator's own MUST NOT read, list or search a chat that
+  carries a private board whose memory store is in use, nor message it or open its stored files; each is answered as to a
+  session that is no member. It reads itself, and a session it spawned that had a shared chat behind it from its first
+  turn: a fact of when it was made, whatever `operatorId` says since. A one-to-one chat behind it earns no such exception.
+  Boards with no store in use, and private boards' Todos, are read as before. Replies between a parent and its child
+  arrive as before.
+
+**Known limits.** A chat that only quotes an entry, and carries no mark of its board, can still be read. A chat that had
+read something private and then gets a message from a shared chat still has it in its conversation. What the gateway starts
+by itself has no chat behind it: the session of a Todo or cron job an agent set up in a shared chat, and of a board hook
+or a board walk, which can run at once.
 
 **Memory page**
 

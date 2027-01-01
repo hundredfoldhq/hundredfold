@@ -78,8 +78,9 @@ export function deliveryRefusal(delivery: SessionDelivery, session: Pick<Session
  * and goes back whoever the child has had behind it since.
  */
 function deliveryReachRefusal(delivery: SessionDelivery, session: Pick<Session, "id" | "employee">): string | undefined {
-  const tokens = delivery.payload.behind;
-  if (delivery.sourceKind === "session" || tokens === undefined || tokens.length === 0) return undefined;
+  const people = delivery.payload.behind;
+  if (delivery.sourceKind === "session" || people === undefined || people.length === 0) return undefined;
+  const tokens = [...people, ...(delivery.payload.chats ?? [])];
   const refused = reachRefusalFor(initDb(), session.employee, { kind: "behind", tokens });
   return refused?.message;
 }

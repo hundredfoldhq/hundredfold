@@ -1,4 +1,4 @@
-import { UNKNOWN_BEHIND } from "../../calendar/privacy/session-people.js";
+import { APP_BEHIND } from "../../calendar/privacy/session-people.js";
 import type { Session } from "../../shared/types.js";
 import { HostVerbError } from "./errors.js";
 import { requireHostGateway } from "./gateway-link.js";
@@ -26,8 +26,9 @@ export function sessionVerbs(owner: HostOwner): HostSessions {
         engine: request.engine,
         model: request.model,
         provenance: { source: "app", sourceRef: provenanceRef(owner) },
-        // An app is not a person the gateway can name: what it starts counts as somebody else once the operator is confirmed.
-        behind: UNKNOWN_BEHIND,
+        // An app is not a person the gateway can name: what it starts counts as somebody else once the operator is confirmed,
+        // and reads no private memory.
+        behind: APP_BEHIND,
       });
       if (!outcome.ok) {
         throw new HostVerbError(

@@ -17,6 +17,7 @@ import { recallEntries, type RecallInput, type RecallResult } from "./recall.js"
 import { forgetDeletedWords } from "./search-index.js";
 import { reindexStore } from "./reindex.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
+import { closeSuggestion, raiseSuggestion, type Raise } from "./suggestions.js";
 import { checkKind, checkText, MAX_TEXT_LENGTH, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 export { checkText, MAX_TEXT_LENGTH };
@@ -37,6 +38,8 @@ export interface WriteInput {
   by: Actor;
   /** The rule that chose the store, for Activity. */
   rule?: string;
+  /** A write into a private store by a session that may not read it, or does not carry its mark (FR-014). */
+  deposit?: boolean;
 }
 
 /** A change to one entry, by id. */
@@ -50,13 +53,33 @@ export interface ChangeInput {
 
 /** An edit or an archive. A pinned entry is refused both unless `allowPinned` is passed. */
 export type PinGuardedInput = ChangeInput & {
-  /** Only people pin (plan M12), so a caller passes this for a person and for nobody else. */
+  /** Only a person changes a pinned entry (plan M12), so a caller passes this for a person and for nobody else. */
   allowPinned?: boolean;
 };
 
 export type EditInput = PinGuardedInput & { text?: string; kind?: EntryKind };
 export type MoveInput = ChangeInput & { to: StoreId };
 export type PinInput = Omit<ChangeInput, "version"> & { pinned: boolean };
+
+/** Some of a bulk move: each entry as `move` would take it, in one transaction. */
+export interface MoveManyInput {
+  stores: readonly StoreId[];
+  ids: readonly string[];
+  to: StoreId;
+  by: Actor;
+}
+
+/** What somebody decided about an open suggestion, and what that does to its entry. */
+export interface SettleInput {
+  id: string;
+  state: "accepted" | "changed" | "rejected";
+  by: Actor;
+  /** Nothing when rejected. */
+  act?: { stores: readonly StoreId[]; entryId: string } & ({ to: StoreId } | { archive: true });
+}
+
+/** The stores a change to several entries touched, for the caller to announce once it is all done. */
+export type TouchedStores = readonly StoreId[];
 
 export interface MemoryService {
   write(input: WriteInput): MemoryEntry;
@@ -71,7 +94,13 @@ export interface MemoryService {
   restore(input: ChangeInput): MemoryEntry;
   /** Both the entry's store and `to` must be among `stores`. */
   move(input: MoveInput): MemoryEntry;
-  /** Only people pin, so a caller calls this for a person alone. The entry must be live. */
+  /** Announces nothing: the caller says which stores changed once it has made every move. */
+  moveMany(input: MoveManyInput): TouchedStores;
+  /** Null when the suggestion is no longer open. Announces nothing, as `moveMany`. */
+  settle(input: SettleInput): TouchedStores | null;
+  /** File a suggestion, or answer the id of the same one already filed. */
+  suggest(input: Raise): string;
+  /** A caller asks who may pin first (`request-access.ts`). The entry must be live. */
   pin(input: PinInput): MemoryEntry;
   /** Delete an archived entry for good: its text leaves the entry, its history and the word index. */
   remove(input: ChangeInput): void;
@@ -138,10 +167,11 @@ function write(context: Context, input: WriteInput): MemoryEntry {
   db.prepare(
     `INSERT INTO memory_entries (id, store, text, kind, writer_kind, writer, session_id, todo_id, deposited, created_at,
        updated_at, version, strength_base, strength_at, recall_count, index_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, 1, ?, 0, 'pending')`,
-  ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null, at, at, at);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 0, 'pending')`,
+  ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null,
+    input.deposit ? 1 : 0, at, at, at);
   queuePut(db, id, now);
-  log(context, { action: "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
+  log(context, { action: input.deposit ? "deposit" : "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
   context.changed.push(["created", id, input.store]);
   return read(context, input.stores, id);
 }
@@ -207,6 +237,16 @@ function reindexMoved({ db, now }: Context, row: EntryRow): void {
   }
 }
 
+/**
+ * A pin comes off a live entry, which starts again at full strength: one that was pinned for long would otherwise be
+ * faded by the next sweep. No words change, so the version does not. The line is filed under the store it was pinned in.
+ */
+function takePinOff({ db, now }: Context, row: EntryRow, by: Actor): void {
+  db.prepare("UPDATE memory_entries SET pinned_at = NULL, pinned_by = NULL, strength_base = 1, strength_at = ? WHERE id = ?")
+    .run(now.toISOString(), row.id);
+  recordActivity(db, { action: "unpin", entryId: row.id, store: row.store, by }, now);
+}
+
 function move(context: Context, input: MoveInput): MemoryEntry {
   const { db, now } = context;
   const row = reachableAt(context, input);
@@ -216,6 +256,8 @@ function move(context: Context, input: MoveInput): MemoryEntry {
   ensureStore(db, input.to, now);
   db.prepare("UPDATE memory_entries SET store = ?, moved_from = coalesce(moved_from, store), updated_at = ?, version = version + 1 WHERE id = ?")
     .run(input.to, now.toISOString(), row.id);
+  // A pin is a decision about one store's sessions, so it does not travel.
+  if (row.pinned_at !== null) takePinOff(context, row, input.by);
   reindexMoved(context, row);
   // A line for each side, so that each side's readers see the move and neither is told of a store it cannot read.
   log(context, { action: "move", entryId: row.id, store: row.store, target: input.to, by: input.by, detail: { direction: "out" } });
@@ -225,15 +267,18 @@ function move(context: Context, input: MoveInput): MemoryEntry {
   return read(context, input.stores, row.id);
 }
 
-/** A pin leaves strength and version as they are: it changes no words, and a pinned entry is simply never faded. */
+/** A pin changes no words and so no version, and a pinned entry is simply never faded. */
 function pin(context: Context, input: PinInput): MemoryEntry {
   const { db, now } = context;
   const row = reachable(db, input.stores, input.id);
   if ((row.pinned_at !== null) === input.pinned) return toEntry(row, input.stores, now);
-  db.prepare("UPDATE memory_entries SET pinned_at = ?, pinned_by = ? WHERE id = ?")
-    .run(input.pinned ? now.toISOString() : null, input.pinned ? (input.by.id ?? input.by.kind) : null, row.id);
-  const action = input.pinned ? "pin" : "unpin";
-  log(context, { action, entryId: row.id, store: row.store, by: input.by });
+  if (input.pinned) {
+    db.prepare("UPDATE memory_entries SET pinned_at = ?, pinned_by = ? WHERE id = ?")
+      .run(now.toISOString(), input.by.id ?? input.by.kind, row.id);
+    log(context, { action: "pin", entryId: row.id, store: row.store, by: input.by });
+  } else {
+    takePinOff(context, row, input.by);
+  }
   context.changed.push([input.pinned ? "pinned" : "unpinned", row.id, row.store]);
   return read(context, input.stores, row.id);
 }
@@ -251,20 +296,44 @@ function remove(context: Context, input: ChangeInput): void {
   forgetDeletedWords(db);
   db.prepare("UPDATE memory_activity SET detail = json_remove(detail, '$.before', '$.after') WHERE entry_id = ? AND detail IS NOT NULL")
     .run(row.id);
-  // Suggestions about the entry, or that name it as their target, are cleared here once there are any (phase 4).
   log(context, { action: "delete", entryId: row.id, store: row.store, by: input.by });
   context.changed.push(["deleted", row.id, row.store]);
 }
 
+function moveEach(context: Context, input: MoveManyInput): void {
+  for (const id of input.ids) {
+    const row = reachable(context.db, input.stores, id);
+    move(context, { stores: input.stores, id, version: row.version, to: input.to, by: input.by });
+  }
+}
+
+/** False when somebody else got there first. The decision is taken before the change, which makes the others stale. */
+function settle(context: Context, input: SettleInput): boolean {
+  const { db, now } = context;
+  if (!closeSuggestion(db, { id: input.id, state: input.state, by: input.by.id }, now)) return false;
+  const { act } = input;
+  if (!act) return true;
+  const { version } = reachable(db, act.stores, act.entryId);
+  const change = { stores: act.stores, id: act.entryId, version, by: input.by };
+  if ("to" in act) move(context, { ...change, to: act.to });
+  else archive(context, { ...change, allowPinned: true });
+  return true;
+}
+
 export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
   const now = deps.now ?? (() => new Date());
-  const inTransaction = <Input, Answer>(run: (context: Context, input: Input) => Answer) => (input: Input): Answer => {
+  const committed = <Input, Answer>(run: (context: Context, input: Input) => Answer) => (input: Input) => {
     const db = initDb();
     const changed: Context["changed"] = [];
     const answer = db.transaction(() => run({ db, now: now(), changed }, input)).immediate();
+    return { answer, changed };
+  };
+  const inTransaction = <Input, Answer>(run: (context: Context, input: Input) => Answer) => (input: Input): Answer => {
+    const { answer, changed } = committed(run)(input);
     for (const change of changed) announce(...change);
     return answer;
   };
+  const touched = (changed: Context["changed"]): TouchedStores => [...new Set(changed.map(([, , store]) => store))];
   return {
     write: inTransaction(write),
     get: ({ stores, id }) => toEntry(reachable(initDb(), stores, id), stores, now()),
@@ -274,6 +343,12 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
     archive: inTransaction(archive),
     restore: inTransaction(restore),
     move: inTransaction(move),
+    moveMany: (input) => touched(committed(moveEach)(input).changed),
+    settle: (input) => {
+      const { answer, changed } = committed(settle)(input);
+      return answer ? touched(changed) : null;
+    },
+    suggest: (input) => raiseSuggestion(initDb(), input, now()),
     pin: inTransaction(pin),
     remove: inTransaction(remove),
     search: (input) => searchIndex(initDb(), deps.backend(), input),

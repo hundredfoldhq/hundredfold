@@ -1,4 +1,6 @@
-import { personalEmployeeJobRefusal } from "../calendar/privacy/personal-employees.js";
+import { isOperatorsOwnChat } from "../calendar/privacy/chat-access.js";
+import { isOperatorsOwnEmployee, personalEmployeeJobRefusal } from "../calendar/privacy/personal-employees.js";
+import { chatToken } from "../calendar/privacy/session-chats.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { Connector, IncomingMessage } from "../shared/types.js";
@@ -20,12 +22,23 @@ export function refuseScopedConnectorSession(msg: IncomingMessage, employee: str
 }
 
 /**
- * A personal employee is started by its person's own routes, and a connector message or a cron fire is none of them: the
- * sender is told why and no session is made, whatever the source. Judged live, before any session is found or created.
+ * The one way a chat app reaches a person's own agent: the operator naming one of their own from their one-to-one Telegram
+ * chat. Another owner's and a member's are out of reach there as everywhere.
  */
-export function refusePersonalEmployeeSession(msg: IncomingMessage, employee: string | undefined, connector: Connector): boolean {
+export function operatorReachesOwnAgent(msg: IncomingMessage, employee: string): boolean {
+  return msg.source === "telegram" && !!msg.directSender
+    && isOperatorsOwnEmployee(initDb(), employee) && isOperatorsOwnChat(chatToken(msg.connector, msg.directSender));
+}
+
+/**
+ * A personal employee is started by its person's own routes, and a connector message or a cron fire is none of them: the
+ * sender is told why and no session is made, whatever the source. The one exception is `addressed`, a message that named
+ * the agent, where the sender is the operator in their own chat; a connector bound to one gets none. Judged live, before
+ * any session is found or created.
+ */
+export function refusePersonalEmployeeSession(msg: IncomingMessage, employee: string | undefined, connector: Connector, addressed = false): boolean {
   const reason = personalEmployeeJobRefusal(initDb(), employee);
-  if (!reason) return false;
+  if (!reason || (addressed && operatorReachesOwnAgent(msg, employee!))) return false;
   logger.warn(`Refused a ${msg.source} session for ${employee}: ${reason}`);
   void Promise.resolve(connector.sendMessage(connector.reconstructTarget(msg.replyContext), reason)).catch(() => undefined);
   return true;
