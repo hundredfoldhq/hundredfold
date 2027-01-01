@@ -46,6 +46,8 @@ describe("where in a note the words are", () => {
     expect(matcher("\u2764\ufe0f")).toBeUndefined()
     expect(matcher("ΟΔΟΣ")!("οδος")).toBe(true)
     expect(matcher("\u4f1a\u8bae")!("\u660e\u5929\u7684\u4f1a\u8bae")).toBe(true)
+    // Of a very long one, the start is looked for, as the gateway does.
+    expect(matcher(`${"\u8bae".repeat(40)}\u4f1a`)!("\u8bae".repeat(32))).toBe(true)
   })
 
   it("names the blocks with a word in reading order, table cells and shapes with words among them", () => {

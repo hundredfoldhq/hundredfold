@@ -40,6 +40,8 @@ const LETTERS = "[\\p{L}\\p{N}\\p{Co}]"
 const UNSPACED = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u
 /** As many runs of letters as one search looks for. */
 const PARTS_MAX = 32
+/** As many letters as are looked for of a word that starts in a script written with no spaces. */
+const UNSPACED_MAX = 32
 
 /** Whether any of the words starts a word of a text. Undefined where none of them is a word. */
 export function matcher(words: string): ((text: string) => boolean) | undefined {
@@ -50,8 +52,11 @@ export function matcher(words: string): ((text: string) => boolean) | undefined 
     if (!parts) continue
     count += parts.length
     if (count > PARTS_MAX) break
-    const start = UNSPACED.test(parts[0]!) ? "" : `(?<!${LETTERS})`
-    patterns.push(`${start}${parts.map(escaped).join("[^\\p{L}\\p{N}\\p{Co}]+")}`)
+    const unspaced = UNSPACED.test(parts[0]!)
+    const long = unspaced && [...parts[0]!].length > UNSPACED_MAX
+    const looked = long ? [[...parts[0]!].slice(0, UNSPACED_MAX).join("")] : parts
+    const start = unspaced ? "" : `(?<!${LETTERS})`
+    patterns.push(`${start}${looked.map(escaped).join("[^\\p{L}\\p{N}\\p{Co}]+")}`)
   }
   if (!patterns.length) return undefined
   const any = new RegExp(patterns.join("|"), "u")
