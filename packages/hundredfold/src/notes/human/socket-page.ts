@@ -171,11 +171,16 @@ export class NotePage implements Present {
     void this.askWhatPageHas()
   }
 
-  /** What is still waiting for them to put somewhere. */
+  /**
+   * All that is still waiting for them to put somewhere: a page takes this for the whole of it. Under every name of
+   * theirs, as dismissing is, since somebody's words from before they had an account are stored under the operator's.
+   */
   private handWaiting(): void {
-    const since = historyFrom(this.gateway.db(), this.asker.slots() ?? [], this.noteId)
+    const slots = this.asker.slots() ?? []
+    const since = historyFrom(this.gateway.db(), slots, this.noteId)
     if (since === undefined) return
-    this.handBack(this.note!.unplaced(this.by, () => !("close" in this.standing()), since) ?? [])
+    const may = (): boolean => !("close" in this.standing())
+    this.handBack(slots.flatMap((person) => this.note!.unplaced({ person }, may, since) ?? []))
   }
 
   private async askWhatPageHas(): Promise<void> {

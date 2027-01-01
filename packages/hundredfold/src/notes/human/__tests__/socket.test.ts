@@ -588,6 +588,20 @@ describe("words that arrive for a place somebody removed", () => {
     expect(theirs.bytes()).not.toContain("waits-to-be-put-somewhere")
   })
 
+  it("are all told at an opening, those stored before their person had an account among them", async () => {
+    const { page, typed, note } = await late("typed-with-the-account")
+    page.send(typed)
+    await page.saved(1)
+    w.db.prepare(`INSERT INTO human_note_unplaced (id, note_id, person, block, text, typist_known, at)
+      VALUES ('from-before', ?, '@operator', NULL, 'typed-before-it', 1, '2000-01-01T00:00:00.000Z')`).run(note)
+    const again = await w.open(w.op, note)
+    const listed = again.notices("unplaced").flatMap((each) => each.items.map((item) => item.text))
+    expect(listed.sort()).toEqual(["typed-before-it", "typed-with-the-account"])
+    // Nobody else holds that name.
+    expect((await w.open(w.mo, note)).notices("unplaced")).toEqual([])
+    expect((await w.open(w.eve, await w.make(w.eve))).notices("unplaced")).toEqual([])
+  })
+
   it("are not told again across a break in access, where nothing says who typed them", async () => {
     const { page, typed, note } = await late("who-typed-this", w.mo)
     page.send(typed)
