@@ -183,5 +183,5 @@ export const stopKey = (agent: string): string => (agent === UNNAMED ? UNNAMED_S
 /** A stop for a chat with no name holds every such chat, so it says so. */
 export const stopWords = (stop: string, named: (agent: string) => string): { stop: string; letBack: string; stopped: string } =>
   stop === UNNAMED_STOP
-    ? { stop: "Stop agents without a name in this note", letBack: "Let agents without a name in this note back", stopped: "Agents without a name, and any they start, are stopped in this note." }
+    ? { stop: "Stop unnamed agents", letBack: "Let unnamed agents back", stopped: "Agents without a name, and any they start, are stopped in this note." }
     : { stop: `Stop ${named(stop)}`, letBack: `Let ${named(stop)} back`, stopped: "It, and any agent it starts, is stopped in this note." }

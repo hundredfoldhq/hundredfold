@@ -338,7 +338,7 @@ test('an editor who is not the owner stops agents without a name, and no named o
 
   await asEditor()
   const unnamed = tabOf(page).getByRole('region', { name: 'Changes by An agent' })
-  await unnamed.getByRole('button', { name: 'Stop agents without a name in this note' }).click()
+  await unnamed.getByRole('button', { name: 'Stop unnamed agents' }).click()
   await expect(unnamed).toContainText('Agents without a name, and any they start, are stopped in this note.')
   await shot(page, 'changes-unnamed')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -352,8 +352,8 @@ test('an editor who is not the owner stops agents without a name, and no named o
 
   await asEditor()
   await tabOf(page).getByRole('button', { name: 'More' }).click()
-  await expect(page.getByRole('menuitem')).toHaveText(['Show as canvas', 'Let agents without a name in this note back'])
-  await page.getByRole('menuitem', { name: 'Let agents without a name in this note back' }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Show as canvas', 'Let unnamed agents back'])
+  await page.getByRole('menuitem', { name: 'Let unnamed agents back' }).click()
   await expect(unnamed).not.toContainText('stopped')
   ownAgain(id)
   expect(await save('unnamed', 'Back again.')).toBe(false)
