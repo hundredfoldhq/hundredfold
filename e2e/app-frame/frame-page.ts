@@ -70,7 +70,7 @@ interface Served {
   at?: string
   /** How long the script of the frames takes to come, which may change. */
   script?: { takes: number }
-  /** By a server, and not by the browser's own tools: WebKit then has two frames share a load, as it does with a gateway. */
+  /** By a server, and not by the browser's own tools. */
   really?: boolean
 }
 

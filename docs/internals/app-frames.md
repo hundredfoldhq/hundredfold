@@ -61,9 +61,8 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
   else. The dashboard's own page has no such policy, because an app in a tab of its own may show other sites.
 - Only the document the dashboard put there is given the app. `page-watch.ts` hides the frame when that page goes, and takes it down
   if the page is not back in 2 seconds. A new frame has 10 seconds to have it, and so does one whose block was moved, which loads all of
-  it again. One that has loaded and does not say it is ready is put in again: WebKit gives two frames one load of the script, and
-  drops it for both when either goes. What keeps other sites out is the holder's policy. The watch comes after it and is not enough
-  alone.
+  it again. One that has loaded and does not say it is ready is put in again, twice at most. What keeps other sites out is the holder's
+  policy, and the watch comes after it.
 - An app whose block was moved is no longer in use, until the person presses in it again.
 - The holder is as light or as dark as the dashboard, so what is behind an app shows through it.
 - The web build, the npm package and `pnpm dev` have the page, which is the same one in each. The service worker leaves it alone.
