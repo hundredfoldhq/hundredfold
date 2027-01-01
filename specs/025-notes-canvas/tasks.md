@@ -190,6 +190,8 @@ Nothing shows a note until this stage is reviewed.
       the note page"): the list item that lost its text, words being typed with an input method, table words in copied
       plain text, Undo and Redo as buttons and `pnpm dev`. The page offers back what the editor's `onUnplaced` hands it:
       a word that was being typed when its block was removed or turned into another, or the note locked.
+      Still owed: an undo that takes away a block just made (Enter, then undo) leaves no caret until a click. The editor
+      keeps no caret with its undo steps, so the page would keep one for each.
       After a refused update (too large, a bad id; not `busy`) the page reloads before it writes again, since nothing later
       of the old one is taken. What the gateway never confirmed is offered to copy. A note that can take no new writer (4429) is
       still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).
