@@ -14,6 +14,8 @@ import type { Unplaced, Watched } from "./live-types.js"
 /** What is left of a report: its row is to have this text, or to go if there is none. */
 export interface Retracted {
   id: string
+  /** Whose report it is. */
+  person: string
   text: string
   units: Span[]
 }
@@ -70,7 +72,7 @@ export class Reported {
       if (text === report.text) return []
       if (text) this.reports.set(id, { ...report, units, text })
       else this.reports.delete(id)
-      return [{ id, text, units }]
+      return [{ id, person: report.person, text, units }]
     })
   }
 }

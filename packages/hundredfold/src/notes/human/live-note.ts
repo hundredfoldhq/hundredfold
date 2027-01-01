@@ -15,7 +15,7 @@ import { addVersion, endChange, endStale, newId, reportsOf, storedVersion, trace
 import { GUARD, type Guard } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
 import type { Applied, Arrival, Author, Listener, Refusal, Unplaced, WriteKind } from "./live-types.js"
-import { Reported } from "./live-reported.js"
+import { Reported, type Retracted } from "./live-reported.js"
 import { Unwritten, type Rows } from "./live-unwritten.js"
 import { Waiting, type Held } from "./live-waiting.js"
 import { OpenChanges } from "./open-changes.js"
@@ -673,6 +673,7 @@ export class Note {
     let change = ""
     const result = await this.send<"apply">(() => ({
       kind: "apply", update, by, change: (change = this.open.idFor(by)), oneAction: how.oneAction ?? false,
+      returning: how.returning ?? false,
       watch: this.reported.watched(nameOf(by)),
       room: this.room(person, how.from), heavy: this.loadMs > NEAR_LOAD_MS, words,
     }), person)
@@ -711,18 +712,26 @@ export class Note {
     let unplaced = result.unplaced.map((item) => ({ ...item, id: newId() }))
     const retracted = this.reported.retract(nameOf(by), result.removed, result.found)
     this.reported.add(unplaced, nameOf)
+    // Of letters that go by a write that may yet not be committed.
+    const onceWritten = result.late.flatMap((part) => part.then ?? []).map((item) => ({ ...item, id: newId() }))
     const before = this.stateVector
-    if (!result.made.length && !late.length && !history.length && !unplaced.length && !retracted.length) {
+    const rows = { history, unplaced: [...unplaced, ...onceWritten], retracted }
+    if (!result.made.length && !late.length && !history.length && !rows.unplaced.length && !retracted.length) {
       this.owed = true
       this.seen(result, this.seq)
       this.scheduleWrite()
-    } else if (!this.keep(result, late, { by, from }, { history, unplaced, retracted })) {
-      await this.withdraw(late.length, by, before, result.plain)
+    } else if (!this.keep(result, late, { by, from }, rows)) {
+      await this.withdraw(late.length, by, before, result.plain, onceWritten.map(({ id }) => id))
       const lost = result.late.flatMap((part) => part.otherwise ?? []).map((item) => ({ ...item, id: newId() }))
       if (lost.length) this.accept([], undefined, undefined, { unplaced: lost })
       if (lost.length) this.scheduleWrite()
       unplaced = [...unplaced, ...lost]
+    } else {
+      this.reported.add(onceWritten, nameOf)
+      unplaced = [...unplaced, ...onceWritten]
     }
+    // Before the sender is answered, and so before they are told that the update is saved.
+    this.tellPlaced(retracted)
     this.tellUnplaced(unplaced)
     this.treeSeen()
     return { seq: this.seq }
@@ -779,7 +788,10 @@ export class Note {
    * Takes out what was written for late words, which the database would not have. The update stays, to be written, and
    * the document is loaded again without the rest.
    */
-  private async withdraw(parts: number, by: Author, before: Uint8Array, plain: Kept | null | undefined): Promise<void> {
+  private async withdraw(
+    parts: number, by: Author, before: Uint8Array, plain: Kept | null | undefined, unsaid: string[],
+  ): Promise<void> {
+    this.unwritten.unsay(unsaid)
     if (this.unwritten.trim(parts, nameOf(by), plain)) this.seq--
     this.drop()
     try {
@@ -892,6 +904,14 @@ export class Note {
         result = this.refuse(how.from, error)
       }
       if (!("waiting" in result)) this.safely("A caller told of an update that waited", () => how.applied?.(result))
+    }
+  }
+
+  /** Each to whoever the words were reported to, and to nobody else. */
+  protected tellPlaced(items: readonly Retracted[]): void {
+    for (const [listener, who] of this.listeners) {
+      const theirs = who ? items.filter(({ person }) => person === nameOf(who)).map(({ id, text }) => ({ id, text })) : []
+      if (theirs.length) this.safely("A listener", () => listener.placed?.(theirs))
     }
   }
 

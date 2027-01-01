@@ -65,6 +65,7 @@ export type ToHelper = { note: string } & (
     /** The change still being typed that it is part of. */
     change: string
     oneAction: boolean
+    returning?: boolean
     /**
      * Characters reported as put nowhere: asked are which of them this update names as deleted, and which the note has
      * by now under another id.
@@ -117,6 +118,8 @@ export interface Part {
   made: Uint8Array[]
   /** What is reported in its place if it cannot be committed. */
   otherwise?: Unplaced[]
+  /** What is reported once it is committed. */
+  then?: Unplaced[]
   /** Its record, if it is kept out of the history and has one of its own. */
   history?: Kept
 }

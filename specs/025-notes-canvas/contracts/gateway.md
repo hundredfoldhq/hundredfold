@@ -109,6 +109,10 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 - **Words with no place**: told in `unplaced` before the `saved` that covers the update they came in. The page offers
   nothing of a saved update by itself, so that no word is offered twice. The exception is a caption or a name, which
   `unplaced` does not carry: the page offers one the note does not hold when its `saved` arrives.
+- **Words that found a place**: some or all of an `unplaced` item can turn out to be in the note, as where its typist's
+  own split was on its way, or an undo brings it back. Their open pages are told in `placed`, by the item's id, what is
+  still unplaced of it, and "" where that is nothing. The `unplaced` items sent on connecting are all that the gateway
+  holds for the person: a page drops the others it was handed, and keeps those it made itself.
 - **Who is here**: no awareness goes over. The gateway knows who is connected, and sends the whole list when the page opens
   and at each change. An agent's save shows there with the agent's name and the blocks it touched, for 6 seconds. The marks
   in the note come from the change itself.

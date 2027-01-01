@@ -155,7 +155,8 @@ words the change took out without its writer having seen them, which an undo fol
 and a record that names any keeps no `before`. Three more are read by late words alone, and an undo does not follow them:
 `moved`, for each action what it took out and wrote again, where the record itself has no copy; `same`, late
 characters that were not written because the note had them under the id named; and `forwarded`, the ids the gateway wrote
-for late words. Where the typing or erasing is what arrived late, what carries it over is
+for late words. `twins` are kept for erasures to come: each time the gateway took a second copy of a word out, the ids it
+took and the ids that stayed, with when. Where the typing or erasing is what arrived late, what carries it over is
 part of the sender's change: it is in that record, its copies with the change's own, and is shown and undone with it.
 Where the replacement arrived late, the write that puts the words it took out unseen in place is kept out of the
 history, as a repair is, and cannot be undone; words the same change had itself put there are part of it. A record that holds only these is kept, not shown in the
@@ -177,7 +178,14 @@ The gateway takes a word out of the note for one of two reasons. It is the other
 can be seen in the note once all else is written, and is the same there. Or somebody erased it without having seen where it had
 gone. An action says that by itself, and a letter erased so is an erasure like any other. A page's answer to a sync names all
 that was ever deleted, so there it counts only where nothing the page had heard of explains it, and the letter is offered to
-whoever typed it, unless the same answer brings its words again. A page that connects again with nothing of its own changes
+whoever typed it, unless the same answer brings its words again. A word that answer brings is taken for moved only if it
+brings all of it, or a stretch of two letters or more of it, whatever else it brings: nothing less takes letters out of
+what is offered.
+
+Somebody who saw a word twice may erase one copy after the gateway has taken out the other, and so lose both without being
+told. An erasure that leaves nothing of what stayed of such a pair, or of a copy of it, is offered to its typist too: where
+it comes with what a page had on connecting, or within 5 seconds of the gateway taking the other copy out. A page that
+connects again with nothing of its own changes
 nothing, whenever it last heard of the note, and neither does one that sends again what the note has. At the end each word that
 came or was taken out unseen is in the note, about to be written, or offered.
 

@@ -350,6 +350,30 @@ export class Places {
     return this.ours
   }
 
+  /** The characters that stayed where the gateway took the second copy of them out, at `since` or later. */
+  keptOfTwo(since: number): IdRanges {
+    const kept = new IdRanges()
+    const twins = this.records().flatMap(({ record }) => record.twins ?? [])
+    for (const { pairs } of twins.filter(({ at }) => at >= since)) {
+      for (const [, , client, clock, length] of pairs) kept.add([client, clock], length)
+    }
+    return kept
+  }
+
+  /** Whether `id`, or one it was copied from, is among `ids`. No, once there has been too much to look up. */
+  isFrom(ids: IdRanges, id: UnitId): boolean {
+    this.indexLinks()
+    const seen = new Set<string>()
+    for (const next = [id]; next.length && this.lookUps >= 0; this.lookUps--) {
+      const one = next.pop()!
+      if (ids.has(one)) return true
+      if (seen.has(unitKey(one))) continue
+      seen.add(unitKey(one))
+      for (const { value: { from }, offset } of this.sources!.find(one)) next.push([from[0], from[1] + offset])
+    }
+    return false
+  }
+
   /** From now on these are known to be the same characters. */
   link(copies: readonly Copy[]): void {
     this.indexLinks()

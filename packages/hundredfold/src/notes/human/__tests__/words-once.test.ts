@@ -8,12 +8,13 @@
  * HUNDREDFOLD_NOTES_WORDS_SEED where they start.
  */
 import * as Y from "yjs"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { FROM_THE_START } from "../access.js"
 import { FORWARD_LIMITS } from "../forward-places.js"
+import { TWICE_MS } from "../forward.js"
 import { Reported } from "../live-reported.js"
-import type { Author, LiveNote, LiveNotes, Unplaced } from "../live-types.js"
+import type { Author, LiveNote, LiveNotes, Placed, Unplaced } from "../live-types.js"
 import { testNotes, writing } from "./in-process.js"
 import { addNoteRow, blocks, diff, loaded, Page, stateVector, textOf, writeStart, yes } from "./live-world.js"
 import { faultsOf, playRound, put, takeAway, wordsFrom, type Mode, type Words } from "./two-typists.js"
@@ -425,10 +426,10 @@ describe("a page that has seen everything and only connects again", () => {
   }
 
   it.each([
-    ["erased a letter beside one it put elsewhere", typedBeside, split("two", 4, "new"), ["f"]],
+    ["erased a letter beside one it put elsewhere", typedBeside, split("two", 4, "new"), ["fg"]],
     ["typed within what it then split off", splitAfter, split("two", 4, "new"), []],
     ["typed within what it then split off, of a list now", splitAfter, turn("two", "list"), []],
-    ["erased a letter beside some it put elsewhere", draggedOut, split("two", 4, "new"), ["f"]],
+    ["erased a letter beside some it put elsewhere", draggedOut, split("two", 4, "new"), ["ef"]],
     ["erased a letter beside some it put elsewhere, of a list now", draggedOut, turn("two", "list"), ["f"]],
   ])("has offered what it erased, and nothing that it brings again itself, where it %s", async (_, mine, others, told) => {
     const { note, ann, ben } = await open("one ", "abcdefgh")
@@ -436,7 +437,8 @@ describe("a page that has seen everything and only connects again", () => {
     ben.make(mine)
     await resend(note, ben, [])
     const all = (await said(note)).map((line) => line.split(": ")[1]).join("")
-    for (const letter of "abcdefgh") expect(all.includes(letter), letter).toBe(!told.includes(letter))
+    // Nothing is lost. A letter that was moved alone can be offered too, with an erased one beside it.
+    for (const letter of "abcdefgh") expect(all.includes(letter) || told.join("").includes(letter), letter).toBe(true)
     expect([offered(note, ANN), offered(note, BEN)]).toEqual([told, []])
     note.release()
   })
@@ -587,6 +589,131 @@ describe("a letter typed beside words another person has moved, and erased again
   })
 })
 
+describe("what is offered of words erased from a copy their eraser had not seen", () => {
+  const erasing = (words: string, typed: string): Edit => (doc) => doc.transact(() => {
+    textOf(doc, "two").delete(textOf(doc, "two").toString().indexOf(words), words.length)
+    textOf(doc, "one").insert(0, typed)
+  })
+
+  it.each([
+    ["is the whole word, though some of its letters are in what was typed", "say hello now", erasing("hello", "hey there "), ["hello"]],
+    ["is nothing of a word that was typed again with more in it", "say hello now", erasing("hello", "helXlo "), []],
+    ["is a whole character, though half of it begins another that was typed", "ab\u{1F600}cd", erasing("\u{1F600}", "\u{1F601}"), ["\u{1F600}"]],
+  ])("%s", async (_, two, mine, told) => {
+    const { note, ann, ben } = await open("one ", two)
+    await ann.send(note, turn("two", "list"))
+    ben.make(mine)
+    await resend(note, ben, [])
+    expect(offered(note, ANN)).toEqual(told)
+    note.release()
+  })
+
+  it("is one of two letters erased alike where one is brought", async () => {
+    const { note, ann, ben } = await open("one ", "axbxc")
+    await ann.send(note, turn("two", "list"))
+    ben.make((doc) => doc.transact(() => {
+      textOf(doc, "two").delete(3, 1)
+      textOf(doc, "two").delete(1, 1)
+      textOf(doc, "one").insert(0, "x")
+    }))
+    await resend(note, ben, [])
+    expect(offered(note, ANN)).toEqual(["x"])
+    note.release()
+  })
+
+  it("is offered once, when the write that takes it out is in the database", async () => {
+    const { note, ann, ben } = await open("one ", "abcd")
+    await ann.send(note, turn("two", "list"))
+    ben.make(erase("two", 1))
+    db.exec("CREATE TRIGGER full BEFORE INSERT ON human_note_updates BEGIN SELECT RAISE(ABORT, 'full'); END")
+    await resend(note, ben, [])
+    db.exec("DROP TRIGGER full")
+    expect(await said(note)).toEqual(["one: one ", "list: abcd"])
+    expect(offered(note, ANN)).toEqual([])
+    await resend(note, ben, [])
+    expect(await said(note)).toEqual(["one: one ", "list: acd"])
+    expect(offered(note, ANN)).toEqual(["b"])
+    note.release()
+  })
+})
+
+/** The gateway writes Ann's late letter into the list, and takes that copy out again when her own move of it arrives. */
+describe("a letter that stood twice and of which the gateway took one copy out", () => {
+  async function onceTwice(): Promise<Two & { cam: Page }> {
+    const two = await open()
+    await two.ben.send(two.note, turn("two", "list"))
+    await two.ann.send(two.note, type("two", 3, "X"))
+    expect(await said(two.note)).toEqual(["one: one ", "list: twoX"])
+    await two.ann.send(two.note, drag("two", 3, 1, "one", 4))
+    expect(await said(two.note)).toEqual(["one: one X", "list: two"])
+    return { ...two, cam: await Page.open(two.note, CAM) }
+  }
+
+  afterEach(() => void vi.useRealTimers())
+
+  const later = (): void => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(Date.now() + 2 * TWICE_MS)
+  }
+
+  it("is offered to its typist when the other is erased just after", async () => {
+    const { note, cam } = await onceTwice()
+    await cam.send(note, erase("one", 4))
+    expect([offered(note, ANN), offered(note, CAM)]).toEqual([["X"], []])
+    note.release()
+  })
+
+  it("is offered too when it has been moved on, and then erased", async () => {
+    const { note, cam } = await onceTwice()
+    await cam.send(note, split("one", 4, "new"))
+    await cam.send(note, erase("new", 0))
+    expect(offered(note, ANN)).toEqual(["X"])
+    note.release()
+  })
+
+  it("is not offered when it is erased later by somebody who has the note open", async () => {
+    const { note, cam } = await onceTwice()
+    later()
+    await cam.send(note, erase("one", 4))
+    expect(offered(note, ANN)).toEqual([])
+    note.release()
+  })
+
+  it("is offered when the erasure comes with a page that was away, however much later", async () => {
+    const { note, cam } = await onceTwice()
+    const [made] = cam.make(erase("one", 4))
+    later()
+    await note.apply(made!, CAM, { oneAction: true, returning: true, from: cam.connection })
+    expect(offered(note, ANN)).toEqual(["X"])
+    note.release()
+  })
+
+  // Ben's join carries the letters to the first paragraph; Ann, who has not seen it, writes hers out and joins them back.
+  it("is offered where the other copy went with an action of a page that had not seen both", async () => {
+    const { note, ann, ben } = await open("12", "abcd")
+    await ann.send(note, split("two", 0, "new"))
+    await ben.send(note, join("two", "one"))
+    expect(await said(note)).toEqual(["one: 12abcd", "new: abcd"])
+    const cam = await Page.open(note, CAM)
+    await ann.send(note, join("new", "two"))
+    expect(await said(note)).toEqual(["one: 12abcd"])
+    // Cam still sees both, and erases the one that has gone: the gateway takes the other for him.
+    await cam.send(note, erase("new", 0))
+    expect(await said(note)).toEqual(["one: 12bcd"])
+    // To one of the two who wrote it, by whose writing the records name, and not to the one who erased it.
+    expect([[...offered(note, ANN), ...offered(note, BEN)], offered(note, CAM)]).toEqual([["a"], []])
+    note.release()
+  })
+
+  it("is not offered for an erasure of another letter, or while one of it is still to be seen", async () => {
+    const { note, cam } = await onceTwice()
+    await cam.send(note, erase("one", 0))
+    await cam.send(note, erase("list", 0))
+    expect(offered(note, ANN)).toEqual([])
+    note.release()
+  })
+})
+
 describe("words reported as put nowhere", () => {
   /** Ben removes the second paragraph, in which Ann has typed what he has not seen. */
   async function reported(): Promise<Two> {
@@ -603,9 +730,13 @@ describe("words reported as put nowhere", () => {
 
   it("are no longer offered once an undo has brought them back", async () => {
     const { note } = await reported()
+    const told: Placed[] = []
+    note.listen({ placed: (items) => void told.push(...items) }, ANN)
+    const [{ id }] = note.unplaced(ANN, yes, FROM_THE_START)!
     expect(await note.undo(removal(note), BEN, yes, FROM_THE_START)).toMatchObject({ changeId: expect.any(String) as string })
     expect(await said(note)).toEqual(["one: one ", "two: two more"])
     expect(offered(note, ANN)).toEqual([])
+    expect(told).toEqual([{ id, text: "" }])
     note.release()
   })
 
@@ -624,9 +755,15 @@ describe("words reported as put nowhere", () => {
 
   it("are no longer offered once their typist's own split puts them in the note", async () => {
     const { note, ann } = await reported()
+    const [anns, bens]: Placed[][] = [[], []]
+    note.listen({ placed: (items) => void anns.push(...items) }, ANN)
+    note.listen({ placed: (items) => void bens.push(...items) }, BEN)
+    const [{ id }] = note.unplaced(ANN, yes, FROM_THE_START)!
     await ann.send(note, split("two", 3, "new"))
     expect(await said(note)).toEqual(["one: one ", "new:  more"])
     expect(offered(note, ANN)).toEqual([])
+    // Their open pages are told, and nobody else's.
+    expect([anns, bens]).toEqual([[{ id, text: "" }], []])
     note.release()
   })
 
@@ -645,9 +782,9 @@ describe("words reported as put nowhere", () => {
   it("stay whoever's they were while some of them are found", () => {
     const reports = new Reported()
     reports.add([{ id: "r", by: ANN, block: null, text: "abcd", units: [[7, 0, 4]] }], (by) => (by as { person: string }).person)
-    expect(reports.retract("user:ben", [], [[7, 0, 2]])).toEqual([{ id: "r", text: "cd", units: [[7, 2, 2]] }])
+    expect(reports.retract("user:ben", [], [[7, 0, 2]])).toEqual([{ id: "r", person: "user:ann", text: "cd", units: [[7, 2, 2]] }])
     expect(reports.retract("user:ben", [[7, 2, 2]])).toEqual([])
-    expect(reports.retract("user:ann", [[7, 2, 2]])).toEqual([{ id: "r", text: "", units: [] }])
+    expect(reports.retract("user:ann", [[7, 2, 2]])).toEqual([{ id: "r", person: "user:ann", text: "", units: [] }])
   })
 
   it("stay as long as the note does not have them, whatever else is done", async () => {

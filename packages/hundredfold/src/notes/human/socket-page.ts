@@ -13,7 +13,7 @@ import {
 } from "../../shared/gateway-events.js"
 import { logger } from "../../shared/logger.js"
 import { historyFrom } from "./access.js"
-import type { Applied, Author, Listener, LiveNote, LiveNotes, Refusal, Unplaced } from "./live-types.js"
+import type { Applied, Author, Listener, LiveNote, LiveNotes, Placed, Refusal, Unplaced } from "./live-types.js"
 import type { Load } from "./socket-load.js"
 import { answerFrame, askFrame, readSync, updateFrame } from "./socket-frames.js"
 import type { Presence, Present } from "./socket-presence.js"
@@ -96,6 +96,8 @@ export class NotePage implements Present {
   private gone = false
   /** Of the document the page was told of at opening. */
   private document = 0
+  /** Until the page has answered the gateway's sync, what it sends is what it had on connecting. */
+  private returning = true
   private readonly receipts = new Receipts()
 
   private readonly listener: Listener = {
@@ -107,6 +109,7 @@ export class NotePage implements Present {
       this.confirm()
     },
     unplaced: (items) => this.handBack(items),
+    placed: (items) => this.withdrawOffers(items),
     gone: () => void this.finish({ close: NOTE_CLOSE.denied }),
     stopped: (why) => void this.finish(ENDS[why]!),
     agentSaved: (agent, blocks) => this.gateway.presence.agent(this.noteId, agent ?? "An agent", blocks),
@@ -201,7 +204,7 @@ export class NotePage implements Present {
     const message = frame?.kind === NOTE_FRAME.sync ? readSync(frame.payload) : undefined
     if (!message) return this.refused("unreadable")
     if (message.asks) return void this.answer(new Uint8Array(message.body))
-    this.take(new Uint8Array(message.body), false)
+    this.take(new Uint8Array(message.body), false, message.answers)
   }
 
   /** The page's sync step 1: what it lacks of the note. */
@@ -213,14 +216,16 @@ export class NotePage implements Present {
     })
   }
 
-  private take(update: Uint8Array, oneAction: boolean): void {
+  private take(update: Uint8Array, oneAction: boolean, answers?: boolean): void {
     if (!this.check()) return
     if (!this.edit) return this.refused("denied")
     const receipt = this.receipts.add()
     const how = {
-      oneAction, from: this.listener, may: () => this.mayEdit(),
+      oneAction, returning: this.returning, from: this.listener, may: () => this.mayEdit(),
       applied: (result: Applied) => this.answered(receipt, result),
     }
+    // The page's answer to the gateway's sync is the last of what it had on connecting.
+    if (answers) this.returning = false
     void this.answering(update.length, async (note) => this.answered(receipt, await note.apply(update, this.by, how)))
   }
 
@@ -286,6 +291,14 @@ export class NotePage implements Present {
     if (!items.length) return
     // Each has the id it is stored under, by which the person dismisses it.
     this.tell({ type: "unplaced", items: items.map(({ id, block, text }) => ({ id: id!, block, text })) })
+  }
+
+  /**
+   * Words handed back that are in the note after all. That they are says something of the note, so only while the reader
+   * may have it: a page that is not told offers them on, which loses nothing.
+   */
+  private withdrawOffers(items: readonly Placed[]): void {
+    if (!("close" in this.standing())) this.tell({ type: "placed", items: [...items] })
   }
 
   here(people: NotePresence[]): void {

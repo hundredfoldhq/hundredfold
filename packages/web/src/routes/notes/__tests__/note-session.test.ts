@@ -38,6 +38,41 @@ describe("a note held open", () => {
     session.close()
   })
 
+  it("offers what is left once some of it is in the note after all, and nothing once all of it is", () => {
+    const { gateway, session, dismiss } = open()
+    gateway.notice({ type: "unplaced", items: [{ id: "1", block: "a", text: "T" }, { id: "2", block: "a", text: "w" }, { id: "3", block: "b", text: "Pegs" }] })
+    gateway.notice({ type: "placed", items: [{ id: "1", text: "" }, { id: "3", text: "gs" }, { id: "9", text: "" }] })
+    gateway.run()
+    expect(session.snapshot.offers.map((offer) => offer.words)).toEqual(["w", "gs"])
+
+    session.dismiss(session.snapshot.offers[0]!.key)
+    expect(dismiss.mock.calls).toEqual([["n1", "2"]])
+    gateway.notice({ type: "placed", items: [{ id: "3", text: "" }] })
+    gateway.run()
+    expect(session.snapshot.offers).toEqual([])
+    session.close()
+  })
+
+  it("takes the gateway's list on connecting again for the whole of what it holds, and keeps its own offers", async () => {
+    const { gateway, session, type } = open()
+    gateway.refuses = { type: "refused", why: "large" }
+    type("x")
+    gateway.run()
+    await vi.advanceTimersByTimeAsync(0)
+    gateway.run()
+    gateway.notice({ type: "unplaced", items: [{ id: "1", block: "a", text: "gone" }, { id: "2", block: "b", text: "Pegs" }] })
+    gateway.run()
+    const kept = session.snapshot.offers.at(-1)!.key
+    // Dismissed elsewhere, and placed, while this page was away.
+    gateway.unplaced.push({ id: "2", block: "b", text: "Peg" })
+    gateway.drop()
+    await vi.advanceTimersByTimeAsync(1000)
+    gateway.run()
+    expect(session.snapshot.offers.map((offer) => offer.words)).toEqual(["x", "Peg"])
+    expect(session.snapshot.offers.at(-1)!.key).toBe(kept)
+    session.close()
+  })
+
   it("does not run together words handed back whole, though typed in one block", () => {
     const { gateway, session } = open()
     gateway.notice({ type: "unplaced", items: [{ id: "1", block: "a", text: "apples" }, { id: "2", block: "a", text: "Tomorrow" }] })
