@@ -107,7 +107,7 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "gateway/held/chats.ts givenWords → recordNoteMarks": [1, "M: takes the mark of a chat it reads"],
   "gateway/held/chats.ts listChats → givenWords": [1, "M: takes the mark of a chat it reads"],
   "gateway/held/chats.ts readChat → givenWords": [1, "M: takes the mark of a chat it reads"],
-  "gateway/held/chats.ts startChat → inheritNoteMarks": [1, "M: hands its marks to the chat it starts"],
+  "gateway/held/chats.ts startChat → inheritMarks": [1, "M: hands its marks to the chat it starts"],
   "gateway/private-mark-recorder.ts record → inheritMarks": [1, "B: what a marked session sends on"],
   "gateway/private-mark-recorder.ts record → recordNamed": [1, "R: a marked chat out of an agent's"],
   "gateway/private-mark-recorder.ts recordNamed → recordNoteMarks": [1, "R: it takes the mark"],
