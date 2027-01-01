@@ -279,11 +279,13 @@ function openedToDepartments(db: DatabaseType, departments: readonly string[], n
     && db.prepare("SELECT 1 FROM human_note_departments WHERE note_id = ? AND department = ?").get(note.id, department) !== undefined);
 }
 
-/** A locked note (FR-009), or one somebody stopped the agent in (FR-021), is read and not changed. */
-function readOnly(db: DatabaseType, chat: Chat, note: Note): boolean {
-  return note.locked || db.prepare("SELECT 1 FROM human_note_stops WHERE note_id = ? AND employee IN (SELECT value FROM json_each(?))")
+/** Somebody stopped this agent, or one it comes from, in this note (FR-021). */
+const stoppedIn = (db: DatabaseType, chat: Chat, note: Note): boolean =>
+  db.prepare("SELECT 1 FROM human_note_stops WHERE note_id = ? AND employee IN (SELECT value FROM json_each(?))")
     .get(note.id, JSON.stringify(chat.employees)) !== undefined;
-}
+
+/** A locked note (FR-009), or one somebody stopped the agent in, is read and not changed. */
+const readOnly = (db: DatabaseType, chat: Chat, note: Note): boolean => note.locked || stoppedIn(db, chat, note);
 
 /** An agent never has `owner`: what only a person may do is refused to it (FR-036). */
 function ofChat(db: DatabaseType, chat: Chat, note: Note): Judged {
@@ -313,6 +315,37 @@ export function noteAccess(db: DatabaseType, reader: Reader, noteId: string): No
   if (reader.kind !== "session" || note.deleted) return "none";
   const chat = chatOf(db, reader.sessionId);
   return chat ? ofChat(db, chat, note).access : "none";
+}
+
+export interface ChatAccess {
+  access: NoteAccess;
+  /** Why a note the chat may read is not to be changed, where that is a lock or a stop. */
+  why?: "locked" | "stopped";
+}
+
+/**
+ * `noteAccess` for a chat, as an agent's tools ask it. It does the same work for a note that is not there as for one closed to
+ * the chat, so that how long an answer takes says no more than the answer does.
+ */
+export function chatAccess(db: DatabaseType, sessionId: string, noteId: string): ChatAccess {
+  const held = noteOf(db, noteId);
+  const note = held && !held.deleted ? held : { id: noteId, owner: null, openToCompany: false, locked: false, deleted: true, purged: true };
+  const chat = chatOf(db, sessionId);
+  if (!chat) return { access: "none" };
+  const { access } = ofChat(db, chat, note);
+  if (access !== "read") return { access };
+  if (note.locked) return { access, why: "locked" };
+  return stoppedIn(db, chat, note) ? { access, why: "stopped" } : { access };
+}
+
+/**
+ * The person a chat may make a note for (agent-notes.md, "Making one"): the one it acts for with full access, with nobody
+ * else behind it. A new note is open to no closed department, so a chat of one is given nobody.
+ */
+export function chatActsFor(db: DatabaseType, sessionId: string): string | undefined {
+  const chat = chatOf(db, sessionId);
+  if (!chat?.acting || chat.departments.length > 0) return undefined;
+  return writersBlock(db, chat.people, chat.acting.person) ? undefined : chat.acting.person;
 }
 
 export interface Reached {

@@ -1,13 +1,15 @@
 # Instance migration bundle: 0.34.1 → 0.34.2
 
 <!-- BEGIN RELEASE RATIONALE -->
-One shipped skill changes, and it arrives by itself: on its next start the gateway rewrites `calendar` from the template. An instance does nothing, and no file the operator owns changes in this release.
+Two shipped skills change, and they arrive by themselves: on its next start the gateway rewrites `calendar` and `notes` from the template. An instance does nothing, and no file the operator owns changes in this release.
 
 The `calendar` skill now describes a preferred time (`preferredTime` with `preferredFlexMin`) on a Todo and on a repeat, and when to use it rather than a fixed time; the planned times a repeat with no fixed time now holds for each day ahead; a repeat that makes its Todos under a parent Todo (`parentId`) and why such a repeat pauses; and that titles, notes and reasons an agent writes on the calendar are shown as written, whatever it has read, since the gateway no longer limits writes after a private read. Who may read a private board is unchanged.
 
 It also says that a repeat's `board` may name a project (`platform:website`), which its Todos are then filed in.
 
 It describes the order between Todos on the calendar too: how to read, set, set aside and remove "Comes after" and "Must come after" (`orders`), and that "Blocked by" links now count when time is placed.
+
+The `notes` skill now covers people's notes: how agents list, search, read, write and make them through the same four tools, and what a chat may then see. An instance with Notes turned off (`gateway.notesEnabled: false`) keeps the `notes` text it has: the gateway writes one that says nothing of people's notes there, so skip that record.
 <!-- END RELEASE RATIONALE -->
 
 This file is generated. The manifest is authoritative; each record below appears exactly once.
@@ -22,3 +24,10 @@ Merge Markdown by heading. When the target adds a section whose heading the inst
 - Base payload: `files/base/skills/calendar/SKILL.md`
 - Target payload: `files/target/skills/calendar/SKILL.md`
 - Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `skills/calendar/SKILL.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
+
+## `skills/notes/SKILL.md`
+
+- Operation: `modify`
+- Base payload: `files/base/skills/notes/SKILL.md`
+- Target payload: `files/target/skills/notes/SKILL.md`
+- Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `skills/notes/SKILL.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.

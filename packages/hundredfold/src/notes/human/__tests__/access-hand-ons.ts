@@ -15,7 +15,8 @@ const TYPED = "a type error";
 /**
  * Every call that hands a mark on, as `handOnSites` finds them: how many, and what shows one missing. A is
  * private-note-access, R note-marks-routes, M note-marks-member, C note-marks-calendar, L note-marks-live, F
- * note-marks-files, and B the
+ * note-marks-files, G the agent tools' own test
+ * (agent.test), and B the
  * private-board tests, for a call a note's mark also goes another way round, or cannot reach.
  */
 export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
@@ -54,14 +55,30 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "decisions/service.ts claimAnswer → inheritNoteMarks": [1, "R: who is told the answer to its question"],
   "decisions/service.ts recordAnswer → claimAnswer": [1, ITSELF],
   "gateway/api.ts handleApiRequest → copyMarks": [1, "R: mark a copy"],
+  "gateway/api.ts handleApiRequest → createForAgent": [1, ITSELF],
   "gateway/api.ts handleApiRequest → handleFilesRequest": [1, ITSELF],
   "gateway/api.ts handleApiRequest → handOnDelegation": [2, TYPED],
   "gateway/api.ts handleApiRequest → handOnNoteMarks": [1, "R: none of the words when the mark can't be written"],
   "gateway/api.ts handleApiRequest → inheritNoteMarks": [1, "R: none of the words when the mark can't be written"],
+  "gateway/api.ts handleApiRequest → listForAgent": [1, ITSELF],
   "gateway/api.ts handleApiRequest → markGiven": [4, "B: a file from a closed chat; the chat takes a note's mark by the calls beside each"],
+  "gateway/api.ts handleApiRequest → readForAgent": [1, ITSELF],
   "gateway/api.ts handleApiRequest → recordReceived": [1, "R: it takes the mark"],
+  "gateway/api.ts handleApiRequest → searchForAgent": [1, ITSELF],
+  "gateway/api.ts handleApiRequest → updateForAgent": [1, ITSELF],
   "gateway/decision-api.ts answer → answerDecision": [1, ITSELF],
   "gateway/delegation-handoff.ts handOnDelegation → inheritNoteMarks": [3, "A: no read, told; R: every chat that gets a delegation"],
+  "gateway/department-scope/gate.ts (module) keeps handleKnowledgeRoute": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts handleKnowledgeRoute → knowledgeSearch": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts handleKnowledgeRoute → notesCreate": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts handleKnowledgeRoute → notesList": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts handleKnowledgeRoute → notesRead": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts handleKnowledgeRoute → notesUpdate": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts knowledgeSearch → searchForAgent": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts notesCreate → createForAgent": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts notesList → listForAgent": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts notesRead → readForAgent": [1, ITSELF],
+  "gateway/department-scope/knowledge-routes.ts notesUpdate → updateForAgent": [1, ITSELF],
   "gateway/files.ts finalizeAttachment → handOnNoteMarks": [1, "R: who it gives words to"],
   "gateway/files.ts handleAttachmentJson → finalizeAttachment": [1, ITSELF],
   "gateway/files.ts handleAttachmentMultipart → finalizeAttachment": [1, ITSELF],
@@ -95,6 +112,15 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "gateway/todo-employee-session.ts claimMarked → inheritNoteMarks": [1, "R: a chat it tags in a comment"],
   "gateway/todo-employee-session.ts createLinkedSession → inheritNoteMarks": [1, "R: who a comment of its wakes"],
   "gateway/todo-employee-session.ts deliverIntoSessionOutcome → claimMarked": [1, ITSELF],
+  "notes/human/agent.ts createForAgent → give": [1, ITSELF],
+  "notes/human/agent.ts give → recordNoteMarks": [1, "G: reading, saving and making mark the chat"],
+  "notes/human/agent.ts listForAgent → marked": [1, "G: a list marks the chat with what it returned"],
+  "notes/human/agent.ts marked → recordNoteMarks": [1, "G: a list and a search mark the chat"],
+  "notes/human/agent.ts readForAgent → give": [1, ITSELF],
+  "notes/human/agent.ts saved → give": [1, ITSELF],
+  "notes/human/agent.ts searchForAgent → marked": [1, "G: a search marks the chat with what it returned"],
+  "notes/human/agent.ts updateForAgent → readForAgent": [1, ITSELF],
+  "notes/human/agent.ts updateForAgent → saved": [2, ITSELF],
   "sessions/registry.ts claimSessionDelivery → markDelivery": [1, "R: who the gateway delivers its words to"],
   "voice/decision-port.ts answer → answerDecision": [1, ITSELF],
 };
