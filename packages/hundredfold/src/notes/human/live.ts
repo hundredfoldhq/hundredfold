@@ -24,7 +24,7 @@ import type { Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Refusal }
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 
 export { copyContent } from "./live-copy.js"
-export { copyOfNote, type NamedRead, type NamedWrite } from "./helper-works.js"
+export { copyOfNote, markdownOfNote, startOfNote, titleOfNote, type NamedRead, type NamedWrite } from "./helper-works.js"
 export type * from "./live-types.js"
 
 /** What the documents one person's connections hold open may take, as stored. */
@@ -37,6 +37,8 @@ const IDLE_MS = 10_000
 export interface LiveOptions {
   /** How the helper is started: by default the built one, as a process. */
   helper?: StartHelper
+  /** Told when what a list shows of a note, read off its document, has been stored anew. */
+  changed?: (noteId: string) => void
 }
 
 /** One caller's hold on a note. */
@@ -112,6 +114,15 @@ function roomBeside(notes: Note[], person: string, asked: Note): boolean {
   return beside + asked.bytes <= MAX_OPEN_BYTES
 }
 
+/** As `changed`, whose failure is not the note's. */
+const telling = (changed: LiveOptions["changed"], log: (message: string) => void) => (noteId: string): void => {
+  try {
+    changed?.(noteId)
+  } catch (error) {
+    log(`Telling of a change to note ${noteId} failed: ${String(error)}`)
+  }
+}
+
 export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
   const notes = new Map<string, Note>()
   const log = (message: string): void => void logger.warn(message)
@@ -125,6 +136,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     stopPerson(person) {
       for (const note of notes.values()) note.stop((by) => by !== undefined && nameOf(by) === person, "spent")
     },
+    changed: telling(options.changed, log),
     relieve() {
       if (Date.now() - relieved < RELIEVE_EVERY_MS) return
       relieved = Date.now()

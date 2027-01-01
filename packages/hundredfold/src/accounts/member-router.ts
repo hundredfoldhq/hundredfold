@@ -9,7 +9,7 @@ import { revokeUserSession } from "./user-sessions.js";
 import type { MemberPrincipal } from "./runtime.js";
 import type { MemberMessagePredicate } from "./member-chat-access.js";
 import { voiceSessionId } from "../voice/paths.js";
-import { answerNoteFile, noteFileRoute, type NoteFileRoute } from "../notes/human/file-routes.js";
+import { notesAnswer, type NotesAnswer } from "../notes/human/api.js";
 import { notesOn } from "../shared/notes-config.js";
 import { isMemberCalendarPath, runMemberCalendar } from "./member-calendar-routes.js";
 import type { MemberRouterDeps } from "./member-context.js";
@@ -81,11 +81,15 @@ function answerFailure(res: ServerResponse, err: unknown, target: { method: stri
   serverError(res, "Internal error");
 }
 
-/** A note's pictures and files are at the same address for a member as for anybody (contracts/gateway.md). */
-function memberNoteFile(req: IncomingMessage, res: ServerResponse, deps: MemberRouterDeps, route: NoteFileRoute): Promise<void> {
-  return answerNoteFile(req, res, route, {
-    db: deps.accounts.getDb(), home: deps.home, notesEnabled: notesOn(deps.getConfig()), accounts: deps.accounts,
+/** People's notes are at the same addresses for a member as for anybody (contracts/gateway.md). */
+function memberNotes(req: IncomingMessage, res: ServerResponse, deps: MemberRouterDeps, answer: NotesAnswer): Promise<void> {
+  const { humanNotes, emit } = deps;
+  if (!humanNotes || !emit) return Promise.resolve(notFound(res));
+  const config = deps.getConfig();
+  return answer(req, res, {
+    db: deps.accounts.getDb(), home: deps.home, notesEnabled: notesOn(config), accounts: deps.accounts,
     gatewayAuthToken: deps.gatewayAuthToken, signInRequired: true, sameOriginBrowser: false,
+    notes: humanNotes, emit, operatorName: config.portal?.operatorName ?? "Operator",
   });
 }
 
@@ -98,8 +102,8 @@ async function memberApi(
 ): Promise<void> {
   const route = { ...target, url: new URL(req.url || "/", "http://localhost") };
   try {
-    const noteFile = noteFileRoute(target.method, target.pathname);
-    if (noteFile) return await memberNoteFile(req, res, deps, noteFile);
+    const humanNotes = notesAnswer(target.method, target.pathname);
+    if (humanNotes) return await memberNotes(req, res, deps, humanNotes);
     const run = isMemberCalendarPath(target.method, target.pathname)
       ? runMemberCalendar({ req, res, principal, deps, route, params: {} })
       : runMemberRoutes({ req, res, principal, deps }, route);
@@ -114,8 +118,8 @@ async function memberApi(
  * dispatcher, so members are default-deny by construction: a route added there tomorrow is closed to
  * them until it is deliberately added here.
  *
- * The allowlist is exactly `/api/member/*`, `GET /api/auth/state`, `POST /api/auth/logout`, `GET /api/features`, the two
- * routes of a note's files (`notes/human/file-routes.ts`) and
+ * The allowlist is exactly `/api/member/*`, `GET /api/auth/state`, `POST /api/auth/logout`, `GET /api/features`, the
+ * routes of people's notes (`notes/human/api.ts`) and
  * the calendar routes bar Google's (`member-calendar-routes.ts`). Inside `/api/member/*` only the routes in
  * `member-routes.ts` exist; any other path answers 404.
  */
@@ -132,7 +136,7 @@ export async function handleMemberRequest(
     return json(res, buildAuthState(deps.getConfig(), req, deps.gatewayAuthToken, deps.home, deps.accounts));
   }
   if (method === "POST" && pathname === "/api/auth/logout") return logout(req, res, principal, deps);
-  if (pathname.startsWith("/api/member/") || isMemberCalendarPath(method, pathname) || noteFileRoute(method, pathname)) {
+  if (pathname.startsWith("/api/member/") || isMemberCalendarPath(method, pathname) || notesAnswer(method, pathname)) {
     return memberApi(req, res, principal, deps, { method, pathname });
   }
   json(res, { error: NOT_AVAILABLE_TO_MEMBERS }, 403);

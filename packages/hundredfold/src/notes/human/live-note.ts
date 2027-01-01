@@ -63,6 +63,8 @@ export interface Shared {
   /** Whether this person may be given this note, with what their connections hold open already. */
   roomToOpen(person: string, note: Note): boolean
   forget(noteId: string): void
+  /** What is read off this note's document has been stored anew. */
+  changed(noteId: string): void
 }
 
 /** Whether `may` allows it: one that throws does not. */
@@ -118,7 +120,7 @@ export class Note {
   gone = false
 
   constructor(private readonly shared: Shared, readonly id: string) {
-    this.unwritten = new Unwritten(shared.db, id)
+    this.unwritten = new Unwritten(shared.db, id, () => shared.changed(id))
   }
 
   /** The bytes of the document the helper holds for this note, or 0 if it holds none. */
@@ -333,7 +335,7 @@ export class Note {
   private flush(): boolean {
     clearTimeout(this.writeTimer)
     this.writeTimer = undefined
-    if (!this.unwritten.dirty(this.seq)) {
+    if (!this.unwritten.dirty()) {
       if (this.owed) this.tellSaved()
       return true
     }
@@ -365,7 +367,7 @@ export class Note {
   /** Reads the words of a note that has gone quiet, and gives them to search. */
   private async catchUp(): Promise<void> {
     if (!this.unwritten.behind) return
-    if (!this.unwritten.dirty(this.seq)) this.seen(await this.send<"words">({ kind: "words" }, undefined), this.seq)
+    if (!this.unwritten.dirty()) this.seen(await this.send<"words">({ kind: "words" }, undefined), this.seq)
     this.flush()
   }
 

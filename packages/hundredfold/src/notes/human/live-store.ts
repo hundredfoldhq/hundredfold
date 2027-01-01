@@ -50,8 +50,9 @@ export interface Flush {
   behind?: boolean
 }
 
-function index(db: Database, noteId: string, { title, body }: SearchText): void {
+function index(db: Database, noteId: string, { title, body, canvas }: SearchText): void {
   if (title !== undefined) db.prepare("UPDATE human_notes SET title = ? WHERE id = ?").run(title, noteId)
+  db.prepare("UPDATE human_notes SET has_canvas = ? WHERE id = ?").run(Number(canvas), noteId)
   const row = db.prepare("SELECT num, title FROM human_notes WHERE id = ?").get(noteId) as { num: number; title: string }
   db.prepare("DELETE FROM human_notes_fts WHERE rowid = ?").run(row.num)
   db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, ?)").run(row.num, row.title, body)

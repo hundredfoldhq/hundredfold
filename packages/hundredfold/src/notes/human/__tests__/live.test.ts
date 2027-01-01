@@ -99,6 +99,24 @@ describe("writing to the database", () => {
     expect(found("aardvark")).toContain(num)
   })
 
+  it("gives search the words while somebody is still typing", async () => {
+    const { id, note, page } = await fresh()
+    // Two changes at a time: whatever words are read for the first, the second lands before they are written.
+    const two = async (first: string): Promise<void> => {
+      await page.send(note, type(first))
+      await page.send(note, type("on "))
+    }
+    await two("early ")
+    for (let at = 0; at < 40; at++) {
+      await pass(70)
+      await two("on ")
+    }
+    expect(found("early")).toEqual([row(id).num])
+    expect(db.prepare("SELECT words_behind FROM human_notes WHERE id = ?").pluck().get(id)).toBe(1)
+    await pass(3000)
+    expect(db.prepare("SELECT words_behind FROM human_notes WHERE id = ?").pluck().get(id)).toBe(0)
+  })
+
   it("says who wrote by what the caller says", async () => {
     const { id, note } = await fresh()
     await note.write(AGENT, writing((doc) => ({ result: textOf(doc, "first").insert(0, "by an agent") })), yes)
