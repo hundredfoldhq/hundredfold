@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { navCache, rememberNavFeatures, type NavFeatures } from "@/lib/nav-cache"
 import { useFeatures } from "./use-features"
 
-const OFF: NavFeatures = { notesEnabled: false, calendarEnabled: false }
+const OFF: NavFeatures = { notesEnabled: false, calendarEnabled: false, memoryEnabled: false }
 
 /** The feature switches as the navigation draws them: what they last were until the gateway has answered, so a
  *  switched-on destination is there from the first frame. */

@@ -43,7 +43,9 @@ Starts the gateway in this terminal and opens the app. If it is already running,
 
 ### `hundredfold stop`
 
-Stops the gateway. Takes `-p, --port <port>` and `--take-port`, as `start` does.
+Stops the gateway, on whatever port `start --port` put it. Takes `-p, --port <port>` and `--take-port`, as `start` does.
+A program on the port that cannot be shown to be this instance's gateway is left alone unless you pass `--take-port`,
+even one started from the instance's own chats.
 
 ### `hundredfold restart`
 
@@ -143,6 +145,15 @@ accounts. It changes nothing. It does not check that Hundredfold or your engines
 | `--json` | Print the findings as JSON |
 | `--rename` | List what finishing the move from the old name would change |
 | `--rename --apply` | Make those changes, after a snapshot. See [Upgrade](upgrading.md) |
+
+### `hundredfold memory`
+
+See [Memory](memory.md). Run these on the gateway's machine, from your own terminal and not from inside a chat. Memory must be on.
+
+| Command | What it does |
+|---|---|
+| `memory adopt <file.jsonl> --namespace <key>` | Bring an existing mem0 bank into a store. `--store <store>` chooses it (`company` by default), `--dry-run` changes nothing |
+| `memory reindex` | Send entries to the mem0 server again after it lost its data. `--store <store>` does one store |
 
 ## Engines and hosts
 

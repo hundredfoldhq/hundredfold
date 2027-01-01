@@ -7,11 +7,11 @@ import { navigationFor } from "@/lib/nav"
 /** The Work page is listed only while work grants are on: rail, phone and palette. */
 describe("the Work page's entries", () => {
   const ids = (enabled: boolean) => {
-    const navigation = navigationFor(false, false, {}, [], enabled)
+    const navigation = navigationFor(false, false, {}, [], { work: enabled })
     return {
       rail: navigation.sidebarItems.map((item) => item.id),
       more: navigation.moreItems.map((item) => item.id),
-      palette: staticPagesFor(false, false, enabled).map((page) => page.href),
+      palette: staticPagesFor(false, false, { work: enabled }).map((page) => page.href),
     }
   }
 
@@ -30,7 +30,7 @@ describe("the Work page's entries", () => {
   })
 
   it("can be pinned to the phone's bar", () => {
-    expect(navigationFor(false, false, { bottomBar: ["chat", "work"] }, [], true).mobileItems.map((item) => item.id)).toEqual(["chat", "work", "more"])
+    expect(navigationFor(false, false, { bottomBar: ["chat", "work"] }, [], { work: true }).mobileItems.map((item) => item.id)).toEqual(["chat", "work", "more"])
   })
 
   it("open as a page of its own, at /work", () => {

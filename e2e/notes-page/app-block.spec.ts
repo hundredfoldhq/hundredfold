@@ -59,6 +59,31 @@ test('what is typed in an app changes nothing in the note, and the other way rou
   await context.close()
 })
 
+test('one press in an app gives it the keyboard, whatever was being done in the note', async ({ browser, browserName }) => {
+  const { context, page, note, block, frames, field } = await noteWithApp(browser)
+  const words = note.getByText('Ask about the water butt.')
+  const before = {
+    'writing': async () => { await words.click(); await page.keyboard.press('End'); await page.keyboard.type('.') },
+    'words selected': () => words.dblclick(),
+    'the app selected': async () => { await field.click(); await page.keyboard.press('Escape'); await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '') },
+    'the title': () => note.getByRole('textbox', { name: 'Title' }).click(),
+  }
+  let typed = ''
+  for (const [what, act] of Object.entries(before)) {
+    await act()
+    await page.waitForTimeout(150)
+    await field.click()
+    await page.waitForTimeout(300)
+    expect(await frames.first().evaluate((frame) => document.activeElement === frame), what).toBe(true)
+    // Firefox gives the app the keyboard and, on any page, its field only at the next press.
+    if (browserName === 'firefox') await field.click()
+    await page.keyboard.type('x')
+    typed += 'x'
+    await expect(field, what).toHaveValue(typed)
+  }
+  await context.close()
+})
+
 test('Escape comes out with the block selected, Enter goes back to where the focus was, and the note has its keys', async ({ browser }) => {
   const { context, page, gateway, block, field, id } = await noteWithApp(browser)
   await field.click()
@@ -142,6 +167,40 @@ test('somebody else’s change to an app ends its use, and what is typed then go
   await context.close()
 })
 
+test('what is typed once an app is no longer in use is no shortcut of the dashboard’s', async ({ browser }) => {
+  for (const how of ['left', 'changed', 'taken out']) {
+    const { context, page, gateway, note, block, field, id, doc } = await noteWithApp(browser)
+    await field.click()
+    await page.keyboard.type('a')
+    await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+    if (how === 'left') await page.keyboard.press('Escape')
+    else if (how === 'changed') setProp(gateway, id, 'height', 340)
+    else takeOut(gateway, id)
+    await expect(note.locator('.note-app-room[data-in-use]')).toHaveCount(0)
+    const seen = async () => [doc(), page.url(), (await box(note)).width, await page.getByRole('dialog').count()]
+    const before = await seen()
+    await page.keyboard.type('mincsjk?/[]')
+    await page.waitForTimeout(400)
+    expect(await seen(), how).toEqual(before)
+    await context.close()
+  }
+})
+
+test('what is typed with a block selected is no shortcut of the dashboard’s', async ({ browser }) => {
+  const { context, page } = await open(browser)
+  await standIn(page, { markdown: 'Above the line.\n\n---\n\nBelow the line.' })
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  await page.locator('affine-divider').click()
+  const before = page.url()
+  await page.keyboard.type('nim')
+  await page.waitForTimeout(400)
+  expect(page.url()).toBe(before)
+  // The keys the note has a use for are its own as before.
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('affine-divider')).toHaveCount(0)
+  await context.close()
+})
+
 test('an edge or the corner resizes it, sent as one change, and undone and done again as one', async ({ browser }) => {
   const { context, page, gateway, block, id } = await noteWithApp(browser)
   const size = () => [kept(gateway, id)!['prop:width'], kept(gateway, id)!['prop:height']]
@@ -166,6 +225,65 @@ test('an edge or the corner resizes it, sent as one change, and undone and done 
   await expect.poll(size).toEqual([240, 160])
   await drag(page, { x: now.x + 240, y: now.y + 80 }, { x: 560, y: 0 })
   await expect.poll(size).toEqual([0, 160])
+  await context.close()
+})
+
+test('a wheel over it scrolls the note, where the app has no more to scroll', async ({ browser }) => {
+  const { context, page, block } = await noteWithApp(browser, { markdown: Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of a long note.`).join('\n\n') })
+  const at = await box(block.locator('.note-app-place'))
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+  await page.mouse.wheel(0, 100)
+  await expect.poll(async () => (await box(block.locator('.note-app-place'))).y).toBeLessThan(at.y - 50)
+  await context.close()
+})
+
+test('an edge that is pressed and not moved changes nothing', async ({ browser }) => {
+  const { context, page, gateway, block } = await noteWithApp(browser)
+  let changes = 0
+  gateway.live.doc.on('update', () => { changes += 1 })
+  const room = await box(block.locator('.note-app-place'))
+  await page.mouse.click(room.x + room.width, room.y + 60)
+  await page.mouse.click(room.x + 200, room.y + room.height)
+  await page.waitForTimeout(300)
+  expect(changes).toBe(0)
+  await context.close()
+})
+
+test('a finger resizes it by its grips, and scrolls from everywhere else along its edges', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium lets a test move a finger')
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true })
+  await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
+  const page = await context.newPage()
+  await serveApps(page)
+  const gateway = await standIn(page, { markdown: Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of a long note.`).join('\n\n') })
+  const id = putApp(gateway, {}, 4)
+  await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
+  const place = page.locator('.note-app-place')
+  await expect(page.locator('iframe[data-app-frame]')).toBeVisible()
+  const cdp = await context.newCDPSession(page)
+  const finger = async (from: { x: number; y: number }, by: { x: number; y: number }) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+    for (let part = 1; part <= 8; part += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (by.x * part) / 8, y: from.y + (by.y * part) / 8 }] })
+      await page.waitForTimeout(20)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(300)
+  }
+  const size = () => [kept(gateway, id)!['prop:width'], kept(gateway, id)!['prop:height']]
+  // Up the screen from the right edge, on its grip and off it, from the lower edge, from the corner, and from the app itself.
+  for (const [across, down] of [[1, 0.5], [1, 0.25], [0.2, 1], [1, 1], [0.5, 0.6]] as const) {
+    const at = await box(place)
+    await finger({ x: at.x + at.width * across - 2 * across, y: at.y + at.height * down - 2 * down }, { x: 0, y: -90 })
+    expect((await box(place)).y, `from ${across}, ${down}`).toBeLessThan(at.y - 40)
+    expect(size()).toEqual([0, 300])
+    await finger({ x: 20, y: 200 }, { x: 0, y: at.y - (await box(place)).y })
+  }
+  const at = await box(place)
+  await finger({ x: at.x + at.width / 2, y: at.y + at.height }, { x: 0, y: 60 })
+  await expect.poll(size).toEqual([0, 360])
+  await finger({ x: at.x + at.width - 1, y: at.y + 180 }, { x: -60, y: 0 })
+  await expect.poll(size).toEqual([Math.round(at.width - 60), 360])
   await context.close()
 })
 
@@ -204,6 +322,7 @@ test('Move up and Move down in its menu move it a block at a time, each one step
   const choose = async (name: string) => {
     await block.getByRole('button', { name: 'More for Seed box' }).click()
     await page.getByRole('menuitem', { name }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
   }
   await choose('Move down')
   await expect.poll(() => order(gateway)).toEqual(moved(at + 1))
@@ -211,7 +330,6 @@ test('Move up and Move down in its menu move it a block at a time, each one step
   await expect(frames).toHaveCount(1)
   await choose('Move up')
   await expect.poll(() => order(gateway)).toEqual(before)
-  await expect(page.getByRole('menu')).toHaveCount(0)
   await page.keyboard.press('Control+z')
   await expect.poll(() => order(gateway)).toEqual(moved(at + 1))
   await page.keyboard.press('Control+z')
@@ -227,7 +345,6 @@ test('Move up and Move down in its menu move it a block at a time, each one step
   await choose('Move down')
   await expect.poll(() => order(gateway)).toEqual(moved(1))
   // It is the selected block, so the note's keys are for it.
-  await expect(page.getByRole('menu')).toHaveCount(0)
   await page.keyboard.press('Backspace')
   await expect(note.locator('note-app')).toHaveCount(0)
   await context.close()
@@ -262,6 +379,11 @@ test('what is chosen in its menu can be undone by the keyboard at once', async (
   await expect.poll(size).toEqual([0, 300])
   await choose('Remove from the note')
   await expect(block).toHaveCount(0)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  // A letter is no shortcut of the dashboard's.
+  await page.keyboard.press('n')
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(new RegExp(ID))
   await page.keyboard.press('Control+z')
   await expect(field).toBeVisible()
   // Closed with nothing chosen, its button has the focus again.
@@ -272,10 +394,60 @@ test('what is chosen in its menu can be undone by the keyboard at once', async (
   await context.close()
 })
 
-test('somebody who can only read the note uses the app, and is offered no edge and no menu', async ({ browser }) => {
+test('Escape in the title, or in another field of the dashboard, stays there, and Backspace leaves the app in the note', async ({ browser }) => {
+  const { context, page, gateway, note, block, field } = await noteWithApp(browser)
+  const before = order(gateway)
+  for (const other of [note.getByRole('textbox', { name: 'Title' }), page.getByPlaceholder('Search all notes')]) {
+    await field.click()
+    await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+    await other.click()
+    await page.keyboard.type('xy')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => document.activeElement?.closest('editor-host') === null)).toBe(true)
+    await page.keyboard.press('Backspace')
+    await page.waitForTimeout(200)
+    expect(order(gateway)).toEqual(before)
+  }
+  await expect(block).toHaveCount(1)
+  await context.close()
+})
+
+test('an app that could not be read says so and why, and Start reads it again', async ({ browser }) => {
+  const { context, page, block, field } = await noteWithApp(browser)
+  let fails = true
+  await page.route('**/api/apps/*/client*', (route) => (fails ? route.abort() : route.fallback()))
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(block.getByText('This app could not load.')).toBeVisible()
+  await expect(block.locator('[data-note-app-box] span')).toHaveCount(2)
+  fails = false
+  await block.getByRole('button', { name: 'Start' }).click()
+  await expect(field).toBeVisible()
+  await context.close()
+})
+
+test('the corner pulled straight down in a narrow window keeps the width it has on a wider one', async ({ browser }) => {
+  const { context, page, gateway, block, id, field } = await noteWithApp(browser, { props: { width: 640 } })
+  await page.setViewportSize({ width: 600, height: 900 })
+  await expect.poll(async () => (await block.locator('.note-app-place').boundingBox())?.width ?? Infinity).toBeLessThan(630)
+  const at = await box(block.locator('[data-edge=corner]'))
+  await drag(page, { x: at.x + at.width / 2, y: at.y + at.height / 2 }, { x: 0, y: 60 })
+  await expect.poll(() => kept(gateway, id)?.['prop:height']).toBe(360)
+  expect(kept(gateway, id)?.['prop:width']).toBe(640)
+  await expect(field).toBeVisible()
+  await context.close()
+})
+
+test('somebody who can only read the note uses the app, by the keyboard as well, and is offered no edge and no menu', async ({ browser }) => {
   const { context, page, block, field } = await noteWithApp(browser, { role: 'viewer' })
   await field.click()
-  await page.keyboard.type('mine')
+  await page.keyboard.type('mi')
+  await page.keyboard.press('Escape')
+  await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '')
+  await page.keyboard.press('Enter')
+  await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
+  await page.waitForTimeout(100)
+  await page.keyboard.type('ne')
   await expect(field).toHaveValue('mine')
   await expect(block.locator('.note-app-edge')).toHaveCount(0)
   await expect(block.getByRole('button', { name: /^More/ })).toHaveCount(0)

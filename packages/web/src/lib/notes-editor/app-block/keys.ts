@@ -1,7 +1,8 @@
 /**
  * Whose the keys are. The editor hears them for the whole page, wherever the focus is, and would take one for the note while an app
  * in it is being used. So it is given none from the moment an app is in use until the person is back in the note: by a press in it, by
- * the focus coming to it, or by Escape. An app that is taken down or moved holds them no longer.
+ * the focus coming to it, or by Escape. An app that is taken down or moved holds them no longer. Escape is the way back only until
+ * the person is somewhere else in the dashboard: there it is not the app's.
  */
 import { LifeCycleWatcher } from '@blocksuite/affine/std'
 
@@ -32,10 +33,13 @@ export class AppKeys extends LifeCycleWatcher {
   static override readonly key = 'note-app-keys'
 
   private used: UsedApp | null = null
+  /** The person has been nowhere else since. */
+  private near = false
   private stop: (() => void) | undefined
 
   taken(app: UsedApp): void {
     this.used = app
+    this.near = true
   }
 
   /** The note's again, or those of no app any more. Given an app, only if it was that one's. */
@@ -52,11 +56,15 @@ export class AppKeys extends LifeCycleWatcher {
     }
     const focused = (event: Event) => { if (!isApp(event.target)) this.back() }
     const pressed = () => this.back()
+    const page = host.ownerDocument
+    const elsewhere = (event: Event) => { if (event.target instanceof Node && !host.contains(event.target)) this.near = false }
     host.addEventListener('focusin', focused, true)
     host.addEventListener('pointerdown', pressed, true)
+    for (const type of ['focusin', 'pointerdown']) page.addEventListener(type, elsewhere, true)
     this.stop = () => {
       host.removeEventListener('focusin', focused, true)
       host.removeEventListener('pointerdown', pressed, true)
+      for (const type of ['focusin', 'pointerdown']) page.removeEventListener(type, elsewhere, true)
     }
   }
 
@@ -72,7 +80,7 @@ export class AppKeys extends LifeCycleWatcher {
       this.used = null
       return false
     }
-    if (event.type === 'keydown' && (event as KeyboardEvent).key === 'Escape') this.used.leave()
+    if (event.type === 'keydown' && (event as KeyboardEvent).key === 'Escape' && this.near) this.used.leave()
     return true
   }
 }

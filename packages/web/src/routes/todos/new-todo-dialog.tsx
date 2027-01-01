@@ -358,7 +358,7 @@ export function NewTodoDialog({
           </PropertyChip>
           <PropertyChip
             icon={<CalendarDays size={13} aria-hidden />}
-            label={due ? formatDateValue(due) : "Due"}
+            label={due ? formatDateValue(due, zone) : "Due"}
             testId="todo-new-due-chip"
             active={picker === "due"}
             onClick={() => togglePicker("due")}

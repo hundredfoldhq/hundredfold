@@ -38,7 +38,7 @@ function useSeat(element: HTMLElement, wanted: boolean, inUse: boolean) {
   useEffect(() => {
     if (!wanted) return
     const mine = (seat.current = takeSeat(setRunning))
-    const watcher = new IntersectionObserver(([entry]) => mine.seen(entry!.isIntersecting), { rootMargin: "120px" })
+    const watcher = new IntersectionObserver((entries) => mine.seen(entries.at(-1)!.isIntersecting), { rootMargin: "120px" })
     watcher.observe(element)
     return () => {
       watcher.disconnect()
@@ -79,7 +79,7 @@ function WhyNot({ why, onStart }: { why: Why; onStart(): void }) {
 /** Where this reader has gone to in the app, and what became of it. Theirs alone, and gone with the page. */
 function useVisit({ app, path }: AppPlace) {
   const key = `${app} ${path}`
-  const [visit, setVisit] = useState<{ key: string; at: string; started: boolean; stopped: StopReason | null }>({ key, at: path, started: false, stopped: null })
+  const [visit, setVisit] = useState<{ key: string; at: string; started: boolean; stopped: StopReason | null; reason?: string }>({ key, at: path, started: false, stopped: null })
   // The note names another app or path: this is a new visit, which waits again.
   const now = visit.key === key ? visit : { key, at: path, started: false, stopped: null }
   const change = (to: Partial<typeof now>) => setVisit((last) => ({ ...(last.key === key ? last : now), ...to }))
@@ -102,15 +102,15 @@ const pressedIn = (element: HTMLElement) => element.closest("[data-note-body]")?
 function Running({ element, actions, starts, place, row, inUse, name, visit }: RunningProps) {
   const waits = !visit.started && !starts.starts(place)
   const seat = useSeat(element, !waits && !visit.stopped, inUse)
-  const start = () => visit.change({ started: true, stopped: null })
+  const start = () => visit.change({ started: true, stopped: null, reason: undefined })
   const guest: FrameGuest = {
     moved: (at) => visit.change({ at }),
     pressed: () => void pressedIn(element),
     using: actions.using,
     left: actions.leave,
-    stopped: (stopped) => visit.change({ stopped }),
+    stopped: (stopped, reason) => visit.change({ stopped, reason }),
   }
-  if (visit.stopped) return <WhyNot why={whyStopped(visit.stopped)} onStart={start} />
+  if (visit.stopped) return <WhyNot why={whyStopped(visit.stopped, visit.reason)} onStart={start} />
   if (waits) return <Box says={`Opens at ${place.path}`}><Start onClick={() => { starts.press(place); start() }} /></Box>
   if (!seat.running) return <Box><Start onClick={seat.press} /></Box>
   return (

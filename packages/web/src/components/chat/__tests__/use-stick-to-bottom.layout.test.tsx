@@ -205,3 +205,82 @@ describe('useStickToBottom — content arriving as the reader starts to scroll u
     expect(dist(el)).toBe(0)
   })
 })
+
+describe('useStickToBottom — a few pixels of drift at the bottom', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  /** A finger or trackpad moving the view: input first, then the scroll it makes. */
+  const drift = (page: ReturnType<typeof mount>, by: number) => {
+    fireEvent.wheel(page.el, { deltaY: -by })
+    page.scrollUp(by)
+  }
+
+  it('keeps following, and shows what arrives next', () => {
+    const page = mount()
+    drift(page, 3)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(page.follows()).toBe(true)
+  })
+
+  it('keeps following when content arrives between the drift and its scroll event', () => {
+    const page = mount()
+    fireEvent.wheel(page.el, { deltaY: -3 })
+    page.el.scrollTop -= 3
+    page.relayout({ content: 1300 })
+    page.deliver()
+    expect(page.view.getByTestId('jump').textContent).toBe('hide')
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(dist(page.el)).toBe(0)
+    expect(page.follows()).toBe(true)
+  })
+
+  it('keeps following when the drift settles back after content has arrived', () => {
+    const page = mount()
+    drift(page, 3)
+    page.relayout({ content: 1500 })
+    drift(page, 2)
+    drift(page, -1)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(page.follows()).toBe(true)
+  })
+
+  it('allows the same drift to a reader who has just scrolled back down', () => {
+    const page = mount()
+    drift(page, 300)
+    drift(page, -270)
+    drift(page, 1)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(page.follows()).toBe(true)
+  })
+
+  it('stops following once small steps add up to a scroll', () => {
+    const page = mount()
+    for (let i = 0; i < 4; i++) drift(page, 3)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(page.follows()).toBe(false)
+  })
+
+  it('counts each drift from the last pin, not from the ones before it', () => {
+    const page = mount()
+    for (let i = 0; i < 4; i++) {
+      drift(page, 3)
+      act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+      expect(page.follows()).toBe(true)
+    }
+  })
+})
+
+describe('useStickToBottom — the jump arrow for a reader just off the bottom', () => {
+  it('is offered once arriving content puts the newest out of view', () => {
+    const { view, relayout, follows, scrollUp, el } = mount()
+    fireEvent.wheel(el, { deltaY: -40 })
+    scrollUp(30)
+    expect(view.getByTestId('jump').textContent).toBe('hide')
+    expect(follows()).toBe(false)
+    expect(view.getByTestId('jump').textContent).toBe('show')
+    relayout({ content: el.scrollTop + 200 })
+    act(() => { observers.forEach((o) => o.cb([], {} as ResizeObserver)) })
+    expect(view.getByTestId('jump').textContent).toBe('hide')
+  })
+})

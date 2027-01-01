@@ -17,11 +17,13 @@ otherwise a `ResolvedVoiceConfig` with every default filled.
 | `stt.model` | string | provider default (`local`: `parakeet-tdt-0.6b-v2`; `openai`: the current transcription model, named in the docs) | non-empty; for `local`, one of `parakeet-tdt-0.6b-v2`, `parakeet-unified-en-0.6b`, `parakeet-unified-en-0.6b-streaming` |
 | `stt.baseUrl` | URL | — | required for `openai-compatible`; http(s) only |
 | `stt.apiKey` | string | — | must be a `${VAR}` reference; a literal is refused with a message telling how to move it to the environment |
-| `tts.provider` | `local` \| `openai-compatible` | `local` | known id; an old `openai` loads with speaking off (providers.md) |
+| `tts.provider` | `local` \| `openai-compatible` \| `ming` | `local` | known id; an old `openai` loads with speaking off (providers.md) |
 | `tts.model` | string | provider default (`local`: `kokoro-v1.0`) | |
 | `tts.voice` | string | `local`: the operator's pick (`af_heart` until chosen) | `local`: a voice in the Kokoro voice file (checked when the sidecar is ready, reported in status) |
 | `tts.speed` | number | `1.0` | 0.5 to 2 |
 | `tts.baseUrl`, `tts.apiKey` | | | as for `stt` |
+| `ming.baseUrl` | URL | `http://127.0.0.1:8791` | as for `stt.baseUrl`, and never required |
+| `ming.voice` | `US_Emma` \| `UK_George` \| `UK_Charlotte` | `US_Emma` | known name |
 | `vad.threshold` | number | `0.5` | 0 to 1 |
 | `vad.minSpeechMs` | integer | `250` | 50 to 2000 |
 | `vad.silenceMs` | integer | `1000` | 200 to 5000 |

@@ -9,7 +9,7 @@ import { NoteAppsIdentifier, type NoteAppActions, type NoteAppView } from './app
 import { APP_PLACE, AppKeys } from './keys'
 import type { AppBlockModel } from './model'
 import { step } from './move'
-import { drawnSize, resized, type Edge } from './size'
+import { drawnSize, resized, type Edge, type Size } from './size'
 
 const EDGES: readonly Edge[] = ['right', 'bottom', 'corner']
 const PRESSES = ['pointerdown', 'mousedown', 'click', 'dblclick'] as const
@@ -18,6 +18,8 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
   /** Made once, so that drawing the block again never moves the app's frame, which would start it afresh. */
   readonly place = document.createElement('div')
   private readonly inUse$ = signal(false)
+  /** The size while an edge of it is held. */
+  private readonly dragged$ = signal<Partial<Size> | null>(null)
   private stopShowing: (() => void) | undefined
 
   protected override get selectedStyle() { return SelectedStyle.Border }
@@ -57,8 +59,14 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
     this.inUse$.value = inUse
     if (!inUse) return
     this.keys.taken(this)
-    // No words or blocks stay selected behind the app, for a key to act on later.
-    this.std.selection.clear(['text', 'block'])
+    // No words or blocks stay selected behind the app, for a key to act on later. An editor that is active takes the focus off what
+    // has it as it clears words, and that is the app by now: so it is not active meanwhile, and the browser's own selection goes here.
+    const { event, selection } = this.std
+    const { active } = event
+    event.active = false
+    selection.clear(['text', 'block'])
+    document.getSelection()?.removeAllRanges()
+    event.active = active
   }
 
   /** A change to the note, as one step to undo. */
@@ -77,13 +85,15 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
       move: (by) => void this.move(by),
       remove: () => {
         this.edit(() => this.store.deleteBlock(this.model))
+        // The menu it was chosen from is gone with it, and what is typed next is the note's.
+        this.std.host.focus({ preventScroll: true })
         this.std.event.active = true
       },
     }
   }
 
   /** Moved, it is drawn anew. It is selected there and has the focus, and is brought on to the screen. */
-  private async move(by: -1 | 1): Promise<void> {
+  async move(by: -1 | 1): Promise<void> {
     const { std, store, model } = this
     const to = step(store, model, by)
     if (!to) return
@@ -122,6 +132,8 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
   override disconnectedCallback() {
     super.disconnectedCallback()
     this.stopShowing?.()
+    // Moved or taken out while it was in use: what is typed next is for nothing, and not for the dashboard's shortcuts.
+    if (this.inUse$.peek() && this.std.host.isConnected) this.std.host.parentElement?.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true })
     this.inUse$.value = false
     this.keys.back(this)
   }
@@ -134,12 +146,15 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
 
   /** Into the app, from its selected block. */
   private enter(): boolean {
-    if (!this.selected$.peek() || !this.frame) return false
+    if (!this.selected$.peek()) return false
+    // In a note that can only be read, Enter is for this alone.
+    if (!this.frame) return this.store.readonly
     // Not within the key press, when Firefox moves no focus into a frame.
     setTimeout(() => this.frame?.focus())
     return true
   }
 
+  /** Drawn here alone until the edge is let go, and then written once. A finger that turns out to be scrolling changes nothing. */
   private resize(edge: Edge, event: PointerEvent): void {
     if (event.button !== 0) return
     event.preventDefault()
@@ -148,24 +163,28 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
     handle.setPointerCapture(event.pointerId)
     const drawn = this.place.getBoundingClientRect()
     const room = this.getBoundingClientRect().width
-    const { model, store } = this
-    store.captureSync()
-    for (const key of ['width', 'height'] as const) model.stash(key)
-    const move = (now: PointerEvent) => Object.assign(model.props, resized(edge, drawn, { x: now.clientX - event.clientX, y: now.clientY - event.clientY }, room))
+    const stored = drawnSize(this.model.props.width, this.model.props.height).width
+    const move = (now: PointerEvent) => {
+      const by = { x: now.clientX - event.clientX, y: now.clientY - event.clientY }
+      this.dragged$.value = by.x || by.y ? resized(edge, drawn, by, room, stored) : null
+    }
+    const cancel = () => { this.dragged$.value = null }
     const end = () => {
       handle.removeEventListener('pointermove', move)
-      // In a transaction of the editor's own: written outside one, it is in no step of the history.
-      store.transact(() => {
-        for (const key of ['width', 'height'] as const) model.pop(key)
-      })
+      handle.removeEventListener('pointercancel', cancel)
+      const size = this.dragged$.peek()
+      if (size) this.edit(() => this.store.updateBlock(this.model, size))
+      this.dragged$.value = null
     }
     handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointercancel', cancel)
     handle.addEventListener('lostpointercapture', end, { once: true })
   }
 
   override renderBlock(): unknown {
     const { width$, height$ } = this.model.props
-    const { width, height } = drawnSize(width$.value, height$.value)
+    const held = this.dragged$.value
+    const { width, height } = drawnSize(held?.width ?? width$.value, held?.height ?? height$.value)
     const edge = (name: Edge) => html`<div class="note-app-edge" data-edge=${name} @pointerdown=${(event: PointerEvent) => this.resize(name, event)}></div>`
     return html`<div class="note-app-room" ?data-in-use=${this.inUse$.value} style=${styleMap({ width: width ? `${width}px` : '100%', height: `${height}px` })}>
       ${this.place}

@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readLaunch } from "../../engines/__tests__/helpers/read-launch.js";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
+import { sessionIdentityEnv } from "../../sessions/identity-env.js";
 import { envName } from "../../shared/codename-env.js";
 import { formatProcessRef, processStartTime } from "../process-identity.js";
 import { remoteSessionPrelude, serverWaitCap, sessionLaunch, setSessionGrantsReader, startsInScope } from "../session-launch.js";
@@ -18,7 +19,8 @@ const remote: SshSpawnOpts = {
   tunnelPort: 40000,
   gatewayPort: 7000,
   remoteCwd: "/srv/work",
-  remoteEnv: { [envName("SESSION_ID")]: "1f2e3d4c-0000" },
+  sessionId: "1f2e3d4c-0000",
+  remoteEnv: { MARK: "x" },
   bin: "/usr/bin/claude",
   args,
 };
@@ -54,7 +56,7 @@ describe("an engine start while work grants are off", () => {
   it("is the remote command it was", () => {
     expect(remoteSessionPrelude("agent@build-box", "s1")).toBe("");
     const off = buildSshSpawnArgs(remote);
-    expect(readLaunch(off.at(-1)!)).toBe(`cd '/srv/work' && exec env ${envName("SESSION_ID")}='1f2e3d4c-0000' '/usr/bin/claude' '--model' 'a model' 'it'\\''s'`);
+    expect(readLaunch(off.at(-1)!)).toBe(`cd '/srv/work' && exec env MARK='x' '/usr/bin/claude' '--model' 'a model' 'it'\\''s'`);
   });
 });
 
@@ -107,6 +109,21 @@ describe("an engine start on a host with a backend", () => {
     expect(out).not.toMatch(/printed|LEAKED/);
   });
 
+  it.skipIf(process.platform === "win32")("gives the engine its session's capability by its environment, and no command line holds it", () => {
+    const env: Record<string, string> = { PATH: "/usr/bin:/bin", ...sessionIdentityEnv("1f2e3d4c-0000") };
+    const capability = env[envName("SESSION_CAPABILITY")]!;
+    expect(capability).toBeTruthy();
+    for (const backend of ["enforced", "command"] as const) {
+      on("local", backend);
+      const launch = sessionLaunch("/usr/bin/env", [], "1f2e3d4c-0000", env);
+      expect(launch.bin).not.toBe("/usr/bin/env");
+      expect([launch.bin, ...launch.args].join("\n")).not.toContain(capability);
+    }
+    const { bin, args: words } = sessionLaunch("/usr/bin/env", [], "1f2e3d4c-0000", env);
+    const given = execFileSync(bin, words, { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] }).split("\n");
+    expect(given).toContain(`${envName("SESSION_CAPABILITY")}=${capability}`);
+  });
+
   it("leaves a missing engine to fail as a spawn", () => {
     on("local");
     expect(sessionLaunch("/nowhere/engine", args, "s1")).toEqual({ bin: "/nowhere/engine", args });
@@ -118,7 +135,7 @@ describe("an engine start on a host with a backend", () => {
     expect(command).toContain(`export ${envName("GRANTS_GATEWAY")}=0a1b2c3d`);
     expect(command.indexOf("StartTransientUnit")).toBeLessThan(command.lastIndexOf("exec env "));
     expect(sessionLaunch("/bin/sh", args, "s1").args).toBe(args);
-    expect(buildSshSpawnArgs({ ...remote, remoteEnv: {} }).at(-1)).not.toContain("StartTransientUnit");
+    expect(buildSshSpawnArgs({ ...remote, sessionId: null }).at(-1)).not.toContain("StartTransientUnit");
   });
 
   it("tells a remote session what starts hundredfold there, on a host that is not ready or does not wrap too", () => {

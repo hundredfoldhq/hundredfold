@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildSshSpawnArgs } from "../../engines/remote-stage.js";
-import { envName } from "../../shared/codename-env.js";
 import { setSessionGrantsReader } from "../session-launch.js";
 
 const HOST = "agent@build-box";
@@ -27,7 +26,7 @@ describe.skipIf(process.platform === "win32")("a remote engine start on a host w
   });
 
   const line = (bin: string, args: string[]): string =>
-    buildSshSpawnArgs({ destination: HOST, tunnelPort: 40000, gatewayPort: 7000, remoteCwd: "/tmp", remoteEnv: { [envName("SESSION_ID")]: "s1" }, bin, args }).at(-1)!;
+    buildSshSpawnArgs({ destination: HOST, tunnelPort: 40000, gatewayPort: 7000, remoteCwd: "/tmp", sessionId: "s1", remoteEnv: {}, bin, args }).at(-1)!;
   /** What the engine is given, one argument a line, when `login` reads the line. */
   const given = (login: string): string =>
     execFileSync(login, ["-c", line("/usr/bin/printf", ["%s\\0", ...ARGS])], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir }, stdio: ["ignore", "pipe", "inherit"] });

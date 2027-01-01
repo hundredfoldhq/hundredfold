@@ -6,6 +6,7 @@ import { css as conCss, consoleScreen, mConsoleScreen } from "./console.mjs";
 import { css as viewCss, viewerScreen, mViewerScreen } from "./viewer.mjs";
 import { css as pagesCss } from "./pages41.mjs";
 import { screens as projectScreens } from "./projects.mjs";
+import { screens as memoryScreens } from "./memory.mjs";
 import { css as csCss } from "./calside.mjs";
 import { css as stCss, calSideScreen, calRiskScreen, calMovedScreen, calGoogleScreen, calSeriesScreen, calDayoffScreen, boardPrivateScreen, mCalSheetScreen, mCalRiskScreen, mCalHomeScreen } from "./calstates.mjs";
 import { screens as quickActionScreens } from "./quickactions.mjs";
@@ -67,6 +68,7 @@ export default {
     "m-cal-sheet": mCalSheetScreen,
     "m-cal-risk": mCalRiskScreen,
     ...projectScreens,
+    ...memoryScreens,
     ...quickActionScreens,
   },
 };

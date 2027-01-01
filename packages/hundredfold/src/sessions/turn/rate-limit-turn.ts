@@ -2,11 +2,17 @@ import { classifyOpencodeFailure, type OpencodeFailureKind } from "../../shared/
 import { isInterruptibleEngine, type EngineResult, type Session, type StreamDelta } from "../../shared/types.js";
 import { rateLimitEngineLabel } from "../../shared/rateLimit.js";
 import type { EngineName } from "../../shared/models.js";
-import { getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
+import { getMessages, getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
+import { openTurnMessages } from "../queue-item-registry.js";
+import { isCurrentMessage } from "./sync-transcript.js";
 import { accountingOf } from "./accounting.js";
 import { notifyOperatorChannel, notifyRateLimited, notifyRateLimitResumed } from "../callbacks.js";
 import { logger } from "../../shared/logger.js";
-import { handleRateLimit, type RateLimitHandlerHooks, type RateLimitInfo } from "../rate-limit-handler.js";
+import { handleRateLimit, type RateLimitHandlerHooks, type RateLimitHandlerOpts, type RateLimitInfo } from "../rate-limit-handler.js";
+import { walkFallbackChain } from "../fallback-walk.js";
+import { rateLimitAccount } from "../rate-limit-account.js";
+import { rateLimitRemoteTarget } from "../rate-limit-remote-target.js";
+import { isRemoteTarget } from "../../shared/remote-target.js";
 import { remoteScopeFor } from "../session-cwd.js";
 import { accountOverride, sessionRemoteTarget } from "../session-account.js";
 import { servedFields } from "./served-fields.js";
@@ -46,6 +52,11 @@ function describe(session: Session): string {
   return `Session ${session.id}${session.employee ? ` (${session.employee})` : ""}`;
 }
 
+/** As `settle.ts`: a notice the answering conversation was given counts once its turn settled without a failure. No `/compact` gets here. */
+function noteMemoryHeard(plan: TurnPlan, result: EngineResult, settled: boolean): void {
+  if (settled && !result.error) plan.memory?.heard(result.sessionId);
+}
+
 /**
  * Settle a turn the rate-limit branch recovered — on the fallback engine or on
  * the original one after the limit cleared. Either way it is a completed turn:
@@ -82,6 +93,7 @@ async function settleRecoveredTurn(
     afterLimit: true,
     surface: args.surface,
   });
+  noteMemoryHeard(args.plan, recovered, Boolean(settled));
   if (text) await args.surface.reply(text);
   return settled;
 }
@@ -155,6 +167,11 @@ async function noticeHop(args: RateLimitTurnArgs, text: string, hop: FallbackHop
   await args.surface.notice(text, meta as unknown as JsonObject);
 }
 
+/** Why the operator is told the session left a target. */
+function leftFor(args: RateLimitTurnArgs, hop: FallbackHop | undefined): string {
+  return args.rateLimit.signedOut && hop?.reason === "auth" ? "is signed out" : "usage limit reached";
+}
+
 async function announceFallback(
   args: RateLimitTurnArgs, resumeAt: Date | null, substitute: EngineName, opts: { model?: string; hop?: FallbackHop } = {},
 ): Promise<void> {
@@ -167,7 +184,7 @@ async function announceFallback(
   const limitedLabel = rateLimitEngineLabel(limitedEngine);
   const substituteLabel = model ? `${rateLimitEngineLabel(substitute)} (${model})` : rateLimitEngineLabel(substitute);
   const resumeText = formatResumeTime(resumeAt);
-  notifyOperatorChannel(`⚠️ ${limitedLabel} usage limit reached. ${describe(session)} switching to ${substituteLabel}.`, undefined, "fallback");
+  notifyOperatorChannel(`⚠️ ${limitedLabel} ${leftFor(args, hop)}. ${describe(session)} switching to ${substituteLabel}.`, undefined, "fallback");
   // A chain hop names both targets in full (account, profile and model) and carries its record; any other swap keeps its own wording.
   if (hop) await noticeHop(args, hopNoticeText(hop), hop);
   else await args.surface.notice(`⚠️ ${limitedLabel} usage limit reached${resumeText ? `. Resets ${resumeText}` : ""}. Switching to ${substituteLabel} for now.`);
@@ -341,34 +358,44 @@ function rateLimitHooks(args: RateLimitTurnArgs): RateLimitHandlerHooks {
 }
 
 /**
- * The prompt a retry after the usage-limit wait sends: the same turn resuming,
- * so it takes the notice the wait stamped when the retry fires. The notice
- * covers the pause this turn already carried too (an attempt the limit refused
- * never showed it to the model), as one line. Built once, so a retry the limit
- * refuses again sends the same text.
+ * The prompt a turn sends again after a usage limit, to the conversation it is to run on: the sender's text, the pause
+ * notice, what that conversation is owed about the session's memory, and the board reminder.
  */
-function usageLimitRetryPrompt(input: TurnInput, plan: TurnPlan): () => string {
-  let built: string | undefined;
-  return () => built ??= withBoardReminder(
-    withPauseNotice(input.prompt, takeRetryPauseNotice(input.session.id, input.prompt, plan.pauseStamp)),
-    plan.boardReminder,
-  );
+function promptAgain(
+  input: TurnInput, plan: TurnPlan, pause: string | undefined, to: { conversationId: string | undefined; startedByTurn: boolean },
+): string {
+  const paused = withPauseNotice(input.prompt, pause);
+  return withBoardReminder(withPauseNotice(paused, plan.memory?.notice(to.conversationId, to.startedByTurn)), plan.boardReminder);
 }
 
 /**
- * The rate-limit branch of a turn: hand off to the wait/retry/fallback handler
- * and settle whichever of its outcomes lands. Returns the session to re-run the
- * turn on when a wait on a substitute Claude account handed it back to its own
- * account; that turn has not settled, and the caller runs it again.
+ * The prompt a retry after the usage-limit wait sends: the same turn resuming,
+ * so it takes the notice the wait stamped when the retry fires. The notice
+ * covers the pause this turn already carried too (an attempt the limit refused
+ * never showed it to the model), as one line. The pause is taken once, so a retry
+ * the limit refuses again sends the same text, unless its memory changed meanwhile.
  */
-export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session | undefined> {
+function usageLimitRetryPrompt(input: TurnInput, plan: TurnPlan): (conversationId?: string) => string {
+  let taken: { notice: string | undefined } | undefined;
+  return (conversationId) => {
+    taken ??= { notice: takeRetryPauseNotice(input.session.id, input.prompt, plan.pauseStamp) };
+    // The retry runs on the session's own thread, which this turn started when it had none to resume.
+    return promptAgain(input, plan, taken.notice, { conversationId, startedByTurn: !plan.resumeSessionId });
+  };
+}
+
+/** The limited (or signed-out) turn as the walk and the wait are given it. */
+function handlerOpts(args: RateLimitTurnArgs): RateLimitHandlerOpts {
   const { input, plan } = args;
-  recordMessageEvent(input.session.id, "limitStop");
-  const outcome = await handleRateLimit({
+  return {
     session: input.session,
     attemptToken: input.attemptToken,
     prompt: withBoardReminder(withPauseNotice(input.prompt, plan.pauseNotice), plan.boardReminder),
     retryPrompt: usageLimitRetryPrompt(input, plan),
+    // A link can take up the thread this turn started: the same conversation, on another model.
+    promptOn: (conversationId) => promptAgain(input, plan, plan.pauseNotice, {
+      conversationId, startedByTurn: !plan.resumeSessionId && conversationId === args.originalResult.sessionId,
+    }),
     typedText: input.typedText,
     systemPrompt: args.systemPrompt,
     platformContextRefresh: args.platformContextRefresh,
@@ -386,7 +413,44 @@ export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session
     rateLimit: args.rateLimit,
     originalResult: args.originalResult,
     hooks: rateLimitHooks(args),
+  };
+}
+
+/** When the message this turn answers was logged (the earliest, for several folded into it); undefined when none is. */
+function askedAt({ session, prompt }: TurnInput): string | undefined {
+  const messages = getMessages(session.id);
+  const { messageIds } = openTurnMessages(session.id);
+  const current = [...messages].reverse().find((message) => isCurrentMessage(message, prompt));
+  const stamps = messages.filter((message) => message === current || messageIds.has(message.id)).map((message) => message.timestamp);
+  return stamps.length > 0 ? new Date(Math.min(...stamps)).toISOString() : undefined;
+}
+
+/**
+ * A turn whose Claude login was refused: move it along the chain. False when no link took it, which leaves the
+ * session where the turn began for the caller to fail the turn there.
+ */
+export async function runSignedOutTurn(args: RateLimitTurnArgs): Promise<boolean> {
+  const opts = { ...handlerOpts(args), unseenSince: askedAt(args.input) };
+  const remoteTarget = rateLimitRemoteTarget(opts);
+  const { account } = rateLimitAccount(opts.session.engine, opts.employee, opts.session);
+  const walk = await walkFallbackChain({
+    opts, remoteTarget, remote: isRemoteTarget(remoteTarget) ? remoteTarget : undefined, limited: { engine: opts.session.engine, account },
   });
+  if (walk.kind !== "unserved") return true;
+  if (walk.exhausted) await args.surface.notice(`⚠️ No other target in this session's chain could take the turn (tried: ${walk.exhausted.tried.join(", ")}).`);
+  return false;
+}
+
+/**
+ * The rate-limit branch of a turn: hand off to the wait/retry/fallback handler
+ * and settle whichever of its outcomes lands. Returns the session to re-run the
+ * turn on when a wait on a substitute Claude account handed it back to its own
+ * account; that turn has not settled, and the caller runs it again.
+ */
+export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session | undefined> {
+  const { input } = args;
+  recordMessageEvent(input.session.id, "limitStop");
+  const outcome = await handleRateLimit(handlerOpts(args));
   if (outcome.kind !== "handback") return undefined;
   // The own target was recorded as still limited: the window moved out and the turn runs on the stand-in, so nothing went back.
   if (!outcome.reverted) return outcome.session;

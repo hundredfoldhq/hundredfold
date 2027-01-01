@@ -214,8 +214,7 @@
       "complexity"
     ],
     "packages/hundredfold/src/gateway/watcher.ts": [
-      "max-depth",
-      "max-lines-per-function"
+      "max-depth"
     ],
     "packages/hundredfold/src/instances/access.ts": [
       "complexity"

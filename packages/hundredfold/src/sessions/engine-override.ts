@@ -14,6 +14,7 @@ import { resolveEffort } from "../shared/effort.js";
 import { standingOverride } from "./engine-override-revert.js";
 import { effortLevelsForModel } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
+import { claudePairOnDisk } from "./claude-auth-watch.js";
 import { getEngineSessionRef, getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
 import { threadSlot } from "./session-account.js";
 import type { FallbackHop } from "../shared/fallback-chain-wire.js";
@@ -109,6 +110,8 @@ export interface BeginSubstitutionOpts {
   target?: SubstituteTarget;
   /** The run and hops this swap makes, written with the flip so no reader sees one without the other. */
   fallback?: SwapFallbackRecord;
+  /** The swap leaves a refused login rather than a limit, recorded as `signedOutAt`, with the credential pair that was refused when it can be read (`signedOutPair`). Written by the first swap only: a nested one leaves a stand-in. */
+  signedOut?: true;
 }
 
 /**
@@ -173,7 +176,8 @@ function swapMeta(opts: BeginSubstitutionOpts, model: string | undefined): Recor
   const { session, accounts, until, syncSince } = opts;
   const target = opts.target && { ...opts.target, ...(model ? { model } : {}) };
   const live = ((getSession(session.id) ?? session).transportMeta || {}) as Record<string, unknown>;
-  return swappedMeta({ ...live, engineOverride: overrideRecord(session, accounts, until, syncSince, target) }, opts.fallback);
+  const cause = opts.signedOut && !standingOverride(session) ? { signedOutAt: new Date().toISOString(), signedOutPair: claudePairOnDisk(opts.employee, session) } : {};
+  return swappedMeta({ ...live, engineOverride: { ...overrideRecord(session, accounts, until, syncSince, target), ...cause } }, opts.fallback);
 }
 
 /** The meta with a chain hop's run and hops in it. */

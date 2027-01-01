@@ -32,7 +32,7 @@ vi.mock("../callbacks.js", () => ({
     hoisted.pending.push(() => onResult?.(hoisted.deliver));
   }),
 }));
-vi.mock("../../shared/engine-health.js", () => ({ recordEngineUnavailable: vi.fn() }));
+vi.mock("../../shared/engine-health.js", () => ({ recordEngineUnavailable: vi.fn(), clearSignedOutHealth: vi.fn() }));
 vi.mock("../../shared/config.js", () => ({ loadConfig: vi.fn(() => hoisted.config) }));
 vi.mock("../../shared/claude-auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/claude-auth.js")>()),
@@ -42,11 +42,13 @@ vi.mock("../../shared/logger.js", () => ({
   logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
-import { recordEngineUnavailable } from "../../shared/engine-health.js";
+import { clearSignedOutHealth, recordEngineUnavailable } from "../../shared/engine-health.js";
 import { ClaudeSignedOutError } from "../../shared/login-refusal.js";
 import { activeClaudeAuthOutage, CLAUDE_AUTH_RECHECK_MS, LOCAL_CLAUDE_AUTH_SCOPE } from "../../shared/claude-auth-outage.js";
 import {
   claudeAuthScope,
+  claudePairOnDisk,
+  claudeSignedInAgain,
   isClaudeAuthFailure,
   observeClaudeCredentialsValid,
   observeClaudeTurnOutcome,
@@ -77,6 +79,7 @@ beforeEach(() => {
   hoisted.status = { state: "access-expired", fingerprint: "pair-A", accessExpiresAt: 1, refreshExpiresAt: 2 };
   hoisted.config = { connectors: {} };
   vi.mocked(recordEngineUnavailable).mockClear();
+  vi.mocked(clearSignedOutHealth).mockClear();
 });
 afterEach(() => fs.rmSync(TEST_HOME, { recursive: true, force: true }));
 
@@ -287,5 +290,54 @@ describe("observeClaudeCredentialsValid", () => {
     observeClaudeCredentialsValid(at(120_000));
     expect(activeClaudeAuthOutage(LOCAL_CLAUDE_AUTH_SCOPE)).toBeUndefined();
     expect(hoisted.sent.at(-1)).toContain("✅ Claude authentication recovered");
+  });
+});
+
+describe("claudeSignedInAgain", () => {
+  const pair = (fingerprint: string): ClaudeCredentialStatus => ({ state: "ok", fingerprint });
+  const onProfile = { claudeConfigDir: "/home/o/.claude-work" };
+
+  it.each([
+    ["the default login", {}, /^claude$/],
+    ["a named profile", onProfile, /^claude:[0-9a-f]{8}$/],
+  ])("sees a new pair on %s, clears its health record and closes its outage", (_name, own, key) => {
+    hoisted.status = pair("pair-A");
+    const employee = { name: "dev", ...own } as Employee;
+    observeClaudeTurnOutcome(employee, AUTH_FAILED, NOW);
+    const refused = claudePairOnDisk(employee, {})!;
+    expect(claudeSignedInAgain(employee, {}, refused, at(60_000))).toBe(false);
+    expect(clearSignedOutHealth).not.toHaveBeenCalled();
+
+    hoisted.status = pair("pair-B");
+    expect(claudeSignedInAgain(employee, {}, refused, at(120_000))).toBe(true);
+
+    expect(clearSignedOutHealth).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(key), os.hostname(), at(120_000), undefined);
+    expect(activeClaudeAuthOutage(claudeAuthScope(employee))).toBeUndefined();
+  });
+
+  it("sees a first sign-in on a login that had no credentials and never opened an outage", () => {
+    hoisted.status = { state: "missing" };
+    const refused = claudePairOnDisk(onProfile as Employee, {})!;
+    expect(claudeSignedInAgain(onProfile as Employee, {}, refused)).toBe(false);
+
+    hoisted.status = pair("pair-A");
+    expect(claudeSignedInAgain(onProfile as Employee, {}, refused)).toBe(true);
+  });
+
+  it("does not take a pair another turn was refused on since for a sign-in", () => {
+    hoisted.status = { state: "missing" };
+    const refused = claudePairOnDisk(undefined, {})!;
+    observeClaudeTurnOutcome(undefined, AUTH_FAILED, NOW);
+    hoisted.status = pair("pair-A");
+    observeClaudeTurnOutcome(undefined, AUTH_FAILED, at(60_000));
+
+    expect(claudeSignedInAgain(undefined, {}, refused, at(120_000))).toBe(false);
+    expect(clearSignedOutHealth).not.toHaveBeenCalled();
+  });
+
+  it("knows no pair for a remote login, which cannot be read here", () => {
+    hoisted.status = pair("pair-A");
+    expect(claudePairOnDisk(remoteDev, {})).toBeUndefined();
+    expect(claudeSignedInAgain(remoteDev, {}, "pair-B")).toBe(false);
   });
 });

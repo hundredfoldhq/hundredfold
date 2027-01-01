@@ -1,3 +1,4 @@
+import { FileAccess } from "../calendar/privacy/file-access.js";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Behind, NoteBehind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
@@ -26,7 +27,7 @@ import type { Visibility } from "../calendar/privacy/readable.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../terminals/session.js";
 import { isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
 import { readJsonBody } from "./http-helpers.js";
-import { handOnNoteMarks } from "./private-mark-recorder.js";
+import { handOver } from "./hand-over.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import { SELF_MESSAGE_REFUSAL, type CallerIdentity } from "./session-comm-guards.js";
 import type { ApiContext } from "./api.js";
@@ -192,7 +193,8 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
   const target = getSession(targetId);
   if (!target) return notFound(res);
   if (isTerminalSession(target)) return json(res, { error: TERMINAL_REFUSES_MESSAGES }, 409);
-  const actor = actorOf(res, options.resolveCaller());
+  const caller = options.resolveCaller();
+  const actor = actorOf(res, caller);
   if (!actor) return;
   const body = await readObjectBody(req, res);
   const send = body && readNewSend(res, body, actor);
@@ -200,13 +202,20 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
   if (countPendingScheduledMessages(actor) >= SCHEDULED_MESSAGES_PENDING_CAP) {
     return json(res, { error: `At most ${SCHEDULED_MESSAGES_PENDING_CAP} messages can be waiting to send at once; cancel one or wait for one to go.` }, 409);
   }
-  handOnNoteMarks(res);
-  const created = insertScheduledMessage({
-    targetSessionId: targetId,
-    sender: actor,
-    userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson()) : undefined,
-    ...send,
-  });
+  // The words are written now and may go out after a connector's marks have lapsed, so their session is marked now.
+  const created = handOver(caller, () => {
+    // It goes out as the operator, who names no session by then: the files and the people of one named here are recorded now.
+    if (caller.kind === "operator" && caller.namedSession) {
+      new FileAccess(options.visibility()).markGiven(send.attachments, targetId);
+      recordWriters(initDb(), targetId, options.behind?.(), options.noteBehind());
+    }
+    return insertScheduledMessage({
+      targetSessionId: targetId,
+      sender: actor,
+      userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson()) : undefined,
+      ...send,
+    });
+  }, () => [targetId]);
   tellViews(options, created);
   nudgeScheduledMessageTicker();
   json(res, { scheduledMessage: serializeScheduledMessage(created) }, 201);
@@ -238,11 +247,6 @@ function readEdit(res: ServerResponse, body: Record<string, unknown>): { message
   return changes;
 }
 
-/** Before an edit's words are stored: nothing awaits from here to the update, so a row pending now is the one edited. */
-function handOnForEdit(res: ServerResponse, id: string): void {
-  if (getScheduledMessage(id)?.status === "pending") handOnNoteMarks(res);
-}
-
 /** It goes out as whoever set it, but an edit of its words makes them the editor's: they are behind the chat from this moment (call C85). */
 function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: ScheduledMessagesApiOptions): void {
   if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.(), options.noteBehind());
@@ -251,18 +255,18 @@ function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: 
 async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): Promise<void> {
   const row = rowFor(res, id, options);
   if (!row) return;
-  const actor = actorOf(res, options.resolveCaller());
+  const caller = options.resolveCaller();
+  const actor = actorOf(res, caller);
   if (!actor || !mayChange(res, actor, row, "edit")) return;
   const body = await readObjectBody(req, res);
   const changes = body && readEdit(res, body);
   if (!changes) return;
-  handOnForEdit(res, id);
-  // Who edited the words is written with them or not at all.
-  const edited = initDb().transaction(() => {
+  // Who edited the words is written with them or not at all. A change of time alone hands no words over.
+  const edited = handOver(caller, () => {
     const updated = updatePendingScheduledMessage(id, changes);
     if (updated) recordEditor(updated, changes.message !== undefined, options);
     return updated;
-  })();
+  }, (updated) => [changes.message === undefined ? undefined : updated?.targetSessionId]);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
   tellViews(options, edited);
   nudgeScheduledMessageTicker();

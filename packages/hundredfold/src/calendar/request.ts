@@ -100,6 +100,9 @@ export function sessionActor(actor: string): string {
 /** The session a caller is, when it is one. */
 export const sessionOf = (caller: CalendarCaller): string | undefined => (caller.kind === "session" ? caller.sessionId : undefined);
 
+/** The session that takes the marks of what this caller is told: itself, or the one the gateway's token came with. */
+export const hearerOf = (caller: CalendarCaller): string | undefined => (caller.kind === "session" ? caller.sessionId : caller.namedSession);
+
 /** Who a calendar change is recorded as (data-model.md, `calendar_changes.actor`). */
 export function authorOf(caller: CalendarCaller, owner: string, reason?: string): ChangeAuthor {
   if (caller.kind === "session") return { actor: sessionActor(caller.actor), source: "tool", reason, sessionId: caller.sessionId };
