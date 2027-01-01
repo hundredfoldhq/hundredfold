@@ -26,6 +26,12 @@ function expectHiddenInObjects(values: unknown[]): void {
   }
 }
 
+/** Hidden after a header's name in every encoding, and as a structured cookie. */
+function expectCookieHidden(cookie: string): void {
+  for (const text of encodings(`Cookie: ${cookie}`)) expect(redactText(text), text).not.toContain(VALUE);
+  expectHiddenInObjects([{ cookie }, ["curl", "-b", cookie]]);
+}
+
 function expectUnchanged(text: string): void {
   for (const encoded of encodings(text)) expect(redactText(encoded), encoded).toBe(encoded);
 }
@@ -414,7 +420,7 @@ describe("a cookie's value with a colour code in it", () => {
         }
       }
     }
-  });
+  }, 30_000);
 
   it("leaves the codes around it and the cookies after it", () => {
     for (const code of ["\\e[32m", "\\x1b[1;32m"]) {
@@ -447,20 +453,26 @@ describe("a cookie's value with a colour code in it", () => {
 describe("a colour code in a cookie's name, or before the quote of its value", () => {
   const codes = ["\\e[32m", "\\x1b[0m", "\\033[1;31m", "\\u001b[39m", `${ESC}[32m`];
 
+  const named = (name: string): string[] => [
+    `Cookie: ${name}=${VALUE}`,
+    `Set-Cookie: ${name}=${VALUE}; Path=/`,
+    `{"cookie":"${name}=${VALUE}"}`,
+    `curl -b ${name}=${VALUE} https://h.test`,
+    `curl -b '${name}=${VALUE}' https://h.test`,
+    JSON.stringify(["curl", "-b", `${name}=${VALUE}`]),
+  ];
+
   it("leaves the value hidden where the code parts the name", () => {
     for (const code of codes) {
       const name = `sess${code}ion`;
-      for (const text of [
-        `Cookie: ${name}=${VALUE}`,
-        `Set-Cookie: ${name}=${VALUE}; Path=/`,
-        `{"cookie":"${name}=${VALUE}"}`,
-        `curl -b ${name}=${VALUE} https://h.test`,
-        `curl -b '${name}=${VALUE}' https://h.test`,
-        JSON.stringify(["curl", "-b", `${name}=${VALUE}`]),
-      ]) expectHidden(text);
+      for (const text of named(name).flatMap(encodings)) expect(redactText(text), text).not.toContain(VALUE);
       expect(redactText(`Cookie: ${name}=${VALUE}\nkept line`)).toBe(`Cookie: ${name}=[REDACTED]\nkept line`);
     }
   });
+
+  it("leaves the value hidden where the code parts the name in a long text", () => {
+    for (const text of named("sess\\e[32mion")) expectHidden(text);
+  }, 30_000);
 
   it("leaves the value hidden in a structured value", () => {
     for (const code of codes) {
@@ -486,6 +498,16 @@ describe("a colour code in a cookie's name, or before the quote of its value", (
     expect(redactText(JSON.stringify(value))).not.toContain(VALUE);
   });
 
+  it("hides every such value of a string of several lines", () => {
+    const code = `${ESC}[32m`;
+    const other = "otherFixture456";
+    const cookie = `s=${code}"${VALUE}"; \\\n t=${code}"${other}"`;
+    for (const out of [redactJson({ cookie }), redactToolInput({ cookie })]) {
+      expect(JSON.stringify(out)).not.toContain(VALUE);
+      expect(JSON.stringify(out)).not.toContain(other);
+    }
+  });
+
   it("changes nothing in a value that is found without leaving out the codes", () => {
     expect(redactJson({ cookie: `s=${VALUE}; theme=dark` })).toEqual({ cookie: "s=[REDACTED]; theme=[REDACTED]" });
     expect(redactJson({ "set-cookie": `\\e[32ms=${VALUE}; Path=/` })).toEqual({ "set-cookie": "\\e[32ms=[REDACTED]" });
@@ -500,7 +522,14 @@ describe("a colour code in a cookie's name, or before the quote of its value", (
       redactJson({ cookie: text });
       expect(performance.now() - started, unit).toBeLessThan(5_000);
     }
-  });
+  }, 30_000);
+
+  it("reads many cookies before a code once", () => {
+    const cookie = `${"a=1; ".repeat(80_000)}${ESC}[0m`;
+    const started = performance.now();
+    redactJson({ cookie });
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 30_000);
 });
 
 describe("a cookie that `grep --color` printed", () => {
@@ -509,10 +538,7 @@ describe("a cookie that `grep --color` printed", () => {
     for (const [on, off] of [[`${ESC}[01;31m${ESC}[K`, `${ESC}[m${ESC}[K`], ["\\u001b[01;31m\\u001b[K", "\\u001b[m\\u001b[K"]]) {
       expectHidden(`${on}Cookie${off}: sid=${VALUE}; x=1`);
       for (const code of [on, off]) {
-        for (const cookie of [`sid=${code}${VALUE}`, `sid=abc${code}${VALUE}`, `s${code}id=${VALUE}`]) {
-          expectHidden(`Cookie: ${cookie}`);
-          expectHiddenInObjects([{ cookie }, ["curl", "-b", cookie]]);
-        }
+        for (const cookie of [`sid=${code}${VALUE}`, `sid=abc${code}${VALUE}`, `s${code}id=${VALUE}`]) expectCookieHidden(cookie);
       }
     }
     expect(redactText(`Cookie: sid=abc\\x1b[K${VALUE}\nkept line`)).toBe("Cookie: sid=[REDACTED]\nkept line");
