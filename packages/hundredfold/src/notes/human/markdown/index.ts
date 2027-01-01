@@ -16,7 +16,7 @@ import { mentions } from "./mentioned.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
 import { blocksOf, eitherForm, type FileAddresses, idOf, pageNotes, sourceOf } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
-import { type NoteRead, noteFiles } from "./read.js"
+import { hasCanvas, type NoteRead, noteFiles } from "./read.js"
 import { assertSound } from "./sound.js"
 import { Tree } from "./tree.js"
 import { type Block, plain } from "./types.js"
@@ -132,8 +132,10 @@ export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: 
 /** Adds at the end of the page, and to the canvas. Nothing is changed or removed. */
 export function appendToNote(doc: Y.Doc, markdown: string, options: WriteOptions): void {
   assertSound(doc)
-  assertOneCanvas(markdown, "", false)
-  const sent = splitCanvas(markdown)
+  // Text added after the block by a writer who meant it for the canvas is no different here from in a body.
+  const had = hasCanvas(doc)
+  assertOneCanvas(markdown, "", had)
+  const sent = splitCanvas(markdown, had)
   const nothing = { page: "", canvas: null }
   change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, markdown }, options)
 }

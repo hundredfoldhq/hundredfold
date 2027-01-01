@@ -74,6 +74,29 @@ describe("the order the canvas is read in", () => {
     expect(said(spread())).toEqual(["card First", "card Second", "text Beside", "text Between", "card Third"])
   })
 
+  it("makes no rows of what is not read: the page, a stroke or a shape with no words", () => {
+    const doc = note("Page\n\n```canvas\ncard a: Left\ncard b: Right\n```")
+    put(doc, "Left", 0, 65)
+    put(doc, "Right", 600, 55)
+    element(doc, "stroke", { type: "brush", xywh: at(2000, 0, 5, 5) })
+    element(doc, "blank", { type: "shape", xywh: at(900, 0, 100, 80) })
+    expect(said(doc)).toEqual(["card Left", "card Right"])
+  })
+
+  it("reads short things one under the other from the top, however close their tops are", () => {
+    const doc = note("Page")
+    element(doc, "one", { type: "text", xywh: at(10, 500, 80, 24), text: new Y.Text("Step one") })
+    element(doc, "two", { type: "text", xywh: at(5, 540, 80, 24), text: new Y.Text("Step two") })
+    expect(said(doc)).toEqual(["text Step one", "text Step two"])
+  })
+
+  it("puts a group where what is in it is", () => {
+    const doc = spread()
+    const members = new Y.Map<unknown>([["round", true], ["below", true]])
+    element(doc, "both", { type: "group", children: members, title: new Y.Text("Grouped") })
+    expect(said(doc)).toEqual(["card First", "text Grouped", "card Second", "text Beside", "text Between", "card Third"])
+  })
+
   it("puts what says nowhere it is last", () => {
     const doc = spread()
     element(doc, "adrift", { type: "shape", text: new Y.Text("Nowhere") })
@@ -142,7 +165,7 @@ describe("an arrow with a loose end", () => {
     const doc = note("Page\n\n```canvas\ncard a: Price\n```")
     const card = idOf(cardSaying(doc, "Price"))
     const arrow = element(doc, "stray", {
-      type: "connector", source: { position: [900, 900] }, target: { id: card }, xywh: at(900, 900, 40, 40),
+      type: "connector", source: { position: [900, 900] }, target: { id: card },
       ...(words ? { text: new Y.Text(words) } : {}),
     })
     return { doc, arrow, card }
@@ -155,6 +178,22 @@ describe("an arrow with a loose end", () => {
     expect(String(arrow.get("text"))).toBe("leads back")
     edit(doc, (md) => md.replace(/\ntext stray:.*/, ""))
     expect(said(doc)).toEqual(["card Price", "text leads back"])
+  })
+
+  /** The editor keeps no box for an arrow: only its ends, and where its label is once it has drawn one. */
+  it("is read where its label is, or else midway between its ends", () => {
+    const doc = note("Page\n\n```canvas\ncard a: Price\ncard b: Plan\n```")
+    put(doc, "Price", 0, 1000)
+    put(doc, "Plan", 0, 2000)
+    const ends = { type: "connector", source: { position: [0, 0] }, target: { position: [300, 20] } }
+    element(doc, "high", { ...ends, text: new Y.Text("By its ends") })
+    element(doc, "drawn", { ...ends, text: new Y.Text("By its label"), labelXYWH: [110, 1500, 80, 24] })
+    element(doc, "held", {
+      type: "connector", source: { position: [0, 5000] }, target: { id: idOf(cardSaying(doc, "Plan")) },
+      text: new Y.Text("Below"),
+    })
+    expect(said(doc)).toEqual(
+      ["text By its ends", "card Price", "text By its label", "card Plan", "text Below"])
   })
 
   it("is not listed with no label", () => {
@@ -195,6 +234,64 @@ describe("one canvas block to a text", () => {
     refused(doc, () => appendToNote(doc, `More\n\n\`\`\`canvas\ncard c: One\n\`\`\`${second}`, options), 3)
     const empty = new Y.Doc()
     refused(empty, () => writeNote(empty, { title: "Plan", markdown: `${body}${second}` }, options), 3)
+  })
+
+  it("refuses a second where one of the two has a line that cannot be read, and removes no card", () => {
+    const two = "Page\n\n```canvas\ncard a: Price\ncard b: Plan\n```"
+    for (const bad of ["- note", "card a: Twice"]) {
+      const doc = note(two)
+      const was = read(doc)
+      const [price, plan] = was.markdown.match(/^card .*$/gm)!
+      const first = bad.startsWith("card") ? `${price}\n${price}` : `${price}\n${bad}`
+      refused(doc, () => saveNote(doc, was, `Page\n\n\`\`\`canvas\n${first}\n\`\`\`\n\n\`\`\`canvas\n${plan}\n\`\`\``, options), 3)
+    }
+  })
+
+  it("refuses two with text after them where there is no canvas yet", () => {
+    const text = "```canvas\ncard c: One\n```\n\n```canvas\ncard d: Two\n```\n\nafter"
+    const doc = note("Page")
+    const was = read(doc)
+    refused(doc, () => saveNote(doc, was, `Page\n\n${text}`, options), 7)
+    refused(doc, () => appendToNote(doc, text, options), 5)
+    const empty = new Y.Doc()
+    refused(empty, () => writeNote(empty, { title: "Plan", markdown: text }, options), 5)
+  })
+
+  it("takes the one block of appended text for the canvas with text after it, where there is a canvas", () => {
+    const doc = note(body)
+    appendToNote(doc, "More\n\n```canvas\ncard c: Added\n```\n\nafter", options)
+    expect(said(doc)).toEqual(["card Price", "card Added"])
+    expect(read(doc).markdown).toMatch(/^Page words\n\nMore\n\nafter\n\n```canvas\n/)
+  })
+
+  it("keeps as code one with text after it in a note that had no canvas", () => {
+    const empty = new Y.Doc()
+    const markdown = "```canvas\ncard c: One\n```\n\nafter"
+    writeNote(empty, { title: "Plan", markdown }, options)
+    expect(read(empty).markdown).toBe(markdown)
+  })
+
+  it("leaves a sample inside a list item or a quote where it is, as code", () => {
+    for (const sample of ["- item\n\n  ```canvas\n  card z: sample\n  ```", "> ```canvas\n> card z: sample\n> ```"]) {
+      const doc = new Y.Doc()
+      writeNote(doc, { title: "Plan", markdown: `${sample}\n\n\`\`\`canvas\ncard a: Price\n\`\`\`` }, options)
+      expect(said(doc)).toEqual(["card Price"])
+      expect(blockWith(doc, "card z: sample")).toBeDefined()
+    }
+    // Neither is it taken for the canvas block by being the only one and last.
+    const doc = note(body)
+    const was = read(doc)
+    saveNote(doc, was, "Page words\n\n- item\n\n  ```canvas\n  card z: sample\n  ```", options)
+    expect(said(doc)).toEqual(["card Price"])
+    expect(blockWith(doc, "card z: sample")).toBeDefined()
+  })
+
+  it("says how to keep one as code, and that way does", () => {
+    const doc = note(body)
+    const was = read(doc)
+    expect(() => saveNote(doc, was, `${was.markdown}${second}`, options)).toThrow("put a longer fence around it")
+    const markdown = edit(doc, (md) => md.replace("Page words", "Page words\n\n````\n```canvas\ncard z: sample\n```\n````"))
+    expect(markdown).toMatch(/^Page words\n\n````\n```canvas\ncard z: sample\n```\n````\n\n```canvas\ncard [\w-]+: Price\n```$/)
   })
 
   it("keeps code in that language which the page already held", () => {

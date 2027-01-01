@@ -5,6 +5,7 @@
  */
 
 import { createHash } from "node:crypto"
+import { codeBlocks } from "./parse.js"
 
 export interface CardLine {
   name: string
@@ -110,7 +111,11 @@ function fenced(lines: string[]): Fenced[] {
       open = null
     }
   })
-  return out
+  // An indented fence is most often a list item's, which is inside something. Only reading the Markdown tells.
+  const indented = ({ from, info }: Fenced): boolean => info === "canvas" && lines[from].startsWith(" ")
+  if (!out.some(indented)) return out
+  const alone = new Set(codeBlocks(lines.join("\n"), "canvas").filter((one) => one.alone).map((one) => one.line - 1))
+  return out.filter((block) => !indented(block) || alone.has(block.from))
 }
 
 /**
@@ -124,21 +129,14 @@ function canvasFence(lines: string[], hadCanvas: boolean): Fenced | undefined {
   return hadCanvas && all.length === 1 ? last : undefined
 }
 
-/** Whether every line of it is one a canvas block has, and one of them at least says something. */
-function readsAsCanvas(lines: string[]): boolean {
-  const into: CanvasBlock = { cards: [], texts: [], arrows: [] }
-  try {
-    lines.forEach((line, i) => readLine(into, line, i))
-  } catch (error) {
-    if (error instanceof CanvasLineError) return false
-    throw error
-  }
-  return into.cards.length + into.texts.length + into.arrows.length > 0
-}
+/** Whether any line of it is one a canvas block has. One bad line among them does not make the rest code. */
+const readsAsCanvas = (lines: string[]): boolean => lines.some((line) => WORDS.test(line) || ARROW.test(line))
 
 const linesOf = (markdown: string): string[] => markdown.replace(/\r\n?/g, "\n").replace(/\s+$/, "").split("\n")
 
 const inside = (lines: string[], { from, to }: Fenced): string => lines.slice(from + 1, to).join("\n")
+
+const ONE_BLOCK = "a note has one canvas block, at the end of its text; to show one as code, put a longer fence around it"
 
 /**
  * Refuses a second canvas block, by its line: it would be kept as code on the page, and what only it listed would be
@@ -148,12 +146,14 @@ const inside = (lines: string[], { from, to }: Fenced): string => lines.slice(fr
 export function assertOneCanvas(markdown: string, wasPage: string, hadCanvas: boolean): void {
   const lines = linesOf(markdown)
   const block = canvasFence(lines, hadCanvas)
-  if (block ? inside(lines, block).trim() === "" : !hadCanvas) return
-  const page = linesOf(wasPage)
-  const held = new Set(fenced(page).map((one) => inside(page, one)))
-  const second = fenced(lines).find((one) => one.info === "canvas" && one.from !== block?.from
-    && !held.has(inside(lines, one)) && readsAsCanvas(lines.slice(one.from + 1, one.to)))
-  if (second) throw new CanvasLineError(second.from + 1, "a note has one canvas block, at the end of its text")
+  if (block && inside(lines, block).trim() === "") return
+  const others = fenced(lines).filter((one) => one.info === "canvas" && one.from !== block?.from
+    && readsAsCanvas(lines.slice(one.from + 1, one.to)))
+  if (!others.length) return
+  const held = new Set(codeBlocks(wasPage, "canvas").map((one) => one.code))
+  // With no canvas and no block at the end, a block is code, but not two of them.
+  const second = others.filter((one) => !held.has(inside(lines, one)))[block || hadCanvas ? 0 : 1]
+  if (second) throw new CanvasLineError(second.from + 1, ONE_BLOCK)
 }
 
 /**

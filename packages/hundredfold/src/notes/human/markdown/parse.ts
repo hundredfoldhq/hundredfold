@@ -188,6 +188,27 @@ function tree(markdown: string): Root {
   })
 }
 
+export interface CodeBlock {
+  /** The line it starts on. */
+  line: number
+  code: string
+  /** Whether it is inside nothing else: no list and no quote. */
+  alone: boolean
+}
+
+/** The code blocks the Markdown holds in one language. */
+export function codeBlocks(markdown: string, language: string): CodeBlock[] {
+  const found: CodeBlock[] = []
+  const walk = (node: Root | RootContent, alone: boolean): void => {
+    if (node.type === "code" && node.lang === language && !node.meta) {
+      found.push({ line: lineOf(node), code: node.value, alone })
+    }
+    if ("children" in node) for (const child of node.children) walk(child as RootContent, node.type === "root")
+  }
+  walk(tree(markdown.replace(/\r\n?/g, "\n")), false)
+  return found
+}
+
 /** Front matter is data about a file. It is kept as it was written. */
 function frontMatter(markdown: string): { block: Block[]; rest: string } {
   const found = FRONT_MATTER.exec(markdown)

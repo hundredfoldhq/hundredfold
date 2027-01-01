@@ -124,14 +124,20 @@ function part(doc: Y.Doc, blocks: Block[], into: NoteRead): Written {
   return write(blocks, { isNoteFile: (address) => eitherForm((one) => Object.hasOwn(into.files, one), address) })
 }
 
+/** Whether the note has anything the canvas block lists. */
+export const hasCanvas = (doc: Y.Doc): boolean => cardNotes(doc).length + canvasWords(doc).length + arrows(doc).length > 0
+
+/** The reading order of what the canvas block has a line for. */
+const canvasOrder = (doc: Y.Doc): Map<string, number> =>
+  readingOrder(doc, [...cardNotes(doc).map(idOf), ...canvasWords(doc).map((words) => words.name)])
+
 /**
  * Arrows with the names the canvas block uses: the page's cards all go by one. In the order of what they come from, the
  * page first, and then of what they go to.
  */
-export function namedArrows(doc: Y.Doc): (ReadArrow & { label: string })[] {
+export function namedArrows(doc: Y.Doc, order = canvasOrder(doc)): (ReadArrow & { label: string })[] {
   const page = new Set(pageNotes(doc).map(idOf))
   const name = (id: string): string => (page.has(id) ? PAGE : nameOf(id))
-  const order = readingOrder(doc)
   const at = (id: string): number => (page.has(id) ? -1 : (order.get(id) ?? order.size))
   return arrows(doc)
     .map(({ id, from, to, element }) => ({
@@ -147,7 +153,7 @@ export function namedArrows(doc: Y.Doc): (ReadArrow & { label: string })[] {
 }
 
 function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlock {
-  const order = readingOrder(doc)
+  const order = canvasOrder(doc)
   /** What says nowhere it is comes last, as it was found. */
   const at = (id: string): number => order.get(id) ?? order.size
   const cards = cardNotes(doc).map((card) => {
@@ -161,7 +167,7 @@ function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlo
     if ("text" in words) into.texts[name] = readText(words.text)
     return { name, text: wordsOf(words), line: at(words.name) }
   })
-  into.arrows = namedArrows(doc)
+  into.arrows = namedArrows(doc, order)
   for (const { id, element } of arrows(doc)) {
     const label = element.get("text") as Y.Text | undefined
     if (label) into.texts[id] = readText(label)
