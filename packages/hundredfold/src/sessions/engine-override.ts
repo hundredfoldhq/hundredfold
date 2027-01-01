@@ -109,7 +109,7 @@ export interface BeginSubstitutionOpts {
   target?: SubstituteTarget;
   /** The run and hops this swap makes, written with the flip so no reader sees one without the other. */
   fallback?: SwapFallbackRecord;
-  /** The swap leaves a refused login rather than a limit. Kept by the first swap's record only: a nested one leaves a stand-in. */
+  /** The swap leaves a refused login rather than a limit, recorded as `signedOutAt`. Written by the first swap only: a nested one leaves a stand-in. */
   signedOut?: true;
 }
 
@@ -175,7 +175,7 @@ function swapMeta(opts: BeginSubstitutionOpts, model: string | undefined): Recor
   const { session, accounts, until, syncSince } = opts;
   const target = opts.target && { ...opts.target, ...(model ? { model } : {}) };
   const live = ((getSession(session.id) ?? session).transportMeta || {}) as Record<string, unknown>;
-  const cause = opts.signedOut && !standingOverride(session) ? { signedOut: true } : {};
+  const cause = opts.signedOut && !standingOverride(session) ? { signedOutAt: new Date().toISOString() } : {};
   return swappedMeta({ ...live, engineOverride: { ...overrideRecord(session, accounts, until, syncSince, target), ...cause } }, opts.fallback);
 }
 

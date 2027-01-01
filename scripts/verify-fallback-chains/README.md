@@ -178,6 +178,7 @@ in, try again" through its API ([`docs/engine-logins.md`](../../docs/engine-logi
 | id | |
 |---|---|
 | x | the session's own login is refused: the turn moves to the group's other account, and later turns stay there |
+| xs | the account it moved to is limited: the chat never says it waits for its own login, and a new login on disk ends the wait |
 | y | every account is refused: each is tried once, the turn fails and is kept for a sign-in |
 | z | the login on a remote host is gone: the turn moves to another account on that host without launching on the first |
 

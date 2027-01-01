@@ -29,7 +29,7 @@ process.env.HUNDREDFOLD_HOME = tmp;
 const reg = await import("../registry.js");
 const { runTurn } = await import("../turn/runner.js");
 const { hasLoginStop } = await import("../login-stops.js");
-const { readEngineHealth } = await import("../../shared/engine-health.js");
+const { clearSignedOutHealth, readEngineHealth, recordEngineUnavailable } = await import("../../shared/engine-health.js");
 const { maybeRevertEngineOverride } = await import("../engine-override.js");
 
 const DIR_B = path.join(tmp, "claude-b");
@@ -50,6 +50,8 @@ const refused: EngineResult = { sessionId: "", result: "", error: AUTH_ERROR };
 interface Scenario {
   config?: HundredfoldConfig; own?: EngineResult; other?: EngineResult; prompt?: string; fallbackMode?: "auto-resume";
   codex?: EngineResult;
+  /** Done while the other account's turn runs. */
+  during?: () => void;
   /** A web turn names its engine on the input; a connector's does not, and only that one is checked for a dead default login. */
   from?: "web" | "connector";
 }
@@ -68,17 +70,19 @@ async function runOne(opts: Scenario = {}, id?: string) {
     async run(run) {
       launched.push(run.claudeProfile ? "B" : "own");
       prompts.push(run.prompt);
+      if (run.claudeProfile) opts.during?.();
       return run.claudeProfile ? other : own;
     },
   };
   const codex: Engine = { name: "codex", async run() { launched.push("codex"); return opts.codex ?? answer; } };
   const notices: string[] = [];
+  const noticeMetas: unknown[] = [];
   const replies: string[] = [];
   const surface: TurnSurface = {
     started: async () => {}, delta: () => {}, settled: async () => {},
     // A wait is ended at once, as a stop would end it.
     waiting: async (active) => { if (active) reg.updateSession(created, { status: "idle" }); },
-    notice: async (text) => { notices.push(text); }, reply: async (text) => { replies.push(text); },
+    notice: async (text, meta) => { notices.push(text); noticeMetas.push(meta); }, reply: async (text) => { replies.push(text); },
   };
   await runTurn({
     session: reg.getSession(created)!, attemptToken: attempt.attemptToken!, prompt, attachments: [], config,
@@ -86,7 +90,7 @@ async function runOne(opts: Scenario = {}, id?: string) {
   }, surface);
   const session = reg.getSession(created)!;
   const override = (session.transportMeta as Record<string, Record<string, unknown>> | null)?.engineOverride;
-  return { session, override, launched, prompts, notices, replies };
+  return { session, override, launched, prompts, notices, noticeMetas, replies };
 }
 
 /** The session with its stand-in's window already closed. */
@@ -177,18 +181,37 @@ describe.skipIf(process.platform === "darwin")("a turn refused for its own Claud
     expect(owed.map((stop) => stop.loginKey)).toEqual(["claude"]);
   });
 
+  const limit: EngineResult = { sessionId: "", result: "", error: "429 Too Many Requests", rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 5 * 3600 } };
+
   it("waits out the stand-in's limit rather than hand the turn back to the refused login", async () => {
     const moved = await runOne();
     closeWindow(moved.session.id);
-    const limit: EngineResult = { sessionId: "", result: "", error: "429 Too Many Requests", rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 5 * 3600 } };
 
     const next = await runOne({ other: limit }, moved.session.id);
 
     expect(next.launched).toEqual(["B"]);
     expect(next.override?.substituteConfigDir).toBe(DIR_B);
     expect(next.notices.join("\n")).toContain("I'll continue automatically");
-    expect(next.notices.join("\n")).not.toContain("at its limit");
     expect(next.session.lastError).toMatch(/usage limit . resumes/);
+    // The wait is the stand-in's: nothing says the session waits for its own login, which no reset brings back.
+    expect([...next.notices, next.session.lastError].join("\n")).not.toMatch(/at its limit|waiting for|was tried/i);
+    expect(next.noticeMetas).toEqual([undefined]);
+  });
+
+  it("goes back to its own login when that is signed in again by the time the stand-in is limited", async () => {
+    const moved = await runOne();
+    const host = os.hostname();
+    recordEngineUnavailable("claude", "authentication failed", Math.floor(Date.now() / 1000) + 3600, new Date(), { host });
+
+    const next = await runOne(
+      { other: limit, own: { sessionId: "thread-own", result: "answered on its own account" }, during: () => clearSignedOutHealth("claude", host), prompt: "next question" },
+      moved.session.id,
+    );
+
+    expect(next.launched).toEqual(["B", "own"]);
+    expect(next.replies).toEqual(["answered on its own account"]);
+    expect(next.session.status).toBe("idle");
+    expect(next.override).toBeUndefined();
   });
 
   it("fails with its own error, back on its own account, when the other account is refused too", async () => {

@@ -32,7 +32,7 @@ vi.mock("../callbacks.js", () => ({
     hoisted.pending.push(() => onResult?.(hoisted.deliver));
   }),
 }));
-vi.mock("../../shared/engine-health.js", () => ({ recordEngineUnavailable: vi.fn() }));
+vi.mock("../../shared/engine-health.js", () => ({ recordEngineUnavailable: vi.fn(), clearSignedOutHealth: vi.fn() }));
 vi.mock("../../shared/config.js", () => ({ loadConfig: vi.fn(() => hoisted.config) }));
 vi.mock("../../shared/claude-auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/claude-auth.js")>()),
@@ -42,12 +42,13 @@ vi.mock("../../shared/logger.js", () => ({
   logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
-import { recordEngineUnavailable } from "../../shared/engine-health.js";
+import { clearSignedOutHealth, recordEngineUnavailable } from "../../shared/engine-health.js";
 import { ClaudeSignedOutError } from "../../shared/login-refusal.js";
 import { activeClaudeAuthOutage, CLAUDE_AUTH_RECHECK_MS, LOCAL_CLAUDE_AUTH_SCOPE } from "../../shared/claude-auth-outage.js";
 import {
   claudeAuthScope,
   isClaudeAuthFailure,
+  noticeClaudeSignIn,
   observeClaudeCredentialsValid,
   observeClaudeTurnOutcome,
   refuseClaudeLaunch,
@@ -77,6 +78,7 @@ beforeEach(() => {
   hoisted.status = { state: "access-expired", fingerprint: "pair-A", accessExpiresAt: 1, refreshExpiresAt: 2 };
   hoisted.config = { connectors: {} };
   vi.mocked(recordEngineUnavailable).mockClear();
+  vi.mocked(clearSignedOutHealth).mockClear();
 });
 afterEach(() => fs.rmSync(TEST_HOME, { recursive: true, force: true }));
 
@@ -287,5 +289,49 @@ describe("observeClaudeCredentialsValid", () => {
     observeClaudeCredentialsValid(at(120_000));
     expect(activeClaudeAuthOutage(LOCAL_CLAUDE_AUTH_SCOPE)).toBeUndefined();
     expect(hoisted.sent.at(-1)).toContain("✅ Claude authentication recovered");
+  });
+});
+
+describe("noticeClaudeSignIn", () => {
+  const pair = (fingerprint: string): ClaudeCredentialStatus => ({ state: "ok", fingerprint });
+  const onProfile = { claudeConfigDir: "/home/o/.claude-work" };
+
+  it.each([
+    ["the default login", {}, /^claude$/],
+    ["a named profile", onProfile, /^claude:[0-9a-f]{8}$/],
+  ])("clears the health record of %s and closes its outage once a new pair is on disk", (_name, own, key) => {
+    hoisted.status = pair("pair-A");
+    const employee = { name: "dev", ...own } as Employee;
+    observeClaudeTurnOutcome(employee, AUTH_FAILED, NOW);
+    noticeClaudeSignIn(employee, {}, at(60_000));
+    expect(clearSignedOutHealth).not.toHaveBeenCalled();
+
+    hoisted.status = pair("pair-B");
+    noticeClaudeSignIn(employee, {}, at(120_000));
+
+    expect(clearSignedOutHealth).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(key), os.hostname(), at(120_000));
+    expect(activeClaudeAuthOutage(claudeAuthScope(employee))).toBeUndefined();
+  });
+
+  it("does not take the first pair refused after a missing login for a sign-in", () => {
+    hoisted.status = { state: "missing" };
+    observeClaudeTurnOutcome(undefined, AUTH_FAILED, NOW);
+    hoisted.status = pair("pair-A");
+    observeClaudeTurnOutcome(undefined, AUTH_FAILED, at(60_000));
+
+    noticeClaudeSignIn(undefined, {}, at(120_000));
+
+    expect(clearSignedOutHealth).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of a remote login, which cannot be read here", () => {
+    hoisted.status = pair("pair-A");
+    observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, NOW);
+    hoisted.status = pair("pair-B");
+
+    noticeClaudeSignIn(remoteDev, {}, at(60_000));
+
+    expect(clearSignedOutHealth).not.toHaveBeenCalled();
+    expect(activeClaudeAuthOutage("dev@buildbox")).toBeDefined();
   });
 });

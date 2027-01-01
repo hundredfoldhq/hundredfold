@@ -128,7 +128,8 @@ function stillSpentUntil(
 /**
  * Whether the session's own target has been positively cleared since the swap:
  * no key of it is exhausted, and one has a record cleared after the override's
- * sync point (any clear, when the override carries none). A record that merely
+ * sync point (any clear, when the override carries none), or after the refusal
+ * when it left a signed-out login, whose sync point is the message that moved. A record that merely
  * lapsed carries no clear, so a stand-in whose window named no reset keeps its
  * own timing; a target exhausted again after the clear is held again.
  */
@@ -137,11 +138,12 @@ export function ownTargetClearedSince(
 ): boolean {
   const { health, keys } = ownHealthOf(session, override, own, reader);
   if (keys.some((key) => isEngineExhausted(health, key))) return false;
-  const syncMs = typeof override.syncSince === "string" ? Date.parse(override.syncSince) : NaN;
+  const since = override.signedOutAt ?? override.syncSince;
+  const sinceMs = typeof since === "string" ? Date.parse(since) : NaN;
   return keys.some((key) => {
     const record = health[key];
     const clearedMs = record?.state === "ok" && record.clearedAt !== undefined ? Date.parse(record.clearedAt) : NaN;
-    return Number.isFinite(clearedMs) && (Number.isNaN(syncMs) || clearedMs > syncMs);
+    return Number.isFinite(clearedMs) && (Number.isNaN(sinceMs) || clearedMs > sinceMs);
   });
 }
 

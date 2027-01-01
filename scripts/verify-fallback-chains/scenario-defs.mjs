@@ -442,6 +442,34 @@ async function signedOutOwnLoginMoves(h) {
   expectEqual("stays on the stand-in", ranOn(h.rowsFor(next)), ["profile-a:ok"]);
 }
 
+/** Signing in writes a new pair to the profile, as `claude auth login` does. The tokens are words, so nothing can use them. */
+async function signingInEndsTheWait(h) {
+  await h.putConfig({ engines: { claude: { fallback: OWN_AND_A } } });
+  h.writeScenario({ claude: { "default|*": ["signed-out", "ok"], "profile-a|*": ["ok", limitedFor(5 * 3600)] } });
+  const file = path.join(h.layout.defaultProfile, ".credentials.json");
+  const before = fs.readFileSync(file);
+  const signIn = (hours) => fs.writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: "fake", refreshToken: "fake", expiresAt: Date.now() + hours * 3_600_000 } }), { mode: 0o600 });
+  signIn(7);
+  try {
+    const { tag, id } = await startOnOwnLogin(h);
+    await h.sendMessage(id, tag);
+    const waiting = await h.settled(id);
+    expectEqual("the stand-in is limited: waiting", waiting.status, "waiting");
+    const { messages } = (await h.api("GET", `/api/sessions/${id}`)).body;
+    const notice = messages.findLast((message) => message.role === "notification");
+    expectTrue("the chat does not say it waits for its own login", !/waiting for/i.test(`${notice.content} ${waiting.lastError}`) && !notice.meta?.fallbackHop, JSON.stringify([notice, waiting.lastError]));
+    await sleep(70_000);
+    expectEqual("still waiting on the refused pair", (await h.session(id)).status, "waiting");
+    signIn(8);
+    await waitFor("the wait to end and the turn to finish on the own login", async () =>
+      (await h.session(id)).status === "idle" && h.rowsFor(tag).length === 4, { timeoutMs: 120_000, intervalMs: 1000 });
+    expectEqual("walk", ranOn(h.rowsFor(tag)), ["default:signed-out", "profile-a:ok", "profile-a:rate-limit", "default:ok"]);
+    expectEqual("back on its own login", (await h.session(id)).transportMeta?.engineOverride, undefined);
+  } finally {
+    fs.writeFileSync(file, before, { mode: 0o600 });
+  }
+}
+
 async function signedOutEverywhereFails(h) {
   await h.putConfig({ engines: { claude: { fallback: OWN_AND_A } } });
   h.writeScenario({ claude: { "*": "signed-out" } });
@@ -492,6 +520,7 @@ export const SCENARIOS = [
   { id: "o", title: "a Monitor the stand-in held is named in the prompt of the turn that goes back to the own account", run: monitorNamedAfterReturn },
   { id: "w", title: "a hop to another profile whose conversation was deleted starts a new one", run: hopToADeletedThread },
   { id: "x", title: "a signed-out login on the session's own account moves to the group's other account", run: signedOutOwnLoginMoves },
+  { id: "xs", title: "signing in again ends the wait of a session whose stand-in is limited", run: signingInEndsTheWait },
   { id: "y", title: "every account signed out: each tried once, then the turn fails and is kept for a sign-in", run: signedOutEverywhereFails },
   { id: "z", title: "a signed-out login on a remote host moves to another account on that host", run: signedOutRemoteHostMoves },
 ];

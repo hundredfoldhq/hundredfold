@@ -123,7 +123,11 @@ When every target is at its limit, the chat [waits](session-statuses.md#when-a-c
 ## When an account is signed out
 
 The same chain applies when Claude refuses a chat's login. The chat says the account is signed out and moves to the next
-target that can take the message. An hour later its own account is tried again.
+target that can take the message. Its own account is tried again at the first message after you sign in, or after an hour.
+
+If the account it moved to reaches its limit, the chat waits for that limit to reset. The hour does not end that wait, but
+signing in does, usually within a minute. Hundredfold can't see a sign-in on a Mac or on another machine: there, send the chat a
+message once the hour has passed.
 
 The message fails, as it would without a chain, when no target can take it. A chat set to
 [wait rather than switch](session-fallback-mode.md) does not move, and neither does a command such as `/compact`.

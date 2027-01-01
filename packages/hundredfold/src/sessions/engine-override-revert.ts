@@ -179,7 +179,7 @@ function heldOverride(opts: {
   if (parked.until.getTime() > Date.now()) {
     // The window is still open, but the own target was cleared since the swap: the session goes back now.
     if (!ownTargetClearedSince(session, override, parked, { employee, config })) return session;
-    logger.info(`Session ${session.id}: ${parked.engine} was cleared of its limit since the swap — ending the stand-in before ${parked.until.toISOString()}`);
+    logger.info(`Session ${session.id}: ${parked.engine} was cleared since the swap — ending the stand-in before ${parked.until.toISOString()}`);
     return undefined;
   }
   return extendSpentWindow(session, meta, override, parked, { employee, config });

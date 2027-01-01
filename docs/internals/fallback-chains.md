@@ -293,11 +293,22 @@ signed-out profile), and otherwise fails as it did without a chain; it never
 waits. In that walk a link of any engine that refuses its own login is passed to
 the next one. The stand-in holds for an hour, when the login is tried again,
 unless an earlier swap's window already stands, and the own target's catch-up
-starts at the message that moved, which it may never have read. A stand-in for a
-refused login that hits a limit waits out that limit: it is not handed back to
-the login when the hour ends, and the next turn tries the login again. A turn a
-link takes is not kept for a sign-in; one nothing takes is. `auto-resume`
-sessions, held sessions, board walk turns and engine commands do not move.
+starts at the message that moved, which it may never have read. A turn a link
+takes is not kept for a sign-in; one nothing takes is. `auto-resume` sessions,
+held sessions, board walk turns and engine commands do not move.
+
+A stand-in for a refused login that hits a limit waits out that limit. The hour
+does not hand the turn back: it proves nothing about the login, and a turn
+handed back to one still refused fails. Only a positive clear of the login's
+health record, newer than the refusal (`engineOverride.signedOutAt`), does, and
+it also ends the stand-in at the next turn inside the hour. A served turn, a
+retry from the Engines page, `hundredfold limits --clear` and a new credential
+pair on disk each write one. The wait looks for that pair itself once a minute
+(`noticeClaudeSignIn`), since nothing launches on the login meanwhile. A remote
+login, and a macOS one kept in the Keychain, cannot be read that way, and a
+remote one has no health record either, so its wait runs to the stand-in's
+reset. The wait's notice carries no hop and names no own target, because the
+session is not waiting for one to reset.
 
 Other failures (network, terminal errors) end the turn as before. A turn on
 the session's own target that hits a limit with no usable link waits for its

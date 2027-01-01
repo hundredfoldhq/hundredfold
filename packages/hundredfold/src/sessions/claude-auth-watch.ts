@@ -4,7 +4,7 @@ import { loadConfig } from "../shared/config.js";
 import { isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "../shared/remote-target.js";
 import { resolveEmployeeClaudeProfile } from "../shared/claude-profile.js";
 import { remoteClaudeOutageScope } from "../shared/claude-auth-scope.js";
-import { recordEngineUnavailable } from "../shared/engine-health.js";
+import { clearSignedOutHealth, recordEngineUnavailable } from "../shared/engine-health.js";
 import { ClaudeSignedOutError } from "../shared/login-refusal.js";
 import { readClaudeCredentialStatus, type ClaudeCredentialStatus } from "../shared/claude-auth.js";
 import {
@@ -171,7 +171,7 @@ interface ClaudeAuthOutageEvent {
   profileDir?: string;
 }
 
-/** A named profile's credentials, read only to compare their stated expiry with one already told (no clock involved); undefined when unreadable. */
+/** A named profile's credentials; undefined when unreadable. */
 function profileStatus(profileDir: string): ClaudeCredentialStatus | undefined {
   try {
     return readClaudeCredentialStatus({ configDir: profileDir, env: {} });
@@ -240,12 +240,25 @@ function raiseClaudeAuthOutage({ scope, note, status, reason, kind, profileDir }
 
 function reportClaudeAuthFailure(scope: string, reason: string, now: Date, profileDir?: string): void {
   const status = scope === LOCAL_CLAUDE_AUTH_SCOPE ? localStatus() : undefined;
-  const note = noteClaudeAuthFailure(scope, reason, status?.fingerprint, now);
+  // A named profile's pair is kept too, so a later sign-in on it can be told from the login that failed.
+  const failed = status ?? (profileDir ? profileStatus(profileDir) : undefined);
+  const note = noteClaudeAuthFailure(scope, reason, failed?.fingerprint, now);
   raiseClaudeAuthOutage({ scope, note, status, reason, kind: "failure", ...(profileDir ? { profileDir } : {}) }, now);
 }
 
-/** A launch on this scope authenticated: close its outage, if one is open, and say so once. */
+/**
+ * Clear what engine health holds against this scope's login, now that it works. Left to lapse, the record would read as
+ * "no longer known to be refused", and a session that left the login goes back early only on a positive clear. A remote
+ * login has no such record.
+ */
+export function clearClaudeLoginHealth(scope: string, now: Date = new Date()): void {
+  if (scope === LOCAL_CLAUDE_AUTH_SCOPE) clearSignedOutHealth("claude", hostname(), now);
+  else if (scope.startsWith(`${LOCAL_CLAUDE_AUTH_SCOPE}:`)) clearSignedOutHealth(`claude:${scope.slice(LOCAL_CLAUDE_AUTH_SCOPE.length + 1)}`, hostname(), now);
+}
+
+/** A launch on this scope authenticated: clear its health record and close its outage, if one is open, and say so once. */
 export function reportClaudeAuthOk(scope: string, now: Date = new Date()): void {
+  clearClaudeLoginHealth(scope, now);
   const closed = noteClaudeAuthOk(scope);
   if (!closed) return;
   const host = hostname();
@@ -257,6 +270,23 @@ export function reportClaudeAuthOk(scope: string, now: Date = new Date()): void 
 function loggedInSince(outage: ClaudeAuthOutage | undefined, status: ClaudeCredentialStatus): boolean {
   return outage !== undefined && status.state === "ok" && Boolean(status.fingerprint)
     && outage.credentialFingerprint !== status.fingerprint;
+}
+
+/**
+ * Whether someone has signed in again on the login `session` runs on, read off this host's disk as preflight does, and
+ * reported if so. For a session waiting elsewhere while that login is refused: nothing launches on it, so nothing else
+ * may look for hours. A remote login cannot be read here.
+ */
+export function noticeClaudeSignIn(employee: Employee | undefined, session: ScopeSession, now: Date = new Date()): void {
+  try {
+    const { scope, profileDir } = claudeAuthTarget(employee, session);
+    const outage = activeClaudeAuthOutage(scope);
+    if (!outage || (scope !== LOCAL_CLAUDE_AUTH_SCOPE && !profileDir)) return;
+    const status = profileDir ? profileStatus(profileDir) : localStatus();
+    if (status && loggedInSince(outage, status)) reportClaudeAuthOk(scope, now);
+  } catch (err) {
+    logger.warn(`Claude sign-in check skipped: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**

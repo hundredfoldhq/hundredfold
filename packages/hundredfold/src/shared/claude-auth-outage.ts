@@ -64,7 +64,7 @@ function openOrExtendOutage(
   const failed = counts === "failure";
   const extend = extendsOutage(existing, fingerprint);
   const outage = extend && existing
-    ? extendedOutage(existing, reason, failed, at)
+    ? extendedOutage(existing, { reason, fingerprint, failed, at })
     : freshOutage(reason, fingerprint, failed, at);
   writeStore({ ...store, outages: { ...store.outages, [scope]: outage } });
   return { outage, opened: !extend };
@@ -80,9 +80,13 @@ function extendsOutage(existing: ClaudeAuthOutage | undefined, fingerprint: stri
 }
 
 /** Only a failure moves `lastFailureAt`/`lastReason` — see noteClaudeAuthSkipped. */
-function extendedOutage(existing: ClaudeAuthOutage, reason: string, failed: boolean, at: string): ClaudeAuthOutage {
+function extendedOutage(
+  existing: ClaudeAuthOutage, { reason, fingerprint, failed, at }: { reason: string; fingerprint: string | undefined; failed: boolean; at: string },
+): ClaudeAuthOutage {
   return {
     ...existing,
+    // An outage opened with no credentials to read takes on the first pair that fails under it, or that pair would later pass for a new login.
+    ...(existing.credentialFingerprint === undefined && fingerprint ? { credentialFingerprint: fingerprint } : {}),
     failures: existing.failures + (failed ? 1 : 0),
     skipped: existing.skipped + (failed ? 0 : 1),
     ...(failed ? { lastFailureAt: at, lastReason: reason } : {}),

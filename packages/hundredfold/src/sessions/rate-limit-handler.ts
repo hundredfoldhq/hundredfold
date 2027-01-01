@@ -136,7 +136,6 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
     await hooks.onBillingFailure?.(walk.signedOut ? { signedOut: walk.signedOut } : {});
     return { kind: "billing" };
   }
-  const targetReason = walk.reason;
   // A signed-out fallback link stays named for the whole wait: no reset renews it, and every retry rewrites lastError.
   const { signedOut } = walk;
   // Nothing usable in the chain — fall through to wait-and-retry.
@@ -150,7 +149,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
   // A session on a substitute Claude account goes back to its own at the
   // override's `until`, which can be days before a weekly-limited substitute
   // resets, so the wait ends there at the latest.
-  const { handBackAt, exhausted } = standInWait(session, walk);
+  const { handBackAt, reason: targetReason, hop, exhausted } = standInWait(session, walk);
   const resumeAt = earlier(limitResetAt, handBackAt);
   const threadFields = originalResult.sessionId?.trim() ? nextEngineSessionFields(session, session.engine, originalResult.sessionId) : {};
   // A stand-in's wait ends when its own target does: the window closed while this turn ran, or the own target was cleared.
@@ -182,7 +181,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
   stampSessionPause(session.id, "usage-limit");
 
   await hooks.onWaitingStart?.({
-    resumeAt: resumeAt ?? null, rateLimit, ...(targetReason ? { reason: targetReason } : {}), ...(walk.hop ? { hop: walk.hop } : {}),
+    resumeAt: resumeAt ?? null, rateLimit, ...(targetReason ? { reason: targetReason } : {}), ...(hop ? { hop } : {}),
     ...(exhausted ? { exhausted } : {}), ...(signedOut ? { signedOut } : {}),
   });
 
@@ -232,7 +231,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       if (wake) noteEarlyReset(session.id, attemptToken, engineLabel, wake.reset, signedOut);
       return wake?.atMs;
     } : undefined;
-    const earlyWake = withOwnClearWake(resetWake, ownCleared, handBackAt);
+    const earlyWake = withOwnClearWake(resetWake, ownCleared);
     /** The retry reached its host: close any streak, and give the limit a fresh grace from now. */
     const hostAnswered = () => {
       if (hostStreak.active()) deadlineMs = Math.max(deadlineMs, Date.now() + RESET_GRACE_MS);
@@ -424,7 +423,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
 function noteHandBack(sessionId: string, due: "window" | "own-target-cleared"): void {
   logger.info(
     due === "own-target-cleared"
-      ? `Session ${sessionId}: its own target's limit was cleared while it waited on a stand-in; handing the turn back to it now`
+      ? `Session ${sessionId}: its own target was cleared while it waited on a stand-in; handing the turn back to it now`
       : `Session ${sessionId}: the stand-in's window closed; handing the turn back to its own target`,
   );
 }
