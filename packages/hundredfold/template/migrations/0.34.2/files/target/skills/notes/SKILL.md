@@ -49,6 +49,15 @@ To put cards on the canvas, end the body with one block:
 
 `page` is the page itself. Give each new card a name of your own. Leave the block out to leave the canvas as it is. The block is not page text: it always reads back last.
 
+To put one of the instance's custom apps in the note, for the reader to use there, add a block with its id:
+
+    ```app
+    meal-prep
+    ```
+
+`hundredfold app list` has the ids. Put in only an app you were asked for. Move the block to move the app, and keep its line as
+it is. You cannot see what the app shows: use its own commands.
+
 If the note already has a `canvas` block, keep every line of it and add yours. A line you leave out is removed. To only add,
 use `append` with a block that holds just the new lines: it removes nothing.
 

@@ -19,7 +19,7 @@
       "path": "skills/notes/SKILL.md",
       "operation": "modify",
       "baseSha256": "5d00e6e77ab07399c7ad548f07bb63f21abdc2a1c81b85a041e2250900f1ce46",
-      "targetSha256": "2fee4290c6171dae7ce253995a4751ba685bfff9a6cfda4e6d9a13c9b7865b44",
+      "targetSha256": "a3b908278cc6dda691d4ec7224c86b9313e3638db7caed3691460c22cf9cf403",
       "basePayload": "files/base/skills/notes/SKILL.md",
       "targetPayload": "files/target/skills/notes/SKILL.md"
     }

@@ -1,7 +1,7 @@
 /**
  * The blocks a note can hold: text, headings, lists, tasks, quotes, code, dividers, tables, pictures, files, cards,
- * shapes, connectors, frames and pen. Databases, mind maps, templates and every embed that calls another site are
- * left out by not being named here.
+ * shapes, connectors, frames, pen and custom apps. Databases, mind maps, templates and every embed that calls another
+ * site are left out by not being named here.
  */
 // A canvas widget the umbrella package does not re-export comes from its own package, at the same version. The
 // canvas's bar of tools and its zoom are the screen's own, so the editor's are not registered.
@@ -45,6 +45,7 @@ import { SlashMenuViewExtension } from '@blocksuite/affine/widgets/slash-menu/vi
 import { ToolbarViewExtension } from '@blocksuite/affine/widgets/toolbar/view'
 import { ViewportOverlayViewExtension } from '@blocksuite/affine/widgets/viewport-overlay/view'
 import interLatin from '@/fonts/inter-latin-var.woff2?url'
+import { AppStoreExtension, AppViewExtension } from './app-block'
 import { LeftOut } from './left-out'
 import { keepFetchesHere, NoOutsideServices } from './outside'
 
@@ -68,6 +69,7 @@ export const storeExtensions = new StoreExtensionManager([
   BrushStoreExtension,
   ShapeStoreExtension,
   ConnectorStoreExtension,
+  AppStoreExtension,
 ]).get('store')
 
 type Providers = ConstructorParameters<typeof ViewExtensionManager>[0]
@@ -103,6 +105,7 @@ export function viewsFor(canvas: CanvasViews = PAGE_ALONE): ViewExtensionManager
     RootViewExtension,
     LinkViewExtension,
     InlinePresetViewExtension,
+    AppViewExtension,
     NoOutsideServices,
     // The order of the widgets is the order they stack in.
     DragHandleViewExtension,

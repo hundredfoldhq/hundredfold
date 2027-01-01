@@ -1,4 +1,4 @@
-import { inheritMarks } from "../calendar/privacy/marks.js";
+import { inheritMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { initDb } from "../shared/db.js";
 import { marksSessionOf } from "./named-session.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -21,4 +21,22 @@ export function handOver<T>(from: CallerIdentity, write: () => T, to: (written: 
     for (const target of to(written)) if (target && target !== by) inheritMarks(db, by, target);
     return written;
   }).immediate();
+}
+
+/** Where words being stored are from, for the marks they carry: the session that wrote them, and the private boards they say something of. */
+export interface WordsFrom {
+  wordsOf?: string;
+  boards?: readonly string[];
+}
+
+/** `write`, which stores words in the chat `to` names: that chat is marked for where they are from in the same transaction, or nothing is stored. */
+export function storeMarked<T>({ wordsOf, boards = [] }: WordsFrom, write: () => T, to: (written: T) => string | undefined): T {
+  if (!wordsOf && boards.length === 0) return write();
+  const from: CallerIdentity = wordsOf ? { kind: "session", callerId: wordsOf } : { kind: "operator" };
+  return handOver(from, () => {
+    const written = write();
+    const chat = to(written);
+    if (chat) recordMarks(initDb(), chat, boards);
+    return written;
+  }, (written) => [to(written)]);
 }

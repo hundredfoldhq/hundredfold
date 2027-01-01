@@ -18,6 +18,8 @@ import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
 import { CanvasBar } from "./canvas-bar"
+import { useAppDrop } from "./apps/use-app-drop"
+import { useNoteApps } from "./apps/use-note-apps"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
@@ -361,6 +363,17 @@ function Tools({ view, state, canvas }: BodyProps) {
   return editor?.canvas ? <CanvasBar editor={{ ...editor, canvas: editor.canvas }} readOnly={readOnlyIn(view)} viewOnly={isPhone()} /> : null
 }
 
+/** The apps the note can draw, those it has drawn, and what takes one dragged over it. */
+function useApps(editor: NoteEditor | null) {
+  const { apps, drawn } = useNoteApps()
+  return { apps, drawnApps: drawn, drop: useAppDrop(editor, apps) }
+}
+
+function backToPage(show: () => void): void {
+  show()
+  raiseNotice({ key: "note-canvas", level: "error", title: "The canvas could not be loaded. Reload to try again." })
+}
+
 function Body(props: BodyProps) {
   const { session, view, data, state, waiting, onKeep, canvas } = props
   const { live, drawn } = state
@@ -370,10 +383,11 @@ function Body(props: BodyProps) {
   const holder = useKeeping(onKeep)
   const header = useHeader()
   const footer = usePart(`${NOTE_COLUMN} pb-10`)
+  const { apps, drawnApps, drop } = useApps(state.write)
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
-    <div ref={holder} data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
+    <div ref={holder} data-note-body {...drop} tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
       {pictures.shown}
       {live && (
         <EditorHost
@@ -386,19 +400,18 @@ function Body(props: BodyProps) {
           files={session.files}
           header={header}
           footer={footer}
+          apps={apps}
           onUnplaced={session.unplaced}
           onEditor={(editor) => { state.setEditor(editor); if (!editor) state.setStanding(null) }}
           onLeaving={waiting.start}
           scrolledTo={() => words.current?.scrollTop ?? 0}
           onDrawn={(editor) => { state.setDrawnDoc(view.doc); state.setStanding(editor) }}
           onFailed={() => state.setFailed(true)}
-          onCanvasFailed={() => {
-            props.onCanvas()
-            raiseNotice({ key: "note-canvas", level: "error", title: "The canvas could not be loaded. Reload to try again." })
-          }}
+          onCanvasFailed={() => backToPage(props.onCanvas)}
         />
       )}
       {live && !canvas && <Around field={field} header={header} footer={footer} drawn={drawn} doc={view.doc} onCanvas={props.onCanvas} />}
+      {drawnApps}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
           <FirstDraw at={words} markdown={data?.markdown} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />

@@ -264,17 +264,38 @@ function randomChat(): Model {
   return chat;
 }
 
+function makeNote(note: Omit<Note, "id">): Note {
+  const id = world.makeNote(w.h, {
+    owner: slot(note.owner), open: note.open, locked: note.locked, read: note.read.map(slot), edit: note.edit.map(slot),
+    departments: note.department ? ["sealed"] : [],
+  });
+  return { ...note, id };
+}
+
 function randomNote(): Note {
   const owner = pick(PEOPLE);
   const others = (["op", "eve", "mo"] as const).filter((who) => who !== owner);
   const read = others.filter(() => chance(0.4));
   const edit = others.filter((who) => !read.includes(who) && chance(0.2));
-  const note = { owner, open: chance(0.5), locked: chance(0.15), read, edit, department: chance(0.4) };
-  const id = world.makeNote(w.h, {
-    owner: slot(owner), open: note.open, locked: note.locked, read: read.map(slot), edit: edit.map(slot),
-    departments: note.department ? ["sealed"] : [],
-  });
-  return { ...note, id };
+  return makeNote({ owner, open: chance(0.5), locked: chance(0.15), read, edit, department: chance(0.4) });
+}
+
+/** In the table all through, so that a list always has older notes of each owner to give and to leave out. */
+function standingNotes(): Note[] {
+  const shut = { open: false, locked: false, read: [], edit: [], department: false };
+  return ([
+    { owner: "op" }, { owner: "op", open: true, department: true },
+    { owner: "eve", open: true }, { owner: "eve", read: ["op"] },
+    { owner: "mo", open: true, locked: true }, { owner: "mo" },
+  ] satisfies Array<Partial<Note>>).map((one) => makeNote({ ...shut, ...one }));
+}
+
+/** A round's notes go once compared: a list looks at every note it could give, and a growing table only makes that slow. */
+function removeNotes(notes: readonly Note[]): void {
+  for (const [table, column] of [["human_note_people", "note_id"], ["human_note_departments", "note_id"], ["human_notes", "id"]]) {
+    const remove = w.h.db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`);
+    for (const note of notes) remove.run(note.id);
+  }
 }
 
 const described = (chat: Model): string => lineage(chat)
@@ -285,15 +306,28 @@ describe("random chats and notes against FR-031", () => {
   it("answers as the model does", () => {
     console.info(`note access rounds: NOTE_ACCESS_SEED=${SEED}`);
     const seen = new Map<Answer, number>();
+    const standing = standingNotes();
     for (let round = 0; round < ROUNDS; round++) {
       const chat = randomChat();
-      for (let n = 0; n < NOTES_A_ROUND; n++) {
-        const note = randomNote();
+      const reader = { kind: "session", sessionId: chat.id, employee: null } as const;
+      const made = Array.from({ length: NOTES_A_ROUND }, () => randomNote());
+      // A list must give what one question about each note gives, however few notes it looks at.
+      const list = access.reachableNotes(w.h.db, reader);
+      const listed = new Map(list.map((one) => [one.id, one.access]));
+      for (const note of made) {
         const expected = answer(chat, note);
-        const got = access.noteAccess(w.h.db, { kind: "session", sessionId: chat.id, employee: null }, note.id);
-        expect(got, `seed ${SEED}, round ${round}: ${described(chat)} on ${JSON.stringify(note)}`).toBe(expected);
+        const said = `seed ${SEED}, round ${round}: ${described(chat)} on ${JSON.stringify(note)}`;
+        expect(access.noteAccess(w.h.db, reader, note.id), said).toBe(expected);
+        expect(listed.get(note.id) ?? "none", said).toBe(expected);
         seen.set(expected, (seen.get(expected) ?? 0) + 1);
       }
+      // The whole list, older notes and all: one too many or one too few is a failure whichever note it is.
+      const due = [...standing, ...made].flatMap((note) => {
+        const expected = answer(chat, note);
+        return expected === "none" ? [] : [`${note.id} ${expected}`];
+      });
+      expect(list.map((one) => `${one.id} ${one.access}`).sort(), `seed ${SEED}, round ${round}: ${described(chat)}`).toEqual(due.sort());
+      removeNotes(made);
     }
     // The rounds reach all three answers, or they prove little.
     for (const one of ["none", "read", "edit"] as const) expect(seen.get(one) ?? 0, one).toBeGreaterThan(ROUNDS / 25);

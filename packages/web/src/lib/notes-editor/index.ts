@@ -6,6 +6,7 @@ import type { NoteEditorOptions } from './mount'
 export type { NoteEditor, NoteEditorOptions } from './mount'
 export type { NotePlace } from './place'
 export { holdHistory } from './held'
+export type { NoteAppChoice, NoteApps } from './app-block/apps'
 
 /** The editor, and for a note that may be shown as a canvas the canvas's own parts, which a page never fetches. */
 export async function loadNoteEditor(mode: 'page' | 'canvas' = 'page') {

@@ -3,7 +3,7 @@ import { hiddenSessionIds } from "../calendar/privacy/session-access.js";
 import { loadJobs } from "../cron/jobs.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { listSkills } from "../gateway/skills-api.js";
-import { listNotes } from "../notes/store.js";
+import { listNotes, listNoteTexts } from "../notes/store.js";
 import { searchSessionsFiltered, type SearchSessionsFilter } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { memberEmployeeIsHidden } from "../shared/personal-persona.js";
@@ -16,8 +16,8 @@ import type { GlobalSearchResult, ParsedQuery, SearchKind, SearchMatchField, Sea
  * declares the fields it can be found by and a shared matcher does the rest —
  * one rule for word-order tolerance instead of six.
  *
- * Only Todos carry full bodies here: a note matches on its title, path and
- * preview, not its whole text. `/api/notes?q=` still searches note bodies.
+ * A note matches on its title, path and preview for a chat, and on its whole
+ * text for a person (note-results.ts).
  */
 
 interface EntityField {
@@ -34,6 +34,7 @@ interface Candidate {
   subtitle?: string;
   status?: string;
   owner?: string;
+  updatedAt?: string;
   /** Read in order, so the first reason is the most identifying one. */
   fields: EntityField[];
 }
@@ -143,16 +144,20 @@ function noteUrl(note: NoteSummary): string {
   return `/notes/${note.folder ? `f/${encodeURIComponent(note.folder)}` : "all"}/n/${encoded}`;
 }
 
-export function noteCandidates(home?: string): Candidate[] {
-  return listNotes(home ? { home } : {}).notes.map((note) => ({
+export function noteCandidates(home?: string, { whole = false }: { whole?: boolean } = {}): Array<Candidate & { updatedAt: string }> {
+  const notes = whole
+    ? listNoteTexts(home).map((note) => ({ ...note, text: note.body }))
+    : listNotes(home ? { home } : {}).notes.map((note) => ({ ...note, text: note.preview }));
+  return notes.map((note) => ({
     id: note.path,
     title: note.title,
     url: noteUrl(note),
     subtitle: note.folder || "knowledge",
+    updatedAt: note.updatedAt,
     fields: [
       { field: "title" as const, value: note.title },
       { field: "path" as const, value: note.path },
-      { field: "body" as const, value: note.preview },
+      { field: "body" as const, value: note.text },
     ],
   }));
 }

@@ -79,3 +79,125 @@
 .human-note [data-v-text] {
   white-space: break-spaces;
 }
+
+/* With a block selected the editor itself has the focus, and the block shows it. */
+.human-note editor-host:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* A custom app in a note: room for it, and edges to resize it by. */
+.human-note .note-app-room {
+  position: relative;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+}
+
+.human-note .note-app-room[data-in-use] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.human-note .note-app-place {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--text-primary) 14%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.human-note .note-app-place:focus {
+  outline: none;
+}
+
+/* Each edge is taken hold of a little to both sides of the line. */
+.human-note .note-app-edge {
+  --reach: 6px;
+  position: absolute;
+  touch-action: none;
+}
+
+.human-note .note-app-edge[data-edge='right'] {
+  top: 12px;
+  right: calc(-1 * var(--reach));
+  bottom: 16px;
+  width: calc(2 * var(--reach));
+  cursor: ew-resize;
+}
+
+.human-note .note-app-edge[data-edge='bottom'] {
+  right: 16px;
+  bottom: calc(-1 * var(--reach));
+  left: 12px;
+  height: calc(2 * var(--reach));
+  cursor: ns-resize;
+}
+
+.human-note .note-app-edge[data-edge='corner'] {
+  right: calc(-1 * var(--reach));
+  bottom: calc(-1 * var(--reach));
+  width: calc(10px + 2 * var(--reach));
+  height: calc(10px + 2 * var(--reach));
+  cursor: nwse-resize;
+}
+
+/* A finger takes hold of the two grips and nothing else, so that one scrolling past along an edge scrolls. */
+@media (pointer: coarse) {
+  .human-note .note-app-edge {
+    --reach: 14px;
+  }
+
+  .human-note .note-app-edge[data-edge='right'] {
+    top: calc(50% - 32px);
+    bottom: auto;
+    height: 64px;
+    touch-action: pan-y;
+  }
+
+  .human-note .note-app-edge[data-edge='bottom'] {
+    right: auto;
+    left: calc(50% - 32px);
+    width: 64px;
+  }
+
+  .human-note .note-app-edge[data-edge='corner'] {
+    display: none;
+  }
+}
+
+/* The grip. */
+.human-note .note-app-edge::after {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--text-tertiary);
+  content: '';
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.human-note .note-app-edge[data-edge='right']::after {
+  top: calc(50% - 16px);
+  left: calc(var(--reach) - 2px);
+  width: 4px;
+  height: 32px;
+}
+
+.human-note .note-app-edge[data-edge='bottom']::after {
+  top: calc(var(--reach) - 2px);
+  left: calc(50% - 16px);
+  width: 32px;
+  height: 4px;
+}
+
+.human-note .note-app-room:hover > .note-app-edge::after {
+  opacity: 0.7;
+}
+
+/* No pointer rests over an app on a touch screen, so the grips always show there. */
+@media (hover: none) {
+  .human-note .note-app-edge::after {
+    opacity: 0.5;
+  }
+}

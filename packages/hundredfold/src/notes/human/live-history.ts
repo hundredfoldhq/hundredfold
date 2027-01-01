@@ -10,6 +10,7 @@ import {
 } from "./history-store.js"
 import { allowed, countedAs, nameOf, Note } from "./live-note.js"
 import { storeWords } from "./live-store.js"
+import type { Span } from "./change-types.js"
 import type { Kept, Results } from "./helper-protocol.js"
 import type { Author, ChangeEntry, Refusal, Returned, Undid, NotUndone, VersionEntry } from "./live-types.js"
 import { isUnrecorded, UNRECORDED } from "./record-codec.js"
@@ -133,7 +134,7 @@ export class HistoryNote extends Note {
     if (!rows || "refused" in rows) return rows
     const person = countedAs(by)
     // With the words, whenever they were last read: the title and search are stored with what is taken back.
-    const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), words: true }, person)
+    const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), watch: this.reported.watched(), words: true }, person)
     if ("gap" in result) return this.unrecorded(versionBefore(this.shared.db, this.id, changeId, since))
     // `unreadable`: a record of the change is of a shape this gateway does not know.
     if ("refused" in result) return result.refused === "unreadable" ? undefined : result
@@ -181,9 +182,18 @@ export class HistoryNote extends Note {
     if (!parts.length) return { changeId: null, left, exact }
     const { id, writes } = made(by, "undo", history, changeId)
     this.commit(result, parts, nameOf(by), writes)
+    this.takeBackReports(result.found)
     this.treeSeen()
     await this.applyDue()
     return { changeId: id, left, exact }
+  }
+
+  /** Words reported as put nowhere that the note has again are no longer offered. */
+  private takeBackReports(found: readonly Span[] | undefined): void {
+    const retracted = this.reported.retract("", [], found)
+    if (!retracted.length) return
+    this.accept([], undefined, undefined, { retracted })
+    this.flush()
   }
 
   /* ── Restoring a version ────────────────────────────────────────────────── */
@@ -204,12 +214,13 @@ export class HistoryNote extends Note {
     const person = countedAs(by)
     const earlier = this.flush() ? await this.keepVersion(person, true) : undefined
     if (!earlier) return { refused: "busy" }
-    const result = await this.send<"restore">({ kind: "restore", by, ...version, words: true }, person)
+    const result = await this.send<"restore">({ kind: "restore", by, ...version, watch: this.reported.watched(), words: true }, person)
     if ("refused" in result) return result
     if (!allowed(may)) this.deny(person)
     const { id, writes } = made(by, "restore", result.history ? [result.history] : [])
     for (const write of writes) if (write.lost) write.version = earlier
     this.commit(result, result.made, nameOf(by), writes)
+    this.takeBackReports(result.found)
     this.treeSeen()
     await this.applyDue()
     await this.listFiles(person)

@@ -76,6 +76,8 @@ export interface GlobalSearchResult {
   /** Never empty — a row that cannot say why it is here does not belong here. */
   reason: SearchMatchReason[];
   preview: SearchPreview;
+  /** A note's icon, as the sidebar and its tab have it (FR-044): `markdown` is an agents' note, the others a person's. */
+  look?: 'page' | 'canvas' | 'markdown';
 }
 
 export interface GlobalSearchResponse {

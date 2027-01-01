@@ -24,6 +24,8 @@ const ROUTE = "a route: nothing chooses whether to call it but the request";
 const TOOL = "a tool: nothing chooses whether to call it but the caller";
 /** A function whose own callers cannot take a mark out and still give what it marks. */
 const SENDS = "sends what it marks: without the call nothing is sent";
+/** Where a start of a Todo's chat begins: what it hands on is judged in its own line of the list (access-hand-ons.ts). */
+const STARTS_A_TODO = "starts a Todo's chat: its line says whose words it carries";
 
 /** Where the walk ends, and why. */
 export const ENDS: Readonly<Record<string, string>> = {
@@ -50,6 +52,15 @@ export const ENDS: Readonly<Record<string, string>> = {
   "gateway/todo-employee-session.ts createLinkedSession": SENDS,
   "gateway/todo-employee-session.ts deliverIntoSessionOutcome": SENDS,
   "sessions/registry.ts claimSessionDelivery": "the mark is written with the delivery this returns, and that is what is sent",
+  "board-walk/walk.ts defaultDispatch": STARTS_A_TODO,
+  "gateway/dispatch-schedule-fire.ts fireDispatchSchedules": STARTS_A_TODO,
+  "gateway/held/todos.ts delegateTodo": TOOL,
+  "gateway/held/todos.ts startTodo": TOOL,
+  "gateway/member-start.ts memberStart": ROUTE,
+  "gateway/todo-quiet-watch.ts startTodoQuietWatch": STARTS_A_TODO,
+  "gateway/todo-recovery.ts tick": STARTS_A_TODO,
+  "gateway/todo-sweeps.ts startTodoSweeps": STARTS_A_TODO,
+  "gateway/todo-tree-wake.ts startTodoTreeWake": STARTS_A_TODO,
 };
 
 export interface Site {
