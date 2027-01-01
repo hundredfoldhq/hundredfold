@@ -31,6 +31,8 @@ const BETWEEN = `${MARKS}[^\\p{L}\\p{N}\\p{M}\\p{Co}][^\\p{L}\\p{N}\\p{Co}]*`
 const UNSPACED = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u
 /** As many runs of letters as one search looks for. Words past that are not looked for. */
 const PARTS_MAX = 32
+/** As many letters as are looked for of a word that starts in a script written with no spaces. */
+const UNSPACED_MAX = 32
 const SHOWN_BEFORE = 40
 const SHOWN_AFTER = 80
 
@@ -79,11 +81,15 @@ const anyForm = (letter: string): string => {
 }
 
 /** A word as typed, as the start of a word: what stands between its parts may be anything that is not one. */
-function patternOf(parts: readonly string[]): string {
+function patternOf(typed: readonly string[]): string {
+  const unspaced = UNSPACED.test(typed[0]!)
+  const long = unspaced && [...typed[0]!].length > UNSPACED_MAX
+  // What is past that is passed over, and so is what was typed after it.
+  const parts = long ? [[...typed[0]!].slice(0, UNSPACED_MAX).join("")] : typed
   const [head, ...rest] = parts.map((part) => [...part].map(anyForm))
   const [first, ...letters] = head!
   // Looked for and then looked behind, which is far quicker than the other way about.
-  const start = UNSPACED.test(parts[0]!) ? first! : `${first}(?<!${WORD}${MARKS}${first})`
+  const start = unspaced ? first! : `${first}(?<!${WORD}${MARKS}${first})`
   const word = [[start, ...letters].join(MARKS), ...rest.map((part) => part.join(MARKS))].join(BETWEEN)
   return `${word}${MARKS}`
 }
