@@ -34,10 +34,10 @@ export function usePaneWidth(): [(node: HTMLElement | null) => void, number | nu
 /**
  * The inspector's rail: a slim strip at the chat's right edge that is always there, like the sidebar's on the left. It
  * has an icon for each view the chat can show (Context, and Sessions where the chat has that view); an icon shows its
- * view beside the chat, and pressing the one already shown hides it. `working` pulses a dot on the rail, since the
+ * view beside the chat, and pressing the one already shown hides it. `menu`, the chat's actions, sits above them. `working` pulses a dot on the rail, since the
  * status it would show lives in the view.
  */
-export function InspectorRail({ active, onSelect, topInset, working = false, sessionsTab = false }: { active: InspectorTab | null; onSelect: (tab: InspectorTab) => void; topInset?: string; working?: boolean; sessionsTab?: boolean }) {
+export function InspectorRail({ active, onSelect, topInset, working = false, sessionsTab = false, menu }: { active: InspectorTab | null; onSelect: (tab: InspectorTab) => void; topInset?: string; working?: boolean; sessionsTab?: boolean; menu?: ReactNode }) {
   return (
     <div
       data-inspector-rail
@@ -48,6 +48,7 @@ export function InspectorRail({ active, onSelect, topInset, working = false, ses
       className={cn('flex shrink-0 flex-col items-center gap-0.5 border-l border-[var(--separator)] bg-surface pt-1.5', RAIL_WIDTH)}
       style={topInset ? { paddingTop: `calc(${topInset} + 6px)` } : undefined}
     >
+      {menu}
       <RailButton tab="context" label="Context" active={active} onSelect={onSelect}><Info aria-hidden /></RailButton>
       {sessionsTab ? <RailButton tab="sessions" label="Sessions" active={active} onSelect={onSelect}><ListTree aria-hidden /></RailButton> : null}
       {working ? (

@@ -117,6 +117,11 @@ export function formatPortHeldError(port: number, holder: PortHolder, configPath
   return `port ${port} is owned by another hundredfold instance${name} (HUNDREDFOLD_HOME=${holder.home}); ${remedy}. --take-port would stop that instance and take its port.`;
 }
 
+/** The holder carries this home and is not shown to be its gateway, so it is nobody else's to name. */
+export function formatOwnHomeHeldError(port: number, pid: number, configPath: string): string {
+  return `port ${port} is in use by pid ${pid}, which names this instance's home but is not shown to be its gateway (it may be one still shutting down); stop it, or give this instance its own port (hundredfold setup --port <port>, or edit ${configPath}). --take-port stops it.`;
+}
+
 /** The port lookup itself failed, so there is nothing to name. */
 export function formatPortUncheckedError(port: number): string {
   const tool = process.platform === "win32" ? "netstat" : "lsof";

@@ -280,15 +280,23 @@ which lets an agent stop only what it spawned or delegated to.
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
-sends: a reply to its parent, a message, a spawn or a delegation. It passes on too with a message an agent sent to Telegram, when a
+sends: a reply to its parent, a message, a spawn, a delegation or a file pushed into another chat. It passes on too with a message an agent sent to Telegram, when a
 reply gives its text to another session: the boards are kept with the message as it is sent (`connectors/shared/sent-by.ts`), and the
 text is left out when they could not be read or the mark cannot be written (`sessions/connector-sender.ts`). The mark decides who may read the session and what it
 handed on, and nothing else:
 
 - the session, its transcript, files, queue and sockets are read by the board's members alone;
-- every session it messages, spawns or delegates to carries the board too, so is read by the same people;
+- every session it messages, spawns, delegates to or pushes a file into carries the board too, so is read by the same people.
+  A session told of a delegation (the delegate's manager, or a parent named to have the delegation card) takes the marks the
+  delegator or delegate had when it was told;
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
-  except the session it reports to and its own children.
+  except the session it reports to and its own children. Nor is a delegate's manager told in a chat the delegator may not
+  message; the Todo records the delegation instead.
+
+The mark is written with what is handed over, in one transaction (`gateway/hand-over.ts`), and before any live frame of it
+is sent. If the mark cannot be written, nothing is handed over; a request that is refused, or that hands nothing over,
+leaves no mark. A route that stores a session's words for another goes through `handOver`; what the gateway delivers by
+itself (a child's reply, a notice) is marked in the write that claims the delivery.
 
 **A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private
 board it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made

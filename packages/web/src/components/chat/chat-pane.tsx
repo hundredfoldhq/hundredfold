@@ -20,10 +20,10 @@ import type { ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { ChatHydrationOverlay, useHydrationSpinner } from '@/components/chat/chat-hydration'
 import { SessionQueueContext, useSessionQueue } from '@/components/chat/use-session-queue'
 import { useVoice } from '@/components/chat/use-voice'
-import { offerHandoff, type VoiceSessionStarter } from '@/lib/voice/controller'
+import type { VoiceSessionStarter } from '@/lib/voice/controller'
 import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
-import { VoiceControl } from '@/components/chat/voice-control'
+import { ComposerVoiceControl } from '@/components/chat/composer-voice-control'
 import { VoiceDecision } from '@/components/chat/voice-decision'
 import { QueuedBar } from '@/components/chat/queued-bar'
 import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use-scheduled-messages'
@@ -43,7 +43,8 @@ import { SessionLoadNotice } from './session-load-notice'
 import type { Session } from '@/components/chat/session-signals'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { FileDropOverlay } from '@/components/ui/file-drop-overlay'
-import { ChatPaneTitleBar, paneTitleBarState, paneViewControls } from '@/components/chat/chat-pane-title-bar'
+import { ChatPaneTitleBar, paneTitleBarState, paneViewControls, useRenamedTitle } from '@/components/chat/chat-pane-title-bar'
+import { ChatPaneSessionMenu } from '@/components/chat/chat-pane-session-menu'
 import { usePaneShownDoc, usePaneTabId, usePaneTabsKeep } from '@/components/chat/pane-tabs-context'
 import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
@@ -484,6 +485,12 @@ export function ChatPane({
   // The controller binds the pane only once it knows the run is still live: a run stopped mid-create discards the chat
   // instead, and the pane, the tab and the chat list never see it.
   const voiceCreation = useRef<Promise<string> | null>(null)
+  // The call outlives this pane, so the chat can arrive after the reader has moved elsewhere.
+  const paneMounted = useRef(false)
+  useEffect(() => {
+    paneMounted.current = true
+    return () => { paneMounted.current = false }
+  }, [])
   voiceStarterRef.current = {
     create: () => {
       voiceCreation.current ??= (async () => {
@@ -501,11 +508,12 @@ export function ChatPane({
       })().finally(() => { voiceCreation.current = null })
       return voiceCreation.current
     },
-    bind: (sid, controller) => {
-      // Before the pane binds: the tabbed layout remounts the pane to bind it, and the new pane must find the controller.
-      offerHandoff(sid, controller)
-      onSessionCreated?.(sid)
-      keepPaneTab(sid)
+    bind: (sid) => {
+      // Gone already: the reader is not pulled back to it. The call bar leads there.
+      if (paneMounted.current) {
+        onSessionCreated?.(sid)
+        keepPaneTab(sid)
+      }
       onRefresh?.()
     },
     discard: (id) => { void api.deleteSession(id).catch(() => undefined) },
@@ -572,6 +580,7 @@ export function ChatPane({
   const showSessionHydration = useHydrationSpinner(Boolean(sessionId && hydrating && messages.length === 0 && !streamingText))
   const titleBarState = paneTitleBarState({ sessionId, currentSession, loading, turnPending,
     backgroundActivity, delegatedActivity, paneTitle, paneEmployee, portalName })
+  const [shownTitle, setShownTitle] = useRenamedTitle(titleBarState.session.id, titleBarState.title)
   // The view lock follows the live turn, not `turnPending`: a stopped turn has no answer, so it stays pending.
   const titleBarViewControls = paneViewControls(titleBarState.session, engineRegistry, loading || currentSession?.status === 'running')
   const paneDelegatedActivity = (titleBarState.session.delegatedActivity as DelegatedActivity | null | undefined) ?? null
@@ -736,7 +745,7 @@ export function ChatPane({
     >
       {fileDrop.dragOver && <FileDropOverlay />}
       {titleBar ? (
-        <ChatPaneTitleBar {...titleBarState} {...titleBarViewControls} active={isActive} backTo={paneBackTo} onClose={closeOffered ? onClose : undefined} sessionActions={sessionId ? sessionActions : undefined} viewMode={viewMode} />
+        <ChatPaneTitleBar {...titleBarState} title={shownTitle} onRenamed={setShownTitle} {...titleBarViewControls} active={isActive} backTo={paneBackTo} onClose={closeOffered ? onClose : undefined} sessionActions={sessionId ? sessionActions : undefined} viewMode={viewMode} />
       ) : null}
       {showSessionHydration && !shownFile && <ChatHydrationOverlay />}
 
@@ -845,7 +854,7 @@ export function ChatPane({
         onDroppedFilesConsumed={fileDrop.clearDroppedFiles}
         focusTrigger={focusTrigger}
         statusSlot={composerStatus}
-        voiceSlot={voice.enabled ? <VoiceControl voice={voice} /> : undefined}
+        voiceSlot={voice.enabled ? <ComposerVoiceControl voice={voice} sessionId={sessionId} /> : undefined}
         terminalActionsSlot={
           viewMode === 'cli' && sessionId ? (
             <CliKeybar onKey={(data) => cliTerminalRef.current?.sendKey(data)} />
@@ -857,7 +866,8 @@ export function ChatPane({
       {inspector}
       {/* The rail's dot stands in for the status while no view tells it: the bar is hidden, or it is a console's, which has none. */}
       {inspectorKey !== null && !phone ? (
-        <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab} />
+        <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab}
+          menu={sessionId && sessionActions ? <ChatPaneSessionMenu placement="rail" {...titleBarState} title={shownTitle} onRenamed={setShownTitle} {...titleBarViewControls} actions={sessionActions} viewMode={viewMode} /> : null} />
       ) : null}
       {sessionId ? null : (
         <NewChatStart value={selector} onChange={handleSelectorChange} employee={selectedEmployee ?? undefined} employeeRemote={selectedEmployeeRemote} onEffectiveProfile={setEffectiveProfile} />

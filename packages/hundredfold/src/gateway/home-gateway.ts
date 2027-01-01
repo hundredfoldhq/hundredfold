@@ -169,6 +169,15 @@ export function isShownGatewayOfHome(home: string, pid: unknown): boolean {
   return daemonServes(pid, identity) ?? (record !== null && holdsRecordedPort(record, pid, identity));
 }
 
+/**
+ * The processes shown to be the gateway of `home`, whatever port each listens on. A detached one is named by
+ * the PID file and by gateway.json, a foreground one by gateway.json alone.
+ */
+export function shownGatewaysOf(home: string): number[] {
+  const named = [readPidFile(home), readGatewayInfo(path.join(home, "gateway.json"))?.pid];
+  return [...new Set(named)].filter((pid): pid is number => isShownGatewayOfHome(home, pid));
+}
+
 /** The number in the PID file: undefined with no file to read, NaN when it holds none. */
 export function readPidFile(home: string): number | undefined {
   try {

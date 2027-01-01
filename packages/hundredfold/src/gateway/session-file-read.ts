@@ -309,7 +309,7 @@ export async function handleSessionFileRoutes(
       // was stored is written, so a push that failed leaves nothing behind. Whether the pusher may was the gate's to say.
       const by = who.caller();
       const behind = by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context);
-      await handleSessionAttachment(req, res, attachment.id, context, who.seen);
+      await handleSessionAttachment(req, res, attachment.id, context, who.seen, by);
       if (res.statusCode < 300) recordWriters(initDb(), attachment.id, behind);
     }
     return true;

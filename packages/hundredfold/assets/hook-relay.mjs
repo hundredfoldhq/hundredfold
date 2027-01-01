@@ -118,6 +118,9 @@ function userRulesHold(payload) {
   }
 }
 
+/** The tools whose calls the gateway's policy judges before they run (gateway/hook-endpoint.ts). */
+const JUDGED_TOOLS = new Set(["Bash", "Write", "Edit", "MultiEdit"]);
+
 function refuse(reason) {
   process.stderr.write(`Held: the message was not sent (${reason}).`);
   process.exitCode = 2;
@@ -156,9 +159,9 @@ async function main() {
     const rewrites = Boolean(output?.hookSpecificOutput?.updatedInput);
     if (output && !(rewrites && (!starts(reply.grantCli) || userRulesHold(payload)))) process.stdout.write(JSON.stringify(output));
   }
-  // A command too large for the gateway to take was judged by nothing, so it does not run.
-  if (response && response.status === 413 && payload.hook_event_name === "PreToolUse" && payload.tool_name === "Bash") {
-    process.stderr.write("Command blocked by Hundredfold security policy: it is too large to be judged");
+  // A command or write too large for the gateway to take was judged by nothing, so it does not run.
+  if (response && response.status === 413 && payload.hook_event_name === "PreToolUse" && JUDGED_TOOLS.has(payload.tool_name)) {
+    process.stderr.write(`${payload.tool_name === "Bash" ? "Command" : "Write"} blocked by Hundredfold security policy: it is too large to be judged`);
     process.exitCode = 2;
   }
   if (response && response.status === 451) {
