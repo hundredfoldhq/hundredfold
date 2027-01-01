@@ -31,6 +31,13 @@ the row. Giving it again sets a new `since`, which is what history is cut at.
 **`human_note_stops`** (`note_id`, `employee`, `by`, `at`): agents somebody stopped in this note (FR-021). Lifted by anybody
 who can edit it.
 
+**`human_note_app_starts`** (`note_id`, `person`, `app`, `path`, `at`): the pages of custom apps, other than an app's first,
+that somebody pressed Start for in this note (FR-048). One row for each. `person` is the account that pressed, as for
+taking a text on (below), and `@operator` only where there is no account: with sign-in off, or from a paired browser. A row
+counts for exactly the one it names. The newest 200 of one person in one note are kept. Written in one transaction with the check that the person may read the note. Rows go in
+the transaction that deletes the note, takes the person's access back or removes the account, and are not copied with a
+note. They are in no history, and no agent reads or writes them.
+
 ## Content
 
 **`human_note_docs`** (`note_id`, `state`): the Yjs document, with no deleted text in it. No more than 8 MB from what pages

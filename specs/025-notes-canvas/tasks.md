@@ -228,6 +228,12 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       `packages/gateway-events`. The gateway's check asks it for `prop:app`, `prop:path` and `prop:part`
       (`G/notes/human/live-check.ts`). Tests: each thing the rule leaves out, sent by a page, saved by code and found in a
       stored note; the app id rule is the one in `W/apps/types.ts` and the gateway's own, which now ask this module.
+      Also where a press on Start is kept: the table `human_note_app_starts` (data-model.md), `PUT .../app-starts`, and
+      `appStarts` in the note's details (contracts/gateway.md). Tests: each kind of chat, an app's server code and
+      frame, and the remote connector are refused; somebody who may not read the note gets the answer for one that does not exist; nobody is told of
+      another's press, the owner included; one owner's press is not another's before the operator is confirmed; it is gone
+      after the note is deleted and restored, after access is taken back and given again, and with the account; a copy has
+      none; a press that crosses with taking access back leaves no row.
 - [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by the
       table in P12, "The frame, in a browser", and the fonts for a page with no origin. The frame's two files are in the web
       build, the npm package and `pnpm dev`, and the service worker does not fetch them at start. No referrer, the
@@ -255,11 +261,13 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       editor's own handle moves it; the drag's picture of it runs no second app; a read-only note offers no edge and no
       menu; a size far outside the limits is drawn within them.
 - [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
-      running" table, Start and its memory, and which apps run (FR-048, FR-051). After T044 and T046. The bar's class names are none of
-      the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
-      each row of the table; the name shows at the smallest size, and while it is in use; a press is kept for one account, app
-      and exact path, in no note, and **Always open here** counts as one and a pasted block does not; twelve apps scrolled past, never more than four running; the one in use is never stopped; a
-      board member sees no name.
+      running" table, Start, and which apps run (FR-048, FR-051). After T043, T044 and T046. The bar's class
+      names are none of the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
+      each row of the table; the name shows at the smallest size, and while it is in use; an app that was started
+      starts by itself in a second browser of the same person, and waits at another path, in a copy and for somebody else;
+      **Always open here** counts as a press and a pasted block does not; nothing of it is in the browser's storage, and a
+      press the gateway could not keep still starts the app; twelve apps scrolled past, never more than four running; the
+      one in use is never stopped; a board member sees no name.
 - [ ] T048 Putting one in: the drag from the sidebar onto the page and the canvas, the edges that still split the pane,
       and the `/` menu (`W/routes/chat/layout/use-split-grid-add.ts`). After T046. Tests: a drop between two lines, on an
       empty note, on the canvas when it is zoomed, at each edge, on the tabs, on a note that can only be read, and on a

@@ -545,10 +545,16 @@ menu. No third export is made for small sizes: the frame is the app's whole wind
 asks for nothing new, so every app there is works in a note.
 
 **Starting** (FR-048, FR-051). An app at `/` starts when it comes near the screen. At any other path the box says where it
-would open, and has Start. The press is kept in the browser's storage for this person's account, the app and the exact
-path, and the newest 200 are kept. It names no note. **Always open here** counts as the press for whoever chose it. Nothing
-else does: not a paste, a copy, an undo or a save by an agent. Another browser asks once more, and another path waits. In the
-installed apps the entry goes with the gateway it is of (`native-gateway-layout.ts`).
+would open, and has Start. The gateway keeps the press for that person, note, app and exact path (`human_note_app_starts`,
+[data-model.md](data-model.md)), so it holds on their other devices and nothing of the note is in the browser (FR-032).
+
+- `PUT /api/human-notes/:id/app-starts` keeps one, for the caller alone and from a person alone. The note's details tell the
+  caller their own, so the page knows before it draws the box. Nobody is told of anybody else's, the owner included.
+- **Always open here** keeps the press first and then changes the block. Nothing else counts as one: not a paste, an undo, a
+  restore or a save by an agent.
+- It is asked again for another app or path, in a copy of the note, and after the note was deleted or the person lost it,
+  even if they have it back.
+- If the press cannot be kept, the app starts all the same, and is asked about the next time.
 
 - One small module counts for the whole window. It gives a place first to the app in use, then to those on screen that
   run, then to those that come on screen.
