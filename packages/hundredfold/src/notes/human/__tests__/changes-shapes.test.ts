@@ -97,7 +97,7 @@ function listShortcut(store: Store, id: string, prefix: string): void {
 }
 
 /** The heading shortcut on a list item: the other way round, the old block goes first. */
-function headingShortcut(store: Store, id: string, prefix: string): void {
+function headingShortcut(store: Store, id: string, prefix: string, made?: "h2"): void {
   const model = block(store, id)
   const parent = above(store, id)
   const index = at(store, id)
@@ -106,7 +106,7 @@ function headingShortcut(store: Store, id: string, prefix: string): void {
   const text = model.text!.clone()
   const children = [...model.children]
   store.deleteBlock(model, { deleteChildren: false })
-  const type = prefix === ">" ? "quote" : (`h${prefix.length}` as const)
+  const type = made ?? (prefix === ">" ? "quote" : (`h${prefix.length}` as "h1"))
   store.addBlock("affine:paragraph", { id: "n", type, text, children }, parent, index)
 }
 
@@ -306,6 +306,25 @@ describe("the editor's shapes", () => {
     }
     expect(undone(two, {})).toEqual({ texts: before(two), left: [] })
     expect(undone(two, { then: true }).texts).toEqual({ a: "one two", m: "four", b: "three four" })
+  })
+
+  const listItem = (prefix: string, made?: "h2"): Shape => ({
+    does: `"${prefix}" typed on a list item`,
+    seed: [add("a", `${prefix}rest`, 0, "affine:list")],
+    action: (store) => headingShortcut(store, "a", prefix, made),
+    copy: { id: "n", at: 0, length: 4 },
+    followed: { a: prefix },
+    missed: { a: `${prefix}rest` },
+  })
+
+  it.each([1, 2, 3, 4, 5, 6])("follows a list item into a heading of level %i", (level) => {
+    const shape = listItem("#".repeat(level))
+    expect(undone(shape, { then: true }).texts).toMatchObject(shape.followed)
+  })
+
+  it("takes no copy where the heading made is not the one the typed signs ask for", () => {
+    const shape = listItem("#", "h2")
+    expect(undone(shape, { then: true }).texts).toMatchObject(shape.missed)
   })
 
   it.each([
