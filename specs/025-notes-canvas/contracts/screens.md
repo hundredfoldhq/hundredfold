@@ -135,8 +135,10 @@ the help uses. On the canvas the same line is the first in More.
 - A thin frame, as wide as the words. The bar always shows, with the app's icon and name.
 - **Open** shows the app in a tab, at the page it is at here.
 - **More**: Show its panel or Show its page, where it has both; Always open here, when the reader has gone to another page
-  in it that a note can hold; Small, Medium and Large, on the page; Remove from the note. Somebody who can only read the note has no More.
-- On the page the editor's own handle at the left moves it, and the right and lower edges and the corner resize it. The edges
+  in it that a note can hold; Small, Medium and Large, on the page; Move up and Move down, on the page;
+  Remove from the note. Somebody who can only read the note has no More.
+- On the page the editor's own handle at the left moves it, which needs a mouse, or **Move up** and **Move down** do, a block
+  at a time. The right and lower edges and the corner resize it. The edges
   show a short grip when the pointer is over the app. On the canvas it is selected, moved and resized as a card is.
 - While it is in use it has a ring in the accent colour.
 

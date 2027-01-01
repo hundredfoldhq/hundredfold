@@ -8,6 +8,7 @@ import { styleMap, type StyleInfo } from 'lit/directives/style-map.js'
 import { NoteAppsIdentifier, type NoteAppActions, type NoteAppView } from './apps'
 import { APP_PLACE, AppKeys } from './keys'
 import type { AppBlockModel } from './model'
+import { step } from './move'
 import { drawnSize, resized, type Edge } from './size'
 
 const EDGES: readonly Edge[] = ['right', 'bottom', 'corner']
@@ -45,6 +46,7 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
   }
 
   leave(): void {
+    if (!this.isConnected) return
     this.takeFocus()
     this.keys.back()
     this.std.event.active = true
@@ -71,8 +73,26 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
       using: (inUse) => this.using(inUse),
       leave: () => this.leave(),
       change: (props) => this.edit(() => this.store.updateBlock(this.model, props)),
-      remove: () => this.edit(() => this.store.deleteBlock(this.model)),
+      canMove: (by) => step(this.store, this.model, by) !== null,
+      move: (by) => void this.move(by),
+      remove: () => {
+        this.edit(() => this.store.deleteBlock(this.model))
+        this.std.event.active = true
+      },
     }
+  }
+
+  /** Moved, it is drawn anew. It is selected there and has the focus, and is brought on to the screen. */
+  private async move(by: -1 | 1): Promise<void> {
+    const { std, store, model } = this
+    const to = step(store, model, by)
+    if (!to) return
+    this.edit(() => store.moveBlocks([model], to.parent, to.beside, to.before))
+    await std.host.updateComplete
+    const moved = std.view.getBlock(model.id)
+    if (!(moved instanceof AppBlockComponent)) return
+    moved.leave()
+    moved.scrollIntoView({ block: 'nearest' })
   }
 
   private view() {

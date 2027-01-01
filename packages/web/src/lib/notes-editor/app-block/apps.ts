@@ -15,9 +15,12 @@ export interface NoteAppView {
 export interface NoteAppActions {
   /** The person began to use the app, or is no longer using it. */
   using(inUse: boolean): void
-  /** The person came out of the app by the keyboard: it is the note's again, with the app's block selected. */
+  /** The person is done in the app's box, by the keyboard or its menu: they are back in the note, with the app's block selected. */
   leave(): void
   change(props: { path?: string; part?: AppPart; width?: number; height?: number }): void
+  /** Whether there is anywhere to go, up or down the page. */
+  canMove(by: -1 | 1): boolean
+  move(by: -1 | 1): void
   remove(): void
 }
 

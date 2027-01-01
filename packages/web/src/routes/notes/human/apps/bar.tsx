@@ -1,5 +1,5 @@
 // The bar of a custom app in a note: which app it is, the way to its own tab, and what somebody who can edit the note may do with it.
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import { appIconComponent } from "@/apps/app-icon"
 import type { AppRow } from "@/apps/types"
 import { Button } from "@/components/ui/button"
@@ -23,17 +23,31 @@ interface AppBarProps {
 
 function More({ row, name, part, elsewhere, actions }: AppBarProps & { actions: NoteAppActions }) {
   const other = part === "page" ? "panel" : "page"
+  const chose = useRef(false)
+  const choose = (act: () => void) => () => {
+    chose.current = true
+    act()
+  }
+  /** The menu gives the focus back to its button, where the note would not hear the keys that undo what was chosen. */
+  const focused = () => {
+    if (!chose.current) return
+    chose.current = false
+    actions.leave()
+  }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild onFocus={focused}>
         <Button variant="ghost" size="icon-xs" aria-label={`More for ${name}`}><MoreHorizontal size={16} className="size-4" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {row?.hasPage && row.hasPanel && <DropdownMenuItem onClick={() => actions.change({ part: other })}>{`Show its ${other}`}</DropdownMenuItem>}
-        {elsewhere !== null && <DropdownMenuItem onClick={() => actions.change({ path: elsewhere })}>Always open here</DropdownMenuItem>}
-        {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={() => actions.change({ width, height })}>{label}</DropdownMenuItem>)}
+        {row?.hasPage && row.hasPanel && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
+        {elsewhere !== null && <DropdownMenuItem onClick={choose(() => actions.change({ path: elsewhere }))}>Always open here</DropdownMenuItem>}
+        {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={actions.remove}>Remove from the note</DropdownMenuItem>
+        <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
+        <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={choose(actions.remove)}>Remove from the note</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

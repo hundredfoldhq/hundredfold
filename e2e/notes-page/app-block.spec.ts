@@ -196,6 +196,67 @@ test('the editor’s handle moves it, with no second app running meanwhile, and 
   await context.close()
 })
 
+test('Move up and Move down in its menu move it a block at a time, each one step to undo, and keep it selected', async ({ browser }) => {
+  const { context, page, gateway, note, block, frames, field } = await noteWithApp(browser)
+  const before = order(gateway)
+  const at = before.indexOf('seed-box')
+  const moved = (to: number) => { const rest = before.filter((one) => one !== 'seed-box'); rest.splice(to, 0, 'seed-box'); return rest }
+  const choose = async (name: string) => {
+    await block.getByRole('button', { name: 'More for Seed box' }).click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  await choose('Move down')
+  await expect.poll(() => order(gateway)).toEqual(moved(at + 1))
+  await expect(field).toBeVisible()
+  await expect(frames).toHaveCount(1)
+  await choose('Move up')
+  await expect.poll(() => order(gateway)).toEqual(before)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => order(gateway)).toEqual(moved(at + 1))
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => order(gateway)).toEqual(before)
+  for (let to = at - 1; to >= 0; to -= 1) {
+    await choose('Move up')
+    await expect.poll(() => order(gateway)).toEqual(moved(to))
+  }
+  await block.getByRole('button', { name: 'More for Seed box' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Move up' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await choose('Move down')
+  await expect.poll(() => order(gateway)).toEqual(moved(1))
+  // It is the selected block, so the note's keys are for it.
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.keyboard.press('Backspace')
+  await expect(note.locator('note-app')).toHaveCount(0)
+  await context.close()
+})
+
+test('what is chosen in its menu can be undone by the keyboard at once', async ({ browser }) => {
+  const { context, page, gateway, block, field, id } = await noteWithApp(browser)
+  const choose = async (name: string) => {
+    await block.getByRole('button', { name: 'More for Seed box' }).click()
+    await page.getByRole('menuitem', { name }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  }
+  const size = () => [kept(gateway, id)?.['prop:width'], kept(gateway, id)?.['prop:height']]
+  await choose('Small')
+  await expect.poll(size).toEqual([320, 240])
+  await page.keyboard.press('Control+z')
+  await expect.poll(size).toEqual([0, 300])
+  await choose('Remove from the note')
+  await expect(block).toHaveCount(0)
+  await page.keyboard.press('Control+z')
+  await expect(field).toBeVisible()
+  // Closed with nothing chosen, its button has the focus again.
+  const more = block.getByRole('button', { name: 'More for Seed box' })
+  await more.click()
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await context.close()
+})
+
 test('somebody who can only read the note uses the app, and is offered no edge and no menu', async ({ browser }) => {
   const { context, page, block, field } = await noteWithApp(browser, { role: 'viewer' })
   await field.click()
