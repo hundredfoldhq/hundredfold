@@ -1,3 +1,4 @@
+import { FileAccess } from "../calendar/privacy/file-access.js";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
@@ -201,12 +202,19 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
     return json(res, { error: `At most ${SCHEDULED_MESSAGES_PENDING_CAP} messages can be waiting to send at once; cancel one or wait for one to go.` }, 409);
   }
   // The words are written now and may go out after a connector's marks have lapsed, so their session is marked now.
-  const created = handOver(caller, () => insertScheduledMessage({
-    targetSessionId: targetId,
-    sender: actor,
-    userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson()) : undefined,
-    ...send,
-  }), () => [targetId]);
+  const created = handOver(caller, () => {
+    // It goes out as the operator, who names no session by then: the files and the people of one named here are recorded now.
+    if (caller.kind === "operator" && caller.namedSession) {
+      new FileAccess(options.visibility()).markGiven(send.attachments, targetId);
+      recordWriters(initDb(), targetId, options.behind?.());
+    }
+    return insertScheduledMessage({
+      targetSessionId: targetId,
+      sender: actor,
+      userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson()) : undefined,
+      ...send,
+    });
+  }, () => [targetId]);
   tellViews(options, created);
   nudgeScheduledMessageTicker();
   json(res, { scheduledMessage: serializeScheduledMessage(created) }, 201);

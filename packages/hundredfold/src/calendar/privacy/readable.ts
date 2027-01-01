@@ -26,13 +26,20 @@ export type Reader =
   /**
    * A person in the app, under every person slot they hold. `owner` is the instance owner role, which is about the
    * company (stopping a run, writing on a board they read) and not about what is personal: a second owner holds it
-   * without holding `@operator`.
+   * without holding `@operator`. `namedSession` is the session the gateway's token came with: it reads nothing for the
+   * person, and is marked with what they are given (`markedReader`).
    */
-  | { kind: "person"; slots: readonly string[]; owner?: boolean }
+  | { kind: "person"; slots: readonly string[]; owner?: boolean; namedSession?: string }
   /** An identified session: it reads through its employee and through the person it acts for. */
   | { kind: "session"; sessionId: string; employee: string | null }
   /** A caller that could not be identified, or a reader with no membership of its own (a custom app). */
   | { kind: "nobody" };
+
+/** The session that takes the marks of what this reader is given and hands on: itself, or the one the gateway's token came with. */
+export function markedReader(reader: Reader): string | undefined {
+  if (reader.kind === "session") return reader.sessionId;
+  return reader.kind === "person" ? reader.namedSession : undefined;
+}
 
 /** A reader as who is behind a start, for a person's own employee (call C83): a person under their slots, a session by its employee. */
 export function starterOfReader(reader: Reader): Starter {
@@ -178,7 +185,10 @@ export function isMember(db: DatabaseType, reader: Reader, board: PrivateBoard):
  * nobody: it is on no private board.
  */
 export function readerFor(db: DatabaseType, identity: CallerIdentity, person: () => PersonInput): Reader {
-  if (identity.kind === "operator") return { kind: "person", slots: slotsOfPerson(db, asPerson(person())), owner: true };
+  if (identity.kind === "operator") {
+    const { namedSession } = identity;
+    return { kind: "person", slots: slotsOfPerson(db, asPerson(person())), owner: true, ...(namedSession ? { namedSession } : {}) };
+  }
   if (identity.kind !== "session") return { kind: "nobody" };
   return { kind: "session", sessionId: identity.callerId, employee: getSession(identity.callerId)?.employee ?? null };
 }

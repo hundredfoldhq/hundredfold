@@ -9,7 +9,7 @@ import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
 import { recordMarks } from "./marks.js";
 import { routeNotice, type RouteNotice } from "./notice.js";
-import { readsExternalEvents, type Visibility } from "./readable.js";
+import { markedReader, readsExternalEvents, type Visibility } from "./readable.js";
 import { runHearer, type HearRun } from "./run-words.js";
 import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
 import type { BusyBlock, DayOverride } from "../placement-store.js";
@@ -201,8 +201,9 @@ function withWords(db: DatabaseType, visibility: Visibility, view: CalendarView,
  */
 function previewsReply(db: DatabaseType, visibility: Visibility, previews: CalendarView["previews"]) {
   const shown = previews.filter(({ board }) => visibility.canReadBoard(board));
-  if (visibility.reader.kind === "session" && shown.length > 0) {
-    recordMarks(db, visibility.reader.sessionId, privateBoardsCarried(db, { boards: shown.map(({ board }) => board) }));
+  const reader = markedReader(visibility.reader);
+  if (reader && shown.length > 0) {
+    recordMarks(db, reader, privateBoardsCarried(db, { boards: shown.map(({ board }) => board) }));
   }
   return previews.map(({ board, ...preview }) => {
     if (visibility.canReadBoard(board)) return { ...preview, private: false };

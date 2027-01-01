@@ -8,6 +8,7 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { isTodoId } from "../work-items/id.js";
 import { isPrunedRoute } from "./private-read-filter.js";
+import { marksSessionOf } from "./named-session.js";
 import { tapSuccess } from "./response-tap.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -125,10 +126,10 @@ function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute
 }
 
 export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: CallerIdentity, visibility: () => Visibility): void {
-  if (caller.kind !== "session") return;
+  const sessionId = marksSessionOf(caller);
+  if (sessionId === undefined) return;
   const seen = visibility();
   if (!seen.active) return;
-  const sessionId = caller.callerId;
   keepLinkMark(initDb(), sessionId);
   // A memory answer names nothing private: `memory/provenance.ts` has taken that out. What is left is an entry's own words,
   // which may be exactly a project's id, and reading them as naming it would mark the reader for good (specs/017, FR-028a).
