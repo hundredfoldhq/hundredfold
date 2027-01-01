@@ -26,6 +26,7 @@ import { useIsTaskMobile } from "./use-task-mobile"
 import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
 import { PropsRail } from "./props-rail"
+import { RailScroll } from "./rail-scroll"
 import { invalidateTodoCaches } from "../todo-edit-request"
 import { SessionDirectoryProvider } from "./session-ref"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
@@ -156,7 +157,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   }, [])
   const clearCommentTarget = useCallback(() => setCommentTarget(null), [])
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
-  const [paneRef, paneWidth] = usePaneWidth()
+  const [paneRef, paneWidth, paneHeight] = usePaneWidth()
   const scrollerRef = useCallback((node: HTMLDivElement | null) => {
     scrollRef.current = node
     paneRef(node)
@@ -532,7 +533,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             </main>
 
             {!narrow && rail && (
-              <aside className="min-w-0 pt-1 sticky top-3 self-start">{rail}</aside>
+              <RailScroll todoId={id} paneHeight={paneHeight}>{rail}</RailScroll>
             )}
           </div>
         </div>

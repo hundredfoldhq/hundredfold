@@ -66,8 +66,9 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext(events),
-    seesAll,
-  );
+      seesAll,
+      { kind: "operator" },
+    );
 
     expect(out.status).toBe(201);
     const payload = JSON.parse(out.body!);
@@ -111,8 +112,9 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext(events),
-    seesAll,
-  );
+      seesAll,
+      { kind: "operator" },
+    );
 
     expect(out.status).toBe(201);
     expect(JSON.parse(out.body!).media).toMatchObject({ width: 600, height: 1200 });
@@ -134,8 +136,9 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext([]),
-    seesAll,
-  );
+      seesAll,
+      { kind: "operator" },
+    );
     expect(out.status).toBe(400);
   });
 });

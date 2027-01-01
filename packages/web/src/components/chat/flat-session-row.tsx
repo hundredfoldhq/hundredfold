@@ -15,6 +15,7 @@ import {
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu"
 import { SessionDepartmentBadge } from "@/components/session-department-badge"
+import { VoiceRowMark } from "@/components/voice/voice-row-mark"
 import {
   formatTime,
   getSessionActivity,
@@ -59,6 +60,8 @@ export interface FlatSessionRowProps {
   selectedId: string | null
   readSessions: Set<string>
   pinnedSessions: ReadonlySet<string>
+  /** The chat a voice call is on, while one is. */
+  voiceSessionId?: string | null
   renamingSessionId: string | null
   renameCancelledRef: React.MutableRefObject<boolean>
   fixTitle: (title: string | undefined, employee: string | undefined) => string
@@ -222,6 +225,7 @@ function RowTrailing(props: RowPieceProps) {
     <>
       {tree ? <TreeCollapsedCount meta={tree} /> : null}
       {facts.isArchived ? <span className="shrink-0 text-caption2 font-medium text-[var(--text-tertiary)]">Archived</span> : null}
+      {props.voiceSessionId === props.session.id ? <VoiceRowMark /> : null}
       {facts.isPinned && !hidePin ? <Pin className={cn("size-3 shrink-0 text-[var(--text-tertiary)]", REVEAL_ON_HOVER)} /> : null}
       <span className={cn("shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)]", REVEAL_ON_HOVER)}>{facts.time}</span>
       <DropdownMenu>

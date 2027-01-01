@@ -18,11 +18,12 @@ export async function request(
   method: string,
   url: string,
   body?: unknown,
+  headers: Record<string, string> = HEADERS,
 ) {
   const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
     method,
     url,
-    headers: { ...HEADERS },
+    headers: { ...headers },
   });
   const captured = makeResponse();
   await api.handleApiRequest(req as never, captured.res, context);

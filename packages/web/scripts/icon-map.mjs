@@ -160,6 +160,7 @@ export const ICON_MAP = {
   UserRound: "user-circle",
   UserRoundPlus: "user-plus",
   Users: "users-three",
+  Waveform: "waveform",
   Wifi: "wifi-high",
   Workflow: "flow-arrow",
   Wrench: "wrench",

@@ -43,7 +43,9 @@ Starts the gateway in this terminal and opens the app. If it is already running,
 
 ### `hundredfold stop`
 
-Stops the gateway. Takes `-p, --port <port>` and `--take-port`, as `start` does.
+Stops the gateway, on whatever port `start --port` put it. Takes `-p, --port <port>` and `--take-port`, as `start` does.
+A program on the port that cannot be shown to be this instance's gateway is left alone unless you pass `--take-port`,
+even one started from the instance's own chats.
 
 ### `hundredfold restart`
 
