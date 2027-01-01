@@ -40,10 +40,23 @@ function employ(chat: string): void {
   db.close()
 }
 
+/** The note becomes another account's, shared with the person at the app to read. No route makes that here. */
+function readOnlyNow(note: string): void {
+  const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  const at = '2026-01-01T00:00:00.000Z'
+  db.prepare(`INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at)
+    VALUES ('u1', 'ada@example.test', 'Ada Fox', 'member', 'active', ?, '@operator', ?)`).run(at, at)
+  db.prepare("UPDATE human_notes SET owner = 'user:u1', locked = 0 WHERE id = ?").run(note)
+  db.prepare("INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, '@operator', 'read', ?)").run(note, at)
+  db.close()
+}
+
 test('what an agent changed is marked, shown, taken back, and the agent stopped', async ({ browser }) => {
   test.setTimeout(240_000)
   const first = await open(browser, { person: true })
   const page = first.page
+  await first.context.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
   employ(first.chat)
   await intoNotes(page)
   await sidebar(page).getByRole('button', { name: 'New note' }).click()
@@ -73,6 +86,7 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await expect(notice(page)).toHaveCount(0)
   await add('Print the posters.')
   await expect(notice(page)).toContainText('Release agent changed 1 line')
+  await expect(tabOf(page).locator('[data-note-agent-said]')).toHaveText('Release agent changed 1 line')
   await add('Order the chairs.')
   await expect(notice(page)).toContainText('Release agent changed 2 lines')
   await expect(notice(page)).toHaveCount(1)
@@ -148,6 +162,24 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await add('Fill the urn.')
   await expect(words(page)).not.toContainText('Never this.')
   await expect(notice(page)).toContainText('Release agent changed 1 line')
+
+  // Locked, no agent saves to it, and what was changed before can still be taken back.
+  await tabOf(page).getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: /Lock against/ }).click()
+  await expect(tabOf(page)).toContainText('The company’s agents can read it')
+  expect((await save('Never this either.')).refused).toBe(true)
+  await expect(notice(page).getByRole('button', { name: 'Undo' })).toBeEnabled()
+
+  // Somebody who can only read sees the marks, and has Show and close.
+  readOnlyNow(address.split('/').at(-1)!)
+  await page.reload({ waitUntil: 'networkidle' })
+  await ready(page)
+  await expect(notice(page)).toContainText('Release agent changed 1 line')
+  await expect.poll(() => marked(page)).toEqual(['Fill the urn.'])
+  await expect(notice(page).getByRole('button', { name: 'Show' })).toBeVisible()
+  await expect(notice(page).getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await expect(notice(page).getByRole('button', { name: /Stop|Let back/ })).toHaveCount(0)
+  await shot(page, 'changes-reader')
 
   agent.stop()
   expect(first.errors).toEqual([])

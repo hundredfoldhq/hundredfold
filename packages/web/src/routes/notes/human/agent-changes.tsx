@@ -187,7 +187,7 @@ function Notice(props: NoticeProps) {
   }
   return (
     <Box label={`Changes by ${name}`} emoji={look.emoji(agent)} onClose={taking ? undefined : close}>
-      <span role="status" className="min-w-0">
+      <span className="min-w-0">
         {said({ name, taking, outcome: undo.outcomes[agent], waiting })}
         {stopped && " It is stopped in this note."}
       </span>
@@ -202,13 +202,16 @@ export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: Agen
   const undo = useUndo(id, state)
   const stopping = useStopping(id, look.name)
   const shown = [...new Set([...state.agents.map((one) => one.agent), ...Object.keys(undo.outcomes), ...Object.keys(undo.taking)])]
-  if (!shown.length) return null
+  const waitingOf = (agent: string) => state.agents.find((one) => one.agent === agent)
+  const spoken = shown.map((agent) => said({ name: look.name(agent), taking: undo.taking[agent], outcome: undo.outcomes[agent], waiting: waitingOf(agent) })).join(". ")
   return (
     <>
+      {/* There before there is anything to say: a screen reader does not read out a region that arrives with its words. */}
+      <p data-note-agent-said aria-live="polite" className="sr-only">{spoken}</p>
       <style>{markStyles(id, state.order, state.agents.map((one) => ({ ids: one.marked, emoji: look.emoji(one.agent) })))}</style>
       <div data-note-agent-notices className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex max-h-[60%] flex-col items-center gap-2 overflow-y-auto p-3">
         {shown.map((agent) => (
-          <Notice key={agent} id={id} agent={agent} waiting={state.agents.find((one) => one.agent === agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(agent)} look={look} />
+          <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(agent)} look={look} />
         ))}
       </div>
     </>
