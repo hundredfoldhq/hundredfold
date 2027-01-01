@@ -7,15 +7,15 @@ import { distanceFromBottom, followAfterScroll, shouldFollow, STICK_THRESHOLD_PX
  * Stick-to-bottom for the chat thread.
  *
  * One source of truth — `followRef` — decides whether the view auto-follows new
- * content, and only the user's own scroll flips it: any `scroll` event that moves
- * further from the bottom means "I scrolled up to read", however slightly, and
- * coming back within the threshold means "I caught up". A move the layout made is
- * not the user's, and is pinned straight back — see scroll-cause.ts. Detaching
- * on movement rather than on the threshold matters because a freshly opened transcript resizes
- * for a second or two, and each re-pin below would otherwise undo a small scroll-up
+ * content, and only the user's own scroll flips it: climbing more than a few
+ * pixels off the bottom means "I scrolled up to read", and coming back within the
+ * threshold means "I caught up". A move the layout made is not the user's, and is
+ * pinned straight back — see scroll-cause.ts. Detaching on the climb rather than
+ * on the threshold matters because a freshly opened transcript resizes for a
+ * second or two, and each re-pin below would otherwise undo a small scroll-up
  * before the user ever cleared the band. Programmatic scrolls never flip it. The
- * jump arrow is a SECOND decision over the same event: it is gated on the gap
- * alone, since an arrow offering to scroll the reader four pixels is noise.
+ * jump arrow is a SECOND decision: a detached reader is offered it once the gap
+ * passes the threshold, whether their scroll or arriving content opened it.
  *
  * Following is performed synchronously in a layout effect (before paint) keyed on
  * the growing content, so streaming can never visually detach. Resize / mobile
@@ -100,6 +100,8 @@ export function useStickToBottom({
   // Scroll position at the previous scroll event. A scroll event that leaves it
   // where it was carries no user intent — see the listener below.
   const prevTopRef = useRef(0)
+  // Net upward travel the reader has made since the view was last at the bottom.
+  const climbRef = useRef(0)
   // Fresh override for stable callbacks (avoids stale closures).
   const scrollToEndRef = useRef(scrollToEnd)
   scrollToEndRef.current = scrollToEnd
@@ -129,6 +131,7 @@ export function useStickToBottom({
 
   const pinNow = useCallback((node: HTMLDivElement) => {
     node.scrollTop = node.scrollHeight
+    climbRef.current = 0
     record(node)
   }, [record])
 
@@ -139,6 +142,7 @@ export function useStickToBottom({
     const toEnd = scrollToEndRef.current
     if (!toEnd) { pinNow(node); return }
     toEnd('auto')
+    climbRef.current = 0
     record(node)
   }, [pinNow, record])
 
@@ -146,6 +150,7 @@ export function useStickToBottom({
     const node = elRef.current
     if (!node) return
     followRef.current = true
+    climbRef.current = 0
     seenCountRef.current = messageCountRef.current
     setShowJump(false)
     setUnreadCount(0)
@@ -202,7 +207,7 @@ export function useStickToBottom({
     initialAnchor,
     scrollToBottom: pinToEnd,
     contentSize: (node) => contentSize?.() ?? node.scrollHeight,
-    isPinned: () => followRef.current,
+    isPinned: mayPin,
     onOpened: (node) => {
       followRef.current = shouldFollow(distanceFromBottom(node), threshold)
       seenCountRef.current = messageCountRef.current
@@ -228,6 +233,8 @@ export function useStickToBottom({
       // check would detach a live stream there.
       const prevDist = prevDistRef.current
       const movedAway = dist > prevDist
+      const climbed = Math.max(0, climbRef.current + prevTopRef.current - el.scrollTop)
+      climbRef.current = dist < 1 ? 0 : climbed
       record(el)
       if (animatingRef.current) {
         // Our own smooth scroll only ever closes the gap to the bottom. Reaching
@@ -241,8 +248,8 @@ export function useStickToBottom({
         }
         animatingRef.current = false
       }
-      const follow = followAfterScroll(dist, prevDist, followRef.current, threshold)
-      // The arrow is gated on the gap alone — see the note at the top of the file.
+      const follow = followAfterScroll(dist, prevDist, followRef.current, threshold, climbed)
+      // The arrow waits for the gap — see the note at the top of the file.
       const showArrow = !shouldFollow(dist, threshold)
       followRef.current = follow
       if (follow) seenCountRef.current = messageCountRef.current
@@ -291,15 +298,22 @@ export function useStickToBottom({
     prevLatestKeyRef.current = latestKey
   }, [el, streamingText, messageCount, latestKey, pinToEnd, mayPin])
 
+  /** A size changed: a following view is pinned, and a reader who has left is
+   *  offered the arrow, which no scroll event of theirs would bring up. */
+  const onResize = useCallback((pin: (node: HTMLDivElement) => void) => {
+    const node = elRef.current
+    if (!node) return
+    if (mayPin()) pin(node)
+    else if (!followRef.current) setShowJump(!shouldFollow(distanceFromBottom(node), threshold))
+  }, [mayPin, threshold])
+
   // ── Viewport resize / mobile keyboard: re-pin when following (RO on the container). ──
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
-      if (mayPin() && elRef.current) pinNow(elRef.current)
-    })
+    const ro = new ResizeObserver(() => onResize(pinNow))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [el, pinNow, mayPin])
+  }, [el, pinNow, onResize])
 
   // ── Rendered content growth: image/media decode can change scrollHeight without
   // changing messageCount or streamingText. Keep following users truly pinned.
@@ -307,12 +321,10 @@ export function useStickToBottom({
     if (!el || typeof ResizeObserver === 'undefined') return
     const content = el.firstElementChild
     if (!(content instanceof Element)) return
-    const ro = new ResizeObserver(() => {
-      if (mayPin() && elRef.current) pinToEnd(elRef.current)
-    })
+    const ro = new ResizeObserver(() => onResize(pinToEnd))
     ro.observe(content)
     return () => ro.disconnect()
-  }, [el, pinToEnd, mayPin])
+  }, [el, pinToEnd, onResize])
 
   // ── Tab return: re-sync (rAF is throttled in background tabs, so don't rely on it). ──
   useEffect(() => {
