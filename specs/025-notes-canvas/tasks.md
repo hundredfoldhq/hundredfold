@@ -65,7 +65,7 @@ Nothing shows a note until this stage is reviewed.
 - [x] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
       person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
       made since, the change still being typed included, and closes a person's change only once the tree is sound (P5).
-- [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
+- [x] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`. The gateway confirms what it has applied, so that the
       page knows which words are still at risk. Check whether the plain `y-protocols` sync gives the page that, for example by
       comparing state vectors, before adding a message of its own. The mark for one action (P5)

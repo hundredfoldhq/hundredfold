@@ -81,6 +81,7 @@ export const PATTERNS: ReadonlyMap<string, string> = new Map([
   ...at("one shared file, and what is known of it", "gateway/files.ts", "/^\\/api\\/files\\/([^/]+)\\/meta$/", "/^\\/api\\/files\\/([^/]+)$/"),
   ...at("the two sockets of one chat, for the gate", "gateway/private-session-gate.ts", "/^\\/ws\\/(?:pty|voice)\\/([^/]+)$/"),
   ...at("a chat's terminal socket", "gateway/server.ts", "/^\\/ws\\/pty\\/([^/]+)$/"),
+  ...at("a person's note, live", "notes/human/socket.ts", "/^\\/ws\\/human-notes\\/([^/?]+)(?:\\?.*)?$/"),
   ...at("a shared file a chat's record names, for its inspector", "gateway/session-inspector-api.ts", "/^\\/api\\/files\\/[A-Za-z0-9_-]{1,128}$/"),
   ...at("a chat's voice socket", "voice/paths.ts", "/^\\/ws\\/voice\\/([^/]+)$/"),
 ]);

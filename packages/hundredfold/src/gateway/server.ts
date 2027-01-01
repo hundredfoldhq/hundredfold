@@ -127,6 +127,9 @@ import { noticeFileTexts } from "../notes/human/notice.js";
 import { tellNoteChanged } from "../notes/human/events.js";
 import { dropUnfinishedCopies, purgeExpiredNotes } from "../notes/human/purge.js";
 import { sweepReads } from "../notes/human/agent-reads.js";
+import { liveNotesOf } from "../notes/human/api.js";
+import { createNoteSockets, noteSocketId } from "../notes/human/socket.js";
+import { notesOn } from "../shared/notes-config.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import { followSkillSwitches } from "./follow-skill-switches.js";
@@ -1234,12 +1237,19 @@ export async function startGateway(
   // Board members' sockets: tied to their sessions, outside the general broadcast.
   const memberWss = new WebSocketServer({ noServer: true });
   const stopMemberSocketSweep = startMemberSocketSweep(accounts);
-  dropOpenSockets = () => dropSockets([wss, ptyWss, appShared.wss, ...(voice ? [voice.wss] : [])]);
+  // A person's note, live, for the operator's side and a board member's alike (notes/human/socket.ts).
+  const noteSockets = createNoteSockets({
+    db: initDb, home: HUNDREDFOLD_HOME, gatewayAuthToken, accounts, signInRequired: authRequiredNow,
+    sameOriginBrowser: (req) => isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }),
+    notes: () => liveNotesOf(apiContext), notesEnabled: () => notesOn(currentConfig),
+    operatorName: () => currentConfig.portal?.operatorName ?? "Operator",
+  });
+  dropOpenSockets = () => dropSockets([wss, ptyWss, appShared.wss, noteSockets.wss, ...(voice ? [voice.wss] : [])]);
 
   // Protocol-level ping/pong sweep across both WS servers. Terminates half-open
   // (dead but readyState===OPEN) sockets; terminating a PTY socket fires its
   // close handler -> onDisconnect -> viewerCount decrement, fixing the leak.
-  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, appShared.wss, memberWss, ...(voice ? [voice.wss] : [])], {
+  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, appShared.wss, memberWss, noteSockets.wss, ...(voice ? [voice.wss] : [])], {
     onSweep: (r) => { if (r.terminated > 0) logger.info(`WS heartbeat reaped ${r.terminated} dead socket(s)`); },
   });
 
@@ -1280,7 +1290,7 @@ export async function startGateway(
     const pathname = reqUrl.split("?")[0];
     if (rejectUnverifiedIdentifiedUpgradeCaller(req, socket)) return;
     // A member is default-deny here as in the request handler: `/ws`, and `/ws/voice/:id` on a session they may message (none today), resolved before the operator gate.
-    if (routeMemberUpgrade(req, socket, head, { accounts, memberWss, ...(voice ? { voice } : {}) })) return;
+    if (routeMemberUpgrade(req, socket, head, { accounts, memberWss, noteSockets, ...(voice ? { voice } : {}) })) return;
     if (authRequiredNow() && authRequiredForRequest("GET", pathname)) {
       const auth = authenticateGatewayRequest(req, gatewayAuthToken, HUNDREDFOLD_HOME);
       if (!auth.ok) {
@@ -1295,6 +1305,12 @@ export async function startGateway(
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit("connection", ws, req);
       });
+      return;
+    }
+    // It says for itself who may have the note, and why not, to a page of our own origin.
+    const noteId = noteSocketId(reqUrl);
+    if (noteId !== undefined) {
+      if (!rejectCrossOriginUpgrade(req, socket)) noteSockets.upgrade(req, socket, head, noteId);
       return;
     }
     // An app's shared data, live. It reaches here having passed the same gate `/ws` did above, and takes the same
@@ -1602,7 +1618,8 @@ export async function startGateway(
 
     await stopAppRuntime();
 
-    // What was typed in a note and not written yet is written.
+    // Open pages are told what of theirs is saved and closed, and what was typed and not written yet is written.
+    await noteSockets.close();
     await apiContext.humanNotes?.close();
 
     // Stop the WS heartbeat sweep before tearing down the WS servers.

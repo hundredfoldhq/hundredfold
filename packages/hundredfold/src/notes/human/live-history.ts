@@ -48,16 +48,16 @@ export class HistoryNote extends Note {
     return listVersions(this.shared.db, this.id, since)
   }
 
-  unplaced(by: Author, may: () => boolean): Returned[] | undefined {
+  unplaced(by: Author, may: () => boolean, since: string): Returned[] | undefined {
     if (!allowed(may)) return undefined
     this.flush()
-    return unplacedFor(this.shared.db, this.id, by)
+    return unplacedFor(this.shared.db, this.id, by, since)
   }
 
-  dismiss(id: string, by: Author, may: () => boolean): boolean {
+  dismiss(id: string, by: Author, may: () => boolean, since: string): boolean {
     if (!allowed(may)) return false
     this.flush()
-    return dismissUnplaced(this.shared.db, this.id, id, by)
+    return dismissUnplaced(this.shared.db, this.id, id, by, since)
   }
 
   /* ── Before access is given ─────────────────────────────────────────────── */
