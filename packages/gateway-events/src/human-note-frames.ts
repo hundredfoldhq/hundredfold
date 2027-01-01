@@ -97,6 +97,8 @@ export interface NotePresence {
  * connects again and sends what is not confirmed.
  */
 export const NOTE_CLOSE = {
+  /** The standard code for a message past what the socket takes, which closes before a notice can go. */
+  tooBig: 1009,
   /** An update was refused. The page loads the note afresh before it writes again. */
   refused: 4400,
   /** Signed out. */

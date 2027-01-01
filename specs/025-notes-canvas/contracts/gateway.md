@@ -66,6 +66,7 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 | Close code | Meaning | The page |
 | --- | --- | --- |
+| 1009 | an update too large for the socket to read | as 4400, and says the change was too large |
 | 4400 | an update was refused | loads the note afresh before it writes |
 | 4401 | signed out | as everywhere in the app |
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |

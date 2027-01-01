@@ -162,7 +162,7 @@ describe('what each close asks', () => {
   }
 
   it.each([
-    [NOTE_CLOSE.refused, 'refused'], [NOTE_CLOSE.signedOut, 'signed-out'], [NOTE_CLOSE.denied, 'denied'],
+    [NOTE_CLOSE.tooBig, 'large'], [NOTE_CLOSE.refused, 'refused'], [NOTE_CLOSE.signedOut, 'signed-out'], [NOTE_CLOSE.denied, 'denied'],
     [NOTE_CLOSE.deleted, 'deleted'], [NOTE_CLOSE.newer, 'replaced'], [NOTE_CLOSE.closed, 'closed'], [NOTE_CLOSE.worn, 'worn'],
   ] as const)('%i ends the link and hands back the words not saved', (code, end) => {
     const { link, adrift, gateway } = closedWith(code)
