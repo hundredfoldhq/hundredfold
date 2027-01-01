@@ -93,7 +93,8 @@ describe("send_to_session idempotencyKey", () => {
     const keyed = sendTool().handler({ sessionId: "b", message: "hi", idempotencyKey: "k-9" }, hang);
     await expect(keyed).rejects.toThrow(/timed out after 20ms/);
     await expect(sendTool().handler({ sessionId: "b", message: "hi", idempotencyKey: "k-9" }, hang)).rejects.toThrow(
-      /may already be queued.*same idempotencyKey \("k-9"\)/s,
+      // The general warning leaves room for the repeat that the key makes safe.
+      /unless you know a repeat is safe.*may already be queued.*same idempotencyKey \("k-9"\): a repeat of one key lands once/s,
     );
     await expect(sendTool().handler({ sessionId: "b", message: "hi" }, hang)).rejects.toThrow(
       /may already be queued.*read_session.*Pass an idempotencyKey/s,
