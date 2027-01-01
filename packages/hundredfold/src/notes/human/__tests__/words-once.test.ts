@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { FROM_THE_START } from "../access.js"
 import { FORWARD_LIMITS } from "../forward-places.js"
-import { TWICE_MS } from "../forward.js"
+import { TWICE_MS } from "../forward-offers.js"
 import { Reported } from "../live-reported.js"
 import type { Author, LiveNote, LiveNotes, Placed, Unplaced } from "../live-types.js"
 import { testNotes, writing } from "./in-process.js"
