@@ -392,11 +392,11 @@ test('what is typed at the end of a long note stays above the notices', async ({
     await expect(words(page)).toContainText(line)
   }
   const line = (text: string) => words(page).locator('v-line').filter({ hasText: text })
-  /** On the screen, with nothing over it. */
+  /** 'clear' where the line is on the screen with nothing over it, and otherwise what is there. */
   const uncovered = (text: string) => line(text).evaluate((element) => {
     const { left, top, height } = element.getBoundingClientRect()
     const at = document.elementFromPoint(left + 4, top + height / 2)
-    return !!at && element.contains(at)
+    return at && element.contains(at) ? 'clear' : `${at?.tagName} ${at?.className} at ${Math.round(top)} of ${window.innerHeight}`
   })
 
   // Typing at the end as the notice arrives, and on after it.
@@ -405,15 +405,19 @@ test('what is typed at the end of a long note stays above the notices', async ({
   await append('From the agent.')
   await expect(notice(page)).toBeVisible()
   await page.keyboard.type(' And on.')
-  await expect.poll(() => uncovered('Line 35. And on.')).toBe(true)
+  await expect.poll(() => uncovered('Line 35. And on.')).toBe('clear')
 
   // A new line after the agent's, clicked to and typed.
   await line('From the agent.').click()
+  // The editor takes the caret from the page a moment after the click.
+  await expect.poll(() => line('From the agent.').evaluate((element) => element.contains(window.getSelection()?.anchorNode ?? null))).toBe(true)
+  await page.waitForTimeout(500)
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
   await page.keyboard.type('Typed under it.')
-  await expect.poll(() => uncovered('Typed under it.')).toBe(true)
-  expect(await uncovered('From the agent.')).toBe(true)
+  expect((await words(page).locator('v-line').allTextContents()).slice(-2)).toEqual(['From the agent.', 'Typed under it.'])
+  await expect.poll(() => uncovered('Typed under it.')).toBe('clear')
+  await expect.poll(() => uncovered('From the agent.')).toBe('clear')
   await shot(page, 'changes-end')
 
   agent.stop()
