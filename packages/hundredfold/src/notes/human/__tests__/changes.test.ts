@@ -221,6 +221,20 @@ describe("blocks", () => {
     })
   })
 
+  // A page can take a block out of the tree and leave the block itself, which the editor never does.
+  it("leaves a block the change took out of the tree where somebody has listed it again since", () => {
+    on([paragraph("a", "1"), paragraph("b", "2", "note", 1)], ({ world, agent, ben }) => {
+      const listOf = (person: Person, id: string) =>
+        person.store.spaceDoc.getMap<Y.Map<unknown>>("blocks").get(id)!.get("sys:children") as Y.Array<string>
+      receive(world, agent)
+      const record = recording(world, agent, () => listOf(agent, "note").delete(1, 1))
+      receive(world, ben)
+      const later = [recording(world, ben, () => listOf(ben, "a").push(["b"]))]
+      expect(undo(world, record, later).left).toEqual([{ block: "b", what: "moved" }])
+      expect([childrenOf(world.server, "note"), childrenOf(world.server, "a")]).toEqual([["a"], ["b"]])
+    })
+  })
+
   it("looks for that parent where the change found the block, not where its own moves had left it", () => {
     const seed = [paragraph("a", "1"), paragraph("b", "2", "a"), paragraph("c", "3", "b")]
     on(seed, ({ world, agent, ben }) => {
@@ -645,16 +659,23 @@ describe("a block somebody else has changed the kind of", () => {
 })
 
 describe("long text", () => {
-  it("is split and put back without stalling", () => {
-    // Longer than a function call can be given arguments, and long enough that work for each pair of characters shows.
-    const long = "word ".repeat(30_000)
+  /** Splits one text of `words` near its start, and with `typed` has somebody else type in what was split off. */
+  const split = (words: number, typed: boolean) => {
+    const long = "word ".repeat(words)
     on([paragraph("a", long)], ({ world, agent, ben }) => {
       const record = change(world, agent, { kind: "split", id: "a", at: 10, newId: "b" })
-      const later = [change(world, ben, { kind: "type", id: "b", at: 0, text: "!" })]
-      expect(undo(world, record, later).left).toEqual([{ block: "b", what: "kept" }])
-      expect([textOf(world.server, "a"), textOf(world.server, "b")]).toEqual([long, "!"])
+      const later = typed ? [change(world, ben, { kind: "type", id: "b", at: 0, text: "!" })] : []
+      expect(undo(world, record, later).left).toEqual(typed ? [{ block: "b", what: "kept" }] : [])
+      expect(textOf(world.server, "a")).toEqual(long)
+      if (typed) expect(textOf(world.server, "b")).toEqual("!")
     })
-  }, 60_000)
+  }
+
+  // Longer than a function call can be given arguments.
+  it("is split and put back without stalling", () => split(30_000, false), 60_000)
+
+  // Long enough that work for each pair of characters shows. Much longer is refused, as it takes too long this way.
+  it("is split and taken back by the rules without stalling", () => split(10_000, true), 60_000)
 })
 
 describe("repair", () => {
@@ -1080,5 +1101,62 @@ describe("an undo of a change that took out what it had put in", () => {
   it("says text may be back where what it put in has since been taken out", () => {
     const left = leftBy([addAndCut], (doc) => textIn(doc, "d").delete(0, 3))
     expect(left).toContainEqual({ block: "a", what: "back" })
+  })
+})
+
+describe("blocks put back side by side", () => {
+  const paragraphs = (...made: string[]) => made.map((id) => block("affine:paragraph", id))
+  const remove = (doc: Y.Doc, parent: string, id: string): void => {
+    const list = (doc.getMap("blocks").get(parent) as Y.Map<unknown>).get("sys:children") as Y.Array<string>
+    list.delete(list.toArray().indexOf(id), 1)
+    doc.getMap("blocks").delete(id)
+  }
+
+  it("lists each in its own note, where its place follows on from one in another", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["one", "two"]),
+      block("affine:note", "one", ["a", "b", "c"]),
+      block("affine:note", "two", ["d", "e", "f"]),
+      ...paragraphs("a", "b", "c", "d", "e", "f"),
+    )
+    const setType = (value: string): void => void (doc.getMap("blocks").get("a") as Y.Map<unknown>).set("prop:type", value)
+    // `b` was second in its note and `f` third in the other. With a setting of the change's set again since, what it
+    // altered is not put back as it was.
+    const record = recorded(doc, () => { remove(doc, "one", "b"); remove(doc, "two", "f"); setType("quote") })
+    const later = recorded(doc, () => setType("h1"))
+    expect(undoChange(doc, record, [later], {})).toMatchObject({ exact: false, left: [{ block: "a", what: "setting" }] })
+    expect([listed(doc, "one"), listed(doc, "two")]).toEqual([["a", "b", "c"], ["d", "e", "f"]])
+  })
+
+  it("keeps their order where one whose note has gone joins them at the end of another", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["one", "two"]),
+      block("affine:note", "one", ["a", "b"]),
+      block("affine:note", "two", ["c"]),
+      ...paragraphs("a", "b", "c"),
+    )
+    const record = recorded(doc, () => { remove(doc, "one", "b"); remove(doc, "two", "c") })
+    const later = recorded(doc, () => remove(doc, "page", "two"))
+    expect(undoChange(doc, record, [later], {}).left).toEqual([{ block: "c", what: "moved" }])
+    expect(listed(doc, "one")).toEqual(["a", "b", "c"])
+  })
+})
+
+describe("formatting taken back by the rules", () => {
+  it("comes off the words it is on, where those stand apart in one text", () => {
+    const text = new Y.Text("one two three")
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", ["a"]),
+      block("affine:paragraph", "a", [], { text }),
+    )
+    const record = recorded(doc, () => {
+      text.format(0, 3, { bold: true })
+      text.format(8, 5, { bold: true })
+    })
+    // Something typed there since.
+    const later = recorded(doc, () => text.insert(5, "!"))
+    expect(undoChange(doc, record, [later], {}).exact).toBe(false)
+    expect(text.toDelta()).toEqual([{ insert: "one t!wo three" }])
   })
 })

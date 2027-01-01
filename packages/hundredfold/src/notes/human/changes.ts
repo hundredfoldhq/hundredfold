@@ -140,8 +140,9 @@
  */
 import type * as Y from "yjs"
 import type { ChangeRecord, Left } from "./change-types.js"
-import { UndoContext } from "./change-context.js"
-import { ChangeRecorder, type Stated } from "./change-record.js"
+import { UndoContext, wordsBack } from "./change-context.js"
+import { refuseLarge } from "./change-cost.js"
+import { ChangeRecorder, type Stated, UNLIMITED } from "./change-record.js"
 import { append } from "./change-values.js"
 import { planPutBack, relisted, type PutBack } from "./change-put-back.js"
 import { findBreaks, repairTree } from "./repair.js"
@@ -158,7 +159,8 @@ import {
   undoContent,
 } from "./change-undo-content.js"
 
-export { ChangeRecorder, type Stated } from "./change-record.js"
+export { UndoTooLarge } from "./change-cost.js"
+export { ChangeRecorder, NotRecorded, type Stated } from "./change-record.js"
 export { findBreaks, repairOrigin, repairTree, stillBroken, type Break } from "./repair.js"
 export type { ChangeRecord, Left } from "./change-types.js"
 
@@ -188,17 +190,20 @@ export interface Undone {
 
 /** Runs `work` in one transaction with `origin`, and answers with the record of what it did. */
 function recorded(doc: Y.Doc, origin: object, stated: Stated, work: () => void): ChangeRecord {
-  const recorder = new ChangeRecorder(stated)
+  // What is taken back has been held to a size already, and stopping in the middle would leave part of it written.
+  const recorder = new ChangeRecorder(stated, UNLIMITED)
   const listen = (tr: Y.Transaction) => {
     if (tr.origin === origin) recorder.add(tr)
   }
   doc.on("afterTransaction", listen)
+  let record: ChangeRecord | undefined
   try {
     doc.transact(work, origin)
-    return recorder.close()
+    return (record = recorder.close())
   } finally {
     doc.off("afterTransaction", listen)
-    recorder.close()
+    // Only to stop it watching: closing again would answer with a copy of the record.
+    if (!record) recorder.close()
   }
 }
 
@@ -232,7 +237,8 @@ export type Copied = Pick<ChangeRecord, "copies" | "carried">
  * Undoes `record` in one transaction with `origin`, then repairs the tree if it was sound before. `later` is
  * every record made to the document since, oldest first: changes, undos, restores, repairs and a change still
  * being made. `earlier` is what was copied before it, by which words that are in the note again are known.
- * Must not be called from inside a transaction, or from a listener or observer of one.
+ * Must not be called from inside a transaction, or from a listener or observer of one. Throws `UndoTooLarge`, having
+ * written nothing, for a change that would take too long.
  */
 export function undoChange(
   doc: Y.Doc,
@@ -245,9 +251,14 @@ export function undoChange(
   if (doc._transaction || doc._transactionCleanups.length) {
     throw new Error("A change cannot be undone from inside a transaction, or from a listener to one")
   }
+  // Before the note is read, and again once it is known which way this goes.
+  refuseLarge(record, later)
   const plan = planPutBack(doc, record, later)
-  const context = new UndoContext(doc, record, later, earlier)
+  if (!plan) refuseLarge(record, later, false)
   // What was taken out may be in the note again by another way, which putting back exactly would not see.
-  const again = context.standing.size || context.twice.size
-  return plan && !again ? putBack(doc, plan, origin) : carefully(doc, context, origin)
+  const back = wordsBack(doc, record, later, earlier)
+  if (plan && !back.standing.size && !back.twice.size) return putBack(doc, plan, origin)
+  // Words already back send a change that could have been put back exactly the other way.
+  if (plan) refuseLarge(record, later, false)
+  return carefully(doc, new UndoContext(doc, record, later, back), origin)
 }

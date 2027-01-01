@@ -16,11 +16,13 @@ import {
 } from "./change-values.js"
 import {
   addRef,
+  addRefs,
   childList,
   childRefs,
   indexFor,
   parentsOf,
   removeRefs,
+  type Blocks,
 } from "./change-tree.js"
 import { hanging, takeAway, unframe, type Thing } from "./change-hanging.js"
 import { entryOf } from "./change-record.js"
@@ -32,8 +34,15 @@ import type { UndoContext } from "./change-context.js"
 export interface Swapped {
   old: Set<string>
   fresh: Set<string>
-  /** By new id, what the change started with, and every id the block had on the way. */
-  pairs: Map<string, { gone: Removed; came: Added; chain: string[] }>
+  /** By new id. */
+  pairs: Map<string, Pair>
+}
+
+/** What the change started with, what it ended with, and every id the block had on the way. */
+interface Pair {
+  gone: Removed
+  came: Added
+  chain: string[]
 }
 
 const withEntry = (snap: Snap, key: string, value: Snap): Snap =>
@@ -109,7 +118,10 @@ function swapBack(
   }
   removeRefs(blocks, came.id, parents.get(came.id))
   blocks.delete(came.id)
-  for (const { child, ref } of children) context.restored(ref, addRef(blocks, gone.id, child))
+  if (children.length) {
+    const refs = addRefs(blocks, gone.id, children.map(({ child }) => child))
+    refs.forEach((ref, i) => context.restored(children[i].ref, ref))
+  }
   handOver(
     parents,
     came.id,
@@ -235,27 +247,44 @@ function netChanges(context: UndoContext): Map<string, Net> {
   return nets
 }
 
-/** The reference this change made, if nobody has moved the block since. */
-function refStill(context: UndoContext, id: string, to: Ref): { parent: string; index: number } | null {
-  const wanted = unitKey(context.follow(to.ref))
-  for (const parent of parentsOf(context.blocks).get(id) ?? []) {
-    const refs = childRefs(childList(context.blocks, parent) as never)
-    const index = refs.findIndex((entry) => entry.child === id && unitKey(entry.ref) === wanted)
-    if (index >= 0) return { parent, index }
+/**
+ * Which block lists which, by the reference it does so with, as the tree stood when this was read. Read once for all
+ * that are to move: reading the tree for each of them would take the square of what it holds.
+ */
+interface Standing {
+  refs: Map<string, { parent: string; child: string }>
+  listed: Set<string>
+}
+
+function standingIn(blocks: Blocks): Standing {
+  const standing: Standing = { refs: new Map(), listed: new Set() }
+  for (const parent of blocks.keys()) {
+    const list = childList(blocks, parent)
+    for (const { child, ref } of list ? childRefs(list) : []) {
+      standing.refs.set(unitKey(ref), { parent, child })
+      standing.listed.add(child)
+    }
   }
-  return null
+  return standing
+}
+
+/** The reference this change made, if nobody has moved the block since. */
+function refStill(context: UndoContext, { refs }: Standing, id: string, to: Ref): { parent: string; ref: string } | null {
+  const ref = unitKey(context.follow(to.ref))
+  const found = refs.get(ref)
+  return found?.child === id ? { parent: found.parent, ref } : null
 }
 
 /** A moved block that is still where the change put it, and has somewhere to go back to. */
-function lift(context: UndoContext, moved: string, { from, to }: Net): Placement | null {
+function lift(context: UndoContext, standing: Standing, moved: string, { from, to }: Net): Placement | null {
   // One whose kind somebody has changed since is now its replacement.
   const id = context.block(moved)
   if (!from || !context.blocks.has(id)) return null
   const placement = { id, place: from, up: [] }
   // A block whose old parent is gone, or that somebody else has moved since, stays where it is.
   if (context.blocks.has(context.block(from.parent))) {
-    if (!to && !parentsOf(context.blocks).has(id)) return placement
-    if (to && refStill(context, id, to)) return { ...placement, to }
+    if (!to && !standing.listed.has(id)) return placement
+    if (to && refStill(context, standing, id, to)) return { ...placement, to }
   }
   context.leave(id, "moved")
   return null
@@ -300,48 +329,122 @@ function settle(context: UndoContext, placements: Placement[]): Map<string, stri
   }
 }
 
-/** Takes a block out of where the change put it. */
-function takeOut(context: UndoContext, { id, to }: Placement): void {
-  const left = to && refStill(context, id, to)
-  if (left) childList(context.blocks, left.parent)?.delete(left.index, 1)
+/** Takes the blocks out of where the change put them. Each list is read once, however many come out of it. */
+function takeOut(context: UndoContext, going: Placement[]): void {
+  const standing = standingIn(context.blocks)
+  const leaving = new Map<string, Set<string>>()
+  for (const { id, to } of going) {
+    const left = to && refStill(context, standing, id, to)
+    if (left) leaving.set(left.parent, (leaving.get(left.parent) ?? new Set()).add(left.ref))
+  }
+  for (const [parent, refs] of leaving) {
+    const list = childList(context.blocks, parent)!
+    const there = childRefs(list)
+    for (let i = there.length - 1; i >= 0; i--) if (refs.has(unitKey(there[i].ref))) list.delete(i, 1)
+  }
 }
 
-function putBack(context: UndoContext, { id, place }: Placement, home: string): void {
-  // With its note gone the nearest block above is the page, which holds no content of its own.
-  const parent = mayStand(context.blocks, id, home) ? home : (homeFor(context.blocks, id) ?? home)
-  if (parent !== context.block(place.parent)) context.leave(id, "moved")
-  const children = childList(context.blocks, parent)?.toArray() ?? []
+/** Blocks that go side by side under `parent`, from `at`, not yet listed. */
+interface Run {
+  parent: string
+  at: number
+  blocks: Placement[]
+}
+
+function list(context: UndoContext, { parent, at, blocks }: Run): void {
+  const refs = addRefs(context.blocks, parent, blocks.map(({ id }) => id), at)
+  refs.forEach((ref, i) => context.restored(blocks[i].place.ref, ref))
+}
+
+/** Lists the block in `lists`, which read each list of `parent` once, and answers with where it went. */
+function placeIn(context: UndoContext, lists: Map<string, string[]>, parent: string, { id, place }: Placement): number {
+  let children = lists.get(parent)
+  if (!children) lists.set(parent, (children = childList(context.blocks, parent)?.toArray() ?? []))
   const index = parent === context.block(place.parent) ? indexFor(children, place) : children.length
-  context.restored(place.ref, addRef(context.blocks, parent, id, index))
+  children.splice(index, 0, id)
+  return index
+}
+
+/** Puts each block back, in turn. Those that go side by side are listed together (`addRefs`). */
+function putBack(context: UndoContext, going: Placement[], homes: Map<string, string>): void {
+  // Each list as it will be once the run in hand is written.
+  const lists = new Map<string, string[]>()
+  let run: Run | undefined
+  const write = (): void => {
+    if (run) list(context, run)
+    run = undefined
+  }
+  for (const placement of going) {
+    const { id, place } = placement
+    let parent = homes.get(id) as string
+    // With its note gone the nearest block above is the page, which holds no content of its own.
+    if (!mayStand(context.blocks, id, parent)) {
+      // This reads the page's list, and may add a note to it.
+      write()
+      lists.clear()
+      parent = homeFor(context.blocks, id) ?? parent
+    }
+    if (parent !== context.block(place.parent)) context.leave(id, "moved")
+    const index = placeIn(context, lists, parent, placement)
+    if (run?.parent === parent && index === run.at + run.blocks.length) run.blocks.push(placement)
+    else {
+      write()
+      run = { parent, at: index, blocks: [placement] }
+    }
+  }
+  write()
+}
+
+/**
+ * The moves of the change by the block moved, and each converted block's chain by every id in it. Read once for all
+ * that are looked up: going through them all for each would take the square of what the change moved.
+ */
+interface Moved {
+  moves: Map<string, Move[]>
+  chains: Map<string, string[]>
+}
+
+function movedIn(context: UndoContext, { pairs }: Swapped): Moved {
+  const moved: Moved = { moves: new Map(), chains: new Map() }
+  for (const move of context.record.steps.flatMap((step) => step.moves)) {
+    const own = moved.moves.get(move.id)
+    if (own) own.push(move)
+    else moved.moves.set(move.id, [move])
+  }
+  for (const { chain } of pairs.values()) for (const id of chain) moved.chains.set(id, chain)
+  return moved
 }
 
 /**
  * A move that is only a child changing sides as its parent's kind changed. One the change also moved itself, among
  * its siblings or through another block, is to go back to where it was.
  */
-function partOfSwap(id: string, { from, to }: Net, { old, fresh, pairs }: Swapped, moves: Move[]): boolean {
+function partOfSwap(id: string, { from, to }: Net, { old, fresh }: Swapped, { moves, chains }: Moved): boolean {
   if (old.has(id) || fresh.has(id)) return true
   if (!from || !to) return (!from || old.has(from.parent)) && (!to || fresh.has(to.parent))
   // The two sides of one change of kind: from one parent's old kind to another's new one is a move.
-  const sides = (a: string, b: string): boolean =>
-    a !== b && [...pairs.values()].some(({ chain }) => chain.includes(a) && chain.includes(b))
-  const own = moves.some((move) => move.id === id && move.from && move.to && !sides(move.from.parent, move.to.parent))
-  return sides(from.parent, to.parent) && !own
+  const sides = (a: string, b: string): boolean => a !== b && chains.has(a) && chains.get(a) === chains.get(b)
+  const own = (): boolean =>
+    !!moves.get(id)?.some((move) => move.from && move.to && !sides(move.from.parent, move.to.parent))
+  return sides(from.parent, to.parent) && !own()
+}
+
+/** Where a converted block that the change also moved was and was left. Nothing for one it did not move. */
+function swappedMove({ moves }: Moved, newId: string, { gone, came, chain }: Pair): Net | null {
+  if (!chain.some((id) => moves.has(id))) return null
+  // Only a move made under the first id starts from where the change found the block.
+  const moved = moves.get(chain[0])?.find((move) => move.from)
+  const { from, up = [] } = moved ?? { from: gone.place, up: gone.up }
+  return { from, up, to: moves.get(newId)?.filter((move) => move.to).at(-1)?.to ?? came.place }
 }
 
 /** A block the change converted and also moved goes back to where it was, whichever kind it now has. */
-function liftSwapped(context: UndoContext, { pairs }: Swapped): Placement[] {
-  const moves = context.record.steps.flatMap((step) => step.moves)
-  return [...pairs].flatMap(([newId, { gone, came, chain }]) => {
-    const own = moves.filter((move) => chain.includes(move.id))
-    if (!own.length) return []
-    // Only a move made under the first id starts from where the change found the block.
-    const moved = own.find((move) => move.id === chain[0] && move.from)
-    const { from, up = [] } = moved ?? { from: gone.place, up: gone.up }
-    const to = own.filter((move) => move.id === newId && move.to).at(-1)?.to ?? came.place
-    const id = context.blocks.has(gone.id) ? gone.id : newId
-    const lifted = to && lift(context, id, { from, up, to })
-    return lifted ? [lifted] : []
+function liftSwapped(context: UndoContext, standing: Standing, { pairs }: Swapped, moved: Moved): Placement[] {
+  return [...pairs].flatMap(([newId, pair]) => {
+    const net = swappedMove(moved, newId, pair)
+    if (!net?.to) return []
+    const id = context.blocks.has(pair.gone.id) ? pair.gone.id : newId
+    return lift(context, standing, id, net) ?? []
   })
 }
 
@@ -358,22 +461,30 @@ function reviveAll(context: UndoContext, nets: [string, Net][]): Placement[] {
   return nets.flatMap(([id, net]) => revive(context, id, net) ?? [])
 }
 
-function liftAll(context: UndoContext, nets: [string, Net][], swapped: Swapped): Placement[] {
-  const moves = context.record.steps.flatMap((step) => step.moves)
+function liftAll(
+  context: UndoContext,
+  standing: Standing,
+  nets: [string, Net][],
+  swapped: Swapped,
+  moved: Moved,
+): Placement[] {
   return nets.flatMap(([id, net]) => {
-    if (net.removed || partOfSwap(id, net, swapped, moves)) return []
-    return lift(context, id, net) ?? []
+    if (net.removed || partOfSwap(id, net, swapped, moved)) return []
+    return lift(context, standing, id, net) ?? []
   })
 }
 
 /** Brings back removed blocks and returns moved ones. */
 export function undoTree(context: UndoContext, swapped: Swapped): void {
   const nets = [...netChanges(context)]
-  const standing = nets.filter(([id]) => !swapped.old.has(id))
+  const revived = reviveAll(context, nets.filter(([id]) => !swapped.old.has(id)))
+  // Read once what was removed is back, and before anything is moved.
+  const standing = standingIn(context.blocks)
+  const moved = movedIn(context, swapped)
   const placements = [
-    ...reviveAll(context, standing),
-    ...liftAll(context, nets, swapped),
-    ...liftSwapped(context, swapped),
+    ...revived,
+    ...liftAll(context, standing, nets, swapped, moved),
+    ...liftSwapped(context, standing, swapped, moved),
   ]
   const homes = settle(context, placements)
   for (const { id } of placements) if (!homes.has(id)) context.leave(id, "moved")
@@ -384,8 +495,8 @@ export function undoTree(context: UndoContext, swapped: Swapped): void {
   const going = placements
     .filter(({ id }) => homes.has(id))
     .sort((a, b) => away(a) - away(b) || family(a, b) || a.place.index - b.place.index)
-  for (const placement of going) takeOut(context, placement)
-  for (const placement of going) putBack(context, placement, homes.get(placement.id) as string)
+  takeOut(context, going)
+  putBack(context, going, homes)
 }
 
 /** Removes the blocks the change added, unless somebody has put something of theirs in them. */

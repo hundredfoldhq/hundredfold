@@ -22,7 +22,9 @@ function marksAt(item: Y.Item): Marks {
 
 /** Gives the characters of `made`, which has just been put in `text`, exactly `marks`. */
 export function giveMarks(text: Y.Text, made: Y.Item, marks: Marks): void {
-  const now = marksAt(made)
+  // A text that was never formatted has no marks to find, and looking through it for each word put in would take its
+  // square.
+  const now = (text as unknown as { _hasFormatting: boolean })._hasFormatting ? marksAt(made) : {}
   if (isDeepStrictEqual(now, marks)) return
   let at = 0
   for (let item = text._start; item && item !== made; item = item.right) {
