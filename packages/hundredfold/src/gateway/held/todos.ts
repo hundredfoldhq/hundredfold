@@ -7,6 +7,7 @@ import { personalBoardFor } from "../../calendar/privacy/boards.js";
 import { memberProjectFields } from "../../accounts/member-projects.js";
 import { sessionMayTell, type MayTell } from "../project-events.js";
 import { projectErrorAnswer, splitMemberRef, splitProjectQuery, writeProjectOf } from "../project-ref-request.js";
+import { writersOfSession } from "../../notes/human/authors.js";
 import { ProjectError } from "../../work-items/project-model.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, WorkItemCommentError, addComment, listComments } from "../../work-items/comments.js";
 import { isOwnEmployeeOf } from "../../calendar/privacy/personal-employees.js";
@@ -42,7 +43,7 @@ import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { listSessionsByWorkItem } from "../../sessions/registry.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
-import { actorOfHeld, behindOf, starterOf, type HeldContext } from "./context.js";
+import { actorOfHeld, behindOf, noteBehindOf, starterOf, type HeldContext } from "./context.js";
 
 /**
  * A held session's Todo tools (call C93): reads by the member's own rules through the member's serialiser; writes as the
@@ -255,7 +256,9 @@ function storeCreate(held: HeldContext, db: DatabaseType, request: CreateRequest
   const actor = actorOfHeld(held);
   if (parent) assertWritableTodo(db, held.userId, parent.id); else assertCollaborator(db, held.userId, board);
   const row = createRow(held, request);
-  const result = input.key ? createWorkItemIdempotent(row, scopedKey(actor, input.key), { autoStart: false }) : { item: createWorkItem(row), replayed: false };
+  // An agent wrote these words, in the member's name: everybody behind its chat did.
+  const writers = writersOfSession(db, held.session.id);
+  const result = input.key ? createWorkItemIdempotent(row, scopedKey(actor, input.key), { autoStart: false }, writers) : { item: createWorkItem(row, { writers }), replayed: false };
   if (result.replayed) assertVisibleTodo(db, held.userId, result.item);
   else {
     writeAutoStartRow(db, result.item.id, false, result.item.createdAt);
@@ -347,7 +350,7 @@ export async function editTodo(held: HeldContext): Promise<void> {
       assertWritableTodo(db, held.userId, found.item.id);
       const zone = ownerTimeZone(db, held.person, held.context.getConfig());
       return updateWorkItemConditional(found.item.id, { ...input.fields, ...times }, {
-        expectedVersion, actor, sessionId: held.session.id, dateZone: () => zone,
+        expectedVersion, actor, sessionId: held.session.id, dateZone: () => zone, writers: writersOfSession(db, held.session.id),
         ...(input.key ? { idempotencyKey: scopedKey(actor, input.key) } : {}),
       });
     }).immediate());
@@ -379,7 +382,7 @@ export async function commentOnTodo(held: HeldContext): Promise<void> {
   try {
     const comment = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       assertCommentRole(db, held, getWorkItem(found.item.id)!);
-      return addComment({ workItemId: found.item.id, body: request.text, author: actorOfHeld(held), authorKind: "system", parentCommentId: request.parent, sessionId: held.session.id });
+      return addComment({ workItemId: found.item.id, body: request.text, author: actorOfHeld(held), authorKind: "system", parentCommentId: request.parent, sessionId: held.session.id, writers: writersOfSession(db, held.session.id) });
     }).immediate());
     emitTodoProjectionEvent(held.context, found.item.id, "commented");
     json(held.res, { comment: memberCommentPage({ comments: [comment], total: 1 }, held.viewer, found.item).comments[0] }, 201);
@@ -535,7 +538,7 @@ export async function startTodo(held: HeldContext): Promise<void> {
   const refused = startRefused(held, item);
   if (refused) return json(held.res, refused.body, refused.status);
   const started = startPuttingInProgress(item, held.context, {
-    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held),
+    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held),
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
   });
   json(held.res, started.body, started.status);
@@ -575,7 +578,7 @@ function newDelegatedTodo(held: HeldContext, request: DelegateRequest, personal:
     title: (typeof title === "string" && title.trim() ? title : task.split("\n")[0]!).trim().slice(0, 200), body: task,
     department: personal, createdOnBoard: personal, source: "connector",
     sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`), createdBy: actor,
-  });
+  }, { writers: writersOfSession(db, held.session.id) });
   writeAutoStartRow(db, made.id, false, made.createdAt);
   writeTodoPerson(db, made.id, actor, actor, made.createdAt);
   return made;
@@ -641,7 +644,8 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
       return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false }) ?? base;
     }).immediate());
     const started = startPuttingInProgress(target, held.context, {
-      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      marksFrom: held.session.id, // The task is this chat's words, in the Todo it made or in the suffix.
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);

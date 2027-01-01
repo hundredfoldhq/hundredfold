@@ -376,6 +376,16 @@ member's private board, or to an account, puts them on it or takes them off it. 
 Turning a board private or open again takes effect on the next request. While no board is private,
 none of the above does anything.
 
+**A chat that has received something of a person's note** is marked with that note, and this holds whether or not any board
+is private. The chat, what it messages, spawns or delegates to, a copy of it and a run given its words are read only by
+people who may read the note: a member's own chat too, once the note is taken back from them. A chat reads a marked chat
+only through the one person it acts for, with nobody else behind it. The mark is written before the words reach the other
+chat, and they are not delivered if it can't be written; a request that is refused marks nothing. The connector's hour applies
+to what it hands on. Its files are read as the chat is, and one given on marks the chat that takes it. A file such a chat
+stores is one of its files even where it names no chat, and one it stores into another chat's folder marks that chat. It
+stores only in its own chat or one it may message, named by that chat's exact id, and at no path it names. Apps and the
+gateway log are not sorted by it. ([The design](../../specs/025-notes-canvas/plan.md), P8.)
+
 ## What the gateway cannot enforce
 
 These are bound by the session's instructions only:

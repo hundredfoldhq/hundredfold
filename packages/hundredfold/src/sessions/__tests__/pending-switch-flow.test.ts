@@ -206,7 +206,7 @@ let counter = 0;
 function startSession(over: Partial<Parameters<typeof registry.createSession>[0]> = {}) {
   counter += 1;
   const engine = over.engine ?? "claude";
-  const s = registry.createSession({ engine, source: "web", sourceRef: `flow-${counter}`, model: engine === "claude" ? "opus" : (engine === "codex" ? "gpt-5.5" : "p/m"), employee: "plain-dev", ...over });
+  const s = registry.createSession({ engine, source: "web", sourceRef: `flow-${counter}`, model: engine === "claude" ? "opus" : (engine === "codex" ? "gpt-5.5" : "p/m"), employee: "plain-dev", ...over } as Parameters<typeof registry.createSession>[0]);
   registry.recordEngineSessionId(s.id, engine, `thread-old-${counter}`, { model: s.model ?? undefined });
   registry.insertMessage(s.id, "user", EARLIER);
   registry.updateSession(s.id, { status: "running", attemptToken: `ask-${counter}` } as never);

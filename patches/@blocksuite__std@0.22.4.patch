@@ -1,0 +1,506 @@
+diff --git a/src/inline/services/event.ts b/src/inline/services/event.ts
+index b48b07134effc0facde8ae660f58b4f6598da818..306b05c1ef4a36e1b27c1d6bbd5d4576b674ee04 100644
+--- a/src/inline/services/event.ts
++++ b/src/inline/services/event.ts
+@@ -1,4 +1,5 @@
+ import type { BaseTextAttributes } from '@blocksuite/store';
++import * as Y from 'yjs';
+ 
+ import type { InlineEditor } from '../inline-editor.js';
+ import type { InlineRange } from '../types.js';
+@@ -12,10 +13,29 @@ import { transformInput } from '../utils/transform-input.js';
+ import type { BeforeinputHookCtx, CompositionEndHookCtx } from './hook.js';
+ 
+ export class EventService<TextAttributes extends BaseTextAttributes> {
+-  private _compositionInlineRange: InlineRange | null = null;
++  private _composed = false;
++
++  // Set when a composition began over selected words, which cancelling it leaves alone.
++  private _overSelection = false;
++
++  // What a composition will write over, held in the text so that it follows what others type meanwhile.
++  private _held: {
++    text: string;
++    // Where it began, and the whole line, as they were then.
++    index: number;
++    line: string;
++    // Where each letter of it starts, and where each place between two letters ends what is before.
++    before: Y.RelativePosition[];
++    after: Y.RelativePosition[];
++  } | null = null;
+ 
+   private _isComposing = false;
+ 
++  // What the composition holds so far, which is all there is to go by when its end never comes.
++  private _data = '';
++
++  private _line: { line: string; units: Y.ID[] } | null = null;
++
+   private readonly _isRangeCompletelyInRoot = (range: Range) => {
+     if (range.commonAncestorContainer.ownerDocument !== document) return false;
+ 
+@@ -42,6 +62,33 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+   };
+ 
+   private readonly _onBeforeInput = (event: InputEvent) => {
++    // A keyboard may compose over words that are already there, and only this says which.
++    if (this._isComposing && event.inputType === 'insertCompositionText') this._data = event.data ?? '';
++    // An input method that sends no end: this is input it says is not composed.
++    if (this._isComposing && !event.isComposing && !event.inputType.includes('Composition')) {
++      if (this.holds) {
++        this._inputAfterNoEnd(event);
++        return;
++      }
++      this._drop();
++    }
++    if (this._isComposing && !this._composed && event.inputType === 'insertCompositionText') {
++      this._composed = true;
++      const [target] = event.getTargetRanges();
++      // A range that covers nothing is not worth having: after a space Android gives the place before it.
++      if (target && !target.collapsed) {
++        const replaced = document.createRange();
++        replaced.setStart(target.startContainer, target.startOffset);
++        replaced.setEnd(target.endContainer, target.endOffset);
++        const taken = this.editor.toInlineRange(replaced);
++        if (taken) {
++          // With nothing held back from the screen, the offsets are the note's own as it is now.
++          if (!this.editor.renderService.behind) this._takeLine();
++          this._hold(taken);
++        }
++      }
++    }
++
+     const range = this.editor.rangeService.getNativeRange();
+     if (
+       this.editor.isReadonly ||
+@@ -141,51 +188,315 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+     }
+   };
+ 
+-  private readonly _onCompositionEnd = async (event: CompositionEvent) => {
++  // Where each unit of the line came from, in one walk of what the line is made of: asking Yjs for each place in turn
++  // walks it from the start every time, which a long code block is too long for.
++  private _units(): Y.ID[] {
++    const units: Y.ID[] = [];
++    for (let item = this.editor.yText._start; item; item = item.right) {
++      if (item.deleted || !item.countable) continue;
++      for (let offset = 0; offset < item.length; offset++) units.push(Y.createID(item.id.client, item.id.clock + offset));
++    }
++    return units;
++  }
++
++  // The place before the unit at `index` (side 0), or after the one before it (side -1), as
++  // `Y.createRelativePositionFromTypeIndex` gives it.
++  private _place(units: Y.ID[], index: number, side: 0 | -1): Y.RelativePosition {
++    const item = units[index + side];
++    return item ? Y.createRelativePositionFromJSON({ item, assoc: side }) : Y.createRelativePositionFromTypeIndex(this.editor.yText, index, side);
++  }
++
++  private _takeLine() {
++    this._line = { line: this.editor.yText.toString(), units: this._units() };
++  }
++
++  private _hold(range: InlineRange | null) {
++    if (!range || !this._line) {
++      this._held = null;
++      return;
++    }
++    const { line, units } = this._line;
++    const to = range.index + range.length;
++    this._held = {
++      text: line.slice(range.index, to),
++      index: range.index,
++      line,
++      before: Array.from({ length: to - range.index }, (_, offset) => this._place(units, range.index + offset, 0)),
++      after: Array.from({ length: range.length + 1 }, (_, offset) => this._place(units, range.index + offset, -1)),
++    };
++  }
++
++  /**
++   * What the composed words change in what they were composed over, and where that is now. Only the letters that
++   * differ are written, so that the rest keep their bold, their links and whatever others have typed among them.
++   */
++  private _change(data: string) {
++    const held = this._held;
++    const doc = this.editor.yText.doc;
++    if (!held || !doc) return null;
++    const old = held.text;
++    const most = Math.min(old.length, data.length);
++    let start = 0;
++    while (start < most && old[start] === data[start]) start++;
++    let end = 0;
++    while (end < most - start && old[old.length - 1 - end] === data[data.length - 1 - end]) end++;
++    // Never through the middle of a surrogate pair.
++    if (/[\uD800-\uDBFF]/.test(old[start - 1] ?? '')) start--;
++    if (/[\uDC00-\uDFFF]/.test(old[old.length - end] ?? '')) end--;
++
++    const now = (position: Y.RelativePosition) => Y.createAbsolutePositionFromRelativePosition(position, doc)?.index;
++    const letter = (id: Y.ID | null) => `${id?.client}:${id?.clock}`;
++    const units = this._units().map(letter);
++    const here = (from: number, to: number) => units.slice(from, Math.max(from, to));
++    if (old && data !== old) {
++      const first = now(held.before[0]);
++      const last = now(held.after[old.length]);
++      const taken = new Set(held.before.map(({ item }) => letter(item)));
++      if (first !== undefined && last !== undefined && !here(first, last).some(one => taken.has(one))) {
++        return { range: { index: last, length: 0 }, data, caret: last + data.length };
++      }
++    }
++    const replaced = old.length - start - end;
++    const from = now(replaced ? held.before[start] : held.after[start]);
++    const to = replaced ? now(held.after[old.length - end]) : from;
++    if (from === undefined || to === undefined) return null;
++    // Somebody else typed among the letters to be replaced: theirs stays, however few, and ours goes after it.
++    // A letter is theirs by where it came from, not by what it is.
++    const ours = new Set(held.before.slice(start, old.length - end).map(({ item }) => letter(item)));
++    const theirs = this.editor.yText.toString().slice(from, to) !== old.slice(start, old.length - end) && here(from, to).some(one => !ours.has(one));
++    const range = theirs ? { index: to, length: 0 } : { index: from, length: Math.max(0, to - from) };
++    const written = data.slice(start, data.length - end);
++    return { range, data: written, caret: range.index + written.length + end };
++  }
++
++  /**
++   * The caret goes where the keyboard left it: inside the composed words, or wherever it has been put since. When
++   * others have typed meanwhile the browser's places are no longer the note's, and it goes after the words.
++   */
++  private _caret(native: InlineRange | null, held: { index: number; line: string }, data: string, end: number, alone: boolean): InlineRange {
++    const after = { index: end, length: 0 };
++    if (!native || !alone) return after;
++    const offset = native.index - held.index;
++    // The words may have been written a little to one side of where the browser had them.
++    const index = offset >= 0 && offset <= data.length ? end - data.length + offset : native.index;
++    return { index: Math.min(index, this.editor.yText.length), length: native.length };
++  }
++
++  // Where a place on a line that was drawn before others typed is now.
++  private _moved({ index, length }: InlineRange): InlineRange | null {
++    const doc = this.editor.yText.doc;
++    const now = (place: number) => {
++      const position = this._line && this._place(this._line.units, place, -1);
++      return position && doc ? Y.createAbsolutePositionFromRelativePosition(position, doc)?.index : undefined;
++    };
++    const from = now(index);
++    const to = now(index + length);
++    return from === undefined || to === undefined ? null : { index: from, length: Math.max(0, to - from) };
++  }
++
++  private _attributesAt(index: number): TextAttributes | undefined {
++    let end = 0;
++    for (const { insert, attributes } of this.editor.yText.toDelta()) {
++      end += insert.length;
++      if (end > index) return { ...attributes } as TextAttributes;
++    }
++    return undefined;
++  }
++
++  // A composition is going on over letters of this line, or at a place in it.
++  get holds() {
++    return this._isComposing && !!this._held;
++  }
++
++  private _drop() {
+     this._isComposing = false;
+-    if (!this.editor.rootElement || !this.editor.rootElement.isConnected) {
++    this._composed = false;
++    this._held = null;
++  }
++
++  // Ends a composition the browser has not ended, as its end would have.
++  private _end() {
++    if (!this.holds) {
++      this._drop();
+       return;
+     }
++    this._onCompositionEnd(new CompositionEvent('compositionend', { data: this._composed ? this._data : '' })).catch(console.error);
++    return this.editor.waitForUpdate();
++  }
+ 
++  private _inputAfterNoEnd(event: InputEvent) {
+     const range = this.editor.rangeService.getNativeRange();
+-    if (
+-      this.editor.isReadonly ||
+-      !range ||
+-      !this._isRangeCompletelyInRoot(range)
+-    )
++    // Meant for another line: that one takes it.
++    if (!range || !this._isRangeCompletelyInRoot(range)) {
++      this._end()?.catch(console.error);
+       return;
++    }
++    event.preventDefault();
++    const { inputType } = event;
++    const data = event.data ?? event.dataTransfer?.getData('text/plain') ?? null;
++    this._end()
++      ?.then(() => {
++        const range = this.editor.getInlineRange();
++        if (range) transformInput<TextAttributes>(inputType, data, {} as TextAttributes, range, this.editor as never);
++      })
++      .catch(console.error);
++  }
+ 
+-    this.editor.rerenderWholeEditor();
+-    await this.editor.waitForUpdate();
++  // Words that have no place left in the note are handed to whoever offers them back to the person.
++  private _handOver(words: string, had = this._held?.text) {
++    if (!words || words === had) return;
++    window.dispatchEvent(new CustomEvent('hundredfold:unplaced-words', { detail: { words, doc: this.editor.yText.doc } }));
++  }
+ 
+-    const inlineRange = this._compositionInlineRange;
+-    if (!inlineRange) return;
++  // The line is being taken off the screen under a composition, which the browser then drops without an end: it was
++  // removed, turned into another kind of block or moved, or the note is being closed.
++  private _leave(closing = false) {
++    if (!this.holds || !this._composed) return;
++    let type: Y.AbstractType<unknown> | null = this.editor.yText;
++    while (type && !type._item?.deleted) type = (type._item?.parent ?? null) as Y.AbstractType<unknown> | null;
++    const data = this._data;
++    const had = this._held?.text;
++    const change = type || this.editor.isReadonly ? null : this._change(data);
++    this._drop();
++    const keep = () => {
++      if (change) this._write(new CompositionEvent('compositionend', { data }), change.range, change.data);
++      else this._handOver(data, had);
++    };
++    // A line is taken off the screen while the note is being drawn, when nothing may be written to it. A note being
++    // closed says so first, and is not being drawn.
++    if (closing) keep();
++    else this._keepSoon(keep);
++  }
+ 
+-    event.preventDefault();
++  // Once the drawing is over, or at once if the note is closed before then: the element may be taken off the page
++  // before anybody says so.
++  private _keepSoon(keep: () => void) {
++    const doc = this.editor.yText.doc;
++    let kept = false;
++    const once = () => {
++      if (kept) return;
++      kept = true;
++      window.removeEventListener('hundredfold:closing', closed);
++      keep();
++    };
++    const closed = (event: Event) => {
++      if ((event as CustomEvent<{ doc: unknown }>).detail.doc === doc) once();
++    };
++    window.addEventListener('hundredfold:closing', closed);
++    queueMicrotask(once);
++  }
++
++  private readonly _onFocusOut = () => {
++    // After the browser has had the chance to end it itself.
++    setTimeout(() => {
++      const root = this.editor.rootElement;
++      const at = document.activeElement;
++      if (this._isComposing && root?.isConnected && !(at && at !== document.body && (at.contains(root) || root.contains(at)))) {
++        this._end()?.catch(console.error);
++      }
++    });
++  };
++
++  private readonly _onVisibilityChange = () => {
++    if (!this._isComposing || document.visibilityState !== 'hidden') return;
++    const at = document.activeElement;
++    const root = this.editor.rootElement;
++    if (this.holds && root && at instanceof HTMLElement && at.contains(root)) {
++      at.blur();
++      at.focus();
++    }
++    if (this._isComposing) this._end()?.catch(console.error);
++  };
++
++  private readonly _onCompositionEnd = async (event: CompositionEvent) => {
++    this._isComposing = false;
++    const root = this.editor.rootElement;
++    if (!root?.isConnected) return;
++    if (this.editor.isReadonly) {
++      // Locked while it was being composed.
++      if (this._composed && this._held) this._handOver(event.data);
++      const stale = this._composed || this.editor.renderService.behind;
++      this._composed = false;
++      this._held = null;
++      if (stale) this.editor.rerenderWholeEditor();
++      return;
++    }
+ 
++    const native = this.editor.rangeService.getNativeRange();
++    const inRoot = !!native && this._isRangeCompletelyInRoot(native);
++
++    // Nothing was composed: the caret only passed through a word. Drawing the line again would drop whatever has
++    // been selected since, which also went unheard while the keyboard was composing. A line with an embed is drawn
++    // again all the same, to make the embed what it was.
++    const behind = this.editor.renderService.behind;
++    if (!this._composed && !behind && !root.querySelector('[data-v-embed="true"]')) {
++      this._held = null;
++      if (inRoot) this._onSelectionChange();
++      return;
++    }
++
++    // The line that was composed in is known by what it holds, so the words are written even when the caret
++    // has already gone elsewhere, and the caret is then left where it went.
++    const held = this._composed && !!this._held;
++    if (!held && !behind && !inRoot) return;
++
++    // Where the browser has the caret, asked before the line is drawn again, and whether the line is still ours alone.
++    const left = inRoot ? this.editor.toInlineRange(native) : null;
++    this._composed = false;
++    const before = this._held;
++    const alone = !!before && this.editor.yText.toString() === before.line;
++
++    if (!inRoot) this.editor.rangeService.lockSyncInlineRange();
++    try {
++      // Everything goes into the note before anything is waited for: a keyboard starts its next composition
++      // straight away, and that one holds a range of its own.
++      this.editor.rerenderWholeEditor();
++      // Nothing was composed here, or it was cancelled over selected words.
++      const change = held && (event.data || !this._overSelection) ? this._change(event.data) : null;
++      this._held = null;
++      if (change) {
++        event.preventDefault();
++        this._write(event, change.range, change.data);
++      }
++
++      await this.editor.waitForUpdate();
++      if (!change) {
++        const caret = behind && left && !this._isComposing ? this._moved(left) : null;
++        if (caret) this.editor.setInlineRange(caret);
++        return;
++      }
++      if (inRoot && !this._isComposing && before) {
++        this.editor.setInlineRange(this._caret(left, before, event.data, change.caret, alone));
++      }
++
++      this.editor.slots.inputting.next(event.data ?? '');
++    } finally {
++      if (!inRoot) this.editor.rangeService.unlockSyncInlineRange();
++    }
++  };
++
++  private _write(event: CompositionEvent, range: InlineRange, data: string) {
++    const replaced = range.length ? this._attributesAt(range.index) : undefined;
+     const ctx: CompositionEndHookCtx<TextAttributes> = {
+       inlineEditor: this.editor,
+       raw: event,
+-      inlineRange,
+-      data: event.data,
++      inlineRange: range,
++      data,
+       attributes: {} as TextAttributes,
+     };
+     this.editor.hooks.compositionEnd?.(ctx);
+ 
+-    const { inlineRange: newInlineRange, data: newData } = ctx;
+-    if (newData && newData.length > 0) {
+-      this.editor.insertText(newInlineRange, newData, ctx.attributes);
+-      this.editor.setInlineRange({
+-        index: newInlineRange.index + newData.length,
+-        length: 0,
+-      });
++    if (ctx.data) {
++      this.editor.insertText(ctx.inlineRange, ctx.data, replaced ?? ctx.attributes);
++    } else if (ctx.inlineRange.length > 0) {
++      this.editor.deleteText(ctx.inlineRange);
+     }
+-
+-    this.editor.slots.inputting.next(event.data ?? '');
+-  };
++  }
+ 
+   private readonly _onCompositionStart = (event: CompositionEvent) => {
+     this._isComposing = true;
++    this._composed = false;
++    this._data = '';
+     if (!this.editor.rootElement) return;
+     // embeds is not editable and it will break IME
+     const embeds = this.editor.rootElement.querySelectorAll(
+@@ -196,11 +507,11 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+     });
+ 
+     const range = this.editor.rangeService.getNativeRange();
+-    if (range) {
+-      this._compositionInlineRange = this.editor.toInlineRange(range);
+-    } else {
+-      this._compositionInlineRange = null;
+-    }
++    const selected = range && this._isRangeCompletelyInRoot(range) ? this.editor.toInlineRange(range) : null;
++    this._overSelection = !!selected && selected.length > 0;
++    if (selected) this._takeLine();
++    else this._line = null;
++    this._hold(selected);
+ 
+     this.editor.slots.inputting.next(event.data ?? '');
+   };
+@@ -218,6 +529,7 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+     )
+       return;
+ 
++    this._data = event.data ?? this._data;
+     this.editor.slots.inputting.next(event.data ?? '');
+   };
+ 
+@@ -369,6 +681,12 @@ export class EventService<TextAttributes extends BaseTextAttributes> {
+       'keydown',
+       this._onKeyDown
+     );
++    this.editor.disposables.addFromEvent(document, 'focusout', this._onFocusOut);
++    this.editor.disposables.addFromEvent(document, 'visibilitychange', this._onVisibilityChange);
++    this.editor.disposables.add({ dispose: () => this._leave() });
++    this.editor.disposables.addFromEvent(window, 'hundredfold:closing', event => {
++      if ((event as CustomEvent<{ doc: unknown }>).detail.doc === this.editor.yText.doc) this._leave(true);
++    });
+     if (rootElement) {
+       this.editor.disposables.addFromEvent(rootElement, 'click', this._onClick);
+     }
+diff --git a/src/inline/services/render.ts b/src/inline/services/render.ts
+index 0626ce347a78605fcdd19ea2d8d615746c896210..147979ecc3a74abdce1c6e3f206d659e97c7bb83 100644
+--- a/src/inline/services/render.ts
++++ b/src/inline/services/render.ts
+@@ -25,10 +25,17 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+       );
+     }
+ 
++    // A line being composed in is drawn when the composition ends. What others type is in the note at once.
++    if (this.editor.eventService.holds && !transaction.local) {
++      this._behind = true;
++      return;
++    }
++
+     this.render();
+ 
+     const inlineRange = this.editor.inlineRange$.peek();
+-    if (!inlineRange || transaction.local) return;
++    // The caret follows what others change, and what is undone or done again here.
++    if (!inlineRange || (transaction.local && !(transaction.origin instanceof Y.UndoManager))) return;
+ 
+     const lastStartRelativePosition = this.editor.lastStartRelativePosition;
+     const lastEndRelativePosition = this.editor.lastEndRelativePosition;
+@@ -50,7 +57,7 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+ 
+     const startIndex = absoluteStart?.index;
+     const endIndex = absoluteEnd?.index;
+-    if (!startIndex || !endIndex) return;
++    if (startIndex === undefined || endIndex === undefined) return;
+ 
+     const newInlineRange: InlineRange = {
+       index: startIndex,
+@@ -74,6 +81,12 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+     });
+   };
+ 
++  // Set while the line on screen is without what others have typed.
++  private _behind = false;
++  get behind() {
++    return this._behind;
++  }
++
+   private _rendering = false;
+   get rendering() {
+     return this._rendering;
+@@ -83,6 +96,7 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+     if (!this.editor.rootElement) return;
+ 
+     this._rendering = true;
++    this._behind = false;
+ 
+     const rootElement = this.editor.rootElement;
+     const embedDeltas = this.editor.deltaService.embedDeltas;

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { TextWriters } from '../notes/human/authors.js';
 import { initDb } from '../shared/db.js';
 import { isNoSprint } from './sprint-membership.js';
 import { createWorkItem, getWorkItem, type CreateWorkItemInput, type WorkItem } from './store.js';
@@ -114,6 +115,7 @@ export function createWorkItemIdempotent(
   input: CreateWorkItemInput,
   idempotencyKey: string,
   extras: CreateWorkItemExtras = {},
+  writers?: TextWriters,
 ): IdempotentCreateResult {
   const db = initDb();
   const keyDigest = createHash('sha256').update(idempotencyKey).digest('hex');
@@ -134,7 +136,7 @@ export function createWorkItemIdempotent(
       if (!existing) throw new Error(`Todo ${receipt.work_item_id} recorded against a create idempotency key no longer exists`);
       return { item: existing, replayed: true };
     }
-    const item = createWorkItem(input);
+    const item = createWorkItem(input, { writers });
     db.prepare(
       `INSERT INTO work_item_create_receipts (key_digest, work_item_id, fingerprint, created_at)
        VALUES (?, ?, ?, ?)`,

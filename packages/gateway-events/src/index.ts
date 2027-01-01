@@ -98,6 +98,8 @@ export interface GatewayEventMap {
   "company:changed": CompanyChangedEvent
   "pins:changed": Record<string, never>
   "notes:changed": { path: string; revision: string; action: "created" | "updated" }
+  /** A person's note changed, sent to the people who may read it. One who has just lost access is sent `gone` once. */
+  "human-notes:changed": { id: string; action: string }
   "org:changed": Record<string, never>
   "config:reloaded": Record<string, never>
   "skills:changed": Record<string, never>
@@ -145,6 +147,7 @@ export const GATEWAY_EVENTS = {
   companyChanged: "company:changed",
   pinsChanged: "pins:changed",
   notesChanged: "notes:changed",
+  humanNotesChanged: "human-notes:changed",
   orgChanged: "org:changed",
   configReloaded: "config:reloaded",
   skillsChanged: "skills:changed",
@@ -175,3 +178,4 @@ export function decodeGatewayEvent(value: unknown): GatewayEvent | null {
 export function isGatewayEvent(value: unknown): value is GatewayEvent {
   return decodeGatewayEvent(value) !== null
 }
+export * from "./human-note-frames.js"

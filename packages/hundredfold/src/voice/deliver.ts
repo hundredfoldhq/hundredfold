@@ -19,6 +19,7 @@ import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { mergePendingQueueItems } from "../sessions/queue-merge.js";
 import { getSession, updateSession } from "../sessions/registry.js";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
+import { asNoteBehind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
 import { chatStandingRefusal } from "../gateway/own-delivery.js";
 import { registerSteeredDelivery } from "../sessions/steered-deliveries.js";
@@ -109,7 +110,7 @@ export async function deliverVoiceMessage(context: ApiContext, delivery: VoiceDe
   const unstarted = chatStandingRefusal(found);
   if (unstarted) throw new Error(unstarted);
   // The person speaking is behind the chat from now on (call C85).
-  recordWriters(initDb(), found.id, delivery.behind);
+  recordWriters(initDb(), found.id, delivery.behind, asNoteBehind(delivery.behind ?? []));
   const mode = effectiveMode(context, found, engine, delivery);
   const sessionKey = found.sessionKey || found.sourceRef || found.id;
   if (mode === "interrupt") supersedeRunningTurn(found);

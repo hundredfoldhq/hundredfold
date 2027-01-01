@@ -15,6 +15,8 @@ export interface TabHost {
   setTabState: (tabId: string, state: unknown) => void
   /** Puts a tab and its pane in front (app-doc-view.tsx). */
   show?: (tabId: string) => void
+  /** Keeps a preview tab: what is drawn in it was worked in. */
+  keep?: (tabId: string) => void
 }
 
 export const TabHostContext = createContext<TabHost | null>(null)

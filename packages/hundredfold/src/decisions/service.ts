@@ -1,10 +1,12 @@
-import { UNKNOWN_BEHIND, UNRECORDED_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { addNotePeople, asNoteBehind, joinNoteBehind, NOTE_UNRECORDED, UNKNOWN_BEHIND, UNRECORDED_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { writersOfSession } from "../notes/human/authors.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 import type { Database } from "better-sqlite3";
 import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/privacy/decision-access.js";
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
-import { recordMarks } from "../calendar/privacy/marks.js";
+import { inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
 import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
@@ -148,6 +150,8 @@ function commentTodoDecision(item: WorkItem, asker: Session, base: NewDecision) 
     author: asker.employee ?? `session:${asker.id}`,
     authorKind: "employee",
     sessionId: asker.id,
+    // The agent's words, like its other comments: by everybody behind its chat.
+    writers: writersOfSession(initDb(), asker.id),
   }).comment;
 }
 
@@ -176,7 +180,7 @@ type Committed = { row: DecisionRow; comment?: WorkItemComment };
 /** Only the operator answers in a chat, so a question in one they may not open would wait for ever. */
 function assertChatIsAnswerable(db: Database, asker: Session): void {
   if (operatorMay(db, (seen) => canReadSession(seen, asker))) return;
-  throw new DecisionError(403, "decision_operator_only", "only the operator answers a question in a chat, and this session carries a private board's content that the operator may not read; ask on the Todo instead");
+  throw new DecisionError(403, "decision_operator_only", "only the operator answers a question in a chat, and this session carries private content that the operator may not read; ask on the Todo instead");
 }
 
 /** The Todo an ask names (it must exist, for this session) and the key its one open decision is held under. */
@@ -279,11 +283,24 @@ export type SeesDecision = (decision: DecisionRow) => boolean;
 /** A member's right to answer is their own route's to settle before it comes here (`accounts/member-decisions.ts`). */
 export type DecisionAnswerCaller =
   /** `by` is who is answering, which a person's own employee judges: its question is answered by its person alone (call C83). */
-  | { kind: "operator"; sees: SeesDecision; by?: Starter; /** The person who is answering, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: Behind }
+  | { kind: "operator"; sees: SeesDecision; by?: Starter; /** The person who is answering, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: Behind; noteBehind?: NoteBehind }
   | { kind: "member"; userId: string };
 
 /** An answer whose giver was not said is `unknown`, which counts as somebody else: a way that forgets to say fails shut. */
 const saidOrUnknown = (behind: Behind | undefined): Behind => behind ?? UNKNOWN_BEHIND;
+
+/** Who is behind an answer, for notes: who gave it, and everybody behind the chat whose question it quotes. */
+function noteBehindAnswer(row: DecisionRow, answerer?: NoteBehind): NoteBehind {
+  return joinNoteBehind(answerer ?? noteAnswererOfRecord(row), peopleBehindChat(initDb(), row.askerSessionId));
+}
+
+const noteAnswerer = (caller: DecisionAnswerCaller): NoteBehind =>
+  caller.kind === "member" ? asNoteBehind([`user:${caller.userId}`]) : caller.noteBehind ?? NOTE_UNRECORDED;
+
+/** The same for an answer already recorded: a member's is stored by their account, and every owner's as the operator. */
+function noteAnswererOfRecord(row: DecisionRow): NoteBehind {
+  return asNoteBehind(row.answeredBy?.startsWith("user:") ? [row.answeredBy] : behindRecordedAnswer(row));
+}
 
 /** Who is behind an answer, for `session_people`: a member's account, or the person the operator's route names. */
 function answererBehind(caller: DecisionAnswerCaller): Behind {
@@ -354,12 +371,13 @@ function answerTarget(row: DecisionRow, item: WorkItem | undefined, gone: boolea
   return live && !closedTo(row, live) ? live : undefined;
 }
 
-function claimAnswer(db: Database, answered: DecisionRow, target: Session, told: { surface: DecisionSurface; ownerNote: string | undefined; behind: Behind }) {
-  const { surface, ownerNote, behind } = told;
+function claimAnswer(db: Database, answered: DecisionRow, target: Session, told: { surface: DecisionSurface; ownerNote: string | undefined; behind: Behind; noteBehind: NoteBehind }) {
+  const { surface, ownerNote, behind, noteBehind } = told;
   const view = textViewOf(answered);
   const phrase = answered.answerOption === null ? `"${answered.answerText}"` : optionName(answered.options.find((o) => o.n === answered.answerOption)!);
   const claim = claimSessionDelivery({
     behind,
+    noteBehind: noteBehindAnswer(answered, noteBehind),
     targetSessionId: target.id,
     sourceKind: answered.targetKind === "todo" ? "work-item" : "session",
     sourceId: answered.targetKind === "todo" ? answered.workItemId! : answered.askerSessionId,
@@ -375,6 +393,8 @@ function claimAnswer(db: Database, answered: DecisionRow, target: Session, told:
       block: cardEnvelope("patch", toWire(db, answered, OPERATOR_READER), answered.version),
     },
   });
+  // The answer quotes the question, the asking chat's words: a chat other than the asker takes its note marks in this same write.
+  inheritNoteMarks(db, answered.askerSessionId, target.id);
   if (claim.delivery.status === "dead_letter") throw new Error(`the answer to decision ${answered.id} could not be claimed for delivery: ${claim.delivery.lastError ?? "refused"}`);
   return claim.claimed ? claim.delivery.id : undefined;
 }
@@ -436,14 +456,15 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   assertCardCarries(db, answered);
   if (!target) return { row: answered, wakeOwner };
   const ownerNote = gone && item ? `You own ${item.id}; its asker session is gone.` : undefined;
-  return { row: answered, claimedDeliveryId: claimAnswer(db, answered, target, { surface: answer.surface, ownerNote, behind: answererBehind(caller) }) };
+  const told = { surface: answer.surface, ownerNote, behind: answererBehind(caller), noteBehind: noteAnswerer(caller) };
+  return { row: answered, claimedDeliveryId: claimAnswer(db, answered, target, told) };
 }
 
 /**
  * The resolved card, in the asker's chat. An asker the Todo's private board is now closed to keeps the question it asked,
  * shown as answered, without the answer.
  */
-function showResolved(db: Database, row: DecisionRow): void {
+function showResolved(db: Database, row: DecisionRow, answerer?: NoteBehind): void {
   const wire = toWire(db, row, OPERATOR_READER);
   const asker = getSession(row.askerSessionId);
   if (asker && closedTo(row, asker)) {
@@ -451,6 +472,8 @@ function showResolved(db: Database, row: DecisionRow): void {
     return writeCard("patch", question, row.version);
   }
   markAsker(db, row);
+  // The card puts the answer in the asker's chat, wherever the answer itself is delivered: who gave it is written there first.
+  if (asker && answerer) addNotePeople(db, asker.id, answerer);
   writeCard("patch", wire, row.version);
 }
 
@@ -463,7 +486,7 @@ export function answerDecision(id: string, caller: DecisionAnswerCaller, body: R
   const db = initDb();
   ensureDecisionsTable(db);
   const done = holdLiveSignalsUntilCommit(() => db.transaction(() => recordAnswer(db, id, caller, answer)).immediate());
-  showResolved(db, done.row);
+  showResolved(db, done.row, done.row.state === "withdrawn" ? undefined : noteAnswerer(caller));
   if (done.row.state === "withdrawn") throw resolvedRefusal(done.row);
   if (done.claimedDeliveryId) {
     deliverClaimedSessionDelivery(done.claimedDeliveryId).catch((error) => {
@@ -471,7 +494,7 @@ export function answerDecision(id: string, caller: DecisionAnswerCaller, body: R
     });
   }
   const context = contextProvider?.();
-  if (done.wakeOwner && context) deliverAnswerToOwner(context, done.row, answererStarter(caller), answererBehind(caller));
+  if (done.wakeOwner && context) deliverAnswerToOwner(context, done.row, answererStarter(caller), answererBehind(caller), noteAnswerer(caller));
   return { row: done.row };
 }
 
@@ -491,7 +514,7 @@ function wakeNote(item: WorkItem, employee: Employee | undefined): string {
  * session, else a new one linked to the Todo, else the org root's. Safe to repeat: the delivery's attempt key is
  * `decision:<id>`, so the outbox accepts it once.
  */
-export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter, behind?: Behind): string | undefined {
+export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter, behind?: Behind, answerer?: NoteBehind): string | undefined {
   const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
   if (!item || row.state !== "answered" || row.answerSurface === null) return undefined;
   const view = textViewOf(row);
@@ -509,6 +532,10 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: 
     reachRunningTurn: true as const,
     by,
     behind: saidOrUnknown(behind),
+    noteBehind: noteBehindAnswer(row, answerer),
+    // The operator answers, so nothing is judged by a writer; the question is the asking chat's words, and its note marks go with it.
+    from: null,
+    marksFrom: row.askerSessionId,
   };
   let sessionId: string | undefined;
   try {

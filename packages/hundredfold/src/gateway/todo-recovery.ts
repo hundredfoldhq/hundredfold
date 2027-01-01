@@ -1,3 +1,4 @@
+import { NOTE_NOBODY } from "../calendar/privacy/session-people.js";
 import { logger } from "../shared/logger.js";
 import { loadConfig } from "../shared/config.js";
 import { sweepTodoRecovery, todoRecoveryMode } from "../work-items/recovery-controller.js";
@@ -21,7 +22,7 @@ export function startTodoRecovery(context: ApiContext, intervalMs = DEFAULT_INTE
       if (mode === "off") return;
       const result = sweepTodoRecovery({
         mode,
-        rearm: (todoId) => redispatchTodo(todoId, context, RECOVERY_REASON),
+        rearm: (todoId) => redispatchTodo(todoId, context, RECOVERY_REASON, NOTE_NOBODY),
       });
       const anomalies = detectTodoAnomalies({ persist: true });
       if (result.classified > 0 || result.applied > 0 || anomalies.length > 0) {

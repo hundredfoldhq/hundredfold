@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { sessionsCarrying } from "../calendar/privacy/detect.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
+import { HUMAN_NOTES_CHANGED, noteEventFor } from "../notes/human/events.js";
 import { chatSessionsOf } from "../sessions/held/member-chats.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { listGrantsForUser } from "./board-members.js";
@@ -105,6 +106,12 @@ function frameFor(deps: RegistryDeps, userId: string, offer: Offer): string | un
   return frame ? JSON.stringify({ ...frame, ts: (deps.now ?? Date.now)() }) : undefined;
 }
 
+/** A person's note is told of to who may read it, and to who just lost it. */
+function noteFrameFor(deps: RegistryDeps, userId: string, payload: unknown): string | undefined {
+  const told = noteEventFor(deps.getDb(), personSlots(deps.getDb(), userId), payload);
+  return told ? JSON.stringify({ event: HUMAN_NOTES_CHANGED, payload: told, ts: (deps.now ?? Date.now)() }) : undefined;
+}
+
 /** What each member is sent of one broadcast, or undefined when no member hears of it. */
 function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId: string) => string | undefined) | undefined {
   const chat = readChatEvent(event, payload);
@@ -112,6 +119,7 @@ function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId
     const frame = chatFrameFor(deps.getDb(), userId, chat);
     return frame ? JSON.stringify({ ...frame, ts: (deps.now ?? Date.now)() }) : undefined;
   };
+  if (event === HUMAN_NOTES_CHANGED) return (userId) => noteFrameFor(deps, userId, payload);
   const calendar = readCalendarChange(event, payload);
   if (calendar) return (userId) => calendarFrameFor(deps, userId, calendar);
   const change = readTodoChange(event, payload);

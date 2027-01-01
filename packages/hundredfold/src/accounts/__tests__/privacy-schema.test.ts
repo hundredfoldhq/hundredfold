@@ -118,10 +118,10 @@ describe("the private-board rows", () => {
   it("open the database with every token a session's people may be, a connector's email included", async () => {
     // A slip in what the boot check lets through would stop the gateway opening its own database, so each token the
     // writers store is written here by the writer and the whole check is run on it.
-    const { BEHIND_EMAIL_PREFIX, addPeople, startPeople } = await import("../../calendar/privacy/session-people.js");
+    const { BEHIND_EMAIL_PREFIX, NOTE_NOBODY, addPeople, startPeople } = await import("../../calendar/privacy/session-people.js");
     const { db } = freshDatabase("people-tokens.db");
-    startPeople(db, "s1", ["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`]);
-    addPeople(db, "s2", [`${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]);
+    startPeople(db, "s1", ["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`], NOTE_NOBODY);
+    addPeople(db, "s2", [`${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`], NOTE_NOBODY);
     const stored = db.prepare("SELECT person FROM session_people").pluck().all() as string[];
     expect(stored).toEqual(expect.arrayContaining(["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`, `${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]));
     expect(schema.privacyRowsAreSound(db)).toBe(true);

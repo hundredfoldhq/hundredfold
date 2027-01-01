@@ -25,7 +25,8 @@ function refused(opts: EngineRunOpts, error: string): EngineResult {
   return { sessionId: opts.resumeSessionId ?? "", result: "", error };
 }
 
-const CLOSED_TO_MEMBER = "held: this chat is closed while you are off a private board it has read";
+// Both reasons, whichever it is: the answer says no more than that.
+const CLOSED_TO_MEMBER = "held: this chat is closed while you are off a private board it has read, or may not read a note it has read";
 
 /** Why a held session's turn may not be tried again, or undefined: it is gone, or it was stopped, since the first try. */
 function whyNotAgain(sessionId: string): string | undefined {

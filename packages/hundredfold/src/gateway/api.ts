@@ -12,6 +12,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
+import { liveNotesOf, notesAnswer } from "../notes/human/api.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -180,8 +181,8 @@ import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
-import { recordReceived } from "./private-mark-recorder.js";
-import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
+import { handOnNoteMarks, recordReceived } from "./private-mark-recorder.js";
+import { copyMarks, inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { FileAccess } from "../calendar/privacy/file-access.js";
 import { recordFilesGiven } from "../sessions/file-chats.js";
@@ -311,6 +312,8 @@ import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
 import { archiveWorkItem } from "../work-items/archive.js";
 import { postReviewNote } from "../work-items/review-handoff.js";
+import { recordHooks, UNRECORDED_WRITERS } from "../notes/human/authors.js";
+import { keepRecord } from "../notes/human/notice.js";
 import { resolveOrgRoot } from "./work-item-owner.js";
 import { orgRegistry } from "./org-registry.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
@@ -319,8 +322,9 @@ import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js"
 import type { DroppedSends } from "./stopped-sends.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
-import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
-import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
+import { behindSession, behindStart, joinNoteBehind, NOTE_UNRECORDED, recordNoteStarter, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { noteBehindTodos, peopleBehindChat } from "../notes/human/chat-people.js";
+import { behindCaller, behindRequestOf, noteBehindCaller, noteBehindRequest, starterOfCaller, writersOfCaller, writersOfRequest } from "./starter.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -341,7 +345,7 @@ import {
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
 } from "./work-item-query.js";
-import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
+import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, handOnDelegation, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice, type Briefed } from "./delegation-handoff.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
@@ -533,6 +537,8 @@ export interface ApiContext {
   emit: GatewayEmit;
   /** Starts, checks and records calendar scheduler runs; made at boot, or by the first calendar request. */
   calendarRuns?: CalendarRuns;
+  /** People's notes that are open; made when one is first asked for. */
+  humanNotes?: import("../notes/human/live-types.js").LiveNotes;
   /** Keeps each calendar placed; made at boot, or by the first calendar request. */
   calendarRepair?: CalendarRepair;
   /** Tells each owner of their blocks and their day; made at boot. */
@@ -791,6 +797,7 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
       if (caller && !person) json(res, { error: "Sign in to an account to use a calendar", code: "calendar_sign_in_required" }, 403);
       return person;
     },
+    writers: () => (caller ? writersOfCaller(initDb(), req, context, caller) : UNRECORDED_WRITERS),
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     mayClose: (todoId) => !!caller && !isDetachedCaller(caller, todoId),
     liveWork: (todoId) => (caller?.kind === "session" ? liveWorkOn(initDb(), todoId, caller.callerId) : undefined),
@@ -923,6 +930,13 @@ function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRe
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
   });
+}
+
+/** `behindOfWrite` for notes. */
+function noteBehindOfWrite(req: HttpRequest, context: ApiContext): NoteBehind {
+  const caller = resolveScopedWriteCallerIdentity(req, context);
+  if (caller.kind === "session") return peopleBehindChat(initDb(), caller.callerId);
+  return caller.kind === "operator" ? noteBehindRequest(req, context) : NOTE_UNRECORDED;
 }
 
 /** Who is behind a write: everybody behind the session that makes it, or the person in the app (call C85). */
@@ -1091,6 +1105,7 @@ function commitTodoMetadataPatch(
       ...(opts.caller.kind === "session" ? { sessionId: opts.caller.callerId } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
+      writers: writersOfCaller(initDb(), req, context, opts.caller),
     });
     if (!result) return { ok: false, status: 404, body: { error: "Not found" } };
     // A root that changed board changes how every Todo below it reads, so each is announced, not only the root.
@@ -1684,7 +1699,7 @@ export async function handleApiRequest(
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
     if (await handleHeartbeatApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
-    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context), behind: () => behindRequestOf(req, context) })) return;
+    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context), behind: () => behindRequestOf(req, context), noteBehind: () => noteBehindRequest(req, context) })) return;
     if (await handleSelfCompactionApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
@@ -1701,6 +1716,7 @@ export async function handleApiRequest(
       operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       operatorPerson: () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken),
       behind: () => behindOfWrite(req, context),
+      noteBehind: () => noteBehindOfWrite(req, context),
       emit: context.emit,
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
@@ -1735,6 +1751,17 @@ export async function handleApiRequest(
       if (!notesOn(context.getConfig())) {
         return json(res, { error: "Notes are not enabled" }, 404);
       }
+    }
+
+    const humanNotes = notesAnswer(method, pathname);
+    if (humanNotes) {
+      const config = context.getConfig();
+      return await humanNotes(req, res, {
+        db: initDb(), home: hundredfoldHome, notesEnabled: notesOn(config), accounts: context.accounts,
+        gatewayAuthToken: context.gatewayAuthToken, signInRequired: shouldRequireGatewayAuth(config),
+        sameOriginBrowser: isSameOriginBrowserRequest(req, config),
+        notes: () => liveNotesOf(context), emit: context.emit, operatorName: config.portal?.operatorName ?? "Operator",
+      });
     }
 
     const controlPlaneAction = operatorOnlyControlPlaneRoute(method, pathname);
@@ -2645,7 +2672,7 @@ export async function handleApiRequest(
         newSessionId = newSession.id;
         copyMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, all its marks, though not its Todo link
         // The copy has everybody behind its source, and whoever copied it (call C85).
-        recordCopy(initDb(), params.id, newSession.id, behindOfWrite(req, context));
+        recordCopy(initDb(), params.id, newSession.id, behindOfWrite(req, context), noteBehindOfWrite(req, context));
         recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), source.employee));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
@@ -2689,7 +2716,7 @@ export async function handleApiRequest(
       }
     }
 
-    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, () => behindOfWrite(req, context))) return;
+    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, { behind: () => behindOfWrite(req, context), noteBehind: () => noteBehindOfWrite(req, context) })) return;
 
     // POST /api/sessions/bulk-delete
     if (method === "POST" && pathname === "/api/sessions/bulk-delete") {
@@ -2917,12 +2944,13 @@ export async function handleApiRequest(
         // Tagging runs inside the create transaction: an unknown label must fail
         // the whole request rather than leave an untagged Todo behind.
         let labels: Label[] | undefined;
+        const writers = writersOfCaller(initDb(), req, context, caller);
         const create = () => idempotencyKey
           ? createWorkItemIdempotent(input, idempotencyKey, {
             labels: labelRefs,
             ...(autoStartOptOut ? { autoStart: false } : {}),
-          })
-          : { item: createWorkItem(input), replayed: false };
+          }, writers)
+          : { item: createWorkItem(input, { writers }), replayed: false };
         const created = labelRefs === undefined && !autoStartOptOut
           ? create()
           : initDb().transaction(() => {
@@ -3261,16 +3289,19 @@ export async function handleApiRequest(
             });
         // The coordinator's reason is the record of why the operator's decision
         // was taken for them: it goes on the Todo, under the coordinator's session.
+        const writers = writersOfCaller(initDb(), req, context, caller);
         if (actingAsOperator && result.item.status === "done") {
-          addComment({ workItemId: params.id, ...workItemCommentAuthor(caller), ...workItemCommentSession(caller), body: `Closed as done for the operator. Reason: ${note}`, origin: caller.origin });
+          addComment({ workItemId: params.id, ...workItemCommentAuthor(caller), ...workItemCommentSession(caller), body: `Closed as done for the operator. Reason: ${note}`, origin: caller.origin, writers });
         }
         const closeComment = result.item.status === "done" ? employeeCloseComment(lane, note) : undefined;
         if (closeComment) {
-          addComment({ workItemId: params.id, ...workItemCommentAuthor(caller), ...workItemCommentSession(caller), body: closeComment, origin: caller.origin });
+          addComment({ workItemId: params.id, ...workItemCommentAuthor(caller), ...workItemCommentSession(caller), body: closeComment, origin: caller.origin, writers });
         }
+        // A retried move posts a note that an earlier caller wrote, who may not be this one.
+        const noteWriters = result.item.status !== item.status ? writers : [...writers, ...UNRECORDED_WRITERS];
         if (result.item.status !== item.status) result.item = linkSelfStartedTodo(caller, result.item, actor);
         // A review handoff or send-back note is a comment under whoever moved it; a retried move posts it too.
-        if (target === "in_review" || target === "executing") postReviewNote(params.id, { actor, ...workItemCommentAuthor(caller), ...workItemCommentSession(caller), ...workItemCommentAccount(req, context, caller), origin: caller.origin });
+        if (target === "in_review" || target === "executing") postReviewNote(params.id, { actor, ...workItemCommentAuthor(caller), ...workItemCommentSession(caller), ...workItemCommentAccount(req, context, caller), origin: caller.origin, writers: noteWriters });
         const activityReceiptId = persistTodoMutationActivity(
           req,
           context,
@@ -3476,6 +3507,7 @@ export async function handleApiRequest(
         // Who is behind the press: a person's own employee is started only for that person or their other employees (call C83).
         by: starterOfCaller(initDb(), req, context, caller),
         behind: behindCaller(initDb(), req, context, caller),
+        noteBehind: noteBehindCaller(initDb(), req, context, caller),
         // The Dispatcher hands the Todo on with the presser's standing.
         ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
         // The Dispatcher is a root: it carries whoever pressed the button, the account or the pressing session's own.
@@ -3583,6 +3615,7 @@ export async function handleApiRequest(
           ...workItemCommentAccount(req, context, caller),
           parentCommentId,
           origin: caller.origin,
+          writers: writersOfCaller(initDb(), req, context, caller),
         });
         emitTodoProjectionEvent(context, params.id, "commented");
         return json(res, { comment: outwardComment(comment) }, 201);
@@ -3615,7 +3648,7 @@ export async function handleApiRequest(
           ...workItemCommentAuthor(caller),
           operator: caller.kind === "operator",
           ...workItemCommentSession(caller),
-        });
+        }, writersOfCaller(initDb(), req, context, caller));
         emitTodoProjectionEvent(context, params.id, "comment-edited");
         return json(res, { comment: outwardComment(comment) });
       } catch (err) {
@@ -4295,6 +4328,9 @@ export async function handleApiRequest(
         const unseen = mintRefusal(initDb(), mintedIn, requestVisibility(req, context));
         if (unseen) return json(res, { error: unseen.message, code: unseen.code }, 409);
         try {
+          const writers = writersOfCaller(initDb(), req, context, delegationCaller.kind === "session"
+            ? { kind: "session", session: { id: delegationCaller.callerId } }
+            : { kind: "operator" });
           workItem = createWorkItem({
             title,
             body: task,
@@ -4312,7 +4348,7 @@ export async function handleApiRequest(
             createdBy: delegationCaller.kind === "session"
               ? getSession(delegationCaller.callerId)?.employee ?? `session:${delegationCaller.callerId}`
               : "operator",
-          });
+          }, { writers });
         } catch (mintErr) {
           if (mintErr instanceof DepartmentBoundaryError) throw mintErr; // 409 with the reason, like every other assignee writer
           if (mintErr instanceof TodoDepartmentNotAllowedError) return badRequest(res, mintErr.message);
@@ -4405,7 +4441,8 @@ export async function handleApiRequest(
       // The Todo's skills are preloaded by prefixing the brief the delegate reads; its project, when it has one, follows the task.
       const project = projectBrief(workItem.id);
       const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
-      const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
+      const taskWriter = delegationCaller.kind === "session" ? delegationCaller.callerId : undefined;
+      const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, taskWriter, told: () => noteBehindCaller(initDb(), req, context, delegationWorkItemCaller), workItem, employeeName, engineName, delegateEmployee, roster, title };
       if (reused && employeeName) {
         try {
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
@@ -4413,12 +4450,15 @@ export async function handleApiRequest(
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
+            // What the delegator wrote and attached marks that session before the brief is stored there.
+            const briefed = handOnDelegation(taskWriter, delegatorSession?.id, reused);
             new FileAccess(requestVisibility(req, context)).markGiven(attachments, reused.id);
             landInLiveSession({
-              workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
+              workItem, session: briefed, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
               notListening: detachedFromDelegator,
               behind: behindCaller(initDb(), req, context, delegationWorkItemCaller),
+              noteBehind: noteBehindCaller(initDb(), req, context, delegationWorkItemCaller),
             });
           })();
         } catch (linkErr) {
@@ -4447,7 +4487,7 @@ export async function handleApiRequest(
       }
       // The delegate is told its delegator is not listening, and the row and the detachment land in one transaction.
       const spawnBrief = withNotListeningNotice(brief, DELEGATOR_NOT_LISTENING_NOTICE, detachedFromDelegator);
-      let session: Session;
+      let session: Briefed;
       try {
         const createDelegate = () => createSession({
           engine: engineName,
@@ -4460,6 +4500,12 @@ export async function handleApiRequest(
           parentSessionId,
           // Everybody behind the delegator and its parent are behind the delegate (call C85).
           people: behindStart(initDb(), behindCaller(initDb(), req, context, delegationWorkItemCaller), parentSessionId),
+          // The same for notes, with the writers of the Todo the brief is about.
+          noteBehind: joinNoteBehind(
+            noteBehindCaller(initDb(), req, context, delegationWorkItemCaller),
+            parentSessionId ? peopleBehindChat(initDb(), parentSessionId) : undefined,
+            noteBehindTodos(initDb(), [workItem.id]),
+          ),
           // A delegation asked for from the dashboard is the signed-in account's; from a tool it inherits its parent's.
           userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
           model: selection.model,
@@ -4476,15 +4522,16 @@ export async function handleApiRequest(
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
           }, { ...selection, ...(primary?.ownLogin ? { ownLogin: true } : {}) })),
         });
-        session = asksToDetach
-          ? initDb().transaction(() => {
-            const created = createDelegate();
-            detachSession(parentSessionId!, created.id, "creation");
-            return created;
-          })()
-          : createDelegate();
+        session = initDb().transaction(() => {
+          const created = createDelegate();
+          if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
+          // The task, in its title and first message, is the caller's words: the row is written with their marks or not at all.
+          if (taskWriter) recordNoteStarter(initDb(), created.id, taskWriter); // it may name another chat as the parent
+          const briefedDelegate = handOnDelegation(taskWriter, delegatorSession?.id, created);
+          new FileAccess(requestVisibility(req, context)).markGiven(attachments, created.id);
+          return briefedDelegate;
+        })();
         recordMarks(initDb(), session.id, project.boards);
-        new FileAccess(requestVisibility(req, context)).markGiven(attachments, session.id);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
         rehomeAttachmentsToSession(attachments, session.id);
@@ -4656,14 +4703,20 @@ export async function handleApiRequest(
         parentSessionId: body.parentSessionId,
         starter: starterOfCaller(initDb(), req, context, spawnCaller.kind === "session" ? { kind: "session", session: getSession(spawnCaller.callerId)! } : { kind: "operator" }),
         behind: behindCaller(initDb(), req, context, spawnCaller.kind === "session" ? { kind: "session", session: getSession(spawnCaller.callerId)! } : { kind: "operator" }),
+        noteBehind: noteBehindCaller(initDb(), req, context, spawnCaller.kind === "session" ? { kind: "session", session: getSession(spawnCaller.callerId)! } : { kind: "operator" }),
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
         requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName),
         attachments,
-        onCreated: (sessionId) => access.markGiven(attachments, sessionId),
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
+        onCreated: (id) => {
+          access.markGiven(attachments, id);
+          if (spawnCaller.kind !== "session") return;
+          inheritNoteMarks(initDb(), spawnCaller.callerId, id);
+          recordNoteStarter(initDb(), id, spawnCaller.callerId); // it may name another chat as the parent
+        },
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);
@@ -5059,6 +5112,7 @@ export async function handleApiRequest(
         queuePaused: () => context.sessionManager.getQueue().isPaused(pausableKey),
       });
       const boundaryEngine = boundaryInterrupt && isBoundaryInterruptibleEngine(engine) ? engine : undefined;
+      handOnNoteMarks(res); // Nothing below refuses the words.
       if (shouldInterruptRunningTurn) supersedeRunningTurn(session);
 
       // Persist the message immediately. For notifications, store the clean
@@ -5120,6 +5174,12 @@ export async function handleApiRequest(
         const claim = claimIncomingTurn({
           sessionId: session.id, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey, dedupeWindowMs: lateralDedupeWindowMs,
           content: isNotification ? displayMessage : prompt, media: userMedia, meta: notificationMeta, supersedes,
+          // Whoever wrote it is behind the session from now on: the sender's own people, or the person in the app (call C85).
+          written: (to) => recordWriters(
+            initDb(), to,
+            msgCaller.kind === "session" ? behindSession(initDb(), msgCaller.callerId) : behindRequestOf(req, context),
+            msgCaller.kind === "session" ? peopleBehindChat(initDb(), msgCaller.callerId) : noteBehindRequest(req, context),
+          ),
         });
         supersededSend = claim.superseded;
         if (supersededSend?.outcome === "withdrawn" && supersededSend.messageId) {
@@ -5135,8 +5195,6 @@ export async function handleApiRequest(
         endStopOnDeliberateSend(session);
         queueItemId = claim.queueItemId;
         incomingMessageId = claim.messageId;
-        // Whoever wrote it is behind the session from now on: the sender's own people, or the person in the app (call C85).
-        recordWriters(initDb(), session.id, msgCaller.kind === "session" ? behindSession(initDb(), msgCaller.callerId) : behindRequestOf(req, context));
       }
       // Every duplicate answer has returned above, so what reaches here is queued.
       recordMessageEvent(session.id, incomingKindOf(messageRole, notificationMeta, msgCaller.kind === "session" ? "agent" : "operator"));
@@ -5446,7 +5504,9 @@ export async function handleApiRequest(
       const retired = retiredSpeakingChoice(existing.voice, merged.voice);
       if (retired) return badRequest(res, `Invalid config: ${retired}`);
       // Of what was written, not of a re-read: an edit landing since is one this page never saw.
-      const revision = configRevisionOf(saveConfigAtomic(merged));
+      const saved = saveConfigAtomic(merged);
+      const revision = configRevisionOf(saved);
+      keepRecord(() => recordHooks(initDb(), existing.hooks, (parseConfigYaml(saved) as Record<string, unknown>).hooks, writersOfRequest(req, context)));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)
       invalidateModelRegistry(); // models/engines may have changed — rebuild on next read
       logger.info("Config updated via API");

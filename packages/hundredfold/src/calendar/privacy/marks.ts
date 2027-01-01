@@ -10,6 +10,10 @@ import { boardsOfTodos } from "./todo-boards.js";
  * do. A mark limits no write a session makes: it keeps the session, and whatever it hands content to, readable by the
  * board's members alone. A remote connector anchor, one row for a person's every conversation, hands its marks on to what
  * it messages or delegates to only for `CONNECTOR_HAND_ON_MS` after its last read of that board (C34).
+ *
+ * Note marks (specs/025-notes-canvas, P8) sit beside them: a chat that received something of a person's note carries that
+ * note for the rest of its life, whatever happens to boards or to the note, and `session_note_marks` is read and written
+ * here and nowhere else. They are handed on as board marks are, with no exception for anybody's own.
  */
 
 export const CONNECTOR_HAND_ON_MS = 60 * 60 * 1000;
@@ -45,13 +49,17 @@ function isConnectorAnchor(db: DatabaseType, sessionId: string): boolean {
 }
 
 /** The marks a session still hands on: all it has, less a connector anchor's lapsed ones. */
+function handedOn<Mark extends { lastAt: string }>(db: DatabaseType, sessionId: string, marks: Mark[]): Mark[] {
+  if (marks.length === 0 || !isConnectorAnchor(db, sessionId)) return marks;
+  const cutoff = new Date(Date.now() - CONNECTOR_HAND_ON_MS).toISOString();
+  return marks.filter((mark) => mark.lastAt > cutoff);
+}
+
 function liveMarks(db: DatabaseType, sessionId: string): Array<{ board: string; lastAt: string }> {
   const marks = db.prepare(`SELECT mark.department AS board, mark.last_at AS lastAt FROM session_private_marks mark
       JOIN board_privacy privacy ON privacy.department = mark.department AND privacy.private = 1
      WHERE mark.session_id = ?`).all(sessionId) as Array<{ board: string; lastAt: string }>;
-  if (marks.length === 0 || !isConnectorAnchor(db, sessionId)) return marks;
-  const cutoff = new Date(Date.now() - CONNECTOR_HAND_ON_MS).toISOString();
-  return marks.filter((mark) => mark.lastAt > cutoff);
+  return handedOn(db, sessionId, marks);
 }
 
 /** The private board of the Todo the session is linked to. */
@@ -92,11 +100,14 @@ export function boardsHeldBack(db: DatabaseType, sessionId: string): string[] {
 /** `to` has been handed something of `from`'s: what `from` hands on, which its own personal board's mark does not. */
 export function inheritMarks(db: DatabaseType, from: string, to: string): void {
   recordMarks(db, to, boardsHeldBack(db, from));
+  inheritNoteMarks(db, from, to);
 }
 
 /** `to` is a copy of `from`: it holds what `from` holds, all of it, its own personal board's mark included. */
 export function copyMarks(db: DatabaseType, from: string, to: string): void {
   recordMarks(db, to, boardsOfSession(db, from));
+  // A copy holds the source's words, however long ago the source read them: a connector anchor's lapsed marks included.
+  recordNoteMarks(db, to, markedNotes(db, [from]));
 }
 
 /** Called before a session's Todo link changes: what it received through the link stays with it. */
@@ -111,4 +122,72 @@ export function markDelivery(db: DatabaseType, delivery: { targetSessionId: stri
   if (delivery.sourceKind === "work-item") {
     recordMarks(db, delivery.targetSessionId, boardsOfTodos(db, [delivery.sourceId]));
   }
+}
+
+/* ── Notes ──────────────────────────────────────────────────────────────────── */
+
+export function recordNoteMarks(db: DatabaseType, sessionId: string, notes: readonly string[]): void {
+  if (notes.length === 0) return;
+  const record = db.prepare(`INSERT INTO session_note_marks (session_id, note_id, first_at, last_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(session_id, note_id) DO UPDATE SET last_at = excluded.last_at`);
+  const at = new Date().toISOString();
+  for (const note of notes) record.run(sessionId, note, at, at);
+}
+
+/** The notes these chats are marked with. */
+export function markedNotes(db: DatabaseType, sessionIds: readonly string[]): string[] {
+  return sessionIds.length === 0 ? [] : db.prepare("SELECT DISTINCT note_id FROM session_note_marks WHERE session_id IN (SELECT value FROM json_each(?))")
+    .pluck().all(JSON.stringify(sessionIds)) as string[];
+}
+
+/** The chats marked with any of these notes. */
+export function sessionsMarkedNote(db: DatabaseType, notes: readonly string[]): string[] {
+  return notes.length === 0 ? [] : db.prepare("SELECT DISTINCT session_id FROM session_note_marks WHERE note_id IN (SELECT value FROM json_each(?))")
+    .pluck().all(JSON.stringify(notes)) as string[];
+}
+
+/** Every note some chat is marked with. */
+export function everyMarkedNote(db: DatabaseType): string[] {
+  return db.prepare("SELECT DISTINCT note_id FROM session_note_marks").pluck().all() as string[];
+}
+
+/** The notes a chat hands on with: all it is marked with, less a connector anchor's lapsed ones. */
+export function notesHandedOn(db: DatabaseType, sessionId: string): string[] {
+  const marks = db.prepare("SELECT note_id AS note, last_at AS lastAt FROM session_note_marks WHERE session_id = ?")
+    .all(sessionId) as Array<{ note: string; lastAt: string }>;
+  return handedOn(db, sessionId, marks).map((mark) => mark.note);
+}
+
+/** `to` has been handed something of `from`'s: the notes `from` hands on. */
+export function inheritNoteMarks(db: DatabaseType, from: string, to: string): void {
+  // A chat handing itself its own would start a connector anchor's hour again.
+  if (from !== to) recordNoteMarks(db, to, notesHandedOn(db, from));
+}
+
+/* ── Asked together ─────────────────────────────────────────────────────────── */
+
+export interface PrivacyRows {
+  boards: Array<{ department: string; personal_owner: string | null; changed_by: string }>;
+  noteMarked: boolean;
+}
+
+/**
+ * The private boards, and whether any chat is marked by a note, in the one statement the boards alone took: it is asked
+ * for every live frame, and notes must cost an instance that has none no statement of its own. A row with no department
+ * is the second answer.
+ */
+export function privacyRows(db: DatabaseType): PrivacyRows {
+  const rows = db.prepare(`SELECT department, personal_owner, changed_by FROM board_privacy WHERE private = 1
+    UNION ALL SELECT NULL, NULL, NULL WHERE EXISTS (SELECT 1 FROM session_note_marks)`)
+    .all() as Array<{ department: string | null; personal_owner: string | null; changed_by: string }>;
+  const boards = rows.filter((row): row is PrivacyRows["boards"][number] => row.department !== null);
+  return { boards, noteMarked: boards.length < rows.length };
+}
+
+/** Whether a session is a scheduler run's, and the notes it is marked with, in one statement: asked for every frame of a member's socket. */
+export function runAndNotes(db: DatabaseType, sessionId: string): { run: boolean; notes: string[] } {
+  const row = db.prepare(`SELECT EXISTS (SELECT 1 FROM calendar_runs WHERE session_id = @sessionId) AS run,
+      (SELECT json_group_array(note_id) FROM session_note_marks WHERE session_id = @sessionId) AS notes`)
+    .get({ sessionId }) as { run: number; notes: string };
+  return { run: row.run === 1, notes: JSON.parse(row.notes) as string[] };
 }

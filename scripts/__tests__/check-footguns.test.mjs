@@ -95,8 +95,9 @@ const RULE_CASES = [
       "docs/illustrative.md": "Reported by someone@example.com\n",
       "packages/shell/AppIcon.appiconset/Contents.json":
         '{"filename":"AppIcon-20x20@2x.png"}\n{"filename":"AppIcon-29x29@2x-1.png"}\n',
+      "docs/patches.json": '{"a-package@1.2.3": "patches/@scope__a-package@1.2.3.patch"}\n',
     },
-    passesBecause: "reserved documentation domains and asset scale suffixes are not personal addresses",
+    passesBecause: "reserved documentation domains, asset scale suffixes and patch file names are not personal addresses",
   },
   {
     rule: "hardcoded-port",

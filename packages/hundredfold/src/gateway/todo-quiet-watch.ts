@@ -25,7 +25,7 @@ export function startTodoQuietWatch(context: ApiContext): () => void {
   return startQuietWatch({
     isEmployee: (name) => orgRegistry(context.getConfig()).has(name),
     isSystemEmployee: isSystemEmployeeName,
-    redispatch: (todoId, reason) => redispatchTodo(todoId, context, reason),
+    redispatch: (todoId, reason, noteBehind) => redispatchTodo(todoId, context, reason, noteBehind),
     windows: () => quietWindows(loadConfig().gateway.todoQuietWatch),
   });
 }

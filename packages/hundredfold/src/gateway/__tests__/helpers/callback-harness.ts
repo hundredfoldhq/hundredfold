@@ -131,7 +131,7 @@ export function createChild(parentId: string, suffix: string, extra: Partial<Cre
     parentSessionId: parentId,
     prompt: "complete delegated work",
     ...extra,
-  });
+  } as CreateSessionInput);
 }
 
 /** Runs a child's attempt through to a succeeded terminal state. */

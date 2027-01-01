@@ -101,7 +101,7 @@ describe.each(PLACES)("%s", (_place, make) => {
     const todo = await make((await outsider()).id);
     const woke = wakeRootOnTodo(context, {
       workItemId: todo, role: "execute", actor: "operator", title: "answer", sourceAttempt: `test:${todo}`,
-      deliveryKind: "decision-answer", message: "answered", displayMessage: "answered", by: { kind: "board" },
+      deliveryKind: "decision-answer", message: "answered", displayMessage: "answered", by: { kind: "board" }, from: null,
     });
     expect(woke.ok).toBe(true);
     if (woke.ok) expect(getSession(woke.session.id)).toMatchObject({ employee: null, workItemId: todo, workItemRole: "consult" });

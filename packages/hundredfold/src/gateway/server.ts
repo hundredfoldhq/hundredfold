@@ -1,3 +1,4 @@
+import { sweepNoteFiles } from "../notes/human/files.js";
 import { resumeHoldChecks, startHoldCheck } from "../sessions/held/check/start.js";
 import { setHoldCheckStarter } from "../sessions/held/turn-gate.js";
 import http from "node:http";
@@ -122,6 +123,9 @@ import { shutdownTts } from "../tts/tts-stream.js";
 import { startWsHeartbeat, trackHeartbeat } from "./ws-heartbeat.js";
 import { ensureFilesDir, cleanupOldUploads } from "./files.js";
 import { setDictationConfig } from "../voice/dictation.js";
+import { noticeFileTexts } from "../notes/human/notice.js";
+import { tellNoteChanged } from "../notes/human/events.js";
+import { dropUnfinishedCopies, purgeExpiredNotes } from "../notes/human/purge.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
@@ -1020,6 +1024,24 @@ export async function startGateway(
     backgroundActivity,
     gatewayAuthToken,
   };
+  // People's notes: one deleted for 30 days is purged (notes/human/purge.ts). Of their files (notes/human/files.ts), an
+  // upload that never got into a note goes after a day, as a purged note's do.
+  const sweepNotes = (): void => {
+    try {
+      const db = initDb();
+      for (const { id, had } of purgeExpiredNotes({ db, home: HUNDREDFOLD_HOME, notes: apiContext.humanNotes })) {
+        tellNoteChanged(emit, id, "purged", had);
+      }
+      sweepNoteFiles(db, HUNDREDFOLD_HOME);
+    } catch (error) {
+      logger.warn(`Could not clear out people's notes: ${String(error)}`);
+    }
+  };
+  // Nothing can be asked of the gateway yet, so no copy of a note is being made now.
+  dropUnfinishedCopies(initDb(), HUNDREDFOLD_HOME);
+  sweepNotes();
+  const noteSweepTimer = setInterval(sweepNotes, 60 * 60 * 1000);
+  noteSweepTimer.unref();
   // The board walk: below apiContext because a start goes through the same
   // Dispatcher spawn the dispatch route uses, which reads it. Seeding first
   // gives a fresh install its rules file and its cron job, and retires an old
@@ -1078,6 +1100,7 @@ export async function startGateway(
     try {
       const previousConfig = currentConfig;
       currentConfig = loadConfig();
+      noticeFileTexts({ hooks: currentConfig.hooks });
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       followWorkGrantsSwitch(previousConfig, currentConfig);
       void apiContext.workGrants?.configChanged();
@@ -1154,6 +1177,7 @@ export async function startGateway(
 
   removeRetiredExperimentCheckInJobs();
   const cronJobs = loadJobs();
+  noticeFileTexts({ jobs: cronJobs, hooks: currentConfig.hooks });
   startScheduler(cronJobs, { sessionManager, getConfig: () => currentConfig, connectors: connectorMap, emit });
   logger.info(`Loaded ${cronJobs.length} cron job(s)`);
 
@@ -1493,6 +1517,7 @@ export async function startGateway(
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
     registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    clearInterval(noteSweepTimer);
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks(); apiContext.workGrants?.stop();
 
     // Stop caffeinate
@@ -1574,6 +1599,9 @@ export async function startGateway(
     await stopWatchers();
 
     await stopAppRuntime();
+
+    // What was typed in a note and not written yet is written.
+    await apiContext.humanNotes?.close();
 
     // Stop the WS heartbeat sweep before tearing down the WS servers.
     stopWsHeartbeat();

@@ -15,7 +15,7 @@ import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
 import { titlesOf } from "../titles.js";
 import { ownerSettings } from "./config.js";
-import { earlierReasons } from "./earlier-words.js";
+import { earlierReasons, nothingTold } from "./earlier-words.js";
 import { recordRunTodos } from "./store.js";
 
 /**
@@ -132,7 +132,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   // An earlier one is named by its Todo alone: a repeat, or a day of one still to come, is left out, as one the owner may not read is.
   const reads = (id: string) => isTodoId(id) && visibility.canReadTodo(id);
   const orders = ordersOf(snapshot, readable, reads);
-  const told = new Set<string>();
+  const told = nothingTold();
   const reasonOf = earlierReasons(db, visibility, { runId, sessionId }, told);
   const context = {
     runId,
@@ -162,5 +162,5 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   recordMarks(db, sessionId, privateBoardsCarried(db, { todos: [...readableIds, ...earlier], eventsOf: calendarsNamedIn(db, context) }));
   // What it writes may name any Todo it was just given: a later run's owner has to be able to read them all.
   recordRunTodos(db, runId, [...todosIn([...context.todos, ...context.blocks, ...Object.values(context.proposal).flat()]), ...earlier]);
-  return { ...routeNotice(db, { boards: told }, sessionId), ...context };
+  return { ...routeNotice(db, told, sessionId), ...context };
 }

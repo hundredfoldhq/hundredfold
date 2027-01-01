@@ -1,3 +1,4 @@
+import { noticeFileTexts } from "../notes/human/notice.js";
 import type { GatewayEmit } from "@hundredfold/gateway-events";
 import { appRuntime } from "../apps/runtime.js";
 import { loadJobs } from "../cron/jobs.js";
@@ -38,6 +39,7 @@ export function gatewayWatchCallbacks({ reloadConfig, reloadOrg, emit }: WatchDe
     },
     onCronReload: () => {
       const updatedJobs = loadJobs();
+      noticeFileTexts({ jobs: updatedJobs });
       const { scheduled, skipped } = reloadScheduler(updatedJobs);
       logger.info(`Cron jobs reloaded (${scheduled} scheduled${skipped > 0 ? `, ${skipped} invalid skipped` : ""})`);
       emit("cron:reloaded", {});

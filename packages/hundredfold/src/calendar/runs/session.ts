@@ -6,7 +6,7 @@ import path from "node:path";
 import type { ApiContext } from "../../gateway/api.js";
 import { spawnSession, type SpawnSessionInput, type SpawnSessionOutcome } from "../../gateway/spawn-session.js";
 import { ownerSlots } from "../google/boards.js";
-import { NOBODY_BEHIND } from "../privacy/session-people.js";
+import { asNoteBehind, NOBODY_BEHIND } from "../privacy/session-people.js";
 import { SKILLS_DIR, TEMPLATE_DIR } from "../../shared/paths.js";
 import { RUN_SESSION_KEY_PREFIX } from "./confine.js";
 import type { Runner } from "./gates.js";
@@ -65,6 +65,8 @@ export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessio
     ...(runner.effort ? { effortLevel: runner.effort } : {}),
     // The gateway starts it by itself, for the owner's own settings.
     behind: NOBODY_BEHIND,
+    // For notes, the run works from the owner's own settings and rules.
+    noteBehind: asNoteBehind([owner]),
     // Which reaches the owner's own employees, and no other person's, as it starts (call C86).
     starter: runStarter(owner),
     // It acts for the calendar's owner and nobody else (FR-073).

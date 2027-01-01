@@ -1,15 +1,16 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readRun, runWordsReader } from "../runs/store.js";
-import { privateBoardsCarried } from "./detect.js";
-import { recordMarks } from "./marks.js";
+import { notesCarried, privateBoardsCarried } from "./detect.js";
+import { recordMarks, recordNoteMarks } from "./marks.js";
 import type { Visibility } from "./readable.js";
 import { noteHeard } from "./words.js";
 
 /**
  * Who may have a scheduler run's words (FR-073, FR-078). They can name any Todo that run was shown, and any that the
  * runs whose words it was itself given were shown, and so on back. A reader gets them only where they may read, asked
- * now, every one of those, and every private board the run's session carries. A session given them is marked with all
- * of those boards, as they are now: one may have been made private, or a Todo moved to it, since the run.
+ * now, every one of those, every private board the run's session carries and every note it is marked with
+ * (specs/025-notes-canvas, FR-032). A session given them is marked with all of those boards, as they are now: one may
+ * have been made private, or a Todo moved to it, since the run. It takes the run session's note marks too.
  */
 
 /** Each id is asked about once. */
@@ -54,25 +55,32 @@ export function readsAllNamedBy(db: DatabaseType, visibility: Visibility, named:
   });
 }
 
-const sessionBoards = (db: DatabaseType, sessionId: string | null | undefined): string[] =>
-  privateBoardsCarried(db, { sessions: sessionId ? [{ id: sessionId }] : [] });
+/** The private boards a run's session carries and the notes it is marked with. */
+function sessionCarries(db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined): { boards: string[]; notes: string[] } {
+  const carried = { sessions: sessionId ? [{ id: sessionId }] : [] };
+  return { boards: privateBoardsCarried(db, carried), notes: visibility.noteMarked ? notesCarried(db, carried) : [] };
+}
 
-/** Whether the reader is on every private board a run's session carries. Nothing is marked by asking. */
-export const readsSessionBoards = (db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined): boolean =>
-  sessionBoards(db, sessionId).every((board) => visibility.canReadBoard(board));
+const readsAllOf = (visibility: Visibility, { boards, notes }: { boards: string[]; notes: string[] }): boolean =>
+  boards.every((board) => visibility.canReadBoard(board)) && notes.every((note) => visibility.canReadNote(note));
+
+/** Whether the reader may read everything a run's session carries. Nothing is marked by asking. */
+export const readsRunSession = (db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined): boolean =>
+  readsAllOf(visibility, sessionCarries(db, visibility, sessionId));
 
 /**
- * The private boards a run's session carries: its words go to whoever is on every one of them. A session given them is
- * marked with those (FR-078), and `heard` collects the run's session for the reply's notice (FR-077). What the words
- * can name is marked by `runHearer`, not here.
+ * A run's words go to whoever may read everything its session carries. A session given them is marked with that
+ * (FR-078), and `heard` collects the run's session for the reply's notice (FR-077). What the words can name is marked by
+ * `runHearer`, not here.
  */
 export function hearRunSession(
   db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined, heard: Set<string>,
 ): boolean {
-  const boards = sessionBoards(db, sessionId);
-  if (!boards.every((board) => visibility.canReadBoard(board))) return false;
+  const carried = sessionCarries(db, visibility, sessionId);
+  if (!readsAllOf(visibility, carried)) return false;
   if (sessionId && visibility.reader.kind === "session") {
-    recordMarks(db, visibility.reader.sessionId, boards);
+    recordMarks(db, visibility.reader.sessionId, carried.boards);
+    recordNoteMarks(db, visibility.reader.sessionId, carried.notes);
     heard.add(sessionId);
   }
   return true;
@@ -91,10 +99,10 @@ export function runHearer(db: DatabaseType, visibility: Visibility, heard: Set<s
   // `named` only grows, so there is nothing new to mark while it is the size it was last marked at.
   let marked = 0;
   return memo((runId) => {
-    if (!visibility.active) return true;
+    if (!visibility.anyMarked) return true;
     const sessionId = readRun(db, runId)?.sessionId;
-    // The session's boards are asked first, so that `named` holds only the Todos of words that are given.
-    if (!readsSessionBoards(db, visibility, sessionId) || !readsAll(runId)) return false;
+    // The session is asked about first, so that `named` holds only the Todos of words that are given.
+    if (!readsRunSession(db, visibility, sessionId) || !readsAll(runId)) return false;
     hearRunSession(db, visibility, sessionId, heard);
     if (visibility.reader.kind === "session" && named.size > marked) {
       marked = named.size;

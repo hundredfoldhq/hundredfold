@@ -23,6 +23,7 @@ import { parseViewTabId, viewTabId, viewTabTitle, type ViewTabRef } from '@/rout
 import { APP_PAGES, appPage, appTabId, parseAppTabId, type AppTabRef } from './app-tabs'
 import { customAppTabId, customAppTabPath, matchCustomAppPath, parseCustomAppTabId, type CustomAppTabRef, type CustomAppTabState } from '@/apps/app-tabs'
 import { appRow } from '@/apps/directory'
+import { noteAt, noteHref, noteLook, noteTabId, parseNoteTabId, type NoteRef } from '@/routes/notes/note-address'
 
 /**
  * The tab-kind registry: every kind of tab the layout holds, as one record each (plan D5, data-model
@@ -54,6 +55,7 @@ export const NO_TAB_CONTEXT: TabContext = { session: () => undefined }
 export type TabIconName =
   | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent'
   | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'work' | 'hooks' | 'logs' | 'skills' | 'custom-app'
+  | 'note-page' | 'note-canvas' | 'note-markdown'
 
 export interface TabLocation {
   pathname: string
@@ -77,7 +79,7 @@ export interface TabKindDef<Ref, State = unknown> {
   minWidth?: number
 }
 
-export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent' | 'app' | 'apps'
+export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent' | 'app' | 'apps' | 'note'
 
 export const DEFAULT_TAB_MIN_WIDTH = 360
 
@@ -284,10 +286,27 @@ const appsKind: TabKindDef<CustomAppTabRef, CustomAppTabState> = {
   icon: () => 'custom-app',
 }
 
+/** A note of its own: an agent's, or a person's. Its title and whether it has a canvas come from the notes lists
+ *  (routes/notes/use-note-names.ts), which the strips read; here a lost or unlisted note is just "Note". */
+const noteKind: TabKindDef<NoteRef> = {
+  kind: 'note',
+  prefixes: ['note:'],
+  parse: parseNoteTabId,
+  idOf: noteTabId,
+  singleton: true,
+  matchPath: ({ pathname }) => {
+    const ref = noteAt(pathname)
+    return ref ? { ref } : null
+  },
+  toPath: noteHref,
+  title: () => 'Note',
+  icon: (ref) => `note-${noteLook(ref)}`,
+}
+
 /** Every kind, the session kind last: it owns every id the others do not. */
 // The defs differ in Ref and State; the registry's callers go through the helpers below, which keep a
 // kind's ref with its own def, so the list is typed loosely.
-export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, boardKind, todoKind, todosKind, calendarKind, subagentKind, appKind, appsKind, sessionKind]
+export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, boardKind, todoKind, todosKind, calendarKind, subagentKind, noteKind, appKind, appsKind, sessionKind]
 
 function ownerOf(tabId: string): TabKindDef<any, any> | null {
   const prefix = PREFIX_PATTERN.exec(tabId)?.[0]

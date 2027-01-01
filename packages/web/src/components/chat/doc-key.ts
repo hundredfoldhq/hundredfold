@@ -10,7 +10,7 @@ export function docKey(doc: DocTabRef): string {
   if (doc.kind === 'board') return boardViewOf(doc.tabId)
   if (doc.kind === 'todo-board') return `todo-board:${doc.todoId}`
   if (doc.kind === 'view') return `view:${doc.view.url}`
-  if (doc.kind === 'app') return doc.tabId
+  if (doc.kind === 'app' || doc.kind === 'note') return doc.tabId
   if (doc.kind === 'subagent') return `subagent:${doc.subagent.sessionId}:${doc.subagent.agentId}`
   return `file:${doc.file.sessionId}:${doc.file.path}`
 }

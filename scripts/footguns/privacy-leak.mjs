@@ -39,6 +39,10 @@ const EMAIL = /\b[A-Za-z0-9._%+-]*[A-Za-z][A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[
 // mobile projects contain many of them.
 const ASSET_SCALE_SUFFIX = /@\d+x(?:-\d+)?\.(?:gif|jpe?g|png|svg|webp)$/i
 
+// pnpm names a patch file after the package and version it patches, so its
+// name ends `@1.2.3.patch`, which reads as an address on a `.patch` domain.
+const PATCH_FILE_SUFFIX = /@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.patch$/
+
 export function findLeaks(text, relPath, privateTerms) {
   const readsAddresses = !GENERATED_LOCKFILE.test(relPath)
   const found = []
@@ -48,7 +52,8 @@ export function findLeaks(text, relPath, privateTerms) {
     const leaks =
       readsAddresses &&
       [...line.matchAll(EMAIL)].some(
-        (match) => !ASSET_SCALE_SUFFIX.test(match[0]) && !isIllustrativeDomain(match[1]),
+        (match) =>
+          !ASSET_SCALE_SUFFIX.test(match[0]) && !PATCH_FILE_SUFFIX.test(match[0]) && !isIllustrativeDomain(match[1]),
       )
     const lower = line.toLowerCase()
     if (leaks || privateTerms.some((term) => lower.includes(term))) found.push(index + 1)

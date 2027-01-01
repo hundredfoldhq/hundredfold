@@ -1,5 +1,5 @@
 import type { ServerResponse } from "node:http";
-import { PRIVATE_NOTICE_HEADER, PRIVATE_NOTICE_KEY, privateNotice, ROUTE_BOARDS } from "../calendar/privacy/notice.js";
+import { PRIVATE_NOTICE_HEADER, PRIVATE_NOTICE_KEY, privateNotice, ROUTE_BOARDS, ROUTE_SESSIONS } from "../calendar/privacy/notice.js";
 import { calendarsNamedIn, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
@@ -43,10 +43,10 @@ function sessionsNamed(ids: Set<string>): Array<{ id: string; workItemId: string
 function noticeFor(data: unknown, pathIds: PathIds, withSessions: boolean, viewer: string | undefined): string | undefined {
   const carried: Carried = { todos: new Set(pathIds.todo ? [pathIds.todo] : []), sessions: new Set(pathIds.session ? [pathIds.session] : []) };
   collect(data, carried, "");
-  const boards = [...seriesBoardsIn(initDb(), data), ...projectBoardsIn(initDb(), data), ...(data as { [ROUTE_BOARDS]?: string[] })[ROUTE_BOARDS] ?? []];
-  return privateNotice(initDb(), {
-    todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards, sessions: withSessions ? sessionsNamed(carried.sessions) : [],
-  }, viewer);
+  const route = data as { [ROUTE_BOARDS]?: string[]; [ROUTE_SESSIONS]?: Array<{ id?: string }> };
+  const boards = [...seriesBoardsIn(initDb(), data), ...projectBoardsIn(initDb(), data), ...route[ROUTE_BOARDS] ?? []];
+  const sessions = [...(withSessions ? sessionsNamed(carried.sessions) : []), ...route[ROUTE_SESSIONS] ?? []];
+  return privateNotice(initDb(), { todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards, sessions }, viewer);
 }
 
 interface PathIds {

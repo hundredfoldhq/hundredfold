@@ -213,6 +213,6 @@ describe("a repeat's orders in its editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add another time" }))
     await screen.findByRole("dialog", { name: "New repeating Todo" })
     save()
-    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledWith(undefined, expect.objectContaining({ orders: [{ do: "set", earlier: "ser_warm", kind: "after" }] })))
+    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledWith(undefined, expect.objectContaining({ orders: [{ do: "set", earlier: "ser_warm", kind: "after" }] }), "ser_practice"))
   })
 })

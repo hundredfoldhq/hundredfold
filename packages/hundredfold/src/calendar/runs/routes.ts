@@ -241,7 +241,7 @@ const hasOwnWords = ({ status }: CalendarRun): boolean => status === "applied" |
  * anything they may not read, so are they.
  */
 export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>, hear: HearRun): CalendarRun & Withheld {
-  if (!visibility.active) return run;
+  if (!visibility.anyMarked) return run;
   const readable = (todoId: string) => visibility.canReadTodo(todoId);
   const changes = run.changes.filter((change) => readable(change.todoId));
   const rejected = run.rejected.filter((item) => readable(item.change.todoId));
@@ -251,10 +251,10 @@ export function runView(visibility: Visibility, run: CalendarRun, heard: Set<str
     || !(hasOwnWords(run) ? hear(run.id) : hearRunSession(initDb(), visibility, run.sessionId, heard));
   if (!narrowed) {
     // What a block said before this run may be an earlier run's words, which this run's record does not vouch for.
-    // Someone off a board is not given it, nor is a session, whose hidden boards are every private one. Anyone else
-    // gets an earlier run's only as they would get them from that run.
-    const offABoard = visibility.hiddenBoards().length > 0;
-    const before = <T>(image: T): T => (offABoard ? unworded(image) : vouched(image, hear));
+    // Someone off a board, or kept from a note, is not given it, nor is a session, whose hidden ones are every one.
+    // Anyone else gets an earlier run's only as they would get them from that run.
+    const unvouched = visibility.hiddenBoards().length > 0 || visibility.hiddenNotes().length > 0;
+    const before = <T>(image: T): T => (unvouched ? unworded(image) : vouched(image, hear));
     return { ...run, atRisk, changes: run.changes.map((change) => ({ ...change, before: before(change.before) })) };
   }
   return {

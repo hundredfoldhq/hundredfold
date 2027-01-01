@@ -30,6 +30,7 @@ import { readImageDimensions } from "./image-dimensions.js";
 import { buildMessageMedia } from "./message-media.js";
 import { recordReply } from "../sessions/message-events.js";
 import { TOOL_IMAGE_MIMES } from "../shared/tool-images.js";
+import { handOnNoteMarks } from "./private-mark-recorder.js";
 
 export { expandPath, type FileReadAssessment, type LocalFileIngestion };
 
@@ -131,7 +132,11 @@ function isInlineImageMime(mime: string): boolean {
   return (TOOL_IMAGE_MIMES as readonly string[]).includes(mime.toLowerCase());
 }
 
-class FileRequestError extends Error {}
+class FileRequestError extends Error {
+  constructor(message: string, readonly status: 400 | 404 = 400) {
+    super(message);
+  }
+}
 
 function rejectUnidentifiedToolCaller(req: HttpRequest, res: ServerResponse): boolean {
   if (!req.headers[TOOL_CALL_HEADER] && !req.headers[CALLER_SESSION_HEADER]) return false;
@@ -649,10 +654,13 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   // Always sanitize the filename — it ends up as a path segment on disk and in headers.
   const safeName = sanitizeUploadFilename(result.filename);
   const customPath = resolveCustomUploadPath(result.customPath);
-  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || result.access?.canReadPath(customPath) === false)) {
+  // A chat that has read a note names no path of its own: its file is kept only where a chat closes it.
+  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || result.access?.storesNoteWords || result.access?.canReadPath(customPath) === false)) {
     throw new FileRequestError("custom upload paths are disabled or outside managed storage");
   }
 
+  // Who may read it is written before a byte of it is.
+  if (result.access?.storing(result.id, result.sessionId || null) === false) throw new FileRequestError("Not found", 404);
   // Session-scoped uploads land in date-bucketed dirs; everything else stays in FILES_DIR/<id>/.
   const sessionScoped = !!result.sessionId;
   const storageDir = sessionScoped
@@ -891,7 +899,7 @@ async function handleMultipartUpload(req: HttpRequest, res: ServerResponse, cont
         json(res, meta, 201);
       } catch (err) {
         if (err instanceof FileRequestError) {
-          badRequest(res, err.message);
+          json(res, { error: err.message }, err.status);
           resolve();
           return;
         }
@@ -967,7 +975,7 @@ async function handleJsonUpload(req: HttpRequest, res: ServerResponse, context: 
     json(res, meta, 201);
   } catch (err) {
     if (err instanceof FileRequestError) {
-      return badRequest(res, err.message);
+      return json(res, { error: err.message }, err.status);
     }
     serverError(res, err instanceof Error ? err.message : "Upload failed");
   }
@@ -1029,6 +1037,7 @@ async function finalizeAttachment(
   caption: string,
   context: ApiContext,
 ): Promise<void> {
+  handOnNoteMarks(res);
   const meta = await saveFile({
     id: crypto.randomUUID(),
     filename,

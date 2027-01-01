@@ -1,4 +1,6 @@
-import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
+import { NOBODY_BEHIND, NOTE_NOBODY, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { NOBODY_WRITERS, todoWritersNow, UNRECORDED_WRITERS, writersQuoting } from "../notes/human/authors.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { Session, SessionDeliveryPayload } from "../shared/types.js";
@@ -54,7 +56,7 @@ export interface QuietWatchDeps {
   /** Whether `name` is a gateway system employee (the Todo Dispatcher). */
   isSystemEmployee?(name: string): boolean;
   /** Restart a parent's work through the Todo Dispatcher. */
-  redispatch(parentId: string, reason: string): AvailabilityRearmResult;
+  redispatch(parentId: string, reason: string, noteBehind: NoteBehind): AvailabilityRearmResult;
   /** The windows to use now, or null when the watch is turned off. */
   windows?: () => QuietWindows | null;
   now?: () => number;
@@ -131,6 +133,8 @@ function claim(target: Session, quiet: QuietTodo, step: "nudge" | "escalation", 
     deliveryKind: `todo-quiet-${step}`,
     // The gateway's own words about a Todo, said to its owner.
     behind: NOBODY_BEHIND,
+    // The Todo it names is its source, whose writers go with it.
+    noteBehind: NOTE_NOBODY,
     payload,
   });
   if (isTodoDetachedRefusal(delivery)) return { refused: true };
@@ -271,6 +275,8 @@ function commentOnTodo(quiet: QuietTodo, input: QuietEscalationInput): void {
       workItemId: quiet.item.id,
       author: QUIET_WATCH_ACTOR,
       authorKind: "system",
+      // It quotes the Todo's title.
+      writers: todoWritersNow(initDb(), quiet.item.id),
       body: `${quietEscalationPayload(input).message.replace(/^\[Gateway\] /, "")}\n\nNobody above this Todo could be messaged, so nobody was told.`,
       idempotencyKey: `quiet-escalation:${quiet.item.id}:${quiet.stint}`,
     });
@@ -284,9 +290,13 @@ function commentOnTodo(quiet: QuietTodo, input: QuietEscalationInput): void {
  *  escalation is left on the parent where whoever resumes it reads it. */
 function redispatchParent(parent: WorkItem, quiet: QuietTodo, input: QuietEscalationInput, deps: QuietWatchDeps): void {
   let why: string | undefined;
+  let gatewayWords = false;
   try {
-    const result = deps.redispatch(parent.id, quietEscalationReason(input));
-    if ("unavailable" in result && result.unavailable !== DISPATCHER_ALREADY_RUNNING) why = result.unavailable;
+    const result = deps.redispatch(parent.id, quietEscalationReason(input), noteBehindTodos(initDb(), [quiet.item.id]));
+    if ("unavailable" in result && result.unavailable !== DISPATCHER_ALREADY_RUNNING) {
+      why = result.unavailable;
+      gatewayWords = result.gatewayWords === true;
+    }
   } catch (error) {
     why = error instanceof Error ? error.message : String(error);
   }
@@ -297,6 +307,8 @@ function redispatchParent(parent: WorkItem, quiet: QuietTodo, input: QuietEscala
       workItemId: parent.id,
       author: QUIET_WATCH_ACTOR,
       authorKind: "system",
+      // It quotes the child's title, and the reason nothing started, which may be an error's words.
+      writers: writersQuoting(todoWritersNow(initDb(), quiet.item.id), gatewayWords ? NOBODY_WRITERS : UNRECORDED_WRITERS),
       body: `${quietEscalationReason(input)}\n\nNothing could be started for this Todo (${why}), so nobody was told.`,
       idempotencyKey: `quiet-escalation:${quiet.item.id}:${quiet.stint}:parent`,
     });
@@ -316,6 +328,7 @@ function holdFinished(quiet: QuietTodo, now: number): void {
       workItemId: quiet.item.id,
       author: QUIET_WATCH_ACTOR,
       authorKind: "system",
+      writers: NOBODY_WRITERS,
       body: `Quiet for ${minutesSince(quiet.quietSince, now)} after the gateway nudged its session, which then ran a turn. `
         + "Automatic start is off for this Todo, so it is held as finished and following its parent's lifecycle, "
         + "and nobody was told. If it is stalled, nudge or reassign it, or comment why, tagging the person it waits on, and move it to `blocked`.",

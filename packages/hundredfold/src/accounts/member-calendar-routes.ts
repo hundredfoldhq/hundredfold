@@ -12,6 +12,7 @@ import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
 import { calendarOn } from "../shared/calendar-config.js";
+import { notesOn } from "../shared/notes-config.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -60,6 +61,7 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     // The gateway hands members its whole configuration; their router only declares the part it reads itself.
     getConfig: () => ctx.deps.getConfig() as HundredfoldConfig,
     caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
+    writers: () => [identity],
     visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
     mayClose: (todoId) => writable(ctx, todoId),
@@ -229,9 +231,10 @@ async function maySeries(ctx: MemberRouteContext): Promise<boolean> {
 const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
   (await mayRecordProgress(ctx)) && mayUndo(ctx) && (await maySeries(ctx));
 
-/** The one switch a member's pages ask about; notes and chat are not theirs. */
+/** The switches a member's pages ask about. Notes are their own: agents' notes are not theirs, and nor is chat. */
 function features(ctx: MemberRouteContext): void {
-  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()) });
+  const config = ctx.deps.getConfig();
+  json(ctx.res, { notesEnabled: notesOn(config), calendarEnabled: calendarOn(config) });
 }
 
 export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {

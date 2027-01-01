@@ -47,12 +47,12 @@ describe("redispatchTodo", () => {
 
     const result = redispatchTodo(item.id, context, REASON);
 
-    expect(result).toEqual({ unavailable: expect.stringContaining(status) });
+    expect(result).toEqual({ unavailable: expect.stringContaining(status), gatewayWords: true });
     expect(startTodoDispatcher).not.toHaveBeenCalled();
   });
 
   it("reports a Todo that no longer exists as unavailable", () => {
-    expect(redispatchTodo("TST-9999", context, REASON)).toEqual({ unavailable: expect.any(String) });
+    expect(redispatchTodo("TST-9999", context, REASON)).toEqual({ unavailable: expect.any(String), gatewayWords: true });
     expect(startTodoDispatcher).not.toHaveBeenCalled();
   });
 
@@ -78,7 +78,7 @@ describe("redispatchTodo", () => {
   it("refuses a backlog Todo that has an assignee, since a sweep restarts stalled work and not queued work", () => {
     const item = store.createWorkItem({ title: "queued work", status: "backlog", assignee: "platform-worker" });
 
-    expect(redispatchTodo(item.id, context, REASON)).toEqual({ unavailable: expect.stringContaining("backlog") });
+    expect(redispatchTodo(item.id, context, REASON)).toEqual({ unavailable: expect.stringContaining("backlog"), gatewayWords: true });
     expect(startTodoDispatcher).not.toHaveBeenCalled();
   });
 
@@ -96,6 +96,13 @@ describe("redispatchTodo", () => {
     startTodoDispatcher.mockReturnValue({ ok: false, status: 409, body: { error: "no engine is available" } });
 
     expect(redispatchTodo(item.id, context, REASON)).toEqual({ unavailable: "no engine is available" });
+  });
+
+  it("keeps the Dispatcher's word that a refusal is the gateway's own", () => {
+    const item = store.createWorkItem({ title: "claim refused", status: "executing", assignee: "platform-worker" });
+    startTodoDispatcher.mockReturnValue({ ok: false, status: 409, body: { error: "it is claimed" }, gatewayWords: true });
+
+    expect(redispatchTodo(item.id, context, REASON)).toEqual({ unavailable: "it is claimed", gatewayWords: true });
   });
 });
 

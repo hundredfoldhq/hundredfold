@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { assertWritableTodo, NotMemberEditableError, NotVisibleError, RoleRefusedError, ROLE_REFUSAL } from "../accounts/member-access.js";
+import { asNoteBehind } from "../calendar/privacy/session-people.js";
 import type { StartTodoDispatcherOptions, StartTodoDispatcherResult } from "./todo-dispatch.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE } from "./todo-dispatch.js";
 import { initDb } from "../shared/db.js";
@@ -67,7 +68,7 @@ export function ownEmployeeRefusal(db: DatabaseType, config: HundredfoldConfig, 
 export const memberStart = (context: ApiContext): MemberStart => (item, opts) => {
   const refused = memberStartRefusal(initDb(), opts.userId, item);
   if (refused) return { ok: false, status: refused.status, body: refused.body };
-  return startPuttingInProgress(item, context, { ...opts, behind: [memberIdentity(opts.userId)] });
+  return startPuttingInProgress(item, context, { ...opts, behind: [memberIdentity(opts.userId)], noteBehind: asNoteBehind([memberIdentity(opts.userId)]) });
 };
 
 /**

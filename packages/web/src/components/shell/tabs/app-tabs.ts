@@ -1,4 +1,5 @@
 import type { TabIconName } from './registry'
+import { noteAt } from '@/routes/notes/note-address'
 
 /**
  * The app kinds: every rail destination that is a page rather than a chat or a console (plan D5, D9). Each is a
@@ -64,14 +65,16 @@ const notesPage: AppPage = {
   id: 'notes',
   title: 'Notes',
   icon: 'notes',
-  // A note or folder deep link keeps the rest of the path (/notes/f/<folder>, /notes/n/<rel>).
+  // A list's link keeps the rest of the path (/notes/all, /notes/f/<folder>). A note's own address is its tab's
+  // (the note kind), so one stored here from before notes had tabs reads as the list.
   matchPath: (pathname) => {
     if (pathname === '/notes') return { state: {} }
+    if (noteAt(pathname)) return null
     return pathname.startsWith('/notes/') && pathname.length > '/notes/'.length ? { state: { path: pathname.slice('/notes/'.length) } } : null
   },
   toPath: (state) => {
     const path = stringOf(state, 'path')
-    return path ? `/notes/${path}` : '/notes'
+    return path && !noteAt(`/notes/${path}`) ? `/notes/${path}` : '/notes'
   },
 }
 

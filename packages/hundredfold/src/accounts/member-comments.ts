@@ -16,7 +16,7 @@ import { NotVisibleError, assertCommenter, grantedTodo, requireCommenter, type G
 import type { MemberRouteContext } from "./member-context.js";
 import { readObject } from "./member-input.js";
 import { memberAttachment, memberComment, viewerOf } from "./member-serialise.js";
-import { actorOf, announce, answerWriteError } from "./member-writes.js";
+import { actorOf, announce, answerWriteError, writersOfMember } from "./member-writes.js";
 
 const COMMENT_ID = /^wic_[0-9a-f]{12}$/;
 
@@ -83,7 +83,7 @@ export async function addTodoComment(ctx: MemberRouteContext): Promise<void> {
   if (refused) return json(ctx.res, { error: `You cannot tag ~${refused}: board members cannot message that session.`, code: "session_tag_refused" }, 403);
   try {
     const comment = inGrantedTransaction(ctx, granted.item.id, () =>
-      addComment({ workItemId: granted.item.id, body: text, author: actorOf(ctx), authorKind: "system", parentCommentId }));
+      addComment({ workItemId: granted.item.id, body: text, author: actorOf(ctx), authorKind: "system", parentCommentId, writers: writersOfMember(ctx) }));
     announce(ctx, granted.item.id, "commented");
     json(ctx.res, { comment: memberComment(comment, viewerOf(ctx)) }, 201);
   } catch (err) {
@@ -108,7 +108,7 @@ export async function editTodoComment(ctx: MemberRouteContext): Promise<void> {
   if (text === undefined || !commentOnTodo(ctx, granted.item.id)) return;
   try {
     const comment = inGrantedTransaction(ctx, granted.item.id, () =>
-      editComment(ctx.params.cid!, text, { author: actorOf(ctx), authorKind: "system", operator: false }));
+      editComment(ctx.params.cid!, text, { author: actorOf(ctx), authorKind: "system", operator: false }, writersOfMember(ctx)));
     announce(ctx, granted.item.id, "comment-edited");
     json(ctx.res, { comment: memberComment(comment, viewerOf(ctx)) });
   } catch (err) {

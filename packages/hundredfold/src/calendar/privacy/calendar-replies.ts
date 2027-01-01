@@ -69,7 +69,7 @@ export interface Withheld { reasonWithheld?: true }
 export function blockReason(
   db: DatabaseType, visibility: Visibility, blockId: string, reason: string, hear: HearRun,
 ): { reason: string } & Withheld {
-  if (!visibility.active || !reason) return { reason };
+  if (!visibility.anyMarked || !reason) return { reason };
   const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
   return runId && !hear(runId) ? { reason: "", reasonWithheld: true } : { reason };
 }
@@ -235,7 +235,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     previews: previewsReply(db, visibility, calendar.previews),
     blocks: ends.blocks, unscheduled: ends.unscheduled, atRisk: endsOfRisk(risks),
   };
-  if (!visibility.active) return view;
+  if (!visibility.anyMarked) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();
   const hear = runHearer(db, visibility, heard);

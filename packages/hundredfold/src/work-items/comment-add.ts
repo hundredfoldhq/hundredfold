@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { recordText } from '../notes/human/authors.js';
 import { initDb } from '../shared/db.js';
 import { recordCommentMeta, withCommentMeta } from './comment-meta.js';
 import { parseTodoId } from './id.js';
@@ -98,6 +99,7 @@ function insertComment(
     `INSERT INTO work_item_comments (id, work_item_id, parent_comment_id, author_kind, author, body, created_at, edited_at, deleted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
   ).run(comment.id, comment.workItemId, comment.parentCommentId, comment.authorKind, comment.author, comment.body, comment.createdAt);
+  recordText(db, { kind: 'comment', ref: comment.id }, null, [comment.body], input.writers);
   recordCommentMeta(db, comment.id, { sessionId: comment.sessionId, repliedToId: comment.repliedToId, userId: input.userId });
   appendWorkItemEvent({
     workItemId: comment.workItemId,

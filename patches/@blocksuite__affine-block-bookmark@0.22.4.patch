@@ -1,0 +1,15 @@
+diff --git a/src/bookmark-block.ts b/src/bookmark-block.ts
+index 171987bb0666b8119f064a255a05c2d081f159b0..816dbdc997cfd2a3b1053915f228558640947660 100644
+--- a/src/bookmark-block.ts
++++ b/src/bookmark-block.ts
+@@ -107,7 +107,9 @@ export class BookmarkBlockComponent extends CaptionedBlockComponent<BookmarkBloc
+   }
+ 
+   open = () => {
+-    window.open(this.link, '_blank');
++    const link = this.link;
++    if (!link) return;
++    window.open(link, '_blank', 'noopener,noreferrer');
+   };
+ 
+   refreshData = () => {

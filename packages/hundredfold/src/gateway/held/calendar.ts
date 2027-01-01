@@ -1,3 +1,4 @@
+import { writersOfSession } from "../../notes/human/authors.js";
 import { calendarRunsOf, turnCalendarJobOn } from "../calendar-runs.js";
 import { calendarServices, emitTodoProjectionEvent } from "../api.js";
 import { handleCalendarApi, type CalendarApiDeps, type TodoWriteRules } from "../../calendar/routes.js";
@@ -44,6 +45,7 @@ function depsOf(held: HeldContext): CalendarApiDeps {
     getConfig: context.getConfig,
     todoWrites: writeRules(held),
     caller: () => ({ kind: "session", calendars: sessionCalendars(db, reader), actor: employee, sessionId: session.id }),
+    writers: () => writersOfSession(db, session.id),
     visibility: () => heldVisibility(db, reader, userId, (department) => held.viewer.holdsBoard(department)),
     refuseDetached: () => false,
     mayClose: () => true,

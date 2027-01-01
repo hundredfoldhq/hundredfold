@@ -1,5 +1,5 @@
 import { behindConnectorAccount, recordRemoteConnectorRequester } from "../../calendar/privacy/requesters.js";
-import { startPeople } from "../../calendar/privacy/session-people.js";
+import { asNoteBehind, BEHIND_UNRECORDED, hasNotePeople, startPeople } from "../../calendar/privacy/session-people.js";
 import { createSession, getSessionBySourceRef } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
@@ -23,7 +23,11 @@ export function ensureRemoteMcpAnchor(email: string, engine: string): Session {
     title: `Remote MCP connector (${email})`,
   });
   // The email behind the connector, however many calls it makes: rows are only added, and the account it names (made later, or not at all) is worked out when asked.
-  startPeople(initDb(), anchor.id, behindConnectorAccount(initDb(), email));
+  const behind = behindConnectorAccount(initDb(), email);
+  // For notes the email starts the list. An anchor from before the list may have been written into by anybody, who counts for
+  // the hour anybody else on this chat does.
+  const unvouched = existing === anchor && !hasNotePeople(initDb(), anchor.id);
+  startPeople(initDb(), anchor.id, behind, asNoteBehind(unvouched ? [...behind, BEHIND_UNRECORDED] : behind));
   recordRemoteConnectorRequester(initDb(), anchor.id, email);
   return anchor;
 }

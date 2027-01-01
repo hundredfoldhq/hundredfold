@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { sessionsCarrying } from "../calendar/privacy/detect.js";
+import { sessionsMarkedNote } from "../calendar/privacy/marks.js";
 import { isOwnEmployeeOf } from "../calendar/privacy/personal-employees.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { runOwner } from "../calendar/privacy/run-sessions.js";
@@ -13,9 +14,10 @@ import type { MemberPrincipal } from "./runtime.js";
 
 /**
  * What a board member may do with a chat (call C95). One chat is theirs to open, write in, stop and archive: a chat with one of their
- * own employees that was held from the start, while they are on every private board it carries, and nothing else. Every other session
- * (a company employee's, an owner's, another member's, a scheduler run's, a chat that was never held, one of theirs that carries a
- * board they are off, and one that does not exist) is the same answer to them: not there.
+ * own employees that was held from the start, while they are on every private board it carries and may read every note it is marked
+ * with (specs/025-notes-canvas, FR-032), and nothing else. Every other session (a company employee's, an owner's, another member's,
+ * a scheduler run's, a chat that was never held, one of theirs that carries a board they are off or a note they may not read, and
+ * one that does not exist) is the same answer to them: not there.
  */
 
 /** Whether a member may send messages to a session. */
@@ -46,9 +48,10 @@ export function ownChatOf(db: DatabaseType, userId: string, sessionId: string): 
   return reads ? held : undefined;
 }
 
-/** The sessions that carry a private board this member is off: their lists leave out the chats among them. */
+/** The sessions that carry a private board this member is off, or a note they may not read: their lists leave out the chats among them. */
 export function chatsClosedTo(db: DatabaseType, userId: string): string[] {
-  return sessionsCarrying(db, new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) })).hiddenBoards());
+  const visibility = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) }));
+  return [...sessionsCarrying(db, visibility.hiddenBoards()), ...sessionsMarkedNote(db, visibility.hiddenNotes())];
 }
 
 /** A chat of this member that takes a message now: still held (not closed by a failed check), and with one of their own employees. */

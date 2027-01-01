@@ -1,0 +1,12 @@
+{
+  "name": "@hundredfold/notes-editor-theme",
+  "version": "0.1.1",
+  "private": true,
+  "license": "MIT",
+  "description": "The notes editor's colours. It stands in for the theme package the editor imports, under the same names.",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./v2": "./v2.ts"
+  }
+}

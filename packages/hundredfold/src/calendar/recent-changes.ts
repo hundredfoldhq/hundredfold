@@ -62,7 +62,7 @@ function runOfReason({ actor, reason, after }: CalendarChange): string | undefin
 }
 
 function reasonFor(visibility: Visibility, change: CalendarChange, hear: HearRun): string | null {
-  if (!visibility.active || !change.reason) return change.reason;
+  if (!visibility.anyMarked || !change.reason) return change.reason;
   const runId = runOfReason(change);
   return !runId || hear(runId) ? change.reason : null;
 }

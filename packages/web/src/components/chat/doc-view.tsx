@@ -22,6 +22,8 @@ const SubBoardTabView = lazy(() => import('@/routes/todos/board/sub-board-tab-vi
 const BoardTabView = lazy(() => import('@/routes/todos/board/board-tab-view'))
 // A page shown as a tab (Settings, Cron, an app's view): its own chunk, and each page's chunk behind it.
 const AppTabView = lazy(() => import('@/components/shell/tabs/app-tab-view'))
+// A note's own tab: the notes' chunk, fetched once one is open.
+const NoteTabView = lazy(() => import('@/routes/notes/note-tab-view'))
 // A custom app's full view: its own chunk, and the app's code behind it is fetched only once the tab is open.
 const AppDocView = lazy(() => import('@/apps/app-doc-view'))
 
@@ -36,6 +38,7 @@ export function DocView({ doc }: { doc: DocTabRef }) {
         <Suspense fallback={<div className="flex-1" />}>
           <BoardDoc doc={doc} />
           {doc.kind === 'calendar' ? <CalendarView /> : null}
+          {doc.kind === 'note' ? <NoteTabView tabId={doc.tabId} note={doc.note} /> : null}
           {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
           {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
           {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
@@ -76,7 +79,7 @@ function BrowserTabLink({ file }: { file: GatewayFileRef }) {
   )
 }
 
-const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', calendar: 'calendar', 'todo-board': 'Todo board', board: 'board', app: 'page' }
+const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', calendar: 'calendar', 'todo-board': 'Todo board', board: 'board', app: 'page', note: 'note' }
 
 /** A document that fails to load or render — a chunk gone stale after a deploy, or a throw in the
  *  view — fails in its own tab, and the chat beside it stays up. */

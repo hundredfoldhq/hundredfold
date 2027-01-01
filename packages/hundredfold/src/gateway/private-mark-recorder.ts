@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
-import { calendarsNamedIn, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
-import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
+import { calendarsNamedIn, notesCarried, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
+import { inheritMarks, inheritNoteMarks, keepLinkMark, recordMarks, recordNoteMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { chatsBehindFile } from "../calendar/privacy/file-access.js";
 import { initDb } from "../shared/db.js";
@@ -16,7 +16,8 @@ import type { CallerIdentity } from "./session-comm-guards.js";
 /**
  * FR-078: what private content a session is handed is recorded against it. One call in `handleApiRequest`, after the
  * gates that hide what the caller may not read: it looks at what the successful answer names (the Todos and sessions in
- * its path and body) and marks the calling session with the private boards among them that it is a member of.
+ * its path and body) and marks the calling session with the private boards among them that it is a member of, and the
+ * notes their sessions are marked with that it may read.
  */
 
 const ID_KEYS = new Set(["id", "todoId", "workItemId", "sessionId", "childSessionId"]);
@@ -79,6 +80,13 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   ];
 }
 
+/** Marks the session with what was named that it may read: the private boards, and the notes of the chats named. */
+function recordNamed(db: DatabaseType, sessionId: string, seen: Visibility, named: Named, body: unknown): void {
+  recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
+  const sessions = [...named.sessions].map((id) => ({ id })); // a deleted chat keeps these as well
+  recordNoteMarks(db, sessionId, notesCarried(db, { sessions }).filter((note) => seen.canReadNote(note)));
+}
+
 /**
  * The session a message set to go out later is for. Its words are written now, with what the caller has read now, and may
  * go out after a connector's marks have lapsed, so the session they are for is marked as they are written.
@@ -100,6 +108,26 @@ function handedTo(route: ParsedRoute, body: unknown): string | undefined {
   return typeof started === "string" ? started : undefined;
 }
 
+/** The chat named in the path that a write puts the caller's words into: messaged now or later, or given a file. */
+function wordsPutInto(route: ParsedRoute): string | undefined {
+  const later = scheduledFor(route);
+  if (later) return later;
+  if (route.method !== "POST") return undefined;
+  return (matchRoute("/api/sessions/:id/message", route.pathname) ?? matchRoute("/api/sessions/:id/attachments", route.pathname))?.id;
+}
+
+const HAND_ON = Symbol("hand-on-note-marks");
+type HandingOn = ServerResponse & { [HAND_ON]?: () => void };
+
+/**
+ * The route has taken the caller's words: the chat they go to takes the caller's note marks now, before it stores them,
+ * runs them or tells anyone of them. A request a gate or the route refuses never gets here, and marks nothing: it would
+ * close a chat to its own person with a note none of which reached it.
+ */
+export function handOnNoteMarks(res: ServerResponse): void {
+  (res as HandingOn)[HAND_ON]?.();
+}
+
 function parsed(body: Buffer | string | undefined, isJson: boolean): unknown {
   if (body === undefined || !isJson) return undefined;
   try {
@@ -117,7 +145,7 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
     namedByPath(named, route);
     collect(named, body, holdsSessionContent(route.pathname));
     if (!readsItself(route, sessionId)) named.sessions.delete(sessionId);
-    recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
+    recordNamed(db, sessionId, seen, named, body);
   }
   const target = handedTo(route, body);
   if (target) inheritMarks(db, sessionId, target);
@@ -131,7 +159,7 @@ function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute
   if (named.todos.size + named.sessions.size === 0) return;
   const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
   res.writeHead = ((status: number, ...rest: unknown[]) => {
-    if (status >= 200 && status < 300) recordMarks(initDb(), sessionId, boardsReceived(initDb(), seen, named, undefined));
+    if (status >= 200 && status < 300) recordNamed(initDb(), sessionId, seen, named, undefined);
     return writeHead(status, ...rest);
   }) as typeof res.writeHead;
 }
@@ -139,9 +167,11 @@ function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute
 export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: CallerIdentity, visibility: () => Visibility): void {
   if (caller.kind !== "session") return;
   const seen = visibility();
-  if (!seen.active) return;
+  if (!seen.anyMarked) return;
   const sessionId = caller.callerId;
   keepLinkMark(initDb(), sessionId);
+  const into = wordsPutInto(route);
+  if (into) (res as HandingOn)[HAND_ON] = () => inheritNoteMarks(initDb(), sessionId, into);
   tapSuccess(res, (body, isJson) => {
     try {
       record(sessionId, route, seen, parsed(body, isJson));

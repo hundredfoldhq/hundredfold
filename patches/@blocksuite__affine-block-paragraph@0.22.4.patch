@@ -1,0 +1,61 @@
+diff --git a/src/markdown.ts b/src/markdown.ts
+index 0d9143b654bbbd2268a6b0fb577df39c8ea07ae7..e0d8efb4287e0191648087eb598f92c4fae399b0 100644
+--- a/src/markdown.ts
++++ b/src/markdown.ts
+@@ -45,13 +45,16 @@ export const ParagraphMarkdownExtension =
+           index: 0,
+           length: inlineRange.index,
+         });
++        // Taken while the block is still in the note: once it is out, its text reads as empty.
++        const text = model.text?.clone();
++        const children = [...model.children];
+         store.deleteBlock(model, { deleteChildren: false });
+         const id = store.addBlock<ParagraphBlockModel>(
+           ParagraphBlockSchema.model.flavour,
+           {
+             type: type,
+-            text: model.text?.clone(),
+-            children: model.children,
++            text,
++            children,
+           },
+           parent,
+           index
+diff --git a/src/paragraph-block.ts b/src/paragraph-block.ts
+index 4f8edd2a017bc773ce7746c7d14ad10ec35df605..8a008205e3470f4a77fb70958752f0fa277b75e8 100644
+--- a/src/paragraph-block.ts
++++ b/src/paragraph-block.ts
+@@ -27,7 +27,6 @@ import { html, nothing, type TemplateResult } from 'lit';
+ import { query, state } from 'lit/decorators.js';
+ import { classMap } from 'lit/directives/class-map.js';
+ import { styleMap } from 'lit/directives/style-map.js';
+-import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+ 
+ import { ParagraphBlockConfigExtension } from './paragraph-block-config.js';
+ import { paragraphBlockStyles } from './styles.js';
+@@ -235,15 +234,18 @@ export class ParagraphBlockComponent extends CaptionedBlockComponent<ParagraphBl
+ 
+     let style = html``;
+     if (this.model.props.type$.value.startsWith('h') && collapsed) {
++      const collapsedSiblingStyles = collapsedSiblings
++        .map(
++          sibling => `
++            [data-block-id="${CSS.escape(sibling.id)}"] {
++              display: none !important;
++            }
++          `
++        )
++        .join('\n');
+       style = html`
+         <style>
+-          ${collapsedSiblings.map(sibling =>
+-            unsafeHTML(`
+-              [data-block-id="${sibling.id}"] {
+-                display: none !important;
+-              }
+-            `)
+-          )}
++          ${collapsedSiblingStyles}
+         </style>
+       `;
+     }

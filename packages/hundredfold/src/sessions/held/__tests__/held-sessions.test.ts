@@ -14,7 +14,7 @@ const db = () => initDb();
 const person = (role: "member" | "owner", email: string) => memberIdentity(createUser(db(), { email, displayName: email, passwordHash: null, instanceRole: role, createdBy: "test" }).id);
 const made: string[] = [];
 const session = (extra: Partial<Parameters<typeof createSession>[0]> = {}) => {
-  const created = createSession({ engine: "claude", source: "web", sourceRef: `held-${Math.random()}`, ...extra });
+  const created = createSession({ engine: "claude", source: "web", sourceRef: `held-${Math.random()}`, ...extra } as Parameters<typeof createSession>[0]);
   made.push(created.id);
   return created;
 };

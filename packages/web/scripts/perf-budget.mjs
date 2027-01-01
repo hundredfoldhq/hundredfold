@@ -77,6 +77,47 @@ if (initialGzipBytes > budgets.initialCriticalPath.budgetGzipBytes) {
   )
 }
 
+// What the app fetches at start: what index.html names and what the service worker precaches. Both lists are
+// compared name by name, without content hashes, so a new start-up file fails here however small it is. None of
+// those files may hold the notes editor, which loads only when a note is opened.
+const serviceWorker = await readFile(path.join(packageRoot, "out", "sw.js"), "utf8")
+const startupLists = {
+  "index.html": [...indexHtml.matchAll(/(?:src|href)="\/([^"]+)"/g)].map((match) => match[1]),
+  precache: [...serviceWorker.matchAll(/url:"([^"]+)"/g)].map((match) => match[1]),
+}
+const unhashed = (file) => file.replace(/^(assets\/.+?)-[\w-]{8}(\.\w+)$/, "$1$2")
+/** The entries of `list` that `other` does not have, counting repeats. */
+function missingFrom(list, other) {
+  const left = [...other]
+  return list.filter((entry) => {
+    const found = left.indexOf(entry)
+    if (found >= 0) left.splice(found, 1)
+    return found < 0
+  })
+}
+for (const [list, files] of Object.entries(startupLists)) {
+  const named = files.map(unhashed)
+  const expected = budgets.startup.files[list]
+  const added = missingFrom(named, expected)
+  const gone = missingFrom(expected, named)
+  if (added.length > 0 || gone.length > 0) {
+    failures.push(
+      `start-up files (${list}): added [${added.join(", ")}], gone [${gone.join(", ")}];` +
+        ` if that is meant, change startup.files in perf-budgets.json`,
+    )
+  }
+}
+const startupCode = [...new Set(Object.values(startupLists).flat())].filter((file) => /\.(js|css)$/.test(file))
+for (const file of startupCode) {
+  const source = await readFile(path.join(packageRoot, "out", file), "utf8")
+  for (const forbiddenModule of budgets.startup.forbiddenModules) {
+    if (source.toLowerCase().includes(forbiddenModule)) {
+      failures.push(`${file}: start-up file contains forbidden module "${forbiddenModule}"`)
+    }
+  }
+}
+console.log(`${"start-up".padEnd(14)} ${String(startupCode.length).padStart(7)} script and style files checked`)
+
 if (failures.length > 0) {
   console.error(`\n\u001b[31mPerformance budget failed:\n${failures.map((failure) => `- ${failure}`).join("\n")}\u001b[0m`)
   process.exitCode = 1

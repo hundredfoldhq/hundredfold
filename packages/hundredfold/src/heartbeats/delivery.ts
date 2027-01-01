@@ -1,4 +1,4 @@
-import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
+import { NOBODY_BEHIND, NOTE_NOBODY } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
 import { claimSessionDelivery } from "../sessions/registry.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
@@ -58,6 +58,7 @@ export function deliverHeartbeat(heartbeat: Heartbeat, fireCount: number): void 
     deliveryKind: "heartbeat",
     // A session's own words into itself: nobody else is behind it.
     behind: NOBODY_BEHIND,
+    noteBehind: NOTE_NOBODY,
     payload: {
       message: heartbeat.message,
       displayMessage: `⏰ ${clipSessionMessage(heartbeat.message)}`,

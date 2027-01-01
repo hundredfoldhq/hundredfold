@@ -57,7 +57,7 @@ export const isPrunedRoute = (pathname: string): boolean => PRUNED.some((pattern
 export function filterPrivateReplies(res: ServerResponse, route: ParsedRoute, visibility: () => Visibility): void {
   if (route.method !== "GET" || !isPrunedRoute(route.pathname)) return;
   const seen = visibility();
-  if (!seen.active && hiddenSessionIds(initDb(), seen).length === 0) return;
+  if (!seen.anyMarked && hiddenSessionIds(initDb(), seen).length === 0) return;
   hideRun(route, seen);
   tapSuccess(res, (body, isJson) => (body !== undefined && isJson ? JSON.stringify(prune(hiddenIds(seen), JSON.parse(String(body)))) : body));
 }

@@ -44,6 +44,8 @@ import { itemForPress, settleArmedPress } from "../gateway/dispatch-schedule-rou
 import type { HundredfoldConfig } from "../shared/types.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
+/** A member's own route takes their own words (notes/human/authors.ts). */
+export const writersOfMember = (ctx: MemberRouteContext): string[] => [actorOf(ctx)];
 
 /** Tell the gateway's listeners (the operator's browsers, and member sockets through their filter) that a Todo changed. */
 export function announce(ctx: MemberRouteContext, id: string, action: string, withValue = false): void {
@@ -140,8 +142,8 @@ function writeCreate(ctx: MemberRouteContext, db: DatabaseType, row: CreateWorkI
       assertCollaborator(db, userId, ctx.params.department ?? null);
     }
     const result = input.key
-      ? createWorkItemIdempotent(row, scopedKey(actorOf(ctx), input.key), { ...(input.labels ? { labels: input.labels } : {}), autoStart: false })
-      : { item: createWorkItem(row), replayed: false };
+      ? createWorkItemIdempotent(row, scopedKey(actorOf(ctx), input.key), { ...(input.labels ? { labels: input.labels } : {}), autoStart: false }, writersOfMember(ctx))
+      : { item: createWorkItem(row, { writers: writersOfMember(ctx) }), replayed: false };
     // A replay hands back the stored Todo, which must still be on one of the member's boards.
     if (result.replayed) assertVisibleTodo(db, userId, result.item);
     if (!result.replayed) {
@@ -199,7 +201,7 @@ function writePatch(ctx: MemberRouteContext, granted: GrantedTodo, input: PatchI
     let outcome = { item: getWorkItem(id)!, replayed: false };
     if (expected !== undefined) {
       const updated = updateWorkItemConditional(id, input.fields, {
-        expectedVersion: expected, ...(input.key ? { idempotencyKey: patchKey(actor, input.key, input.labels) } : {}), actor,
+        expectedVersion: expected, ...(input.key ? { idempotencyKey: patchKey(actor, input.key, input.labels) } : {}), actor, writers: [actor],
       });
       if (!updated) throw new NotVisibleError();
       outcome = updated;

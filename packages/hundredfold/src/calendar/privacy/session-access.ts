@@ -3,13 +3,14 @@ import { chatPersonOf } from "../../sessions/held/member-chats.js";
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
-import { privateBoardsCarried, sessionsCarrying } from "./detect.js";
+import { notesCarried, privateBoardsCarried, sessionsCarrying } from "./detect.js";
+import { sessionsMarkedNote } from "./marks.js";
 import { personSlots, Visibility } from "./readable.js";
 import { closedOwnerOf, closedRunSessions, opensClosed } from "./run-sessions.js";
 
 /**
  * Who may read a session (FR-073, FR-078): one carrying private content, by being linked to a private Todo or by
- * having received some, is read by the members of those boards. A scheduler run's is first of all its calendar owner's
+ * having received some, is read by the members of those boards, and one marked by a note by those who may read it. A scheduler run's is first of all its calendar owner's
  * (run-sessions.ts), private boards or none. A session always reads itself.
  */
 
@@ -21,15 +22,16 @@ interface SessionRef {
 const ownId = (visibility: Visibility): string | undefined =>
   visibility.reader.kind === "session" ? visibility.reader.sessionId : undefined;
 
-/** The private-board half: everything the session carries is the reader's. */
+/** The private half: everything the session carries is the reader's. */
 function carriesOnlyReadable(visibility: Visibility, session: SessionRef): boolean {
-  if (!visibility.active || session.id === ownId(visibility)) return true;
+  if (!visibility.anyMarked || session.id === ownId(visibility)) return true;
   return (!session.workItemId || visibility.canReadTodo(session.workItemId)) && visibility.canReadContent({ sessions: [{ id: session.id }] });
 }
 
 /**
- * Whether this account is on every private board the session carries, by its marks and by the Todo it is linked to. A
- * member's own chat is closed to them while they are not, as any session is to whoever is off its boards (FR-078).
+ * Whether this account is on every private board the session carries, by its marks and by the Todo it is linked to, and
+ * may read every note it is marked with. A member's own chat is closed to them while they are not, as any session is to
+ * whoever is off its boards (FR-078) or may not read its notes (specs/025-notes-canvas, FR-032).
  */
 export function memberReadsCarried(db: DatabaseType, userId: string, session: SessionRef): boolean {
   return carriesOnlyReadable(new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) })), session);
@@ -60,21 +62,22 @@ export function sessionReader(visibility: Visibility): (session: SessionRef) => 
   return (session) => (!closed.has(session.id) || session.id === ownId(visibility)) && carriesOnlyReadable(visibility, session);
 }
 
-/** The boards of the sessions a request names, so an agent's list may show what it asked about. */
-function boardsNamed(db: DatabaseType, named: readonly string[]): Set<string> {
+/** The boards or notes of the sessions a request names, so an agent's list may show what it asked about. */
+function carriedByNamed(db: DatabaseType, named: readonly string[], carried: typeof privateBoardsCarried): Set<string> {
   const sessions = named.flatMap((id) => getSession(id) ?? []);
-  return new Set(privateBoardsCarried(db, { sessions }));
+  return new Set(carried(db, { sessions }));
 }
 
 /**
  * The sessions a list or search leaves out: the runs the reader may not open, those carrying a board the reader is not
- * on, and for an agent session also those carrying any private board that no session it names carries. Empty while no
- * board is private and no run is closed to the reader.
+ * on or marked with a note it may not read, and for an agent session also those carrying any private board or note that
+ * no session it names carries. Empty while nothing is private and no run is closed to the reader.
  */
 export function hiddenSessionIds(db: DatabaseType, visibility: Visibility, named: readonly string[] = []): string[] {
   const closed = closedRunSessions(db, () => visibility.reader);
-  const carrying = visibility.active ? sessionsCarrying(db, visibility.hiddenBoards(boardsNamed(db, named))) : [];
-  if (closed.length + carrying.length === 0) return [];
+  const carrying = visibility.active ? sessionsCarrying(db, visibility.hiddenBoards(carriedByNamed(db, named, privateBoardsCarried))) : [];
+  const noted = visibility.noteMarked ? sessionsMarkedNote(db, visibility.hiddenNotes(carriedByNamed(db, named, notesCarried))) : [];
+  if (closed.length + carrying.length + noted.length === 0) return [];
   const own = ownId(visibility);
-  return [...new Set([...closed, ...carrying])].filter((id) => id !== own);
+  return [...new Set([...closed, ...carrying, ...noted])].filter((id) => id !== own);
 }

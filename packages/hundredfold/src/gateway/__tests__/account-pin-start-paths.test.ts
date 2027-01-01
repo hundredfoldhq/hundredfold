@@ -86,7 +86,7 @@ describe("ten starts at 60/40 headroom through each path", () => {
       const item = workItems.createWorkItem({ title: `Todo ${n}`, source: "human" });
       const woken = wakeEmployeeOnTodo(context(), {
         workItemId: item.id, employee: { name: "a-worker", engine: "claude", model: "opus", persona: "fixture" } as never,
-        role: "execute", actor: "test", title: `Todo ${n}`, sourceAttempt: `wake-${n}`, deliveryKind: "todo_wake", message: "brief", displayMessage: "brief",
+        role: "execute", actor: "test", title: `Todo ${n}`, sourceAttempt: `wake-${n}`, deliveryKind: "todo_wake", message: "brief", displayMessage: "brief", from: null,
       });
       expect(woken.ok).toBe(true);
       return registry.getSession((woken as { session: Session }).session.id)!;

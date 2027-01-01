@@ -37,7 +37,7 @@ import { movedAwaySince, MOVED_AWAY } from "../bring-over-record.js";
 import { ownerSettings } from "./config.js";
 import { isCalendarRunSession, RUN_SESSION_KEY_PREFIX } from "./confine.js";
 import { runContext, runReader } from "./context.js";
-import { earlierReasons } from "./earlier-words.js";
+import { earlierReasons, nothingTold } from "./earlier-words.js";
 import { fingerprintOf } from "./fingerprint.js";
 import {
   checkConfig, dailyLimit, DEFAULT_CONCURRENCY, DEFAULT_DEADLINE_MIN, monthlyLimit, overCap, periodStarts, resolveRunner,
@@ -693,13 +693,13 @@ export class CalendarRuns {
       fingerprint: unchanged ? fingerprintOf(db, run.owner, config).fingerprint : run.fingerprint,
     });
     for (const change of changes) if (change.op === "estimate") this.options.announce(change.todoId);
-    const told = new Set<string>();
+    const told = nothingTold();
     const reasonOf = earlierReasons(db, reader, { runId: run.id, sessionId }, told);
     // What a block said before is an earlier run's words; the run's record keeps them whole.
     const applied = changes.map((change) => (isBlockImage(change.before)
       ? { ...change, before: { ...change.before, ...reasonOf(change.before) } } : change));
     return {
-      ...routeNotice(db, { boards: told }, sessionId),
+      ...routeNotice(db, told, sessionId),
       applied,
       rejected: checked.rejected,
       atRisk: runAtRisk(atRisk, (todoId) => reader.canReadTodo(todoId)),

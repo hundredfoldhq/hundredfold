@@ -151,6 +151,7 @@ describe("an agent session created while its engine is out of allowance", () => 
       employee: { name: "a-worker", engine: "claude", model: "opus", persona: "fixture" } as Employee,
       role: "execute",
       actor: "test",
+      from: null,
       title: "Wake target",
       sourceAttempt: "wake-1",
       deliveryKind: "todo_wake",

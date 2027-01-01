@@ -1,9 +1,11 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react-swc'
 import path from 'path'
+import { notesEditorSources } from './vite.config'
 
 export default defineConfig({
-  plugins: [react()],
+  // The notes editor's packages are TypeScript source, compiled here as the app build compiles them.
+  plugins: [react(), notesEditorSources()],
   test: {
     globals: true,
     environment: 'jsdom',
@@ -16,6 +18,8 @@ export default defineConfig({
     // gate goes red on load rather than on code. 20s is headroom for the slow
     // ones, still short enough that a genuine hang fails the run.
     testTimeout: 20_000,
+    // Without this Node loads the editor's packages itself, past the plugins that compile and patch them.
+    server: { deps: { inline: [/@blocksuite/, /@toeverything/] } },
   },
   resolve: {
     alias: {
