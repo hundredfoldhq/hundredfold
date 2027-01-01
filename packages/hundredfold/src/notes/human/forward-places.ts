@@ -151,6 +151,20 @@ class Ranges<T> {
     }
     return found
   }
+
+  /** The first clock from `clock` on, short of `end`, that some range holds. */
+  first(client: number, clock: number, end: number): number | undefined {
+    for (let at = Math.floor(clock / BUCKET); at * BUCKET < end; at++) {
+      const from = Math.max(clock, at * BUCKET)
+      const to = Math.min(end, (at + 1) * BUCKET)
+      let found = to
+      for (const range of this.buckets.get(`${client}:${at}`) ?? []) {
+        if (range.clock < found && range.clock + range.length > from) found = Math.max(range.clock, from)
+      }
+      if (found < to) return found
+    }
+    return undefined
+  }
 }
 
 /** Whether `type` is still in the note. */
@@ -230,8 +244,17 @@ export class Places {
   next(id: UnitId): UnitId | undefined {
     const item = itemAt(this.doc, id)
     if (!item) return id
-    for (const one of along(item, id, 1)) {
-      if (itemAt(this.doc, one)!.deleted ? this.copiesOf(one).length : !this.mark(one)) return one
+    // An item at a time, as what lies ahead may be a very large erasure.
+    let offset = id[1] - item.id.clock
+    for (let one: Y.Item | null = item; one; one = one.right, offset = 0) {
+      const { client, clock } = one.id
+      if (!one.deleted) {
+        if (one.content instanceof Y.ContentFormat) continue
+        return [client, clock + offset]
+      }
+      this.indexLinks()
+      const copied = this.links!.first(client, clock + offset, clock + one.length)
+      if (copied !== undefined) return [client, copied]
     }
     return undefined
   }

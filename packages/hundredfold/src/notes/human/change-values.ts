@@ -2,6 +2,7 @@
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Attributes, Copy, Run, Snap, Span, UnitId } from "./change-types.js"
+import type { IdRanges } from "./id-ranges.js"
 
 export type Sequence = Y.Text | Y.Array<unknown>
 export type Visible = (item: Y.Item) => boolean
@@ -64,10 +65,15 @@ export const bare = (attributes: Attributes): Attributes => Object.assign(Object
 /** `attributes` once `format` has had its say. */
 export function formatted(attributes: Attributes, format: Y.ContentFormat): Attributes {
   // A computed key is the object's own whatever the mark is called; assigning `__proto__` would set the prototype.
-  const next = { ...attributes, [format.key]: format.value }
+  // The value is copied, as a record holds it and the document must not be reached through a record.
+  const next = { ...attributes, [format.key]: copyOf(format.value) }
   if (format.value === null) delete next[format.key]
   return next
 }
+
+/** A copy of a JSON value. Most are words or numbers, which there is no need to hand to `structuredClone`. */
+const copyOf = (value: unknown): unknown =>
+  value === null || typeof value !== "object" ? value : structuredClone(value)
 
 export function* units(type: Sequence, visible: Visible): Generator<Unit> {
   let attributes: Attributes = {}
@@ -82,40 +88,79 @@ export function* units(type: Sequence, visible: Visible): Generator<Unit> {
   }
 }
 
-function extendsRun(run: Run, unit: Unit, asText: boolean): boolean {
-  if (run[0] !== unit.client || run[1] + run[2].length !== unit.clock) return false
-  if ((typeof run[2] === "string") !== asText) return false
-  // Neighbours mostly share one object, and comparing two for every character of a long text adds up.
-  if (run[3] === unit.attributes) return true
-  return isDeepStrictEqual(run[3] ?? {}, unit.attributes)
+/**
+ * Units that stand together in one item, with one formatting: characters, or whatever else a sequence holds. A long
+ * text is gone through by these, since something for each character costs more than all the rest.
+ */
+export interface Stretch {
+  client: number
+  clock: number
+  value: string | unknown[]
+  attributes: Attributes
 }
 
-export function runsOf(list: Iterable<Unit>, isText: boolean, visible: Visible): Run[] {
+export function* stretches(type: Sequence, visible: Visible): Generator<Stretch> {
+  let attributes: Attributes = {}
+  for (let item = type._start; item; item = item.right) {
+    if (!visible(item)) continue
+    if (item.content instanceof Y.ContentFormat) attributes = formatted(attributes, item.content)
+    if (!item.countable) continue
+    yield { client: item.id.client, clock: item.id.clock, value: stretchOf(item), attributes }
+  }
+}
+
+/** What an item holds, its characters in one piece. */
+export const stretchOf = (item: Y.Item): string | unknown[] =>
+  item.content instanceof Y.ContentString ? item.content.str : item.content.getContent()
+
+const unmarked = (attributes: Attributes): boolean => Object.keys(attributes).length === 0
+
+function sameFormatting(a: Attributes | undefined, b: Attributes): boolean {
+  // Neighbours mostly share one object, or have no formatting at all.
+  if (a === b || (!a && unmarked(b))) return true
+  return isDeepStrictEqual(a ?? {}, b)
+}
+
+/** Adds to the last run where the units follow it, and starts another where they do not. */
+function addRun(runs: Run[], { client, clock, attributes }: Stretch, offset: number, items: string | Snap[]): void {
+  const last = runs.at(-1)
+  const asText = typeof items === "string"
+  const follows =
+    last && last[0] === client && last[1] + last[2].length === clock + offset && (typeof last[2] === "string") === asText
+  if (follows && sameFormatting(last[3], attributes)) {
+    if (asText) last[2] = (last[2] as string) + items
+    else append(last[2] as Snap[], items)
+    return
+  }
+  const run: Run = [client, clock + offset, items]
+  if (!unmarked(attributes)) run[3] = attributes
+  runs.push(run)
+}
+
+export function runsOf(list: Iterable<Stretch>, isText: boolean, visible: Visible): Run[] {
   const runs: Run[] = []
-  for (const unit of list) {
-    const asText = isText && typeof unit.value === "string"
-    const items = asText ? (unit.value as string) : [snapshot(unit.value, visible)]
-    const last = runs.at(-1)
-    if (last && extendsRun(last, unit, asText)) {
-      if (asText) last[2] = (last[2] as string) + (items as string)
-      else append(last[2] as Snap[], items as Snap[])
-    } else {
-      const run: Run = [unit.client, unit.clock, items]
-      if (Object.keys(unit.attributes).length) run[3] = unit.attributes
-      runs.push(run)
+  for (const stretch of list) {
+    const { value } = stretch
+    if (typeof value === "string") {
+      addRun(runs, stretch, 0, value)
+      continue
     }
+    value.forEach((one, i) =>
+      addRun(runs, stretch, i, isText && typeof one === "string" ? one : [snapshot(one, visible)]),
+    )
   }
   return runs
 }
 
-export function snapshot(value: unknown, visible: Visible): Snap {
-  if (value instanceof Y.Text) return { kind: "text", runs: runsOf(units(value, visible), true, visible) }
-  if (value instanceof Y.Array) return { kind: "list", runs: runsOf(units(value, visible), false, visible) }
-  if (value instanceof Y.Map) return { kind: "map", entries: entriesOf(value, visible) }
+/** `skip` leaves one key of a map out, for a caller that reads it another way. */
+export function snapshot(value: unknown, visible: Visible, skip?: string): Snap {
+  if (value instanceof Y.Text) return { kind: "text", runs: runsOf(stretches(value, visible), true, visible) }
+  if (value instanceof Y.Array) return { kind: "list", runs: runsOf(stretches(value, visible), false, visible) }
+  if (value instanceof Y.Map) return { kind: "map", entries: entriesOf(value, visible, skip) }
   if (value instanceof Y.AbstractType || value instanceof Y.Doc || value instanceof Uint8Array) {
     throw new Error("A note document holds only maps, lists, text and JSON values")
   }
-  return value === undefined ? { kind: "json" } : { kind: "json", value: structuredClone(value) }
+  return value === undefined ? { kind: "json" } : { kind: "json", value: copyOf(value) }
 }
 
 /** The item that held `key` at the time `visible` describes. */
@@ -125,9 +170,10 @@ export function entry(map: Y.Map<unknown>, key: string, visible: Visible, tr?: Y
   return item && visible(item) ? item : null
 }
 
-function entriesOf(map: Y.Map<unknown>, visible: Visible): [string, Snap][] {
+function entriesOf(map: Y.Map<unknown>, visible: Visible, skip?: string): [string, Snap][] {
   const out: [string, Snap][] = []
   for (const key of map._map.keys()) {
+    if (key === skip) continue
     let item = map._map.get(key) ?? null
     while (item && !visible(item)) item = item.left
     // A key's older items are all deleted, so the first visible one from the newest is its value.
@@ -147,6 +193,21 @@ export function unitsIn(snap: Snap): { id: UnitId; value: string | Snap; attribu
   )
 }
 
+/** Every unit id in `snap`, nested ones included, as stretches in the order `idsIn` gives them. */
+export function eachSpan(snap: Snap, take: (id: UnitId, length: number) => void): void {
+  if (snap.kind === "map") return snap.entries.forEach(([, value]) => eachSpan(value, take))
+  if (snap.kind === "json") return
+  for (const [client, clock, items] of snap.runs) {
+    if (typeof items === "string") take([client, clock], items.length)
+    else {
+      items.forEach((item, i) => {
+        take([client, clock + i], 1)
+        eachSpan(item, take)
+      })
+    }
+  }
+}
+
 /** Every unit id in `snap`, nested ones included. */
 export function idsIn(snap: Snap): UnitId[] {
   if (snap.kind === "map") return snap.entries.flatMap(([, value]) => idsIn(value))
@@ -160,6 +221,10 @@ export function charsIn(snap: Snap): { id: UnitId; value: string }[] {
   if (snap.kind === "map") return snap.entries.flatMap(([, value]) => charsIn(value))
   return unitsIn(snap).flatMap(({ id, value }) => (typeof value === "string" ? [{ id, value }] : charsIn(value)))
 }
+
+/** The entries of a block that are its own content: all but the list of its children. */
+export const contentEntries = (snap: Snap): Snap =>
+  snap.kind === "map" ? { kind: "map", entries: snap.entries.filter(([key]) => key !== "sys:children") } : snap
 
 /**
  * Every unit id of a block's own content. Its list of children is not content: where a child is listed is a
@@ -187,17 +252,20 @@ export function spanIds(spans: Span[]): UnitId[] {
   )
 }
 
-/** `spans` without the ids that are keys of `ids`. */
-export function without(spans: Span[], ids: Map<string, unknown>): Span[] {
+/** `spans` without the ids in `ids`. */
+export function without(spans: Span[], ids: IdRanges): Span[] {
   const left: Span[] = []
-  for (const id of spanIds(spans)) if (!ids.has(unitKey(id))) addSpan(left, id)
+  for (const [client, clock, length] of spans) {
+    for (const [from, to] of ids.without([client, clock], length)) addSpan(left, [client, from], to - from)
+  }
   return left
 }
 
-export function addCopy(copies: Copy[], from: UnitId, to: UnitId): void {
+/** As many calls for single units, one after another along both, would. */
+export function addCopy(copies: Copy[], from: UnitId, to: UnitId, length = 1): void {
   const last = copies.at(-1)
-  if (last && follows(last, from, to)) last[4] += 1
-  else copies.push([from[0], from[1], to[0], to[1], 1])
+  if (last && follows(last, from, to)) last[4] += length
+  else copies.push([from[0], from[1], to[0], to[1], length])
 }
 
 function follows([client, clock, toClient, toClock, length]: Copy, from: UnitId, to: UnitId): boolean {
