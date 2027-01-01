@@ -143,7 +143,8 @@ arrow a7 -> b2: if they say yes
   or in the first free space, and answers with its lasting name.
 - `arrow <from> -> <to>`, with `: <label>` if it has one.
 - `app <name>: meal-prep/freezer` is a custom app standing straight on the canvas, with the same line after its name as in "Custom apps". A new
-  one is placed as a card is. Arrows can name it.
+  one is placed as a card is. Arrows can name it. A line that names another app or page changes that one: it keeps its name,
+  place, size and arrows.
 - Changing a card's text changes the card. Removing a line removes that card, app or arrow.
 - A body with no `canvas` block at all leaves the canvas as it is.
 - A line it cannot read refuses the whole save with that line's number, and nothing changes.
@@ -155,8 +156,8 @@ arrow a7 -> b2: if they say yes
 
 The gateway compares `body` with the text that `expectedRevision` stands for, and merges only the difference. `append` adds
 at the end of the page, before the canvas block. A `canvas` block in the appended text only adds: its cards and arrows join
-the ones there, and nothing is removed. Its arrows may name cards already there. A `card` line with a name already there
-refuses the save, as a line that cannot be read does: to change a card, send `body`. So does a `text` line. An arrow that is
+the ones there, and nothing is removed. Its arrows may name cards already there. A `card` or `app` line with a name already there
+refuses the save, as a line that cannot be read does: to change a card or an app, send `body`. So does a `text` line. An arrow that is
 already there is left as one.
 
 | Case | Answer |

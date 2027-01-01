@@ -351,8 +351,10 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
 - **FR-045**: Somebody who can edit a note MUST be able to put a custom app in it, by dragging the app from the sidebar onto
   the page or the canvas, or from the `/` menu, and to move, resize and remove it. Each MUST have a way without dragging.
   Place and size belong to the note: everybody sees the same, and each is one step to undo.
-- **FR-046**: An app in a note MUST run in the sandboxed frame the installed apps use, in a browser too, and never in the
-  page itself. It MUST NOT be told anything of the note: its words, title, address, id or readers, or that it changed.
+- **FR-046**: An app in a note MUST run in the sandboxed frame the installed apps use, in a browser too, and never in
+  the page itself. Nothing it asks for may put it, or another app, in the page. It MUST NOT be told anything of the
+  note: its words, title, address, id or readers, or that it changed. It MUST NOT show another site, or take the reader
+  away from the note.
 - **FR-047**: The block MUST hold only which app it is, a path inside the app, which of its two views is shown, and a size. An
   id or a path that is not plain MUST be refused on every way into a note, and MUST NOT be drawn if it is found in one.
 - **FR-048**: An app in a note MUST start by itself only at its first page. At any other path it MUST wait for the reader to
@@ -360,9 +362,11 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
   the browser. Only that person, in the app, can set it. Choosing **Always open here** counts as the press. Another app or
   path, and a copy of the note, MUST wait again. It MUST go when the note is deleted, when the person loses the note, and
   with their account.
-- **FR-049**: Nothing typed in an app may reach the note. The keyboard alone MUST be enough to go into an app, and to come out
-  of it whatever the app does with its keys. An app on the canvas MUST be selected before it can be used, and be in front
-  of everything while it is. Its use MUST end when somebody else moves, resizes, covers or changes it.
+- **FR-049**: Nothing typed in an app may reach the note, and nothing typed in the note may reach an app. An app MUST
+  get the keyboard only by the reader's press in it, or Enter on its block. The keyboard alone MUST be enough to go into
+  an app, and to come out of it whatever the app does with its keys. An app on the canvas MUST be selected before it can
+  be used, and be in front of everything while it is. Its use MUST end when somebody else moves, resizes, covers or
+  changes it.
 - **FR-050**: Where an app cannot be drawn, because it is off, gone, broken, or not for this reader, there MUST be a box that
   says so, with the app's name only where the reader may know it. The rest of the note MUST work as before. A reader who
   cannot edit the note may use the app, and cannot move, resize or remove it.

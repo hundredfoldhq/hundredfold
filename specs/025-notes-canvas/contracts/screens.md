@@ -122,7 +122,7 @@ the help uses. On the canvas the same line is the first in More.
 - A thin frame, as wide as the words. The bar always shows, with the app's icon and name.
 - **Open** shows the app in a tab, at the page it is at here.
 - **More**: Show its panel or Show its page, where it has both; Always open here, when the reader has gone to another page
-  in it; Small, Medium and Large; Remove from the note. Somebody who can only read the note has no More.
+  in it that a note can hold; Small, Medium and Large, on the page; Remove from the note. Somebody who can only read the note has no More.
 - On the page the editor's own handle at the left moves it, and the right and lower edges and the corner resize it. The edges
   show a short grip when the pointer is over the app. On the canvas it is selected, moved and resized as a card is.
 - While it is in use it has a ring in the accent colour.
@@ -144,7 +144,7 @@ the help uses. On the canvas the same line is the first in More.
 | Four are running already | **Start** |
 | It is off | "This app is off." An owner also gets **Turn it on in Settings** |
 | It is not there | "This app is not installed." |
-| It could not load | "This app could not load.", and the reason where the reader may see it |
+| It could not load, or was not ready in 10 seconds | "This app could not load.", the reason where the reader may see it, and **Start** to try again |
 | The reader has no custom apps | "You can't use custom apps here." The bar says "Custom app" and has no icon of its own |
 | What the note says of it is not plain | "This app can't be shown." |
 | The Mac or Windows app | "Apps don't run in the installed app yet.", and **Open in the browser** |

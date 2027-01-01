@@ -226,60 +226,76 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 
 - [ ] T043 [P] What a plain app, path and part are, and the line that names them, in one module of
       `packages/gateway-events`. The gateway's check asks it for `prop:app`, `prop:path` and `prop:part`
-      (`G/notes/human/live-check.ts`). Tests: each thing the rule leaves out, sent by a page, saved by code and found in a
-      stored note; the app id rule is the one in `W/apps/types.ts` and the gateway's own, which now ask this module.
-      Also where a press on Start is kept: the table `human_note_app_starts` (data-model.md), `PUT .../app-starts`, and
-      `appStarts` in the note's details (contracts/gateway.md). Tests: each kind of chat, an app's server code and
-      frame, and the remote connector are refused; somebody who may not read the note gets the answer for one that does not exist; nobody is told of
-      another's press, the owner included; one owner's press is not another's before the operator is confirmed; it is gone
-      after the note is deleted and restored, after access is taken back and given again, and with the account; a copy has
-      none; a press that crosses with taking access back leaves no row.
-- [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by the
-      table in P12, "The frame, in a browser", and the fonts for a page with no origin. The frame's two files are in the web
-      build, the npm package and `pnpm dev`, and the service worker does not fetch them at start. No referrer, the
-      dashboard's styles alone and no events about people's notes are done, with their tests. For a frame in a note: the
-      messages `leave` and `gone`, links that stay in the frame, and no dashboard page opened for somebody who is not using
-      the app. Tests, in Chromium, Firefox and WebKit, one for each row of that table and each of these: an app that reports
-      what it can see finds no referrer, no style of a note, no event about one and nothing of the page around it; it cannot
-      fetch; it is hidden and taken down when it goes to another page or site, and not when its block is moved or it reloads
-      itself; Escape twice comes out of an app that stops every key. The page is always served with its policy, and its script
-      runs nothing in a page that has an origin: each is tested without the other. The policy is right behind a proxy with
-      `https`, and one that changes the `Host`. The installed apps' own frame tests still pass,
-      and `docs/internals/app-frames.md` no longer says that the web UI is unchanged.
+      (`G/notes/human/live-check.ts`), and for an app block's `width` and `height`. Tests: each thing the rule leaves
+      out, sent by a page, saved by code and found in a stored note; the app id rule is the one in `W/apps/types.ts` and
+      the gateway's own, which now ask this module. Also where a press on Start is kept: the table
+      `human_note_app_starts` (data-model.md), `PUT .../app-starts`, and `appStarts` in the note's details
+      (contracts/gateway.md). Tests: each kind of chat, an app's server code and frame, and the remote connector are
+      refused; somebody who may not read the note gets the answer for one that does not exist; nobody is told of
+      another's press, the owner included; one owner's press is not another's before the operator is confirmed; it is
+      gone after the note is deleted and restored, after access is taken back and given again, and with the account; a
+      copy has none; a press that crosses with taking access back leaves no row.
+- [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by
+      the table in P12, "The frame, in a browser", and the fonts for a page with no origin. The app's frame stands in
+      the holder. The frame's two files are in the web build, the npm package and `pnpm dev`, and the service worker
+      does not fetch them at start. No referrer, the dashboard's styles alone and no events about people's notes are
+      done, with their tests; the list of `<html>` attributes is not. For a frame in a note, all of P12, "What is
+      different for a frame in a note", with the messages `leave` and `gone`, and who has the keyboard (FR-049). Each
+      row and each rule is a test in Chromium, Firefox and WebKit, with a test app that does not keep to the rules:
+      - it finds no referrer, no style, attribute or event of a note, and nothing of the page around it, and cannot
+        fetch;
+      - nothing it asks for draws it or another app in the page;
+      - no other site is asked for anything, and the frame is taken down when its page goes, and not when its block is
+        moved or it reloads itself;
+      - a web link opens a new tab, and the note is still there;
+      - what is typed in the note arrives in the note, as an app beside it starts and later; the first press takes the
+        keyboard out of the words and the second is the app's;
+      - Escape twice comes out of an app that stops every key;
+      - the page is always served with its policy, and its script runs nothing in a page that has an origin, each tested
+        without the other; the policy is right behind a proxy with `https`, and one that changes the `Host`;
+      - a frame that is never ready ends in the box within 10 seconds.
+      An app in a tab of its own still shows other sites in frames, and file and document previews still open. The
+      installed apps' own frame tests still pass, and `docs/internals/app-frames.md` no longer says that the web UI is
+      unchanged.
 - [ ] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
-      [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033 and T041. An app straight on the
-      canvas counts for `has_canvas`. `GET /api/human-notes/:id` gives the sizes. Tests: saved back unchanged, nothing
-      changes; a move keeps the block and its size; a removal, a move and a new size are undone exactly; random rounds
-      with apps among the blocks.
+      [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033, T041 and T043. An app straight
+      on the canvas counts for `has_canvas`. `GET /api/human-notes/:id` gives the sizes. Tests: saved back unchanged,
+      nothing changes; a move keeps the block and its size; a removal, a move and a new size are undone exactly; random
+      rounds with apps among the blocks; a canvas line changed to another app keeps its name, place, size and arrows; an
+      appended `app` line with a name already there refuses the save; a block with no path or part is read as P12 says.
 - [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
-      canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where it
-      was in the app. After T031 and T040. No patch to the editor. A resize is one step to undo and is sent as one action:
-      it has to be written in a transaction of the editor's store, or the history never hears of it. What is copied as text
+      canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where
+      it was in the app. After T031, T040 and T043. No patch to the editor. A pasted block whose app, path, part or size
+      is not plain is left out before it is in the document. A resize is one step to undo and is sent as one action: it
+      has to be written in a transaction of the editor's store, or the history never hears of it. What is copied as text
       is its Markdown. A test each: on the canvas the first press selects and the second uses; in use it is in front of
-      everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and with
-      a shape; it is never smaller than 240 by 160. Also:
-      what is typed in an app changes nothing in the note, on the canvas too, where single letters pick tools; the
-      editor's own handle moves it; the drag's picture of it runs no second app; a read-only note offers no edge and no
-      menu; a size far outside the limits is drawn within them.
+      everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and
+      with a shape; it is never smaller than 240 by 160. Also: what is typed in an app changes nothing in the note, on
+      the canvas too, where single letters pick tools; the editor's own handle moves it; the drag's picture of it runs
+      no second app; a read-only note offers no edge and no menu; a size far outside the limits, or that is no number,
+      is drawn within them; a pasted block that is not plain is left out, and the rest of the paste is there.
 - [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
-      running" table, Start, and which apps run (FR-048, FR-051). After T043, T044 and T046. The bar's class
-      names are none of the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
-      each row of the table; the name shows at the smallest size, and while it is in use; an app that was started
-      starts by itself in a second browser of the same person, and waits at another path, in a copy and for somebody else;
-      **Always open here** counts as a press and a pasted block does not; nothing of it is in the browser's storage, and a
-      press the gateway could not keep still starts the app; twelve apps scrolled past, never more than four running; the
-      one in use is never stopped; a board member sees no name.
+      running" table, Start, and which apps run (FR-048, FR-051). After T043 to T046. The bar's class names are none of
+      the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
+      each row of the table; the name shows at the smallest size, and while it is in use; an app that was started starts
+      by itself in a second browser of the same person, and waits at another path, in a copy and for somebody else;
+      **Always open here** counts as a press and a pasted block does not, and it is not offered at an address a block
+      may not hold; nothing of it is in the browser's storage, and a press the gateway could not keep still starts the
+      app; twelve apps scrolled past, never more than four running; the one in use is never stopped; a board member sees
+      no name.
 - [ ] T048 Putting one in: the drag from the sidebar onto the page and the canvas, the edges that still split the pane,
-      and the `/` menu (`W/routes/chat/layout/use-split-grid-add.ts`). After T046. Tests: a drop between two lines, on an
-      empty note, on the canvas when it is zoomed, at each edge, on the tabs, on a note that can only be read, and on a
-      chat's composer as before.
+      and the `/` menu (`W/routes/chat/layout/use-split-grid-add.ts`). After T047, which says which apps there are.
+      Tests: a drop between two lines, on an empty note, on the canvas when it is zoomed, at each edge, on the tabs, on
+      a note that can only be read, and on a chat's composer as before; an app dragged from the page out onto the
+      canvas, and undone.
 - [ ] T049 The whole of it: US9 from start to end with two browsers and an agent; SC-013 and SC-014; on a real phone and
       in the desktop app on Linux, and the box in the Mac and Windows apps. Its parts of T070, T071 and T072.
-      `docs/apps.md` and `docs/notes.md` say how to put an app in a note, that it starts again when moved, and that
-      sharing a note shows which apps are in it. `docs/notes.md` also says: "A custom app that is turned on can do whatever
-      the person using it can. It can follow every chat they can open as it is written, and that includes a chat that has
-      just read one of your notes." The `create-app` skill says that an app's page may be drawn as small as
-      240 by 120: the smallest block, less its bar.
+      `docs/apps.md` and `docs/notes.md` say how to put an app in a note, that it starts again when moved, what an app
+      cannot do in a frame, in a note as in the Linux and phone apps, and that sharing a note shows which apps are in
+      it. `docs/notes.md` also says: "A custom app that is turned on can do whatever the person using it can. It can
+      follow every chat they can open as it is written, and that includes a chat that has just read one of your notes."
+      The `create-app` skill says that an app's page may be drawn as small as 240 by 120: the smallest block, less its
+      bar.
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
 
