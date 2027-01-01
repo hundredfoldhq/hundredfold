@@ -179,7 +179,7 @@ import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
 import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
-import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { handleScopedCaller, todoInDepartment, type ScopedGateDeps } from "./department-scope/gate.js";
 import { refuseNoteCreate, refuseNoteUpdate } from "./department-scope/open-note-writes.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
@@ -449,6 +449,7 @@ import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
 import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
+import { answeredSpentRetry, keyedDelegationRef, keyedDelegationTodo } from "./delegation-retry.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
@@ -4195,6 +4196,16 @@ export async function handleApiRequest(
       }
       const delegateAsRoot = spawnAsRootRefusal(delegationCaller, employeeName);
       if (delegateAsRoot) return json(res, { error: delegateAsRoot }, 403);
+      // A keyed delegation of a new Todo sent again after its start failed goes on with the Todo it made, and only while that
+      // start is still owed. It is then judged as a delegation of that Todo is.
+      const resumed = keyedDelegationTodo(callerRef, idempotencyDigest, body.workItemId);
+      if (resumed) {
+        const scoped = resolveScopedCaller(delegationCaller);
+        const readable = requestVisibility(req, context).canReadTodo(resumed.id) && (!scoped || todoInDepartment(resumed.id, scoped.department));
+        if (answeredSpentRetry(res, resumed, employeeName ?? null, readable)) return;
+      }
+      const namedWorkItemId = typeof body.workItemId === "string" && body.workItemId.trim() ? body.workItemId.trim() : undefined;
+      const requestedWorkItemId = resumed?.id ?? namedWorkItemId;
       const fallbackParam = parseFallbackModeParam(body.fallbackMode);
       if (!fallbackParam.ok) return badRequest(res, fallbackParam.error);
       const fresh = parseFreshSession(body.freshSession);
@@ -4246,8 +4257,8 @@ export async function handleApiRequest(
       // and a caller repeating the engine that just failed would defeat it.
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
-      const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), context.getConfig(), employeeName ?? null, delegatorSession)
+      const todoDispatch = requestedWorkItemId && isTodoId(requestedWorkItemId)
+        ? resolveTodoDispatch(requestedWorkItemId, context.getConfig(), employeeName ?? null, delegatorSession)
         // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
         : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { speaking: delegatorSession ? [delegatorSession.id] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
@@ -4274,10 +4285,7 @@ export async function handleApiRequest(
         typeof body.title === "string" && body.title.trim() ? (body.title as string).trim() : task.split("\n")[0].trim()
       ).slice(0, 200);
 
-      const requestedWorkItemId = typeof body.workItemId === "string" && body.workItemId.trim()
-        ? body.workItemId.trim()
-        : undefined;
-      if (body.workItemId !== undefined && !requestedWorkItemId) {
+      if (body.workItemId !== undefined && !namedWorkItemId) {
         return badRequest(res, "workItemId must be a non-empty string when provided");
       }
 
@@ -4330,7 +4338,7 @@ export async function handleApiRequest(
             status: "backlog",
             source: "delegation",
             sourceRef: idempotencyDigest
-              ? `delegate:${callerRef}:idempotency:${idempotencyDigest}`
+              ? keyedDelegationRef(callerRef, idempotencyDigest)
               : `delegate:${callerRef}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
             assignee: employeeName ?? null,
             workedByNonMember: !employeeName,

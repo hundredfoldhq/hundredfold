@@ -234,6 +234,38 @@ async function fireDue(days: number) {
   }
 }
 
+describe("a keyed delegation of a new Todo sent again once the Todo has moved", () => {
+  const made = (task: string) => w.h.db.prepare("SELECT id FROM work_items WHERE body = ?").pluck().get(task) as string;
+  const move = (id: string, board: string) => w.h.db.prepare("UPDATE work_items SET department = ? WHERE id = ?").run(board, id);
+
+  it("says nothing of a Todo its caller may no longer read, and starts nothing", async () => {
+    const agent = await markedAgent("insider");
+    const send = () => agent.caller.send("POST", "/api/delegations", { task: "moved out of reach", employee: "alice", idempotencyKey: "moved-away" });
+    expect((await withNoMarksOf(w.vault, send)).status).toBe(500);
+    const id = made("moved out of reach");
+    move(id, w.s.opBoard);
+    const before = kept();
+    const again = await send();
+    expect(again.status, again.text).toBe(409);
+    expect(again.text).not.toContain(id);
+    expect(again.text).not.toContain("moved out of reach");
+    expect(kept()).toEqual(before);
+  });
+
+  it("is judged as a delegation of that Todo: not to an agent off its private board", async () => {
+    const send = () => op().send("POST", "/api/delegations", { task: "moved to the vault", employee: "alice", idempotencyKey: "moved-in" });
+    w.h.db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
+    const failed = await send();
+    w.h.db.exec("DROP TRIGGER test_no_sessions");
+    expect(failed.status, failed.text).toBe(500);
+    move(made("moved to the vault"), w.vault);
+    const before = kept();
+    const again = await send();
+    expect(again.status, again.text).toBe(409);
+    expect(kept()).toEqual(before);
+  });
+});
+
 describe("a chat a marked session's comment wakes", () => {
   const woken = (todoId: string, employee: string): string | undefined =>
     sessionsOn(todoId).find((id) => registry.getSession(id)?.employee === employee);

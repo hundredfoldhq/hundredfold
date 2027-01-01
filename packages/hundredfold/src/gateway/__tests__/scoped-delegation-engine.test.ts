@@ -342,3 +342,22 @@ describe("a delegate refused before its engine ever ran", () => {
     expect(again.body.error).not.toContain("send_to_session");
   });
 });
+
+describe("a keyed delegation sent again once its Todo left the caller's department", () => {
+  it("says nothing of the Todo and starts nothing", async () => {
+    const lead = registry.createSession({ engine: "claude", source: "web", sourceRef: "lead:keyed", connector: "web", employee: "lab-lead", prompt: "x" });
+    const db = (await import("../../shared/db.js")).initDb();
+    const send = () => call("/api/delegations", { employee: "lab-dev", task: "Errand that moves away", idempotencyKey: "moved" }, lead.id);
+    db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
+    expect((await send()).status).toBe(500);
+    db.exec("DROP TRIGGER test_no_sessions");
+    const id = db.prepare("SELECT id FROM work_items WHERE body = 'Errand that moves away'").pluck().get() as string;
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(id);
+
+    const again = await send();
+
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(again.body)).not.toContain(id);
+    expect(executeSessions(id)).toHaveLength(0);
+  });
+});

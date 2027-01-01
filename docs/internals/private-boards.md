@@ -358,10 +358,13 @@ caller-session header and capability, as its tools do, and every rule here then 
 and `X-Hundredfold-Session-Id` only is the operator's in what it reads and may do, since nothing proves the name
 (`gateway/named-session.ts`). The name still closes. The session takes the marks of what the call is given, and of what a refused
 order on a calendar names. A chat takes the session's marks when the call stores or pushes a file into it, messages it now or for
-later, rewrites a message waiting in it, answers its question, gives it a title, delegates to it or starts it, and everybody
-behind the session is then behind a chat it writes a message, a file or an answer in. Two things keep the operator alone behind
-them, as the call is the operator's: a dispatch set for later, and whoever a new chat acts for. An answer on a Todo whose asker is
-gone is the Todo's, as a comment is, so a new chat its owner's agent is woken in takes no mark from it. A call with the token alone is the operator's.
+later, rewrites a message waiting in it, answers its question, gives it a title, delegates to it, or starts it, by a dispatch now
+or one set for later. A comment made by such a call keeps the session's name beside it, and a chat the comment wakes or reaches
+takes the marks too: by a `@` mention, a `~` tag, a reply, or the note a move into review carries. Everybody behind the session
+is then behind a chat it writes a message, a file or an answer in. Three things keep the operator alone behind them, as the call
+is the operator's: a comment, a dispatch set for later, and whoever a new chat acts for. An answer on a Todo whose asker is gone
+is kept as the Todo's, with no session named, so a new chat its owner's agent is woken in takes no mark from it. A call with the
+token alone is the operator's.
 
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,

@@ -379,3 +379,16 @@ describe("delegate_task — integration against the real route + stores", () => 
     expect(await resp.text()).toMatch(/caller identity unavailable/i);
   });
 });
+
+describe("delegate_task — a retry that started nothing", () => {
+  it("tells the delegator that no reply will come, and where the Todo stands", async () => {
+    const { ctx } = stub(() => ({
+      status: 200,
+      body: { workItemId: "ACM-7", sessionId: null, employee: "someone", status: null, todoStatus: "done", title: "Errand", replayed: true },
+    }), "caller-session");
+    const result = (await delegateTool().handler({ task: "Errand", employee: "someone", idempotencyKey: "k" }, ctx)) as Record<string, unknown>;
+    expect(result).toMatchObject({ workItemId: "ACM-7", sessionId: null, todoStatus: "done", replayed: true });
+    expect(result.hint).toMatch(/^Nothing was started: Todo ACM-7 /);
+    expect(result.hint).not.toMatch(/END YOUR TURN/);
+  });
+});

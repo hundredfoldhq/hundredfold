@@ -75,6 +75,8 @@ interface DelegationResponse {
   status?: string;
   title?: string;
   replayed?: boolean;
+  /** Where the Todo stands, on a replay that started nothing. */
+  todoStatus?: string;
   /** `false` when the delegator is detached from the delegate, as stored: the answer to what the delegator will hear, whatever it asked for. */
   notifyParent?: boolean;
   /** The delegate's session a `freshSession` delegation ended to start this one. */
@@ -102,6 +104,20 @@ function delegationFailure(status: number, body: unknown): HundredfoldMcpToolErr
     );
   }
   return new HundredfoldMcpToolError(`delegation failed (HTTP ${status}): ${detail}`);
+}
+
+function startedNothing(d: DelegationResponse) {
+  const todo = String(d.workItemId ?? "?");
+  return {
+    workItemId: d.workItemId,
+    sessionId: null,
+    employee: d.employee ?? null,
+    ...(d.todoStatus ? { todoStatus: d.todoStatus } : {}),
+    replayed: true,
+    hint:
+      `Nothing was started: Todo ${todo} was no longer waiting for this delegation to start it. No reply will come. `
+      + `Next: get_work_item ${todo}; if it still needs this agent, delegate again with workItemId.`,
+  };
 }
 
 export function buildDelegationTools(): HundredfoldMcpTool[] {
@@ -173,6 +189,8 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
       const d = (resp ?? {}) as DelegationResponse;
       // What the caller will hear is what the gateway stored, not what this call asked for: a landing or a replay can find it detached already.
       const notListening = d.notifyParent === false;
+      // A retry whose Todo was no longer waiting to be started has no session: there is no reply to wait for.
+      if (d.replayed && !d.sessionId) return startedNothing(d);
       return {
         workItemId: d.workItemId,
         sessionId: d.sessionId,
