@@ -167,7 +167,8 @@ reported: a word may then show twice, and none is left out for a likeness. A pag
 no more than it could by editing. What is looked up for this is counted, and past a limit every late word is a new one.
 
 **Known limits.** Where two people change one paragraph's kind and split or join it at the same moment, each page writes its
-words again and they can show twice. Nothing is lost, and the gateway leaves both, as both were written by people.
+words again and they can show twice. So can words that somebody brings back by undoing a change, where another person's
+split or join of them was on its way. Nothing is lost, and the gateway leaves both, as each is what somebody did.
 
 In each of these nobody's words are lost and only the warning is missing:
 
