@@ -317,26 +317,29 @@ export class Note {
   }
 
   /**
-   * A kept version as text. It is not loaded as the note is: nothing of the note changes, and a version that cannot be
-   * drawn closes nothing. One that ended the helper is not given to it again.
+   * A kept version as text, drawn in the note's turn, so that each is asked for once the time of the one before it is
+   * counted. It is not loaded as the note is: nothing of the note changes, and a version that cannot be drawn closes
+   * nothing. One that the helper ended itself at is not given to it again.
    */
-  protected async drawn(
+  protected drawn(
     version: { id: string; state: Uint8Array; parts?: number[] }, person: string,
   ): Promise<DrawnVersion | NotDrawn> {
-    for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-      if (this.shared.guard.isTurnedAway(person, this.id, true)) return { problem: "spent" }
-      if (UNDRAWABLE.has(version.id)) return { problem: "unreadable" }
-      // Nothing came of it where the helper ended at another's doing: the new one starts empty, and is asked again.
-      const drawing = await this.draw(version, person)
-      if (drawing) return drawing
-    }
-    return { problem: "busy" }
+    return this.run(async (): Promise<DrawnVersion | NotDrawn> => {
+      for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+        if (this.shared.guard.isTurnedAway(person, this.id, true)) return { problem: "spent" }
+        if (UNDRAWABLE.has(version.id)) return { problem: "unreadable" }
+        // Nothing came of it where the helper ended at another's doing: the new one starts empty, and is asked again.
+        const drawing = await this.draw(version, person)
+        if (drawing) return drawing
+      }
+      return { problem: "busy" }
+    })
   }
 
   private async draw(
     { id, ...stored }: { id: string; state: Uint8Array; parts?: number[] }, person: string,
   ): Promise<DrawnVersion | NotDrawn | undefined> {
-    const { host, guard } = this.shared
+    const { host } = this.shared
     try {
       const answer = await host.ask<"draw">({ kind: "draw", note: this.id, ...stored }, host.current())
       this.spent(person, answer)
@@ -344,9 +347,13 @@ export class Note {
     } catch (error) {
       if (!(error instanceof HelperDied)) throw error
       if (!error.culprit || (error.how === "memory" && error.heapWasHigh)) return undefined
-      UNDRAWABLE.add(id)
-      guard.died(person, this.id, false, true, false)
+      // Held against who asked as time, and never in the note's tally of deaths: somebody who may only read, looking at an
+      // old version, must not be able to close the note.
+      logger.warn(`The notes helper ended as it drew a version of note ${this.id}: ${error.how}`)
       this.spent(person, { ms: GUARD.restartMs, heap: 0 })
+      // A kill, or the gateway's patience running out, can come of a busy machine, and says nothing of the version.
+      if (!ITS_OWN.has(error.how)) return { problem: "busy" }
+      UNDRAWABLE.add(id)
       return { problem: "unreadable" }
     }
   }

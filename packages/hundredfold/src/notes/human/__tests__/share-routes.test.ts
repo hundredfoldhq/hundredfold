@@ -51,6 +51,7 @@ beforeAll(async () => {
   purge = await import("../purge.js")
   w.h.context.humanNotes = helper.testNotes(w.h.db, {
     dies: (message) => faults.dies?.(message),
+    sees: (message) => faults.sees?.(message),
     changed: (id) => events.tellNoteChanged(w.h.context.emit, id, "updated"),
   }, helpers)
   const idOf = (email: string): string => w.h.db.prepare("SELECT id FROM users WHERE email = ?").pluck().get(email) as string
@@ -428,6 +429,18 @@ describe("a note's changes and versions", () => {
     expect((await changesOf(w.op.cookie, id)).at(-1)!.you).toBeUndefined()
     expect(theirs.map((change) => change.by)).toEqual(["Operator", "alice"])
     expect(theirs.map((change) => "sessionId" in change)).toEqual([false, false])
+    // With no account confirmed as the operator's, several owners stand for the operator, and what was done as the
+    // operator is no one of theirs. The first account's own still is.
+    const confirm = (at: string | null): void => void w.h.db.prepare("UPDATE calendar_operator_account SET confirmed_at = ? WHERE id = 1").run(at)
+    const confirmed = w.h.db.prepare("SELECT confirmed_at FROM calendar_operator_account WHERE id = 1").pluck().get() as string
+    const standing = w.h.db.prepare("SELECT count(*) FROM users WHERE status = 'active' AND instance_role = 'owner'").pluck().get() as number
+    expect(standing).toBeGreaterThan(1)
+    try {
+      confirm(null)
+      expect((await changesOf(w.op.cookie, id)).slice(0, 2).map((change) => change.you)).toEqual([true, undefined])
+    } finally {
+      confirm(confirmed)
+    }
   })
 
   it("does not give a second instance owner the chat of the operator's own agent, or a name for one not recorded", async () => {
@@ -551,11 +564,24 @@ describe("looking at an earlier version", () => {
     for (const reply of [
       await look(w.mo.cookie, id, version),
       await look(w.mo.cookie, UNKNOWN, version),
-      await look(undefined, id, version),
-    ].slice(0, 2)) expect(reply).toMatchObject({ status: 404, text: unknown.text })
+    ]) expect(reply).toMatchObject({ status: 404, text: unknown.text })
     await unshare(w.op.cookie, id, ids.mo)
     expect(await look(w.mo.cookie, id, version)).toMatchObject({ status: 404, text: unknown.text })
     expect((await look(undefined, id, version)).status).toBe(401)
+  })
+
+  it("is not given to somebody who loses the note while the helper draws it", async () => {
+    const { id, version } = await twice()
+    let drawings = 0
+    faults.sees = (message) => {
+      if (message.kind !== "draw") return
+      drawings++
+      w.h.db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(id, `user:${ids.eve}`)
+    }
+    const answer = await look(w.eve.cookie, id, version)
+    faults.sees = undefined
+    expect([drawings, answer.status]).toEqual([1, 404])
+    expect(answer.text).not.toContain("first.")
   })
 
   it("is not given to somebody who loses the note while it is drawn", async () => {

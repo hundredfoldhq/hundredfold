@@ -216,6 +216,4 @@ export interface ChangeRecord {
   carried?: Copy[]
   /** Its copies were all said by the code that wrote, as an undo's are, not read off the text. */
   stated?: true
-  /** Said of a trace: its record also set formatting or a value, or moved a block, none of which a trace keeps. */
-  set?: true
 }

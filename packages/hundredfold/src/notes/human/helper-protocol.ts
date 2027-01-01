@@ -33,6 +33,8 @@ export interface Kept {
   blocks: string[]
   /** It holds something to list and undo. */
   shown: boolean
+  /** What it did: record-codec.ts, `PUT_IN` and `TAKEN_OUT`. */
+  effect: number
 }
 
 /** What late words read of one change that is over. */

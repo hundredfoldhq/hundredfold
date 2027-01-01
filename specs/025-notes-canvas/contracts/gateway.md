@@ -50,9 +50,10 @@ their page is still sent the ids, as they are in the document. That is accepted.
 ## History
 
 - `changes`: `{ changes }`, oldest first, each `{ id, by, agent, sessionId?, startedAt, endedAt, kind, blocks, undoneBy,
-  undoable, version }`. `by` is a name, and `you: true` is added where it is the reader's own change. `sessionId` is
-  the agent's chat, given only to somebody who may open it. `removedOnly: true` is added to an edit that put nothing in
-  and set no formatting or value: all it did was take words or lines out.
+  undoable, version }`. `by` is a name, and `you: true` is added where it is the reader's own change; it is
+  left off a change made as the operator while more than one account stands for the operator. `sessionId` is
+  the agent's chat, given only to somebody who may open it. `removedOnly: true` is added to an edit all it did was take
+  away: words, lines, blocks, shapes, a table's rows. One that also put in, set or moved anything does not have it.
 - `versions`: `{ versions: [{ id, at }] }`.
 - One version: `{ id, at, title, markdown, apps, canvas, omitted }`, sent `no-store`, with nothing of the note changed.
   `markdown` and `apps` are as the first draw's. `canvas`: something is on its canvas, whose words are in `markdown` and

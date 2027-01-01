@@ -488,6 +488,10 @@ function identities(db: DatabaseType): Identity[] {
   return stoodFor ? accounts : [...accounts, { userId: undefined, slots: [OPERATOR_ASSIGNEE] }];
 }
 
+/** Whether more than one account stands for the operator, so that what was done as the operator is no one of theirs. */
+export const operatorShared = (db: DatabaseType): boolean =>
+  identities(db).filter(({ userId, slots }) => userId !== undefined && slots.includes(OPERATOR_ASSIGNEE)).length > 1;
+
 export interface AudienceName { name: string; you?: true }
 export interface AudiencePerson extends AudienceName { role: "edit" | "read" }
 
