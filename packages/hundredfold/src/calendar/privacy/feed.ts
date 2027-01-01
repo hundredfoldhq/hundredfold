@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
+import { HUMAN_NOTES_CHANGED, noteEventFor } from "../../notes/human/events.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { markedNotes } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
@@ -87,6 +88,13 @@ function chatNamed(db: DatabaseType, payload: Record<string, unknown>, noteMarke
  */
 export function privateFrameFilter(db: DatabaseType, event: string, data: unknown): ((reader: Reader) => Frame | null) | undefined {
   const payload = record(data);
+  // Who may read the note is told of it, in words made for them.
+  if (event === HUMAN_NOTES_CHANGED) {
+    return (reader) => {
+      const told = reader.kind === "person" ? noteEventFor(db, reader.slots, data) : null;
+      return told && { event, payload: told };
+    };
+  }
   // A calendar is read by the person whose it is, private boards or none.
   if (event === "company:changed" && payload.entity === "calendar") {
     return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);

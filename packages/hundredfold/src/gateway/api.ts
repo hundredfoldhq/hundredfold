@@ -12,7 +12,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
-import { answerNoteFile, noteFileRoute } from "../notes/human/file-routes.js";
+import { liveNotesOf, notesAnswer } from "../notes/human/api.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -533,6 +533,8 @@ export interface ApiContext {
   emit: GatewayEmit;
   /** Starts, checks and records calendar scheduler runs; made at boot, or by the first calendar request. */
   calendarRuns?: CalendarRuns;
+  /** People's notes that are open; made when one is first asked for. */
+  humanNotes?: import("../notes/human/live-types.js").LiveNotes;
   /** Keeps each calendar placed; made at boot, or by the first calendar request. */
   calendarRepair?: CalendarRepair;
   /** Tells each owner of their blocks and their day; made at boot. */
@@ -1759,13 +1761,14 @@ export async function handleApiRequest(
       }
     }
 
-    const noteFile = noteFileRoute(method, pathname);
-    if (noteFile) {
+    const humanNotes = notesAnswer(method, pathname);
+    if (humanNotes) {
       const config = context.getConfig();
-      return await answerNoteFile(req, res, noteFile, {
+      return await humanNotes(req, res, {
         db: initDb(), home: hundredfoldHome, notesEnabled: notesOn(config), accounts: context.accounts,
         gatewayAuthToken: context.gatewayAuthToken, signInRequired: shouldRequireGatewayAuth(config),
         sameOriginBrowser: isSameOriginBrowserRequest(req, config),
+        notes: () => liveNotesOf(context), emit: context.emit, operatorName: config.portal?.operatorName ?? "Operator",
       });
     }
 

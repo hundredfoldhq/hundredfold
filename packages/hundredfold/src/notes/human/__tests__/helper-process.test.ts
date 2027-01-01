@@ -95,6 +95,10 @@ describe("the helper as a process", () => {
     expect(inside.some((file) => file.endsWith("helper-note.ts"))).toBe(true)
     expect(inside.filter((file) => /shared\/|live-store|live-note|better-sqlite3/.test(file))).toEqual([])
     const outside = built.metafile.outputs[Object.keys(built.metafile.outputs)[0]].imports.map((one) => one.path)
-    expect([...new Set(outside.filter((name) => !name.startsWith("node:")))]).toEqual(["yjs"])
+    // The document, and what turns it into Markdown and back.
+    expect([...new Set(outside.filter((name) => !name.startsWith("node:")))].sort()).toEqual([
+      "fractional-indexing", "mdast-util-from-markdown", "mdast-util-gfm", "mdast-util-math", "micromark-extension-gfm",
+      "micromark-extension-math", "yjs",
+    ])
   }, 30_000)
 })

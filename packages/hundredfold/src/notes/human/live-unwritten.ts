@@ -17,6 +17,9 @@ export interface Unit {
   committed?: () => void
 }
 
+/** Who made the newest of these, unless they are all the gateway's own mending. */
+const newestWriter = (units: readonly Unit[]): string | undefined => [...units].reverse().find((unit) => unit.by !== undefined)?.by
+
 export class Unwritten {
   private units: Unit[] = []
   /** Read and not written yet: of the note as it is with everything up to `through`. */
@@ -26,7 +29,8 @@ export class Unwritten {
   /** The index may lack something of what is stored or waiting. */
   behind: boolean
 
-  constructor(private readonly db: Database, private readonly noteId: string) {
+  /** `indexed`: told once what is read off the document has been stored anew. */
+  constructor(private readonly db: Database, private readonly noteId: string, private readonly told?: () => void) {
     this.behind = wordsBehind(db, noteId)
   }
 
@@ -85,10 +89,11 @@ export class Unwritten {
     const units = this.units
     const text = this.words?.text
     const behind = !this.words || this.words.through < seq
+    const search = isDeepStrictEqual(text, this.indexed) ? undefined : text
     const rows = writeParts(this.db, this.noteId, {
       updates: this.parts(),
-      by: [...units].reverse().find((unit) => unit.by !== undefined)?.by,
-      search: isDeepStrictEqual(text, this.indexed) ? undefined : text,
+      by: newestWriter(units),
+      search,
       behind,
     })
     if (rows === undefined) return undefined
@@ -97,6 +102,7 @@ export class Unwritten {
     this.behind = behind
     this.indexed = text ?? this.indexed
     for (const unit of units) unit.committed?.()
+    if (search) this.told?.()
     return rows
   }
 

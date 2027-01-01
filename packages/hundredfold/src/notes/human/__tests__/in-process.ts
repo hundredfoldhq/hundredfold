@@ -10,7 +10,7 @@ import { Engine, type EngineOptions } from "../helper-engine.js"
 import type { Ended, HelperLink, StartHelper } from "../helper-host.js"
 import type { Answer, FromHelper, ToHelper } from "../helper-protocol.js"
 import { WORKS, type NamedRead, type NamedWrite, type Works } from "../helper-works.js"
-import { createLiveNotes, type LiveNotes } from "../live.js"
+import { createLiveNotes, type LiveNotes, type LiveOptions } from "../live.js"
 import type { Written } from "../live-types.js"
 
 const reads = new Map<number, (copy: Y.Doc) => unknown>()
@@ -103,5 +103,6 @@ export function inProcess(options: EngineOptions & Faults = {}, started: Running
   }
 }
 
-export const testNotes = (db: Database, options: EngineOptions & Faults = {}, started?: Running[]): LiveNotes =>
-  createLiveNotes(db, { helper: inProcess(options, started) })
+export const testNotes = (
+  db: Database, options: EngineOptions & Faults & Pick<LiveOptions, "changed"> = {}, started?: Running[],
+): LiveNotes => createLiveNotes(db, { helper: inProcess(options, started), changed: options.changed })

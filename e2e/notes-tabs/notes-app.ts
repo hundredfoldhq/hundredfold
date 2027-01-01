@@ -1,6 +1,7 @@
 // What the Notes browser tests share: made-up notes, a way into the app, and the things on its screen.
 import fs from 'node:fs'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, type Browser, type Locator, type Page } from '@playwright/test'
 import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
 
@@ -30,10 +31,54 @@ function seedNotes(): void {
   for (const note of NOTES) writeNote(note.file, note.title, note.body)
 }
 
+/**
+ * The person at the app has two notes of their own and one shared with them, made through the gateway's own routes. What no
+ * route makes yet (a note's first words, its canvas, somebody else sharing) is written into the sandbox's database.
+ */
+async function seedPeople(browser: Browser): Promise<void> {
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  const page = await context.newPage()
+  await page.goto('/', { waitUntil: 'networkidle' })
+  // Asked by the page itself: a person's notes are given to nobody who carries the gateway's token.
+  const [garden, reading, boat] = await page.evaluate(async () => {
+    const send = async (method: string, url: string, body?: unknown) => {
+      const reply = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+      if (!reply.ok) throw new Error(`${method} ${url}: ${reply.status}`)
+      return reply.json()
+    }
+    // What an earlier test left of the person's own. What somebody shared with them is not theirs to delete.
+    const left = (await send('GET', '/api/human-notes')).notes as Array<{ id: string; role: string }>
+    for (const note of left.filter((one) => one.role === 'owner')) await send('DELETE', `/api/human-notes/${note.id}?forever=1`)
+    const made: string[] = []
+    for (const asked of [{ title: 'Garden plan', folder: 'Home' }, { title: 'Reading list' }, { title: 'Boat shed rota' }]) {
+      made.push((await send('POST', '/api/human-notes', asked)).note.id)
+    }
+    await send('PUT', `/api/human-notes/${made[1]}/access`, { locked: true })
+    return made
+  }) as [string, string, string]
+  await context.close()
+
+  const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  const at = '2026-01-01T00:00:00.000Z'
+  db.prepare(`INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at)
+    VALUES ('u1', 'ada@example.test', 'Ada Fox', 'member', 'active', ?, '@operator', ?)`).run(at, at)
+  db.exec("DELETE FROM human_note_people WHERE note_id IN (SELECT id FROM human_notes WHERE owner = 'user:u1')")
+  db.prepare("UPDATE human_notes SET owner = 'user:u1' WHERE id = ?").run(boat)
+  db.prepare("INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, '@operator', 'read', ?)").run(boat, at)
+  const words = db.prepare('UPDATE human_notes_fts SET body = ? WHERE rowid = (SELECT num FROM human_notes WHERE id = ?)')
+  words.run('Beans by the south wall.', garden)
+  words.run('For a quiet hour.', reading)
+  words.run('Who opens up.', boat)
+  db.prepare('UPDATE human_notes SET has_canvas = 1 WHERE id = ?').run(garden)
+  db.close()
+}
+
 /** `unfolded` leaves agents' shelf and folders as a reader who had opened them would, so their rows are on screen. */
-async function open(browser: Browser, { viewport = DESKTOP, at, unfolded = true }: { viewport?: { width: number; height: number }; at?: string; unfolded?: boolean } = {}) {
-  // No service worker: it would answer before a test's stand-in route could.
-  const context = await browser.newContext({ viewport, screen: viewport, serviceWorkers: 'block', extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` } })
+async function open(browser: Browser, { viewport = DESKTOP, at, unfolded = true, person = false }: { viewport?: { width: number; height: number }; at?: string; unfolded?: boolean; person?: boolean } = {}) {
+  // No service worker: it would answer before a test's stand-in route could. A `person` sends no token, as the app does.
+  const headers: Record<string, string> = person ? {} : { authorization: `Bearer ${gatewayToken()}` }
+  const context = await browser.newContext({ viewport, screen: viewport, serviceWorkers: 'block', extraHTTPHeaders: headers })
   await context.addInitScript((open) => {
     localStorage.setItem('hundredfold-onboarded', 'true')
     localStorage.setItem('hundredfold-chat-list-open', 'true')
@@ -99,5 +144,5 @@ async function intoNotes(page: Page): Promise<void> {
 /** The note drawn in its tab, by the title on its file. */
 const shown = (page: Page) => page.locator('[data-note-file]').getByRole('heading', { level: 1 })
 
-export { DESKTOP, PHONE, LAYOUT_KEY, NOTES, alpha, beta, gamma, tabId, writeNote, seedNotes, open, sidebar, row, tab, cell, strip, groups, tabsOf, drag, pane, shown, intoNotes }
+export { DESKTOP, PHONE, LAYOUT_KEY, NOTES, alpha, beta, gamma, tabId, writeNote, seedNotes, seedPeople, open, sidebar, row, tab, cell, strip, groups, tabsOf, drag, pane, shown, intoNotes }
 export type { Group }
