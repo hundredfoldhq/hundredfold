@@ -1,4 +1,5 @@
 /** A note's content as Markdown can say it. Both the document and a parsed text are read into these. */
+import type { AppPlace } from "../../../shared/gateway-events.js"
 
 /** The formatting Markdown has. A note's text can hold more (a colour, underline), which is never read or written here. */
 export interface Marks {
@@ -38,6 +39,7 @@ export type Block = Base &
     | { kind: "table"; rows: Delta[][] }
     | { kind: "image"; address: string; caption: string }
     | { kind: "file"; address: string; name: string }
+    | ({ kind: "app" } & AppPlace)
   )
 
 export type BlockKind = Block["kind"]

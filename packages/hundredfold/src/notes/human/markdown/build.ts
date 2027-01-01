@@ -1,6 +1,7 @@
 /** Puts new blocks into a stored note, shaped as the editor makes them. */
 import { randomBytes, randomInt } from "node:crypto"
 import * as Y from "yjs"
+import { APP_BLOCK, type AppPlace } from "../../../shared/gateway-events.js"
 import { blocksOf, cellKey, childIds, idOf, pageNotes, rootOf, surfaceOf, type YBlock } from "./note.js"
 import type { Block, BlockKind, Delta } from "./types.js"
 import { keyBetween } from "./order-keys.js"
@@ -22,9 +23,25 @@ export const FLAVOURS: Record<BlockKind, string> = {
   table: "affine:table",
   image: "affine:image",
   file: "affine:attachment",
+  app: APP_BLOCK,
 }
 
+/** A new app's height on the page, in pixels. */
+export const APP_HEIGHT = 360
+
 const PLACE = { "prop:index": "a0", "prop:xywh": "[0,0,0,0]", "prop:lockedBySelf": false, "prop:rotate": 0 }
+
+/** What a new app's block holds. On the page it is as wide as the note; on the canvas `xywh` says its size. */
+export const appProps = ({ app, path, part }: AppPlace, xywh = PLACE["prop:xywh"]): Record<string, unknown> => ({
+  "prop:app": app,
+  "prop:path": path,
+  "prop:part": part,
+  "prop:width": 0,
+  "prop:height": APP_HEIGHT,
+  "prop:index": "a0",
+  "prop:xywh": xywh,
+  "prop:lockedBySelf": false,
+})
 
 export interface Sources {
   /** The source a picture or file address stands for. */
@@ -89,6 +106,8 @@ function propsOf(block: Block, sources: Sources): Record<string, unknown> {
       return {}
     case "table":
       return tableProps(block.rows)
+    case "app":
+      return appProps(block)
     case "image":
       return {
         ...PLACE,

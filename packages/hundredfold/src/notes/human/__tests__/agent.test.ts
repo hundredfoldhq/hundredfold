@@ -719,7 +719,7 @@ describe("a save that meets something else", () => {
     }
     expect(landed).toBe(1)
     const note = w.h.context.humanNotes!.open(id)
-    expect(await note.read({ person: "@operator" }, markdownOfNote(id), () => true)).toEqual({ result: "Stays" })
+    expect(await note.read({ person: "@operator" }, markdownOfNote(id), () => true)).toEqual({ result: { markdown: "Stays", apps: [] } })
     note.release()
   })
 
