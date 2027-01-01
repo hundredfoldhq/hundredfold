@@ -270,7 +270,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       An app in a tab of its own still shows other sites in frames, and file and document previews still open. The
       installed apps' own frame tests still pass, and `docs/internals/app-frames.md` no longer says that the web UI is
       unchanged.
-- [ ] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
+- [x] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
       [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033, T041 and T043. An app straight
       on the canvas counts for `has_canvas`. `GET /api/human-notes/:id` gives the sizes, which come back from the helper
       with the text, in its `markdown` read (`G/notes/human/helper-works.ts`). Tests: saved back unchanged,
