@@ -95,9 +95,21 @@ export function traceOf({ steps, copies, replaced, gone, carried, stated }: Chan
     elements: [],
     marks: [],
   }
+  const set = steps.some(({ marks, values, moves }) => marks.length + values.length + moves.length > 0)
   return {
     version: 1, steps: [trace], copies, replaced, returned: { ids: [], was: [] },
-    ...(gone && { gone }), ...(carried && { carried }), ...(stated && { stated }),
+    ...(gone && { gone }), ...(carried && { carried }), ...(stated && { stated }), ...(set && { set }),
+  }
+}
+
+/** What the record of a trace did: `more` where it put something in or set something, `out` where it took something out. */
+export function doneIn(trace: Uint8Array): { more: boolean; out: boolean } {
+  const read = unpack(trace)
+  // What cannot be read may have done anything.
+  if (!read) return { more: true, out: false }
+  return {
+    more: !!read.set || read.steps.some((step) => step.puts.length > 0),
+    out: read.steps.some((step) => step.cuts.length > 0),
   }
 }
 

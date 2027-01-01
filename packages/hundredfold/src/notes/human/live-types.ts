@@ -324,6 +324,8 @@ export interface ChangeEntry {
   undoable: boolean
   /** Where no record of it could be made: the version that holds the note as it was before what is missing. */
   version: string | null
+  /** An edit that put nothing in and set nothing: all it did was take out. */
+  removedOnly?: true
 }
 
 /**

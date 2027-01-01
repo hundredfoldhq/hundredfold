@@ -9,7 +9,7 @@ import type { Database } from "better-sqlite3"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Retracted } from "./live-reported.js"
 import type { Author, ChangeEntry, Returned, Unplaced, VersionEntry } from "./live-types.js"
-import { FORMAT, partsOf } from "./record-codec.js"
+import { doneIn, FORMAT, partsOf } from "./record-codec.js"
 
 /** What the history keeps: `repair` and `late` are the gateway's own writes, never listed and never undone. */
 export type Kind = "edit" | "undo" | "restore" | "made" | "repair" | "late"
@@ -214,6 +214,21 @@ export interface ChangeRow {
   shown: boolean
 }
 
+/** Which of `edits` put nothing in and set nothing, and did take something out. Read off their traces. */
+function onlyTookOut(db: Database, noteId: string, edits: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>()
+  const more = new Set<string>()
+  const traces = db.prepare("SELECT change_id AS id, trace FROM human_note_records WHERE note_id = ?").iterate(noteId)
+  for (const { id, trace } of traces as Iterable<{ id: string; trace: Buffer }>) {
+    if (!edits.has(id) || more.has(id)) continue
+    const done = doneIn(trace)
+    if (done.more) more.add(id)
+    else if (done.out) out.add(id)
+  }
+  for (const id of more) out.delete(id)
+  return out
+}
+
 /** A change of this note that the history lists to a reader with this `since`. */
 export function listedChange(db: Database, noteId: string, changeId: string, since: string): ChangeRow | undefined {
   const row = db.prepare(`SELECT "by", session_id, kind, started_at, shown FROM human_note_changes
@@ -230,7 +245,9 @@ export function listChanges(db: Database, noteId: string, since: string): Change
       (SELECT v.id FROM human_note_versions v WHERE v.id = c.version_id AND v.at >= ?) AS version
     FROM human_note_changes c WHERE c.note_id = ? AND c.shown = 1 AND c.started_at >= ? ORDER BY c.started_at, c.rowid`)
     .all(Buffer.of(FORMAT), since, noteId, since) as Record<string, unknown>[]
+  const cut = onlyTookOut(db, noteId, new Set(rows.filter((row) => row.kind === "edit").map((row) => row.id as string)))
   return rows.map((row) => ({
+    ...(cut.has(row.id as string) && { removedOnly: true as const }),
     id: row.id as string,
     by: row.by as string,
     sessionId: row.session_id as string | null,
