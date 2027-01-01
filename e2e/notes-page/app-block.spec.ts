@@ -59,6 +59,31 @@ test('what is typed in an app changes nothing in the note, and the other way rou
   await context.close()
 })
 
+test('one press in an app gives it the keyboard, whatever was being done in the note', async ({ browser, browserName }) => {
+  const { context, page, note, block, frames, field } = await noteWithApp(browser)
+  const words = note.getByText('Ask about the water butt.')
+  const before = {
+    'writing': async () => { await words.click(); await page.keyboard.press('End'); await page.keyboard.type('.') },
+    'words selected': () => words.dblclick(),
+    'the app selected': async () => { await field.click(); await page.keyboard.press('Escape'); await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '') },
+    'the title': () => note.getByRole('textbox', { name: 'Title' }).click(),
+  }
+  let typed = ''
+  for (const [what, act] of Object.entries(before)) {
+    await act()
+    await page.waitForTimeout(150)
+    await field.click()
+    await page.waitForTimeout(300)
+    expect(await frames.first().evaluate((frame) => document.activeElement === frame), what).toBe(true)
+    // Firefox gives the app the keyboard and, on any page, its field only at the next press.
+    if (browserName === 'firefox') await field.click()
+    await page.keyboard.type('x')
+    typed += 'x'
+    await expect(field, what).toHaveValue(typed)
+  }
+  await context.close()
+})
+
 test('Escape comes out with the block selected, Enter goes back to where the focus was, and the note has its keys', async ({ browser }) => {
   const { context, page, gateway, block, field, id } = await noteWithApp(browser)
   await field.click()
@@ -297,6 +322,7 @@ test('Move up and Move down in its menu move it a block at a time, each one step
   const choose = async (name: string) => {
     await block.getByRole('button', { name: 'More for Seed box' }).click()
     await page.getByRole('menuitem', { name }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
   }
   await choose('Move down')
   await expect.poll(() => order(gateway)).toEqual(moved(at + 1))
@@ -304,7 +330,6 @@ test('Move up and Move down in its menu move it a block at a time, each one step
   await expect(frames).toHaveCount(1)
   await choose('Move up')
   await expect.poll(() => order(gateway)).toEqual(before)
-  await expect(page.getByRole('menu')).toHaveCount(0)
   await page.keyboard.press('Control+z')
   await expect.poll(() => order(gateway)).toEqual(moved(at + 1))
   await page.keyboard.press('Control+z')
@@ -320,7 +345,6 @@ test('Move up and Move down in its menu move it a block at a time, each one step
   await choose('Move down')
   await expect.poll(() => order(gateway)).toEqual(moved(1))
   // It is the selected block, so the note's keys are for it.
-  await expect(page.getByRole('menu')).toHaveCount(0)
   await page.keyboard.press('Backspace')
   await expect(note.locator('note-app')).toHaveCount(0)
   await context.close()

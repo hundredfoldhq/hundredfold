@@ -59,8 +59,14 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
     this.inUse$.value = inUse
     if (!inUse) return
     this.keys.taken(this)
-    // No words or blocks stay selected behind the app, for a key to act on later.
-    this.std.selection.clear(['text', 'block'])
+    // No words or blocks stay selected behind the app, for a key to act on later. An editor that is active takes the focus off what
+    // has it as it clears words, and that is the app by now: so it is not active meanwhile, and the browser's own selection goes here.
+    const { event, selection } = this.std
+    const { active } = event
+    event.active = false
+    selection.clear(['text', 'block'])
+    document.getSelection()?.removeAllRanges()
+    event.active = active
   }
 
   /** A change to the note, as one step to undo. */
