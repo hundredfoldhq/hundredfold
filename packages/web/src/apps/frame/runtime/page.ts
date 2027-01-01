@@ -86,8 +86,16 @@ export function followFocus(): () => void {
       if (document.activeElement !== last) last = null
     })
   }, true)
-  window.addEventListener('blur', () => clearTimeout(forget))
+  window.addEventListener('blur', () => {
+    clearTimeout(forget)
+    // To a frame in here, perhaps, which no other event says.
+    setTimeout(() => {
+      if (document.activeElement instanceof HTMLIFrameElement) last = document.activeElement
+    })
+  })
   return () => {
+    // A frame is still the active element when the keyboard comes back to this page, and is not given it again as it is.
+    if (last instanceof HTMLIFrameElement && document.activeElement === last) last.blur()
     // Not if the app has moved it since.
     if (last?.isConnected && (!document.activeElement || document.activeElement === document.body)) last.focus({ preventScroll: true })
   }

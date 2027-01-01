@@ -28,6 +28,19 @@ describe('what a frame tells of the person', () => {
     expect(told(pointer('pointerdown'), pointer('pointercancel'), pointer('pointerup'))).toEqual([])
   })
 
+  it('is one for each press, also when only its mouse event comes, as in WebKit after a drag', () => {
+    const mouse = new MouseEvent('mousedown')
+    expect(told(mouse)).toEqual(['press'])
+    expect(told(pointer('pointerdown', 'mouse'), mouse, pointer('pointerup', 'mouse'))).toEqual(['press'])
+    // The app prevented the first, which then has no mouse event.
+    expect(told(pointer('pointerdown', 'mouse'), pointer('pointerup', 'mouse'), mouse)).toEqual(['press', 'press'])
+    // A tap has its mouse events last.
+    expect(told(pointer('pointerdown'), pointer('pointerup'), mouse)).toEqual(['press'])
+    // What was pressed is dragged away.
+    expect(told(pointer('pointerdown', 'mouse'), mouse, pointer('pointercancel', 'mouse'))).toEqual(['press'])
+    expect(told(mouse)).toEqual(['press'])
+  })
+
   it('is the window getting and losing the keyboard, and not a field', () => {
     const field = document.body.appendChild(document.createElement('input'))
     field.dispatchEvent(new FocusEvent('focus'))
