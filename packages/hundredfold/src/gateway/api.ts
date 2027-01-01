@@ -302,7 +302,7 @@ import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config
 import { canBeDepartment } from "../work-items/departments.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
-import { assertAgentlessMayTakeOn } from "../work-items/department-guard.js";
+import { assertAgentlessMayTakeOn, assertMayHold } from "../work-items/department-guard.js";
 import { scopeDepartmentOfTodo } from "./department-scope/gate.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
@@ -4319,6 +4319,8 @@ export async function handleApiRequest(
         if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: workItem.id }, 409);
         // A bare engine has no agent to assign, so the hold rule would never see it.
         if (!employeeName) assertAgentlessMayTakeOn(workItem.id, scopeDepartmentOfTodo(workItem));
+        // Nothing assigns an owed retry's Todo again, so whether its delegate may still hold it is asked here.
+        else if (resumed) assertMayHold(employeeName, workItem.id, scopeDepartmentOfTodo(workItem));
       } else {
         // A closed department policy classifies by work, not by who does it: leave it to the
         // store's default, except for a scoped delegate, whose Todo can only be in its department.
