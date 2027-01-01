@@ -1,13 +1,16 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isTodoId } from "../../work-items/id.js";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import { doneAhead } from "../done-ahead.js";
+import type { TellEnd } from "../orders/ends.js";
 import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
-import { notesCarried, privateBoardsCarried } from "./detect.js";
-import { recordMarks, recordNoteMarks } from "./marks.js";
-import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
+import { privateBoardsCarried } from "./detect.js";
+import { recordMarks } from "./marks.js";
+import { routeNotice, type RouteNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
+import { runHearer, type HearRun } from "./run-words.js";
 import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
 import type { BusyBlock, DayOverride } from "../placement-store.js";
 
@@ -24,35 +27,12 @@ export const isPrivateTodo = (db: DatabaseType, visibility: Visibility, todoId: 
 type CalendarView = ReturnType<typeof calendarView>;
 
 /**
- * A run's reasons are its own words, which can name anything its session was shown. They go to whoever may open the
- * calendar and is on every private board that session carries, and may read every note it is marked with, as the run's
- * record does (calendar/runs/routes.ts). That
- * is more readers than its transcript has: a run on a member's calendar is read whole by that member alone (call C38).
- * A session given them is marked with what that one carries (FR-078), and `heard` collects the run's session for the
- * reply's notice (FR-077).
- */
-export function hearRunSession(
-  db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined, heard: Set<string>,
-): boolean {
-  const carried = { sessions: sessionId ? [{ id: sessionId }] : [] };
-  const boards = privateBoardsCarried(db, carried);
-  const notes = visibility.noteMarked ? notesCarried(db, carried) : [];
-  if (!boards.every((board) => visibility.canReadBoard(board)) || !notes.every((note) => visibility.canReadNote(note))) return false;
-  if (sessionId && visibility.reader.kind === "session") {
-    recordMarks(db, visibility.reader.sessionId, boards);
-    recordNoteMarks(db, visibility.reader.sessionId, notes);
-    heard.add(sessionId);
-  }
-  return true;
-}
-
-/**
  * What a reply that hands a session a run's words, or private words kept on a calendar, opens with: those carry private
- * content. `heard` holds the runs' sessions, and `hearWords` notes the boards of the words beside it.
+ * content. `heard` holds the runs' sessions, and beside it are noted the boards of those words and of the Todos a run's
+ * words can name.
  */
-export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIVATE_NOTICE_KEY]?: string } {
-  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
-  return notice ? { [PRIVATE_NOTICE_KEY]: notice } : {};
+export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): RouteNotice {
+  return routeNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
 }
 
 /** A field of a thing's private words as this reader may have it (C56.3), or undefined. */
@@ -85,22 +65,36 @@ export function overrideReply(db: DatabaseType, visibility: Visibility, override
 /** On whatever a run's words were kept from, so that a reader can be told so and not that there were none. */
 export interface Withheld { reasonWithheld?: true }
 
-/** A block's stored reason as this reader may have it: a run's words only as `hearRunSession` gives them. */
+/** A block's stored reason as this reader may have it: a run's words only as `hear` gives them. */
 export function blockReason(
-  db: DatabaseType, visibility: Visibility, blockId: string, reason: string, heard: Set<string>,
+  db: DatabaseType, visibility: Visibility, blockId: string, reason: string, hear: HearRun,
 ): { reason: string } & Withheld {
   if (!visibility.anyMarked || !reason) return { reason };
   const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
-  return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? { reason: "", reasonWithheld: true } : { reason };
+  return runId && !hear(runId) ? { reason: "", reasonWithheld: true } : { reason };
 }
 
 const RUN_ACTOR = "run:";
 const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
+/** The run whose words a block holds, where it holds these. */
+const RUN_OF_WORDS_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ? AND reason = ?";
 
-function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
+/** A moved block's reason: the words of the run that moved it, or a run's on a block the calendar put back. */
+function movedReason(db: DatabaseType, entry: CalendarView["changedSinceSeen"][number], hear: HearRun) {
+  if (!entry.reason) return entry;
+  const runId = entry.actor.startsWith(RUN_ACTOR)
+    ? entry.actor.slice(RUN_ACTOR.length)
+    : db.prepare(RUN_OF_WORDS_SQL).pluck().get(entry.blockId, entry.reason) as string | null | undefined;
+  return runId && !hear(runId) ? { ...entry, reason: null, reasonWithheld: true } : entry;
+}
+
+type NamedBlock = ReturnType<typeof named>["blocks"][number];
+
+function blockReply(db: DatabaseType, visibility: Visibility, block: NamedBlock, hear: HearRun) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
-  if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
-  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone, ...busy } = marked as typeof marked & { preferredTime?: string };
+  if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, hear) };
+  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone,
+    after: _after, outOfOrder: _outOfOrder, ...busy } = marked as typeof marked & { preferredTime?: string; after?: unknown; outOfOrder?: true };
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
 }
@@ -113,13 +107,14 @@ const OVERLAPPING_SQL = `
 
 /**
  * A run's at-risk list as whoever `readable` answers for may have it: an item about a Todo they may not read is left out,
- * and a conflict with one is a conflict with busy time. The run is told its list through this, and its record is read
- * through it.
+ * a conflict with one is a conflict with busy time, and an order with one for its earlier end names none, nor one with a
+ * repeat there. The run is told its list through this, and its record is kept and read through it.
  */
 export function runAtRisk<T extends { todoId: string }>(items: readonly T[], readable: (todoId: string) => boolean): T[] {
   return items.filter((item) => readable(item.todoId)).map((item) => {
-    const other = (item as { with?: { kind: string; id?: string } }).with;
-    return other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+    const { with: other, earlier } = item as { with?: { kind: string; id?: string }; earlier?: string };
+    const kept = other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+    return earlier !== undefined && !(isTodoId(earlier) && readable(earlier)) ? { ...kept, earlier: null } : kept;
   });
 }
 
@@ -143,8 +138,17 @@ function pairRow(db: DatabaseType, visibility: Visibility, item: Extract<AtRiskR
 
 function atRiskRow(db: DatabaseType, visibility: Visibility, item: AtRiskRow) {
   if (item.kind === "conflict" && item.with.kind === "todo") return pairRow(db, visibility, item);
+  // A held repeat names no Todo, and `ofReadRepeats` has already left it out for whoever may not read the repeat.
+  if (item.todoId === undefined) return item;
   return visibility.canReadTodo(item.todoId) ? item : undefined;
 }
+
+/**
+ * A held repeat is shown to whoever may read the repeat and to nobody else. Asked of every reply, private boards or none:
+ * a member can lose a board that is not private, and a session held to a department reads no repeat.
+ */
+const ofReadRepeats = (items: CalendarView["atRisk"], tell: TellEnd): CalendarView["atRisk"] =>
+  items.filter((item) => item.todoId !== undefined || tell(item.seriesId!) !== null);
 
 /** Items about a hidden Todo go. Several hidden blocks over one of the reader's read as one stretch of busy time. */
 function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarView["atRisk"]) {
@@ -208,22 +212,37 @@ function previewsReply(db: DatabaseType, visibility: Visibility, previews: Calen
   });
 }
 
-export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
+/**
+ * The earlier ends the calendar's orders name, each as this reader may have it: by what it is, or null. A block the reader
+ * may not open loses them with the rest.
+ */
+function named(view: CalendarView, tell: TellEnd) {
+  const all = (ids: readonly string[]) => ids.map(tell);
+  return {
+    blocks: view.blocks.map(({ after, ...block }) => (after ? { ...block, after: all(after) } : block)),
+    unscheduled: view.unscheduled.map(({ waitsFor, ...row }) => (waitsFor ? { ...row, waitsFor: all(waitsFor) } : row)),
+  };
+}
+
+/** Without a `tell` no earlier end is named to anybody. */
+export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView, tell: TellEnd = () => null) {
+  const ends = named(calendar, tell);
+  const risks = ofReadRepeats(calendar.atRisk, tell);
+  const endsOfRisk = <T extends object>(items: readonly T[]) =>
+    items.map((item) => ("earlier" in item ? { ...item, earlier: tell(item.earlier as string) } : item));
   const view = {
     ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external),
     previews: previewsReply(db, visibility, calendar.previews),
+    blocks: ends.blocks, unscheduled: ends.unscheduled, atRisk: endsOfRisk(risks),
   };
   if (!visibility.anyMarked) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();
+  const hear = runHearer(db, visibility, heard);
   // Time that was done before it began is free, so to a reader who may not know what it was it is not there.
   const free = new Set(doneAhead(db, calendar.owner, Date.now()).map(({ id }) => id));
-  const blocks = view.blocks.filter((block) => readable(block) || !free.has(block.id)).map((block) => blockReply(db, visibility, block, heard));
-  const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => {
-    const runId = entry.reason && entry.actor.startsWith(RUN_ACTOR) ? entry.actor.slice(RUN_ACTOR.length) : undefined;
-    return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard)
-      ? { ...entry, reason: null, reasonWithheld: true } : entry;
-  });
+  const blocks = view.blocks.filter((block) => readable(block) || !free.has(block.id)).map((block) => blockReply(db, visibility, block, hear));
+  const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => movedReason(db, entry, hear));
   return {
     ...view,
     ...withWords(db, visibility, calendar, heard),
@@ -233,7 +252,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     overdue: view.overdue.filter(readable),
     starts: view.starts.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
-    atRisk: atRiskReply(db, visibility, view.atRisk),
+    atRisk: endsOfRisk(atRiskReply(db, visibility, risks)),
     lastRun: lastRunReply(db, visibility, view.lastRun),
     changedSinceSeen,
   };

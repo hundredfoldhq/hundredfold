@@ -8,7 +8,7 @@ import { EditorHost } from "./editors/editor-host"
 import { useDrop } from "./grid/use-drop"
 import { usePaneWidth } from "./grid/use-pane-width"
 import { TimeGrid } from "./grid/time-grid"
-import { byTodo } from "./lists/at-risk-list"
+import { riskRows } from "./lists/risk-rows"
 import { ListPanel } from "./lists/lists"
 import { FocusedSeries } from "./lists/repeating-list"
 import { TabAgenda } from "./agenda/agenda-view"
@@ -66,7 +66,7 @@ interface BarProps {
 }
 
 function ListsButton({ data, open, onPress, alone }: { data: CalendarWire | undefined; open: boolean; onPress: () => void; alone: boolean }) {
-  const risk = data && alone ? byTodo(data.atRisk).length : 0
+  const risk = data && alone ? riskRows(data.atRisk).length : 0
   return (
     <button type="button" className={`cal-bt cal-bt--quiet ${risk ? "cal-bt--warn" : "cal-bt--icon"}`} aria-pressed={open} aria-label={`At risk, unscheduled and repeating${risk ? `: ${risk} at risk` : ""}`} title="At risk, unscheduled and repeating" onClick={onPress}>
       <ListTodo size={16} aria-hidden />

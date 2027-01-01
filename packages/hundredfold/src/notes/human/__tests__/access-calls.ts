@@ -42,6 +42,7 @@ export const ENDS: Readonly<Record<string, string>> = {
   "gateway/scheduled-messages-api.ts handleRowRoutes": ROUTE,
   "gateway/scheduled-messages-api.ts handleSessionRoutes": ROUTE,
   "gateway/session-file-read.ts handleSessionFileRoutes": ROUTE,
+  "gateway/held-router.ts answer": "a route: what a held chat is answered by",
   "gateway/held/chats.ts listChats": TOOL,
   "gateway/held/chats.ts readChat": TOOL,
   "gateway/held/chats.ts startChat": TOOL,

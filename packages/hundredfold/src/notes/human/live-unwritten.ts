@@ -23,15 +23,20 @@ export interface Unit {
   unplaced?: Unplaced[]
 }
 
+/** Who made the newest of these, unless they are all the gateway's own mending. */
+const newestWriter = (units: readonly Unit[]): string | undefined => [...units].reverse().find((unit) => unit.by !== undefined)?.by
+
 export class Unwritten {
   private units: Unit[] = []
+  /** Read and not written yet: of the note as it is with everything up to `through`. */
   private words?: { text: SearchText; through: number }
   /** What search was last given. */
   private indexed?: SearchText
   /** The index may lack something of what is stored or waiting. */
   behind: boolean
 
-  constructor(private readonly db: Database, private readonly noteId: string) {
+  /** `indexed`: told once what is read off the document has been stored anew. */
+  constructor(private readonly db: Database, private readonly noteId: string, private readonly told?: () => void) {
     this.behind = wordsBehind(db, noteId)
   }
 
@@ -98,35 +103,38 @@ export class Unwritten {
     this.words = { text, through }
   }
 
-  private current(seq: number): SearchText | undefined {
-    return this.words && this.words.through >= seq ? this.words.text : undefined
-  }
-
-  /** Whether there is anything to write, given the note's last number. */
-  dirty(seq: number): boolean {
-    return this.units.length > 0 || (this.behind && !!this.current(seq))
+  /** Whether there is anything to write. */
+  dirty(): boolean {
+    return this.units.length > 0 || this.words !== undefined
   }
 
   /**
    * Writes everything in one transaction, and tells what waited to be told. Answers with how many rows it took, or
    * nothing for a note purged meanwhile. Throws if the database does.
+   *
+   * Words read before the newest change are written all the same, and the note is left marked as behind: waiting for
+   * words of the very latest would give search and the list of files nothing for as long as somebody types steadily.
    */
   write(seq: number): number | undefined {
     const units = this.units
-    const text = this.current(seq)
+    const text = this.words?.text
+    const behind = !this.words || this.words.through < seq
+    const search = isDeepStrictEqual(text, this.indexed) ? undefined : text
     const rows = writeParts(this.db, this.noteId, {
       updates: this.parts(),
-      by: [...units].reverse().find((unit) => unit.by !== undefined)?.by,
-      search: isDeepStrictEqual(text, this.indexed) ? undefined : text,
-      behind: !text,
+      by: newestWriter(units),
+      search,
+      behind,
       history: units.flatMap((unit) => unit.history ?? []),
       unplaced: units.flatMap((unit) => unit.unplaced ?? []),
     })
     if (rows === undefined) return undefined
     this.units = []
-    this.behind = !text
+    this.words = undefined
+    this.behind = behind
     this.indexed = text ?? this.indexed
     for (const unit of units) unit.committed?.()
+    if (search) this.told?.()
     return rows
   }
 

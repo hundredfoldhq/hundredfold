@@ -21,6 +21,7 @@ New tables in `registry.db`, created beside the others. No existing table or fil
 | `purged_at` | set when its content is gone. The row and its people stay, to answer for chats that read it (FR-032) |
 | `words_behind` | 1 while the search index may lack something stored; the words are read when the note is next open |
 | `doc_number` | goes up when a version is restored over a note that could not be opened; a page with an older one reloads before it writes |
+| `has_canvas` | 1 if the canvas has cards or shapes of its own, read off the document with the words |
 
 **`human_note_people`** (`note_id`, `person`, `role` read or edit, `since`): who it is shared with. Taking access back removes
 the row. Giving it again sets a new `since`, which is what history is cut at.

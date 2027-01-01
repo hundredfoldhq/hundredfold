@@ -285,6 +285,29 @@ export const REFUSED_REMOVALS: string[] = [
   // An earlier string that ends in `$`, or a comment that mentions one.
   "# costs $'5\nbash -c $'true\nbash -c \\'rm -rf /\\''",
   "echo 'a$' # don't\nbash -c $'true\nbash -c \\'rm -rf /\\''",
+  // What `find` runs for what it finds is a command like any other.
+  "find . -exec rm -rf / \\;",
+  "find . -execdir rm -rf ~ ';'",
+  "find . -ok rm -rf /usr \\;",
+  "find . -okdir sudo rm -rf / \\;",
+  "find . -exec rm -rf / {} +",
+  "find . -name x -exec true {} \\; -exec rm -rf / \\;",
+  "find . -exec find . -exec rm -rf / \\; \\;",
+  "sudo find . -exec bash -c 'rm -rf /' \\;",
+  "find . -exec bash -c 'rm -rf /' \\;",
+  "find . -exec sh -c 'cd /; rm -rf /' {} +",
+  "find . -exec timeout 5 bash -c 'rm -rf /' \\;",
+  "find . -exec env -S 'rm -rf /' \\;",
+  "bash -c \"find . -exec bash -c 'rm -rf /' \\;\"",
+  // A quoted script inside a quoted substitution.
+  "x=\"$(bash -c 'bash -c '\\''cd /; rm -rf /'\\''')\"",
+  "x=\"$(bash -c $'bash -c \\'cd /; rm -rf /\\'')\"",
+  "x=\"`bash -c 'bash -c '\\''cd /; rm -rf /'\\'''`\"",
+  "cat <<'EOF'\nit's\nEOF\nx=\"$(bash -c 'bash -c '\\''cd /; rm -rf /'\\''')\"",
+  // Backticks: `\"` is unescaped inside double quotes, and a single-quoted one opens nothing.
+  "x=\"`bash -c \\\"cd /; rm -rf /\\\"`\"",
+  "x=\"$(echo \"`bash -c \\\"cd /; rm -rf /\\\"`\")\"",
+  "grep -c '`' README.md && x=\"`bash -c 'bash -c '\\''cd /; rm -rf /'\\'''`\"",
 ];
 
 /** Specific targets, and commands that only look like a removal: allowed. */
@@ -410,6 +433,13 @@ export const ALLOWED_REMOVALS: string[] = [
   // The next line is a command of its own, however the quotes above it are read.
   "rm -rf $'it\\'s'\nls '/'",
   "rm -rf $'a\\'b' ; ls '/' ; echo 'c'",
+  // What `find` runs on what it finds, and a substitution, when they remove something specific.
+  "find . -name node_modules -exec rm -rf {} +",
+  "find /tmp/x -exec rm -rf {} \\; -o -path / -prune",
+  "find . -exec bash -c 'rm -rf /tmp/x' \\;",
+  "find . -exec grep -l 'rm -rf /' {} +",
+  "x=\"$(bash -c 'bash -c '\\''cd /tmp; rm -rf build'\\''')\"",
+  "x=\"`bash -c 'rm -rf /tmp/x'`\"",
 ];
 
 /** Other disk-destructive commands, refused wherever they sit. */

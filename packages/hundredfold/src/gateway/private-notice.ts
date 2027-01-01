@@ -1,5 +1,5 @@
 import type { ServerResponse } from "node:http";
-import { PRIVATE_NOTICE_HEADER, PRIVATE_NOTICE_KEY, privateNotice } from "../calendar/privacy/notice.js";
+import { PRIVATE_NOTICE_HEADER, PRIVATE_NOTICE_KEY, privateNotice, ROUTE_BOARDS, ROUTE_SESSIONS } from "../calendar/privacy/notice.js";
 import { calendarsNamedIn, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
@@ -43,9 +43,10 @@ function sessionsNamed(ids: Set<string>): Array<{ id: string; workItemId: string
 function noticeFor(data: unknown, pathIds: PathIds, withSessions: boolean, viewer: string | undefined): string | undefined {
   const carried: Carried = { todos: new Set(pathIds.todo ? [pathIds.todo] : []), sessions: new Set(pathIds.session ? [pathIds.session] : []) };
   collect(data, carried, "");
-  return privateNotice(initDb(), {
-    todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards: [...seriesBoardsIn(data), ...projectBoardsIn(initDb(), data)], sessions: withSessions ? sessionsNamed(carried.sessions) : [],
-  }, viewer);
+  const route = data as { [ROUTE_BOARDS]?: string[]; [ROUTE_SESSIONS]?: Array<{ id?: string }> };
+  const boards = [...seriesBoardsIn(initDb(), data), ...projectBoardsIn(initDb(), data), ...route[ROUTE_BOARDS] ?? []];
+  const sessions = [...(withSessions ? sessionsNamed(carried.sessions) : []), ...route[ROUTE_SESSIONS] ?? []];
+  return privateNotice(initDb(), { todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards, sessions }, viewer);
 }
 
 interface PathIds {
@@ -68,7 +69,11 @@ export function armPrivateNotice(res: ServerResponse, route: ParsedRoute, viewer
   (res as ResWithEncoding).__annotate = (data) => {
     const notice = data && typeof data === "object" ? noticeFor(data, pathIds, withSessions, viewer) : undefined;
     if (!notice) return data;
-    if (!Array.isArray(data)) return { [PRIVATE_NOTICE_KEY]: notice, ...(data as object) };
+    if (!Array.isArray(data)) {
+      const opened = { [PRIVATE_NOTICE_KEY]: notice, ...(data as object) };
+      // A route's own notice (`routeNotice`) is written again with everything else the reply carries. Any other stands.
+      return ROUTE_BOARDS in (data as object) ? { ...opened, [PRIVATE_NOTICE_KEY]: notice } : opened;
+    }
     res.setHeader(PRIVATE_NOTICE_HEADER, encodeURIComponent(notice));
     return data;
   };

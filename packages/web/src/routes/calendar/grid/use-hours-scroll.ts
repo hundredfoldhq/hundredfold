@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { useCalendarUi } from "../calendar-store"
 import { openingTop, type DayModel } from "../model"
 import { zoned } from "../time"
@@ -60,4 +60,12 @@ export function useHoursScroll(input: Input): React.RefObject<HTMLDivElement | n
   useOpening(ref, input)
   useSteady(ref)
   return ref
+}
+
+/** What the hours tell the tab they are in (tab-scroll.tsx): once read, they are put back where they were left, but not in a
+ *  calendar that was opened to show a block, for as long as it is there. */
+export function useKeepsPlace(bare: boolean): { "data-scrollable"?: ""; "data-own-place"?: "" } {
+  const { focusBlock } = useCalendarUi()
+  const [asked] = useState(focusBlock !== undefined)
+  return { ...(bare ? {} : { "data-scrollable": "" }), ...(asked ? { "data-own-place": "" } : {}) }
 }

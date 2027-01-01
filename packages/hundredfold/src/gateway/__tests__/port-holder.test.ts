@@ -86,6 +86,8 @@ describe("isGatewayCommandLine", () => {
     "node /usr/local/bin/hundredfold start",
     "node packages/hundredfold/dist/bin/hundredfold.js -i work start --port 7790",
     "hundredfold start",
+    "node /x/node_modules/hundredfold/dist/bin/legacy-forwarder.js -i work start",
+    "node --import tsx bin/hundredfold.ts start",
   ])("accepts %s", (command) => expect(isGatewayCommandLine(command)).toBe(true));
 
   it.each([

@@ -1,5 +1,6 @@
 import type { CalendarWire, ExternalWire, PreviewWire, SeriesWire, StartWire } from "@/lib/calendar-api"
 import { slugTitle } from "@/lib/department-name"
+import { skippedBecause, type OrderEnd } from "@/lib/orders"
 import { boardLook, NO_BOARD, type BoardLook } from "../board"
 import { seriesTitle } from "../series/series-text"
 import type { DayModel } from "../model"
@@ -22,8 +23,8 @@ interface Entry {
 export type AnyTimeEntry =
   | (Entry & { kind: "event"; event: ExternalWire })
   | (Entry & { kind: "preview"; preview: PreviewWire })
-  /** A real Todo, and so drawn as work: pale once it is done. */
-  | (Entry & { kind: "todo"; todoId: string; done?: true })
+  /** A real Todo, and so drawn as work: pale once it is done, and struck through once it was skipped with the one before it. */
+  | (Entry & { kind: "todo"; todoId: string; done?: true; dropped?: true })
   /** A real Todo of a repeat that starts its employee: a line on its day at the time it starts, taking none of the person's. */
   | (Entry & { kind: "start"; todoId: string })
 
@@ -41,6 +42,20 @@ function todosOn(day: string, data: CalendarWire, series: readonly SeriesWire[])
       words: [todoId, "repeating", closedAt === null ? "any time" : "done"].join(", "), ...(closedAt === null ? {} : { said: "Done", done: true }),
     })))
 }
+
+/** The days' Todos of this day that were skipped because the one they must come after was (FR-031), and hold no block. */
+export function droppedOn(day: string, data: CalendarWire, series: readonly SeriesWire[]): Array<{ series: SeriesWire; todoId: string; skippedFor: OrderEnd | null }> {
+  const placed = new Set(data.blocks.map((block) => block.todoId))
+  return series.filter((one) => !one.private).flatMap((one) => one.occurrences.flatMap(({ periodStart, todoId, skippedFor }) => (
+    periodStart === day && skippedFor !== undefined && !placed.has(todoId) ? [{ series: one, todoId, skippedFor }] : []
+  )))
+}
+
+const droppedEntries = (day: string, data: CalendarWire, series: readonly SeriesWire[]): AnyTimeEntry[] =>
+  droppedOn(day, data, series).map(({ series: one, todoId, skippedFor }) => ({
+    kind: "todo", key: todoId, title: seriesTitle(one), board: boardLook(data, one.board, one.project), todoId, dropped: true,
+    words: [todoId, "repeating", skippedBecause(skippedFor)].join(", "), said: skippedBecause(skippedFor),
+  }))
 
 /** When a start happens, as a person says it: its hour, or that it comes as its day begins. */
 export const startWhen = (at: string | null | undefined, zone: string): string =>
@@ -72,7 +87,7 @@ function previewEntry(preview: PreviewWire, data: CalendarWire, zone: string): A
 export function anyTimeOf(day: DayModel, data: CalendarWire, series: readonly SeriesWire[], nameOf: (employee: string) => string = slugTitle): AnyTimeEntry[] {
   const previews = day.anyTime.map((preview) => previewEntry(preview, data, day.zone))
   const starts = day.starts.map((start) => startEntry(start, day, data, nameOf))
-  return [...day.allDay.map(ofEvent), ...todosOn(day.day, data, series), ...starts, ...previews]
+  return [...day.allDay.map(ofEvent), ...todosOn(day.day, data, series), ...droppedEntries(day.day, data, series), ...starts, ...previews]
 }
 
 const isStarting = (entry: AnyTimeEntry): boolean => entry.kind === "start" || (entry.kind === "preview" && entry.said !== undefined)

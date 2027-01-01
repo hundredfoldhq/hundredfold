@@ -1,6 +1,6 @@
-// People's notes, asked for as `GET /api/human-notes` answers them (specs/025-notes-canvas/contracts/gateway.md). The
-// gateway has no such route yet: until it does, the answer is "none", and the screens show what somebody with no notes
-// of their own should see.
+// People's notes, asked for as `GET /api/human-notes` answers them (specs/025-notes-canvas/contracts/gateway.md). A
+// gateway or a session with no such route answers "none", and the screens show what somebody with no notes of their own
+// should see.
 import { useContext } from "react"
 import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"

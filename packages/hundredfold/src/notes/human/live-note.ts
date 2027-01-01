@@ -80,6 +80,8 @@ export interface Shared {
   /** Whether this person may be given this note, with what their connections hold open already. */
   roomToOpen(person: string, note: Note): boolean
   forget(noteId: string): void
+  /** What is read off this note's document has been stored anew. */
+  changed(noteId: string): void
 }
 
 /** Whether `may` allows it: one that throws does not. */
@@ -148,7 +150,7 @@ export class Note {
   gone = false
 
   constructor(protected readonly shared: Shared, readonly id: string) {
-    this.unwritten = new Unwritten(shared.db, id)
+    this.unwritten = new Unwritten(shared.db, id, () => shared.changed(id))
     endStale(shared.db, id)
     this.version = versionsAt(shared.db, id)
     this.open = new OpenChanges((change) => this.due(change))
@@ -411,7 +413,7 @@ export class Note {
   protected flush(): boolean {
     clearTimeout(this.writeTimer)
     this.writeTimer = undefined
-    if (!this.unwritten.dirty(this.seq)) {
+    if (!this.unwritten.dirty()) {
       if (this.owed) this.tellSaved()
       this.writeEndings()
       return true
@@ -445,7 +447,7 @@ export class Note {
   /** Reads the words of a note that has gone quiet, and gives them to search. */
   private async catchUp(): Promise<void> {
     if (!this.unwritten.behind) return
-    if (!this.unwritten.dirty(this.seq)) this.seen(await this.send<"words">({ kind: "words" }, undefined), this.seq)
+    if (!this.unwritten.dirty()) this.seen(await this.send<"words">({ kind: "words" }, undefined), this.seq)
     this.flush()
   }
 
@@ -1017,6 +1019,7 @@ export class Note {
    */
   protected async recordFilesNow(person: string): Promise<void> {
     if (this.gone) throw new Refused("gone")
+    // Behind from the moment anything is taken that the words last read do not have, whether or not they are written.
     if (this.unwritten.behind) {
       this.check(person)
       this.seen(await this.send<"words">({ kind: "words" }, person), this.seq)

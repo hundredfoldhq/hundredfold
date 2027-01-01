@@ -6,7 +6,8 @@ import { boardOfTodo } from "../work-items/board-of.js";
 import { getWorkItem, type WorkItemEvent } from "../work-items/store.js";
 
 /**
- * Who may be told a project a Todo's history names (specs/018-todo-projects/data-model.md, Events). An event holds ids
+ * Who may be told a project a Todo's history names (specs/018-todo-projects/data-model.md, Events), and by the same
+ * rule the earlier Todo a skip was made for (specs/024-calendar-order, research R6). An event holds ids
  * alone, because a Todo takes its history with it when it moves and a board can be made private later: the name is
  * looked up for each reader, and an event that would tell them of no project is left out.
  */
@@ -70,10 +71,22 @@ export function projectName(id: unknown, todoId: string, tell: MayTell): Project
   return row && tell(row.department, todoId) ? { id, ref: `${row.department}:${row.slug}`, name: row.name } : null;
 }
 
+/**
+ * A skip's event names the earlier Todo it was skipped for. A reader who may not be told of that one gets null there, not
+ * nothing: the move still reads as one of a pair.
+ */
+function withoutHiddenEarlier(event: WorkItemEvent, tell: MayTell): WorkItemEvent {
+  const earlier = event.detail?.skippedFor;
+  if (typeof earlier !== "string") return event;
+  const item = getWorkItem(earlier);
+  if (item && tell(boardOfTodo(item) ?? "", earlier)) return event;
+  return { ...event, detail: { ...event.detail, skippedFor: null } as typeof event.detail };
+}
+
 /** A Todo's history as this reader may have it: each change of project named, or left out when nothing of it may be. */
 export function toldEvents(events: WorkItemEvent[], tell: MayTell): WorkItemEvent[] {
   return events.flatMap((event) => {
-    if (event.kind !== "project_changed") return [event];
+    if (event.kind !== "project_changed") return [withoutHiddenEarlier(event, tell)];
     const project = projectName(event.detail?.project, event.workItemId, tell);
     const from = projectName(event.detail?.from, event.workItemId, tell);
     if (!project && !from) return [];

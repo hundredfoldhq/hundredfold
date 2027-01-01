@@ -83,9 +83,11 @@ export function boardOfCalendarWords(db: DatabaseType, owner: string): string | 
 
 /** Write a new board's rows: private, and its creator an owner of it. */
 export function writeNewBoard(db: DatabaseType, actor: BoardActor, department: string, personalOwner: string | null): void {
-  writePrivacy(db, department, { private: true, personalOwner, by: actor.by, createdBy: actor.by });
+  // The owner comes first. A private board with no member owning it yet counts as the operator's, so granting after
+  // would tell the operator's open app that they had lost a board they never had.
   // A member's personal board is read through their grant too; the operator needs none (C30).
   if (personalOwner !== OPERATOR_ASSIGNEE) grantOwner(db, actor, department);
+  writePrivacy(db, department, { private: true, personalOwner, by: actor.by, createdBy: actor.by });
 }
 
 export interface PrivacyChange {

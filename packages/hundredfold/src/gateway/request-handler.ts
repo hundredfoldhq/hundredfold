@@ -2,6 +2,7 @@ import type http from "node:http";
 import { calendarServices, emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
 import { memberChats } from "./member-chats.js";
 import { memberStart } from "./member-start.js";
+import { liveNotesOf } from "../notes/human/api.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
@@ -93,6 +94,7 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
   return handleMemberRequest(req, res, principal, {
     accounts, getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken, home: deps.home,
     emit: deps.apiContext.emit,
+    humanNotes: () => liveNotesOf(deps.apiContext),
     calendarRepair: () => (deps.apiContext.calendarRepair ??= new CalendarRepair({ config: () => deps.apiContext.getConfig() })),
     calendarRuns: () => calendarRunsOf(deps.apiContext, (todoId) => emitTodoProjectionEvent(deps.apiContext, todoId, "metadata-updated")),
     calendarTurnedOn: () => turnCalendarJobOn(),

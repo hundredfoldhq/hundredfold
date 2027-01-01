@@ -11,7 +11,7 @@ import { Unwritten } from "../live-unwritten.js"
 import { partsOf } from "../record-codec.js"
 import { testNotes, writing, type Faults, type Running } from "./in-process.js"
 import {
-  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, loaded, Page, PERSON, textOf, writeStart, yes,
+  addBlock, addNoteRow, addParagraph, elements, AGENT, blocks, children, loaded, Page, PERSON, textOf, writeStart, yes,
 } from "./live-world.js"
 
 const OTHER: Author = { person: "user:2" }
@@ -575,6 +575,32 @@ describe("giving somebody access", () => {
     await note.cut(PERSON, (given) => void (since = given))
     expect(note.versions(yes, since)).toEqual([{ id: expect.any(String), at: since }])
     expect(edits(note, since)).toEqual([])
+  })
+
+  it("has the note's words and list of files recorded up to this moment, not up to when they were last read", async () => {
+    const { id, note, page } = await fresh()
+    await say(note, page, type("one "))
+    // Within a second of the last, so taken with nothing of it read, and not written yet.
+    await say(note, page, type("two"))
+
+    expect(await note.recordFiles(PERSON)).toEqual({ recorded: true })
+    expect(db.prepare("SELECT words_behind FROM human_notes WHERE id = ?").pluck().get(id)).toBe(0)
+  })
+
+  it.each([["cannot be opened", true], ["is open", false]])("has the canvas mark as the version put back has it, on a note that %s", async (_name, closed) => {
+    const { id, note, page } = await fresh()
+    const marked = () => db.prepare("SELECT has_canvas FROM human_notes WHERE id = ?").pluck().get(id)
+    await say(note, page, (doc) => elements(doc).set("shape", new Y.Map<unknown>([["type", "shape"]])))
+    await pass(11 * MINUTE)
+    await say(note, page, (doc) => elements(doc).delete("shape"))
+    await pass(5_000)
+    expect(marked()).toBe(0)
+    const version = note.versions(yes, FROM_THE_START)!.at(-1)!
+    if (closed) await close(note)
+
+    expect(await note.restore(version.id, PERSON, yes, FROM_THE_START)).toHaveProperty("changeId")
+
+    expect(marked()).toBe(1)
   })
 
   it("is given only with the note's list of files up to date", async () => {

@@ -1,10 +1,13 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { watchAccessWrites } from "../../accounts/board-members.js";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
+import { HUMAN_NOTES_CHANGED, noteEventFor } from "../../notes/human/events.js";
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { markedNotes } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
-import { privacyNow, Visibility, type Reader } from "./readable.js";
+import { privacyNow, privateBoards, slotIsMember, Visibility, type Reader } from "./readable.js";
 import { slotsOfPerson, type PersonInput } from "./request-person.js";
 import { closedOwnerOf, opensClosed, type ClosedOwner } from "./run-sessions.js";
 
@@ -87,6 +90,13 @@ function chatNamed(db: DatabaseType, payload: Record<string, unknown>, noteMarke
  */
 export function privateFrameFilter(db: DatabaseType, event: string, data: unknown): ((reader: Reader) => Frame | null) | undefined {
   const payload = record(data);
+  // Who may read the note is told of it, in words made for them.
+  if (event === HUMAN_NOTES_CHANGED) {
+    return (reader) => {
+      const told = reader.kind === "person" ? noteEventFor(db, reader.slots, data) : null;
+      return told && { event, payload: told };
+    };
+  }
   // A calendar is read by the person whose it is, private boards or none.
   if (event === "company:changed" && payload.entity === "calendar") {
     return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);
@@ -120,6 +130,35 @@ export function socketReader(db: () => DatabaseType, trusted: boolean, person: P
 export function isReadBy(reader: (() => Reader) | undefined, owner: string): boolean {
   const who = reader?.();
   return who?.kind === "person" && who.slots.includes(owner);
+}
+
+/**
+ * What the sockets holding one person slot are sent when the boards that slot is on, or its role on one, changed; every
+ * other socket is sent nothing. It is a department's frame with no department in it: the app reads its departments and
+ * Todos again, and nothing says which board it was. A member's sockets have their own (`accessChanged`,
+ * accounts/member-sockets.ts).
+ */
+export function ownerAccessMessages(slot: string): (reader: (() => Reader) | undefined) => string | null {
+  const text = JSON.stringify({ event: "company:changed", payload: { entity: "department", action: "changed", id: "" }, ts: Date.now() });
+  return (reader) => (isReadBy(reader, slot) ? text : null);
+}
+
+/** The private boards `@operator` is on, as one string to compare. */
+function operatorBoards(db: DatabaseType): string {
+  return [...privateBoards(db).values()].filter((board) => slotIsMember(db, OPERATOR_ASSIGNEE, board))
+    .map((board) => board.department).sort().join("\n");
+}
+
+/**
+ * The operator has no grant of their own to change: whether a member's private board is theirs follows from who else owns
+ * it (`operatorIsMember`). So a write of a grant or an account is compared before and after, and `changed` is called when
+ * the operator was put on a private board or taken off one.
+ */
+export function watchOperatorBoards(changed: () => void): () => void {
+  return watchAccessWrites((db) => {
+    const before = operatorBoards(db);
+    return () => { if (operatorBoards(db) !== before) changed(); };
+  });
 }
 
 /**

@@ -122,7 +122,7 @@ describe("a board a person makes", () => {
     expect(made.status).toBe(201);
     expect((await h.as(member, "GET", "/api/member/boards")).body.boards.find((board: any) => board.department === slug)).toMatchObject({ role: "owner", private: true });
     const operators = await h.operator("PATCH", `/api/departments/${slug}`, { private: false, confirm: true });
-    expect([operators.status, operators.body.code]).toEqual([403, "not_board_owner"]);
+    expect(operators.status).toBe(404);
     const unconfirmed = await h.as(member, "PATCH", `/api/member/boards/${slug}/privacy`, { private: false });
     expect([unconfirmed.status, unconfirmed.body.code]).toEqual([409, "board_public_confirm"]);
     expect((await h.as(member, "PATCH", `/api/member/boards/${slug}/privacy`, { private: false, confirm: true })).body).toEqual({ department: slug, private: false });
@@ -174,7 +174,7 @@ describe("agents on a private board", () => {
   it("on a member's board are the member's to choose, not the operator's", async () => {
     const slug = (await h.as(member, "POST", "/api/member/boards", { name: "Mel grants" })).body.department as string;
     const operators = await h.operator("PUT", `/api/boards/${slug}/employees/alice`);
-    expect([operators.status, operators.body.code]).toEqual([403, "not_board_owner"]);
+    expect(operators.status).toBe(404);
     expect((await h.as(member, "PUT", `/api/member/boards/${slug}/employees/alice`)).body).toEqual({ employees: ["alice"] });
     expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: ["alice"] });
   });
@@ -212,7 +212,7 @@ describe("agents on a private board", () => {
     const grant = (board: string, employee: string) => `boards/${encodedId(board)}/employees/${encodedId(employee)}`;
     for (const method of ["PUT", "DELETE"]) {
       const operators = await h.operator(method, `/api/${grant(slug, "alice")}`);
-      expect([operators.status, operators.body.code], method).toEqual([403, "not_board_owner"]);
+      expect(operators.status, method).toBe(404);
     }
     for (const reply of [await h.as(member, "PUT", `/api/member/${grant(slug, "todo-dispatcher")}`), await h.operator("PUT", `/api/${grant(mine, "todo-dispatcher")}`)]) {
       expect([reply.status, reply.body.code]).toEqual([409, "system_employee"]);

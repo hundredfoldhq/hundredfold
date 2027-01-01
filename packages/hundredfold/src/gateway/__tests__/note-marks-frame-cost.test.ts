@@ -72,7 +72,8 @@ describe("a frame on an instance with no note and no private board", () => {
   it("costs a member's socket no more statements than before", () => {
     const own = memberFrame(held);
     const other = memberFrame(ordinary);
-    expect({ own, other }).toEqual({ own: 4, other: 1 });
+    // Two of the own chat's are the board question: the session read for it, and what is marked, which the notes ride in.
+    expect({ own, other }).toEqual({ own: 6, other: 1 });
   });
 
   it("costs an open terminal no more statements than before, whether or not anything was written since", () => {

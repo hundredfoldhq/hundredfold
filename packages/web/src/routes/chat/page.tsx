@@ -134,6 +134,8 @@ function ChatPage() {
   // tab→URL reconciler must stand down or it re-navigates against the stale
   // URL and clobbers the entry (state included). undefined = nothing pending.
   const pendingNavRef = useRef<string | null | undefined>(undefined)
+  // A navigation there and back changes no chat, so the sync of a landed chat does not run to drop its mark.
+  useEffect(() => { if (selectedId && pendingNavRef.current === selectedId) pendingNavRef.current = undefined }, [location.key, selectedId])
   // Mobile opens on the PANE when the URL already names a tab (a chat's `/?session=`, a page's own address: refresh,
   // deep link, direct open; the More sheet opens over it) and on the LIST for bare `/` — the pane derives from the
   // URL at mount, not only from tap events.
@@ -327,7 +329,7 @@ function ChatPage() {
   // tab restore) pass `replace`. `from` is a drill-in's origin, carried in
   // history state for the back chip.
   const handleSelect = useCallback(
-    (id: string, opts?: { navigateMobile?: boolean; replace?: boolean; from?: ThreadOrigin }) => {
+    (id: string, opts?: { navigateMobile?: boolean; replace?: boolean; from?: ThreadOrigin; overtake?: boolean }) => {
       removedSessionIdsRef.current.delete(id)
       // A fresh selection supersedes any archive that overtook an earlier one.
       overtakenSelectionRef.current = null
@@ -354,7 +356,7 @@ function ChatPage() {
       // REPLACE navigations pass through: they are idempotent, and the delete
       // routine pre-claims the sentinel before issuing its replace.
       // Off the chat route (a page tab in front) the page's own chat is not the address: choosing it is a navigation too.
-      if ((id !== selectedIdRef.current || !onChatRouteRef.current) && (opts?.replace || pendingNavRef.current !== id)) {
+      if ((id !== selectedIdRef.current || !onChatRouteRef.current || opts?.overtake) && (opts?.replace || pendingNavRef.current !== id)) {
         pendingNavRef.current = id
         navigate(sessionPath(id), {
           replace: opts?.replace,
@@ -385,11 +387,13 @@ function ChatPage() {
     handleSelect(sessionId, { replace: true, navigateMobile: false })
   }, [adoptRouteChat, handleSelect, navigate, setKeptChat])
 
-  const handleFocusPane = useCallback((sessionId: string) => {
+  // `overtake`: the move also replaces a navigation still on its way to another chat, even back to the committed one.
+  const handleFocusPane = useCallback((sessionId: string, overtake = false) => {
     workingSet.focus(sessionId)
-    if (sessionId !== selectedIdRef.current) {
+    const overtaking = overtake && typeof pendingNavRef.current === 'string' && pendingNavRef.current !== sessionId
+    if (sessionId !== selectedIdRef.current || overtaking) {
       preservePaneFocusRef.current = sessionId
-      handleSelect(sessionId, { navigateMobile: false })
+      handleSelect(sessionId, { navigateMobile: false, overtake: overtaking })
     }
   }, [handleSelect, workingSet])
 
@@ -399,10 +403,17 @@ function ChatPage() {
     if (!removedSessionIdsRef.current.has(sessionId)) handleFocusPane(sessionId)
   }, [handleFocusPane])
 
+  // A pane command's move, which it repeats while it holds the keyboard there. A palette handing focus back to the old
+  // pane starts a navigation to it, and the router may not have committed it when the command takes the focus back.
+  // Clicks and focus events do not overtake: a click that opened another chat also reaches its own pane.
+  const handleCommandPaneFocus = useCallback((sessionId: string) => {
+    if (!removedSessionIdsRef.current.has(sessionId)) handleFocusPane(sessionId, true)
+  }, [handleFocusPane])
+
   // A focus event on the pane held in front is not a move to another chat: while the route holds the
   // chat it left for a chat the layout has yet to open (selection-commit.ts), the old pane stays in
   // front and a pending composer auto-focus lands on it; selecting it here would drag the address back
-  // and cancel the chosen chat. Commands that move to a chat call handlePaneFocus directly.
+  // and cancel the chosen chat. Commands that move to a chat do not come through here.
   const handleGridPaneFocus = useCallback((sessionId: string) => {
     if (heldId !== null && sessionId === committedId) return
     handlePaneFocus(sessionId)
@@ -1071,7 +1082,7 @@ function ChatPage() {
   const canCloseAllTabs = hasUnpinnedTabs(workingSet.split.layout) || chatTabs.tabs.some((tab) => !(tab.kind === 'session' && isPinned(workingSet.split.layout, tab.sessionId)))
   useTabPaneCommands({
     split: workingSet.split, mobile: viewport.mobile, closeAll: closeAllWorkspace, canCloseAll: canCloseAllTabs,
-    closeOthers: closeOtherWorkspace, canCloseOthers: hasOtherUnpinnedTabs(workingSet.split.layout), focusChat: handlePaneFocus,
+    closeOthers: closeOtherWorkspace, canCloseOthers: hasOtherUnpinnedTabs(workingSet.split.layout), focusChat: handleCommandPaneFocus,
   })
 
   const moreMenu = (

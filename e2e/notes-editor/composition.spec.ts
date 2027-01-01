@@ -282,6 +282,49 @@ for (const what of ['remove', 'turn'] as const) {
   })
 }
 
+for (const how of ['indent', 'reorder'] as const) {
+  test(`a word being composed in a line somebody else moves (${how}) is kept`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+    await inTheWord(page)
+    // A line taken off the screen gets no end from the browser, and not every engine leaves a caret to send one to.
+    await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', '${how}')`, `getSelection().anchorNode && composer.end('doings')`)
+    await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', 'doings'))
+    await expect(shown(page, 'who is')).toContainText('doings')
+    expect(await unplaced(page)).toEqual([])
+    await shown(page, 'Order the paint').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' today', { delay: 10 })
+    await expect.poll(() => words(page, 'Order the paint')).toBe('Order the paint today')
+    expect(errors).toEqual([])
+  })
+}
+
+test('a word still being composed is in the note as soon as the editor is taken away', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S)
+  const after = (await page.evaluate(`(${harness}.unmount(), ${harness}.texts())`)) as Delta[][]
+  expect(after.flat().map((one) => one.insert).join('')).toContain(LINE.replace('doing', 'doings'))
+})
+
+// A screen may take the editor's element off the page first, and only then say it is done with it.
+const REMOVE_AND_UNMOUNT = `document.querySelector('editor-host').remove(), ${harness}.unmount()`
+
+test('a word still being composed is in the note when the editor is taken off the page and then closed', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S)
+  const after = (await page.evaluate(`(${REMOVE_AND_UNMOUNT}, ${harness}.texts())`)) as Delta[][]
+  expect(after.flat().map((one) => one.insert).join('')).toContain(LINE.replace('doing', 'doings'))
+})
+
+test('a word with no place left is handed back when the editor is taken off the page and then closed', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S)
+  const given = await page.evaluate(`(${harness}.blockElsewhere('who is doing', 'remove'), ${REMOVE_AND_UNMOUNT}, ${harness}.unplaced)`)
+  expect(given).toEqual(['doings'])
+})
+
 test('a word being composed in a line somebody else splits is kept', async ({ page }) => {
   await inTheWord(page)
   await play(page, ...ADD_AN_S, `${harness}.blockElsewhere('who is doing', 'split', 44)`, `composer.end('doings')`)

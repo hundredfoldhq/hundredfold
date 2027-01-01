@@ -1,12 +1,16 @@
 /** What is read off a note's document as it is stored: its title and words for search, and the files it names. */
 import * as Y from "yjs"
 import { fileSources } from "./file-sources.js"
+import { cardNotes } from "./markdown/note.js"
+import { elementsOf } from "./markdown/surface.js"
 
 export interface SearchText {
   title?: string
   body: string
   /** The sources the document names, recorded with the words (files.ts). */
   files: string[]
+  /** Whether the canvas has anything of its own. */
+  canvas: boolean
 }
 
 /** Words a block holds as plain values. */
@@ -56,5 +60,6 @@ export function searchText(doc: Y.Doc): SearchText {
     title: title instanceof Y.Text ? title.toString() : undefined,
     body: words.filter(Boolean).join("\n"),
     files: fileSources(doc),
+    canvas: cardNotes(doc).length > 0 || (elementsOf(doc)?.size ?? 0) > 0,
   }
 }
