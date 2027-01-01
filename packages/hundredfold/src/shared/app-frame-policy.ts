@@ -6,7 +6,7 @@
 /** The page's file in the web build. */
 export const APP_FRAME_FILE = "app-frame.html";
 
-/** Whether an address asks for the page, in any spelling of it that a browser takes for the same. */
+/** Whether an address asks for the page, however it is written. */
 export function asksForAppFrame(pathname: string): boolean {
   try {
     return decodeURIComponent(pathname) === `/${APP_FRAME_FILE}`;
