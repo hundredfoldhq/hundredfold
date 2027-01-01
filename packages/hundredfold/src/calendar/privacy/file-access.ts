@@ -9,6 +9,7 @@ import { closedOwnerOf, closedRunSessions } from "./run-sessions.js";
 import { canReadSession, hiddenSessionIds } from "./session-access.js";
 import { notesCarried, privateBoardsCarried } from "./detect.js";
 import { inheritMarks, inheritNoteMarks, notesHandedOn, recordMarks, recordNoteMarks } from "./marks.js";
+import { mayPutFileInto } from "../../gateway/private-session-gate.js";
 import { matchRoute, type ParsedRoute } from "../../gateway/route-helpers.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 
@@ -88,16 +89,28 @@ export class FileAccess {
     inheritMarks(initDb(), reader.sessionId, to);
   }
 
+  /** Whether the reader is a session that has read a note, so that what it stores may be the note's words (FR-032). */
+  get storesNoteWords(): boolean {
+    const { reader } = this.visibility;
+    return reader.kind === "session" && this.visibility.noteMarked && notesHandedOn(initDb(), reader.sessionId).length > 0;
+  }
+
   /**
    * The reader is about to store a new file, in the folder of the chat `into` where one is named. A session that has read a
-   * note may be storing its words: that chat takes its note marks, and the file is one of the session's own chat, so that
-   * it is closed as that is even where no other chat ever holds it (FR-032).
+   * note stores only where it could put a file: in its own chat, or one it may message, named by that chat's exact id. That
+   * chat takes its note marks, and the file is one of the session's own chat, so that it is closed as that is even where no
+   * other chat ever holds it. False, with nothing marked, where it may not store there: the caller then writes nothing.
    */
-  storing(fileId: string, into: string | null): void {
+  storing(fileId: string, into: string | null): boolean {
     const { reader } = this.visibility;
-    if (reader.kind !== "session" || !this.visibility.noteMarked || notesHandedOn(initDb(), reader.sessionId).length === 0) return;
-    if (into) inheritNoteMarks(initDb(), reader.sessionId, into);
+    if (reader.kind !== "session" || !this.storesNoteWords) return true;
+    if (into) {
+      const target = getSession(into);
+      if (!target || !mayPutFileInto(this.visibility, target)) return false;
+      inheritNoteMarks(initDb(), reader.sessionId, into);
+    }
     recordFileStored(initDb(), fileId, reader.sessionId);
+    return true;
   }
 
   /** Whether a path on this machine may be read, by its name and by where it leads. One outside the store is not judged here. */

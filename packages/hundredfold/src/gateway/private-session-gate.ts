@@ -112,6 +112,9 @@ export function messageClosedToSender(route: ParsedRoute, seen: () => Visibility
 
 const isOwnChat = ({ reader }: Visibility, target: Session): boolean => reader.kind === "session" && reader.sessionId === target.id;
 
+/** Whether a file may be put into this chat: a session may always put one in its own, and elsewhere only where it may message. */
+export const mayPutFileInto = (seen: Visibility, target: Session): boolean => isOwnChat(seen, target) || mayMessageSession(seen, target);
+
 /** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
 function sentByPersonalEmployee(reader: Extract<Reader, { kind: "session" }>, target: Session): boolean {
   const db = initDb();
@@ -144,7 +147,7 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDeliv
 
 /** {@link mayUse} for a caller that is no person: an agent's session, or one that could not be identified. */
 function mayAgentUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
-  if (isPost(route, FILE_WRITE)) return isOwnChat(seen, session) || mayMessageSession(seen, session);
+  if (isPost(route, FILE_WRITE)) return mayPutFileInto(seen, session);
   if (answersWithContent(route)) return canReadSession(seen, session);
   // Stopping says only whether it was running, and only to whoever the route lets stop it. Every other write is answered
   // as for no chat at all, or its refusal would say the id is real.

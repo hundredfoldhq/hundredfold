@@ -216,6 +216,80 @@ describe("what a chat that read a note stores", () => {
       expect((await asOwner(h, other, "GET", `/api/files/${file.id}`)).status).toBe(404);
     });
 
+  const post = (by: string, extra: Record<string, unknown>) =>
+    asChat(by, "POST", "/api/files", { filename: `stored-${++made}.txt`, content: base64("heron"), ...extra });
+  const everything = (): unknown => [
+    h.db.prepare("SELECT COUNT(*) FROM files").pluck().get(), h.db.prepare("SELECT COUNT(*) FROM file_chats").pluck().get(),
+    h.db.prepare("SELECT session_id, note_id FROM session_note_marks ORDER BY 1, 2").all(),
+    fs.existsSync(path.join(h.home, "uploads")) ? fs.readdirSync(path.join(h.home, "uploads"), { recursive: true }).sort() : [],
+  ];
+
+  it("is stored in a chat's folder only under that chat's own id", async () => {
+    const into = await chat("for nobody");
+    const by = await noted();
+    const none = await post(by, { sessionId: "no-such-chat" });
+    const before = everything();
+    for (const sessionId of [`${into}/`, `${into} `, ` ${into}`, `.${into}`, `${into}:`, `${into}\\`, "no-such-chat", NO_FILE]) {
+      const got = await post(by, { sessionId });
+      expect([sessionId, got.status, got.text]).toEqual([sessionId, 404, none.text]);
+    }
+    const identity = await import("../../mcp/identity.js");
+    const body = new FormData();
+    body.set("sessionId", `${into}/`);
+    body.set("file", new Blob(["heron"]), "form.txt");
+    const res = await fetch(`${h.baseUrl}/api/files`, {
+      method: "POST", body,
+      headers: {
+        authorization: `Bearer ${GATEWAY_TOKEN}`, [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+        [identity.CALLER_SESSION_HEADER]: by, [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(by),
+      },
+    });
+    expect([res.status, await res.text()]).toEqual([404, none.text]);
+    expect(everything()).toEqual(before);
+    // Its own folder is its to store in.
+    expect((await post(by, { sessionId: by })).status).toBe(201);
+  });
+
+  it("is stored in no chat it may not message", async () => {
+    const theirs = await chat("for nobody");
+    markNote(h.db, theirs, makeNote(h.db, { owner: "user:usr_somebody_else" }));
+    const by = await noted();
+    const none = await post(by, { sessionId: "no-such-chat" });
+    const before = everything();
+    expect((await asChat(by, "POST", `/api/sessions/${theirs}/message`, { message: "neutral" })).status).toBe(404);
+    const got = await post(by, { sessionId: theirs });
+    expect([got.status, got.text]).toEqual([404, none.text]);
+    expect(everything()).toEqual(before);
+  });
+
+  it("is stored at no path the chat names", async () => {
+    const gateway = h.context.getConfig().gateway;
+    gateway.allowFileCustomPaths = true;
+    try {
+      const open = await chat("for nobody");
+      const kept = await put(await chat("for the owner"), { sessionId: open });
+      const managed = await put(await chat("for the owner"));
+      const day = new Date().toISOString().slice(0, 10);
+      const paths = [
+        path.join(h.home, "uploads", day, open, "c.txt"), kept.path!, path.join(h.home, "files", managed.id, "c.txt"),
+        path.join(h.home, "files", "named", "c.txt"),
+      ];
+      const by = await noted();
+      const before = everything();
+      for (const named of paths) {
+        for (const sessionId of [undefined, by]) {
+          expect([named, (await post(by, { path: named, sessionId })).status]).toEqual([named, 400]);
+        }
+      }
+      expect(everything()).toEqual(before);
+      expect((await asOwner(h, other, "GET", `/api/files/${kept.id}`)).text).toBe("heron");
+      // A chat that has read no note names its paths as it did.
+      expect((await post(await chat("for the owner"), { path: path.join(h.home, "files", "named", "c.txt") })).status).toBe(201);
+    } finally {
+      gateway.allowFileCustomPaths = false;
+    }
+  });
+
   it("is left as it was where the chat has read no note", async () => {
     const into = await chat("for nobody");
     const file = await put(await chat("for the owner"), { sessionId: into });
