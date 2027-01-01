@@ -3,8 +3,9 @@ import { useCallback, useSyncExternalStore, type KeyboardEvent } from "react"
 import type * as Y from "yjs"
 
 const TITLE_MAX = 500
+// The font is taken over the phone's own for fields, which is there to stop a zoom and would make a title small.
 const SIZE = "text-[length:var(--text-title1)] font-[var(--weight-bold)] leading-[var(--leading-tight)] text-[var(--text-primary)]"
-const SAME = "col-start-1 row-start-1 m-0 w-full min-w-0 whitespace-pre-wrap break-words p-0 [font:inherit]"
+const SAME = "col-start-1 row-start-1 m-0 w-full min-w-0 whitespace-pre-wrap break-words p-0 ![font:inherit]"
 
 function titleIn(doc: Y.Doc): Y.Text | undefined {
   for (const block of doc.getMap<Y.Map<unknown>>("blocks").values()) {

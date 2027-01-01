@@ -118,13 +118,19 @@ for (const [where, viewport] of [['wide', DESKTOP], ['narrow', PHONE]] as const)
       })
     }
 
-    test('closed: says so, and keeps the words on screen', async ({ browser }) => {
+    test('closed: says so, keeps the words on screen, and clears by itself when the note opens again', async ({ browser }) => {
       const { page, gateway, done } = await openNote(browser, { viewport })
+      gateway.refuse = NOTE_CLOSE.closed
       gateway.live.end(NOTE_CLOSE.closed)
       gateway.run()
-      await expect(note(page).getByText('cannot be opened just now', { exact: false })).toBeVisible()
+      const said = note(page).getByText('can\'t be edited just now', { exact: false })
+      await expect(said).toBeVisible()
       await expect(note(page).getByText('Beans go by the south wall.')).toBeVisible()
       await picture(page, 'closed')
+      gateway.refuse = undefined
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect(said).toHaveCount(0)
+      await expect(saving(page)).toHaveText('Saved')
       await done()
     })
 
@@ -132,10 +138,10 @@ for (const [where, viewport] of [['wide', DESKTOP], ['narrow', PHONE]] as const)
       const { page, gateway, done } = await openNote(browser, { viewport })
       gateway.live.end(NOTE_CLOSE.worn)
       gateway.run()
-      await expect(note(page).getByText('can take no more writers', { exact: false })).toBeVisible()
+      await expect(note(page).getByText('can\'t take any more edits', { exact: false })).toBeVisible()
       await expect(note(page).getByText('Beans go by the south wall.')).toBeVisible()
       await picture(page, 'no-writers')
-      await note(page).getByRole('button', { name: 'Copy the note' }).click()
+      await note(page).getByRole('button', { name: 'Make a copy' }).click()
       await expect.poll(() => gateway.asked).toContain(`POST /${ID}/copy`)
       await done()
     })

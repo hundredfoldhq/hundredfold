@@ -30,6 +30,9 @@ export interface SessionView {
 export const AFRESH = new Set<LinkEnd>(["refused", "large", "read-only", "replaced"])
 /** After these the reader may not have the note, so nothing of it is held. */
 const FORGET = new Set<LinkEnd>(["denied", "deleted", "signed-out"])
+/** How long before a note that could not be opened is tried again, doubling up to the second. */
+const RETRY_MS = 5000
+const RETRY_MOST_MS = 60_000
 
 export interface SessionWorld {
   openSocket?(url: string): LinkSocket
@@ -54,6 +57,8 @@ export class NoteSession {
   /** Writes what a screen's editor is still composing. */
   private readonly flushers = new Set<() => void>()
   private offered = 0
+  private retryIn = RETRY_MS
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
   private closed = false
 
   constructor(readonly noteId: string, private readonly world: SessionWorld = app) {
@@ -78,32 +83,59 @@ export class NoteSession {
   /** What `markInput` marks actions on, whichever connection is the present one. */
   readonly actions = { act: () => this.link.act(), settle: () => this.link.settle() }
 
-  private start(keep: Pick<SessionView, "offers" | "reloaded">): void {
+  /**
+   * `behind` tries the note again with what is on screen left as it is, until the new connection has the note or has
+   * something else to say.
+   */
+  private start(keep: Pick<SessionView, "offers" | "reloaded">, behind = false): void {
     const doc = new Y.Doc()
     let link: NoteLink | undefined
+    let shown = !behind
     const options: LinkOptions = {
       doc,
       url: this.world.url(this.noteId),
       openSocket: this.world.openSocket,
-      onState: (state) => { if (!link || this.link === link) this.stateIs(state) },
+      onState: (state) => {
+        if (link && this.link !== link) return
+        if (!shown && state.end === "closed") return this.retryLater()
+        if (!shown && !state.synced && !state.end) return
+        if (!shown) this.view = { ...this.view, doc, reloaded: undefined }
+        shown = true
+        this.stateIs(state)
+      },
       onAdrift: (words) => this.add(words.map((one) => ({ words: one }))),
       onUnplaced: (items) => this.addFromGateway(items),
     }
-    this.view = { doc, link: { status: "connecting", synced: false, edit: undefined, unsaved: false, people: [] }, ...keep }
+    if (shown) this.view = { doc, link: { status: "connecting", synced: false, edit: undefined, unsaved: false, people: [] }, ...keep }
     this.link = link = linkNote(options)
     this.tell()
   }
 
   private stateIs(state: LinkState): void {
     this.show({ link: state })
+    if (state.synced && !state.end) this.retryIn = RETRY_MS
     const end = state.end
     if (!end) return
+    if (end === "closed") this.retryLater()
     // The link hands back its last words once it has said it is over.
     queueMicrotask(() => {
       if (this.closed) return
       if (AFRESH.has(end)) this.start({ offers: this.view.offers, reloaded: end })
       else if (FORGET.has(end)) this.show({ doc: new Y.Doc() })
     })
+  }
+
+  private retryLater(): void {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = setTimeout(() => this.retry(), this.retryIn)
+    this.retryIn = Math.min(this.retryIn * 2, RETRY_MOST_MS)
+  }
+
+  private retry(): void {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    this.link.close()
+    this.start(this.view, true)
   }
 
   private show(change: Partial<SessionView>): void {
@@ -160,17 +192,21 @@ export class NoteSession {
 
   /** Connects anew, for a note that was closed on and can be opened again. */
   again(): void {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
     this.link.close()
     this.start({ offers: this.view.offers })
   }
 
   wake(): void {
-    this.link.wake()
+    if (this.retryTimer) this.retry()
+    else this.link.wake()
     this.files.retry()
   }
 
   close(): void {
     this.closed = true
+    clearTimeout(this.retryTimer)
     this.link.close()
   }
 }

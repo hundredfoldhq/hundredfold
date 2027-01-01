@@ -45,8 +45,8 @@ const RELOADED: Partial<Record<LinkEnd, Said>> = {
 
 const ENDED: Partial<Record<LinkEnd, Said>> = {
   "new-app": { level: "warning", text: "The app has been updated. Reload to go on editing." },
-  closed: { level: "error", text: "This note cannot be opened just now." },
-  worn: { level: "warning", text: "This note can take no more writers. Copy it to a new note to go on editing." },
+  closed: { level: "warning", text: "This note can't be edited just now. You can still read what was last saved." },
+  worn: { level: "warning", text: "This note can't take any more edits. Make a copy to carry on." },
 }
 
 function connection(link: LinkState, back: boolean): Said | undefined {
@@ -68,7 +68,7 @@ export interface NoteMessagesProps {
 
 function actionFor({ link, onCopy, copying }: NoteMessagesProps): ReactNode {
   if (link.end === "new-app") return <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>Reload</Button>
-  if (link.end === "worn") return <Button variant="secondary" size="sm" disabled={copying} onClick={onCopy}>Copy the note</Button>
+  if (link.end === "worn") return <Button variant="secondary" size="sm" disabled={copying} onClick={onCopy}>Make a copy</Button>
   return undefined
 }
 

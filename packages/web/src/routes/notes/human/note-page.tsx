@@ -5,9 +5,7 @@ import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 import { Button } from "@/components/ui/button"
-import { useShellSection } from "@/components/shell/shell-section"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
-import { ChevronLeft } from "@/components/ui/icon"
 import { ApiError } from "@/lib/api"
 import { loadNoteEditor, type NoteEditor } from "@/lib/notes-editor"
 import { markInput } from "@/lib/notes-live/input-marks"
@@ -159,16 +157,8 @@ interface BarProps {
 }
 
 function Bar({ data, editor, status }: BarProps) {
-  const { stacked } = useNotesShell()
-  const shell = useShellSection()
-  const navigate = useNavigate()
   return (
     <div className="flex min-h-11 items-center gap-2 px-3">
-      {stacked && (
-        <Button variant="ghost" size="sm" onClick={() => { void navigate(shell?.addressOf("/notes") ?? "/notes") }}>
-          <ChevronLeft size={18} aria-hidden />Notes
-        </Button>
-      )}
       <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
       <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{status}</span>
       {/* Who else is here (T037). */}
