@@ -27,6 +27,9 @@ describe("tone tags", () => {
     ["**[tone:happy] Done**", "**Done**"],
     ["[tone:happy][tone:sad] Both.", "Both."],
     ["`npm test`[tone:happy] ok", "`npm test` ok"],
+    ["**It broke.**[tone:sad] Sorry.", "**It broke.** Sorry."],
+    ['He said "go."[tone:sad] Then left.', 'He said "go." Then left.'],
+    ["Done 🎉[tone:happy] Next.", "Done 🎉 Next."],
     ["```\ncode\n```\n[tone:happy] Done.", "```\ncode\n```\nDone."],
   ];
 

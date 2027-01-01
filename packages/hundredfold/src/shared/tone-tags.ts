@@ -37,8 +37,8 @@ function endsInCode(text: string): boolean {
   const ticks = text.slice(text.lastIndexOf("\n") + 1).match(/`+/g) ?? [];
   return leavesOpen(fences) || leavesOpen(ticks);
 }
-/** A tag straight after one of these leaves the space behind it, or two words would join. */
-const ENDS_WORD = /[\p{L}\p{N}.,!?;:…)\]`]$/u;
+/** A tag glued to a word, whatever closes that word, leaves the space behind it, or two words would join. */
+const ENDS_WORD = /[\p{L}\p{N}\p{Extended_Pictographic}]\S*$/u;
 
 type Piece = { type: "text" | "tone"; content: string };
 

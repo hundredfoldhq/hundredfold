@@ -122,6 +122,9 @@ def pcm16(audio: torch.Tensor) -> bytes:
 
 class MingEngine:
     def __init__(self, code_dir: str, model_dir: str, voice_dir: str) -> None:
+        # The card does the work, and what is left for the processor is small. Spread over every core, as torch would, it
+        # waits for the slowest: on a busy machine that alone took speech from twice real time to below it.
+        torch.set_num_threads(1)
         sys.path.insert(0, code_dir)
         import fm.CFM as cfm
         import tts_tasks
