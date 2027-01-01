@@ -309,6 +309,40 @@ describe("a member's own chat and the private boards it read", () => {
     expect(marks.boardsOfSession(h.db, made.body.sessionId)).toContain(board);
   });
 
+  it("starts the delegate when a keyed delegation is sent again after a start that failed", async () => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, "delegating with a key");
+    const delegate = () => tool(chat, "POST", "/api/delegations", { task: "keyed errand", employee: PLANNER, idempotencyKey: "keyed-errand" });
+    expect((await withNoMarksOf(board, delegate)).status).toBe(500);
+    const made = await delegate();
+    expect(made.status, made.text).toBe(201);
+    expect(made.body.sessionId).toEqual(expect.any(String));
+    expect(marks.boardsOfSession(h.db, made.body.sessionId)).toContain(board);
+    // Sent once more, it is answered as the start was, and nothing more is made.
+    const again = await delegate();
+    expect(again.status, again.text).toBe(200);
+    expect(again.body).toMatchObject({ replayed: true, sessionId: made.body.sessionId, workItemId: made.body.workItemId });
+    expect(h.db.prepare("SELECT COUNT(*) FROM work_items WHERE body = 'keyed errand'").pluck().get()).toBe(1);
+  });
+
+  it.each([
+    { left: "closed", change: "UPDATE work_items SET status = 'done' WHERE id = ?" },
+    { left: "blocked", change: "UPDATE work_items SET status = 'blocked' WHERE id = ?" },
+    { left: "given to nobody", change: "UPDATE work_items SET assignee = NULL WHERE id = ?" },
+  ])("starts nothing for a keyed delegation sent again once its Todo was $left", async ({ left, change }) => {
+    const { board, todo } = await privateBoard();
+    const chat = await chatThatRead(todo, `delegating then ${left}`);
+    const task = `errand that was ${left}`;
+    const delegate = () => tool(chat, "POST", "/api/delegations", { task, employee: PLANNER, idempotencyKey: `key-${left}` });
+    expect((await withNoMarksOf(board, delegate)).status).toBe(500);
+    const errand = h.db.prepare("SELECT id FROM work_items WHERE body = ?").pluck().get(task) as string;
+    h.db.prepare(change).run(errand);
+    const again = await delegate();
+    expect(again.status, again.text).toBe(200);
+    expect(again.body).toMatchObject({ replayed: true, sessionId: null, workItemId: errand });
+    expect(h.db.prepare("SELECT COUNT(*) FROM sessions WHERE work_item_id = ?").pluck().get(errand)).toBe(0);
+  });
+
   it("hands its marks to the delegate's chat already on the Todo, in the write that stores the brief", async () => {
     const { board, todo } = await privateBoard();
     await pointDeliveriesHere();

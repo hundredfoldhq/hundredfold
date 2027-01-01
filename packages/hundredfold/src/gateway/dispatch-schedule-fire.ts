@@ -15,6 +15,7 @@ import {
   dropOrphanDispatchSchedules,
   listDueDispatchSchedules,
   type DueDispatchSchedule,
+  armMarksSession,
 } from "../work-items/dispatch-schedule.js";
 import { seriesOfArm } from "../calendar/series-start.js";
 import { orgRegistry } from "./org-registry.js";
@@ -124,6 +125,8 @@ function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProj
     by: caller.kind === "session" ? starterOfSession(initDb(), caller.session) : { kind: "person", slots: slotsOfPerson(initDb(), personRecorded(initDb(), row.userId)) },
     // The Dispatcher is a root: it carries the arming session's own account, or the one the operator armed it under.
     userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? (row.userId === NO_ACCOUNT_MARK ? undefined : row.userId) ?? undefined,
+    // The chat started carries the arming session's private marks, as they stand now (FR-078).
+    wordsOf: caller.kind === "session" ? caller.session.id : armMarksSession(initDb(), row),
     // The Dispatcher hands the Todo on with the presser's standing.
     ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
     promptSuffix: `This start was scheduled for ${row.named}.`,
