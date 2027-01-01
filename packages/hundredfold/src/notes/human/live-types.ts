@@ -35,7 +35,10 @@ export interface LiveNotes {
   open(noteId: string): LiveNote
   /** A purged note: dropped from memory, and nothing of it is written again. */
   discard(noteId: string): void
-  /** Writes what is waiting, at once, then folds, lets every note go and stops the helper. For shutdown. */
+  /**
+   * Writes what is waiting, at once, then folds, lets every note go and stops the helper. A busy helper is given a moment
+   * and then ended: what it had not answered is refused as busy. For shutdown.
+   */
   close(): Promise<void>
 }
 

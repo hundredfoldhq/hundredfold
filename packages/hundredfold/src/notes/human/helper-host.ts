@@ -109,6 +109,8 @@ export class HelperHost {
   private slow = false
   /** It has said that it is up. One that ends before that was at nothing anybody asked. */
   private up = false
+  /** The gateway is stopping: no other is started. */
+  private over = false
 
   constructor(private readonly start: StartHelper, private readonly log: (message: string) => void) {}
 
@@ -120,6 +122,7 @@ export class HelperHost {
   /** The number of the helper that would answer next, one being started if none runs. */
   current(): number {
     if (this.link) return this.generation
+    if (this.over) throw new HelperDied(false, "killed", false)
     const generation = ++this.generation
     const link = this.start()
     this.link = link
@@ -153,11 +156,16 @@ export class HelperHost {
 
   /** Ends the helper, if nothing is being asked of it. */
   stop(): void {
-    if (!this.asked.size) this.shutdown()
+    if (!this.asked.size) this.release()
   }
 
-  /** Ends the helper whatever it is doing. What is still being asked is lost with it. */
+  /** Ends the helper for good, whatever it is doing. What is still being asked is lost with it, and is nobody's doing. */
   shutdown(): void {
+    this.over = true
+    this.release()
+  }
+
+  private release(): void {
     const link = this.link
     if (!link) return
     this.link = undefined

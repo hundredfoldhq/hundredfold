@@ -37,6 +37,8 @@ const MAX_OPEN_BYTES = 64 * 1024 * 1024
 const RELIEVE_EVERY_MS = 10_000
 /** How long the helper runs with no note open. */
 const IDLE_MS = 10_000
+/** How long a stop leaves the helper with what it has in hand. The gateway's whole stop is given only a few seconds. */
+const STOP_GRACE_MS = 1_500
 /** How often what is past its time is dropped from the histories. */
 const SWEEP_EVERY_MS = 24 * 60 * 60_000
 
@@ -224,7 +226,10 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       purgeHistory(db, noteId)
     },
     async close() {
+      // A helper still busy by then is ended. What it has not answered was never told as saved.
+      const overdue = setTimeout(() => host.shutdown(), STOP_GRACE_MS)
       await Promise.all([...notes.values()].map((note) => note.close()))
+      clearTimeout(overdue)
       clearTimeout(idle)
       stopSweeping()
       host.shutdown()

@@ -504,6 +504,40 @@ describe("shutting down", () => {
     expect(await second).toEqual({ refused: "gone" })
     expect(words(onDisk(db, id))).toBe("before ")
   })
+
+  it.each([
+    ["answers in a moment", 1_000, true],
+    ["is held for long", 25_000, false],
+  ])("is done in good time, with all that was told as saved, where the helper %s", async (_, lasts, answered) => {
+    const { id, note } = await fresh()
+    const other = await fresh(person("2"))
+    const { page, listener } = await connect(note)
+    await page.send(note, type("kept "))
+    faults.lasts = (message) => (message.kind === "apply" ? lasts : 0)
+    const [update] = page.make(type("late "))
+    const sent = note.apply(update, PERSON, { from: listener })
+    const saving = other.note.write(person("2"), writing((doc) => ({ result: void type("agent ")(doc) })), yes)
+    await pass(10)
+    const helpers = started.length
+    let done = false
+    const closing = live.close().then(() => void (done = true))
+    await pass(2_000)
+    expect(done).toBe(true)
+    await closing
+    // None was started for what was still waiting its turn.
+    expect(started).toHaveLength(helpers)
+    expect(await sent).toMatchObject(answered ? { seq: expect.any(Number) } : { refused: "busy" })
+    expect(await saving).toMatchObject(answered ? { seq: expect.any(Number) } : { refused: "busy" })
+    expect(words(onDisk(db, id))).toBe(answered ? "late kept " : "kept ")
+    expect(words(onDisk(db, other.id))).toBe(answered ? "agent " : "")
+
+    // The page sends again what it was never told of, and it stands once.
+    faults = {}
+    live = testNotes(db, {}, started)
+    expect(await live.open(id).apply(update, PERSON)).toHaveProperty("seq")
+    await pass(1_000)
+    expect(words(onDisk(db, id))).toBe("late kept ")
+  })
 })
 
 describe("which ends are the doing of what was asked", () => {

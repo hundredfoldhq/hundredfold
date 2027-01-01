@@ -72,6 +72,20 @@ describe("the helper as a process", () => {
     })
   }, 60_000)
 
+  it("does not hold up a stop while it is held", async () => {
+    // Allowed far more processor time than the test takes, so that only the stop ends it.
+    const live = createLiveNotes(db, { helper: forkHelper(child, HEAP_MB, 60_000) })
+    const note = live.open(addNoteRow(db))
+    await expect(copy(note)).resolves.toHaveProperty("result")
+    const held = note.read(PERSON, named("spin"), yes)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const began = Date.now()
+    await live.close()
+    // What the gateway gives its whole stop.
+    expect(Date.now() - began).toBeLessThan(5_000)
+    await expect(held).resolves.toEqual({ refused: "busy" })
+  }, 60_000)
+
   it("is not ended at one note while the long answer about the note before is still on its way", async () => {
     const warn = vi.spyOn(logger, "warn")
     onTestFinished(() => warn.mockRestore())
