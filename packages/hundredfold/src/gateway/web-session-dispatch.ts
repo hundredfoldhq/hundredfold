@@ -11,6 +11,7 @@ import { FILES_DIR } from "../shared/paths.js";
 import { settleSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { settleTurn } from "../sessions/turn/completion.js";
 import { isKeptPrompt, restartedTurn, settleLoginStops } from "../sessions/login-stops.js";
+import { isCronFireResume, markCronFireAttempt } from "../sessions/cron-fire.js";
 import { maybeRevertEngineOverride } from "../sessions/engine-override.js";
 import { applyPendingSwitch } from "../sessions/pending-switch-apply.js";
 import { pendingSwitchOfResume } from "../sessions/pending-switch.js";
@@ -315,11 +316,14 @@ async function runWebSession(
   const employee = liveSession.employee ? orgRegistry(context.getConfig()).get(liveSession.employee) : undefined;
   const currentSession = maybeRevertEngineOverride(liveSession, employee, context.getConfig());
 
-  const cronFire = currentSession.source === "cron" && isKeptPrompt(restartedTurn(turnRequest.queueItemId));
+  // The job's own run, brought back here: by a sign-in, or by the wake after a restart cut it off.
+  const cronFire = currentSession.source === "cron"
+    && (isKeptPrompt(restartedTurn(turnRequest.queueItemId)) || isCronFireResume(turnRequest.queueItemId));
+  const turnSession = cronFire ? markCronFireAttempt(currentSession) : currentSession;
   const runtimeEngine = engineForTurn(context, session, currentSession, turnRequest.engine, moved);
 
   await runTurn({
-    session: currentSession,
+    session: turnSession,
     attemptToken: turnRequest.attemptToken,
     prompt: turnRequest.prompt,
     typedText: turnRequest.typedText,

@@ -24,6 +24,7 @@ import { recordRestartInterruption, recordRestartResume, type RestartRecordGatew
 import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { clearRestartResumeDue, stampRestartResumeDue } from "./restart-resume-window.js";
 import { withPauseStamp } from "./pause-notice.js";
+import { CRON_FIRE_RESTART_OUTCOME, isCutOffCronFire } from "./cron-fire.js";
 
 /**
  * A restart can strand any number of conversational sessions at once. Waking
@@ -353,6 +354,11 @@ export function restartResumeMessage(gatewayVersion: string, reason: RestartResu
   );
 }
 
+/** Says on the nudge itself whether finishing it owes a scheduled job's channel its answer. */
+function resumeOutcome(session: Session): string {
+  return isCutOffCronFire(session) ? CRON_FIRE_RESTART_OUTCOME : RESTART_RESUME_SOURCE_OUTCOME;
+}
+
 /** The attempt token an interrupted-turn nudge is keyed on, minted on the attempt if it has none. */
 function resumeAttemptToken(session: Session): string | undefined {
   return session.attemptToken
@@ -383,7 +389,7 @@ export function notifyGatewayRestartResume(
     sourceKind: "session",
     sourceId: session.id,
     sourceAttempt: attemptToken,
-    sourceOutcome: RESTART_RESUME_SOURCE_OUTCOME,
+    sourceOutcome: resumeOutcome(session),
     sourceVersion: terminalVersion,
     deliveryKind: RESTART_RESUME_DELIVERY_KIND,
     payload: { message, displayMessage: message },
@@ -412,7 +418,7 @@ function notifyMarkedRestartResume(
     sourceKind: "session",
     sourceId: session.id,
     sourceAttempt: `${mark.reason}:${mark.markedAt}`,
-    sourceOutcome: RESTART_RESUME_SOURCE_OUTCOME,
+    sourceOutcome: resumeOutcome(session),
     sourceVersion: 1,
     deliveryKind: RESTART_RESUME_DELIVERY_KIND,
     payload: { message, displayMessage: message },
