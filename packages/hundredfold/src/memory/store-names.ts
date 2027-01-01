@@ -10,8 +10,9 @@ export function departmentOfStore(store: StoreId): string | null {
 }
 
 /**
- * The store a request names: `company`, `board:<slug>` or a bare department slug. Null for `personal`, which no caller
- * has until private stores are built (plan M14). Whether there is such a store, and whose it is, is not asked here.
+ * The store a request names: `company`, `board:<slug>` or a bare department slug. Null for `personal`, which is the
+ * store of whoever the caller acts for and so is theirs to resolve. Whether there is such a store, and whose it is, is
+ * not asked here.
  */
 export function namedStore(name: string): StoreId | null {
   if (name === COMPANY_STORE) return COMPANY_STORE;
@@ -47,9 +48,18 @@ export function unbrokenName(store: StoreId): string {
 /** The longest a name is in a prompt, the "…" of a cut one included. */
 const MAX_PROMPT_NAME_CHARS = 32;
 
+function cut(name: string): string {
+  const plain = [...name];
+  if (plain.length <= MAX_PROMPT_NAME_CHARS) return name;
+  return `${plain.slice(0, MAX_PROMPT_NAME_CHARS - 1).join("").trimEnd()}…`;
+}
+
 /** A name as a prompt gives it: one short line with no markup. */
 export function promptName(store: StoreId): string {
-  const plain = [...cleanName(store, unmarked)];
-  if (plain.length <= MAX_PROMPT_NAME_CHARS) return plain.join("");
-  return `${plain.slice(0, MAX_PROMPT_NAME_CHARS - 1).join("").trimEnd()}…`;
+  return cut(cleanName(store, unmarked));
+}
+
+/** Free text that is no store's name, a person's, as a prompt gives it. Empty when nothing of it shows. */
+export function promptText(text: string): string {
+  return cut(unmarked(text));
 }

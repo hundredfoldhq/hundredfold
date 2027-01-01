@@ -17,6 +17,7 @@ import { recallEntries, type RecallInput, type RecallResult } from "./recall.js"
 import { forgetDeletedWords } from "./search-index.js";
 import { reindexStore } from "./reindex.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
+import { closeSuggestion, raiseSuggestion, type Raise } from "./suggestions.js";
 import { checkKind, checkText, MAX_TEXT_LENGTH, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 export { checkText, MAX_TEXT_LENGTH };
@@ -37,6 +38,8 @@ export interface WriteInput {
   by: Actor;
   /** The rule that chose the store, for Activity. */
   rule?: string;
+  /** A write into a private store by a session that may not read it, or does not carry its mark (FR-014). */
+  deposit?: boolean;
 }
 
 /** A change to one entry, by id. */
@@ -58,6 +61,26 @@ export type EditInput = PinGuardedInput & { text?: string; kind?: EntryKind };
 export type MoveInput = ChangeInput & { to: StoreId };
 export type PinInput = Omit<ChangeInput, "version"> & { pinned: boolean };
 
+/** Some of a bulk move: each entry as `move` would take it, in one transaction. */
+export interface MoveManyInput {
+  stores: readonly StoreId[];
+  ids: readonly string[];
+  to: StoreId;
+  by: Actor;
+}
+
+/** What somebody decided about an open suggestion, and what that does to its entry. */
+export interface SettleInput {
+  id: string;
+  state: "accepted" | "changed" | "rejected";
+  by: Actor;
+  /** Nothing when rejected. */
+  act?: { stores: readonly StoreId[]; entryId: string } & ({ to: StoreId } | { archive: true });
+}
+
+/** The stores a change to several entries touched, for the caller to announce once it is all done. */
+export type TouchedStores = readonly StoreId[];
+
 export interface MemoryService {
   write(input: WriteInput): MemoryEntry;
   get(input: { stores: readonly StoreId[]; id: string }): MemoryEntry;
@@ -71,6 +94,12 @@ export interface MemoryService {
   restore(input: ChangeInput): MemoryEntry;
   /** Both the entry's store and `to` must be among `stores`. */
   move(input: MoveInput): MemoryEntry;
+  /** Announces nothing: the caller says which stores changed once it has made every move. */
+  moveMany(input: MoveManyInput): TouchedStores;
+  /** Null when the suggestion is no longer open. Announces nothing, as `moveMany`. */
+  settle(input: SettleInput): TouchedStores | null;
+  /** File a suggestion, or answer the id of the same one already filed. */
+  suggest(input: Raise): string;
   /** Only people pin, so a caller calls this for a person alone. The entry must be live. */
   pin(input: PinInput): MemoryEntry;
   /** Delete an archived entry for good: its text leaves the entry, its history and the word index. */
@@ -138,10 +167,11 @@ function write(context: Context, input: WriteInput): MemoryEntry {
   db.prepare(
     `INSERT INTO memory_entries (id, store, text, kind, writer_kind, writer, session_id, todo_id, deposited, created_at,
        updated_at, version, strength_base, strength_at, recall_count, index_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, 1, ?, 0, 'pending')`,
-  ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null, at, at, at);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 0, 'pending')`,
+  ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null,
+    input.deposit ? 1 : 0, at, at, at);
   queuePut(db, id, now);
-  log(context, { action: "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
+  log(context, { action: input.deposit ? "deposit" : "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
   context.changed.push(["created", id, input.store]);
   return read(context, input.stores, id);
 }
@@ -251,20 +281,44 @@ function remove(context: Context, input: ChangeInput): void {
   forgetDeletedWords(db);
   db.prepare("UPDATE memory_activity SET detail = json_remove(detail, '$.before', '$.after') WHERE entry_id = ? AND detail IS NOT NULL")
     .run(row.id);
-  // Suggestions about the entry, or that name it as their target, are cleared here once there are any (phase 4).
   log(context, { action: "delete", entryId: row.id, store: row.store, by: input.by });
   context.changed.push(["deleted", row.id, row.store]);
 }
 
+function moveEach(context: Context, input: MoveManyInput): void {
+  for (const id of input.ids) {
+    const row = reachable(context.db, input.stores, id);
+    move(context, { stores: input.stores, id, version: row.version, to: input.to, by: input.by });
+  }
+}
+
+/** False when somebody else got there first. The decision is taken before the change, which makes the others stale. */
+function settle(context: Context, input: SettleInput): boolean {
+  const { db, now } = context;
+  if (!closeSuggestion(db, { id: input.id, state: input.state, by: input.by.id }, now)) return false;
+  const { act } = input;
+  if (!act) return true;
+  const { version } = reachable(db, act.stores, act.entryId);
+  const change = { stores: act.stores, id: act.entryId, version, by: input.by };
+  if ("to" in act) move(context, { ...change, to: act.to });
+  else archive(context, { ...change, allowPinned: true });
+  return true;
+}
+
 export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
   const now = deps.now ?? (() => new Date());
-  const inTransaction = <Input, Answer>(run: (context: Context, input: Input) => Answer) => (input: Input): Answer => {
+  const committed = <Input, Answer>(run: (context: Context, input: Input) => Answer) => (input: Input) => {
     const db = initDb();
     const changed: Context["changed"] = [];
     const answer = db.transaction(() => run({ db, now: now(), changed }, input)).immediate();
+    return { answer, changed };
+  };
+  const inTransaction = <Input, Answer>(run: (context: Context, input: Input) => Answer) => (input: Input): Answer => {
+    const { answer, changed } = committed(run)(input);
     for (const change of changed) announce(...change);
     return answer;
   };
+  const touched = (changed: Context["changed"]): TouchedStores => [...new Set(changed.map(([, , store]) => store))];
   return {
     write: inTransaction(write),
     get: ({ stores, id }) => toEntry(reachable(initDb(), stores, id), stores, now()),
@@ -274,6 +328,12 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
     archive: inTransaction(archive),
     restore: inTransaction(restore),
     move: inTransaction(move),
+    moveMany: (input) => touched(committed(moveEach)(input).changed),
+    settle: (input) => {
+      const { answer, changed } = committed(settle)(input);
+      return answer ? touched(changed) : null;
+    },
+    suggest: (input) => raiseSuggestion(initDb(), input, now()),
     pin: inTransaction(pin),
     remove: inTransaction(remove),
     search: (input) => searchIndex(initDb(), deps.backend(), input),

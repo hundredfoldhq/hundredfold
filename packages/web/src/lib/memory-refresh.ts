@@ -35,11 +35,17 @@ const leftAlone = ({ state }: Query) =>
 const owed = new WeakMap<Query, boolean>()
 
 /**
+ * The older entry of a duplicate (routes/memory/review), once read, cannot change under its row, since a write to it
+ * takes the suggestion away. With agents writing often it would otherwise be read again for every row at every write.
+ */
+const stands = (query: Query, accessChanged: boolean) => !accessChanged && query.queryKey[1] === "older" && query.state.data !== undefined
+
+/**
  * Reads one again. A list whose next page is on its way is left until it arrives: with agents writing often a page that
  * every write cancelled might never get there.
  */
 export function reread(client: QueryClient, query: Query, accessChanged = false): void {
-  if (!accessChanged && !mayRepeat(query)) return
+  if (stands(query, accessChanged) || (!accessChanged && !mayRepeat(query))) return
   if (!leftAlone(query)) return void client.invalidateQueries({ queryKey: query.queryKey, exact: true })
   const waiting = owed.has(query)
   owed.set(query, accessChanged || owed.get(query) === true)
@@ -55,7 +61,10 @@ export function reread(client: QueryClient, query: Query, accessChanged = false)
 
 /** `accessChanged`: who may read a store may be different now, so what was refused is asked for once more. */
 export function refreshMemory(client: QueryClient, accessChanged = false): void {
-  const left = client.getQueryCache().findAll({ queryKey: ["memory"], predicate: leftAlone })
-  void client.invalidateQueries({ queryKey: ["memory"], predicate: (query) => (accessChanged || mayRepeat(query)) && !leftAlone(query) })
+  const left = client.getQueryCache().findAll({ queryKey: ["memory"], predicate: (query) => leftAlone(query) && !stands(query, accessChanged) })
+  void client.invalidateQueries({
+    queryKey: ["memory"],
+    predicate: (query) => (accessChanged || mayRepeat(query)) && !leftAlone(query) && !stands(query, accessChanged),
+  })
   for (const query of left) reread(client, query, accessChanged)
 }

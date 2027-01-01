@@ -28,13 +28,13 @@ field ships.
 | 400 | `bad_request` | a missing or wrong field, named in `error` |
 | 403 | `identify_session` | above |
 | 403 | `store_not_available` | the named store is not one this caller may use this way. The same text whether or not it exists: "That store is not available to this session. It writes to <write store> and recalls <stores>." For a person: "That store is not available to you." |
-| 403 | `private_mark` | a marked session asked for a memory write outside its private store. Until phase 3, any request of a session plan M14 leaves without memory |
+| 403 | `private_mark` | a marked session asked for a memory write outside its private store. The same text whatever it named: "This session carries private content, so it writes to <write store> and nowhere else." |
 | 403 | `not_allowed` | the caller may read the entry but not do this to it |
 | 404 | `not_found` | no such entry, or one in a store the caller may not read |
 | 409 | `version_conflict` | body adds `current` (the entry) |
-| 409 | `store_closed` | the department is archived: no new entry, move into it or adoption. What it holds can still be edited, archived, restored, moved out and deleted |
+| 409 | `store_closed` | the department is archived, or the store is the personal store of somebody whose account is disabled or gone: no new entry, move into it or adoption. What it holds can still be edited, archived, restored, moved out and deleted |
 | 409 | `not_archived` | deleting for good an entry that is not archived |
-| 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` |
+| 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` and, when there are any, `otherReaders` |
 | 409 | `namespace_in_use` | see `POST /adopt` |
 | 413 | `too_long` | text over 4,000 characters |
 
@@ -43,15 +43,16 @@ have asked. A request another gate answers first (a held session's, or a scoped 
 never reaches memory and is not recorded there. A `404` for an entry's id is recorded too; the caller is told the same
 whether there is such an entry or not.
 
-A refusal over a store that is closed or is none, or over an entry that is in a closed store or in none, is filed
-alike: its `target` is "another store" and its `entryId` null, and it holds no name or id. A session's is filed under
+A refusal over a store the caller may not read or that is none, or over an entry that is in such a store or in none,
+is filed alike, by name or by id, for a session and for a person: its `target` is "another store" and its `entryId` null, and it holds no name or id. A session's is filed under
 its write store as every refusal of a session is. A person's is filed under `company`, so only those who read the
 company's store see it. A member does not, their own refusals included.
 
 A store the caller may not read is never named in an answer. Where a session's own write store is one
 (it was marked by a reply and is not a member), its name is "a private store" and its id is null,
-here and in the refusal text. With no write store, the refusal reads "This session carries private
-content of more than one board, so it has nowhere to write."
+here and in the refusal text. While it is so hidden, a write that names any store is `private_mark`, its own store included, or success would
+confirm a guess at the name. With no write store, the refusal reads "This session carries private content, so it
+has nowhere to write."
 
 ## The entry
 
@@ -89,13 +90,16 @@ on which the viewer would see null, and `total` does not count it.
 `{id, name}`), `deposit` (`{ "store": "personal", "for": "<person's name>" }` when it acts for
 someone) and `marked`.
 
-Until phase 3, a session plan M14 leaves without memory gets `writeStore` null, `rule` `unavailable`,
-`because` "this session works with a private board", and empty lists. So does, in every phase, one that FR-005c
-leaves without memory, with `because` "this session works on a Todo of a dedicated department that is not its own";
-its other requests are refused with `not_allowed`.
+A session that FR-005c leaves without memory gets `writeStore` null, `rule` `unavailable`, `because` "this session
+works on a Todo of a dedicated department that is not its own", and empty lists; its other requests are refused
+with `not_allowed`.
 
-`recall` follows FR-008. With marks of several private boards and no single store that fits,
-`writeStore` is null. For a marked session that is not a member `writeStore` is
+`private` lists every private store the session is a member of, its write store among them. `mayName` is empty for a
+marked session, which may still name in a recall anything it recalls or is a member of. A scoped session is held to its
+department's private store, whatever the person it acts for may read; it may still deposit for that person.
+
+`recall` follows FR-008. A marked session's write store is never the personal store of somebody whose account is
+disabled or gone. With no marked board's store that may take what it read, `writeStore` is null. For a marked session that is not a member `writeStore` is
 `{ "id": null, "name": "a private store" }`, `because` is "this session works with private
 content", and `private` does not list it.
 
@@ -120,7 +124,7 @@ Request: `{ "text": "…", "kind"?: "fact", "store"?: "…" }`. A person must na
 Answer `201`: `{ "id": "mem_…", "stored": true, "store": "board:support", "storeName": "Support", "rule": "todo" }`
 `rule` is as in `GET /scope`, or `named` when the request named the store, as a person's always does.
 
-A **deposit** (phase 3) answers `201` with exactly `{ "id": "mem_…", "stored": true }`. It is every
+A **deposit** answers `201` with exactly `{ "id": "mem_…", "stored": true }`. It is every
 write into a private store by a session that is not both marked with that store and a member of it:
 one naming `personal`, one naming a private store it may read, one whose own store is private
 (FR-005a), and one marked without being a member (FR-005b).
@@ -134,8 +138,14 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `POST /entries/:id/archive` (1) | S, P | `{ version }` | `{ entry }` |
 | `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
 | `PUT /entries/:id/pin` (2) | P | `{ pinned }` | `{ entry }` |
-| `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
+| `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store, whatever the target, without `confirm`: `409 confirm_move` (below) |
 | `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
+
+**`confirm_move`.** `readers` is the names of the people who will be able to read the target store, as far as the
+mover may be told of them (the operator: all of them; a board member: those who share a board with them), and
+`otherReaders` is how many more there are, left out when none. A target the mover may not use is
+`store_not_available`, answered before any reader is named. A session reading, editing or archiving an entry of a
+private store is answered with `privateNotice` too, its `409` included.
 
 `can` is absent for sessions. `history` holds changes only: refusals are in Activity. A line's `id`, here and
 in `GET /activity`, is an opaque string, `mac_<12 hex>`: it says nothing of order or of how many lines there are.
@@ -185,7 +195,10 @@ room kept for entries holding only some words is a share of the page, so a large
 
 Every store the viewer may read: the company's when it is theirs, and every department's **whether or not anything
 has been written to it**, with counts of 0. An archived department's store is listed only while it has been used.
-Company first, then by name. `entries` counts live entries, pinned ones among them.
+Company first, then by name. `entries` counts live entries, pinned ones among them. A personal board's store is named
+"Personal", here, in an entry's `storeName` and in the answer to a write, whatever the board's slug is.
+`closed` says that a department is archived and nothing else: the personal store of somebody whose account is disabled
+or gone is listed to nobody, since its owner cannot sign in and a personal board has no other person on it.
 
 ### `GET /activity` (P, phase 2)
 
@@ -213,7 +226,11 @@ A board member's sign-in reaches memory only under `/api/member/memory/`, with t
 | `GET entries/:id`, `PATCH entries/:id`, `DELETE entries/:id` | the same under `/entries/:id` |
 | `POST entries/:id/archive`, `POST entries/:id/restore`, `PUT entries/:id/pin`, `POST entries/:id/move` | the same |
 
-There is no `scope`, `recall` or `status`. While memory is off all of them are `404`.
+Since phase 4 they also have `GET review`, `POST review/decide` and `POST suggestions`, as `/review`, `/review/decide` and
+`/suggestions`, by their role on each store: a viewer lists and changes nothing. A target a member may not read is refused in
+the same words as one there is none of.
+
+There is no `scope`, `recall`, `status` or `moves`. While memory is off all of them are `404`.
 
 `GET /api/features`, which a member's pages already ask, says `memoryEnabled` (2): true exactly while these routes
 answer, so false with memory off or unable to run, gateway sign-in off included. The operator's answer has the same
@@ -222,7 +239,8 @@ field. The page, its nav item and a member's link are drawn only while it is tru
 They read the stores of the boards they have a grant on, never the company's. A viewer only reads: naming a store to
 write or move into is `403 store_not_available`, and changing an entry `403 not_allowed`. A collaborator or owner
 writes, edits, archives, restores and pins, and moves between two stores they can write. Delete for good is `403
-not_allowed` for every member until private boards have their stores (FR-047).
+not_allowed` for every member in the store of an open board, and is a private board's owner's in its own
+(FR-047).
 
 **A member is told of a person only when they share a board with them.** Any other writer or actor reads as
 `{ "kind": "person", "id": "member", "name": "A member" }`, and a writer's id that is no one they may be told of
@@ -240,7 +258,9 @@ worked on.
 
 `{ enabled, backend: { type, state: "ok"|"down"|"open"|"unauthorised", error }, pendingJobs, oldestPendingAt }`
 
-`oldestPendingAt` is when the longest-waiting job was queued.
+`oldestPendingAt` is when the longest-waiting job was queued. Both count only the jobs of stores the operator may
+read, a removal from a private store's namespace among those left out. `backend.error` says what a call to the backend
+met by its method and route, and never carries an id, a store or text of any job.
 
 ### `POST /adopt` (O, phase 1)
 
@@ -258,19 +278,29 @@ already under the archive floor, which the next sweep would archive; the dry run
 one that was deleted for good (its Activity line says so), so a run can be repeated and brings nothing back. Live entries are trusted to be in the backend under their id; archived ones
 are not looked for.
 
+A row may also carry `"suggest": { "store": "support", "note"?: "…" }` (phase 4), which files a `move` suggestion with
+source `import` and moves nothing. It is filed for a row adopted by this request and for one skipped because its entry is
+already in this store and live, so sending a file again adds suggestions; one already open, or rejected while the text said
+what it says now, is not filed again. `store` is one the operator may read, else the row is rejected as `suggest names an
+unknown store`, in the same words for a private store as for none; a dry run rejects it too. The command sends the field.
+
 A request carries at most 500 entries, and this route alone takes a body of up to 16 MB, from a person only: a session's is held to the 64 KB of every other route. The command
 cuts the file at line feeds only. `line` counts from 1 within
 the request; the command turns it into the file's line. A row's `id` is 1 to 128 of `A-Z a-z 0-9 . _ : -`, starting
 with a letter or digit; `writer` and `sessionId` at most 128 characters; times are ISO 8601, with a zone unless they are
 a date alone; `archivedAt` only with `archived: true`; `null` is the same as absent, and other fields are ignored. An id
-that belongs to an entry of another store, or is the index copy of another entry, is rejected. The command will not run
+that belongs to an entry of another store, or is the index copy of another entry, is rejected as `this id is in use`. The command will not run
 inside a session. It exits 1 when rows were rejected, and 130 when interrupted.
 
 A store has been given its bank once an entry was adopted into it: a batch with nothing to adopt leaves the namespace
 alone. Batches after the first must name the same namespace for the store
-(`409 namespace_in_use`, also when another store has that namespace). The batch that gives the store
+(`409 namespace_in_use`, also when the namespace is in use already). The batch that gives the store
 its namespace also records the server in use as the one it is indexed on, so the next start does not
 index the bank again; later batches leave that alone.
+
+Neither refusal says which store has the id or the namespace. A private store takes no bank: naming one is `store_not_available`, for its members too. Its namespace and its
+entries' ids would otherwise be words somebody chose, which `namespace_in_use` and the reason for a rejected id could
+then confirm to somebody who guessed them.
 
 ### `POST /reindex` (O, phase 1)
 
@@ -279,21 +309,113 @@ is reindexed without being asked.) Used by `hundredfold memory reindex [--store 
 `adopt` is.
 
 Request: `{ "store"?: "company" }`; every store without it. Answer: `{ stores, queued }`, how many stores
-and entries. It sends nothing itself: it queues the live entries that have a copy in the index, and
+and entries. Without `store`, **stores the operator cannot read are reindexed too and are not counted**, and the
+command says so in those words on every such run, whether or not there are any. Naming one is `store_not_available`.
+It sends nothing itself: it queues the live entries that have a copy in the index, and
 `GET /status` counts them down. Repeating it before they have run queues nothing twice.
 
 ### `POST /moves` (O, phase 4)
 
 `{ "to": "board:support", "ids"?: [], "filter"?: { store, kind, writer, from, to, q, archived }, "dryRun": true, "confirm"?: true }`
 
-`{ matched, moved, skipped: [ { id, reason } ], sample: [Entry] }` (`sample` at most 20). Moves
-entries of any store the operator may read. At most 5,000 a call.
+Exactly one of `ids` and `filter`; `dryRun` is required. `ids` holds 1 to 5,000. `filter` holds at least one of its fields and
+no other: a misspelt one is `400`, not ignored. It takes entries of `store`, or of every store the operator may change.
+`from` and `to` are read as `GET /entries` reads them. `archived: true` takes archived entries alone, `false` live ones
+alone, and without it both are taken. **`q` takes the entries that hold every word of it, and no others**: the index is not
+asked, so it can match fewer entries than `GET /entries` with the same `q`, which adds near ones.
+
+`{ matched, moved, skipped: [ { id, reason } ], sample: [Entry] }` (`sample` at most 20). `matched` is how many the call
+would move: of a filter, all that match it, though one call moves at most the first 5,000 by creation time; of `ids`, those
+that are not skipped. Entries already in `to` are never matched by a filter, so sending the call again takes the next ones
+and finishes one that was cut short. `reason` is `not_found` (no such entry, or one the caller may not read: the same
+answer), `already_there`, `not_allowed` (read but not changed by this caller), and for what changed during the run
+`changed` (the filter no longer takes it), `confirm_move` (its store became private), `store_closed` or
+`store_not_available` (`to`'s did).
+
+A `to` or `filter.store` the caller may not use is `403 store_not_available`, and a `to` that takes nothing new
+`409 store_closed`, a dry run included. When any matched entry leaves a private store, a call that is not a dry run and has
+no `confirm` answers `409 confirm_move` as a single move does, `readers` and `otherReaders` being those of `to`, and moves
+nothing. **A dry run never needs `confirm`**: it answers `readers` and `otherReaders` besides its four fields whenever the
+real call will ask. A dry run changes nothing.
+
+The entries are moved in batches, each committed on its own, and who is asking and what they may move is asked again before
+each. Each move is recorded in Activity as a single one is. Live updates are one frame for each store with `id: null`.
 
 ### Review (P, phase 4)
 
-- `GET /review?kind=&store=&limit=&cursor=` → `{ suggestions: [ { id, kind, entry, target, source, note } ], counts: { move, personal, duplicate }, nextCursor }`
-- `POST /review/decide` `{ "decisions": [ { "id", "decision": "accept"|"change"|"reject", "target"? } ], "confirm"? }` → `{ results: [ { id, ok, code? } ] }`. Accepting a `duplicate` archives the newer entry.
-- `POST /suggestions` (S, P) `{ "entryId", "target", "note" }` → `201 { id }`. A session may suggest only for entries its scope covers, and a marked one only in its private store (`403 private_mark`).
+A suggestion is a proposed move (`move`), a flag on an entry that looks personal (`personal`), or a deposit that repeats an
+older entry of its store (`duplicate`). One is open per entry, kind **and target**. It is `stale` once its entry is edited,
+moved or archived, and a duplicate once its other entry is.
+
+**It is listed only to whoever may read both the entry's store and its `target`**, and `counts` counts only what is listed.
+
+#### `GET /review?kind=&store=&limit=&cursor=` (P)
+
+`{ suggestions: [ { id, kind, entry, target, source, note } ], counts: { move, personal, duplicate }, nextCursor }`
+
+`entry` is an Entry. `target` is a store id for `move`, the older entry's id for `duplicate` and null for `personal`.
+`source` is `import`, `api` or `check`. `store` (repeatable) names stores of the entries, each readable
+(`403 store_not_available`), and narrows the counts too; `kind` does not. Newest first; `limit` 50, at most 200.
+
+#### `POST /review/decide` (P)
+
+`{ "decisions": [ { "id", "decision": "accept"|"change"|"reject", "target"? } ], "confirm"? }` → `{ results: [ { id, ok, code? } ] }`,
+in the order sent, 1 to 5,000 of them.
+
+`accept` moves the entry to `target`; for a `duplicate` it archives the newer entry, pinned or not. `change` moves it to the
+`target` sent instead, and is `bad_request` for a duplicate, with no target or with the entry's own store. `reject` leaves
+everything as it is. Deciding takes the right to change the entry, and a move the right to write both stores.
+
+| `code` | when |
+|---|---|
+| `stale` | nothing left to decide: unknown, decided already, its entry changed since, or no longer this person's to see. One code for all, so it tells nothing |
+| `not_allowed` | listed to the decider, who may not change the entry (a viewer) |
+| `no_target` | `accept` of a suggestion that names no store |
+| `store_not_available` | the store to move to is not one the decider may write; the same for one there is none of |
+| `store_closed` | it takes nothing new |
+| `bad_request` | above |
+| `confirm_move` | the entry's store became private while the decisions were being applied |
+
+When any `accept` or `change` would move an entry out of a private store and there is no `confirm`, the whole request answers
+`409 confirm_move` and nothing is done, rejections included. `readers` and `otherReaders` are those of every target such a
+move goes to, each person once.
+`confirm` covers every decision in the request, not what was shown, so a client must read the stores again before it
+sends one.
+
+A rejected suggestion is not raised again, by a check, a file or the API, unless the entry's text changes. Nor does a check
+raise again one that was accepted or changed: a flag filed into another store, or a duplicate restored on purpose, is dealt
+with. Decisions are
+applied in batches, as `POST /moves` is, and announced as one frame for each store with `id: null`.
+
+#### `POST /suggestions` (S, P)
+
+`{ "entryId", "target", "note"? }` → `201 { id }`. It files a `move` suggestion with source `api`. `note` is at most 280
+characters (`413 too_long`).
+
+A session may suggest only for entries its scope covers (`404`), a marked one only in its private store
+(`403 private_mark`), and names as `target` a store it may read or writes to; any other is `403 store_not_available` in the
+same words as none. That includes `personal` and a private store's slug for a session that may only deposit there: a
+suggestion is not a deposit, and its answer must not say whether the store exists.
+A person needs the right to change the entry (`403 not_allowed`) and may name any store they can read. An archived
+entry is `403 not_allowed`, and the entry's own store `400`. The same suggestion again, open or rejected for the same text,
+answers that one's id and changes nothing.
+
+### The background checks
+
+While memory is on, the gateway looks at entries a batch at a time and raises suggestions with source `check`. It writes no
+Activity line and sends no live update, so whoever saved an entry learns nothing from it.
+
+- **Looks personal** (research R7): live entries of shared stores, against a fixed list of patterns. No model is called.
+  An entry of a private store is not read; it is looked at once the store is shared.
+- **Duplicate deposit** (R8): a live deposit against older entries of its store: the same words, or, once the deposit is
+  indexed, a backend score of at least 0.95 of the score the deposit gets against its own text in the same search. A share,
+  because a backend's score has no fixed scale: mem0 adds a keyword score to the likeness and divides, so identical text
+  can score 0.5. The entry's text goes to the memory backend and nowhere else. While the backend is down only the same
+  words are found, and the rest is compared when it is back.
+  A deposit stays due while it is not indexed, while nothing is found and an older entry of its store is not indexed, when
+  the search does not answer with its own copy, and when the search fails. It is tried again later, and later still each
+  time (from 2 s up to 5 min, as the indexer does), and a failure is logged when its reason changes. Changing or restoring
+  the older entry of a pair has the newer compared again.
 
 ## Live updates
 

@@ -184,6 +184,8 @@ export function queriesFor(route: string, secret: Secret, ids: Ids, url: string)
     "/api/calendar/runs": ["limit=50"],
     "/api/memory/entries": [`project=${secret.ref}`, ...searched],
     "/api/member/memory/entries": [`project=${secret.ref}`, ...searched],
+    "/api/memory/review": ["limit=200", `store=${board}`],
+    "/api/member/memory/review": ["limit=200", `store=${board}`],
     "/api/hooks/runs": ["limit=200"],
     "/api/sessions": ["limit=200", "scope=recent&limit=200"],
     "/api/sessions/:id/messages": ["limit=200"],

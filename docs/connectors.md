@@ -53,6 +53,77 @@ connectors:
 Two kinds of agent can't be reached through a connector: one in a [scoped department](departments.md), and one that belongs to a
 [personal board](private-boards.md). The sender is told why.
 
+## Write to one agent
+
+A Telegram connector that doesn't name an agent can let each message say who it is for. It is off by default:
+
+```yaml
+connectors:
+  telegram:
+    botToken: "123456:ABC..."
+    allowFrom: [123456789]
+    addressEmployees: true
+```
+
+Press **Reload** beside **Connector Instances** after you change it. Then:
+
+- **Start a message with `@name`**, the agent's name, to send it to that agent: `@support-lead did the refund go through?`
+  Capitals don't matter. The name only counts at the very start of what you type.
+- **Reply to a message an agent sent**, with Telegram's reply, to answer that agent. The agent is given the text of the message
+  you replied to. This covers its answers, what it posted to the chat by itself and what its cron jobs delivered.
+- If you do both, the `@name` you type wins.
+
+**Everyone in the Telegram chat reads the answer.** An agent answers in the chat it was asked in, whatever the answer holds. If it
+has read a [private board](private-boards.md) or a [private memory store](memory.md#private-and-personal-stores), that can include
+private content, for whoever is in the Telegram chat, even somebody who can't open the agent's chat in Hundredfold. Nothing holds
+such an answer back. The same is true of a connector that names one agent.
+
+**A reply passes private content on as private.** If the message you reply to came from a chat that had read something private,
+the agent's chat that is given its text becomes private too, as when one chat
+[messages another](private-boards.md#what-happens-to-a-chat-that-reads-one). If Hundredfold can't tell whether it was private, the
+agent gets your words without the text you replied to.
+
+**The name above an answer.** An agent you addressed answers with its display name on a line of its own, above its first
+message, so you can see who you would be replying to. What the agent posted to the chat by itself and what its cron jobs
+delivered carry no name, because that text is the agent's own. A reply to one still goes to the agent that sent it. The main
+assistant's answers carry no name either.
+
+Each agent has its own chat for each Telegram chat, apart from your main assistant's. A message with neither goes to the main
+assistant, as before. So does a reply to anything no agent sent, such as a message from the main assistant or a refusal.
+
+Only the newest 1,000 messages that agents sent to a Telegram chat are remembered. A reply to an older one, or to one sent
+before you turned this on, is routed as if the setting were off.
+
+**Names that can't be reached.** If no agent has the name, or it belongs to an agent in a
+[scoped department](departments.md) or on a [personal board](private-boards.md), the bot says so in the same words and no agent
+gets the message. It does the same, without repeating the name, when you reply to an agent that can't be reached, such as one
+since renamed or removed.
+
+If you give the connector another bot, replies to what the old one sent are no longer followed.
+
+**The bot's own username is not an address.** A message that starts with `@your_bot` names nobody, even if an agent has that
+name, so give the agent another one. It goes to the main assistant, or, if it is a reply to an agent's message, to that agent.
+Every other `@name` at the start counts, a person's username included:
+in a group where the bot sees every message, it answers those too.
+
+What is addressed or sent as a reply:
+
+| Message | What happens |
+|---|---|
+| `/new`, `/status`, `/model` | Acts on that agent's chat: `@support-lead /new`, or `/new` as a reply to the agent |
+| `/doctor`, `/cron` | Does what it always does |
+| Any other text starting with `/`, `/stop` included | Goes to the agent as typed |
+| A photo or file | Put `@name` in the caption, or send it as a reply |
+| An album | One caption with `@name` addresses the whole album, and an album sent as a reply goes whole to the agent it answers |
+| A voice message | Reply to the agent, or write `@name` in the caption. A name you say aloud is not read |
+| A forwarded message | Its words never address anyone |
+
+[Sign-in commands](connector-telegram.md#sign-engines-in-from-telegram) are handled by the gateway as before. Addressed with
+`@name`, they go to the agent as text.
+
+Other apps don't have this yet. `addressEmployees` on a Slack, Discord or WhatsApp connector does nothing, and the gateway logs
+it as a config problem.
+
 ## Run several of the same kind
 
 To give two agents a bot each, list them under `connectors.instances`. Each entry needs its own bot on the app's side.
@@ -137,6 +208,7 @@ These work for every connector:
 |---|---|---|
 | `allowFrom` | Who may talk to it | See [the table above](#choose-who-can-use-it) |
 | `employee` | The agent that answers | The main assistant |
+| `addressEmployees` | Telegram only: lets a message [name the agent it is for](#write-to-one-agent) | `false` |
 | `ignoreOldMessagesOnBoot` | Skips messages sent while the gateway was stopped | `true` |
 
 The connectors in `config.yaml` hold live tokens. Keep that file private. See [Security](security.md#where-secrets-live).

@@ -104,6 +104,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../remote-stage.js")>();
   return {
     ...actual,
+    buildSshSpawnArgs: vi.fn(actual.buildSshSpawnArgs),
     reapStaleRemoteEngine: vi.fn(async () => {}),
     probeFreePort: vi.fn(async () => SERVER_PORT),
     ensureRemoteReady: vi.fn(async () => ({
@@ -141,7 +142,7 @@ vi.mock("../../shared/logger.js", () => ({
 import { OpencodeEngine } from "../opencode.js";
 import { OpencodeInteractiveEngine } from "../opencode-interactive.js";
 import { OpencodeServerPool } from "../opencode-server.js";
-import { forgetRemoteFacts } from "../remote-stage.js";
+import { buildSshSpawnArgs, forgetRemoteFacts } from "../remote-stage.js";
 import { deliverRemoteAttachments } from "../remote-scoped-attachments.js";
 import { enforcePtyIdleCap, ptyIdleCapForHost, PtyLifecycleManager } from "../pty-lifecycle.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
@@ -352,6 +353,8 @@ describe("opencode server mode on a remote host", () => {
       expect(f.auth).toBe(auth);
     }
     expect(pool.get("sess-1")?.hostKey).toBe("build-box");
+    // The server's launch names its session, which a host with work grants limits it by.
+    expect(buildSshSpawnArgs).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: "sess-1" }));
   });
 
   it("starts the remote server with OPENCODE_DISABLE_FFF by default", async () => {
@@ -430,6 +433,9 @@ describe("opencode server mode on a remote host", () => {
 
     const commandLines = [...hoisted.spawns.filter((s) => s.kind === "server").map((s) => s.args), ...hoisted.views];
     expect(commandLines).toHaveLength(2);
+    // The terminal view's launch, the later of the two, names its session as the server's does.
+    expect(buildSshSpawnArgs).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: "sess-1", allocateTty: true, bin: pool.get("sess-1")!.bin }));
+    expect(vi.mocked(buildSshSpawnArgs).mock.lastCall![0]).not.toHaveProperty("pidFile");
     for (const args of commandLines) {
       expect(readLaunch(args.at(-1)!)).toContain(`. '${REMOTE_HOME}/tmp/session-env.sh'`);
       expect(args.join(" ")).not.toContain("HUNDREDFOLD_SESSION_");

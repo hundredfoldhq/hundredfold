@@ -97,7 +97,7 @@ describe("a session pinned later", () => {
     await expectScope(made.id, "employee", "board:support");
   });
 
-  it("still has no memory while the Todo it started on is on a private board, linked to it or not", async () => {
+  it("is held to the private board its Todo moved to, as a chat that carries its mark", async () => {
     const privacy = await import("../../calendar/__tests__/private-boards-fixture.js");
     const made = dispatched("support");
     memory(false);
@@ -106,7 +106,9 @@ describe("a session pinned later", () => {
     await driver.turn(made.id, "carry on");
     w.h.db.prepare("UPDATE work_items SET department = 'vault' WHERE id = ?").run(made.todo);
     privacy.makePrivate(w.h.db, "vault");
+    // As the gateway has it before a link goes: what came through it stays with the chat.
+    (await import("../../calendar/privacy/marks.js")).keepLinkMark(w.h.db, made.id);
     w.h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(made.id);
-    expect(await scopeOf(made.id)).toMatchObject({ rule: "unavailable", writeStore: null });
+    expect(await scopeOf(made.id)).toMatchObject({ rule: "mark", writeStore: { id: null, name: "a private store" } });
   });
 });

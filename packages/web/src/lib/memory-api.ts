@@ -122,17 +122,51 @@ export interface MemoryActivityWire {
   nextCursor: string | null
 }
 
-/** A change refused because the entry is no longer as it was read carries the entry as it is now. */
+export type SuggestionKind = "move" | "personal" | "duplicate"
+export type SuggestionCounts = Record<SuggestionKind, number>
+
+export interface MemorySuggestionWire {
+  id: string
+  kind: SuggestionKind
+  entry: MemoryEntryWire
+  /** A store for a `move`, the older entry's id for a `duplicate`, null for a flag. */
+  target: string | null
+  source: "import" | "api" | "check"
+  note: string | null
+}
+
+export interface MemoryReviewWire {
+  suggestions: MemorySuggestionWire[]
+  counts: SuggestionCounts
+  nextCursor: string | null
+}
+
+export interface ReviewDecision {
+  id: string
+  decision: "accept" | "change" | "reject"
+  target?: string
+}
+
+export interface MemoryDecidedWire {
+  results: { id: string; ok: boolean; code?: string }[]
+}
+
+/** A change refused because the entry is no longer as it was read carries the entry as it is now. A move out of a private
+ *  store that was not confirmed carries who would be able to read it: their names, and how many more there are. */
 export class MemoryApiError extends ApiError {
   current?: MemoryEntryWire
+  readers?: string[]
+  otherReaders?: number
 }
 
 async function send<T>(method: "PATCH" | "POST" | "PUT" | "DELETE", path: string, body: unknown): Promise<T> {
   const res = await authFetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
   if (res.ok) return res.json() as Promise<T>
-  const said = (await res.json().catch(() => ({}))) as { error?: string; code?: string; current?: MemoryEntryWire }
+  const said = (await res.json().catch(() => ({}))) as { error?: string; code?: string; current?: MemoryEntryWire; readers?: string[]; otherReaders?: number }
   const error = new MemoryApiError(res.status, said.error ?? `API error: ${res.status}`, said.code)
   error.current = said.current
+  error.readers = said.readers
+  error.otherReaders = said.otherReaders
   throw error
 }
 
@@ -147,10 +181,14 @@ export const memoryApi = {
   archive: (id: string, version: number) => send<Changed>("POST", entryPath(id, "/archive"), { version }),
   restore: (id: string, version: number) => send<Changed>("POST", entryPath(id, "/restore"), { version }),
   pin: (id: string, pinned: boolean) => send<Changed>("PUT", entryPath(id, "/pin"), { pinned }),
-  move: (id: string, store: string, version: number) => send<Changed>("POST", entryPath(id, "/move"), { store, version }),
+  /** `confirm` is sent only once the readers of where it goes have been shown (a move out of a private store). */
+  move: (id: string, store: string, version: number, confirm?: true) => send<Changed>("POST", entryPath(id, "/move"), { store, version, confirm }),
   remove: (id: string, version: number) => send<{ deleted: true }>("DELETE", entryPath(id), { version, confirm: true }),
   list: (query: URLSearchParams) => get<MemoryListWire>(`/api/memory/entries?${query}`),
   stores: async () => (await get<{ stores: MemoryStoreWire[] }>("/api/memory/stores")).stores,
   add: (entry: NewMemoryEntry) => post<{ id: string; store: string; storeName: string }>("/api/memory/entries", entry),
   status: () => get<MemoryStatusWire>("/api/memory/status"),
+  review: (query: URLSearchParams) => get<MemoryReviewWire>(`/api/memory/review?${query}`),
+  /** `confirm` as for a move: only once the readers have been shown. */
+  decide: (decisions: readonly ReviewDecision[], confirm?: true) => send<MemoryDecidedWire>("POST", "/api/memory/review/decide", { decisions, confirm }),
 }

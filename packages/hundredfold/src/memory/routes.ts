@@ -8,24 +8,29 @@ import { json, matchRoute, notFound } from "../gateway/route-helpers.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
+import type { GatewayEmit } from "../shared/gateway-events.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { isStoreClosed, memoryCaller, type MemoryCaller } from "./access.js";
+import { memoryCaller, type MemoryCaller } from "./access.js";
+import { bulkMove, MOVES_BODY_BYTES } from "./bulk-move.js";
 import { archiveEntry, deleteEntry, editEntry, moveEntry, pinEntry, readEntry, restoreEntry } from "./entry-routes.js";
 import { adopt, ADOPT_BODY_BYTES, reindex, status } from "./operator-routes.js";
 import { listActivity, listEntries, listStores } from "./page-routes.js";
 import { presentEntry } from "./present.js";
 import { provenanceViewer } from "./provenance.js";
-import { ANOTHER_STORE, forbidden, IDENTIFY_SESSION, NO_MEMORY, Refused, type About } from "./refusals.js";
+import { ANOTHER_STORE, forbidden, IDENTIFY_SESSION, NO_MEMORY, notAllowed, Refused } from "./refusals.js";
 import { requestAccess } from "./request-access.js";
 import { objectBody, type MemoryCall } from "./request.js";
+import { DECIDE_BODY_BYTES, decideReview, listReview, postSuggestion } from "./review-routes.js";
 import { memoryService } from "./runtime.js";
-import { recall, scope, writeEntry } from "./store-routes.js";
+import { privateRead, recall, scope, writeEntry } from "./store-routes.js";
 import { COMPANY_STORE, MemoryError, type MemoryErrorCode } from "./types.js";
 
 export interface MemoryApiDeps {
   getConfig(): HundredfoldConfig;
   home: string;
+  /** Says that a personal board was made for a first deposit. */
+  emit?: GatewayEmit;
 }
 
 interface Target {
@@ -42,7 +47,10 @@ export interface MemoryRoute {
   member?: true;
   /** How much body it takes, when more than one entry's. */
   maxBytes?: number;
-  /** Anything it changes, it changes before it first awaits. */
+  /**
+   * Anything it changes, it changes before it first awaits, or asks again who is calling after each await and before
+   * the next change.
+   */
   run(call: MemoryCall): void | Promise<void>;
 }
 
@@ -60,6 +68,10 @@ export const MEMORY_ROUTES: readonly MemoryRoute[] = [
   { method: "POST", pattern: "/api/memory/entries/:id/restore", kind: "restore", member: true, run: restoreEntry },
   { method: "PUT", pattern: "/api/memory/entries/:id/pin", kind: "pin", member: true, run: pinEntry },
   { method: "POST", pattern: "/api/memory/entries/:id/move", kind: "move", member: true, run: moveEntry },
+  { method: "POST", pattern: "/api/memory/moves", kind: "moves", maxBytes: MOVES_BODY_BYTES, run: bulkMove },
+  { method: "GET", pattern: "/api/memory/review", kind: "review", member: true, run: listReview },
+  { method: "POST", pattern: "/api/memory/review/decide", kind: "decide", member: true, maxBytes: DECIDE_BODY_BYTES, run: decideReview },
+  { method: "POST", pattern: "/api/memory/suggestions", kind: "suggest", member: true, run: postSuggestion },
   { method: "GET", pattern: "/api/memory/status", kind: "status", run: status },
   { method: "POST", pattern: "/api/memory/adopt", kind: "adopt", maxBytes: ADOPT_BODY_BYTES, run: adopt },
   { method: "POST", pattern: "/api/memory/reindex", kind: "reindex", run: reindex },
@@ -105,7 +117,7 @@ const STATUS: Record<MemoryErrorCode, number> = {
 /** What the service would not do, as the contract says it. */
 function serviceAnswer(call: MemoryCall, error: MemoryError): void {
   if (error.code === "pinned") throw forbidden("not_allowed", "This entry is pinned, so only a person may change it.", { entryId: call.id });
-  const current = error.current ? { current: presentEntry(call.presenting, error.current) } : {};
+  const current = error.current ? { ...privateRead(call, [error.current.store]), current: presentEntry(call.presenting, error.current) } : {};
   json(call.res, { error: error.message, code: error.code, ...current }, STATUS[error.code]);
 }
 
@@ -122,20 +134,15 @@ function refuse(call: MemoryCall, route: MemoryRoute, refusal: Refused): void {
   json(call.res, { error: refusal.message, code: refusal.code }, refusal.status);
 }
 
-/** What a refusal over an entry's id says of it. One that is not there and one in a closed store read alike. */
-function aboutEntry({ db, id, service }: MemoryCall): About {
-  const store = service.storeOf(id);
-  return store === null || isStoreClosed(db, store) ? { unnamed: true } : { entryId: id };
-}
-
-/** A session that has no memory is refused everything but the question of what it has (plan M14). */
+/** A session that has no memory is refused everything but the question of what it has (FR-005c). */
 function mustHaveMemory(call: MemoryCall, route: MemoryRoute): void {
   if (call.caller.kind !== "session") return;
   // A held session has no memory at all (FR-015a).
-  if (!call.access.scope) throw forbidden("not_allowed", "Memory is not available to this session.");
+  if (!call.access.scope) throw notAllowed("Memory is not available to this session.");
   const { noMemory } = call.access.scope;
   if (noMemory === null || route.kind === "scope") return;
-  throw forbidden(noMemory === "private" ? "private_mark" : "not_allowed", NO_MEMORY[noMemory], call.id ? aboutEntry(call) : {});
+  // It may read no store, so an entry it asks for is named no more than one that is not there.
+  throw notAllowed(NO_MEMORY[noMemory], call.id ? { unnamed: true } : {});
 }
 
 async function answer(call: MemoryCall, route: MemoryRoute): Promise<void> {
@@ -157,6 +164,7 @@ export interface Asking {
   req: IncomingMessage;
   res: ServerResponse;
   getConfig(): HundredfoldConfig;
+  emit?: GatewayEmit;
   /** Who is asking as things stand, or null when nobody is known. */
   identify(): MemoryCaller | null;
   id: string;
@@ -173,6 +181,7 @@ function open(asking: Asking, route: MemoryRoute, input: Record<string, unknown>
   const db = initDb();
   const call: NonNullable<ReturnType<MemoryCall["again"]>> = {
     res, db, caller, input, id, query,
+    host: { getConfig: asking.getConfig, emit: asking.emit },
     service: memoryService(),
     access: requestAccess(db, caller),
     presenting: { db, config, viewer: provenanceViewer(db, caller) },
@@ -208,6 +217,6 @@ export async function handleMemoryApi(req: IncomingMessage, res: ServerResponse,
     return true;
   }
   const query = new URL(req.url || "/", "http://localhost").searchParams;
-  await serveMemoryRoute({ req, res, getConfig: deps.getConfig, identify, id: found.id, query }, found.route);
+  await serveMemoryRoute({ req, res, getConfig: deps.getConfig, emit: deps.emit, identify, id: found.id, query }, found.route);
   return true;
 }
