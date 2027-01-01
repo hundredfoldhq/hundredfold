@@ -15,7 +15,9 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
-import { addsTooMuch, isLong, TOO_LARGE, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH } from "./agent-limits.js"
+import {
+  addsTooMuch, isLong, TOO_LARGE, TOO_LARGE_A_CHANGE, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH, TOO_REWRITTEN,
+} from "./agent-limits.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
@@ -364,12 +366,18 @@ function toSave(res: ServerResponse, at: AgentNotes, asked: AgentUpdate): Save |
 /** Saves being made now, by note, text and save. The same one sent again meanwhile waits for it, and is answered as it is. */
 const making = new Map<string, Promise<AgentWrote | Refusal>>()
 
+/** What is said of a save that could not be made: a long note takes no smaller change of its text either. */
+function refusedAsLarge(had: string, changed: boolean): string {
+  if (isLong(had)) return changed ? TOO_LONG_TO_CHANGE : TOO_LONG
+  return changed ? TOO_LARGE_A_CHANGE : TOO_LARGE
+}
+
 function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was, body }: Save, wrote: AgentWrote | Refusal, sent: string): void {
-  // Refused as too large, a long note takes no smaller change of its text either.
-  if (wrote === "large" && isLong(was.markdown)) return json(res, { error: body === undefined ? TOO_LONG : TOO_LONG_TO_CHANGE }, 413)
+  if (wrote === "large") return json(res, { error: refusedAsLarge(was.markdown, body !== undefined) }, 413)
   if (typeof wrote === "string") return notSaved(res, at, noteId, wrote)
   if ("line" in wrote) return json(res, { error: wrote.line }, 400)
   if ("renamed" in wrote) return json(res, { error: RENAMED }, 409)
+  if ("rewritten" in wrote) return json(res, { error: TOO_REWRITTEN }, 413)
   tellNoteChanged(at.emit, noteId, "updated")
   const { read, broughtBack, removed } = wrote
   give(res, at, noteId, {

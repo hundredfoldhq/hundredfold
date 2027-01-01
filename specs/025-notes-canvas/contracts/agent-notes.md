@@ -168,9 +168,10 @@ already there is left as one.
 | this agent was stopped in this note | 403, saying so |
 | more than 30 saves in a minute | 429, with when to try again |
 | may read but not change | 403 |
-| the save adds more than one save may, counting what was not in the text read: 2,000 lines, 5,000 table cells, 200 lines of the canvas block or 10,000 formatting marks, each a share of one save and the shares coming to no more than one; or more than 100 KB. A line with a pipe counts as a table's row | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
-| a save the notes helper could not make within its limits | 413, nothing changed: send what is new in smaller parts with `append`, and not the same again |
-| the same, with `body`, into a long note (over 1,000 lines, 100 KB or 400 lines of the canvas block) | 413, nothing changed, and not to be sent again. It says the note can still be added to with `append`, and to tell the person what could not be changed |
+| the save adds more than one save may, counting what was not in the text read: 2,000 lines, 5,000 table cells, 200 lines of the canvas block or 10,000 formatting marks, each a share of one save and the shares coming to no more than one; or more than 100 KB. A table counts as its rows times its widest row; a line with a pipe that is in no table counts by its cells too | 413, nothing changed: send it in parts with `append`, and not the same again. The same for a new note's body |
+| `body` changes so much at once that the blocks, rows or columns read cannot be told apart from those sent (about 500 reworded paragraphs or table rows) | 413, nothing changed: change less at a time, and not the same again |
+| a save the notes helper could not make within its limits, or that the note can grow no further for | 413, nothing changed, and not the same again: with `append` or a new note, send smaller parts; with `body`, change less of the text at a time, and keep `append` for text that is new |
+| the same, with `body`, into a long note (over 1,000 lines, 100 KB, 400 lines of the canvas block or 5,000 table cells) | 413, nothing changed, and not to be sent again. It says text added with `append` may still be taken unless the note is full, and to tell the person what could not be changed |
 | the same, with anything else, into a long note | 413, nothing changed, and not to be sent again |
 | a save stopped by something else, the helper being busy or ended from outside | 503, try again |
 
