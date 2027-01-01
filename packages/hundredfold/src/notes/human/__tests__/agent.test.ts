@@ -755,55 +755,33 @@ describe("a save that meets something else", () => {
   })
 })
 
-describe("how much one save may send", () => {
+describe("how much one save may add", () => {
   const save = (sessionId: string, path: string, revision: string, change: Record<string, unknown>) =>
     call(sessionId, "update_note", { path, expectedRevision: revision, ...change })
   const lines = (n: number, word = "item") => Array.from({ length: n }, (_, i) => `- ${word} ${i}`).join("\n")
-  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 2000 lines, 100 KB, 5000 table cells and 10000 formatting marks/
-  const table = (rows: number) => {
-    const row = `|${" c |".repeat(50)}`
-    return [row, `|${" --- |".repeat(50)}`, ...Array.from({ length: rows - 1 }, () => row)].join("\n")
-  }
-  const TOO_MANY = [
-    ["lines", lines(2001)],
-    ["bytes", "x".repeat(101 * 1024)],
-    ["table cells", table(101)],
-    ["formatting marks", "*a* ".repeat(5001)],
-  ]
+  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, 50 KB and 3000 table cells/
 
-  const made = (sessionId: string, body: string) => call(sessionId, "create_note", { title: "Big", body, folder: "people:" })
-  const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
-
-  it("refuses a save with too many of any of them, in words that say to send it in parts", async () => {
+  it("takes 500 new lines or 50 KB, and refuses more in words that say to send it in parts", async () => {
     const owner = await chat("for the operator")
+    const made = (body: string) => call(owner, "create_note", { title: "Big", body, folder: "people:" })
+    const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
     const before = notes()
-    const note = (await made(owner, "Start")).note
+
+    expect((await made(lines(501))).refused).toMatch(REFUSED)
+    expect((await made("x".repeat(51 * 1024))).refused).toMatch(REFUSED)
+    const row = `|${" c |".repeat(50)}`
+    expect((await made([row, `|${" --- |".repeat(50)}`, ...Array.from({ length: 59 }, () => row)].join("\n"))).refused).toMatch(REFUSED)
+    expect(notes()).toBe(before)
+    const note = (await made(lines(500))).note
     expect(note.path).toMatch(/^people\//)
-    for (const [what, text] of TOO_MANY) {
-      expect((await made(owner, text)).refused, what).toMatch(REFUSED)
-      expect((await save(owner, note.path, note.revision, { append: text })).refused, what).toMatch(REFUSED)
-      expect((await save(owner, note.path, note.revision, { body: text })).refused, what).toMatch(REFUSED)
-    }
-    expect(notes()).toBe(before + 1)
-  }, 60_000)
 
-  it("takes a long note's text back, and only adds to a note longer than that", async () => {
-    const owner = await chat("for the operator")
-    const note = (await made(owner, lines(1500))).note
-    const changed = await save(owner, note.path, note.revision, { body: note.body.replace("item 7\n", "item seven\n") })
+    expect((await save(owner, note.path, note.revision, { append: lines(501, "more") })).refused).toMatch(REFUSED)
+    expect((await save(owner, note.path, note.revision, { body: `${note.body}\n${lines(501, "more")}` })).refused).toMatch(REFUSED)
+    const longer = (await save(owner, note.path, note.revision, { append: lines(500, "more") })).note
+    expect(longer.body).toContain("more 499")
+    // A note longer than one save may add is still changed: only what differs counts.
+    const changed = await save(owner, note.path, longer.revision, { body: longer.body.replace("item 7\n", "item seven\n") })
     expect(changed.note.body).toContain("item seven")
-
-    const longer = (await save(owner, note.path, changed.note.revision, { append: lines(600, "more") })).note
-    expect(longer.body).toContain("more 599")
-    const back = await save(owner, note.path, longer.revision, { body: "Short now" })
-    expect(back.refused).toMatch(/\(413 too large\).*too long for its text to be sent back changed.*add to its end with append/)
-    const renamed = await save(owner, note.path, longer.revision, { title: "Still changed", append: "One more" })
-    expect(renamed.note.body).toContain("One more")
-
-    const part = "y".repeat(95 * 1024)
-    const grown = (await save(owner, note.path, renamed.note.revision, { append: part })).note
-    const full = await save(owner, note.path, grown.revision, { append: part })
-    expect(full.refused).toMatch(/\(413 too large\).*too long to take that change.*tell the person/)
   }, 60_000)
 
   it.each([
