@@ -136,9 +136,12 @@ const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w
 /** What an app in a card stands taller than the three lines its Markdown is counted as. */
 const APP_OVER = APP_HEIGHT - 3 * 30
 
+/** A line that opens an app's block, in a quote or a list as well as on its own. */
+const APP_FENCE = /^[ \t>]*(?:(?:[-+*]|\d+[.)])[ \t>]+)*```[ \t]*app[ \t]*$/gm
+
 /** A card's height is its words'; this is near enough to keep two from landing on each other. */
 export const heightFor = (text: string): number => {
-  const apps = text.match(/^[ \t>]*```app$/gm)?.length ?? 0
+  const apps = text.match(APP_FENCE)?.length ?? 0
   return 60 + apps * APP_OVER + 30 * text.split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 45)), 0)
 }
 

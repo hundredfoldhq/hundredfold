@@ -13,6 +13,7 @@ import { REWRITTEN_TOO_MUCH } from "../align.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote } from "../index.js"
 import { childIds } from "../note.js"
 import { elementsOf } from "../surface.js"
+import { heightFor } from "../place-card.js"
 import { edit, idOf, note, options, read, save, type Stored, stored } from "./fixtures.js"
 import { random } from "./random.js"
 
@@ -253,6 +254,16 @@ describe("an app on the page", () => {
     theApp(doc, "app-one").set("prop:width", "wide")
     theApp(doc, "app-one").set("prop:height", Number.NaN)
     expect(drawn(doc).apps[0]).toEqual({ width: 0, height: 360 })
+  })
+})
+
+describe("the height a new card is given", () => {
+  it.each(["```app", "``` app", "> ```app", "- ```app", "1. ```app", "> - ```app "])("makes room for an app opened by %j", (open) => {
+    expect(heightFor(`${open}\nmeal-prep\n\`\`\``)).toBeGreaterThan(360)
+  })
+
+  it("makes none for code that is no app", () => {
+    for (const open of ["```app code", "```js", "a ```app"]) expect(heightFor(`${open}\nx\n\`\`\``), open).toBeLessThan(360)
   })
 })
 
