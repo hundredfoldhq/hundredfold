@@ -33,11 +33,15 @@ interface Spot {
 
 type Item = ReturnType<typeof unitsIn>[number]
 
+/** Whether it is where it was, under another id, is in the note again, or stays where it is. */
+const settled = (context: UndoContext, key: string): boolean =>
+  context.passed.has(key) || context.held(key) || context.kept.has(key)
+
 /** A unit the change copied elsewhere comes back as its copy is now, and not at all if that is gone. */
 export function current(context: UndoContext, block: string): (id: UnitId, run: Run) => Run | null {
   return (id, run) => {
-    // It is where it was, under another id, or stays where it is: there is nothing to bring back.
-    if (context.passed.has(unitKey(id)) || context.kept.has(unitKey(id))) return null
+    // Nothing to bring back.
+    if (settled(context, unitKey(id))) return null
     const original = context.movedByChange.get(unitKey(id))
     if (original && context.restoring.has(unitKey(original))) return null
     const atStart = context.copiedByChange.get(unitKey(id))
@@ -101,37 +105,51 @@ function insertUnits(context: UndoContext, { seq, index }: Spot, items: Item[]):
 }
 
 interface Piece {
-  /** A character of the same cut that is back already, which these go after. */
+  /** Characters of the same cut that are there already: these go after the one, else before the other. */
   after?: UnitId
+  before?: UnitId
   items: Item[]
 }
 
 /**
- * What is to be put back of a cut, in the pieces that characters already there divide it into. A split and a
- * join can put some of a cut back and leave the rest to the undo, which then does not all belong in one spot.
+ * What is to be put back of a cut, in the pieces that characters already there divide it into. A split and a join, a
+ * restore or an undo can put some of a cut back and leave the rest, which then does not all belong in one spot.
  */
-function piecesOfCut(context: UndoContext, { kind, runs }: Cut, items: Item[]): Piece[] {
+function piecesOfCut(context: UndoContext, { kind, runs }: Pick<Cut, "kind" | "runs">, items: Item[]): Piece[] {
   const wanted = new Map(items.map((item) => [unitKey(item.id), item]))
   const all = unitsIn({ kind, runs })
+  const standsAs = ({ id }: Item): UnitId | undefined =>
+    context.standing.get(unitKey(id)) ??
+    (context.passed.has(unitKey(id)) || context.twice.has(unitKey(id)) ? context.follow(id) : undefined)
   // All at once: a search for each character would take a long text's length squared.
-  const back = context.locate(all.filter(({ id }) => context.passed.has(unitKey(id))).map(({ id }) => context.follow(id)))
+  const back = context.locate(all.map(standsAs).filter((id) => id !== undefined))
   let piece: Piece = { items: [] }
   const pieces = [piece]
-  for (const { id } of all) {
-    const item = wanted.get(unitKey(id))
-    if (item) piece.items.push(item)
-    else if (context.passed.has(unitKey(id)) && back.has(unitKey(context.follow(id)))) {
-      if (piece.items.length) pieces.push((piece = { items: [] }))
-      piece.after = id
+  for (const unit of all) {
+    const item = wanted.get(unitKey(unit.id))
+    if (item) {
+      piece.items.push(item)
+      continue
     }
+    const there = standsAs(unit)
+    if (!there || !back.has(unitKey(there))) continue
+    if (piece.items.length) {
+      // What a split or a join put back is found by what stood before the cut, as it always was.
+      if (context.held(unitKey(unit.id))) piece.before = there
+      pieces.push((piece = { items: [] }))
+    }
+    piece.after = there
   }
   return pieces.filter((one) => one.items.length)
 }
 
-function restorePiece(context: UndoContext, cut: Cut, { after, items }: Piece): void {
-  const spot = beside(context, after, cut.kind, 1) ?? spotFor(context, cut)
-  if (spot) insertUnits(context, spot, items)
-  else if (items.some((item) => !context.typed.has(unitKey(item.id)))) context.leave(cut.path[0], "gone")
+const besidePiece = (context: UndoContext, { after, before }: Piece, kind: Cut["kind"]): Spot | null =>
+  beside(context, after, kind, 1) ?? beside(context, before, kind, 0)
+
+function restorePiece(context: UndoContext, cut: Cut, piece: Piece): void {
+  const spot = besidePiece(context, piece, cut.kind) ?? spotFor(context, cut)
+  if (spot) insertUnits(context, spot, piece.items)
+  else if (piece.items.some((item) => !context.typed.has(unitKey(item.id)))) context.leave(cut.path[0], "gone")
 }
 
 function restoreCut(context: UndoContext, cut: Cut): void {
@@ -150,7 +168,8 @@ const losable = (context: UndoContext, snap: Snap): string =>
       // A copy whose original comes back from where it was is not what would be lost.
       const original = context.movedByChange.get(key)
       if (original && context.restoring.has(unitKey(original))) return false
-      return !context.passed.has(key) && !context.typed.has(key) && !context.copiedByChange.has(key)
+      if (context.passed.has(key) || context.held(key)) return false
+      return !context.typed.has(key) && !context.copiedByChange.has(key)
     })
     .map(({ value }) => value)
     .join("")
@@ -340,7 +359,8 @@ export function keepStranded(context: UndoContext): void {
 function uncopied(context: UndoContext, step: Step): string[] {
   const lost = ({ id, value }: Item): boolean => {
     const key = unitKey(id)
-    const known = context.copiedByChange.has(key) || context.typed.has(key) || context.passed.has(key)
+    const back = context.passed.has(key) || context.held(key)
+    const known = back || context.copiedByChange.has(key) || context.typed.has(key)
     return typeof value === "string" && !known
   }
   const cut = step.cuts.filter(({ kind, runs }) => kind === "text" && unitsIn({ kind, runs }).some(lost))
@@ -440,7 +460,10 @@ function setBack(context: UndoContext, map: Y.Map<unknown>, { path, key, before 
 function putOldWords(context: UndoContext, text: unknown, { path, before, after }: ValueChange): boolean {
   if (before?.kind !== "text" || after?.kind !== "text" || !(text instanceof Y.Text)) return false
   const items = unitsIn(filtered(before, current(context, path[0])))
-  insertUnits(context, { seq: text, index: 0 }, items)
+  for (const piece of piecesOfCut(context, { kind: "text", runs: before.runs }, items)) {
+    const spot = besidePiece(context, piece, "text")
+    insertUnits(context, spot?.seq === text ? spot : { seq: text, index: 0 }, piece.items)
+  }
   return true
 }
 

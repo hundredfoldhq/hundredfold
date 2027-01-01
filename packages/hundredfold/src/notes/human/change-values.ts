@@ -319,7 +319,9 @@ export function build(snap: Snap): unknown {
   }
   if (snap.kind === "list") {
     const list = new Y.Array<unknown>()
-    list.push(unitsIn(snap).map((unit) => build(unit.value as Snap)))
+    const items = unitsIn(snap).map((unit) => build(unit.value as Snap))
+    // So many at a time: Yjs passes what one call adds as arguments, of which there is a limit.
+    for (let i = 0; i < items.length; i += 10_000) list.push(items.slice(i, i + 10_000))
     return list
   }
   const text = new Y.Text()

@@ -9,6 +9,7 @@ import type { Stated } from "../change-record.js"
 import type { Span } from "../change-types.js"
 import { forwardLate } from "../forward.js"
 import { fitOf } from "../live-check.js"
+import { traceOf } from "../record-codec.js"
 import type { Aftermath, Author, Recorded, Unplaced } from "../live-types.js"
 import { deletesIn, takenOut, type Taken } from "../taken-out.js"
 import { recording, type Person, type World } from "./note-world.js"
@@ -95,7 +96,8 @@ function admit(gateway: Gateway, person: Person, raw: Uint8Array): Arrived | und
   const own = gateway.open?.at ?? gateway.history.length
   if (gateway.open) gateway.open.at = own
   gateway.history[own] = { by, record: stored(recorder.record()) }
-  const before = gateway.history.filter((_, i) => i !== own)
+  // As the live document has it: of what is over, only the traces.
+  const before = gateway.history.filter((_, i) => i !== own).map((one) => ({ ...one, record: traceOf(one.record) }))
   const records = () => [...before, { by, record: stored(recorder.record()) }]
   const done = forwardLate({ noteId: "note", doc, update, added, taken, by, records })
   for (const { by: writer, write, own: theirs } of done?.writes ?? []) {

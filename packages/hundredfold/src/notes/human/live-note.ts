@@ -6,14 +6,21 @@ import type { Database } from "better-sqlite3"
 import { isDeepStrictEqual } from "node:util"
 import { logger } from "../../shared/logger.js"
 import { HEAP_HIGH, HelperDied, type HelperHost } from "./helper-host.js"
-import { CPU_ALLOWANCE_MS, type AppliedUpdate, type Results, type Seen, type ToHelper } from "./helper-protocol.js"
+import {
+  CPU_ALLOWANCE_MS, type AppliedUpdate, type Kept, type Results, type Seen, type ToHelper,
+} from "./helper-protocol.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
-import { GUARD, type Guard } from "./live-guard.js"
+import { fileKey } from "./file-sources.js"
+import { filesNow } from "./files.js"
+import { addVersion, endChange, endStale, newId, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
+import { GUARD, type Guard, type Verdict } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
-import type { Applied, Arrival, Author, Listener, Refusal, Unplaced } from "./live-types.js"
+import type { Applied, Arrival, Author, Listener, Refusal, Unplaced, WriteKind } from "./live-types.js"
 import { Unwritten } from "./live-unwritten.js"
 import { Waiting, type Held } from "./live-waiting.js"
+import { OpenChanges } from "./open-changes.js"
+import { isUnrecorded } from "./record-codec.js"
 import type { Break } from "./repair.js"
 
 /** After the first change that is not on the disk. The write itself has the rest of the quarter second. */
@@ -38,8 +45,16 @@ const ATTEMPTS = 5
 const REPAIRS = 2
 /** After a repair that failed otherwise. Each try loads the note again, which a large note has not the time for often. */
 const REPAIR_AGAIN_MS = 30_000
+/** While a note is changing, the newest version of it is never much older than this. */
+const VERSION_MS = 10 * 60_000
 
 export const nameOf = (by: Author): string => ("person" in by ? by.person : (by.agent ?? "unrecorded"))
+
+/** A change of one write by code, or one the history does not list: over as soon as it is written. */
+export function whole(by: Author | undefined, kind: Kind, kept: Kept): HistoryWrite {
+  const at = new Date().toISOString()
+  return { change: { id: newId(), by, kind, startedAt: at }, ...kept, endedAt: at, lost: isUnrecorded(kept) }
+}
 
 /** What is refused, thrown from wherever that is found. */
 export class Refused extends Error {
@@ -49,7 +64,9 @@ export class Refused extends Error {
 }
 
 type Message<K> = Omit<Extract<ToHelper, { kind: K }>, "note">
-type Sent = Exclude<ToHelper["kind"], "load" | "drop">
+type Sent = Exclude<ToHelper["kind"], "load" | "drop" | "clean">
+/** A message, or what makes it once the note is loaded. */
+type Sending<K> = Message<K> | (() => Message<K>)
 
 /** What all open notes share. */
 export interface Shared {
@@ -68,7 +85,7 @@ export interface Shared {
 }
 
 /** Whether `may` allows it: one that throws does not. */
-function allowed(may: (() => boolean) | undefined): boolean {
+export function allowed(may: (() => boolean) | undefined): boolean {
   if (!may) return true
   try {
     return may()
@@ -78,17 +95,30 @@ function allowed(may: (() => boolean) | undefined): boolean {
   }
 }
 
+/** What a death at this kind of message refuses it with. Nothing where it is to be sent again. */
+function refusalAfter(kind: Sent | "load", verdict: Verdict, attempt: number): Refusal | undefined {
+  if (kind === "apply") return verdict === "again" ? "unreadable" : "busy"
+  // Taking back and restoring are more than the helper has for one thing: a version is the way back.
+  if (kind === "undo" || kind === "restore") return "large"
+  const once = kind === "load" || kind === "sync" || kind === "read"
+  return !once || attempt > 1 ? "busy" : undefined
+}
+
 export class Note {
   /** The number of the helper that holds the document, or 0. */
   private loadedIn = 0
   private tail: Promise<unknown> = Promise.resolve()
-  private readonly unwritten: Unwritten
-  private readonly waiting = new Waiting()
-  private stateVector: Uint8Array = Uint8Array.of(0)
+  protected readonly unwritten: Unwritten
+  protected readonly waiting = new Waiting()
+  protected readonly open: OpenChanges
+  /** Changes that are over, by id, whose end is not written yet. */
+  private readonly unended = new Map<string, { at: string; whole?: Kept }>()
+  private version: { at?: number; changed: boolean }
+  protected stateVector: Uint8Array = Uint8Array.of(0)
   private breaks: Break[] = []
   private size = 0
   private loadMs = 0
-  private seq = 0
+  protected seq = 0
   private rows = 0
   /** A page was answered with a number for what is written already, and waits to hear that it is saved. */
   private owed = false
@@ -119,8 +149,11 @@ export class Note {
   used = Date.now()
   gone = false
 
-  constructor(private readonly shared: Shared, readonly id: string) {
+  constructor(protected readonly shared: Shared, readonly id: string) {
     this.unwritten = new Unwritten(shared.db, id, () => shared.changed(id))
+    endStale(shared.db, id)
+    this.version = versionsAt(shared.db, id)
+    this.open = new OpenChanges((change) => this.due(change))
   }
 
   /** The bytes of the document the helper holds for this note, or 0 if it holds none. */
@@ -145,20 +178,20 @@ export class Note {
   /* ── The queue ──────────────────────────────────────────────────────────── */
 
   /** Runs `task` when everything asked before it is done. */
-  private run<T>(task: () => T | Promise<T>): Promise<T> {
+  protected run<T>(task: () => T | Promise<T>): Promise<T> {
     const done = this.tail.then(task)
     this.tail = done.catch(() => {})
     return done
   }
 
   /** For what nobody waits for. */
-  private quietly(what: string, task: () => unknown): void {
+  protected quietly(what: string, task: () => unknown): void {
     this.run(async () => {
       if (!this.gone) await task()
     }).catch((error: unknown) => logger.warn(`${what} of note ${this.id} failed: ${String(error)}`))
   }
 
-  private check(person: string | undefined): void {
+  protected check(person: string | undefined): void {
     if (this.gone) throw new Refused("gone")
     const away = this.shared.guard.refusal(person, this.id)
     if (away) throw new Refused(away)
@@ -171,6 +204,8 @@ export class Note {
   private async load(person: string | undefined): Promise<void> {
     for (let attempt = 1; !this.shared.host.runs(this.loadedIn); attempt++) {
       this.check(person)
+      // Whatever was open was recorded by a helper that is gone.
+      this.abandon()
       const payer = this.everLoaded ? this.reloadBy : person
       const stored = storedParts(this.shared.db, this.id)
       if (!stored) {
@@ -180,8 +215,9 @@ export class Note {
       const generation = this.shared.host.current()
       const parts = [...stored.state, ...stored.log, ...this.unwritten.parts()]
       try {
+        const past = [...traces(this.shared.db, this.id), ...this.unwritten.traces()]
         const answer = await this.shared.host.ask(
-          { kind: "load", note: this.id, parts, words: this.unwritten.behind }, generation)
+          { kind: "load", note: this.id, parts, traces: past, words: this.unwritten.behind }, generation)
         this.loaded(generation, stored.log.length, answer, payer)
       } catch (error) {
         this.lost(error, "load", payer, attempt, person)
@@ -220,16 +256,17 @@ export class Note {
   }
 
   /** Sends one message about the note, loading it first, and again for as long as that can help. */
-  private async send<K extends Sent>(message: Message<K>, person: string | undefined): Promise<Results[K]> {
+  protected async send<K extends Sent>(sending: Sending<K>, person: string | undefined): Promise<Results[K]> {
     for (let attempt = 1; ; attempt++) {
       await this.load(person)
+      const message = typeof sending === "function" ? sending() : sending
       try {
         const answer = await this.shared.host.ask<K>(
           { ...message, note: this.id } as ToHelper & { kind: K }, this.loadedIn)
         this.spent(person, answer)
         if ("failed" in answer) {
           logger.warn(`The notes helper failed at note ${this.id}: ${answer.failed}`)
-          this.loadedIn = 0
+          this.unload()
           throw new Refused("busy")
         }
         return answer.result
@@ -240,18 +277,49 @@ export class Note {
   }
 
   /**
+   * A kept version with nothing in it that a reader who came after it was kept must not get, ready to be stored in place
+   * of a note that cannot be opened. Nothing if the helper cannot do that now.
+   */
+  protected async cleaned(version: { state: Uint8Array; parts?: number[] }, person: string): Promise<Uint8Array | undefined> {
+    const { host } = this.shared
+    try {
+      const answer = await host.ask<"clean">({ kind: "clean", note: this.id, ...version }, host.current())
+      this.spent(person, answer)
+      return "failed" in answer ? undefined : answer.result.state
+    } catch (error) {
+      if (!(error instanceof HelperDied)) throw error
+      // Held against who asked, however it ended: a closed note can be asked this again and again.
+      if (error.culprit && !(error.how === "memory" && error.heapWasHigh)) this.blameClosed(person)
+      return undefined
+    }
+  }
+
+  private blameClosed(person: string): void {
+    const verdict = this.shared.guard.died(person, this.id, false, true)
+    this.spent(person, { ms: GUARD.restartMs, heap: 0 })
+    if (verdict === "all") this.shared.stopPerson(person)
+    if (verdict !== "first") throw new Refused("spent")
+  }
+
+  /**
    * What follows a helper that ended: nothing, for the message to be sent again, or why it is refused. `person` is whom
    * it is held against, and `asker` who is waiting for it.
    */
   private lost(error: unknown, kind: Sent | "load", person: string | undefined, attempt: number, asker = person): void {
     if (!(error instanceof HelperDied)) throw error
-    this.loadedIn = 0
+    this.unload()
     // Another's doing, or the heap was full before this: the new helper starts empty.
     if (!error.culprit || (error.how === "memory" && error.heapWasHigh)) {
       if (attempt < ATTEMPTS) return
       throw new Refused("busy")
     }
     this.blame(kind, error.how === "slow" ? undefined : person, attempt, asker)
+  }
+
+  /** The helper no longer holds the note: what it was recording is over. */
+  private unload(): void {
+    this.loadedIn = 0
+    this.abandon()
   }
 
   private blame(kind: Sent | "load", person: string | undefined, attempt: number, asker: string | undefined): void {
@@ -264,9 +332,8 @@ export class Note {
       throw new Refused("closed")
     }
     if (verdict === "all") this.turnOut(person!, asker)
-    if (kind === "apply") throw new Refused(verdict === "again" ? "unreadable" : "busy")
-    const once = kind === "load" || kind === "sync" || kind === "read"
-    if (!once || attempt > 1) throw new Refused("busy")
+    const why = refusalAfter(kind, verdict, attempt)
+    if (why) throw new Refused(why)
   }
 
   /** Turns a person away from every note. Whoever waits for another's reload is not turned away with them. */
@@ -286,14 +353,34 @@ export class Note {
   drop(payer?: string): void {
     this.reloadBy = payer ?? this.reloadBy
     const held = this.loadedIn
-    this.loadedIn = 0
+    this.unload()
     if (!this.shared.host.runs(held)) return
     this.shared.host.ask({ kind: "drop", note: this.id }, held).catch(() => {})
   }
 
+  /** What is stored has been replaced: nothing held of what was there counts, and the note may be opened again. */
+  protected startAfresh(): void {
+    this.drop()
+    this.waiting.clear()
+    this.shared.guard.reopen(this.id)
+    clearTimeout(this.repairTimer)
+    this.repairTimer = undefined
+    this.repairsFailed = 0
+    this.breaks = []
+    this.stateVector = Uint8Array.of(0)
+    this.size = this.loadMs = this.rows = 0
+    this.everLoaded = false
+    this.reloadBy = undefined
+    this.unwritten.stale()
+    this.version.changed = true
+  }
+
   /** As `drop`, in the note's turn, so that it does not overtake what is being asked of it. */
   shed(): void {
-    this.quietly("Dropping", () => this.drop())
+    this.quietly("Dropping", async () => {
+      await this.endChanges()
+      this.drop()
+    })
   }
 
   private shut(): void {
@@ -311,7 +398,7 @@ export class Note {
     }
   }
 
-  private seen({ stateVector, breaks, size, words }: Seen, through: number): void {
+  protected seen({ stateVector, breaks, size, words }: Seen, through: number): void {
     this.stateVector = stateVector
     this.breaks = breaks
     this.size = size
@@ -319,7 +406,7 @@ export class Note {
   }
 
   /** Whether words are to be asked for with what is being sent. */
-  private askWords(): boolean {
+  protected askWords(): boolean {
     if (Date.now() - this.wordsAt < WORDS_EVERY_MS) return false
     this.wordsAt = Date.now()
     return true
@@ -332,11 +419,12 @@ export class Note {
   }
 
   /** False if it could not be written, in which case it is tried again. */
-  private flush(): boolean {
+  protected flush(): boolean {
     clearTimeout(this.writeTimer)
     this.writeTimer = undefined
     if (!this.unwritten.dirty()) {
       if (this.owed) this.tellSaved()
+      this.writeEndings()
       return true
     }
     try {
@@ -353,6 +441,7 @@ export class Note {
     }
     this.tellSaved()
     this.afterWrite()
+    this.writeEndings()
     return true
   }
 
@@ -399,9 +488,12 @@ export class Note {
   }
 
   /** Holds what was accepted until it is written. */
-  private accept(made: Uint8Array[], by: string | undefined, committed?: () => void): void {
+  private accept(
+    made: Uint8Array[], by: string | undefined, committed?: () => void, history?: HistoryWrite[], unplaced?: Unplaced[],
+  ): void {
     const seq = ++this.seq
-    this.unwritten.add({ made, by, seq, committed })
+    this.unwritten.add({ made, by, seq, committed, history, unplaced })
+    this.version.changed ||= made.length > 0
   }
 
   private tellChanged(made: Uint8Array[], from: Listener | undefined): void {
@@ -411,7 +503,8 @@ export class Note {
   private changedSinceLoad(): void {
     clearTimeout(this.measureTimer)
     if (this.size < MEASURE_FROM_BYTES) return
-    this.measureTimer = setTimeout(() => this.quietly("Measuring", () => {
+    this.measureTimer = setTimeout(() => this.quietly("Measuring", async () => {
+      await this.endChanges()
       this.loadedIn = 0
       return this.load(undefined)
     }), MEASURE_AFTER_MS)
@@ -433,6 +526,7 @@ export class Note {
     if (this.holds > 0) return
     // Not on the disk: it is kept until it is.
     if (!this.flush()) return this.retryLetGo()
+    await this.endChanges()
     await this.settleDown().catch((error: unknown) => this.notFolded(error))
     // Somebody may have opened it meanwhile.
     if (this.holds === 0 && !this.gone) this.end()
@@ -456,7 +550,10 @@ export class Note {
     this.releaseWaiters()
     await this.run(async () => {
       if (this.gone) return
-      if (this.flush()) await this.settleDown().catch((error: unknown) => this.notFolded(error))
+      if (this.flush()) {
+        await this.endChanges()
+        await this.settleDown().catch((error: unknown) => this.notFolded(error))
+      }
       // In this turn, so that nothing asked after it is accepted and then dropped.
       this.end()
     })
@@ -482,6 +579,7 @@ export class Note {
       clearTimeout(timer)
     }
     this.waiting.clear()
+    this.open.forget(this.open.ids())
     this.listeners.clear()
     this.releaseWaiters()
     this.drop()
@@ -498,7 +596,10 @@ export class Note {
       this.left.add(listener)
       this.waiting.forget(listener)
       const person = by && nameOf(by)
-      if (person !== undefined && !this.listensFor(person)) this.given.delete(person)
+      if (person === undefined || this.listensFor(person)) return
+      this.given.delete(person)
+      // Their change ends as they leave.
+      for (const change of this.open.ids((author) => nameOf(author) === person)) this.due(change)
     }
   }
 
@@ -546,15 +647,18 @@ export class Note {
     this.check(person)
     if (update.length > MAX_UPDATE_BYTES) throw new Refused("large")
     await this.load(person)
-    const result = await this.send<"apply">({
-      kind: "apply", update, by, oneAction: how.oneAction ?? false, room: this.room(person, how.from),
-      heavy: this.loadMs > NEAR_LOAD_MS, words: this.askWords(),
-    }, person)
+    await this.versionIfDue(person)
+    const words = this.askWords()
+    let change = ""
+    const result = await this.send<"apply">(() => ({
+      kind: "apply", update, by, change: (change = this.open.idFor(by)), oneAction: how.oneAction ?? false,
+      room: this.room(person, how.from), heavy: this.loadMs > NEAR_LOAD_MS, words,
+    }), person)
     if (this.gone) throw new Refused("gone")
     if ("waits" in result) return this.holdBack({ update, by, how, lacks: result.lacks })
     if ("refused" in result) this.turnedDown(result, person)
     if (!allowed(how.may)) this.deny(person)
-    return this.take(result, by, how.from)
+    return this.take(result, by, how.from, change)
   }
 
   /** Keeps an update that waits, unless its connection closed, or was turned away, while the helper was asked. */
@@ -566,42 +670,80 @@ export class Note {
 
   private turnedDown({ refused, dropped }: { refused: Refusal; dropped?: boolean }, person: string): never {
     if (dropped) {
-      this.loadedIn = 0
+      this.unload()
       this.reloadBy = person
     }
     throw new Refused(refused)
   }
 
   /** The helper holds what is not to be kept. */
-  private deny(person: string): never {
+  protected deny(person: string): never {
     this.drop(person)
     throw new Refused("denied")
   }
 
-  private async take(result: AppliedUpdate, by: Author, from: Listener | undefined): Promise<Applied> {
+  private async take(result: AppliedUpdate, by: Author, from: Listener | undefined, change: string): Promise<Applied> {
     this.count(from, nameOf(by), result.writers)
     const late = result.late.flatMap((part) => part.made)
-    let unplaced = result.unplaced
+    const history = this.historyOf(result, by, change)
+    let unplaced = result.unplaced.map((item) => ({ ...item, id: newId() }))
     const before = this.stateVector
-    if (!result.made.length && !late.length) {
+    if (!result.made.length && !late.length && !history.length && !unplaced.length) {
       this.owed = true
       this.seen(result, this.seq)
       this.scheduleWrite()
-    } else if (!this.keep(result, late, by, from)) {
-      await this.withdraw(late.length, nameOf(by), before)
-      unplaced = [...unplaced, ...result.late.flatMap((part) => part.otherwise ?? [])]
+    } else if (!this.keep(result, late, { by, from }, history, unplaced)) {
+      await this.withdraw(late.length, nameOf(by), before, result.plain)
+      const lost = result.late.flatMap((part) => part.otherwise ?? []).map((item) => ({ ...item, id: newId() }))
+      if (lost.length) this.accept([], undefined, undefined, undefined, lost)
+      if (lost.length) this.scheduleWrite()
+      unplaced = [...unplaced, ...lost]
     }
     this.tellUnplaced(unplaced)
     this.treeSeen()
     return { seq: this.seq }
   }
 
+  /** What an accepted update writes of the history: its part of its change, and the writes of late words kept apart. */
+  private historyOf(result: AppliedUpdate, by: Author, change: string): HistoryWrite[] {
+    const writes: HistoryWrite[] = []
+    const { history } = result
+    if (history) writes.push(this.open.took(by, change, history))
+    for (const part of result.late) if (part.history) writes.push(whole(part.by, "late", part.history))
+    this.pointBack(writes, change)
+    return writes
+  }
+
+  /**
+   * What could not be recorded has with it a version of the note as it was before: the stored bytes, so this is asked
+   * before the write is accepted. One for an open change.
+   */
+  private pointBack(writes: HistoryWrite[], open?: string): void {
+    const lost = writes.filter((write) => write.lost && !write.version)
+    if (!lost.length) return
+    let version = open === undefined ? undefined : this.open.versionOf(open)
+    if (!version) {
+      const stored = storedParts(this.shared.db, this.id)
+      if (!stored) return
+      // Nothing here can read the files off stored bytes: it has those the note is recorded as having now.
+      const before = storedVersion([...stored.state, ...stored.log, ...this.unwritten.parts()], filesNow(this.shared.db, this.id))
+      writes[0].before = before
+      version = before.id
+      if (open !== undefined) this.open.keptVersion(open, version)
+      this.version = { at: Date.parse(before.at), changed: false }
+    }
+    for (const write of lost) write.version = version
+  }
+
   /** False if what was written for late words could not be committed, along with the update it came with. */
-  private keep(result: AppliedUpdate, late: Uint8Array[], by: Author, from: Listener | undefined): boolean {
+  private keep(
+    result: AppliedUpdate, late: Uint8Array[], { by, from }: { by: Author; from: Listener | undefined },
+    history: HistoryWrite[], unplaced: Unplaced[],
+  ): boolean {
     const writer = [...result.late].reverse().find((part) => part.by)?.by ?? by
     // What code wrote for late words is committed before anybody hears of it.
     const committed = late.length ? (): void => this.tellChanged(late, undefined) : undefined
-    this.accept([...result.made, ...late], nameOf(writer), committed)
+    this.accept([...result.made, ...late], nameOf(writer), committed, history, unplaced)
     this.seen(result, this.seq)
     this.changedSinceLoad()
     this.tellChanged(result.made, from)
@@ -614,8 +756,8 @@ export class Note {
    * Takes out what was written for late words, which the database would not have. The update stays, to be written, and
    * the document is loaded again without the rest.
    */
-  private async withdraw(parts: number, person: string, before: Uint8Array): Promise<void> {
-    if (this.unwritten.trim(parts, person)) this.seq--
+  private async withdraw(parts: number, person: string, before: Uint8Array, plain: Kept | null | undefined): Promise<void> {
+    if (this.unwritten.trim(parts, person, plain)) this.seq--
     this.drop()
     try {
       await this.load(person)
@@ -627,13 +769,96 @@ export class Note {
     }
   }
 
+  /* ── When a change is over, and versions ────────────────────────────────── */
+
+  /** A change's time has come. It waits for a sound tree, or for the repair to give up. */
+  private due(change: string): void {
+    if (this.breaks.length && this.repairTimer) this.open.again(change, SOUND_WITHIN_MS)
+    else this.quietly("Ending a change", () => this.endChanges([change]))
+  }
+
+  /** Ends changes, putting the record of all of each in place of what its updates left. */
+  protected async endChanges(ids: string[] = this.open.ids()): Promise<void> {
+    const ending = ids.filter((id) => this.open.has(id))
+    if (!ending.length) return this.writeEndings()
+    // Its updates are written before the whole record takes their place.
+    if (!this.flush()) return ending.forEach((id) => this.open.again(id, WRITE_AGAIN_MS))
+    const records = new Map(this.shared.host.runs(this.loadedIn) ? await this.recordsOf(ending) : [])
+    const at = new Date().toISOString()
+    // One whose helper was lost meanwhile has ended already. A change part of which is missing keeps what its updates left.
+    for (const id of ending) {
+      if (this.open.has(id)) this.unended.set(id, { at, whole: this.open.isLost(id) ? undefined : records.get(id) })
+    }
+    // Over whatever the database says: what is typed next is another change, and never takes this one's place.
+    this.open.forget(ending)
+    this.writeEndings()
+  }
+
+  /** What is over and not yet marked so, which is tried again with the next write. */
+  private writeEndings(): void {
+    for (const [id, { at, whole }] of this.unended) {
+      try {
+        endChange(this.shared.db, id, at, whole)
+      } catch (error) {
+        logger.warn(`The end of a change of note ${this.id} could not be written: ${String(error)}`)
+        return this.scheduleWrite(WRITE_AGAIN_MS)
+      }
+      this.unended.delete(id)
+    }
+  }
+
+  private async recordsOf(changes: string[]): Promise<[string, Kept][]> {
+    try {
+      return (await this.send<"close">({ kind: "close", changes }, undefined)).records
+    } catch (error) {
+      logger.warn(`The records of note ${this.id} could not be made: ${String(error)}`)
+      return []
+    }
+  }
+
+  /** Ends the open changes with what is written of them, or will be: what their updates left. */
+  protected abandon(): void {
+    const ids = this.open.ids()
+    if (!ids.length) return
+    const at = new Date().toISOString()
+    this.unwritten.end(ids, at)
+    this.open.forget(ids)
+    try {
+      for (const id of ids) endChange(this.shared.db, id, at)
+    } catch (error) {
+      // Those left open are ended when the note is next opened.
+      logger.warn(`Changes of note ${this.id} could not be ended: ${String(error)}`)
+    }
+  }
+
+  /** Keeps the note as it is as a version. Nothing if it has none to give: its tree is broken, and was not to be mended. */
+  protected async keepVersion(person: string | undefined, mend: boolean, at = new Date()): Promise<string | undefined> {
+    const { state, files = [] } = await this.send<"version">({ kind: "version", keep: true, mend }, person)
+    if (!state || this.gone) return undefined
+    const keys = files.flatMap((source) => fileKey(source) ?? [])
+    const id = addVersion(this.shared.db, this.id, { at: at.toISOString(), state, files: keys })
+    if (id) this.version = { at: at.getTime(), changed: false }
+    return id
+  }
+
+  /** Before a change: the end of the last sitting is kept, if that is not too soon after the version before it. */
+  private async versionIfDue(person: string): Promise<void> {
+    const { at, changed } = this.version
+    if (!changed || (at !== undefined && Date.now() - at < VERSION_MS)) return
+    try {
+      await this.keepVersion(person, false)
+    } catch (error) {
+      logger.warn(`No version of note ${this.id} was kept: ${String(error)}`)
+    }
+  }
+
   private count(from: Listener | undefined, person: string, writers: number): void {
     if (from) this.brought.set(from, (this.brought.get(from) ?? 0) + writers)
     this.shared.guard.brought(person, this.id, writers)
   }
 
   /** Applies, each by itself, whatever now has what it needs. */
-  private async applyDue(): Promise<void> {
+  protected async applyDue(): Promise<void> {
     for (let held = this.waiting.take(this.stateVector); held; held = this.waiting.take(this.stateVector)) {
       const { update, by, how } = held
       let result: Applied
@@ -681,7 +906,7 @@ export class Note {
   }
 
   /** In the note's turn, with a refusal as an answer. */
-  private answering<T>(task: () => Promise<T>): Promise<T | { refused: Refusal }> {
+  protected answering<T>(task: () => Promise<T>): Promise<T | { refused: Refusal }> {
     return this.run(async () => {
       try {
         return await task()
@@ -697,7 +922,7 @@ export class Note {
    * One person's action can arrive in two halves, so a break is mended only if it is still there, unchanged, a while
    * after it was first seen.
    */
-  private treeSeen(after = SOUND_WITHIN_MS): void {
+  protected treeSeen(after = SOUND_WITHIN_MS): void {
     if (!this.breaks.length) {
       clearTimeout(this.repairTimer)
       this.repairTimer = undefined
@@ -721,7 +946,8 @@ export class Note {
     try {
       const result = await this.send<"repair">({ kind: "repair", breaks, words: this.askWords() }, undefined)
       if (this.gone) return
-      if (result.made.length) this.commit(result, result.made, undefined)
+      const history = result.history ? [whole(undefined, "repair", result.history)] : []
+      if (result.made.length) this.commit(result, result.made, undefined, history)
       else this.seen(result, this.seq)
     } catch (error) {
       // Only a helper's death counts against the tries. Anything else, as a database that will not write, is waited out.
@@ -736,9 +962,10 @@ export class Note {
   }
 
   /** What code wrote: on the disk before anybody hears of it, or not kept at all. */
-  private commit(result: Seen, made: Uint8Array[], by: string | undefined): void {
+  protected commit(result: Seen, made: Uint8Array[], by: string | undefined, history?: HistoryWrite[]): void {
     const before = { stateVector: this.stateVector, breaks: this.breaks, size: this.size }
-    this.accept(made, by)
+    if (history) this.pointBack(history)
+    this.accept(made, by, undefined, history)
     this.seen(result, this.seq)
     this.changedSinceLoad()
     // Told of itself once it is on the disk, so that a page is not told it is saved first.
@@ -801,6 +1028,7 @@ export class Note {
    */
   protected async recordFilesNow(person: string): Promise<void> {
     if (this.gone) throw new Refused("gone")
+    // Behind from the moment anything is taken that the words last read do not have, whether or not they are written.
     if (this.unwritten.behind) {
       this.check(person)
       this.seen(await this.send<"words">({ kind: "words" }, person), this.seq)
@@ -821,7 +1049,7 @@ export class Note {
   /* ── Code ───────────────────────────────────────────────────────────────── */
 
   /** Holds the note while `task` waits for a sound tree and runs in its turn. */
-  private async whenSettled<T>(person: string, task: () => Promise<T>): Promise<T | { refused: Refusal }> {
+  protected async whenSettled<T>(person: string, task: () => Promise<T>): Promise<T | { refused: Refusal }> {
     this.hold()
     try {
       const loaded = await this.answering(async () => {
@@ -850,17 +1078,23 @@ export class Note {
     return answer
   }
 
-  async write<T>(by: Author, work: NamedWrite<T>, may: () => boolean): Promise<Applied & { result?: T }> {
+  async write<T>(by: Author, work: NamedWrite<T>, may: () => boolean, kind: WriteKind = "edit"):
+    Promise<Applied & { result?: T }> {
     const person = nameOf(by)
     const answer = await this.whenSettled(person, async (): Promise<(Applied & { result?: T }) | { threw: unknown }> => {
+      await this.versionIfDue(person)
       const heavy = this.loadMs > NEAR_LOAD_MS
       const saved = await this.send<"save">({ kind: "save", by, work, heavy, words: this.askWords() }, person)
-      if ("refused" in saved) return saved
+      if ("refused" in saved) {
+        // The helper put its document back, which the open changes are no longer watching.
+        if (saved.refused === "large") this.drop()
+        return saved
+      }
       // What the work threw can quote the note, so that too waits for `may`.
       if (!allowed(may)) this.deny(person)
       if ("threw" in saved) return saved
       if (this.gone) return { refused: "gone" }
-      if (saved.made.length) this.commit(saved, saved.made, person)
+      if (saved.made.length) this.commit(saved, saved.made, person, saved.history && [whole(by, kind, saved.history)])
       else this.seen(saved, this.seq)
       this.treeSeen()
       const seq = this.seq

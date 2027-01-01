@@ -15,6 +15,7 @@ import path from "node:path"
 import { sniffImageMime } from "../../shared/tool-images.js"
 import { createPrivateFile } from "../../shared/durable-write.js"
 import { logger } from "../../shared/logger.js"
+import { historyFrom } from "./access.js"
 import { fileKey, sourceOfHash } from "./file-sources.js"
 
 export const NOTE_FILE_MAX_BYTES = 25 * 1024 * 1024
@@ -221,9 +222,7 @@ export function removeNoteFiles(db: Database, home: string, noteId: string): voi
 export function recordNoteFiles(db: Database, noteId: string, sources: readonly string[]): void {
   const keys = [...new Set(sources.flatMap((source) => fileKey(source) ?? []))].sort()
   db.transaction(() => {
-    const had = db.prepare("SELECT sha256 FROM human_note_sources WHERE note_id = ? AND present = 1 ORDER BY sha256")
-      .pluck().all(noteId) as string[]
-    if (had.join() === keys.join()) return
+    if (filesNow(db, noteId).join() === keys.join()) return
     db.prepare("UPDATE human_note_sources SET present = 0 WHERE note_id = ?").run(noteId)
     const put = db.prepare(`INSERT INTO human_note_sources (note_id, sha256, present) VALUES (?, ?, 1)
       ON CONFLICT (note_id, sha256) DO UPDATE SET present = 1`)
@@ -233,12 +232,19 @@ export function recordNoteFiles(db: Database, noteId: string, sources: readonly 
   }).immediate()
 }
 
-/**
- * Whether a version these people may see holds the file. Versions come with the history (T021), which answers it here:
- * anybody sees the versions kept from their `since` on, and the owner all of them. Until then there are none.
- */
-export function inAVisibleVersion(_db: Database, _noteId: string, _source: string, _slots: readonly string[]): boolean {
-  return false
+/** The hashes of the files the note is recorded as having now. */
+export function filesNow(db: Database, noteId: string): string[] {
+  return db.prepare("SELECT sha256 FROM human_note_sources WHERE note_id = ? AND present = 1 ORDER BY sha256")
+    .pluck().all(noteId) as string[]
+}
+
+/** Whether a version these people may see holds the file: each version says which it holds. */
+export function inAVisibleVersion(db: Database, noteId: string, source: string, slots: readonly string[]): boolean {
+  const key = fileKey(source)
+  const since = historyFrom(db, slots, noteId)
+  if (!key || since === undefined) return false
+  return db.prepare(`SELECT 1 FROM human_note_versions v, json_each(v.files) f
+    WHERE v.note_id = ? AND v.at >= ? AND f.value = ?`).get(noteId, since, key) !== undefined
 }
 
 /**
@@ -274,7 +280,9 @@ function dropUnused(db: Database, home: string, before: string): void {
   const unused = db.prepare(`SELECT note_id AS noteId, sha256 AS key FROM human_note_files AS f
     WHERE NOT EXISTS (SELECT 1 FROM human_notes n WHERE n.id = f.note_id AND n.words_behind = 1)
       AND NOT EXISTS (SELECT 1 FROM human_note_sources s WHERE s.note_id = f.note_id AND s.sha256 = f.sha256)
-      AND NOT EXISTS (SELECT 1 FROM human_note_uploads u WHERE u.note_id = f.note_id AND u.sha256 = f.sha256)`)
+      AND NOT EXISTS (SELECT 1 FROM human_note_uploads u WHERE u.note_id = f.note_id AND u.sha256 = f.sha256)
+      AND NOT EXISTS (SELECT 1 FROM human_note_versions v, json_each(v.files) held
+        WHERE v.note_id = f.note_id AND held.value = f.sha256)`)
     .all() as Array<{ noteId: string; key: string }>
   const forget = db.prepare("DELETE FROM human_note_files WHERE note_id = ? AND sha256 = ?")
   for (const { noteId, key } of unused) {

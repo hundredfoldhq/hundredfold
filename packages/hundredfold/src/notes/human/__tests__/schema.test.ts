@@ -85,7 +85,7 @@ describe("the tables of human notes", () => {
     expect(db.prepare("SELECT n.id FROM human_notes_fts f JOIN human_notes n ON n.num = f.rowid WHERE human_notes_fts MATCH 'tides'").pluck().all())
       .toEqual(["abcdefghijklmnop"]);
     expect(() => db.prepare(
-      "INSERT INTO human_note_changes (id, note_id, \"by\", started_at, kind, blocks, record) VALUES ('c1', 'abcdefghijklmnop', 'nobody', 'x', 'repair', '[]', '{}')",
+      "INSERT INTO human_note_changes (id, note_id, \"by\", started_at, kind, blocks, shown) VALUES ('c1', 'abcdefghijklmnop', 'nobody', 'x', 'repair', '[]', 0)",
     ).run()).not.toThrow();
   });
 
