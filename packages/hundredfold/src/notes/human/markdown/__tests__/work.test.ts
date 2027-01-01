@@ -4,6 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
+import { blocksOf, flavourOf, tableShape } from "../note.js"
 import { readNote, saveNote, writeNote } from "../index.js"
 
 const files = { fileAddress: (source: string) => `/files/${source}` }
@@ -56,5 +57,25 @@ describe("the work of a save of many lines", () => {
     expect(saved).toBe(after.join("\n"))
     // A handful of passes over the note as it ends up, and not one for each new line.
     expect(gone).toBeLessThan(20 * after.length)
+  })
+})
+
+describe("a row taken out of a table", () => {
+  it("goes altogether, also where its id holds a dot", () => {
+    const doc = new Y.Doc()
+    writeNote(doc, { title: "t", markdown: "| A |\n| --- |\n| one |\n| two |" }, files)
+    const table = [...blocksOf(doc).values()].find((block) => flavourOf(block) === "affine:table")!
+    const old = tableShape(table).rows.at(-1)!
+    for (const key of [...table.keys()].filter((name) => name.includes(old))) {
+      const value = table.get(key)
+      table.delete(key)
+      table.set(key.replace(old, "a.b"), value instanceof Y.Text ? new Y.Text(value.toString()) : value)
+    }
+    const read = readNote(doc, files)
+
+    saveNote(doc, read, "| A |\n| --- |\n| one |", files)
+
+    expect(readNote(doc, files).markdown).toBe("| A |\n| --- |\n| one |")
+    expect([...table.keys()].filter((name) => name.includes("a.b"))).toEqual([])
   })
 })

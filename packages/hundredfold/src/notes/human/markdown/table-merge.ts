@@ -96,13 +96,20 @@ function arrange(block: YBlock, { part, old, ids, moved }: Side, back: Set<strin
 const typedIn = (change: TableChange, row: string, col: string): boolean =>
   writtenSince(textOf(change.block, cellKey(row, col)), change.read.texts[`${change.id}#${row}:${col}`])
 
+/** Whether the key, read from `from`, starts with one of these ids and a dot: an id may hold a dot of its own. */
+function startsWithOne(key: string, from: number, ids: Set<string>): boolean {
+  for (let dot = key.indexOf(".", from); dot >= 0; dot = key.indexOf(".", dot + 1)) {
+    if (ids.has(key.slice(from, dot))) return true
+  }
+  return false
+}
+
 /** Deletes what the table holds about these rows or columns, in one pass over all it holds. */
 function forget(block: YBlock, part: Side["part"], gone: Set<string>): void {
   if (!gone.size) return
   const prefix = `prop:${part}.`
   for (const key of [...block.keys()]) {
-    if (!key.startsWith(prefix)) continue
-    if (gone.has(key.slice(prefix.length, key.indexOf(".", prefix.length)))) block.delete(key)
+    if (key.startsWith(prefix) && startsWithOne(key, prefix.length, gone)) block.delete(key)
   }
 }
 
