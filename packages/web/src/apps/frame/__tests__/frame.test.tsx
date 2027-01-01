@@ -78,7 +78,43 @@ describe('an app’s frame', () => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: window }))
     expect(posted).not.toHaveBeenCalled()
     window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: frame.element.contentWindow }))
-    expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything()])
+    expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything(), expect.anything()])
+    frame.dispose()
+  })
+
+  it('is put in again when it says it is ready a second time, and only its new document is connected', () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    const putIn = vi.spyOn(document.body, 'insertBefore')
+    const connects = vi.fn()
+    const ready = () => {
+      const source = frame.element.contentWindow!
+      vi.spyOn(source, 'postMessage').mockImplementation(connects)
+      window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+      return [connects.mock.calls.length, putIn.mock.calls.length]
+    }
+    expect(ready()).toEqual([1, 0])
+    expect(ready()).toEqual([1, 1])
+    expect(ready()).toEqual([2, 1])
+    // Not for ever.
+    for (let i = 0; i < 20; i += 1) ready()
+    expect(ready()).toEqual([5, 4])
+    frame.dispose()
+  })
+
+  it('has a press it reports heard on its element, and no other message counts as one', async () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    const source = frame.element.contentWindow!
+    const posted = vi.spyOn(source, 'postMessage').mockImplementation(() => undefined)
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+    const [requests, reports] = (posted.mock.calls[0] as unknown as [unknown, string, MessagePort[]])[2] as [MessagePort, MessagePort]
+    const pressed = vi.fn()
+    frame.element.addEventListener('pointerdown', pressed)
+    for (const message of ['press', { type: 'press' }, { type: 'pointer' }]) requests.postMessage(message)
+    requests.postMessage({ type: 'loaded' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(pressed).not.toHaveBeenCalled()
+    reports.postMessage('press')
+    await vi.waitFor(() => expect(pressed).toHaveBeenCalledTimes(1))
     frame.dispose()
   })
 
