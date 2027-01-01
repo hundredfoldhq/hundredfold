@@ -17,6 +17,7 @@ import type { NoteAppActions, NoteAppView } from "@/lib/notes-editor/app-block/a
 import { isAppPath, type AppPart, type AppPlace } from "@hundredfold/gateway-events"
 import { AppBar } from "./bar"
 import { takeSeat, type AppSeat } from "./running"
+import type { AppStarts } from "./starts"
 import { hasNoApps, whyNot, whyStopped, type Why } from "./why-not"
 
 export interface ShownApp {
@@ -86,6 +87,7 @@ function useVisit({ app, path }: AppPlace) {
 }
 
 interface RunningProps extends ShownApp {
+  starts: AppStarts
   place: AppPlace
   row: AppRow
   inUse: boolean
@@ -97,8 +99,8 @@ interface RunningProps extends ShownApp {
 const pressedIn = (element: HTMLElement) => element.closest("[data-note-body]")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))
 
 /** An app that can be drawn: running, or waiting to be started. */
-function Running({ element, actions, place, row, inUse, name, visit }: RunningProps) {
-  const waits = place.path !== "/" && !visit.started
+function Running({ element, actions, starts, place, row, inUse, name, visit }: RunningProps) {
+  const waits = !visit.started && !starts.starts(place)
   const seat = useSeat(element, !waits && !visit.stopped, inUse)
   const start = () => visit.change({ started: true, stopped: null, reason: undefined })
   const guest: FrameGuest = {
@@ -109,7 +111,7 @@ function Running({ element, actions, place, row, inUse, name, visit }: RunningPr
     stopped: (stopped, reason) => visit.change({ stopped, reason }),
   }
   if (visit.stopped) return <WhyNot why={whyStopped(visit.stopped, visit.reason)} onStart={start} />
-  if (waits) return <Box says={`Opens at ${place.path}`}><Start onClick={start} /></Box>
+  if (waits) return <Box says={`Opens at ${place.path}`}><Start onClick={() => { starts.press(place); start() }} /></Box>
   if (!seat.running) return <Box><Start onClick={seat.press} /></Box>
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -118,10 +120,10 @@ function Running({ element, actions, place, row, inUse, name, visit }: RunningPr
   )
 }
 
-const NOWHERE: AppPlace = { app: "", path: "/", part: "page" }
+export const NOWHERE: AppPlace = { app: "", path: "/", part: "page" }
 
 /** What is known of the app a block names: nothing of it, its name included, for a reader who has no apps. */
-function useNamed(place: AppPlace, plain: boolean) {
+export function useNamed(place: AppPlace, plain: boolean) {
   const { isLoading, error } = useApps()
   const found = useAppRow(place.app)
   const row = hasNoApps(error) ? undefined : found
@@ -136,7 +138,7 @@ function NotHere({ address }: { address: string }) {
   )
 }
 
-export function NoteApp(shown: ShownApp) {
+export function NoteApp({ starts, ...shown }: ShownApp & { starts: AppStarts }) {
   const view = useSignal(shown.view)
   const place = view.place ?? NOWHERE
   const { row, why, name } = useNamed(place, view.place !== null)
@@ -144,11 +146,15 @@ export function NoteApp(shown: ShownApp) {
   const visit = useVisit(place)
   const address = appPath(place.app, visit.at)
   const canKeep = !why && visit.at !== place.path && isAppPath(visit.at)
+  const keep = () => {
+    starts.press({ app: place.app, path: visit.at })
+    shown.actions.change({ path: visit.at })
+  }
 
   function body(): ReactNode {
     if (why || !row) return <WhyNot why={why ?? { says: "" }} onStart={() => {}} />
     if (appsBlockedHere()) return <NotHere address={address} />
-    return <Running {...shown} place={place} row={row} inUse={view.inUse} name={name} visit={visit} />
+    return <Running {...shown} starts={starts} place={place} row={row} inUse={view.inUse} name={name} visit={visit} />
   }
   return (
     <>
@@ -156,7 +162,7 @@ export function NoteApp(shown: ShownApp) {
         row={row}
         name={name}
         part={partOf(row, place.part)}
-        elsewhere={canKeep ? visit.at : null}
+        onKeep={canKeep ? keep : undefined}
         onOpen={why ? undefined : () => void navigate(address)}
         actions={view.readOnly ? null : shown.actions}
       />
