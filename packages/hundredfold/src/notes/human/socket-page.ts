@@ -24,12 +24,12 @@ import type { Who } from "./socket-who.js"
  * How long a close waits for the last `saved`: as long as a page waits for one before it gives the connection up itself
  * and keeps its words, so that none is told to offer back what is still being applied. Less where access is gone, which
  * closes within 5 seconds (SC-010) and refuses what is not yet stored, and where the gateway is stopping, which leaves
- * the page its words.
+ * the page its words. Either cuts short a wait already begun for another reason.
  */
 const SETTLE_MS = NOTE_SILENCE_MS
 const SETTLE_WHEN_BARRED_MS = 500
-/** A gateway told to stop has 5 seconds for all of it. */
-const SETTLE_WHEN_STOPPING_MS = 2_000
+/** A gateway told to stop has 5 seconds for all of it, and this is within what the sockets have of that. */
+const SETTLE_WHEN_STOPPING_MS = 1_500
 /** How long the other end has to answer a close. */
 const CLOSE_WITHIN_MS = 2_000
 
@@ -40,6 +40,12 @@ export const RESTART_CLOSE = 1012
 function settleTime(close: number): number {
   if (BARRED.has(close)) return SETTLE_WHEN_BARRED_MS
   return close === RESTART_CLOSE ? SETTLE_WHEN_STOPPING_MS : SETTLE_MS
+}
+
+/** Which of two reasons to close is the one to give: that the note is not theirs, then that the gateway is going. */
+function weight(close: number): number {
+  if (BARRED.has(close)) return 2
+  return close === RESTART_CLOSE ? 1 : 0
 }
 
 interface End {
@@ -83,6 +89,9 @@ export class NotePage implements Present {
   private off?: () => void
   private edit = false
   private closing?: Promise<void>
+  /** Why the gateway is closing it, and what shortens the wait of that close to so long from now. */
+  private end?: End
+  private hurry?: (ms: number) => void
   private gone = false
   /** Of the document the page was told of at opening. */
   private document = 0
@@ -276,14 +285,15 @@ export class NotePage implements Present {
     if (upTo !== undefined) this.tell({ type: "saved", upTo })
   }
 
-  /** Asks about access again. False once the page is to have no more. */
+  /** Asks about access again, of a page that is closing too. False once the page is to have no more. */
   check(): boolean {
-    if (this.closing) return false
+    if (this.gone) return false
     const standing = this.standing()
     if ("close" in standing) {
       void this.finish(standing)
       return false
     }
+    if (this.closing) return false
     if (standing.edit !== this.edit) {
       this.edit = standing.edit
       this.tell({ type: "access", edit: this.edit })
@@ -301,21 +311,29 @@ export class NotePage implements Present {
     void this.finish(standing.edit ? { close: GOING_AWAY } : READ_ONLY)
   }
 
-  /** The gateway's own close. The first one counts. */
+  /** The gateway's own close. The first reason counts, unless a later one weighs more. */
   finish(end: End): Promise<void> {
-    this.closing ??= this.close(end)
+    if (!this.closing) {
+      this.end = end
+      this.closing = this.close()
+    } else if (this.end && weight(end.close) > weight(this.end.close)) {
+      this.end = end
+      this.hurry?.(settleTime(end.close))
+    }
     return this.closing
   }
 
-  private async close({ close, notice }: End): Promise<void> {
+  private async close(): Promise<void> {
     // Whatever was held back is read again, so that the other end's answer to the close is heard.
     if (this.ws.isPaused) this.ws.resume()
     if (this.note) {
-      await settleWithin(settleTime(close), this.note.settled())
+      const hurried = new Promise<void>((resolve) => void (this.hurry = (ms) => void setTimeout(resolve, ms)))
+      await settleWithin(settleTime(this.end!.close), Promise.race([this.note.settled(), hurried]))
       // The answers to what was applied are in by the next turn.
       await new Promise((resolve) => setImmediate(resolve))
       this.confirm()
     }
+    const { close, notice } = this.end!
     if (notice) this.tell(notice)
     this.ws.close(close)
     const ws = this.ws

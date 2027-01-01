@@ -302,6 +302,27 @@ describe("who may not have it", () => {
     await mine.until(() => mine.notices("here").at(-1)!.people.length === 1)
   }, 20_000)
 
+  it("closes a page that was already closing as soon as its person may not have the note, and says that", async () => {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "edit")
+    const theirs = await w.open(w.mo, note)
+    let slow = true
+    faults.lasts = (message) => {
+      if (message.kind !== "apply" || !slow) return undefined
+      slow = false
+      return 13_000
+    }
+    type(theirs, "still-being-applied")
+    // A frame of no known kind: the page is closing from here, and waits for what is being applied.
+    theirs.send(new Uint8Array([99]))
+    await pause(200)
+    expect(theirs.code()).toBeUndefined()
+    const taken = Date.now()
+    w.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(note)
+    expect(await theirs.closed).toBe(NOTE_CLOSE.denied)
+    expect(Date.now() - taken).toBeLessThan(5_000)
+  }, 30_000)
+
   it("closes a deleted note's pages at once, the owner's as one they can restore", async () => {
     const note = await w.make(w.op)
     w.share(note, w.mo, "edit")
@@ -737,6 +758,15 @@ describe("who is here, and the limits", () => {
     await page.saved(300)
     expect(page.code()).toBeUndefined()
   }, 30_000)
+
+  it("leaves a page it is reading to answer the heartbeat for itself", async () => {
+    await w.open(w.op, await w.make(w.op))
+    const end = [...serverSide.wss!.clients].at(-1) as HeartbeatSocket
+    end.isAlive = false
+    // Past the next time access is asked again, which is when a page that is not being read is marked.
+    await pause(4_500)
+    expect(end.isAlive).toBe(false)
+  }, 20_000)
 
   it("does not close ahead of the saved of what is still being applied", async () => {
     const note = await w.make(w.op)

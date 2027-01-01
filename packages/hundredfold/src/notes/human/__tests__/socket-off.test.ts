@@ -1,6 +1,7 @@
 /**
  * A note's live connection on a gateway that asks nobody to sign in: what a page had typed when its connection went is
- * stored all the same, though part of what says it is the app is read off the connection.
+ * stored all the same, though part of what says it is the app is read off the connection. It has a gateway of its own,
+ * so it also stops one while an update is still being applied.
  */
 import fs from "node:fs"
 import net from "node:net"
@@ -71,5 +72,32 @@ describe("with sign-in off", () => {
     await after.load()
     expect(paragraph(after.doc).toString()).toBe("typed-and-gone")
     after.close()
+  }, 30_000)
+
+  it("soon tells every page that it is stopping, one that was already closing too, whatever is being applied", async () => {
+    const made = await fetch(`${base()}/api/human-notes`, {
+      method: "POST", headers: { origin: base(), "content-type": "application/json", ...headers },
+      body: JSON.stringify({ title: "Another note" }),
+    })
+    const { note } = await made.json() as { note: { id: string } }
+    const open = () => connectPage(`ws://127.0.0.1:${port}/ws/human-notes/${note.id}?version=1`, {}, base())
+    const waiting = open()
+    const closing = open()
+    await waiting.load()
+    await closing.load()
+    faults.lasts = (message) => (message.kind === "apply" ? 8_000 : undefined)
+    waiting.type((doc) => doc.getMap("test").set("one", 1))
+    // A frame of no known kind: this page is closing from here, and waits for what is being applied.
+    closing.type((doc) => doc.getMap("test").set("two", 2))
+    closing.send(new Uint8Array([99]))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(closing.code()).toBeUndefined()
+    const asked = Date.now()
+    const stopped = stop()
+    stop = async () => {}
+    expect(await Promise.all([waiting.closed, closing.closed])).toEqual([1012, 1012])
+    // A gateway that takes 5 seconds to stop is ended where it is.
+    expect(Date.now() - asked).toBeLessThan(3_000)
+    await stopped
   }, 30_000)
 })
