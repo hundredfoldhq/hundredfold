@@ -335,6 +335,8 @@ test('a frame inside an app keeps the keyboard it has from a press in the app, u
   await expect(inner).toHaveValue(browserName === 'webkit' ? 'abcd' : 'abd')
   expect(await keys(page, 'one') + (await keys(page, 'two'))).toBe('')
   await field(page, 'two').click()
+  // It reached for the keyboard just now, so it has it a few milliseconds after the press, and not at once.
+  await page.waitForTimeout(50)
   await page.keyboard.type('e')
   await typed(page, 'two', 'e')
   await typed(page, 'dashboard', 'm')
