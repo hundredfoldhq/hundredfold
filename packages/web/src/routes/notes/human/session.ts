@@ -12,8 +12,8 @@ import { noteFiles, type NoteFiles } from "./files"
 export interface Offer {
   key: string
   words: string
-  /** Set for one the gateway holds, which has to be told. */
-  item?: string
+  /** Set for one the gateway holds, which has to be told: each part it handed over, and where it was typed. */
+  held?: { items: string[]; block: string | null }
 }
 
 export interface SessionView {
@@ -120,9 +120,17 @@ export class NoteSession {
     if (offers.length) this.show({ offers: [...this.view.offers, ...offers] })
   }
 
+  /** A word typed key by key comes back a letter at a time, so what was typed in one block is offered as one. */
   private addFromGateway(items: NoteUnplaced[]): void {
-    const held = new Set(this.view.offers.map((offer) => offer.item))
-    this.add(items.filter((item) => !held.has(item.id)).map((item) => ({ words: item.text, item: item.id })))
+    const offers = [...this.view.offers]
+    const known = new Set(offers.flatMap((offer) => offer.held?.items ?? []))
+    for (const { id, block, text } of items.filter((item) => !known.has(item.id))) {
+      const last = offers.at(-1)
+      if (last?.held && last.held.block === block) {
+        offers[offers.length - 1] = { ...last, words: last.words + text, held: { block, items: [...last.held.items, id] } }
+      } else offers.push({ key: `offer-${++this.offered}`, words: text, held: { block, items: [id] } })
+    }
+    this.show({ offers })
   }
 
   /** Words the editor could put nowhere. */
@@ -131,7 +139,7 @@ export class NoteSession {
   dismiss(key: string): void {
     const offer = this.view.offers.find((one) => one.key === key)
     // If the gateway cannot be told it offers the words again, which loses nothing.
-    if (offer?.item) void this.world.dismiss(this.noteId, offer.item).catch(() => {})
+    for (const item of offer?.held?.items ?? []) void this.world.dismiss(this.noteId, item).catch(() => {})
     this.show({ offers: this.view.offers.filter((one) => one !== offer) })
   }
 
