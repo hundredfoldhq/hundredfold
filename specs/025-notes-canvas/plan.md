@@ -160,12 +160,15 @@ tells. Changes are written within 250 ms. After a crash, an open page sends agai
 
 - **A helper that ends costs no accepted word.** The next one is given each note, when it is next needed, from what is
   stored and what was accepted and not yet written. What the helper was at is refused or tried once more, and what was
-  only waiting goes on. Each helper has a number, and nothing from an earlier one counts.
+  only waiting goes on. Each helper has a number, and nothing from an earlier one counts. A stop of the gateway does not
+  wait for a busy one: it is given a moment, then ended, and what it had not answered counts against nobody.
 - **A time budget.** The helper's time, and each time it has to be started again, is counted for each person over all their
   notes and for each note: past what a minute allows, connections are closed and turned away for a while. What one
-  message and one minute are allowed fits large accepted work on slower machines and on Node 22. A note that
+  message and one minute are allowed fits large accepted work on slower machines and on Node 22. A person is also held
+  to what ten minutes allow: past it they change nothing until there is room again, and can read meanwhile. A note that
   ends the helper again and again, or cannot be loaded within its limits, is closed for a while; its saved words can still
-  be read by search.
+  be read by search. Somebody whose changes keep ending the helper waits longer each time before they can change
+  anything, and can read meanwhile. An agent counts as its chat.
 
 Every write goes through one place (the helper's `helper-note.ts`):
 

@@ -5,24 +5,28 @@
  */
 import { Worker } from "node:worker_threads"
 import { Engine, type EngineOptions } from "./helper-engine.js"
-import { CPU_ALLOWANCE_MS, type FromHelper, type ToHelper } from "./helper-protocol.js"
+import { CPU_ALLOWANCE_MS, OUT_OF_TIME, type FromHelper, type ToHelper } from "./helper-protocol.js"
 
 /** In the thread: kills the process once the main thread's message, begun at `begun[0]`, is past the allowance. */
 const WATCH = `
+const { writeSync } = require("node:fs")
 const { workerData } = require("node:worker_threads")
-const { begun, allowance } = workerData
+const { begun, allowance, said } = workerData
 setInterval(() => {
   const from = Atomics.load(begun, 0)
   if (from < 0) return
   const { user, system } = process.cpuUsage()
-  if ((user + system) / 1000 - from > allowance) process.kill(process.pid, "SIGKILL")
+  if ((user + system) / 1000 - from <= allowance) return
+  // Straight to the pipe: the main thread is the one that is busy. Ended all the same where that fails.
+  try { writeSync(2, said) } catch {}
+  process.kill(process.pid, "SIGKILL")
 }, 100)
 `
 
 function watchdog(allowance: number): { begin(): void; end(): void } {
   const begun = new Int32Array(new SharedArrayBuffer(4))
   begun[0] = -1
-  new Worker(WATCH, { eval: true, workerData: { begun, allowance } }).unref()
+  new Worker(WATCH, { eval: true, workerData: { begun, allowance, said: OUT_OF_TIME } }).unref()
   return {
     begin() {
       const { user, system } = process.cpuUsage()

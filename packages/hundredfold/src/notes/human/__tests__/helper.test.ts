@@ -5,9 +5,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
-import { HEAP_HIGH, WALL_MS } from "../helper-host.js"
+import { HEAP_HIGH, WALL_MS, type Ended } from "../helper-host.js"
 import { CPU_ALLOWANCE_MS, type ToHelper } from "../helper-protocol.js"
-import { GUARD } from "../live-guard.js"
+import { GUARD, Guard } from "../live-guard.js"
 import { createLiveNotes, type Aftermath, type Author, type Listener, type LiveNote, type LiveNotes } from "../live.js"
 import { inProcess, reading, testNotes, writing, type Faults, type Running } from "./in-process.js"
 import {
@@ -46,10 +46,10 @@ const person = (name: string): Author => ({ person: `user:${name}` })
 const words = (doc: Y.Doc): string => textOf(doc, "first").toString()
 const type = (typed: string) => (doc: Y.Doc) => textOf(doc, "first").insert(0, typed)
 
-async function fresh(): Promise<{ id: string; note: LiveNote }> {
+async function fresh(by: Author = PERSON): Promise<{ id: string; note: LiveNote }> {
   const id = addNoteRow(db)
   const note = live.open(id)
-  await note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
+  await note.write(by, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
   return { id, note }
 }
 
@@ -64,7 +64,7 @@ async function connect(note: LiveNote, by: Author = PERSON): Promise<{ page: Pag
 }
 
 /** Ends the helper at every message of this kind about this note. */
-const endsAt = (kind: ToHelper["kind"], id: string, how: "crash" | "memory" | "slow" = "crash"): void => {
+const endsAt = (kind: ToHelper["kind"], id: string, how: Ended = "crash"): void => {
   faults.dies = (message) => (message.kind === kind && message.note === id ? { how } : undefined)
 }
 
@@ -111,20 +111,23 @@ describe("a helper that ends", () => {
     const [cut] = one.page.make((doc) => textOf(doc, "first").delete(0, textOf(doc, "first").length))
     const sent = [paste, cut].map((update) => bad.note.apply(update, PERSON, { from: one.listener }))
     const other = two.page.send(good.note, type("fine "))
-    expect(await Promise.all(sent)).toEqual([{ refused: "busy" }, { refused: "busy" }])
+    // Refused for good, so that the page does not send it again.
+    expect(await Promise.all(sent)).toEqual([{ refused: "large" }, { refused: "large" }])
     expect((await other)[0]).toHaveProperty("seq")
     expect(words(await loaded(bad.note))).toBe("original ")
-    // Sent again from a new connection, in one, it ends the helper again: refused for good.
+    // Sent again all the same, in one, it ends the helper again: they may change nothing for a while, and still read.
     const again = await connect(bad.note)
     expect(await bad.note.apply(Y.mergeUpdates([paste, cut]), PERSON, { from: again.listener }))
-      .toEqual({ refused: "unreadable" })
+      .toEqual({ refused: "large" })
     faults = {}
-    // That person is turned away from this note for a while, and from no other.
-    await expect(bad.note.diff(PERSON, yes)).resolves.toEqual({ refused: "spent" })
-    await expect(good.note.diff(PERSON, yes)).resolves.toHaveProperty("update")
-    expect(words(await loadedBy(bad.note, person("3")))).toBe("original ")
-    await pass(GUARD.awayMs + 1)
-    await expect(bad.note.diff(PERSON, yes)).resolves.toHaveProperty("update")
+    for (const { note } of [bad, good]) {
+      const { page } = await connect(note)
+      expect(await page.send(note, type("no "))).toEqual([{ refused: "spent" }])
+    }
+    expect(words(await loaded(bad.note))).toBe("original ")
+    await pass(GUARD.barsMs[0] + 1)
+    const { page } = await connect(good.note)
+    expect((await page.send(good.note, type("again ")))[0]).toHaveProperty("seq")
   })
 
   it("answers nothing for a helper given up, so that words moved by it stand once", async () => {
@@ -146,7 +149,7 @@ describe("a helper that ends", () => {
       return { how: "crash", after: true }
     }
     const [update] = page.make(type("typed"))
-    expect(await note.apply(update, PERSON, { from: listener })).toEqual({ refused: "busy" })
+    expect(await note.apply(update, PERSON, { from: listener })).toEqual({ refused: "large" })
     const again = await connect(note)
     // The old helper's answer turns up once the new one is at work.
     const late = started.flatMap((helper) => helper.late)
@@ -177,7 +180,8 @@ describe("a helper that ends", () => {
       answers.push(await bad.note.apply(update, people[i], { from: listener }))
     }
     expect(answers).toEqual([
-      { refused: "busy" }, { refused: "busy" }, { refused: "closed" }, { refused: "closed" }, { refused: "closed" },
+      { refused: "large" }, { refused: "large" }, { refused: "closed" }, { refused: "closed" },
+      { refused: "closed" },
     ])
     for (const { stopped } of connections.slice(3)) expect(stopped).toEqual(["closed"])
     faults = {}
@@ -195,21 +199,6 @@ describe("a helper that ends", () => {
     const note = live.open(bad.id)
     await expect(note.diff(PERSON, yes)).resolves.toEqual({ refused: "closed" })
     expect(words(onDisk(db, bad.id))).toBe("")
-  })
-
-  it("turns a person away from every note after it ended at three of them", async () => {
-    const notes = [await fresh(), await fresh(), await fresh(), await fresh()]
-    const answers = []
-    for (const { id, note } of notes.slice(0, 3)) {
-      const { page, listener } = await connect(note)
-      endsAt("apply", id)
-      const [update] = page.make(type("x"))
-      answers.push(await note.apply(update, PERSON, { from: listener }))
-    }
-    faults = {}
-    expect(answers).toEqual([{ refused: "busy" }, { refused: "busy" }, { refused: "spent" }])
-    await expect(notes[3].note.diff(PERSON, yes)).resolves.toEqual({ refused: "spent" })
-    await expect(notes[3].note.diff(person("2"), yes)).resolves.toHaveProperty("update")
   })
 
   it("keeps the note when may says no after the helper has applied, and takes the next update", async () => {
@@ -245,14 +234,6 @@ describe("a helper with much in memory", () => {
     expect(seen).toEqual([`load ${old.id}`, `sync ${old.id}`])
   })
 })
-
-async function loadedBy(note: LiveNote, by: Author): Promise<Y.Doc> {
-  const answer = await note.diff(by, yes)
-  if ("refused" in answer) throw new Error(`Refused: ${answer.refused}`)
-  const doc = new Y.Doc()
-  Y.applyUpdate(doc, answer.update)
-  return doc
-}
 
 describe("a message that takes long", () => {
   it("is allowed no more than a minute allows, and has twice its processor time to be answered in", () => {
@@ -305,6 +286,116 @@ describe("a message that takes long", () => {
     expect(words(await loaded(note))).toBe("large here abc")
     await pass(250)
     expect(words(onDisk(db, id))).toBe("large here abc")
+  })
+})
+
+describe("somebody who keeps ending the helper", () => {
+  /** Makes the notes, so that being turned away is not in the way of that. */
+  const MAKER = person("maker")
+
+  /** Sends what ends the helper, to a note of its own, and answers with what that was told. */
+  async function ends(by: Author = PERSON): Promise<unknown> {
+    const { id, note } = await fresh(MAKER)
+    const { page, listener } = await connect(note, by)
+    endsAt("apply", id)
+    const [update] = page.make(type("x"))
+    const answer = await note.apply(update, by, { from: listener })
+    faults = {}
+    return answer
+  }
+
+  /** Whether a change of theirs to some other note is taken. */
+  async function mayChange(by: Author = PERSON): Promise<boolean> {
+    const { note } = await fresh(MAKER)
+    const answer = await note.write(by, writing((doc) => ({ result: void type("y ")(doc) })), yes)
+    if ("seq" in answer) return true
+    expect(answer).toEqual({ refused: "spent" })
+    return false
+  }
+
+  const [first, second, third] = GUARD.barsMs
+
+  it("may change nothing for longer each time, from the second, and starts over after a day", async () => {
+    // Once is no more than that: what did it is refused for good, and no more of theirs is.
+    expect(await ends()).toEqual({ refused: "large" })
+    expect(await mayChange()).toBe(true)
+    for (const wait of [first, second, third, third]) {
+      expect(await ends()).toEqual({ refused: "large" })
+      await pass(wait - 1_000)
+      expect(await mayChange()).toBe(false)
+      expect(await mayChange(person("2"))).toBe(true)
+      await pass(2_000)
+      expect(await mayChange()).toBe(true)
+    }
+    vi.setSystemTime(Date.now() + GUARD.forgetMs)
+    await ends()
+    expect(await mayChange()).toBe(true)
+  })
+
+  it("can still read, and is told which connections are closed to them", async () => {
+    const other = await fresh(MAKER)
+    const watching = await connect(other.note)
+    const beside = await connect(other.note, person("2"))
+    await ends()
+    await ends()
+    await pass(0)
+    expect([watching.stopped, beside.stopped]).toEqual([["spent"], []])
+    await expect(other.note.diff(PERSON, yes)).resolves.toHaveProperty("update")
+    await expect(other.note.stateVector(PERSON)).resolves.toHaveProperty("stateVector")
+    await expect(other.note.read(PERSON, reading((doc) => words(doc)), yes)).resolves.toEqual({ result: "" })
+    expect((await watching.page.send(other.note, type("no ")))[0]).toEqual({ refused: "spent" })
+  })
+
+  it("can read a note where the helper has to be given it again part way", async () => {
+    const { id, note } = await fresh(MAKER)
+    await ends()
+    await ends()
+    let once = true
+    faults.dies = (message) => {
+      if (message.kind !== "read" || message.note !== id || !once) return undefined
+      once = false
+      return { how: "killed" }
+    }
+    await expect(note.read(PERSON, reading((doc) => words(doc)), yes)).resolves.toEqual({ result: "" })
+  })
+
+  it("is an agent's chat, and neither its other chats nor whoever it works for", async () => {
+    const chat: Author = { agent: "scribe", sessionId: "chat-1" }
+    const another: Author = { agent: "scribe", sessionId: "chat-2" }
+    await ends(chat)
+    await ends(chat)
+    expect([await mayChange(chat), await mayChange(another), await mayChange(PERSON)]).toEqual([false, true, true])
+  })
+
+  it("has nothing counted for a helper that ended at what they read", async () => {
+    for (let i = 0; i < 3; i++) {
+      const { id, note } = await fresh(MAKER)
+      endsAt("sync", id)
+      await note.diff(PERSON, yes)
+      faults = {}
+    }
+    expect(await mayChange()).toBe(true)
+  })
+
+  it("has nothing counted for a helper that had no memory left before", async () => {
+    for (let i = 0; i < 3; i++) {
+      const { note } = await fresh(MAKER)
+      const { page, listener } = await connect(note)
+      faults.holds = () => HEAP_HIGH + 1
+      await page.send(note, type("before "))
+      faults.holds = undefined
+      // Once: sent again to the helper that follows, which starts empty, it is taken.
+      let once = true
+      faults.dies = (message) => {
+        if (message.kind !== "apply" || !once) return undefined
+        once = false
+        return { how: "memory" }
+      }
+      const [update] = page.make(type("x"))
+      expect(await note.apply(update, PERSON, { from: listener })).toHaveProperty("seq")
+      faults = {}
+    }
+    expect(await mayChange()).toBe(true)
   })
 })
 
@@ -425,6 +516,131 @@ describe("shutting down", () => {
     expect(await first).toHaveProperty("seq")
     expect(await second).toEqual({ refused: "gone" })
     expect(words(onDisk(db, id))).toBe("before ")
+  })
+
+  it.each([
+    ["answers in a moment", 1_000, true],
+    ["is held for long", 25_000, false],
+  ])("is done in good time, with all that was told as saved, where the helper %s", async (_, lasts, answered) => {
+    const { id, note } = await fresh()
+    const other = await fresh(person("2"))
+    const { page, listener } = await connect(note)
+    await page.send(note, type("kept "))
+    faults.lasts = (message) => (message.kind === "apply" ? lasts : 0)
+    const [update] = page.make(type("late "))
+    const sent = note.apply(update, PERSON, { from: listener })
+    const saving = other.note.write(person("2"), writing((doc) => ({ result: void type("agent ")(doc) })), yes)
+    await pass(10)
+    const helpers = started.length
+    let done = false
+    const closing = live.close().then(() => void (done = true))
+    await pass(2_000)
+    expect(done).toBe(true)
+    await closing
+    // None was started for what was still waiting its turn.
+    expect(started).toHaveLength(helpers)
+    expect(await sent).toMatchObject(answered ? { seq: expect.any(Number) } : { refused: "busy" })
+    expect(await saving).toMatchObject(answered ? { seq: expect.any(Number) } : { refused: "busy" })
+    expect(words(onDisk(db, id))).toBe(answered ? "late kept " : "kept ")
+    expect(words(onDisk(db, other.id))).toBe(answered ? "agent " : "")
+    // The stop is over, and the same live notes can be asked again.
+    await expect(live.open(other.id).diff(person("2"), yes)).resolves.toHaveProperty("update")
+    await live.close()
+
+    // The page sends again what it was never told of, and it stands once.
+    faults = {}
+    live = testNotes(db, {}, started)
+    expect(await live.open(id).apply(update, PERSON)).toHaveProperty("seq")
+    await pass(1_000)
+    expect(words(onDisk(db, id))).toBe("late kept ")
+  })
+})
+
+describe("which ends are the doing of what was asked", () => {
+  it.each([
+    ["has taken all its processor time", "cpu", false, "large"],
+    ["has run out of memory that was not nearly full before", "memory", false, "large"],
+    ["has run out of a heap that others had filled", "memory", true, "busy"],
+    ["was ended for not answering in time", "slow", false, "busy"],
+    ["was stopped from outside", "killed", false, "busy"],
+  ] as const)("where the helper %s, answers an update, a save and an undo accordingly", async (_, how, full, why) => {
+    /** A note of its own for each, so that none closes, and whether its heap is to read as filled. */
+    const ending = async (kind: ToHelper["kind"]): Promise<LiveNote> => {
+      const { id, note } = await fresh(person("maker"))
+      await note.write(person("maker"), writing((doc) => ({ result: void type("words ")(doc) })), yes)
+      await pass(61_000)
+      faults.holds = () => (full ? HEAP_HIGH + 1 : 0)
+      await diff(note)
+      endsAt(kind, id, how)
+      return note
+    }
+
+    const updated = await ending("apply")
+    const { page, listener } = await connect(updated, person("a"))
+    const [update] = page.make(type("x"))
+    expect(await updated.apply(update, person("a"), { from: listener })).toEqual({ refused: why })
+    faults = {}
+
+    const saved = await ending("save")
+    expect(await saved.write(person("b"), writing((doc) => ({ result: void type("y")(doc) })), yes))
+      .toEqual({ refused: why })
+    faults = {}
+
+    const undone = await ending("undo")
+    const since = new Date(0).toISOString()
+    const [change] = undone.changes(yes, since)!
+    expect(await undone.undo(change.id, person("c"), yes, since)).toMatchObject({ refused: why })
+    faults = {}
+
+    const restored = await ending("restore")
+    const [version] = restored.versions(yes, since)!
+    expect(await restored.restore(version.id, person("d"), yes, since)).toEqual({ refused: why })
+  })
+})
+
+describe("somebody who stays inside every minute", () => {
+  it("is held to what ten minutes allow as well, and can still read", async () => {
+    const { note } = await fresh(person("maker"))
+    // Each is well inside a minute's time, and they come more than a minute apart.
+    faults.takes = (message) => (message.kind === "save" ? GUARD.longBudgetMs / 8 : 0)
+    const change = async (by: Author = PERSON) => note.write(by, writing((doc) => ({ result: void type("y ")(doc) })), yes)
+    for (let i = 0; i < 9; i++) {
+      expect(await change()).toHaveProperty("seq")
+      await pass(61_000)
+    }
+    expect(await change()).toEqual({ refused: "spent" })
+    await expect(note.diff(PERSON, yes)).resolves.toHaveProperty("update")
+    expect(await change(person("2"))).toHaveProperty("seq")
+    await pass(GUARD.longWindowMs)
+    expect(await change()).toHaveProperty("seq")
+  })
+
+  it("can make the largest change, undo it and redo it", async () => {
+    const { note } = await fresh(person("maker"))
+    // Each takes all that one message may, and what closes its record a quarter of that.
+    faults.takes = (message) =>
+      message.kind === "close" ? CPU_ALLOWANCE_MS / 4 : ["save", "undo"].includes(message.kind) ? CPU_ALLOWANCE_MS : 0
+    const since = new Date(0).toISOString()
+    await note.write(PERSON, writing((doc) => ({ result: void type("large ")(doc) })), yes, "made")
+    await pass(61_000)
+    const [made] = note.changes(yes, since)!.filter((change) => change.by === "user:1")
+    const undone = (await note.undo(made.id, PERSON, yes, since)) as { changeId: string }
+    await pass(61_000)
+    expect(await note.undo(undone.changeId, PERSON, yes, since)).toHaveProperty("changeId")
+    await pass(61_000)
+    faults.takes = () => 0
+    expect(await note.write(PERSON, writing((doc) => ({ result: void type("y ")(doc) })), yes)).toHaveProperty("seq")
+  })
+
+  it("is nowhere near it from typing for ten minutes with several notes open", () => {
+    const guard = new Guard(() => {})
+    const typist = "user:typist"
+    // A key every fifth of a second, at about three times what one takes the helper.
+    for (let key = 0; key < GUARD.longWindowMs / 200; key++) {
+      expect(guard.time(typist, `note ${key % 3}`, 10)).toEqual({ person: false, note: false })
+      vi.setSystemTime(Date.now() + 200)
+    }
+    expect(guard.isTurnedAway(typist, "note 0")).toBe(false)
   })
 })
 

@@ -163,6 +163,25 @@ describe("recording a very large change", () => {
     expect(textOf(doc, "b0").toDelta()).toHaveLength(1)
   })
 
+  it("takes 1,500 words back out of a long text in many pieces, by the rules", { timeout: 60_000 }, () => {
+    const doc = note(1, () => "word ".repeat(10_000))
+    const text = textOf(doc, "b0")
+    doc.transact(() => {
+      for (let i = 9_999; i >= 0; i--) {
+        text.delete(i * 5, 4)
+        text.insert(i * 5, "text")
+      }
+    })
+    const removal = record(doc, () => {
+      for (let i = 1_499; i >= 0; i--) text.delete(i * 30, 4)
+    }).record
+    const since = record(doc, () => text.insert(2, "Q")).record
+    const from = cpu()
+    expect(undoChange(doc, removal, [since], {}).exact).toBe(false)
+    expect(cpu() - from).toBeLessThan(6_000)
+    expect(text.toString()).toBe(`text tQext ${"text ".repeat(9_998)}`)
+  })
+
   it("splits 4,000 paragraphs at once", () => {
     const doc = note(4_000, numbered)
     const { record: made, ms } = record(doc, () => {

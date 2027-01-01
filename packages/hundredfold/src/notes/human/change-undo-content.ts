@@ -17,7 +17,7 @@ import {
   plain,
   snapshot,
   spanIds,
-  stretches,
+  stretchOf,
   unitKey,
   unitsIn,
   untouched,
@@ -94,24 +94,32 @@ function spotFor(context: UndoContext, cut: Cut): Spot | null {
   return fits(seq, cut.kind) ? { seq, index: seq.length } : null
 }
 
-/** The ids and values of `length` units from `index`, without making anything of those before them. */
-function unitsAt(seq: Sequence, index: number, length: number): { client: number; clock: number; value: unknown }[] {
+/**
+ * The ids and values of what this document has put into `seq` since its clock stood at `from`, in order. Read off the
+ * last of its own writing, as going along `seq` to the place takes the length of all before it. Asked in the
+ * transaction that wrote them, before any is joined to what was there.
+ */
+function putSince(seq: Sequence, from: number): { client: number; clock: number; value: unknown }[] {
+  const doc = seq.doc as Y.Doc
+  const written = doc.store.clients.get(doc.clientID) ?? []
   const found: { client: number; clock: number; value: unknown }[] = []
-  let before = 0
-  for (const { client, clock, value } of stretches(seq, live)) {
-    for (let i = Math.max(0, index - before); i < value.length && found.length < length; i++) {
-      found.push({ client, clock: clock + i, value: value[i] })
+  for (let i = written.length - 1; i >= 0 && written[i].id.clock + written[i].length > from; i--) {
+    const item = written[i]
+    // What an embed or a block holds is written with it, into itself.
+    if (!(item instanceof Y.Item) || item.parent !== seq || !item.countable) continue
+    const value = stretchOf(item)
+    for (let at = item.length - 1; at >= 0; at--) {
+      found.push({ client: item.id.client, clock: item.id.clock + at, value: value[at] })
     }
-    if (found.length === length) break
-    before += value.length
   }
-  return found
+  return found.reverse()
 }
 
 function insertUnits(context: UndoContext, { seq, index }: Spot, items: Item[]): void {
+  const from = Y.getState(context.doc.store, context.doc.clientID)
   if (seq instanceof Y.Text) insertText(seq, index, items)
   else seq.insert(index, items.map((item) => build(item.value as Snap)))
-  const fresh = unitsAt(seq, index, items.length)
+  const fresh = putSince(seq, from)
   items.forEach((item, i) => {
     context.restored(item.id, [fresh[i].client, fresh[i].clock])
     if (typeof item.value !== "string") linkCopies(item.value, fresh[i].value, context.restored)
