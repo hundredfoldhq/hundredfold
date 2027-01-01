@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { NOTE_CLOSE, NOTE_FRAME, NOTE_MAX_UPDATE_BYTES, noteFrame } from "@hundredfold/gateway-events"
 import { sweepHeartbeat, type HeartbeatSocket } from "../../../gateway/ws-heartbeat.js"
 import type { StartHelper } from "../helper-host.js"
+import { GUARD } from "../live-guard.js"
 import type { LiveNotes } from "../live-types.js"
 import type { Faults } from "./in-process.js"
 import type { NoteSockets } from "../socket.js"
@@ -370,7 +371,7 @@ describe("an update that is not taken", () => {
     const other = await w.make(w.op)
     const page = await w.open(w.eve, mine)
     const bystander = await w.open(w.op, other)
-    faults.takes = (message) => (message.kind === "apply" && message.note === mine ? 11_000 : undefined)
+    faults.takes = (message) => (message.kind === "apply" && message.note === mine ? GUARD.budgetMs + 1_000 : undefined)
     type(page, "costly")
     expect(await page.closed).toBe(NOTE_CLOSE.spent)
     type(bystander, "still-typing")
