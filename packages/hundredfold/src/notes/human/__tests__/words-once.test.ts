@@ -328,6 +328,26 @@ describe("words somebody takes elsewhere after another has replaced them", () =>
   })
 })
 
+describe("a letter typed beside words another person has moved, and erased again", () => {
+  it.each([
+    ["one letter", ["A"], [0], ["one: one ", "two: two"]],
+    ["each of two", ["B", "A"], [0, 0], ["one: one ", "two: two"]],
+    ["one of two", ["B", "A"], [1], ["one: one ", "two: Atwo"]],
+  ] as const)("is gone from the note: %s", async (_, typed, erased, left) => {
+    const { note, ann, ben } = await open()
+    await sendAll(note, ann, [...ann.make(split("two", 0, "tail")), ...ann.make(join("tail", "two"))])
+    // Ben has seen nothing of that, not even where his letters have gone since.
+    for (const letter of typed) await sendAll(note, ben, ben.make(type("two", 0, letter)))
+    const made = erased.flatMap((at) => ben.make(erase("two", at)))
+    await sendAll(note, ben, made)
+    expect(await said(note)).toEqual(left)
+    await resend(note, ben, made)
+    expect(await said(note)).toEqual(left)
+    expect([offered(note, ANN), offered(note, BEN)]).toEqual([[], []])
+    note.release()
+  })
+})
+
 describe("words reported as put nowhere", () => {
   /** Ben removes the second paragraph, in which Ann has typed what he has not seen. */
   async function reported(): Promise<Two> {
@@ -536,6 +556,16 @@ describe("random rounds of two people", () => {
     async (mode, seed) => {
       const { twice, listed, lost } = faultsOf(await playRound(db, mode, seed, 60, { rich: true }))
       expect({ twice, listed, lost }).toEqual({ twice: [], listed: [], lost: [] })
+    },
+  )
+
+  // Nothing ties what an undo brings back to what it was, so the gateway has it for a new word. Known, and not to grow.
+  it.each<[Mode, number, number]>([["types", 40867, 20], ["types", 30539, 32], ["turns", 50364, 32]])(
+    "leave no more than one word twice where its erasure was undone while its paragraph changed kind: %s, %i",
+    async (mode, seed, steps) => {
+      const { twice, byPages, listed, lost } = faultsOf(await playRound(db, mode, seed, steps, { rich: true }))
+      expect({ listed, lost }).toEqual({ listed: [], lost: [] })
+      expect([...twice, ...byPages].length).toBeLessThanOrEqual(1)
     },
   )
 
