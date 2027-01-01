@@ -161,10 +161,19 @@ shows it, as when somebody undoes after another has split, joined or moved the s
 **A word is in the note once** through anything the gateway does. A page that splits, joins or turns a block takes its
 characters out and writes them again. The two halves are put together from what the update itself names as deleted and the order
 kept of the text, the end of one against the end of the other, and only characters that can be read on both sides and are
-equal are taken for the same. What the note has already is not written again, and a copy the gateway wrote goes once its
-typist's own is in the note. What the action took out is erased from its other copies only if what it wrote can be seen; that
-is settled when it comes, and a page that has seen the action and names it again in its answer to a sync erases nothing more.
-In the note is what somebody looking at it can see, not what only hangs in a block that nothing lists or a cell of no row.
+equal are taken for the same. What the note has already is not written again, unless it can be seen where it was typed.
+
+The gateway takes a word out of the note for one of two reasons. It is the other copy of a word: then it goes only if the first
+can be seen in the note once all else is written, and is the same there. Or somebody erased it without having seen where it had
+gone. An action says that by itself, and a letter erased so is an erasure like any other. A page's answer to a sync names all
+that was ever deleted, so there it counts only where nothing the page had heard of explains it, and the letter is offered to
+whoever typed it, unless the same answer brings its words again. A page that connects again with nothing of its own changes
+nothing, whenever it last heard of the note, and neither does one that sends again what the note has. At the end each word that
+came or was taken out unseen is in the note, about to be written, or offered.
+
+In the note is what somebody looking at it can see, not what only hangs in a block that nothing
+lists or a cell of no row. A late word may still be put beside its neighbours in a block that nothing lists for the moment, as
+while its parent changes kind, but not because the gateway paired something with it.
 Whatever cannot be told for certain is written or
 reported: a word may then show twice, and none is left out for a likeness. A page that says falsely what it moved can do
 no more than it could by editing. What is looked up for this is counted, and past a limit every late word is a new one.
@@ -200,8 +209,9 @@ update's, and is theirs only while it is no older than their `since`. Where an a
 characters, as a split or a join that was already on its way does before writing them again, they leave the row with that
 update, and the row goes once none is left. So do those the note has again, whoever brought them back: by a move, an undo or
 a restored version. `units` are the ids of the characters in `text`, by which this is told, after a restart too. They are
-never sent to a page or given by a route, and a row without them is valid and stays until it is dismissed. An open page is not
-told of any of this. They go when the note is purged.
+never sent to a page or given by a route. A row may list none, where it is not known which characters they are, and then it
+stays until it is dismissed. An open page is not told of any of this. They go when the note is purged. No release has had
+the table without this column: a database that an unreleased build made so is not opened.
 
 **`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
 a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would

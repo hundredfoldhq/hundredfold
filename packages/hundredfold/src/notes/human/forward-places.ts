@@ -31,6 +31,8 @@ export interface Move {
   to: UnitId
   /** An undo, a restore or a repair copied it: it brought back what was gone. */
   back: boolean
+  /** No record had it by itself: it was put together from what an action took out and wrote, or from late words. */
+  found?: boolean
 }
 
 /** Whether what the record copied it brought back. A repair is nobody's. */
@@ -161,6 +163,8 @@ function* along(item: Y.Item, id: UnitId, step: -1 | 1): Generator<UnitId> {
 interface Search {
   side: Spot["side"]
   seen: Set<string>
+  /** A link was followed that no record had by itself: nothing is put where nobody can see it for such a link. */
+  found?: boolean
 }
 
 /** A stretch of typing as it is kept with the order of the text that has gone. */
@@ -200,6 +204,9 @@ export class Places {
   readonly nowhere = new Set<Sequenced>()
   /** Originals that a planned write takes out of the text they are in. */
   private readonly leaving = new Set<string>()
+
+  /** Where words go is asked only of what the records say was copied, not of what was found to be the same. */
+  writtenOnly = false
 
   /** What the sender is known to have had as they typed. */
   seen: Seen = () => false
@@ -264,6 +271,12 @@ export class Places {
     return item && this.onShow(item.parent as Y.Text) ? item : null
   }
 
+  /** What stands there, as it is compared, if it can be seen. */
+  charAt(id: UnitId): string | undefined {
+    const item = this.shown(id)
+    return item ? charIn(item.content, id[1] - item.id.clock) : undefined
+  }
+
   /** A format mark in a text of the note: it takes no room, and nothing is copied from it. */
   private mark(id: UnitId): boolean {
     return itemAt(this.doc, id)?.content instanceof Y.ContentFormat
@@ -311,8 +324,8 @@ export class Places {
     return !!itemAt(this.doc, id) && !this.shown(id)
   }
 
-  private addLink([client, clock, toClient, toClock, length]: Copy, back = false): void {
-    const move: Move = { from: [client, clock], length, to: [toClient, toClock], back }
+  private addLink([client, clock, toClient, toClock, length]: Copy, back = false, found = false): void {
+    const move: Move = { from: [client, clock], length, to: [toClient, toClock], back, found }
     this.moves.push(move)
     this.links!.add(move.from, length, move)
     this.sources!.add(move.to, length, move)
@@ -325,7 +338,7 @@ export class Places {
     const all = this.records()
     for (const one of all) for (const copy of one.record.copies) this.addLink(copy, bringsBack(one))
     for (const one of all) for (const copy of one.record.carried ?? []) this.addLink(copy, bringsBack(one))
-    for (const { record } of all) for (const copy of sameBy(record)) this.addLink(copy)
+    for (const { record } of all) for (const copy of sameBy(record)) this.addLink(copy, false, true)
   }
 
   /** The characters the gateway wrote for late words. */
@@ -340,7 +353,7 @@ export class Places {
   /** From now on these are known to be the same characters. */
   link(copies: readonly Copy[]): void {
     this.indexLinks()
-    for (const copy of copies) this.addLink(copy)
+    for (const copy of copies) this.addLink(copy, false, true)
   }
 
   /** What each action took out to write it elsewhere, by the records: its deletion has been answered. */
@@ -432,7 +445,9 @@ export class Places {
 
   movesOf(id: UnitId): Move[] {
     this.indexLinks()
-    return this.links!.find(id).map(({ value: { to, ...move }, offset }) => ({ ...move, to: [to[0], to[1] + offset] }))
+    return this.links!.find(id)
+      .filter(({ value: { found } }) => !(found && this.writtenOnly))
+      .map(({ value: { to, ...move }, offset }) => ({ ...move, to: [to[0], to[1] + offset] }))
   }
 
   copiesOf(id: UnitId): UnitId[] {
@@ -553,23 +568,23 @@ export class Places {
     yield* ids.from(id, step)
   }
 
-  /** Where `id` itself stands, seen or not. */
-  private own(id: UnitId, side: Spot["side"]): Spot | null {
+  /** Where `id` itself stands, seen or not, or if a link was `found` to it, where it can be seen. */
+  private own(id: UnitId, { side, found }: Pick<Search, "side" | "found">): Spot | null {
     const stand = isPlanned(id) ? this.planned.get(unitKey(id)) : undefined
     if (stand) return { text: stand.text, id, side }
     const item = itemAt(this.doc, id)
-    return item && this.onShow(item.parent as Y.Text) ? { text: item.parent as Y.Text, id, side } : null
+    return item && (!found || this.onShow(item.parent as Y.Text)) ? { text: item.parent as Y.Text, id, side } : null
   }
 
   /** A copy in a text that has gone since has its neighbours there to go by. */
-  private aroundGone(copy: UnitId, { side, seen }: Search): Spot | null {
-    return this.near(copy, side, seen) ?? this.near(copy, side === "after" ? "before" : "after", seen)
+  private aroundGone(copy: UnitId, search: Search): Spot | null {
+    return this.nearBy(copy, search) ?? this.nearBy(copy, { ...search, side: search.side === "after" ? "before" : "after" })
   }
 
   /** Where a character that is, or was, `id` can be seen, or where a copy of it stands. */
   private spotOf(id: UnitId, search: Search, exact: boolean, copied = false): Spot | null {
-    const here = this.own(id, search.side)
-    if (isPlanned(id) || this.inView(id)) return here
+    const here = this.own(id, search)
+    if (here && (isPlanned(id) || this.shown(id))) return here
     const through = this.throughCopies(id, search, exact)
     if (through && !through.approximate) return through
     // A copy that was erased since still says where it stood.
@@ -585,13 +600,14 @@ export class Places {
   /** The spot of a copy of `id`: an exact one, or else the first found by looking around. */
   private throughCopies(id: UnitId, search: Search, exact: boolean): Spot | null {
     let around: Spot | null = null
-    for (const copy of this.copiesOf(id)) {
+    for (const { to: copy, found } of this.movesOf(id)) {
       const key = unitKey(copy)
       if (search.seen.has(key)) continue
       search.seen.add(key)
-      const spot = this.spotOf(copy, search, exact || !!around, true)
+      const onward = found ? { ...search, found } : search
+      const spot = this.spotOf(copy, onward, exact || !!around, true)
       if (spot && !spot.approximate) return spot
-      around ??= this.roundabout(spot, copy, search, exact || !!around)
+      around ??= this.roundabout(spot, copy, onward, exact || !!around)
     }
     return around
   }
@@ -627,15 +643,19 @@ export class Places {
   }
 
   /** The nearest spot from `id` towards the side it is wanted on: one that is exact, if there is any. */
-  near(id: UnitId, side: Spot["side"], seen = new Set<string>()): Spot | null {
+  near(id: UnitId, side: Spot["side"]): Spot | null {
+    return this.nearBy(id, { side, seen: new Set() })
+  }
+
+  private nearBy(id: UnitId, search: Search): Spot | null {
     let around: Spot | null = null
-    for (const one of this.from(id, side === "after" ? -1 : 1)) {
+    for (const one of this.from(id, search.side === "after" ? -1 : 1)) {
       if (this.noGuide(one)) continue
-      const spot = this.spotOf(one, { side, seen }, !!around)
+      const spot = this.spotOf(one, search, !!around)
       if (spot && !spot.approximate) return around ? this.further(spot, around) : spot
       around ??= spot
     }
-    return around ?? this.own(id, side)
+    return around ?? this.own(id, search)
   }
 
   /** What of `id`'s has been taken elsewhere, looking left past what was only erased. */
@@ -654,7 +674,7 @@ export class Places {
   }
 
   /** For a text with nothing in it to go by: the one in the block that a change of kind put in its place. */
-  successor(gone: Sequenced): Spot | null {
+  successor(gone: Sequenced, found = false): Spot | null {
     const renames = new Map(this.records().flatMap(({ record }) => record.replaced))
     const seen = new Set<string>()
     let block = gone.block
@@ -664,20 +684,20 @@ export class Places {
     }
     if (!seen.size || gone.path.length !== 1) return null
     const text = blocksOf(this.doc).get(block)?.get(gone.path[0])
-    return text instanceof Y.Text && this.onShow(text) ? { text, side: "after" } : null
+    return text instanceof Y.Text && (!found || this.onShow(text)) ? { text, side: "after" } : null
   }
 
   /** The same for a text whose words all went elsewhere first and were erased there: of the text they were in last. */
-  successorOfCopies(gone: Sequenced, seen = new Set<Sequenced>()): Spot | null {
+  successorOfCopies(gone: Sequenced, seen = new Set<Sequenced>(), found = false): Spot | null {
     if (seen.has(gone)) return null
     seen.add(gone)
-    const here = this.successor(gone)
+    const here = this.successor(gone, found)
     if (here) return here
     for (const id of gone.ids.all()) {
       this.look()
       for (const copy of this.copiesOf(id)) {
         const next = this.goneHolding(copy)
-        const spot = next && this.successorOfCopies(next, seen)
+        const spot = next && this.successorOfCopies(next, seen, true)
         if (spot) return spot
       }
     }
