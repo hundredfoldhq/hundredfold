@@ -67,6 +67,9 @@ function fillers(world: World, route: string, everyChat: boolean, reading = fals
       : before === "sessions" ? (at === 3 ? chats : [marked.read])
       : before === "chats" ? [marked.memberChat, marked.sharedMemberChat]
       : before === "work-items" ? [ids.todo, ids.delegationTodo, ...(reading ? [ids.belowTodo] : [])]
+      // What is taken on is a Todo or a job that is there, so that whoever is refused is refused something.
+      : before === "instruction-authors" ? ["todo", "cron"]
+      : route.startsWith("/api/instruction-authors/") ? (before === "todo" ? [ids.todo] : [ids.todo, ids.cron])
       : before === "files" && route.startsWith("/api/sessions/") ? ["read", "raw", "probe"]
       : before === "files" && route.startsWith("/api/human-notes/") ? [ids.noteFile]
       : before === "human-notes" ? [ids.note]

@@ -97,6 +97,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/cron /api/cron/: /api/cron/:/trigger /api/cron/series /api/hooks /api/hooks/:/enabled /api/hooks/runs/:
     /api/board-walk /api/board-walk/ticks /api/board-walk/turn/: /api/auto-dispatch /api/auto-dispatch/usage
     /api/internal/held/tools-served /api/internal/hook`),
+  ...list("nothing", "taking a text on, which shows the operator the words of jobs, hooks and Todos, and no word of a note or a chat", `
+    /api/instruction-authors /api/instruction-authors/todo/: /api/instruction-authors/:/:/own`),
   ...list("nothing", "the calendar, which holds Todos, busy time and its runs' records", `
     /api/calendar /api/calendar/blocks /api/calendar/blocks/: /api/calendar/bring-over /api/calendar/busy /api/calendar/busy/:
     /api/calendar/changes /api/calendar/changes/:/undo /api/calendar/changes/seen /api/calendar/config
