@@ -303,16 +303,20 @@ class Link implements NoteLink {
     if (this.document !== undefined && this.document !== document) return this.end('replaced')
     this.document = document
     this.socket!.send(this.syncFrame((to) => syncProtocol.writeSyncStep1(to, this.options.doc)))
+    if (!edit && this.state.edit !== false) this.finishWriting()
     this.update({ you, edit })
+  }
+
+  /** Before this page's writing stops counting, what is still being composed is written and kept. */
+  private finishWriting(): void {
+    this.options.onEnding?.()
+    this.settle()
   }
 
   /** What was typed just now goes first: the gateway refuses it if it must, and says so. */
   private access(edit: boolean): void {
     const was = this.state.edit
-    if (!edit) {
-      this.options.onEnding?.()
-      this.settle()
-    }
+    if (!edit) this.finishWriting()
     this.update({ edit })
     // What was written while it could only read was never sent, and what is typed next builds on it. A new connection
     // brings the gateway up to date first.
