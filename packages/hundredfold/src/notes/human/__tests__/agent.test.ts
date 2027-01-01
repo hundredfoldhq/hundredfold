@@ -32,7 +32,8 @@ beforeAll(async () => {
   })
   const note = await import("../../../mcp/note-tools.js")
   const knowledge = await import("../../../mcp/knowledge-tools.js")
-  tools = [...note.buildNoteTools(), ...knowledge.buildKnowledgeTools()]
+  const files = await import("../../../mcp/file-tools.js")
+  tools = [...note.buildNoteTools(), ...knowledge.buildKnowledgeTools(), ...files.buildFileTools()]
 }, 120_000)
 
 afterAll(async () => {
@@ -380,5 +381,43 @@ describe("finding people's notes", () => {
 
     expect((await call(owner, "list_notes", { query: `people: "*` })).notes).toEqual([])
     expect((await call(owner, "search_knowledge", { query: "people: ( -" })).results).toEqual([])
+  })
+})
+
+describe("a file that an agent reads", () => {
+  /** A file a chat publishes, by the managed path another reads it at. */
+  async function fileOf(sessionId: string, name: string): Promise<string> {
+    const local = path.join(process.env.HUNDREDFOLD_HOME!, "tmp", name)
+    fs.mkdirSync(path.dirname(local), { recursive: true })
+    fs.writeFileSync(local, `words of ${name}`)
+    const published = await call(sessionId, "publish_attachment", { path: local })
+    expect(published).not.toHaveProperty("refused")
+    const { getFile } = await import("../../../sessions/file-registry.js")
+    const stored = w.h.db.prepare("SELECT id FROM files WHERE filename = ?").pluck().get(name) as string
+    return path.relative(process.env.HUNDREDFOLD_HOME!, getFile(stored)!.path!)
+  }
+
+  it("says so where the chat it is from has read a note, or a private board, and not from an open chat", async () => {
+    const id = await operatorNote("Filed", "kept words")
+    const read1 = await chat("for the operator")
+    await read(read1, id)
+    const marked = await fileOf(read1, "from-note.txt")
+    const onBoard = await chat("for the operator")
+    const { recordMarks } = await import("../../../calendar/privacy/marks.js")
+    recordMarks(w.h.db, onBoard, ["olive-desk"])
+    const boarded = await fileOf(onBoard, "from-board.txt")
+    const open = await fileOf(await chat("for the operator"), "from-open.txt")
+
+    const reader = await chat("for the operator")
+    const fromNote = await call(reader, "read_file", { path: marked })
+    expect(fromNote.privateNotice).toContain("PRIVATE NOTE")
+    expect(fromNote.content).toBe("words of from-note.txt")
+    expect((await call(await chat("for the operator"), "read_file", { path: boarded })).privateNotice).toContain('PRIVATE BOARD "olive-desk"')
+    expect(await call(await chat("for the operator"), "read_file", { path: open })).not.toHaveProperty("privateNotice")
+
+    // A chat that may not read it is told nothing of what it carries: the answer is that of a file that is not there.
+    const shut = await call(await chat("for nobody"), "read_file", { path: marked })
+    expect(shut.refused).toContain("(404)")
+    expect(shut.refused).not.toContain("PRIVATE")
   })
 })
