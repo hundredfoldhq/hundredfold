@@ -17,7 +17,7 @@ async function openChat(browser: Browser): Promise<{ page: Page; chat: string }>
   })
   await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
   const page = await context.newPage()
-  await page.goto('/', { waitUntil: 'networkidle' })
+  // One navigation only, on a fresh context: nothing of the app is cached or warmed up when the test starts.
   const [chat] = await seededSessionIds(page)
   await page.goto(`/?session=${chat}`, { waitUntil: 'networkidle' })
   await expect(page.locator(`[data-chat-pane-session="${chat}"]`)).toBeVisible()
@@ -25,12 +25,11 @@ async function openChat(browser: Browser): Promise<{ page: Page; chat: string }>
 }
 
 test('letters typed straight after Ctrl+K all land in the palette, none in the field that had the focus', async ({ browser }) => {
-  const { page, chat } = await openChat(browser)
-  const composer = page.locator(`[data-chat-pane-session="${chat}"] textarea`)
-  // The gap is on the first opening of a page, before the dialog's code has been asked for, so each round starts over.
+  // The gap is on a page's first opening, before the dialog's code has been asked for, so every round is a new page.
   for (let round = 0; round < 4; round++) {
-    await page.reload({ waitUntil: 'networkidle' })
-    await composer.click()
+    const { page, chat } = await openChat(browser)
+    const composer = page.locator(`[data-chat-pane-session="${chat}"] textarea`)
+    await composer.focus()
 
     await page.keyboard.press('ControlOrMeta+k')
     await page.keyboard.type('the quick brown fox')
@@ -39,9 +38,9 @@ test('letters typed straight after Ctrl+K all land in the palette, none in the f
     await expect(field).toBeFocused()
     await expect(field).toHaveValue('the quick brown fox')
     await expect(composer).toHaveValue('')
+    await page.screenshot({ path: artifactPath('keyboard-palette-typed-ahead.png') })
+    await page.context().close()
   }
-  await page.screenshot({ path: artifactPath('keyboard-palette-typed-ahead.png') })
-  await page.context().close()
 })
 
 for (const entry of ['Rename', 'Pin tab', 'Close tab']) {
