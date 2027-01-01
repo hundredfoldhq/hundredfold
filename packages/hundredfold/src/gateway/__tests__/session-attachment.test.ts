@@ -174,6 +174,7 @@ describe("handleSessionAttachment (multipart audio clips)", () => {
         "sess-att",
         fakeContext(events),
         seesAll,
+        { kind: "operator" },
       );
 
       expect(out.status).toBe(201);
@@ -200,6 +201,7 @@ describe("handleSessionAttachment (multipart audio clips)", () => {
       "sess-att",
       fakeContext([]),
       seesAll,
+      { kind: "operator" },
     );
     expect(out.status).toBe(201);
     const payload = JSON.parse(out.body!);
