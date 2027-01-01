@@ -15,10 +15,10 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
-import { countSave, heldRead, keepRead, noteSaves, saveOf, type HeldRead } from "./agent-reads.js"
+import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
-  agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentRead, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
+  agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentRead, type AgentStarted, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
 } from "./live.js"
 import { addNote, dropNewNote, listedNotes } from "./note-rows.js"
 
@@ -26,6 +26,12 @@ import { addNote, dropNewNote, listedNotes } from "./note-rows.js"
 export const PEOPLE_HINT = `People's own notes are left out. Start the query with "people:" to list the ones you may read.`
 /** The folder `create_note` is given to make a person's note, and what a query for them starts with. */
 export const PEOPLE = "people:"
+/**
+ * Whether the folder was meant as people's. One that only nearly says so is refused: taken as a folder's name it would put
+ * what was meant for one person in a file every agent reads.
+ */
+export const meansPeople = (folder: unknown): boolean => typeof folder === "string" && /^\s*people:/i.test(folder)
+const ONLY_PEOPLE = `To make a person's note the folder is "${PEOPLE}" and nothing more. Nothing was made.`
 
 const NOBODY = "This chat acts for nobody, so it cannot make a person's note. Every owner and agent can read an agent note."
 const TITLE_MAX = 240
@@ -106,17 +112,19 @@ interface Given {
   /** What else the reply says. */
   extra?: object
   status?: number
+  /** The save this answers, where it answers one (agent-reads.ts). */
+  save?: string
 }
 
 /**
  * Answers with the note as `read` says it is. In one turn: access is asked once more, the chat is marked, and the record its
  * next save is compared with is kept. A mark that cannot be written leaves nothing said.
  */
-function give(res: ServerResponse, at: AgentNotes, noteId: string, { read, extra = {}, status = 200 }: Given): void {
+function give(res: ServerResponse, at: AgentNotes, noteId: string, { read, extra = {}, status = 200, save }: Given): void {
   if (accessTo(at, noteId).access === "none") return missing(res, pathOf(noteId))
   at.db.transaction(() => {
     recordNoteMarks(at.db, at.sessionId, [noteId])
-    keepRead(at.db, noteId, read)
+    keepRead(at.db, noteId, { sessionId: at.sessionId, read, save })
   }).immediate()
   const row = at.db.prepare("SELECT updated_at AS updatedAt, locked FROM human_notes WHERE id = ?").get(noteId) as
     { updatedAt: string; locked: number }
@@ -127,13 +135,14 @@ function give(res: ServerResponse, at: AgentNotes, noteId: string, { read, extra
   json(res, { ...noteNotice(), note, ...extra }, status)
 }
 
-export async function readForAgent(res: ServerResponse, at: AgentNotes, path: string): Promise<void> {
+/** Answers with the note as it is now: to a chat that reads it, or, with `save`, to one whose save is already made. */
+export async function readForAgent(res: ServerResponse, at: AgentNotes, path: string, save?: string): Promise<void> {
   const noteId = ADDRESS.exec(path)?.[1] ?? ""
   const may = (): boolean => accessTo(at, noteId).access !== "none"
   if (!may()) return missing(res, path)
   const read = await holding(at, noteId, (note) => note.read(author(at), agentReadOfNote(noteId), may))
   if ("refused" in read) return refused(res, path, read.refused)
-  give(res, at, noteId, { read: read.result })
+  give(res, at, noteId, { read: read.result, save })
 }
 
 /* ── Finding ────────────────────────────────────────────────────────────────── */
@@ -222,7 +231,7 @@ function titled(res: ServerResponse, value: string): string | undefined {
 const mayEdit = (at: AgentNotes, noteId: string) => (): boolean => accessTo(at, noteId).access === "edit"
 
 /** Writes a new note's document. What came of it, or why it was refused. */
-const start = (at: AgentNotes, noteId: string, title: string, markdown: string): Promise<AgentWrote | Refusal> =>
+const start = (at: AgentNotes, noteId: string, title: string, markdown: string): Promise<AgentStarted | Refusal> =>
   holding(at, noteId, async (note) => {
     const by = author(at)
     const written = await note.write(by, agentStartOfNote(noteId, title, markdown), mayEdit(at, noteId), "made")
@@ -232,7 +241,10 @@ const start = (at: AgentNotes, noteId: string, title: string, markdown: string):
     return written.result!
   })
 
-export async function createForAgent(res: ServerResponse, at: AgentNotes, given: { title: string; body: string }): Promise<void> {
+export async function createForAgent(
+  res: ServerResponse, at: AgentNotes, given: { title: string; body: string; folder: string },
+): Promise<void> {
+  if (given.folder.trim() !== PEOPLE) return json(res, { error: ONLY_PEOPLE }, 400)
   const person = chatActsFor(at.db, at.sessionId)
   if (!person) return json(res, { error: NOBODY }, 403)
   const title = titled(res, given.title)
@@ -281,13 +293,18 @@ function withinLimit(res: ServerResponse, at: AgentNotes, noteId: string): boole
   return false
 }
 
-type Save = AgentUpdate & { noteId: string; read: HeldRead }
+type Save = AgentUpdate & {
+  noteId: string
+  read: HeldRead
+  /** The title the chat was given with that text, which a new one is compared with. */
+  titleWas: string
+}
 
 /** Writes the save into the note. Nothing has been changed where it answers with a refusal. */
-const save = (at: AgentNotes, { noteId, read, title, body, append }: Save): Promise<AgentWrote | Refusal> =>
+const save = (at: AgentNotes, { noteId, read, title, titleWas, body, append }: Save): Promise<AgentWrote | Refusal> =>
   holding(at, noteId, async (note) => {
     const by = author(at)
-    const written = await note.write(by, agentSaveOfNote({ noteId, read, title, body, append }), mayEdit(at, noteId))
+    const written = await note.write(by, agentSaveOfNote({ noteId, read, title, titleWas, body, append }), mayEdit(at, noteId))
     if ("refused" in written) return written.refused
     // A list is read again as soon as this answers, so the row has the title by then.
     if (title !== undefined) await note.recordFiles(by)
@@ -301,44 +318,50 @@ function notSaved(res: ServerResponse, at: AgentNotes, noteId: string, why: Refu
   if (mayChange(res, at, noteId, path)) json(res, { error: READ_ONLY.other }, 403)
 }
 
-/** A save that may be made: by a chat that may change the note, of a title that is one, against a text still held. */
+const RENAMED = "Somebody has renamed this note since you read it: read it again. Nothing was changed."
+
+/** The title the save changes it to, or undefined for none. One sent back as it was given is no change. */
+function newTitle(res: ServerResponse, sent: string | undefined, titleWas: string): { title?: string } | undefined {
+  if (sent === undefined || sent === titleWas || sent === titleWas.trim()) return {}
+  const title = titled(res, sent)
+  return title === undefined ? undefined : { title }
+}
+
+/**
+ * A save that may be made: by a chat that may change the note, against a text still held, of a new title that is one. A
+ * title sent back as it was given changes nothing, so that it cannot undo a rename made since.
+ */
 function toSave(res: ServerResponse, at: AgentNotes, asked: AgentUpdate): Save | undefined {
   const noteId = ADDRESS.exec(asked.path)?.[1] ?? ""
   if (!mayChange(res, at, noteId, asked.path)) return undefined
-  const title = asked.title === undefined ? undefined : titled(res, asked.title)
-  if (asked.title !== undefined && title === undefined) return undefined
   const read = recordOf(res, at, noteId, asked.expectedRevision)
-  return read && { ...asked, title, noteId, read }
+  if (!read) return undefined
+  const titleWas = read.given?.[at.sessionId] ?? read.title
+  const changed = newTitle(res, asked.title, titleWas)
+  return changed && { ...asked, title: changed.title, titleWas, noteId, read }
 }
 
-/** Takes a save off its record, so that it may be sent again. */
-function notMade(at: AgentNotes, { noteId, expectedRevision }: Save, sent: string): void {
-  const saved = heldRead(at.db, noteId, expectedRevision)?.saved ?? []
-  noteSaves(at.db, noteId, expectedRevision, saved.filter((one) => one !== sent))
+const wasMade = (wrote: AgentWrote | Refusal): wrote is Extract<AgentWrote, { read: unknown }> =>
+  typeof wrote !== "string" && "read" in wrote
+
+/** Saves being made now, by note, text and save. The same one sent again meanwhile waits for it, and is answered as it is. */
+const making = new Map<string, Promise<AgentWrote | Refusal>>()
+
+/** Makes the save, and puts it on its record once it is made: one that was not may be sent again. */
+async function make(at: AgentNotes, asked: Save, sent: string): Promise<AgentWrote | Refusal> {
+  const wrote = await save(at, asked)
+  if (wasMade(wrote)) recordSave(at.db, asked.noteId, asked.expectedRevision, { sessionId: at.sessionId, save: sent })
+  return wrote
 }
 
-const wasMade = (wrote: AgentWrote | Refusal | undefined): boolean =>
-  wrote !== undefined && typeof wrote !== "string" && !("line" in wrote)
-
-/** Makes the save, having put it on its record first, so that the same one sent again meanwhile finds it there. */
-async function once(at: AgentNotes, asked: Save, sent: string): Promise<AgentWrote | Refusal> {
-  noteSaves(at.db, asked.noteId, asked.expectedRevision, [...(asked.read.saved ?? []), sent])
-  let wrote: AgentWrote | Refusal | undefined
-  try {
-    wrote = await save(at, asked)
-    return wrote
-  } finally {
-    if (!wasMade(wrote)) notMade(at, asked, sent)
-  }
-}
-
-function saved(res: ServerResponse, at: AgentNotes, noteId: string, wrote: AgentWrote | Refusal): void {
+function saved(res: ServerResponse, at: AgentNotes, noteId: string, wrote: AgentWrote | Refusal, sent: string): void {
   if (typeof wrote === "string") return notSaved(res, at, noteId, wrote)
   if ("line" in wrote) return json(res, { error: wrote.line }, 400)
+  if ("renamed" in wrote) return json(res, { error: RENAMED }, 409)
   tellNoteChanged(at.emit, noteId, "updated")
   const { read, broughtBack, removed } = wrote
   give(res, at, noteId, {
-    read, extra: { ...(broughtBack.length ? { broughtBack } : {}), ...(removed.length ? { removed } : {}) },
+    read, save: sent, extra: { ...(broughtBack.length ? { broughtBack } : {}), ...(removed.length ? { removed } : {}) },
   })
 }
 
@@ -346,9 +369,14 @@ export async function updateForAgent(res: ServerResponse, at: AgentNotes, asked:
   // From here to the write nothing is awaited.
   const ready = toSave(res, at, asked)
   if (!ready) return
-  const sent = saveOf(at.sessionId, [ready.title, ready.body, ready.append])
+  const sent = saveOf(at.sessionId, [asked.title, asked.body, asked.append])
   // Answered with the note as it now is: it is not made a second time.
-  if (ready.read.saved?.includes(sent)) return readForAgent(res, at, ready.path)
+  if (ready.read.saved?.[sent] !== undefined) return readForAgent(res, at, ready.path, sent)
+  const key = JSON.stringify([ready.noteId, ready.expectedRevision, sent])
+  const first = making.get(key)
+  if (first) return saved(res, at, ready.noteId, await first, sent)
   if (!withinLimit(res, at, ready.noteId)) return
-  saved(res, at, ready.noteId, await once(at, ready, sent))
+  const writing = make(at, ready, sent).finally(() => making.delete(key))
+  making.set(key, writing)
+  saved(res, at, ready.noteId, await writing, sent)
 }

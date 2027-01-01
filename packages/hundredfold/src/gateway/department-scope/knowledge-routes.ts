@@ -3,7 +3,7 @@ import path from "node:path";
 import { createNote, listNotes, NOTE_FILE_MAX_BYTES, readNote, searchKnowledge, slugify, updateNote } from "../../notes/store.js";
 import type { NoteStoreResult } from "../../shared/types.js";
 import { agentNotesFor } from "../../notes/human/api.js";
-import { createForAgent, isPeoplePath, listForAgent, PEOPLE, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../../notes/human/agent.js";
+import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../../notes/human/agent.js";
 import { resolveHundredfoldHome } from "../../shared/paths.js";
 import { hasControlBytes } from "../../shared/sanitize.js";
 import { departmentRecord } from "../department-registry.js";
@@ -199,7 +199,7 @@ async function notesCreate(g: GateRequest): Promise<boolean> {
   const body = await noteWriteBody(g, CREATE_CHECKS);
   if (!body) return true;
   const chat = peopleAsker(g);
-  if (chat && body.folder === PEOPLE) return await createForAgent(g.res, chat, { title: body.title!, body: body.body ?? "" }), true;
+  if (chat && meansPeople(body.folder)) return await createForAgent(g.res, chat, { title: body.title!, body: body.body ?? "", folder: body.folder! }), true;
   const own = departmentNotesFolder(g.caller.department);
   const folder = body.folder?.trim() || own;
   if (!inDepartmentKnowledge(g.caller.department, `knowledge/${folder}`, { writable: true })) return forbid(g, `Notes are written only under knowledge/${own}/`);

@@ -13,7 +13,7 @@ import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
 import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
-import { createForAgent, isPeoplePath, listForAgent, PEOPLE, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
+import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -2235,7 +2235,7 @@ export async function handleApiRequest(
       if (body.body !== undefined && typeof body.body !== "string") return badRequest(res, "body must be a string");
       if (body.folder !== undefined && typeof body.folder !== "string") return badRequest(res, "folder must be a string");
       const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
-      if (chat && body.folder === PEOPLE) return await createForAgent(res, chat, { title: body.title, body: body.body ?? "" });
+      if (chat && meansPeople(body.folder)) return await createForAgent(res, chat, { title: body.title, body: body.body ?? "", folder: body.folder as string });
       const result = createNote({
         title: body.title,
         ...(typeof body.body === "string" ? { body: body.body } : {}),

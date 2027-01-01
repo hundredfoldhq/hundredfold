@@ -42,23 +42,28 @@ function retitle(doc: Y.Doc, title: string): void {
  */
 export type AgentRead = NoteRead & { title: string }
 
-const agentRead = (doc: Y.Doc, noteId: string): AgentRead =>
-  ({ ...readNote(doc, filesOf(noteId)), title: String(rootOf(doc)?.get("prop:title") ?? "") })
+const titleIn = (doc: Y.Doc): string => String(rootOf(doc)?.get("prop:title") ?? "")
+
+const agentRead = (doc: Y.Doc, noteId: string): AgentRead => ({ ...readNote(doc, filesOf(noteId)), title: titleIn(doc) })
 
 /** What an agent's save asks for: new text made against what was read, or text to add, or a new title. */
 export interface AgentSave {
   noteId: string
   read: NoteRead
   title?: string
+  /** The title the chat was given, which `title` changes. */
+  titleWas?: string
   body?: string
   append?: string
 }
 
 /** What came of an agent's save or its new note: the note as it then is, or why nothing was made of it. */
-export type AgentWrote = ({ read: AgentRead } & Saved) | { line: string }
+export type AgentStarted = ({ read: AgentRead } & Saved) | { line: string }
+/** As a new note's, or a save refused because somebody has renamed the note since it was read. */
+export type AgentWrote = AgentStarted | { renamed: true }
 
 /** A line of a `canvas` block that cannot be read refuses the whole save, and is found before anything is changed. */
-function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Written<AgentWrote> {
+function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Written<AgentStarted> {
   try {
     const saved = work()
     return { result: { ...saved, read: agentRead(doc, noteId) } }
@@ -70,7 +75,9 @@ function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Writ
 
 const NOTHING_SAVED: Saved = { broughtBack: [], removed: [] }
 
-function agentSave(doc: Y.Doc, { noteId, read, title, body, append }: AgentSave): Written<AgentWrote> {
+function agentSave(doc: Y.Doc, { noteId, read, title, titleWas, body, append }: AgentSave): Written<AgentWrote> {
+  // A new title over one somebody has changed since would lose theirs: asked before anything is written.
+  if (title !== undefined && titleIn(doc) !== titleWas && titleIn(doc) !== title) return { result: { renamed: true } }
   const files = filesOf(noteId)
   return unlessALineIsWrong(doc, noteId, () => {
     const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, body, files)
@@ -80,7 +87,7 @@ function agentSave(doc: Y.Doc, { noteId, read, title, body, append }: AgentSave)
   })
 }
 
-function agentStart(doc: Y.Doc, { noteId, title, markdown }: { noteId: string; title: string; markdown: string }): Written<AgentWrote> {
+function agentStart(doc: Y.Doc, { noteId, title, markdown }: { noteId: string; title: string; markdown: string }): Written<AgentStarted> {
   return unlessALineIsWrong(doc, noteId, () => {
     writeNote(doc, { title, markdown }, filesOf(noteId))
     return NOTHING_SAVED
@@ -123,7 +130,7 @@ export const copyOfNote = (): NamedRead<Uint8Array> => ({ name: "copy" })
 export const markdownOfNote = (noteId: string): NamedRead<string> => ({ name: "markdown", data: noteId })
 export const agentReadOfNote = (noteId: string): NamedRead<AgentRead> => ({ name: "agentRead", data: noteId })
 export const agentSaveOfNote = (save: AgentSave): NamedWrite<AgentWrote> => ({ name: "agentSave", data: save })
-export const agentStartOfNote = (noteId: string, title: string, markdown: string): NamedWrite<AgentWrote> =>
+export const agentStartOfNote = (noteId: string, title: string, markdown: string): NamedWrite<AgentStarted> =>
   ({ name: "agentStart", data: { noteId, title, markdown } })
 export const startOfNote = (noteId: string, title: string): NamedWrite<undefined> => ({ name: "start", data: { noteId, title } })
 export const titleOfNote = (title: string): NamedWrite<undefined> => ({ name: "title", data: title })

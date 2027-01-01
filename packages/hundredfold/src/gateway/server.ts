@@ -126,6 +126,7 @@ import { setDictationConfig } from "../voice/dictation.js";
 import { noticeFileTexts } from "../notes/human/notice.js";
 import { tellNoteChanged } from "../notes/human/events.js";
 import { purgeExpiredNotes } from "../notes/human/purge.js";
+import { sweepReads } from "../notes/human/agent-reads.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import { followSkillSwitches } from "./follow-skill-switches.js";
@@ -1033,6 +1034,7 @@ export async function startGateway(
         tellNoteChanged(emit, id, "purged", had);
       }
       sweepNoteFiles(db, HUNDREDFOLD_HOME);
+      sweepReads(db);
     } catch (error) {
       logger.warn(`Could not clear out people's notes: ${String(error)}`);
     }

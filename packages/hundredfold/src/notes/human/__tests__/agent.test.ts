@@ -19,6 +19,8 @@ let w: AccessWorld
 let helper: typeof import("./in-process.js")
 let tools: HundredfoldMcpTool[]
 let reads = 0
+/** What a test has happen while the helper holds a request, and whether the helper dies of the next save. */
+let atHelper: ((kind: string) => void) | undefined
 
 beforeAll(async () => {
   const world = await import("./access-world.js")
@@ -28,7 +30,10 @@ beforeAll(async () => {
   helper = await import("./in-process.js")
   const events = await import("../events.js")
   w.h.context.humanNotes = helper.testNotes(w.h.db, {
-    sees: (message) => { if (message.kind === "read") reads += 1 },
+    sees: (message) => {
+      if (message.kind === "read") reads += 1
+      atHelper?.(message.kind)
+    },
     changed: (id) => events.tellNoteChanged(w.h.context.emit, id, "updated"),
   })
   const note = await import("../../../mcp/note-tools.js")
@@ -495,18 +500,18 @@ describe("the limits and the edges", () => {
     const of = (revision: string) => ({ revision, markdown: "Words" }) as never
     const count = () => w.h.db.prepare("SELECT COUNT(*) FROM human_note_reads WHERE note_id = ?").pluck().get(id) as number
 
-    for (let n = 0; n <= READS_KEPT_EACH; n++) keepRead(w.h.db, id, of(`r${n}`))
+    for (let n = 0; n <= READS_KEPT_EACH; n++) keepRead(w.h.db, id, { sessionId: "s", read: of(`r${n}`) })
     expect(count()).toBe(READS_KEPT_EACH)
     expect(heldRead(w.h.db, id, "r0")).toBeUndefined()
     expect(heldRead(w.h.db, id, "r1")).toBeDefined()
 
     // A note with far fewer than fifty, so that only its age can drop one.
     const other = await operatorNote("Aged", "Words")
-    keepRead(w.h.db, other, of("old"))
+    keepRead(w.h.db, other, { sessionId: "s", read: of("old") })
     const old = new Date(Date.now() - READS_KEPT_MS - 1000).toISOString()
     w.h.db.prepare("UPDATE human_note_reads SET at = ? WHERE note_id = ? AND revision = 'old'").run(old, other)
     expect(heldRead(w.h.db, other, "old")).toBeUndefined()
-    keepRead(w.h.db, other, of("newest"))
+    keepRead(w.h.db, other, { sessionId: "s", read: of("newest") })
     expect(w.h.db.prepare("SELECT revision FROM human_note_reads WHERE note_id = ?").pluck().all(other)).toEqual(["newest"])
   })
 
@@ -595,5 +600,172 @@ describe("what an agent saves, in the note's history", () => {
     const note = w.h.context.humanNotes!.open(made.path.slice("people/".length, -".md".length))
     expect(note.changes(() => true, FROM_THE_START)).toMatchObject([{ by: "alice", sessionId: owner, kind: "made" }])
     note.release()
+  })
+})
+
+describe("a save that meets something else", () => {
+  const save = (sessionId: string, id: string, revision: string, change: Record<string, unknown>) =>
+    call(sessionId, "update_note", { path: pathOf(id), expectedRevision: revision, ...change })
+  const rename = (id: string, title: string) => type(id, (doc) => {
+    for (const block of doc.getMap<Y.Map<unknown>>("blocks").values()) {
+      if (block.get("sys:flavour") !== "affine:page") continue
+      const held = block.get("prop:title") as Y.Text
+      doc.transact(() => { held.delete(0, held.length); held.insert(0, title) })
+    }
+  })
+  /** Takes the line that says this off the page, as somebody at the page does. */
+  const remove = (id: string, words: string) => type(id, (doc) => {
+    const blocks = doc.getMap<Y.Map<unknown>>("blocks")
+    const gone = [...blocks].find(([, block]) => String(block.get("prop:text") ?? "") === words)![0]
+    for (const block of blocks.values()) {
+      const children = block.get("sys:children") as Y.Array<string>
+      const at = children.toArray().indexOf(gone)
+      if (at >= 0) children.delete(at, 1)
+    }
+    blocks.delete(gone)
+  })
+
+  it("leaves a rename made since the read, however many chats were given the text since", async () => {
+    const id = await operatorNote("Plan", "Words")
+    const first = await chat("for the operator")
+    const was = (await read(first, id)).note
+    await rename(id, "Launch plan")
+    expect((await read(await chat("for the operator", "bob"), id)).note.revision).toBe(was.revision)
+
+    const saved = await save(first, id, was.revision, { title: "Plan", body: "Other words" })
+
+    expect(saved.note).toMatchObject({ title: "Launch plan", body: "Other words" })
+  })
+
+  it("refuses a new title over one somebody else has given since, and writes nothing", async () => {
+    const id = await operatorNote("Plan", "Words")
+    const owner = await chat("for the operator")
+    const was = (await read(owner, id)).note
+    await rename(id, "Theirs")
+
+    const refused = await save(owner, id, was.revision, { title: "Mine", body: "Other words" })
+
+    expect(refused.refused).toMatch(/\(409\).*renamed this note/)
+    const now = (await read(owner, id)).note
+    expect(now).toMatchObject({ title: "Theirs", body: "Words" })
+    expect((await save(owner, id, now.revision, { title: "Mine" })).note.title).toBe("Mine")
+  })
+
+  it("answers a save sent again while the first is being made as the first is answered, and records only one that was made", async () => {
+    const id = await operatorNote("Waiting", "Start")
+    const owner = await chat("for the operator")
+    const { revision } = (await read(owner, id)).note
+    const real = w.h.context.humanNotes!
+    let entered!: () => void
+    let fail!: () => void
+    const inside = new Promise<void>((resolve) => { entered = resolve })
+    const held = new Promise<void>((resolve) => { fail = resolve })
+    // The first save is taken into the note and held there, and then comes to nothing.
+    w.h.context.humanNotes = {
+      ...real, open: (noteId: string) => Object.assign(real.open(noteId), {
+        write: async () => { entered(); await held; return { refused: "busy" as const } },
+      }),
+    }
+    try {
+      const first = save(owner, id, revision, { append: "Once" })
+      await inside
+      const again = save(owner, id, revision, { append: "Once" })
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      fail()
+      expect((await first).refused).toContain("HTTP 503")
+      expect((await again).refused).toContain("HTTP 503")
+    } finally {
+      w.h.context.humanNotes = real
+    }
+    expect((await save(owner, id, revision, { append: "Once" })).note.body.match(/Once/g)).toHaveLength(1)
+  })
+
+  it("keeps a chat's saves on record when another chat is given the text, and forgets them when it reads the text again", async () => {
+    const id = await operatorNote("Record", "Start")
+    const first = await chat("for the operator")
+    const second = await chat("for the operator", "bob")
+    const { revision } = (await read(first, id)).note
+    await save(first, id, revision, { append: "Once" })
+    await remove(id, "Once")
+    // The text is what it was, and another chat is given it.
+    expect((await read(second, id)).note.revision).toBe(revision)
+
+    expect((await save(first, id, revision, { append: "Once" })).note.body).not.toContain("Once")
+    expect((await save(first, id, revision, { append: "Once" })).note.body).not.toContain("Once")
+
+    expect((await read(first, id)).note.revision).toBe(revision)
+    expect((await save(first, id, revision, { append: "Once" })).note.body).toContain("Once")
+  })
+
+  it.each([
+    ["a lock", /\(403\): its owner has locked this note/, "UPDATE human_notes SET locked = 1 WHERE id = ?"],
+    ["a stop", /\(403\): you have been stopped in this note/,
+      `INSERT INTO human_note_stops (note_id, employee, "by", at) VALUES (?, 'alice', '@operator', 'now')`],
+    ["a delete", /\(404\): no such note/, "UPDATE human_notes SET deleted_at = 'now' WHERE id = ?"],
+  ])("writes nothing where %s lands while the save is at the helper", async (_what, refusal, change) => {
+    const { markdownOfNote } = await import("../live.js")
+    const id = await operatorNote("Landing", "Stays")
+    const owner = await chat("for the operator")
+    const { revision } = (await read(owner, id)).note
+    let landed = 0
+    atHelper = (kind) => { if (kind === "save" && !landed++) w.h.db.prepare(change).run(id) }
+    try {
+      expect((await save(owner, id, revision, { append: "Written" })).refused).toMatch(refusal)
+    } finally {
+      atHelper = undefined
+    }
+    expect(landed).toBe(1)
+    const note = w.h.context.humanNotes!.open(id)
+    expect(await note.read({ person: "@operator" }, markdownOfNote(id), () => true)).toEqual({ result: "Stays" })
+    note.release()
+  })
+
+  it("says nothing of a note that the chat lost between its save being made and answered", async () => {
+    const id = await operatorNote("Gone", "zqsecret")
+    const owner = await chat("for the operator")
+    const { revision } = (await read(owner, id)).note
+    const emit = w.h.context.emit
+    const heard = (event: string, payload: unknown): void => {
+      if (event === "human-notes:changed") w.h.db.prepare("UPDATE human_notes SET deleted_at = 'now' WHERE id = ?").run(id)
+      ;(emit as (event: string, payload: unknown) => void)(event, payload)
+    }
+    w.h.context.emit = heard as typeof emit
+    try {
+      const answer = await save(owner, id, revision, { append: "More" })
+      expect(answer.refused).toContain("(404): no such note")
+      expect(JSON.stringify(answer)).not.toContain("zqsecret")
+    } finally {
+      w.h.context.emit = emit
+    }
+  })
+
+  it("drops every note's texts past seven days, whether or not anybody reads the note again", async () => {
+    const { sweepReads, READS_KEPT_MS } = await import("../agent-reads.js")
+    const id = await operatorNote("Swept", "Words")
+    await read(await chat("for the operator"), id)
+    const held = () => w.h.db.prepare("SELECT COUNT(*) FROM human_note_reads WHERE note_id = ?").pluck().get(id)
+    sweepReads(w.h.db)
+    expect(held()).toBe(1)
+    w.h.db.prepare("UPDATE human_note_reads SET at = ? WHERE note_id = ?").run(new Date(Date.now() - READS_KEPT_MS - 1000).toISOString(), id)
+    sweepReads(w.h.db)
+    expect(held()).toBe(0)
+  })
+})
+
+describe("the folder for a person's note", () => {
+  const filed = () => fs.readdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "knowledge"), { recursive: true }).map(String)
+    .filter((name) => /people:/i.test(name))
+
+  it("is taken with spaces round it, and refused where it only nearly says so", async () => {
+    const owner = await chat("for the operator")
+    for (const folder of [" people:", "people: "]) {
+      expect((await call(owner, "create_note", { title: "Spaced", folder })).note.path, folder).toMatch(/^people\//)
+    }
+    for (const folder of ["People:", "PEOPLE:", "people:Work", "people:/Work", " people:work"]) {
+      expect((await call(owner, "create_note", { title: "Near", folder })).refused, folder).toMatch(/\(400\).*"people:" and nothing more/)
+    }
+    const closed = await chat("for the operator", "sealer")
+    expect((await call(closed, "create_note", { title: "Near", folder: "People:" })).refused).toContain("(400)")
+    expect(filed()).toEqual([])
   })
 })
