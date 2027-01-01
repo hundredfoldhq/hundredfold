@@ -412,6 +412,7 @@ describe("catch-up — a run the last gateway claimed and never settled", () => 
     await flush();
     expect(run).not.toHaveBeenCalled();
     expect(history("daily")).toEqual([]);
+    expect(warnings()).toContainEqual(expect.stringContaining("the gateway stopped during the run"));
   });
 
   it("marks an action job's claim as one", () => {

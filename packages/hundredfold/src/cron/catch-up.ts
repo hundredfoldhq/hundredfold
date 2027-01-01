@@ -235,7 +235,10 @@ function resolveInFlight(slots: Slots): boolean {
 }
 
 function resolveRun(jobId: string, record: SlotRecord, run: InFlightRun): void {
-  if (run.action) return;
+  if (run.action) {
+    logger.warn(`Cron job "${jobId}": the gateway stopped during the run for ${run.slot}; it is not run again`);
+    return;
+  }
   const sessionKey = cronSessionKey(jobId, run.fireIso);
   const session = findSession!(sessionKey);
   if (session) {
