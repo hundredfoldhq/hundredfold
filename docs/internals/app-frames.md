@@ -1,11 +1,10 @@
-# Custom apps in an installed app: the isolation model
+# Custom apps in a frame: the isolation model
 
 Contributor notes. For how to use this, see [Custom apps: In the Linux and phone apps](../apps.md#in-the-linux-and-phone-apps).
 
-In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. An installed app cannot do
-the same: its dashboard holds the shell's bridge (the paired gateway's requests; on a computer, saving to Downloads and
-starting a gateway; on a phone, native voice and notifications). So there the page runs in a frame, and this is what
-holds it. The Linux, Android, iPhone and iPad apps share all of it but [how the shell is kept out of the frame](#platforms).
+In a tab of its own in a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. In a note it
+never does: there it runs in a frame, in a browser too ([below](#in-a-browser)). An installed app always uses a frame: its dashboard holds the shell's bridge (the paired gateway's requests; on a computer, saving to Downloads and
+starting a gateway; on a phone, native voice and notifications). This is what holds such a frame. The Linux, Android, iPhone and iPad apps share all of it but [how the shell is kept out of the frame](#platforms).
 
 ## What is protected, and what is not
 
@@ -24,7 +23,7 @@ Not protected, by design:
   `host.connectors.send` and the rest act on the whole gateway. They are the agreed app API, the same as in the web UI.
 - **The window staying usable.** A frame shares the window's main thread, so an app that loops hangs the app, and one can
   fill its frame with anything. Turn it off in **Settings > Apps** from a browser.
-- The web UI, which is unchanged.
+- An app in a tab of its own in a browser. Nothing here changes it.
 
 ## The frame
 
@@ -49,6 +48,32 @@ Not protected, by design:
   neither the bridge, Tauri's internals nor an IPC object. If it finds one it says so and is taken down, and the app is
   not run. This is for an update of a web view or of Tauri that changes what a frame is given.
 
+## In a browser
+
+The gateway serves `app-frame.html` from the web build with a policy of its own (`gateway/app-frame-page.ts`,
+`shared/app-frame-policy.ts`). The policy goes with the file, so the page is always served with it.
+
+- The page has no origin of its own and no network, and only the gateway's own pages may frame it. Its policy names the gateway by
+  the address its reader reached it at, behind a proxy too. Under an address that is not plain, nothing may frame it.
+- It runs nothing in a tab of its own, or anywhere it has an origin. It takes orders from the page at the top, once.
+- The frame stands in a **holder** (`seat.ts`): an empty frame of the dashboard's whose policy allows `/app-frame.html` and nothing
+  else. The dashboard's own page has no such policy, because an app in a tab of its own may show other sites.
+- Only the document the dashboard put there is given the app. `page-watch.ts` hides the frame when that page goes, and takes it down
+  if the page is not back in 2 seconds, or has not come at all in 10.
+- The holder is as light or as dark as the dashboard, so what is behind an app shows through it.
+- The web build, the npm package and `pnpm dev` have the page. The service worker leaves it alone.
+
+## In a note
+
+`FramedAppView` takes a `guest` (`guest.ts`) where the frame stands in a note. The app is not told that it does.
+
+- A link to the app's own pages is the guest's: it shows that page where the app is.
+- Another page of the dashboard opens only for somebody who is using the app just then, and another app's page does not open. What is
+  judged is what the address comes to once the router has read it, and that is what is opened.
+- A web link opens in a new tab that is told nothing of this one.
+- A press in the app is told to the guest. It is not raised on the frame, where the note's editor would hear it.
+- When a frame is taken down the guest is told why, and draws what stands in its place.
+
 ## The only way out
 
 The frame gets two `MessagePort`s from the dashboard. One only [says what the person does in the frame](#who-has-the-keyboard).
@@ -65,7 +90,8 @@ and is made for one app id that no message can change. A message names an operat
 | `storage` | keeps a write to this app's own `localStorage` or `sessionStorage` ([below](#storage)) |
 | `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI. Neither carries events about people's notes |
 | `notify` | a notice |
-| `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds |
+| `cannot` | tells the person that an app in a frame cannot save a file, or open a link that is not a web page |
+| `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds. [In a note](#in-a-note) it is judged first |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
 | `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
 
@@ -107,7 +133,8 @@ A frame that takes the focus a third time in ten seconds while something is bein
 With nothing being typed that is the twenty-first time: a touch that turns into a scroll may move the focus a few times and be
 harmless, but an app taking it in a tight loop would freeze the window and keep the first key from ever arriving.
 
-`playwright.app-frame.config.ts` runs this in Chromium, Firefox and WebKit, with no gateway or shell.
+`playwright.app-frame.config.ts` runs this in Chromium, Firefox and WebKit, as in an installed app and as in a browser, with no
+gateway or shell. `e2e/apps/app-frame.spec.ts` tries the page as a real gateway serves it.
 
 ## Storage
 
@@ -166,7 +193,7 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
   IPC key, which it does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.
 - A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android,
-  iPhone and iPad a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
+  iPhone and iPad, and in a browser, a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
 - `alert`, `confirm` and `prompt` are the platform's dialogs, over the whole window. Android's say nothing of who asks, so the
   frame's script has them name the app before any app code runs (`runtime/dialogs.ts`), and keeps the plain ones where that code cannot get at them, and the script runs only in a frame
   the dashboard made. The app still writes the rest, and chooses its name.
