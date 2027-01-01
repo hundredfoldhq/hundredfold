@@ -8,7 +8,8 @@ const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
 
 const person = (id: string, name: string) => ({ who: { id, name, kind: 'person' as const } })
-const agent = { who: { id: 'gardener', name: 'Gardener', kind: 'agent' as const } }
+// As the gateway sends one: its id says it is an agent, and its name is the agent's.
+const agent = { who: { id: 'agent:gardener', name: 'gardener', kind: 'agent' as const } }
 const YOU = person('user:1', 'Kit Reed')
 const ADA = person('user:2', 'Ada Fox')
 const BEN = person('user:3', 'Ben Moss')
@@ -16,9 +17,10 @@ const FIVE = [ADA, BEN, person('user:4', 'Cleo Park'), person('user:5', 'Dev Sha
 
 type Sample = Parameters<typeof standIn>[1]
 
-async function shown(browser: Browser, { sample, viewport, set }: { sample?: Sample; viewport?: typeof PHONE; set?: (gateway: Gateway) => void } = {}) {
+async function shown(browser: Browser, { sample, viewport, set, init }: { sample?: Sample; viewport?: typeof PHONE; set?: (gateway: Gateway) => void; init?: () => void } = {}) {
   const { context, page } = await open(browser, viewport ? { viewport } : {})
   await context.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
+  if (init) await context.addInitScript(init)
   // The gateway's own events, with a way to add one.
   let events: WebSocketRoute | undefined
   await page.routeWebSocket(/\/ws$/, (route) => {
@@ -76,7 +78,7 @@ test('three are shown and the rest counted, each named on focus, and an agent go
   await expect(page.getByRole('dialog', { name: 'Also here' }).getByRole('listitem')).toHaveText([/Dev Shah$/, /Eli Ward$/])
   await page.keyboard.press('Escape')
   here(gateway, [YOU, agent])
-  await expect(list.getByRole('button', { name: 'Gardener (agent)' })).toBeVisible()
+  await expect(list.getByRole('button', { name: 'gardener (agent)' })).toBeVisible()
   here(gateway, [YOU])
   await expect(list).toHaveCount(0)
   await context.close()
@@ -104,11 +106,14 @@ test('the line says who can read the note, lists everybody by keyboard, and adds
   await context.close()
 })
 
-test('a circle names who it is when pointed at', async ({ browser }) => {
-  const { context, page, gateway } = await shown(browser)
+test('a circle names who it is when pointed at, and an agent has the picture it was given', async ({ browser }) => {
+  const { context, page, gateway } = await shown(browser, {
+    init: () => localStorage.setItem('hundredfold-settings', JSON.stringify({ employeeOverrides: { gardener: { emoji: '🌻' } } })),
+  })
   here(gateway, [YOU, agent])
-  await presence(page).getByRole('button', { name: 'Gardener (agent)' }).hover()
-  await expect(named(page)).toHaveText(['Gardener (agent)'])
+  await expect(presence(page).getByRole('button', { name: 'gardener (agent)' })).toHaveText(/🌻/)
+  await presence(page).getByRole('button', { name: 'gardener (agent)' }).hover()
+  await expect(named(page)).toHaveText(['gardener (agent)'])
   await context.close()
 })
 
@@ -230,3 +235,19 @@ for (const [width, viewport] of [['wide', undefined], ['phone', PHONE]] as const
     }
   })
 }
+
+test('a click in the list, with no connection to edit over, is not a click in the note', async ({ browser }) => {
+  const { context, page } = await open(browser, {})
+  const gateway = await standIn(page)
+  gateway.up = false
+  await page.goto(`/notes/people/${ID}`)
+  const note = page.locator(`[data-note-tab="${ID}"]`)
+  await note.locator('[data-note-readers]').click()
+  const list = page.getByRole('dialog', { name: 'Who can read and edit this note' })
+  await list.getByText('can repeat it elsewhere').click()
+  await list.getByRole('listitem').first().click()
+  await page.waitForTimeout(500)
+  await expect(list).toBeVisible()
+  await expect(note.getByText('Getting ready to edit')).toHaveCount(0)
+  await context.close()
+})

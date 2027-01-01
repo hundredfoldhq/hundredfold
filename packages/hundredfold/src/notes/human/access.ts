@@ -501,16 +501,23 @@ type NameOf = (userId: string | undefined) => string;
 
 const asYou = (is: boolean) => (is ? { you: true as const } : {});
 
-/** Whose note it is, and who else has an owner's hand on it: only the operator's can have more than one. */
+/**
+ * Whose note it is, and who else has an owner's hand on it: only the operator's can have more than one, before the
+ * operator's account is confirmed. Nobody is told twice: with several, each goes by their own account's name, and the one
+ * under `owner` is the asker, or else the oldest account, so a reader signed in to no account is not told that any is them.
+ */
 function owning(asker: readonly string[], note: Note, openers: Openers, nameOf: NameOf): Pick<Audience, "owner" | "operators"> {
   const owners = openers.filter((one) => one.access === "owner");
-  if (owners.length === 0) return { owner: null };
+  const first = owners.find((one) => one.you) ?? owners[0];
+  if (!first) return { owner: null };
+  if (owners.length > 1) {
+    const others = owners.filter((one) => one !== first).map((one) => nameOf(one.userId));
+    return { owner: { name: nameOf(first.userId), ...asYou(first.you) }, operators: others };
+  }
   const operators = note.owner === OPERATOR_ASSIGNEE;
-  const asOwner = owners.some((one) => one.you) || (operators && asker.includes(OPERATOR_ASSIGNEE));
-  const name = nameOf(operators ? undefined : memberIdOf(note.owner!));
-  // The one account there is, is the operator the note is of.
-  const others = owners.length > 1 ? owners.filter((one) => !one.you).map((one) => nameOf(one.userId)) : [];
-  return { owner: { name, ...asYou(asOwner) }, ...(others.length > 0 ? { operators: others } : {}) };
+  const asOwner = first.you || (operators && asker.includes(OPERATOR_ASSIGNEE));
+  // The one owner there is, is the operator the note is of.
+  return { owner: { name: nameOf(operators ? undefined : memberIdOf(note.owner!)), ...asYou(asOwner) } };
 }
 
 const isInstanceOwnerAsking = (db: DatabaseType, asker: readonly string[]): boolean => asker.includes(OPERATOR_ASSIGNEE)
@@ -518,7 +525,7 @@ const isInstanceOwnerAsking = (db: DatabaseType, asker: readonly string[]): bool
 
 /** What the agents have of it. A department is named only to an instance owner, who may see that it exists. */
 function agentsOf(db: DatabaseType, asker: readonly string[], note: Note): Pick<Audience, "agents" | "departments"> {
-  const open = !note.deleted && note.openToCompany && isInstanceOwner(db, note.owner);
+  const open = note.openToCompany && isInstanceOwner(db, note.owner);
   if (!open) return { agents: "theirs" };
   const agents = note.locked ? "read" : "edit";
   const names = departmentsOpened(db, note);
@@ -533,7 +540,7 @@ function agentsOf(db: DatabaseType, asker: readonly string[], note: Note): Pick<
  */
 export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string): Audience | undefined {
   const note = noteOf(db, noteId);
-  if (!note || note.purged) return undefined;
+  if (!note || note.deleted || note.purged) return undefined;
   const openers = openersOf(db, asker, note);
   const nameOf: NameOf = (userId) => (userId === undefined ? undefined : getUserById(db, userId)?.displayName) ?? operatorName;
   return {

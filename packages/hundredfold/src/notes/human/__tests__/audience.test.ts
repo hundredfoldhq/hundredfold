@@ -39,6 +39,7 @@ beforeAll(async () => {
   const registry = await import("../../../sessions/registry.js")
   const requesters = await import("../../../calendar/privacy/requesters.js")
   const people = await import("../../../calendar/privacy/session-people.js")
+  await world.writeEmployee("garden", "gil")
   chat = (employee, person) => {
     const behind = [person ?? "nobody"]
     const ref = `audience:${Math.random()}`
@@ -59,6 +60,7 @@ const person = (held: readonly string[], noteId: string) => access.noteAccess(w.
 const ofChat = (employee: string, slot: string | undefined, noteId: string) =>
   access.noteAccess(w.h.db, { kind: "session", sessionId: chat(employee, slot), employee: null }, noteId)
 const told = (asker: readonly string[], noteId: string): Audience => access.audienceOf(w.h.db, asker, noteId, NAME)!
+const names = (said: Audience): string[] => [...said.owner ? [said.owner.name] : [], ...said.operators ?? []]
 
 /** Holds the answer given to one reader to what `noteAccess` says of everybody. */
 function holds(asker: { id: string; name: string }, noteId: string, opts: NoteOpts): void {
@@ -71,8 +73,9 @@ function holds(asker: { id: string; name: string }, noteId: string, opts: NoteOp
   const owning = can.filter((one) => one.access === "owner")
   expect(said.owner !== null, label).toBe(owning.length > 0)
   expect(said.owner?.you ?? false, label).toBe(owning.some((one) => one.id === asker.id))
-  const others = owning.length > 1 ? owning.filter((one) => one.id !== asker.id).map((one) => one.name) : []
-  expect([...said.operators ?? []].sort(), label).toEqual(others.sort())
+  // Several owners are each named once, by their accounts. One alone may go by what the operator is called here.
+  if (owning.length > 1) expect(names(said).sort(), label).toEqual(owning.map((one) => one.name).sort())
+  else expect(said.operators, label).toBeUndefined()
 
   // What the company's agents have, and what an agent working for each person has.
   const unattended = ofChat("alice", undefined, noteId)
@@ -112,12 +115,19 @@ function kinds(): NoteOpts[] {
     { owner: mo, locked: true, edit: [eve] },
     { owner: eve, open: true, read: [mo] },
     { owner: null, open: true, read: [mo] },
+    { open: true, departments: ["garden"] },
+    { deleted: true, open: true, read: [mo] },
   ]
 }
 
 function everyKind(): void {
   for (const opts of kinds()) {
     const noteId = world.makeNote(w.h, opts)
+    if (opts.deleted) {
+      expect(access.audienceOf(w.h.db, slotsOf(w.op.id), noteId, NAME), JSON.stringify(opts)).toBeUndefined()
+      expect(ofChat("alice", undefined, noteId)).toBe("none")
+      continue
+    }
     const readers = accounts.filter((one) => person(slotsOf(one.id), noteId) !== "none")
     for (const reader of readers) holds(reader, noteId, opts)
     expect(readers.length, JSON.stringify(opts)).toBeGreaterThan(0)
@@ -131,13 +141,24 @@ describe("who can open a note", () => {
     owners.forgetChoice(w.h)
     try {
       everyKind()
-      const note = world.makeNote(w.h, { open: true })
-      expect(told(slotsOf(w.op.id), note)).toEqual({ owner: { name: NAME, you: true }, people: [], operators: [accounts[1]!.name], agents: "edit" })
-      expect(told(slotsOf(w.eve.id), note).operators).toEqual([accounts[0]!.name])
+      const note = world.makeNote(w.h, { open: true, read: [w.moSlot] })
+      const [olive, eve] = [accounts[0]!.name, accounts[1]!.name]
+      expect(told(slotsOf(w.op.id), note)).toMatchObject({ owner: { name: olive, you: true }, operators: [eve] })
+      expect(told(slotsOf(w.eve.id), note)).toMatchObject({ owner: { name: eve, you: true }, operators: [olive] })
+      // A board member, and an app signed in to no account, are told each owner once and neither as themselves.
+      for (const asker of [slotsOf(w.mo.userId), [OPERATOR]]) {
+        const said = told(asker, note)
+        expect([said.owner, said.operators]).toEqual([{ name: olive }, [eve]])
+      }
     } finally {
       expect((await owners.confirm(w.h, w.op)).status).toBe(200)
     }
   }, 60_000)
+
+  it("leaves out a department that is not closed, whose agents are the company's", () => {
+    const note = world.makeNote(w.h, { open: true, departments: ["garden"] })
+    expect(told(slotsOf(w.op.id), note).departments).toBeUndefined()
+  })
 
   it("leaves out a disabled account, whatever was shared with it", () => {
     const note = world.makeNote(w.h, { read: [w.moSlot] })

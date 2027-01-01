@@ -11,7 +11,7 @@ type Who = NotePresence["who"]
 
 function Picture({ who }: { who: Who }) {
   if (who.kind === "person") return <HumanAvatar name={who.name} size={SIZE} round />
-  return <EmployeeAvatar name={who.id} size={SIZE} fontSize={15} className="ring-2 ring-inset ring-[var(--accent)]" />
+  return <EmployeeAvatar name={who.name} size={SIZE} fontSize={15} className="ring-2 ring-inset ring-[var(--accent)]" />
 }
 
 /** An agent is said to be one: its picture alone would not tell a screen reader. */

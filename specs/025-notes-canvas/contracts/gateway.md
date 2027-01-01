@@ -76,6 +76,9 @@ disabled or removed account, and no person, department or note beyond that.
   departments?: { count, names? } }
 ```
 
+- Before the operator's account is confirmed, several instance owners own the operator's note. Each is named once, by
+  their account: `owner` is the reader, or else the oldest of those accounts without `you`, and `operators` the others.
+- A deleted note comes with no `audience`: no agent reads it, and its page offers only to restore it.
 - `agents` is what the company's agents have: `edit`, or `read` for a locked note. `theirs` means they have nothing of
   their own, and only an agent working for one of the people who can open the note has anything: that person's right,
   and `read` while the note is locked. A note of a board member's shared with the operator is `theirs`, so the

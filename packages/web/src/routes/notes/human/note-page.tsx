@@ -280,6 +280,8 @@ function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string
 function clickedWords(state: BodyProps["state"], waiting: Waiting, scrolled: number) {
   return (event: MouseEvent) => {
     const target = event.target as Element
+    // React hands on a click from the list under the title too, which is drawn outside the words.
+    if (!event.currentTarget.contains(target)) return
     if (state.ready || state.closed || target.closest("a, input, button")) return
     if (target instanceof HTMLTextAreaElement) waiting.start({ title: target.selectionStart })
     else waiting.start({ x: event.clientX, y: event.clientY }, scrolled)

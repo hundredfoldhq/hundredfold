@@ -19,11 +19,13 @@ function departments({ departments }: Audience): string[] {
 
 const companyAnd = (audience: Audience): string[] => ["the company’s agents", ...departments(audience)]
 
+const oneOf = (count: number): string => (count === 1 ? "you" : count === 2 ? "either of you" : "any of you")
+
 function ownersLine(audience: Audience, locked: boolean): string {
   const readers = audience.people.filter((one) => one.role === "read").map((one) => one.name)
   const editors = ["you", ...some([...audience.operators ?? [], ...audience.people.filter((one) => one.role === "edit").map((one) => one.name)])]
   const theirs = audience.agents === "theirs"
-  const yours = editors.length === 1 ? "you" : editors.length === 2 ? "either of you" : "any of you"
+  const yours = oneOf(editors.length)
   /** The people and the agents that work for them, as one list. */
   const withTheirs = editors.length === 1 ? `you and agents working for you` : `${editors.join(", ")} and agents working for ${yours}`
   const alsoRead = (quiet: boolean): string[] => {
@@ -34,7 +36,8 @@ function ownersLine(audience: Audience, locked: boolean): string {
 
   // A lock keeps agents to reading, and people still edit.
   if (locked) {
-    const agents = theirs ? `Agents working for ${yours}` : capital(all(companyAnd(audience)))
+    // Whoever can only read has agents that read it too.
+    const agents = theirs ? `Agents working for ${oneOf(editors.length + some(readers).length)}` : capital(all(companyAnd(audience)))
     return [`Only ${all(editors)} can edit this`, ...alsoRead(true), `${agents} can read it`].join(". ")
   }
   // "Only" would not be true of a note that somebody else can read.
@@ -45,9 +48,15 @@ function ownersLine(audience: Audience, locked: boolean): string {
 
 const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
 
-/** For somebody it is shared with: whose it is, what they may do, and what the agents may. */
+/** Before the operator's account is confirmed, a reader who is none of the instance owners is told each of them. */
+function whoseNote({ owner, operators }: Audience): string {
+  if (operators) return `${all(some([...owner ? [owner.name] : [], ...operators]))} can read and edit this`
+  return owner ? `${owner.name}’s note` : "A note shared with you"
+}
+
+/** For somebody who is not its owner: whose it is, what they may do, and what the agents may. */
 function sharedLine(audience: Audience, mayEdit: boolean, locked: boolean): string {
-  const whose = audience.owner ? `${audience.owner.name}’s note` : "A note shared with you"
+  const whose = whoseNote(audience)
   const you = `You can ${mayEdit ? "read and edit" : "read"} it`
   const may = audience.agents === "read" ? "read" : "read and edit"
   const agents = audience.agents === "theirs"

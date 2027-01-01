@@ -16,6 +16,10 @@ describe("the line under a note's title, row by row (screens.md, \"A human note\
   it("a locked note", () => {
     expect(line({ agents: "read" }, { locked: true })).toBe("Only you can edit this. The company’s agents can read it")
     expect(line({ agents: "theirs" }, { locked: true })).toBe("Only you can edit this. Agents working for you can read it")
+    expect(line({ agents: "theirs", people: [{ ...ana, role: "read" }] }, { locked: true }))
+      .toBe("Only you can edit this. Ana can read it. Agents working for either of you can read it")
+    expect(line({ agents: "theirs", people: [ana, { ...ben, role: "read" }] }, { locked: true }))
+      .toBe("Only you and Ana can edit this. Ben can read it. Agents working for any of you can read it")
   })
 
   it("closed to the company's agents, or a board member's own", () => {
@@ -45,6 +49,11 @@ describe("the line under a note's title, row by row (screens.md, \"A human note\
 
   it("the operator's, before their account is confirmed", () => {
     expect(line({ operators: ["Eve"] })).toBe("Only you, Eve and the company’s agents can read and edit this")
+  })
+
+  it("before that confirmation, to a reader who is none of the owners, names each once", () => {
+    expect(line({ owner: { name: "Olive" }, operators: ["Eve"], people: [{ name: "Kit", role: "read", you: true }] }, { mayEdit: false }))
+      .toBe("Olive and Eve can read and edit this. You can read it. The company’s agents can read and edit it")
   })
 
   it("somebody else's, shared with the reader", () => {
