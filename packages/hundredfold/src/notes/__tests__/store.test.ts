@@ -79,6 +79,10 @@ describe("listNotes", () => {
     seed("knowledge/product/brief.md", "# Launch brief\n\nShip calmly.\n");
     seed("knowledge/other.md", "# Other\n\nWait.\n");
 
+    // The words round a match are given where they are asked for, and only there.
+    expect(listNotes({ home, query: "calmly" }).notes[0]).not.toHaveProperty("found");
+    expect(listNotes({ home, query: "calmly", found: true }).notes[0]!.found?.snippet).toMatch(/<mark>calmly<\/mark>/i);
+    expect(listNotes({ home, found: true }).notes[0]).not.toHaveProperty("found");
     expect(listNotes({ home, query: "calmly" }).notes.map((note) => note.path)).toEqual([
       "knowledge/product/brief.md",
     ]);

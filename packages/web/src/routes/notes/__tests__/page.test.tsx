@@ -416,6 +416,19 @@ describe("what a search finds", () => {
     expect(localStorage.length === 0 || !JSON.stringify(localStorage).includes("budget")).toBe(true)
   })
 
+  it("shows the words found in an agents' note too", async () => {
+    mocks.listNotes.mockImplementation(async (query?: string) => (query
+      ? { notes: [{ ...summaries[1], found: { snippet: "one <mark>week</mark> each" } }], folders: [] }
+      : { notes: summaries, folders }))
+    renderPage()
+    await listed()
+
+    choose("Agents")
+    search("week")
+
+    await waitFor(() => expect(sidebar().querySelector("[data-note-snippet]")?.textContent).toBe("one week each"))
+  })
+
   it("puts an agents' note with a word in its title first", async () => {
     renderPage()
     await listed()

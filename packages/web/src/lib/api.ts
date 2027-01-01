@@ -784,7 +784,10 @@ export const api = {
   startWorkspace: (id: string) => post<WorkspaceInfo>(`/api/instances/${encodeURIComponent(id)}/start`),
   listNotes: (query?: string) => {
     const params = new URLSearchParams()
-    if (query?.trim()) params.set("q", query.trim())
+    if (query?.trim()) {
+      params.set("q", query.trim())
+      params.set("found", "1")
+    }
     const suffix = params.toString()
     return get<NotesListResponse>(`/api/notes${suffix ? `?${suffix}` : ""}`)
   },

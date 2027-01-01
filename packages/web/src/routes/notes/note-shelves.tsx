@@ -90,7 +90,7 @@ interface RowContext {
 
 /** A person's note that a search found opens where the words are. */
 function handOn(note: ShelfNote): void {
-  if (note.found && note.ref.kind === "human") findInNote(note.ref.id, note.found.words)
+  if (note.found?.words && note.ref.kind === "human") findInNote(note.ref.id, note.found.words)
 }
 
 /** What a row shows ahead of the match: the list is narrow, and the match has to be in what of the line fits. */

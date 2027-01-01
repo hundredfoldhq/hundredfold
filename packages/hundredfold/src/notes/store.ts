@@ -7,6 +7,7 @@ import { hasControlBytes, stripControlChars } from "../shared/sanitize.js";
 import { assessFileRead, readLocalFileForIngestion } from "../shared/file-read-policy.js";
 import { KNOWLEDGE_FILE_CHAR_CAP, type KnowledgeReadResult } from "../shared/knowledge-read.js";
 import { realSearchRoot } from "./search-roots.js";
+import { snippetAround } from "../search/match-reason.js";
 import type {
   NoteDocument,
   NoteFolder,
@@ -393,14 +394,22 @@ export function listNoteTexts(home: string = HUNDREDFOLD_HOME): Array<NoteSummar
   return notes.sort(newestFirst);
 }
 
-export function listNotes(options: { query?: string; home?: string } = {}): { notes: NoteSummary[]; folders: NoteFolder[] } {
+export function listNotes(
+  options: { query?: string; home?: string; found?: boolean } = {},
+): { notes: Array<NoteSummary & { found?: { snippet?: string } }>; folders: NoteFolder[] } {
   const query = typeof options.query === "string"
     ? options.query.replace(CONTROL_BYTES, " ").trim().toLocaleLowerCase()
     : "";
-  const notes: NoteSummary[] = [];
+  const notes: Array<NoteSummary & { found?: { snippet?: string } }> = [];
   forEachNote(options.home ?? HUNDREDFOLD_HOME, (summary, body) => {
     if (query && !`${summary.title}\n${summary.path}\n${body}`.toLocaleLowerCase().includes(query)) return;
-    notes.push(summary);
+    if (!query || !options.found) {
+      notes.push(summary);
+      return;
+    }
+    // The words round the match, from wherever the note has it.
+    const snippet = [body, summary.title, summary.path].map((text) => snippetAround(text, [query])).find(Boolean);
+    notes.push({ ...summary, found: { ...(snippet ? { snippet } : {}) } });
   });
   notes.sort(newestFirst);
 

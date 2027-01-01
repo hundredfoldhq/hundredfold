@@ -2231,7 +2231,9 @@ export async function handleApiRequest(
       const chat = agentNotesFor(context, resolveScopedWriteCallerIdentity(req, context));
       const words = peopleWords(q);
       if (chat && words !== undefined) return listForAgent(res, chat, words);
-      return json(res, { ...listNotes({ home: hundredfoldHome, ...(q ? { query: q } : {}) }), ...(chat ? { peopleHint: PEOPLE_HINT } : {}) });
+      // The Notes search box asks for the words round each match too; a list nobody asks them of is as it was.
+      const found = url.searchParams.has("found");
+      return json(res, { ...listNotes({ home: hundredfoldHome, found, ...(q ? { query: q } : {}) }), ...(chat ? { peopleHint: PEOPLE_HINT } : {}) });
     }
 
     if (method === "GET" && pathname === "/api/notes/read") {

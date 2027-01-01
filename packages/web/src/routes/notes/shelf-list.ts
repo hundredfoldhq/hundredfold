@@ -19,8 +19,8 @@ export interface ShelfNote {
   locked?: boolean
   closedToAgents?: boolean
   deleted?: boolean
-  /** On a search's result: the words round the first match, and the words asked for. */
-  found?: { snippet?: string; words: string }
+  /** On a search's result: the words round the first match, and the words asked for where its page is to open at them. */
+  found?: { snippet?: string; words?: string }
 }
 
 export interface FolderNode {
@@ -32,7 +32,7 @@ export interface FolderNode {
 
 export function agentNote(note: NoteSummary): ShelfNote {
   const ref: NoteRef = { kind: "agent", path: note.path }
-  return { ref, title: note.title, preview: note.preview, folder: note.folder, updatedAt: note.updatedAt, look: noteLook(ref) }
+  return { ref, title: note.title, preview: note.preview, folder: note.folder, updatedAt: note.updatedAt, look: noteLook(ref), found: note.found }
 }
 
 export function humanNote(note: HumanNote): ShelfNote {
