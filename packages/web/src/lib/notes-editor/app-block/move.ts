@@ -13,7 +13,7 @@ type Blocks = Pick<Store, 'getParent' | 'root'>
 
 const isCard = (block: BlockModel) => block.flavour === 'affine:note'
 /** A card that is on the page, and not only on the canvas. */
-const isOnPage = (block: BlockModel) => isCard(block) && (block.props as { displayMode?: unknown }).displayMode !== 'edgeless'
+export const isOnPage = (block: BlockModel) => isCard(block) && (block.props as { displayMode?: unknown }).displayMode !== 'edgeless'
 
 /** Into the part of the page above or below `card`, at the end nearer to it. */
 function intoNext(store: Blocks, card: BlockModel, by: -1 | 1): Step | null {

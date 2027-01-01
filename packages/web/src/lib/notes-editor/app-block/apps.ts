@@ -24,7 +24,17 @@ export interface NoteAppActions {
   remove(): void
 }
 
+/** An app that may be put in a note. */
+export interface NoteAppChoice {
+  name: string
+  place: AppPlace
+  /** Its picture, to be copied. */
+  icon: Element | null
+}
+
 export interface NoteApps {
+  /** The apps there are now, in their order. */
+  list(): readonly NoteAppChoice[]
   /** Draws the app in `place` until what it returns is called. */
   show(place: HTMLElement, view: ReadonlySignal<NoteAppView>, actions: NoteAppActions): () => void
 }

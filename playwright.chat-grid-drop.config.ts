@@ -6,6 +6,8 @@ const artifacts = process.env.HUNDREDFOLD_VERIFY_ARTIFACTS ?? path.join('/tmp', 
 
 export default defineConfig({
   testDir: './e2e/chat-grid-drop',
+  // What is imported from the web app imports a package that is built for `import` alone.
+  tsconfig: './e2e/chat-grid-drop/tsconfig.json',
   testMatch: ['chat-grid-drop.spec.ts', 'split-layout.spec.ts', 'pane-tabs.spec.ts', 'tab-switch-motion.spec.ts'],
   fullyParallel: false,
   workers: 1,

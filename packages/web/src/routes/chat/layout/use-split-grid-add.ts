@@ -12,6 +12,7 @@ import { splitDropForPointer, type Rect, type SplitDropHit, type SplitDropRegion
 import { applySplitDrop, previewSplitDrop, type SplitDropContext } from './split-drop'
 import { clearPaneTabDrag, tabOnlyDragId, isTabStripDropTarget, readPaneTabDrop } from './pane-tab-dnd'
 import { isChatTabId } from './tab-kind'
+import { appForNote } from '@/routes/notes/human/apps/note-drop'
 
 type DropHandlers = Pick<HTMLAttributes<HTMLDivElement>, 'onDragEnter' | 'onDragLeave' | 'onDragOver' | 'onDrop'>
 type SelectSession = (id: string, options?: { navigateMobile?: boolean; replace?: boolean }) => void
@@ -47,8 +48,13 @@ function draggedId(dataTransfer: DataTransfer): string | null {
   return readChatSessionDrop(dataTransfer) ?? activeChatSessionDrag() ?? tabOnlyDragId(dataTransfer)
 }
 
+/** Over something that takes it for itself: a composer, a strip of tabs, or a note an app is dragged on to. */
+function takenThere(event: DragEvent): boolean {
+  return isComposerDropTarget(event.target) || isTabStripDropTarget(event.target) || appForNote(event) !== null
+}
+
 function eligibleDrop(event: DragEvent): boolean {
-  return hasSplitDrag(event.dataTransfer) && !isComposerDropTarget(event.target) && !isTabStripDropTarget(event.target)
+  return hasSplitDrag(event.dataTransfer) && !takenThere(event)
 }
 
 function pointerInside(node: HTMLElement, x: number, y: number): boolean {
@@ -167,7 +173,7 @@ function createSplitDropHandlers({ overlay, measureAt, onDrop }: DropHandlerDeps
   }
   return {
     onDragEnter: (event) => {
-      if (hasSplitDrag(event.dataTransfer) && (isComposerDropTarget(event.target) || isTabStripDropTarget(event.target))) {
+      if (hasSplitDrag(event.dataTransfer) && takenThere(event)) {
         overlay.clearOverlay()
         return
       }
@@ -183,6 +189,8 @@ function createSplitDropHandlers({ overlay, measureAt, onDrop }: DropHandlerDeps
       if (overlay.depthRef.current === 0 && !pointerInside(event.currentTarget, event.clientX, event.clientY)) overlay.clearOverlay()
     },
     onDragOver: (event) => {
+      // A note takes an app in its middle and not at its edges, so the drag comes to be the note's without entering anything.
+      if (appForNote(event)) return overlay.clearOverlay()
       if (!eligibleDrop(event)) return
       event.preventDefault()
       event.dataTransfer.dropEffect = 'copy'

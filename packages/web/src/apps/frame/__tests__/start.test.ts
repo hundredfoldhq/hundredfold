@@ -33,7 +33,7 @@ describe('an app’s frame, as it starts', () => {
     start(port)
     const tell = (message: ToFrame) => port.onmessage!(new MessageEvent('message', { data: message }))
     tell({
-      type: 'load', appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'command', commandId: 'go' },
+      type: 'load', appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'command', commandId: 'go' }, inNote: false,
       state: {} as never, look: { attributes: [], bodyClass: '', sheets: [], css: [] }, keys: { strokes: [], platform: 'other' }, storage: { local: [['count', '2']], session: [['tab', 'a']] },
     })
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'loaded' }))

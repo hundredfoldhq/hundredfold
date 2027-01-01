@@ -16,6 +16,7 @@ import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
+import { useAppDrop } from "./apps/use-app-drop"
 import { useNoteApps } from "./apps/use-note-apps"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
@@ -325,10 +326,11 @@ function Body(props: BodyProps) {
   const holder = useKeeping(onKeep)
   const header = useHeader()
   const { apps, drawn: drawnApps } = useNoteApps()
+  const drop = useAppDrop(state.write, apps)
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
-    <div ref={holder} data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
+    <div ref={holder} data-note-body {...drop} tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
       {pictures.shown}
       {live && (
         <EditorHost
