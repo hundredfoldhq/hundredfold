@@ -207,7 +207,7 @@ const PICTURES: Array<{ name: string; people?: object[]; audience?: Record<strin
   { name: 'agent', people: [agent] },
   { name: 'shared', people: [ADA], audience: { people: [{ name: 'Ada Fox', role: 'edit' }, { name: 'Ben Moss', role: 'edit' }, { name: 'Cleo Park', role: 'read' }] } },
   { name: 'locked', locked: true, audience: { agents: 'read' } },
-  { name: 'closed', audience: { agents: 'theirs' } },
+  { name: 'closed-to-agents', audience: { agents: 'theirs' } },
 ]
 
 for (const [width, viewport] of [['wide', undefined], ['phone', PHONE]] as const) {
