@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { intoNotes, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
+import { serveApps } from './app-notes'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const DESKTOP = { width: 1440, height: 900 }
@@ -147,7 +148,7 @@ async function writtenWhileAway(left: Page, chat: string, note: string, errors: 
 }
 
 async function openHistory(page: Page) {
-  await tabOf(page).getByRole('button', { name: 'More' }).click()
+  await tabOf(page).getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'History' }).click()
   await expect(panel(page).locator('[data-change], [data-version]').first().or(panel(page).getByText('No changes to show.'))).toBeVisible()
   await expect(page.getByRole('menu')).toHaveCount(0)
@@ -310,6 +311,33 @@ test('the history says who changed what, takes one change back, shows a version 
   await expect(line(page, 'Buy tape.')).toBeInViewport()
   // WebKit says this where the list narrows the editor, which watches its own size: nothing is lost by it.
   expect(first.errors.filter((error) => !error.startsWith('ResizeObserver loop'))).toEqual([])
+  await first.context.close()
+})
+
+test('an app in an earlier version is a still box with its name', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser)
+  employ(first.chat)
+  await serveApps(first.page)
+  // The apps there are were asked for as the page loaded.
+  await first.page.reload({ waitUntil: 'networkidle' })
+  const note = await newNote(first.page, 'Seed list', 'Sow the beans.')
+  const agent = await agentAt(first.chat, note)
+  await agent.add('```app\nseed-box\n```')
+  agent.stop()
+  await expect(tabOf(first.page).locator('affine-page-root [data-note-app-bar]')).toContainText('Seed box')
+  const page = await writtenWhileAway(first.page, first.chat, note, first.errors)
+  await serveApps(page)
+  await page.reload({ waitUntil: 'networkidle' })
+  await ready(page)
+  await openHistory(page)
+  await versions(page).first().click()
+  await expect(version(page)).toContainText('Sow the beans.')
+  const box = version(page).locator('[data-note-app-first]')
+  await expect(box).toHaveText('Seed box')
+  await expect(box.locator('button, a')).toHaveCount(0)
+  await expect(version(page).locator('iframe')).toHaveCount(0)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-version-app.png` })
   await first.context.close()
 })
 

@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
+import { setAppDirectory } from "@/apps/directory"
+import type { AppRow } from "@/apps/types"
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import type { NoteChange } from "../api"
 import { NoteHistory, type HistoryShown } from "../history"
@@ -193,6 +195,17 @@ describe("a note's history", () => {
     asked.noteVersion.mockResolvedValue({ id: "v1", at: AT, markdown: null, problem: "unreadable" })
     open(true, { id: "v1", at: AT })
     expect(await screen.findByText("This version cannot be shown. It can still be restored.")).toBeTruthy()
+  })
+
+  it("shows an app in an earlier version as a still box with its name, and starts nothing", async () => {
+    setAppDirectory([{ id: "seed-box", name: "Seed box", icon: { svg: false } } as AppRow])
+    asked.noteVersion.mockResolvedValue({ id: "v1", at: AT, title: "Beans", markdown: "By the wall.\n\n```app\nseed-box\n```", canvas: false, omitted: false, apps: [{ width: 320, height: 240 }] })
+    open(true, { id: "v1", at: AT })
+    await screen.findByText("By the wall.")
+    const box = document.querySelector<HTMLElement>("[data-note-app-first]")!
+    expect([box.textContent, box.style.width, box.style.height]).toEqual(["Seed box", "320px", "240px"])
+    expect(box.querySelector("button, a")).toBeNull()
+    expect(document.querySelector("[data-note-version] iframe, [data-note-version-words] pre")).toBeNull()
   })
 
   it("closes on Escape, the version first", async () => {
