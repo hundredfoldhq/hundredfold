@@ -532,6 +532,45 @@ describe("what two notes hold, and what goes", () => {
     expect(fs.existsSync(unknown)).toBe(true)
   })
 
+  // Permissions do not hold root back, and Windows has none of this kind.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("goes on past a folder it cannot remove", async () => {
+    const [stuck, next] = [sharedNote(), sharedNote()].sort() as [string, string]
+    for (const note of [stuck, next]) {
+      await upload(w.op.cookie, note, png(`purged ${note}`))
+      w.h.db.prepare("UPDATE human_notes SET purged_at = ? WHERE id = ?").run(new Date().toISOString(), note)
+    }
+    const folder = path.join(w.h.home, "human-notes", stuck)
+    fs.chmodSync(folder, 0o500)
+    try {
+      files.sweepNoteFiles(w.h.db, w.h.home)
+      expect(onDisk(stuck)).toHaveLength(1)
+      expect(fs.existsSync(path.join(w.h.home, "human-notes", next))).toBe(false)
+    } finally {
+      fs.chmodSync(folder, 0o700)
+    }
+    files.sweepNoteFiles(w.h.db, w.h.home)
+    expect(fs.existsSync(folder)).toBe(false)
+  })
+
+  it("keeps the name a file was first sent under, for whoever downloads it", async () => {
+    const note = sharedNote()
+    const bytes = Buffer.from("%PDF-1.7 the same words")
+    await upload(w.op.cookie, note, bytes, "minutes.pdf")
+    const again = await upload(editor, note, bytes, "something else.pdf")
+    // Answered with the name the download has, so the block says the same.
+    expect(again.body.file.name).toBe("minutes.pdf")
+    await storeWith(note, sourceOf(bytes))
+    expect((await open(w.op.cookie, note, sourceOf(bytes))).header("content-disposition")).toBe(`attachment; filename="minutes.pdf"`)
+  })
+
+  it("cuts a long name short before its extension", async () => {
+    const note = sharedNote()
+    const long = await upload(w.op.cookie, note, png("long name"), `${"a".repeat(300)}.png`)
+    expect(long.body.file.name).toBe(`${"a".repeat(196)}.png`)
+    const dotted = await upload(w.op.cookie, note, png("long tail"), `v1.${"b".repeat(300)}`)
+    expect(dotted.body.file.name).toBe(`v1.${"b".repeat(197)}`)
+  })
+
   it("puts right a file that was cut short under its real name, when it is sent again", async () => {
     const note = sharedNote()
     const bytes = png("cut short")

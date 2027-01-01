@@ -146,6 +146,25 @@ describe("a private note, asked for on a real gateway", () => {
     expect(answers).toEqual(described);
   });
 
+  it("is listed for each reader as it is judged for them one at a time", async () => {
+    const { noteAccess, reachableNotes } = await import("../access.js");
+    const { personSlots } = await import("../../../calendar/privacy/readable.js");
+    const ids = world.db.prepare("SELECT id FROM human_notes").pluck().all() as string[];
+    let listed = 0;
+    for (const reader of everyone()) {
+      if (!reader.sessionId && !reader.account) continue;
+      const employee = world.db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(reader.sessionId ?? "") as string | null;
+      const asked = reader.sessionId
+        ? { kind: "session" as const, sessionId: reader.sessionId, employee }
+        : { kind: "person" as const, slots: personSlots(world.db, reader.account!) };
+      const one = ids.flatMap((id) => (noteAccess(world.db, asked, id) === "none" ? [] : [`${id} ${noteAccess(world.db, asked, id)}`]));
+      const all = reachableNotes(world.db, asked).map(({ id, access }) => `${id} ${access}`);
+      expect(all.sort(), reader.name).toEqual(one.sort());
+      listed += all.length;
+    }
+    expect(listed).toBeGreaterThan(0);
+  });
+
   it("is given by no read to anybody who may not read it", async () => {
     const complaints: string[] = [];
     for (const reader of readers) {
@@ -243,6 +262,8 @@ describe("a private note, asked for on a real gateway", () => {
       [owner, "POST", "/api/sessions/:/stop", `/api/sessions/${marked.spawned}/stop`],
       [owner, "POST", "/api/sessions/:/reset", `/api/sessions/${marked.spawned}/reset`],
       [owner, "POST", "/api/sessions/bulk-delete", "/api/sessions/bulk-delete"],
+      [owner, "POST", "/api/human-notes/:/restore", `/api/human-notes/${ids.note}/restore`],
+      [owner, "PUT", "/api/human-notes/:/access", `/api/human-notes/${ids.note}/access`],
     ];
     for (const [reader, method, route, url] of proofs) {
       const reply = await world.ask(method, url, reader.headers, bodyFor(route, marked.copy));

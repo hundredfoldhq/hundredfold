@@ -35,6 +35,8 @@ const CHECKED: Array<[string, RouteEntry]> = [
     /api/work-items/:/sessions /api/decisions/: /api/cron/:/runs /api/callback-deliveries/dead-letter /api/hooks/runs`),
   ...list("checked", "a note's pictures and files, for who may read the note and, to add one, who may edit it", `
     /api/human-notes/:/files /api/human-notes/:/files/:`),
+  ...list("checked", "a person's notes: the list, one note, and what its owner does to it, each answering with the note", `
+    /api/human-notes /api/human-notes/: /api/human-notes/:/restore /api/human-notes/:/access`),
   ...list("checked", "the shared file store: a file is read by whoever may read a chat that holds it", `
     /api/files /api/files/: /api/files/:/meta /api/files/read`),
   ...list("checked", "a board member's own chats", `
@@ -64,6 +66,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/decisions/:/withdraw /api/sessions/:/compact /api/sessions/:/detach /api/sessions/:/reattach
     /api/sessions/:/queue/:/send-now /api/sessions/:/queue/send-now /api/scheduled-messages/:/send /api/callback-deliveries/:/requeue
     /api/terminals /api/terminals/hosts`),
+  ...list("nothing", "stopping an agent in a note, which answers with the agents stopped there and no word of it", `
+    /api/human-notes/:/stops/:`),
   ...list("nothing", "names, counts and settings of the instance", `
     /api/status /api/features /api/config /api/onboarding /api/engines /api/engine-limits /api/engine-limits/boost
     /api/engine-limits/dated-resets /api/engine-limits/dated-resets/: /api/engine-limits/dated-resets/auto-use
@@ -216,5 +220,4 @@ export const EVENTS_NOT_DRIVEN: Readonly<Record<string, string>> = Object.fromEn
   ...["hooks:run", "apps:changed", "app:notice", "work-grants:changed", "voice:install"]
     .map((event) => [event, "nothing that sends it is set up here: no hook, app, work host or speech install. It names no chat"]),
   ...EVENTS_SENT_LATE.map((event) => [event, "sent later than a short run waits. It names no chat"]),
-  ["human-notes:changed", "nothing in the gateway sends it yet. Whatever serves the live document has to have it heard here"],
 ]);

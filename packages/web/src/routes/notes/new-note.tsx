@@ -7,7 +7,7 @@ import { useCreateNote } from "./use-notes"
 
 /**
  * New note. It is offered from the Agents filter, where it makes an agent's file in the open folder. A person's note has
- * no route to make it with yet, so no other filter offers one.
+ * no page to open yet, so no other filter offers one.
  */
 export function useNewNote() {
   const navigate = useNavigate()
