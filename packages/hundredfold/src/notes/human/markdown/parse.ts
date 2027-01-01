@@ -189,11 +189,20 @@ function tree(markdown: string): Root {
 }
 
 export interface CodeBlock {
-  /** The line it starts on. */
+  /** The lines it starts and ends on. */
   line: number
+  end: number
   code: string
   /** Whether it is inside nothing else: no list and no quote. */
   alone: boolean
+}
+
+/** Nothing inside a line, and no HTML or maths, which left open would take everything after it: only where blocks are. */
+const BLOCKS_ONLY = {
+  disable: {
+    null: ["htmlFlow", "htmlText", "attention", "autolink", "characterEscape", "characterReference", "codeText",
+      "hardBreakEscape", "labelStartImage", "labelStartLink", "labelEnd"],
+  },
 }
 
 /** The code blocks the Markdown holds in one language. */
@@ -201,11 +210,13 @@ export function codeBlocks(markdown: string, language: string): CodeBlock[] {
   const found: CodeBlock[] = []
   const walk = (node: Root | RootContent, alone: boolean): void => {
     if (node.type === "code" && node.lang === language && !node.meta) {
-      found.push({ line: lineOf(node), code: node.value, alone })
+      found.push({ line: lineOf(node), end: node.position!.end.line, code: node.value, alone })
     }
     if ("children" in node) for (const child of node.children) walk(child as RootContent, node.type === "root")
   }
-  walk(tree(markdown.replace(/\r\n?/g, "\n")), false)
+  // Front matter is set aside as `parse` sets it aside, so that nothing written in it opens a block.
+  const { rest } = frontMatter(markdown.replace(/\r\n?/g, "\n"))
+  walk(fromMarkdown(rest, { extensions: [BLOCKS_ONLY] }), false)
   return found
 }
 

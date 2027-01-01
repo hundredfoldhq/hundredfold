@@ -88,42 +88,41 @@ function readLine(into: CanvasBlock, line: string, number: number): void {
   into.arrows.push({ from: arrow[1], to: arrow[2], label: unescapeLine(arrow[3] ?? ""), line: number })
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/
+/** A line that could open or close a fence, whatever list items and quotes it is written in. */
+const MAY_FENCE = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*(?:`{3,}|~{3,})/
+const OPENS_CANVAS = /^(?:`{3,}|~{3,})canvas[ \t]*$/
 
 interface Fenced {
   /** The lines of its opening and closing fences. */
   from: number
   to: number
-  info: string
 }
 
-/** The fenced blocks that are inside nothing else. */
+const closes = (opening: string, last: string): boolean => {
+  const fence = /^ {0,3}(`+|~+)/.exec(opening)?.[1]
+  const found = /^ {0,3}(`+|~+)[ \t]*$/.exec(last)?.[1]
+  return !!fence && !!found && found[0] === fence[0] && found.length >= fence.length
+}
+
+/** The closed `canvas` blocks that are inside nothing else, as Markdown reads the text. */
 function fenced(lines: string[]): Fenced[] {
-  const out: Fenced[] = []
-  let open: { from: number; fence: string; info: string } | null = null
-  lines.forEach((line, i) => {
-    const found = FENCE.exec(line)
-    if (!found) return
-    const [, fence, rest] = found
-    if (!open) open = { from: i, fence, info: rest.trim() }
-    else if (fence[0] === open.fence[0] && fence.length >= open.fence.length && rest.trim() === "") {
-      out.push({ from: open.from, to: i, info: open.info })
-      open = null
-    }
+  const marks = lines.flatMap((line, i) => (MAY_FENCE.test(line) ? [i] : []))
+  if (!marks.some((i) => lines[i].includes("canvas"))) return []
+  // With one pair of fences, at the margin, there is nothing for a reading of the Markdown to decide.
+  const [from, to] = marks
+  if (marks.length === 2 && OPENS_CANVAS.test(lines[from]) && closes(lines[from], lines[to])) return [{ from, to }]
+  return codeBlocks(lines.join("\n"), "canvas").flatMap(({ line, end, alone }) => {
+    const [from, to] = [line - 1, end - 1]
+    // One never closed runs to the end of what holds it, and is not the block.
+    return alone && to > from && closes(lines[from], lines[to]) ? [{ from, to }] : []
   })
-  // An indented fence is most often a list item's, which is inside something. Only reading the Markdown tells.
-  const indented = ({ from, info }: Fenced): boolean => info === "canvas" && lines[from].startsWith(" ")
-  if (!out.some(indented)) return out
-  const alone = new Set(codeBlocks(lines.join("\n"), "canvas").filter((one) => one.alone).map((one) => one.line - 1))
-  return out.filter((block) => !indented(block) || alone.has(block.from))
 }
 
 /**
  * The canvas block is the one that ends the text. When the note had one, and the text holds just one but goes on
  * after it, that is it too: a writer who added a section at the end has not asked for the cards to become code.
  */
-function canvasFence(lines: string[], hadCanvas: boolean): Fenced | undefined {
-  const all = fenced(lines).filter((block) => block.info === "canvas")
+function canvasFence(all: Fenced[], lines: string[], hadCanvas: boolean): Fenced | undefined {
   const last = all.at(-1)
   if (last && last.to === lines.length - 1) return last
   return hadCanvas && all.length === 1 ? last : undefined
@@ -145,10 +144,10 @@ const ONE_BLOCK = "a note has one canvas block, at the end of its text; to show 
  */
 export function assertOneCanvas(markdown: string, wasPage: string, hadCanvas: boolean): void {
   const lines = linesOf(markdown)
-  const block = canvasFence(lines, hadCanvas)
+  const all = fenced(lines)
+  const block = canvasFence(all, lines, hadCanvas)
   if (block && inside(lines, block).trim() === "") return
-  const others = fenced(lines).filter((one) => one.info === "canvas" && one.from !== block?.from
-    && readsAsCanvas(lines.slice(one.from + 1, one.to)))
+  const others = all.filter((one) => one.from !== block?.from && readsAsCanvas(lines.slice(one.from + 1, one.to)))
   if (!others.length) return
   const held = new Set(codeBlocks(wasPage, "canvas").map((one) => one.code))
   // With no canvas and no block at the end, a block is code, but not two of them.
@@ -163,7 +162,7 @@ export function assertOneCanvas(markdown: string, wasPage: string, hadCanvas: bo
 export function splitCanvas(markdown: string, hadCanvas = false): { page: string; canvas: CanvasBlock | null } {
   const all = markdown.replace(/\r\n?/g, "\n")
   const lines = linesOf(all)
-  const found = canvasFence(lines, hadCanvas)
+  const found = canvasFence(fenced(lines), lines, hadCanvas)
   if (!found) return { page: all, canvas: null }
   const canvas: CanvasBlock = { cards: [], texts: [], arrows: [] }
   lines.slice(found.from + 1, found.to).forEach((line, i) => readLine(canvas, line, found.from + i + 2))

@@ -48,14 +48,15 @@ export const boxes = (doc: Y.Doc): Map<string, Box> => new Map(drawn(doc).filter
 
 const plainOf = (value: unknown): unknown => (value instanceof Y.AbstractType ? value.toJSON() : value)
 
-/** The smallest box holding all of these. */
-function around(found: (Box | null)[]): Box | null {
-  const all = found.filter((box) => box !== null)
-  if (!all.length) return null
-  const x = Math.min(...all.map((box) => box.x))
-  const y = Math.min(...all.map((box) => box.y))
-  return { x, y, w: Math.max(...all.map((box) => box.x + box.w)) - x, h: Math.max(...all.map((box) => box.y + box.h)) - y }
+const join = (a: Box, b: Box): Box => {
+  const x = Math.min(a.x, b.x)
+  const y = Math.min(a.y, b.y)
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
 }
+
+/** The smallest box holding all of these. */
+const around = (found: (Box | null)[]): Box | null =>
+  found.reduce<Box | null>((all, box) => (all && box ? join(all, box) : (all ?? box)), null)
 
 /** Where the label the editor drew on an arrow is. */
 function labelOf(arrow: YElement): Box | null {
@@ -75,19 +76,33 @@ function endOf(value: unknown, at: (id: string) => Box | null): Box | null {
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y, w: 0, h: 0 } : null
 }
 
+/** Arrows on arrows and groups in groups are not followed further than this. */
+const DEPTH = 16
+
 /**
- * Where a thing is. The editor works out the box of an arrow and of a group as it draws, and keeps neither: an arrow is
- * read where its label is, or else midway between its ends, and a group where what is in it is.
+ * Says where a thing is. The editor works out the box of an arrow and of a group as it draws, and keeps neither: an
+ * arrow is read where its label is, or else midway between its ends, and a group where what is in it is. Each is worked
+ * out once, however many others lead to it.
  */
-function placeOf(id: string, stored: Map<string, Box>, elements: Y.Map<YElement> | null, seen: Set<string>): Box | null {
-  const element = elements?.get(id)
-  const type = element?.get("type")
-  if (type !== "connector" && type !== "group") return stored.get(id) ?? null
-  if (seen.has(id)) return null
-  seen.add(id)
-  const at = (other: string): Box | null => placeOf(other, stored, elements, seen)
-  if (type === "group") return around(Object.keys(Object(plainOf(element!.get("children")))).map(at))
-  return labelOf(element!) ?? middleOf(around([endOf(element!.get("source"), at), endOf(element!.get("target"), at)]))
+function placer(stored: Map<string, Box>, elements: Y.Map<YElement> | null): (id: string) => Box | null {
+  const known = new Map<string, Box | null>()
+  const placeOf = (id: string, depth: number): Box | null => {
+    const element = elements?.get(id)
+    const type = element?.get("type")
+    if (type !== "connector" && type !== "group") return stored.get(id) ?? null
+    const found = known.get(id)
+    if (found !== undefined) return found
+    if (depth === DEPTH) return null
+    // Marked before it is worked out, so that one which leads back to itself ends there.
+    known.set(id, null)
+    const at = (other: string): Box | null => placeOf(other, depth + 1)
+    const box = type === "group"
+      ? around(Object.keys(Object(plainOf(element!.get("children")))).map(at))
+      : labelOf(element!) ?? middleOf(around([endOf(element!.get("source"), at), endOf(element!.get("target"), at)]))
+    known.set(id, box)
+    return box
+  }
+  return (id) => placeOf(id, 0)
 }
 
 /** Tops this close, of two that overlap in height, are one row: a reader takes them as side by side. */
@@ -98,10 +113,9 @@ const ROW = 60
  * read makes rows, so a stroke or an empty shape moves nothing.
  */
 export function readingOrder(doc: Y.Doc, ids: string[]): Map<string, number> {
-  const stored = new Map(drawn(doc))
-  const elements = elementsOf(doc)
+  const placeOf = placer(new Map(drawn(doc)), elementsOf(doc))
   const placed = ids.flatMap((id) => {
-    const box = placeOf(id, stored, elements, new Set())
+    const box = placeOf(id)
     return box ? [{ id, ...box }] : []
   })
   type Placed = (typeof placed)[number]

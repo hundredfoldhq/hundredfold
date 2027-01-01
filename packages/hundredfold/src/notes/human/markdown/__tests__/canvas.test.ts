@@ -97,6 +97,19 @@ describe("the order the canvas is read in", () => {
     expect(said(doc)).toEqual(["card First", "text Grouped", "card Second", "text Beside", "text Between", "card Third"])
   })
 
+  it("reads arrows that stand on arrows, however long the chain and where it leads back", () => {
+    const doc = note("Page")
+    ensureSurface(doc)
+    doc.transact(() => {
+      for (let i = 0; i < 3000; i++) {
+        element(doc, `c${i}`, {
+          type: "connector", source: { id: `c${(i + 1) % 3000}` }, target: { position: [i, i] }, text: new Y.Text(`w${i}`),
+        })
+      }
+    })
+    expect(said(doc)).toHaveLength(3000)
+  })
+
   it("puts what says nowhere it is last", () => {
     const doc = spread()
     element(doc, "adrift", { type: "shape", text: new Y.Text("Nowhere") })
@@ -284,6 +297,28 @@ describe("one canvas block to a text", () => {
     saveNote(doc, was, "Page words\n\n- item\n\n  ```canvas\n  card z: sample\n  ```", options)
     expect(said(doc)).toEqual(["card Price"])
     expect(blockWith(doc, "card z: sample")).toBeDefined()
+  })
+
+  it.each([
+    ["code", "- ```js\n  x()\n  ```"],
+    ["code in a numbered item", "1. ```bash\n   ls\n   ```"],
+    ["a canvas sample", "- ```canvas\n  card z: sample\n  ```"],
+    ["code in front matter", "---\nkey: |\n  ```\n---"],
+  ])("finds the block after %s that opens on a list item's own line", (_kind, sample) => {
+    const empty = new Y.Doc()
+    writeNote(empty, { title: "Plan", markdown: `${sample}\n\n\`\`\`canvas\ncard a: Price\n\`\`\`` }, options)
+    expect(cardSaying(empty, "Price")).toBeDefined()
+    const doc = note(body)
+    edit(doc, (md) => md.replace("Page words", sample).replace(": Price", ": Price, yearly"))
+    expect(cardSaying(doc, "Price, yearly")).toBeDefined()
+    expect(read(doc).markdown.match(/^```canvas$/gm)).toHaveLength(1)
+  })
+
+  it.each([["maths", "$$"], ["a comment", "<!--"]])("finds the block after %s that was never closed", (_kind, opening) => {
+    const empty = new Y.Doc()
+    const markdown = `\`\`\`sh\nls\n\`\`\`\n\n${opening}\n\n\`\`\`canvas\ncard a: Price\n\`\`\``
+    writeNote(empty, { title: "Plan", markdown }, options)
+    expect(cardSaying(empty, "Price")).toBeDefined()
   })
 
   it("says how to keep one as code, and that way does", () => {
