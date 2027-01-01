@@ -1,6 +1,6 @@
 // A note's history, from its More menu (specs/025-notes-canvas: FR-008, FR-017, User Story 6): a list beside the note,
 // over it where there is no room, and an earlier version in the note's place while it is looked at.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type * as Y from "yjs"
 import { Button } from "@/components/ui/button"
@@ -43,9 +43,12 @@ interface NoteHistoryProps {
   onClosed(): void
 }
 
+/** Asked again every time it is opened: the reader's own typing since the last answer is in it. */
+const FRESH = { gcTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always" } as const
+
 function useHistory(id: string) {
-  const changes = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "changes"], queryFn: () => noteChanges(id), gcTime: 0, refetchOnWindowFocus: "always" })
-  const versions = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "versions"], queryFn: () => noteVersions(id), gcTime: 0, refetchOnWindowFocus: "always" })
+  const changes = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "changes"], queryFn: () => noteChanges(id), ...FRESH })
+  const versions = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "versions"], queryFn: () => noteVersions(id), ...FRESH })
   return {
     changes: changes.data?.changes,
     versions: versions.data?.versions,
@@ -103,6 +106,17 @@ function Listed({ doc, canEdit, actions, history: { changes, versions, failed },
   return <HistoryList days={days} changes={changes!} words={words} canEdit={canEdit} actions={actions} versions={times} onView={onView} />
 }
 
+/** A button that is pressed and then goes takes the focus with it, and with that the keys: the list takes it back. */
+function useHeldFocus(panel: RefObject<HTMLElement | null>, busy: boolean, outcomes: HistoryActions["outcomes"]) {
+  const pressed = useRef(false)
+  useEffect(() => {
+    if (busy) pressed.current = true
+    if (busy || !pressed.current || document.activeElement !== document.body) return
+    pressed.current = false
+    panel.current?.focus({ preventScroll: true })
+  }, [panel, busy, outcomes])
+}
+
 /** The focus goes to the list when it opens, and back to the row of a version that is left. */
 function useFocusInList(viewing: Version | null) {
   const panel = useRef<HTMLElement>(null)
@@ -124,6 +138,7 @@ export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryPr
   const history = useHistory(id)
   const { viewing } = shown
   const panel = useFocusInList(viewing)
+  useHeldFocus(panel, actions.busy, actions.outcomes)
   const close = () => {
     shown.close()
     onClosed()
@@ -144,7 +159,7 @@ export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryPr
   return (
     <div className="contents" onKeyDown={escape}>
       {viewing && <HistoryVersion id={id} version={viewing} canEdit={canEdit} busy={actions.busy} onBack={() => shown.view(null)} onRestore={() => void restore(viewing)} />}
-      <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
+      <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none focus-visible:!shadow-none focus-visible:!outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
         <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-2">
           <h2 className="m-0 min-w-0 flex-1 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">History</h2>
           <Button variant="ghost" size="icon-lg" aria-label="Close history" className="text-[var(--text-tertiary)]" onClick={close}><X size={16} aria-hidden /></Button>

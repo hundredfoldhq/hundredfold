@@ -89,14 +89,12 @@ export async function undoChange(id: string, change: string): Promise<Undone | N
   throw new ApiError(res.status, body.error ?? `API error: ${res.status}`)
 }
 export const noteVersions = (id: string) => get<{ versions: Array<{ id: string; at: string }> }>(`${route(id)}/versions`, { cache: "no-store" })
-/** A version as it was, read only. `markdown` is null with why it cannot be drawn. */
-export interface NoteVersion {
-  id: string
-  at: string
-  title: string
-  markdown: string | null
-  problem?: string
-}
+/** A version as it was, read only (contracts/gateway.md, "History"). With no `markdown`, `problem` says why. */
+export type NoteVersion = { id: string; at: string } & (
+  /** `canvas`: its layout is not in the text. `omitted`: it holds a block the text cannot show. */
+  | { title: string; markdown: string; canvas: boolean; omitted: boolean }
+  | { markdown: null; problem: "unreadable" | "busy" | "spent" }
+)
 
 export const noteVersion = (id: string, version: string) => get<NoteVersion>(`${route(id)}/versions/${encodeURIComponent(version)}`, { cache: "no-store" })
 export const restoreVersion = (id: string, version: string) => post<Undone>(`${route(id)}/versions/${encodeURIComponent(version)}/restore`)
