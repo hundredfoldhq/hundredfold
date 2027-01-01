@@ -4,6 +4,7 @@ import path from "node:path"
 import * as Y from "yjs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { HundredfoldMcpTool } from "../../../mcp/toolkit.js"
+import type { ChangeEntry } from "../live-types.js"
 import type { AccessWorld } from "./access-world.js"
 
 /**
@@ -538,5 +539,61 @@ describe("the limits and the edges", () => {
     expect((await call(owner, "search_knowledge", { query: "people: zqmany" })).results).toHaveLength(20)
     expect((await call(owner, "search_knowledge", { query: "people:" })).results).toHaveLength(20)
     expect((await call(owner, "list_notes", { query: "people: zqmany" })).notes).toHaveLength(22)
+  })
+})
+
+/* ── Appended to agent.test.ts once the history is in the branch ─────────────── */
+
+describe("what an agent saves, in the note's history", () => {
+  /** Types at the end of the block that holds these words, as somebody at the page does. */
+  const typeInto = (id: string, words: string, more: string) => type(id, (doc) => {
+    for (const block of doc.getMap<Y.Map<unknown>>("blocks").values()) {
+      const text = block.get("prop:text")
+      if (text instanceof Y.Text && text.toString().includes(words)) text.insert(text.length, more)
+    }
+  })
+
+  it("is one change with the agent's name, and undoing it leaves what a person typed meanwhile", async () => {
+    const { FROM_THE_START } = await import("../access.js")
+    const id = await operatorNote("History", "Price stays\n\nShip on Tuesday")
+    const owner = await chat("for the operator")
+    const was = (await read(owner, id)).note
+    await add(id, "Typed before the save")
+    const note = w.h.context.humanNotes!.open(id)
+    const may = () => true
+    const before = new Set(note.changes(may, FROM_THE_START)!.map((one: ChangeEntry) => one.id))
+
+    // A reworded line, a line of another kind, a new line and a new title, in one save.
+    const saved = await call(owner, "update_note", {
+      path: pathOf(id), expectedRevision: was.revision, title: "History, moved",
+      body: `## ${was.body.replace("Tuesday", "Friday").trimEnd()}\n\nAdded by the agent`,
+    })
+    expect(saved).not.toHaveProperty("refused")
+    await typeInto(id, "Price stays", " for now")
+    await add(id, "Typed after the save")
+
+    const since = note.changes(may, FROM_THE_START)!.filter((one: ChangeEntry) => !before.has(one.id))
+    const mine = since.filter((one: ChangeEntry) => one.sessionId === owner)
+    expect(mine).toMatchObject([{ by: "alice", kind: "edit", undoable: true, endedAt: expect.any(String) }])
+
+    await note.undo(mine[0]!.id, { person: "@operator" }, may, FROM_THE_START)
+    note.release()
+
+    const now = (await read(owner, id)).note
+    expect(now.title).toBe("History")
+    expect(now.body).toContain("Ship on Tuesday")
+    expect(now.body).not.toContain("Added by the agent")
+    expect(now.body).not.toContain("## ")
+    for (const typed of ["Typed before the save", " for now", "Typed after the save"]) expect(now.body).toContain(typed)
+    expect(now.body).toContain("Price stays")
+  })
+
+  it("is listed as the note's first content where the agent made it", async () => {
+    const { FROM_THE_START } = await import("../access.js")
+    const owner = await chat("for the operator")
+    const made = (await call(owner, "create_note", { title: "Made", body: "First words", folder: "people:" })).note
+    const note = w.h.context.humanNotes!.open(made.path.slice("people/".length, -".md".length))
+    expect(note.changes(() => true, FROM_THE_START)).toMatchObject([{ by: "alice", sessionId: owner, kind: "made" }])
+    note.release()
   })
 })

@@ -18,9 +18,8 @@ import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access
 import { countSave, heldRead, keepRead, noteSaves, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
-  agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
+  agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentRead, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
 } from "./live.js"
-import type { NoteRead } from "./markdown/index.js"
 import { addNote, dropNewNote, listedNotes } from "./note-rows.js"
 
 /** What `list_notes` and `search_knowledge` say of people's notes whenever they are not asked for them. It never changes. */
@@ -103,7 +102,7 @@ function mayChange(res: ServerResponse, at: AgentNotes, noteId: string, path: st
 /* ── Giving a note ──────────────────────────────────────────────────────────── */
 
 interface Given {
-  read: NoteRead
+  read: AgentRead
   /** What else the reply says. */
   extra?: object
   status?: number
@@ -119,10 +118,10 @@ function give(res: ServerResponse, at: AgentNotes, noteId: string, { read, extra
     recordNoteMarks(at.db, at.sessionId, [noteId])
     keepRead(at.db, noteId, read)
   }).immediate()
-  const row = at.db.prepare("SELECT title, updated_at AS updatedAt, locked FROM human_notes WHERE id = ?").get(noteId) as
-    { title: string; updatedAt: string; locked: number }
+  const row = at.db.prepare("SELECT updated_at AS updatedAt, locked FROM human_notes WHERE id = ?").get(noteId) as
+    { updatedAt: string; locked: number }
   const note = {
-    path: pathOf(noteId), title: row.title, body: read.markdown, revision: read.revision, updatedAt: row.updatedAt,
+    path: pathOf(noteId), title: read.title, body: read.markdown, revision: read.revision, updatedAt: row.updatedAt,
     ...(row.locked ? { locked: true } : {}),
   }
   json(res, { ...noteNotice(), note, ...extra }, status)
@@ -241,7 +240,7 @@ export async function createForAgent(res: ServerResponse, at: AgentNotes, given:
   // As a person's own new note is given its owner.
   const owner = personalSlots(at.db, person).includes(OPERATOR_ASSIGNEE) ? OPERATOR_ASSIGNEE : person
   const noteId = addNote(at.db, { owner, title, folder: "" })
-  let read: NoteRead | undefined
+  let read: AgentRead | undefined
   try {
     const wrote = await start(at, noteId, title, given.body)
     if (wrote === "denied") return json(res, { error: NOBODY }, 403)
