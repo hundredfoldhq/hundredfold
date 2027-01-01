@@ -4,6 +4,8 @@ import { blocksOf, childIds, type YBlock } from "./note.js"
 
 export class Tree {
   private readonly parents = new Map<string, string>()
+  /** Under each block, where one was last put in: the next is nearly always placed by it. */
+  private readonly lately = new Map<string, number>()
 
   constructor(readonly doc: Y.Doc) {
     for (const [id, block] of blocksOf(doc)) for (const child of childIds(block)?.toArray() ?? []) this.parents.set(child, id)
@@ -17,8 +19,13 @@ export class Tree {
     return this.parents.get(id)
   }
 
+  /** Looks where it is likely to be first, since going through every child for each block placed is slow. */
   private indexIn(parent: string, id: string): number {
-    return childIds(this.block(parent)!).toArray().indexOf(id)
+    const children = childIds(this.block(parent)!)
+    const likely = this.lately.get(parent) ?? 0
+    if (likely < children.length && children.get(likely) === id) return likely
+    if (children.length && children.get(children.length - 1) === id) return children.length - 1
+    return children.toArray().indexOf(id)
   }
 
   /** Learns where a block that was put in without it is. */
@@ -45,6 +52,7 @@ export class Tree {
   insert(id: string, parent: string, at: number): void {
     childIds(this.block(parent)!).insert(at, [id])
     this.parents.set(id, parent)
+    this.lately.set(parent, at)
   }
 
   push(id: string, parent: string): void {
