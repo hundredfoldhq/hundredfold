@@ -268,8 +268,9 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
    brings them back to the note.
 4. **Given** a note opened by somebody who may not use the app, **When** they look at it, **Then** they see a quiet box in its
    place, and the rest of the note works as before.
-5. **Given** an app in a note that opens anywhere but at its first page, **When** the note is opened, **Then** the app waits
-   until the reader presses **Start**.
+5. **Given** an app in a note that opens anywhere but at its first page, **When** a reader opens the note for the first time,
+   **Then** the app waits until they press **Start**. The next day it starts by itself. When somebody has it open at another
+   page, it waits again.
 6. **Given** an agent asked to put an app in a note, **When** it saves the Markdown for one, **Then** the app is there. When
    it saves the note again with the lines in another order, the app has moved and kept its size.
 
@@ -355,9 +356,11 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
 - **FR-047**: The block MUST hold only which app it is, a path inside the app, which of its two views is shown, and a size. An
   id or a path that is not plain MUST be refused on every way into a note, and MUST NOT be drawn if it is found in one.
 - **FR-048**: An app in a note MUST start by itself only at its first page. At any other path it MUST wait for the reader to
-  press Start, each time the note is opened.
+  press Start. The press MUST be kept for that reader, app and exact path, with the reader and never in the note. A reader
+  who sets an app to open at a path, in this browser, has pressed Start for it. Another path MUST wait again.
 - **FR-049**: Nothing typed in an app may reach the note. The keyboard alone MUST be enough to go into an app, and to come out
-  of it whatever the app does with its keys.
+  of it whatever the app does with its keys. An app on the canvas MUST be selected before it can be used, and be in front
+  of everything while it is. Its use MUST end when somebody else moves, resizes, covers or changes it.
 - **FR-050**: Where an app cannot be drawn, because it is off, gone, broken, or not for this reader, there MUST be a box that
   says so, with the app's name only where the reader may know it. The rest of the note MUST work as before. A reader who
   cannot edit the note may use the app, and cannot move, resize or remove it.
@@ -593,7 +596,7 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
   as them.
 - A custom app that somebody turned on has full authority, as its documentation says: its page can do what the person
   looking at it can, and its server code what the gateway can, FR-036 included. A chat it starts still reaches no note. In a
-  note its page is held in a frame (FR-046), but its server code is the same code.
+  note its page is held in a frame (FR-046).
 - Whoever can read a note can tell which apps are in it by their ids, as the ids are in the document. The screen names an app
   only to somebody who may use it.
 - Agent notes are shared between agents, as today, apart from closed departments. They are not private to one agent.

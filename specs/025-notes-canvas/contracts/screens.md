@@ -140,7 +140,7 @@ the help uses. On the canvas the same line is the first in More.
 
 | Why | What it says |
 | --- | --- |
-| It opens at a page other than its first | "Opens at /freezer", and **Start** |
+| It opens at a page other than its first, and this reader has not started it there | "Opens at /freezer", and **Start** |
 | Four are running already | **Start** |
 | It is off | "This app is off." An owner also gets **Turn it on in Settings** |
 | It is not there | "This app is not installed." |

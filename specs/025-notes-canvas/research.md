@@ -744,7 +744,9 @@ Chromium.
 | The Markdown block: read, saved back, moved, removed, another page, another app | nothing changes that was not asked for; a move keeps the block and its size |
 | A removal, a move and a new size undone by the recorder | exact, with no change to it |
 | A note with twelve apps and the same note with none, six openings each, until it can be typed in | medians 2.8 s and 3.0 s, on a machine busy with other work |
-| Somebody else changes the block while it is in use on the canvas | it is no longer in use |
+| Somebody else moves, resizes, covers or opens it elsewhere while it is in use on the canvas | it is no longer in use |
+| Start pressed, and the note opened again; then the block opened at another path by somebody else | starts by itself; waits again |
+| The frame's page against the table in P12: its policy, in a tab, and framed from elsewhere | as the table says |
 | Patches to the editor | none |
 
 **Found on the way**

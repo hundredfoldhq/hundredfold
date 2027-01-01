@@ -228,16 +228,17 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       `packages/gateway-events`. The gateway's check asks it for `prop:app`, `prop:path` and `prop:part`
       (`G/notes/human/live-check.ts`). Tests: each thing the rule leaves out, sent by a page, saved by code and found in a
       stored note; the app id rule is the one in `W/apps/types.ts` and the gateway's own, which now ask this module.
-- [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `/app-frame.html` with
-      the shell's policy and its own address in it, and the fonts for a page with no origin. The frame's two files are in
-      the web build, the npm package and `pnpm dev`, and the service worker does not fetch them at start. For every frame:
-      no referrer, no styles of the notes editor or from inside a note, no event about people's notes. For a frame in a
-      note: the messages `leave` and `gone`, links that stay in the frame, and no dashboard page opened for somebody who
-      is not using the app. Tests, in Chromium, Firefox and WebKit: an app that reports what it can see of the page finds
-      nothing; it cannot fetch; it is hidden and taken down when it goes to another page, and not when its block is moved
-      or it reloads itself; Escape twice comes out of an app that stops every key. The policy is right behind a proxy with
-      `https`. The installed apps' own frame tests still pass, and `docs/internals/app-frames.md` no longer says that the
-      web UI is unchanged.
+- [ ] T044 [P] The frame in a browser (`W/apps/frame/`, `G/gateway/server.ts`). The gateway serves `app-frame.html` by the
+      table in P12, "The frame, in a browser", and the fonts for a page with no origin. The frame's two files are in the web
+      build, the npm package and `pnpm dev`, and the service worker does not fetch them at start. No referrer, the
+      dashboard's styles alone and no events about people's notes are done, with their tests. For a frame in a note: the
+      messages `leave` and `gone`, links that stay in the frame, and no dashboard page opened for somebody who is not using
+      the app. Tests, in Chromium, Firefox and WebKit, one for each row of that table and each of these: an app that reports
+      what it can see finds no referrer, no style of a note, no event about one and nothing of the page around it; it cannot
+      fetch; it is hidden and taken down when it goes to another page or site, and not when its block is moved or it reloads
+      itself; Escape twice comes out of an app that stops every key. The policy
+      is right behind a proxy with `https`, and one that changes the `Host`. The installed apps' own frame tests still pass,
+      and `docs/internals/app-frames.md` no longer says that the web UI is unchanged.
 - [ ] T045 The Markdown of an app: the `app` block and the `app` line of the canvas block, every row of the tables in
       [agent-notes.md](contracts/agent-notes.md) (`G/notes/human/markdown/`). After T033 and T041. An app straight on the
       canvas counts for `has_canvas`. `GET /api/human-notes/:id` gives the sizes. Tests: saved back unchanged, nothing
@@ -246,15 +247,18 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 - [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
       canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where it
       was in the app. After T031 and T040. No patch to the editor. A resize is one step to undo and is sent as one action:
-      it has to be written in a transaction of the editor's store, or the history never hears of it. In use on the canvas
-      it is in front, and somebody else's change to the block ends that. What is copied as text is its Markdown. Tests:
+      it has to be written in a transaction of the editor's store, or the history never hears of it. What is copied as text
+      is its Markdown. A test each: on the canvas the first press selects and the second uses; in use it is in front of
+      everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and with
+      a shape; it is never smaller than 240 by 160. Also:
       what is typed in an app changes nothing in the note, on the canvas too, where single letters pick tools; the
       editor's own handle moves it; the drag's picture of it runs no second app; a read-only note offers no edge and no
       menu; a size far outside the limits is drawn within them.
 - [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
-      running" table, Start, and which apps run (FR-048, FR-051). After T044 and T046. The bar's class names are none of
+      running" table, Start and its memory, and which apps run (FR-048, FR-051). After T044 and T046. The bar's class names are none of
       the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
-      each row of the table; twelve apps scrolled past, never more than four running; the one in use is never stopped; a
+      each row of the table; the name shows at the smallest size, and while it is in use; a press is kept for one account, app
+      and exact path, in no note, and **Always open here** counts as one and a pasted block does not; twelve apps scrolled past, never more than four running; the one in use is never stopped; a
       board member sees no name.
 - [ ] T048 Putting one in: the drag from the sidebar onto the page and the canvas, the edges that still split the pane,
       and the `/` menu (`W/routes/chat/layout/use-split-grid-add.ts`). After T046. Tests: a drop between two lines, on an
@@ -280,7 +284,8 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 
 ## Stage 7: other people (US7)
 
-- [ ] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too.
+- [ ] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too. For a note that holds custom
+      apps, one line more: "They will be able to tell which apps are in it."
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
 - [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
@@ -318,4 +323,4 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 ## Order
 
 Stage 1 first, except that stage 2 needs nothing from it. Stage 3 waits for T001, and can run beside stage 2; T022 and T024 wait for T013, and T022 for T026. Stage 4 needs both. Stages 5, 6 and 7
-need stage 4 and not each other. Stage 5b needs stage 5, except T043 and T044, which need nothing and can be done at any time. Stage 8 is last, and T070 is started in stage 2 and grows with each stage.
+need stage 4 and not each other. Stage 5b comes straight after stage 5 and is in the first release. T043 and T044 need nothing and can be done at any time. Stage 8 is last, and T070 is started in stage 2 and grows with each stage.

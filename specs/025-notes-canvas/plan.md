@@ -475,7 +475,7 @@ Tried in the real app, with real custom apps from a sandbox gateway ([research.m
 | `W/apps/frame/create-frame.ts:5` | makes the sandboxed frame an installed app runs an app in | **reused**, in a browser too |
 | `W/apps/frame/broker.ts:229` | the only way out of that frame, for one app id | **reused**; two messages are added |
 | `W/apps/app-view.tsx:100` | draws an app in the page itself in a browser | **rejected** for a note (FR-046) |
-| `packages/shell/src-tauri/src/app_frame.rs:20` | the policy the shell serves the frame's page with | **pattern**: the gateway serves the same one |
+| `packages/shell/src-tauri/src/app_frame.rs:20` | the policy the shell serves the frame's page with | **pattern**: the gateway serves one like it |
 | `packages/web/vite.app-frame.config.ts:25` | builds the frame's page for the shell only | its output also ships with the web build |
 | `W/routes/chat/layout/use-split-grid-add.ts:50` | which drags the panes take | leaves an app over an open note to the note, as it leaves a chat over the composer |
 | `G/gateway/server.ts:222` | serves the web build's files | gains the policy for that one page |
@@ -507,10 +507,26 @@ The gateway's check, the converter and the page all ask it, so they cannot come 
 | Search | nothing is added to the words. A note counts as having a canvas if an app stands straight on it |
 | Tables, and the access rules | nothing. A custom app still reaches no note (FR-031) |
 
-**The frame, in a browser.** The gateway serves `/app-frame.html` with the shell's policy: a sandbox without an origin, no
-network, scripts from the frame's own file and `blob:`. It names its own address in the policy, for `http` and `https`,
-because `'self'` is nothing to a sandboxed page in WebKit. The app's fonts are served so that a page with no origin may
-load them. In a tab of its own an app in a browser runs in the page, as today. That is not changed here.
+**The frame, in a browser.** The gateway serves one page, `app-frame.html`, with a policy like the shell's:
+
+| What | The rule |
+| --- | --- |
+| Which page | the policy goes with the file that is served |
+| Who may have it | anybody, as for the rest of the web build: it holds nothing of the instance |
+| Its origin | none of its own, in a frame or in a tab |
+| Scripts | `/app-frame.js`, and `blob:` for the app's own code |
+| Styles and fonts | `/assets/`, and styles in the page |
+| Pictures and media | `data:` and `blob:`. The app's own files reach it as `blob:` |
+| Network, frames, forms | none |
+| Who may frame it | this gateway's own pages |
+| In a tab of its own | it is empty, and runs nothing |
+| Whose orders it takes | the page that frames it, once, and only if that page is the top one |
+| In a page that has an origin | its script does nothing |
+
+The policy names the gateway by the address it was asked at, for `http` and `https`, because `'self'` is nothing to a
+sandboxed page in WebKit. An address that is not plain is left out, and then nothing may frame the page. The fonts are served
+so that a page with no origin may load them. In a tab of its own an app in a browser runs in the page, as today. That is not
+changed here.
 
 FR-046 holds for every frame, whichever app shows it: it gets no referrer, the dashboard's styles but none of the notes
 editor's, and no event about people's notes.
@@ -529,7 +545,10 @@ menu. No third export is made for small sizes: the frame is the app's whole wind
 asks for nothing new, so every app there is works in a note.
 
 **Starting** (FR-048, FR-051). An app at `/` starts when it comes near the screen. At any other path the box says where it
-would open, and has Start. Pressing it is not remembered, so nothing about the note is kept in the browser (FR-032).
+would open, and has Start. The press is kept in the browser's storage for this person's account, the app and the exact
+path, and the newest 200 are kept. It names no note. **Always open here** counts as the press for whoever chose it. Nothing
+else does: not a paste, a copy, an undo or a save by an agent. Another browser asks once more, and another path waits. In the
+installed apps the entry goes with the gateway it is of (`native-gateway-layout.ts`).
 
 - One small module counts for the whole window. It gives a place first to the app in use, then to those on screen that
   run, then to those that come on screen.
@@ -541,8 +560,9 @@ would open, and has Start. Pressing it is not remembered, so nothing about the n
 - *On the page* a press in the app goes to the app. Its bar, and the handle the editor has for every block, are the
   note's.
 - *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card.
-  While it is in use it stands in front of everything on the canvas. If somebody else moves, resizes or changes the block,
-  or an agent does, it is no longer in use and needs a press again.
+  While it is in use it stands in front of everything on the canvas. If somebody else, or an agent, moves, resizes or changes
+  the block, or puts anything over it, it is no longer in use and needs a press again. A change to the block ends its use on
+  the page too. Its bar and its name always show.
 - *By keyboard*, Enter on the selected block goes into the app, to where the focus was in it before. **Escape** comes out
   if the app did not use the key itself, and pressing it twice within a second always does: the frame's own script hears
   it before the app can. The block is then selected, and the note's keys work.

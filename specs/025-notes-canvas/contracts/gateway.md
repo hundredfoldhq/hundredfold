@@ -42,6 +42,9 @@ whose note was deleted or whose account was disabled while it waited, is answere
 there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
 with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
 
+A note is shared whole, with the ids and paths of the custom apps in it. Somebody who may use no apps is shown no name, and
+their page is still sent the ids, as they are in the document. That is accepted.
+
 ## History
 
 - `changes`: `{ changes }`, oldest first, each `{ id, by, agent, sessionId?, startedAt, endedAt, kind, blocks, undoneBy,
