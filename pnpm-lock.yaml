@@ -335,6 +335,9 @@ importers:
       emojilib:
         specifier: ^4.0.2
         version: 4.0.2
+      lib0:
+        specifier: ^0.2.121
+        version: 0.2.121
       lit:
         specifier: ^3.3.2
         version: 3.3.3
