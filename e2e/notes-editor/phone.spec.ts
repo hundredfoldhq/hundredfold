@@ -73,6 +73,8 @@ test('Cut takes the words where the clipboard is refused and the selection is dr
     // Android's own Cut closes its selection as soon as it has been pressed.
     window.addEventListener('cut', () => setTimeout(() => getSelection()!.collapseToEnd()), { capture: true, once: true })
   })
+  // The editor hears of a selection a moment after the browser has it.
+  await page.waitForTimeout(500)
   await page.keyboard.press('ControlOrMeta+x')
   await expect.poll(() => text(page)).not.toContain('word')
   // Headless WebKit on Linux pastes nothing from the keyboard, so there the clipboard is not read back.

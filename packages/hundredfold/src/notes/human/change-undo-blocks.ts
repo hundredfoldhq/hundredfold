@@ -315,12 +315,18 @@ function putBack(context: UndoContext, { id, place }: Placement, home: string): 
   context.restored(place.ref, addRef(context.blocks, parent, id, index))
 }
 
-/** A move that is only a child changing sides as its parent's kind changed. */
-function partOfSwap(id: string, { from, to }: Net, { old, fresh }: Swapped): boolean {
+/**
+ * A move that is only a child changing sides as its parent's kind changed. One the change also moved itself, among
+ * its siblings or through another block, is to go back to where it was.
+ */
+function partOfSwap(id: string, { from, to }: Net, { old, fresh, pairs }: Swapped, moves: Move[]): boolean {
   if (old.has(id) || fresh.has(id)) return true
-  const leftOld = !from || old.has(from.parent)
-  const joinedNew = !to || fresh.has(to.parent)
-  return leftOld && joinedNew
+  if (!from || !to) return (!from || old.has(from.parent)) && (!to || fresh.has(to.parent))
+  // The two sides of one change of kind: from one parent's old kind to another's new one is a move.
+  const sides = (a: string, b: string): boolean =>
+    a !== b && [...pairs.values()].some(({ chain }) => chain.includes(a) && chain.includes(b))
+  const own = moves.some((move) => move.id === id && move.from && move.to && !sides(move.from.parent, move.to.parent))
+  return sides(from.parent, to.parent) && !own
 }
 
 /** A block the change converted and also moved goes back to where it was, whichever kind it now has. */
@@ -353,8 +359,9 @@ function reviveAll(context: UndoContext, nets: [string, Net][]): Placement[] {
 }
 
 function liftAll(context: UndoContext, nets: [string, Net][], swapped: Swapped): Placement[] {
+  const moves = context.record.steps.flatMap((step) => step.moves)
   return nets.flatMap(([id, net]) => {
-    if (net.removed || partOfSwap(id, net, swapped)) return []
+    if (net.removed || partOfSwap(id, net, swapped, moves)) return []
     return lift(context, id, net) ?? []
   })
 }

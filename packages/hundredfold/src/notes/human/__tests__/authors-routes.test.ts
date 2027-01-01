@@ -351,3 +351,24 @@ describe("hooks", () => {
     expect(hookWriters("board_hook", "copy", "Send the files elsewhere")).toEqual(["unrecorded", "@operator"]);
   });
 });
+
+describe("files pushed into a chat", () => {
+  it("keeps for notes who pushed one: the person, or everybody behind the agent's chat", async () => {
+    const { noteRowsOf, NOTE_NOBODY } = await import("../../../calendar/privacy/session-people.js");
+    const chat = () => registry.createSession({
+      engine: "claude", source: "web", sourceRef: `authors-upload-${Math.random()}`, employee: "alice", noteBehind: NOTE_NOBODY,
+    }).id;
+    const writers = (id: string) => noteRowsOf(h.db, id).map((one) => one.person).sort();
+    const file = { content: Buffer.from("neutral").toString("base64"), filename: "neutral.txt" };
+
+    const byPerson = chat();
+    await asOperator("POST", `/api/sessions/${byPerson}/attachments`, file);
+    expect(writers(byPerson)).toEqual(["@operator", "nobody"]);
+
+    const byAgent = chat();
+    behindChat.people = [person(other)];
+    await asAgent("POST", `/api/sessions/${byAgent}/attachments`, file);
+    behindChat.people = ["unrecorded"];
+    expect(writers(byAgent)).toEqual(["nobody", person(other)]);
+  });
+});

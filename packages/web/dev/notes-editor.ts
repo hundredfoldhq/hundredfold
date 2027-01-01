@@ -27,8 +27,11 @@ await seedNote(doc, params.get('empty') === '1' ? undefined : sample)
 
 const element = document.getElementById('editor')!
 let editor: NoteEditor | null = null
+let showHistory: (mounted: NoteEditor | null) => void = () => {}
 
 const harness = {
+  /** What the editor handed back as having no place in the note. */
+  unplaced: [] as string[],
   get doc() {
     return doc
   },
@@ -47,10 +50,12 @@ const harness = {
   },
   mount(mode: 'page' | 'canvas' = params.get('mode') === 'canvas' ? 'canvas' : 'page', readOnly = params.get('readonly') === '1') {
     editor?.unmount()
-    editor = mountNoteEditor(element, { doc, mode, readOnly, dark })
+    editor = mountNoteEditor(element, { doc, mode, readOnly, dark, onUnplaced: (words) => harness.unplaced.push(words) })
+    showHistory(editor)
   },
   unmount() {
     editor?.unmount()
+    showHistory(null)
   },
   undo: () => editor?.undo(),
   redo: () => editor?.redo(),
@@ -91,6 +96,38 @@ const harness = {
     theirs.insert(index, words)
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, Y.encodeStateVector(doc)))
   },
+  /**
+   * Somebody else's copy of the note removes the block that holds `find`, puts a list item with its words in its
+   * place, or splits it at `at`.
+   */
+  blockElsewhere(find: string, what: 'remove' | 'turn' | 'split', at = 0): void {
+    const other = new Y.Doc()
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(doc))
+    const blocks = other.getMap<Y.Map<unknown>>('blocks')
+    const [id, block] = [...blocks.entries()].find(([, one]) => String(one.get('prop:text') ?? '').includes(find))!
+    const parent = [...blocks.values()].map((one) => one.get('sys:children') as Y.Array<string>).find((children) => children.toArray().includes(id))!
+    const index = parent.toArray().indexOf(id)
+    const text = block.get('prop:text') as Y.Text
+    other.transact(() => {
+      if (what !== 'remove') {
+        const made = new Y.Map<unknown>()
+        for (const [key, value] of block.entries()) made.set(key, value instanceof Y.Text ? new Y.Text(value.toString().slice(at)) : value instanceof Y.Array ? new Y.Array() : value)
+        made.set('sys:id', `${id}-new`)
+        if (what === 'turn') {
+          made.set('sys:flavour', 'affine:list')
+          made.set('prop:type', 'bulleted')
+        }
+        blocks.set(`${id}-new`, made)
+        parent.insert(what === 'split' ? index + 1 : index, [`${id}-new`])
+      }
+      if (what === 'split') text.delete(at, text.length - at)
+      else {
+        parent.delete(parent.toArray().indexOf(id), 1)
+        blocks.delete(id)
+      }
+    })
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, Y.encodeStateVector(doc)))
+  },
   /** Formats the letters of `word` where it first appears. */
   format(word: string, attributes: Record<string, unknown>): void {
     const text = allTexts(doc).find((one) => one.toString().includes(word))!
@@ -104,5 +141,5 @@ function allTexts(note: Y.Doc): Y.Text[] {
 
 export type NoteEditorHarness = typeof harness
 Object.assign(window, { notesEditor: harness })
-if (params.get('try') === '1') addTryBar(element, harness)
+if (params.get('try') === '1') showHistory = addTryBar(element, harness)
 if (params.get('manual') !== '1') harness.mount()

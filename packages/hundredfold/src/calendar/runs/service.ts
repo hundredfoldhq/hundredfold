@@ -23,6 +23,7 @@ import { isPlaced } from "../apply.js";
 import { CauseLedger, forgetCauses, returnRunCauses, startRunCauses } from "../causes.js";
 import { ownerIsActive } from "../owner-active.js";
 import { runAtRisk } from "../privacy/calendar-replies.js";
+import { routeNotice } from "../privacy/notice.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { causeOfEvent, causeOfSet } from "../hooks/actor.js";
 import { listBlocks } from "../placement-store.js";
@@ -36,7 +37,7 @@ import { movedAwaySince, MOVED_AWAY } from "../bring-over-record.js";
 import { ownerSettings } from "./config.js";
 import { isCalendarRunSession, RUN_SESSION_KEY_PREFIX } from "./confine.js";
 import { runContext, runReader } from "./context.js";
-import { earlierReasons } from "./earlier-words.js";
+import { earlierReasons, nothingTold } from "./earlier-words.js";
 import { fingerprintOf } from "./fingerprint.js";
 import {
   checkConfig, dailyLimit, DEFAULT_CONCURRENCY, DEFAULT_DEADLINE_MIN, monthlyLimit, overCap, periodStarts, resolveRunner,
@@ -682,7 +683,8 @@ export class CalendarRuns {
       readable: (todoId) => reader.canReadTodo(todoId),
     });
     const changes = applyRunChanges(db, run.owner, run.id, checked.accepted);
-    const atRisk = repair.settle(run.owner)?.result.atRisk ?? [];
+    // Kept and told without a repeat, or a day of one still to come, for an earlier end: a run's record names Todos only.
+    const atRisk = runAtRisk(repair.settle(run.owner)?.result.atRisk ?? [], () => true);
     // Only when nothing else moved during the run is its own result what the next hour is compared with.
     const unchanged = before === run.fingerprint;
     this.close(run.id, {
@@ -691,11 +693,14 @@ export class CalendarRuns {
       fingerprint: unchanged ? fingerprintOf(db, run.owner, config).fingerprint : run.fingerprint,
     });
     for (const change of changes) if (change.op === "estimate") this.options.announce(change.todoId);
-    const reasonOf = earlierReasons(db, reader, { runId: run.id, sessionId });
+    const told = nothingTold();
+    const reasonOf = earlierReasons(db, reader, { runId: run.id, sessionId }, told);
+    // What a block said before is an earlier run's words; the run's record keeps them whole.
+    const applied = changes.map((change) => (isBlockImage(change.before)
+      ? { ...change, before: { ...change.before, ...reasonOf(change.before) } } : change));
     return {
-      // What a block said before is an earlier run's words; the run's record keeps them whole.
-      applied: changes.map((change) => (isBlockImage(change.before)
-        ? { ...change, before: { ...change.before, ...reasonOf(change.before) } } : change)),
+      ...routeNotice(db, told, sessionId),
+      applied,
       rejected: checked.rejected,
       atRisk: runAtRisk(atRisk, (todoId) => reader.canReadTodo(todoId)),
     };

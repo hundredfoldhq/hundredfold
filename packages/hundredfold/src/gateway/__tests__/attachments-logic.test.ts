@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, vi, afterEach } from "vitest";
+import { seesAll } from "./sees-all.js";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -70,7 +71,7 @@ async function postUpload(bytes: string, sessionId: string, filename = "image.pn
     end(body?: string) { out.body = body; return res; },
   } as unknown as import("node:http").ServerResponse;
   const ctx = { emit: () => {}, getConfig: () => ({}) } as unknown as import("../api.js").ApiContext;
-  await files.handleFilesRequest(req as never, res, { method: "POST", pathname: "/api/files", url: new URL("/api/files", "http://localhost") }, ctx);
+  await files.handleFilesRequest(req as never, res, { method: "POST", pathname: "/api/files", url: new URL("/api/files", "http://localhost") }, ctx, seesAll);
   return out;
 }
 

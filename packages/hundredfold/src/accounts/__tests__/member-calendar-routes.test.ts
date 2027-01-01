@@ -101,11 +101,14 @@ describe("a member's calendar", () => {
   });
 
   it("shows and undoes a run on their own calendar, and nobody else's", async () => {
-    const { insertRun } = await import("../../calendar/runs/store.js");
+    const { insertRun, recordRunTodos } = await import("../../calendar/runs/store.js");
     const at = "2027-01-04T09:00:00.000Z";
+    const shown = store.createWorkItem({ title: "roster", department: "ops" });
     const applied = (owner: string) => {
       const id = insertRun(h.db, { owner, trigger: "manual", status: "applied", fingerprint: "", startedAt: at, endedAt: at });
       h.db.prepare("UPDATE calendar_runs SET summary = 'zebrafish' WHERE id = ?").run(id);
+      // A run's words are given to whoever may read what it was shown.
+      recordRunTodos(h.db, id, [shown.id]);
       return id;
     };
     const [own, operators, vics] = [applied(`user:${mia.userId}`), applied("@operator"), applied(`user:${vic.userId}`)];
@@ -252,7 +255,7 @@ describe("a member's calendar", () => {
   it("offers a member the deadline fixes, and takes from them only what their role changes", async () => {
     const { todoId } = await placed(vic, "tiles");
     expect((await h.as(vic, "GET", `/api/member/todos/${todoId}/deadline-fixes`)).status).toBe(200);
-    for (const body of [{ kind: "raise_priority", priority: 3 }, { kind: "shorten_estimate", estimateMin: 30 }]) {
+    for (const body of [{ kind: "raise_priority", priority: 3 }, { kind: "shorten_estimate", estimateMin: 30 }, { kind: "set_aside_order", orderIds: [] }]) {
       expect((await h.as(vic, "POST", `/api/member/todos/${todoId}/deadline-fixes`, body)).status, body.kind).toBe(403);
     }
     // A collaborator may change the scheduling fields, but not the Todo of an operator's tree.

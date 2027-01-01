@@ -340,7 +340,7 @@ export function NoteShelves({ touch = false, folder = null, className }: {
         className="px-3 pb-2"
         onSelect={(value) => chooseNotes({ filter: value as NoteFilter })}
       />
-      <div data-note-shelves="" className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pt-1", touch ? "pb-24" : "pb-3")}>
+      <div data-note-shelves="" data-scrollable className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pt-1", touch ? "pb-24" : "pb-3")}>
         {query.trim() ? (
           <Found
             openId={openId}

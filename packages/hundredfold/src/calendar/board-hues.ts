@@ -64,6 +64,9 @@ interface Reply {
 /** The Todo a row is about; none on one whose reader may not read it. */
 const todoOf = (row: object): string | undefined => (row as { todoId?: string }).todoId;
 
+/** The repeat an At risk row is about, which names no Todo: a held one. Its board is the repeat's, as a preview's is. */
+const repeatOf = (row: object): string | undefined => (todoOf(row) === undefined ? (row as { seriesId?: string }).seriesId : undefined);
+
 /**
  * The reply, with the board of each thing it names and the project on it (project-names.ts), and once for each of those
  * boards what it is called and its hue.
@@ -71,7 +74,9 @@ const todoOf = (row: object): string | undefined => (row as { todoId?: string })
 export function withBoards<T extends Reply>(db: DatabaseType, visibility: Visibility, reply: T) {
   const lists = [reply.blocks, reply.deadlines, reply.overdue, reply.starts, reply.unscheduled, reply.atRisk, reply.changedSinceSeen];
   const ofTodo = boardsBy(db, BOARD_OF_TODOS_SQL, lists.flat().flatMap((row) => todoOf(row) ?? []));
-  const ofSeries = boardsBy(db, BOARD_OF_SERIES_SQL, reply.previews.flatMap((preview) => (preview.private ? [] : preview.seriesId)));
+  const ofSeries = boardsBy(db, BOARD_OF_SERIES_SQL, [
+    ...reply.previews.flatMap((preview) => (preview.private ? [] : preview.seriesId)), ...reply.atRisk.flatMap((row) => repeatOf(row) ?? []),
+  ]);
   const projectOf = projectsNamed(visibility, ofTodo.keys());
   const comingProjectOf = seriesProjectsNamed(db, visibility, ofSeries.keys());
   const named = new Set<string>();
@@ -81,8 +86,12 @@ export function withBoards<T extends Reply>(db: DatabaseType, visibility: Visibi
     return { ...row, board, ...(project ? { project } : {}) };
   };
   const todos = (rows: object[]) => rows.map((row) => onBoard(row, ofTodo.get(todoOf(row) ?? ""), projectOf.get(todoOf(row) ?? "")));
+  const risk = (row: object): object => {
+    const repeat = repeatOf(row);
+    return repeat === undefined ? todos([row])[0]! : onBoard(row, ofSeries.get(repeat), comingProjectOf.get(repeat));
+  };
   const hued = {
-    blocks: todos(reply.blocks), deadlines: todos(reply.deadlines), overdue: todos(reply.overdue), starts: todos(reply.starts), unscheduled: todos(reply.unscheduled), atRisk: todos(reply.atRisk),
+    blocks: todos(reply.blocks), deadlines: todos(reply.deadlines), overdue: todos(reply.overdue), starts: todos(reply.starts), unscheduled: todos(reply.unscheduled), atRisk: reply.atRisk.map(risk),
     changedSinceSeen: todos(reply.changedSinceSeen),
     previews: reply.previews.map((preview) => onBoard(preview, ofSeries.get(preview.seriesId), comingProjectOf.get(preview.seriesId))),
   };

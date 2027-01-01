@@ -119,7 +119,7 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 | source | text | `placer` \| `run` \| `person` \| `fixed` \| `google` |
 | pinned | int 0/1 | person, fixed and google-moved blocks are pinned |
 | done_min | int | minutes of this block marked done |
-| run_id | text null | the run that placed or last moved it |
+| run_id | text null | the run whose words `reason` is; cleared when the calendar, a person or a Google sync writes another over it |
 | reason | text | why it is here, one line (FR-039) |
 | google_event_id | text null | unused: what has been written to Google is kept in `calendar_google_events` |
 | version | int | bumped on every change; written to Google's marker |

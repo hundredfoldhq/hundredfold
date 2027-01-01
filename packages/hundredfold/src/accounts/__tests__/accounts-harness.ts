@@ -116,6 +116,9 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
   await import("../../shared/db.js");
   const { PRIVACY_TABLES } = await import("../privacy-schema.js");
   for (const table of PRIVACY_TABLES) db.exec(table.ddl);
+  // Whether anything is private is asked in one statement, of the boards and of the chats a note marks.
+  const { NOTES_TABLES } = await import("../../notes/human/schema.js");
+  for (const table of NOTES_TABLES) db.exec(table.ddl);
   db.exec("CREATE TABLE departments (slug TEXT PRIMARY KEY, prefix TEXT NOT NULL, created_at TEXT NOT NULL)");
   db.prepare("INSERT INTO departments (slug, prefix, created_at) VALUES ('ops', 'OPS', '2026-01-01T00:00:00Z'), ('design', 'DES', '2026-01-01T00:00:00Z')").run();
 

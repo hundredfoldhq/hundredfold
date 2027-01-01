@@ -13,7 +13,7 @@ import { CalendarAction, DeadlineState } from "./deadline-rail"
 import { useIsTaskMobile } from "../use-task-mobile"
 import { formatMinutes } from "./duration"
 import { ChoiceEditor, FixedTimeEditor, PreferredTimeEditor } from "./editors"
-import { FieldRow } from "./field-row"
+import { FieldGrid, FieldRow } from "./field-row"
 import { FieldsPending } from "./fields-pending"
 import { PlannedLine } from "./planned-line"
 import { RepeatLine } from "./repeat-line"
@@ -68,6 +68,7 @@ function useMayFix(view: TodoScheduleWire): (fix: FixWire) => boolean {
   const { schedule, edit } = useTodoCapabilities()
   const readsCalendar = useReadsCalendar(view.owner)
   return ({ kind }) => {
+    if (kind === "set_aside_order") return schedule
     if (kind === "make_hard" || kind === "shorten_estimate") return schedule
     return kind === "free_block" ? schedule && readsCalendar : edit
   }
@@ -98,14 +99,17 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
     <>
       {/* First of the rows, under the dates: the rail scrolls, and a line below Auto-schedule and Planned was off the screen of a short window. */}
       {view.repeat && <RepeatLine repeat={view.repeat} />}
-      {scheduleFields(view, schedule.schedules, Boolean(detail.workItem.dueAt)).map((field) => (
-        <div key={field.key}>
-          <FieldRow {...row(field.key)} label={field.label} value={field.value} mark={field.mark} readOnly={!editable || field.readOnly}>
-            <ChoiceEditor field={field} sheet={mobile} onPick={pick} />
-          </FieldRow>
-          {field.key === "progress" && <Progress view={view} />}
-        </div>
-      ))}
+      {/* The short fields pair up; a phone keeps one to a row. */}
+      <FieldGrid stacked={!mobile}>
+        {scheduleFields(view, schedule.schedules, Boolean(detail.workItem.dueAt)).map((field) => (
+          <div key={field.key} className="min-w-0">
+            <FieldRow {...row(field.key)} stacked={!mobile} label={field.label} value={field.value} mark={field.mark} readOnly={!editable || field.readOnly}>
+              <ChoiceEditor field={field} sheet={mobile} onPick={pick} />
+            </FieldRow>
+            {field.key === "progress" && <div className={mobile ? undefined : "px-2"}><Progress view={view} /></div>}
+          </div>
+        ))}
+      </FieldGrid>
       <FieldRow {...row("fixed")} label="Fixed time" value={fixedValue(view, zone)} readOnly={!editable} autoFocusFirst={false}>
         <FixedTimeEditor view={view} zone={zone} sheet={mobile} onPick={pick} />
       </FieldRow>

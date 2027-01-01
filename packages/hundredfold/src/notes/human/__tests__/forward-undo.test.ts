@@ -1,7 +1,7 @@
 /** Undo after words were forwarded, or reported, from a change that arrived late, or that they arrived late for. */
 import * as Y from "yjs"
 import { beforeAll, describe, expect, it } from "vitest"
-import { ChangeRecorder, findBreaks, undoChange } from "../changes.js"
+import { ChangeRecorder, findBreaks, undoChange, type Left } from "../changes.js"
 import { loadBlockSuite, type BlockSuite, type Store } from "./blocksuite.js"
 import { arrive, authorOf, change, openGateway, type Gateway } from "./forward-world.js"
 import type { Op } from "./note-model.js"
@@ -313,5 +313,61 @@ describe("a page that had seen a split, and sends all it ever deleted", () => {
     expect(s.gateway.unplaced).toEqual([])
     expect(texts(s)).toBe(before.replace("b2=", "b2=Z"))
     closeWorld(s.gateway.world)
+  })
+})
+
+/**
+ * A split that arrives after somebody typed beside its cut links no copy (see the header of `forward.ts`), so an
+ * undo cannot tell that what was erased from the moved half is what it puts back. It says so.
+ */
+describe("a split that arrived after words were typed beside its cut, and was then undone", () => {
+  const split = (at: number, newId: string): Op => ({ kind: "split", id: "b1", at, newId })
+  const rejoin = (id: string): Op => ({ kind: "join", id })
+
+  /** Ben types at `typed` unseen, Cam does `ops` in one change, the agent erases `length` characters from `from`. */
+  function undone(typed: number, ops: Op[], [id, from, length]: [string, number, number]): Left[] {
+    const s = scene()
+    does(s, s.ben, type(typed, "X"))
+    for (const op of ops) run(s.gateway.world, s.cam, op)
+    s.gateway.open = { recorder: new ChangeRecorder() }
+    const own = arrives(s)
+    s.gateway.open = undefined
+    receive(s.gateway.world, s.agent)
+    does(s, s.agent, { kind: "erase", id, at: from, length })
+    const later = s.gateway.history.slice(own + 1).map((one) => one.record)
+    return undoChange(s.gateway.world.server, s.gateway.history[own].record, later, {}).left
+  }
+
+  it.each<[string, number, Op[], [string, number, number]]>([
+    ["typed at the end, the halves joined", 5, [split(0, "s"), rejoin("s")], ["b1", 4, 2]],
+    ["typed inside what moved, the halves joined", 3, [split(0, "s"), rejoin("s")], ["b1", 4, 2]],
+  ])("says that erased text may be back: %s", (_how, typed, ops, erased) => {
+    expect(undone(typed, ops, erased)).toContainEqual({ block: "b1", what: "back" })
+  })
+
+  // The second split links no copy either, so what the first one moved is followed into what the second put in.
+  it("says so where the halves were joined and split again, past another late letter", () => {
+    const s = scene()
+    does(s, s.ben, type(5, "X"))
+    for (const op of [split(0, "s"), rejoin("s")]) run(s.gateway.world, s.cam, op)
+    s.gateway.open = { recorder: new ChangeRecorder() }
+    const own = arrives(s)
+    // Right after the word, where the second split is about to cut.
+    receive(s.gateway.world, s.ben)
+    const moved = String(s.gateway.world.server.getMap<Y.Map<unknown>>("blocks").get("b1")!.get("prop:text"))
+    does(s, s.ben, type(moved.indexOf("hello") + 5, "Y"))
+    run(s.gateway.world, s.cam, split(0, "u"))
+    arrives(s)
+    s.gateway.open = undefined
+    receive(s.gateway.world, s.agent)
+    does(s, s.agent, { kind: "erase", id: "u", at: 3, length: 2 })
+    const later = s.gateway.history.slice(own + 1).map((one) => one.record)
+    const { left } = undoChange(s.gateway.world.server, s.gateway.history[own].record, later, {})
+    expect(left).toContainEqual({ block: "b1", what: "back" })
+  })
+
+  it("says nothing of the kind where nothing was erased from what moved", () => {
+    // The late letter itself is erased, which the change never held.
+    expect(undone(5, [split(0, "s"), rejoin("s")], ["b1", 0, 1])).toEqual([])
   })
 })

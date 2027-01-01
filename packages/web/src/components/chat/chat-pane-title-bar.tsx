@@ -114,6 +114,15 @@ interface ChatPaneTitleBarProps {
   cliModeAvailable?: boolean
   viewSwitchLocked?: boolean
   cliTitle?: string
+  /** Told of a rename made here, so the pane's other menu shows it too. */
+  onRenamed?: (title: string) => void
+}
+
+/** A rename shows at once: the pane's record of the session does not follow it until it is read again. */
+export function useRenamedTitle(sessionId: string, title: string): [string, (next: string) => void] {
+  const [renamed, setRenamed] = useState<string>()
+  useEffect(() => setRenamed(undefined), [sessionId, title])
+  return [renamed ?? title, setRenamed]
 }
 
 function PaneTitleActions({ title, session, onClose, sessionActions, onRenamed, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle }: Pick<ChatPaneTitleBarProps, 'title' | 'session' | 'onClose' | 'sessionActions' | 'viewMode' | 'cliModeAvailable' | 'viewSwitchLocked' | 'cliTitle'> & { onRenamed: (title: string) => void }) {
@@ -179,10 +188,9 @@ function barInset(hasStrip: boolean, hasBack: boolean): string {
   return hasStrip && !hasBack ? 'pl-0' : 'pl-[12px]'
 }
 
-export function ChatPaneTitleBar({ active, title, employee, session, backTo, onClose, sessionActions, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle }: ChatPaneTitleBarProps) {
-  const [renamedTitle, setRenamedTitle] = useState<string>()
-  useEffect(() => setRenamedTitle(undefined), [session.id, title])
-  const visibleTitle = renamedTitle ?? title
+export function ChatPaneTitleBar({ active, title, employee, session, backTo, onClose, sessionActions, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle, onRenamed }: ChatPaneTitleBarProps) {
+  const [visibleTitle, setRenamedTitle] = useRenamedTitle(session.id, title)
+  const renamed = (next: string) => { setRenamedTitle(next); onRenamed?.(next) }
   const tabs = usePaneTabsStrip(session.id)
 
   return (
@@ -205,7 +213,7 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
         </button>
       ) : null}
       {tabs ?? <LonePaneLabel active={active} employee={employee} title={visibleTitle} />}
-      <PaneTitleActions title={visibleTitle} session={session} onClose={tabs === null ? onClose : undefined} sessionActions={sessionActions} onRenamed={setRenamedTitle} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} />
+      <PaneTitleActions title={visibleTitle} session={session} onClose={tabs === null ? onClose : undefined} sessionActions={sessionActions} onRenamed={renamed} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} />
     </div>
   )
 }

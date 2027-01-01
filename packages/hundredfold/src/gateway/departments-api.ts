@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
-import { ownsBoard } from "../calendar/privacy/board-move.js";
+import { managesBoard, ownsBoard } from "../calendar/privacy/board-move.js";
 import { isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
 import { isMember, privateBoards, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { requestPerson } from "../accounts/request-account.js";
@@ -24,7 +24,7 @@ import { strandedByScopeChange, strandingMessage } from "./department-scope/stra
 import { droppedByScopeChange } from "./department-scope/scope-change.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
 import { projectsByDepartment, type DepartmentProject } from "./project-wire.js";
-import { operatorActor, setBoardPrivacy } from "./private-boards.js";
+import { operatorActor, setBoardPrivacy, type BoardHost } from "./private-boards.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
 
@@ -109,20 +109,19 @@ function membersByDepartment(context: ApiContext): Map<string, string[]> {
   return byDepartment;
 }
 
-/**
- * The rows as `reader` may see them (FR-073, FR-075): another person's personal board is not listed, and a private
- * board the reader is not on gives no count of what is on it.
- */
+/** The rows as `reader` may see them (FR-073, FR-075): a private board the reader is not on is not listed, personal or shared. */
 function forReader(rows: DepartmentRow[], reader: Reader | undefined): DepartmentRow[] {
   const db = initDb();
   const boards = privateBoards(db);
   if (!reader || boards.size === 0) return rows;
+  const visibility = new Visibility(db, reader);
   return rows.flatMap((row) => {
     const board = boards.get(row.slug);
     if (!board) return [row];
     // `owned` is what offers a person the private setting on a board that is theirs.
-    if (isMember(db, reader, board)) return [reader.kind === "person" && ownsBoard(db, reader.slots, board) ? { ...row, owned: true } : row];
-    return board.personalOwner === null ? [{ ...row, todoCount: 0 }] : [];
+    // The Dispatcher of a Todo there is told of the board and not of what is on it.
+    if (!isMember(db, reader, board)) return visibility.mayBeToldOf(row.slug) ? [{ ...row, todoCount: 0 }] : [];
+    return [reader.kind === "person" && ownsBoard(db, reader.slots, board) ? { ...row, owned: true } : row];
   });
 }
 
@@ -174,7 +173,7 @@ function privacyFields(board: { personalOwner: string | null } | undefined): Boa
 }
 
 /** A department exists when it has a registry row, a directory under `org/`, a definition file, or an employee whose `department:` names it. */
-function knownDepartment(slug: string, context: ApiContext): boolean {
+function knownDepartment(slug: string, context: Pick<BoardHost, "getConfig">): boolean {
   if (initDb().prepare("SELECT 1 FROM departments WHERE slug = ?").get(slug)) return true;
   if (departmentSlugsWithFiles().includes(slug)) return true;
   // A department may exist only as an employee's `department:` field; the org tree groups it, so its panel must open.
@@ -187,7 +186,7 @@ function knownDepartment(slug: string, context: ApiContext): boolean {
 }
 
 /** Whether `slug` names a department the gateway knows: a well-formed slug that `knownDepartment` accepts. Board sharing asks this so it agrees with the departments API. */
-export function isKnownDepartmentSlug(slug: string, context: ApiContext): boolean {
+export function isKnownDepartmentSlug(slug: string, context: Pick<BoardHost, "getConfig">): boolean {
   return SLUG.test(slug) && knownDepartment(slug, context);
 }
 
@@ -375,7 +374,8 @@ async function handleArchiveRoutes(req: HttpRequest, res: ServerResponse, { meth
   const archive = matchRoute("/api/departments/:slug/archive", pathname);
   const target = archive ?? matchRoute("/api/departments/:slug/unarchive", pathname);
   if (!target) return false;
-  if (!SLUG.test(target.slug) || !knownDepartment(target.slug, context)) notFound(res);
+  if (!SLUG.test(target.slug) || !knownDepartment(target.slug, context) || hiddenBoard(target.slug, reader)) notFound(res);
+  else if (!managesBoard(initDb(), reader(), target.slug)) notBoardOwner(res);
   else await archiveDepartment(req, res, archive !== null, { slug: target.slug, context, reader });
   return true;
 }
@@ -391,22 +391,24 @@ export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse
   return handleDepartmentRoute(req, res, route, context, reader);
 }
 
-/** Another person's personal board is as unknown to a reader as a department that does not exist (FR-075). */
-function anothersPersonalBoard(slug: string, reader: () => Reader): boolean {
-  const board = privateBoards(initDb()).get(slug);
-  return board !== undefined && board.personalOwner !== null && !isMember(initDb(), reader(), board);
+/** Somebody on a private board who does not own it changes nothing of it, whatever else they own. */
+const notBoardOwner = (res: ServerResponse): void => json(res, { error: "Only this private board's owner can change it", code: "not_board_owner" }, 403);
+
+/** A private board the reader is not on is as unknown to them as a department that does not exist, on every route (FR-075). */
+function hiddenBoard(slug: string, reader: () => Reader): boolean {
+  return !new Visibility(initDb(), reader).mayBeToldOf(slug);
 }
 
 /** GET and PATCH /api/departments/:slug; `false` when the path is neither. */
 async function handleDepartmentRoute(req: HttpRequest, res: ServerResponse, { method, pathname }: ParsedRoute, context: ApiContext, reader: () => Reader): Promise<boolean> {
   const params = matchRoute("/api/departments/:slug", pathname);
   if (!params || (method !== "GET" && method !== "PATCH")) return false;
-  if (!SLUG.test(params.slug) || !knownDepartment(params.slug, context)) {
+  if (!SLUG.test(params.slug) || !knownDepartment(params.slug, context) || hiddenBoard(params.slug, reader)) {
     notFound(res);
     return true;
   }
-  if (method === "GET" && anothersPersonalBoard(params.slug, reader)) notFound(res);
-  else if (method === "GET") answerDefinition(res, { slug: params.slug, context, reader });
+  if (method === "GET") answerDefinition(res, { slug: params.slug, context, reader });
+  else if (!managesBoard(initDb(), reader(), params.slug)) notBoardOwner(res);
   else await patchDepartment(req, res, { slug: params.slug, context, reader });
   return true;
 }

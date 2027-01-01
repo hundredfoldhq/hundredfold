@@ -221,6 +221,10 @@ The terminal tab keeps its own Ctrl keys for every shortcut a browser could alre
 on Windows and Linux the menu takes Ctrl+W, Ctrl+N, Ctrl+1-9 before the terminal sees them, so a
 shell's delete-word is Alt+Backspace or Ctrl+Backspace there.
 
+The app's window does not zoom: a pinch, or Cmd/Ctrl with plus, minus or the wheel, leaves the page at 100%
+(the picture and PDF viewers keep their own zoom controls). WebKitGTK zooms the page on a pinch by itself, so
+on Linux `src/linux_zoom.rs` takes that gesture off the web view; on macOS and Windows it is off already.
+
 The window has no OS frame on Windows and Linux, so what a frame would do is split between the OS, the shell and the page:
 
 - **Resizing.** On Linux the outer 6px of the window resize it, 18px along each edge from a corner for the corner's own

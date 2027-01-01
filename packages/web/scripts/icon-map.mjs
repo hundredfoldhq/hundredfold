@@ -127,6 +127,7 @@ export const ICON_MAP = {
   Queue: "queue",
   Radio: "broadcast",
   Redo2: "arrow-u-up-right",
+  Undo2: "arrow-u-up-left",
   RefreshCw: "arrows-clockwise",
   Repeat: "repeat",
   Rocket: "rocket-launch",
