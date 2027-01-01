@@ -6,6 +6,7 @@
  * what it was doing if it ends. Every note the gateway speaks of has been given to it with `load` first.
  */
 import type { Left, Span } from "./change-types.js"
+import type { DrawnVersion } from "./helper-works.js"
 import type { SearchText } from "./live-words.js"
 import type { Author, Refusal, Unplaced } from "./live-types.js"
 import type { Break } from "./repair.js"
@@ -58,6 +59,8 @@ export type ToHelper = { note: string } & (
   | { kind: "sync"; stateVector?: Uint8Array }
   /** A kept version with the marks that mark nothing taken out, to be stored. Needs no note loaded. */
   | { kind: "clean"; state: Uint8Array; parts?: number[] }
+  /** A kept version drawn as text, to be looked at. Needs no note loaded, and changes none. */
+  | { kind: "draw"; state: Uint8Array; parts?: number[] }
   | {
     kind: "apply"
     update: Uint8Array
@@ -155,6 +158,8 @@ export interface Results {
    */
   undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
   restore: (Seen & { made: Uint8Array[]; history?: Kept }) | { refused: Refusal }
+  /** `unreadable`: it cannot be drawn. */
+  draw: DrawnVersion | { unreadable: true }
   tidy: Seen & { made: Uint8Array[] }
   /** `files`: the sources of the files it holds, where it is to be kept. */
   version: Seen & { state?: Uint8Array; files?: string[] }
