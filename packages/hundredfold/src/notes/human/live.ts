@@ -20,7 +20,7 @@ import { forkHelper, HelperHost, type StartHelper } from "./helper-host.js"
 import { purgeHistory, sweepHistory } from "./history-store.js"
 import { Guard } from "./live-guard.js"
 import { HistoryNote } from "./live-history.js"
-import { nameOf, type Note, type Shared } from "./live-note.js"
+import { countedAs, type Note, type Shared } from "./live-note.js"
 import { noteExists } from "./live-store.js"
 import type {
   Applied, Arrival, Author, ChangeEntry, Listener, LiveNote, LiveNotes, Refusal, Returned, Undid, NotUndone, VersionEntry, WriteKind,
@@ -40,6 +40,8 @@ const MAX_OPEN_BYTES = 64 * 1024 * 1024
 const RELIEVE_EVERY_MS = 10_000
 /** How long the helper runs with no note open. */
 const IDLE_MS = 10_000
+/** How long a stop leaves the helper with what it has in hand. The gateway's whole stop is given only a few seconds. */
+const STOP_GRACE_MS = 1_500
 /** How often what is past its time is dropped from the histories. */
 const SWEEP_EVERY_MS = 24 * 60 * 60_000
 
@@ -192,6 +194,19 @@ const telling = (changed: LiveOptions["changed"], log: (message: string) => void
   }
 }
 
+/** Writes and lets go of every note, then ends the helper. One still busy after the grace is ended first. */
+async function closeAll(notes: ReadonlyMap<string, Note>, host: HelperHost): Promise<void> {
+  // What it has not answered was never told as saved.
+  const overdue = setTimeout(() => {
+    host.mayStart = false
+    host.shutdown()
+  }, STOP_GRACE_MS)
+  await Promise.all([...notes.values()].map((note) => note.close()))
+  clearTimeout(overdue)
+  host.shutdown()
+  host.mayStart = true
+}
+
 export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
   const notes = new Map<string, HistoryNote>()
   const log = (message: string): void => void logger.warn(message)
@@ -203,7 +218,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     host,
     guard: new Guard(log),
     stopPerson(person) {
-      for (const note of notes.values()) note.stop((by) => by !== undefined && nameOf(by) === person, "spent")
+      for (const note of notes.values()) note.stop((by) => by !== undefined && countedAs(by) === person, "spent")
     },
     changed: telling(options.changed, log),
     relieve: relief(notes),
@@ -232,10 +247,9 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       purgeHistory(db, noteId)
     },
     async close() {
-      await Promise.all([...notes.values()].map((note) => note.close()))
+      await closeAll(notes, host)
       clearTimeout(idle)
       stopSweeping()
-      host.shutdown()
     },
   }
 }
