@@ -155,7 +155,9 @@ function redactSpans(text: string, spans: Span[], moving: Span[] = []): string {
   const edits: Edit[] = [];
   let out = "";
   let last = 0;
-  for (const [from, to] of merged) {
+  for (const [from, end] of merged) {
+    // A mark stays where it ends a span: a later pass goes by it too.
+    const to = beforeMark(text, from, end);
     out += text.slice(last, from);
     edits.push({ at: from, length: to - from, put: REDACTED_MARK.length, kept: 0, shift: out.length - from });
     out += REDACTED_MARK;
@@ -3794,7 +3796,8 @@ function colouredSpans(text: string): Span[] {
     }
     return at + (low > 0 ? codes[low - 1].dropped : 0);
   };
-  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(b - 1) + 1]);
+  // A mark that ends a span stands after any code there, which is not a part of the value.
+  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(beforeMark(view, a, b) - 1) + 1]);
 }
 
 /**
@@ -3844,6 +3847,8 @@ function replacedSpans(text: string, shown: string): Span[] {
  * value goes on over a line with no space in it.
  */
 function takesNextLine(line: string, taken: boolean): boolean {
+  // A value that was ended here would have taken the line after it, so that line is still read by itself.
+  if (line.endsWith(LINE_END_MARK)) return true;
   let at = line.length;
   while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
   // `secret =x`: the `=` that opens the last word belongs to the name before it.
@@ -3852,11 +3857,12 @@ function takesNextLine(line: string, taken: boolean): boolean {
 }
 
 /**
- * What `line`, which starts at `from` in its text, has to hide besides: read by itself where the value before it has
- * `taken` its first word, else only the late options.
+ * What `line`, which starts at `from` in its text, has to hide besides: the late options, and where the value before it
+ * has `taken` its first word, also what is found when it is read by itself.
  */
 function writtenLineFinds(line: string, from: number, taken: boolean, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
-  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line, true), ...lateOptionSpans(line)];
+  const late = [...lateSpans(line, true), ...lateOptionSpans(line)];
+  return taken && MAY_HOLD_SECRET.test(line) ? [...late, ...lineAloneSpans(line, from, openAt, lenientAt)] : late;
 }
 
 /** What `line`, which starts at `from` in its text, has hidden when it is read by itself, inside the strings open there. */
@@ -3895,10 +3901,35 @@ function writtenLineSpans(text: string): Span[] {
   return spans;
 }
 
+/** Where a line ends, as it is or as a string writes it, or the mark before that. */
+const LINE_END = /[\n\u2003]|\\(?=\\{0,15}[nr])/g;
+
+/**
+ * The tokens in what a value ran over before its line end was marked: up to the next space, and from there to the end
+ * of that line, as the value of a header that starts a string did. Read with the written escapes as spaces: right
+ * after `\\n` or `\\t` no shape starts a word.
+ */
+function ranOverTokenSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let read = 0;
+  for (let at = text.indexOf(LINE_END_MARK); at >= 0; at = text.indexOf(LINE_END_MARK, at + 1)) {
+    if (at < read) continue;
+    read = at + 1;
+    while (read < text.length && !WHITESPACE.test(text[read])) read += 1;
+    read = skipTo(text, read, LINE_END);
+    const run = text.slice(at + 1, read).replace(/(?<!\\)\\+[nrt]/g, (written) => " ".repeat(written.length));
+    for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
+      for (const m of run.matchAll(pattern)) spans.push([at + 1 + m.index, at + 1 + m.index + m[0].length]);
+    }
+  }
+  return spans;
+}
+
 /** The places that are hidden after every rule has read the text, in the order that they start in. */
 function addedSpans(text: string): Span[] {
   const spans = lateSpans(text);
   append(spans, writtenLineSpans(text));
+  append(spans, ranOverTokenSpans(text));
   if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
   append(spans, cookieFieldSpans(text));
   append(spans, curlCookieSpans(text));
@@ -3910,8 +3941,173 @@ function addedSpans(text: string): Span[] {
   return spans.sort((a, b) => a[0] - b[0]);
 }
 
+/**
+ * Stands before a line break that a JSON string writes, while the rules read the text. It is a space to them, so a
+ * value that they take up to a space ends at that break, and not at the first space on the lines after it. A text that
+ * holds this character already is read without marks, so it only ever hides more.
+ */
+const LINE_END_MARK = "\u2003";
+
+/** Where the span from `from` to `end` ends without a mark that ends it. */
+function beforeMark(text: string, from: number, end: number): number {
+  return end - 1 > from && text[end - 1] === LINE_END_MARK ? end - 1 : end;
+}
+
+/**
+ * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: a
+ * bracket, a key or the string before it, or the start of the text. A shell's `--user=name:"` is none of these, nor is
+ * its test `[ "`, where `\n` is two characters.
+ */
+const JSON_OPENS = /(?:^|\[(?![ \t])|\\{0,7}"\s{0,8}[:,]|\[(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){1,8})\s{0,64}$/;
+
+/** Whether the `"` read at `i` opens a string of JSON. One that starts with `$(` is a shell's. */
+function opensJson(text: string, i: number, token: Quote): boolean {
+  if (token.quote !== '"' || text.startsWith("$(", token.end)) return false;
+  return JSON_OPENS.test(text.slice(Math.max(0, i - 80), i));
+}
+
+const SECRET_OPTIONS = `(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})`;
+/** What stands before a value that a rule takes up to a space. */
+const BEFORE_OPEN_VALUE = new RegExp(
+  String.raw`(?:Bearer|Basic|x-api-key\s*:|${SECRET_OPTIONS}|--user|--proxy-user|${USER_FLAG})(?:=|${SPACE_OR_TAB}){1,16}$`,
+  "i",
+);
+/** Or such a value with its name in the same word. */
+const NAMED_OPEN_VALUE = new RegExp(String.raw`(?:x-api-key:|${SECRET_OPTIONS}=|${USER_FLAG}(?=[^:\s]{0,256}:))[^]`, "i");
+
+/** Whether the word of `line` that `at` stands in, or ends, is such a value or ends in one. */
+function isOpenValue(line: string, at: number): boolean {
+  while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
+  if (at === line.length) return false;
+  return NAMED_OPEN_VALUE.test(line.slice(at)) || BEFORE_OPEN_VALUE.test(line.slice(Math.max(0, at - 96), at));
+}
+
+/** Whether `line`, a written line or the end of one, ends in such a value. */
+function endsInOpenValue(line: string): boolean {
+  // The last word can close a quoted header: `-H "Authorization: Bearer k"`.
+  if (isOpenValue(line, line.length)) return true;
+  // Or a quoted value, which goes back to its opening quote, over any spaces in it.
+  let quote = line.length;
+  while (quote > 0 && `\\"'`.includes(line[quote - 1])) quote -= 1;
+  if (!/["']/.test(line.slice(quote))) return false;
+  const opening = line.slice(0, quote).lastIndexOf(line.slice(quote));
+  return opening >= 0 && isOpenValue(line, opening);
+}
+
+/** A plural's apostrophe, as in `the users' files`, which opens no string. */
+const PLURAL_APOSTROPHE = /'(?<=s') /y;
+const opensNoPlural: NeverOpens = (text, at) => standsFrom(PLURAL_APOSTROPHE, text, at);
+
+const QUOTES = /(?<!\\)(\\*)(["'])/g;
+
+/** The quotes in `part` of a line that a JSON string of this `level` writes, without those that the line escapes. */
+function ownQuotes(part: string, level: number): { quote: string; at: number }[] {
+  const unit = 2 * level + 2;
+  return [...part.matchAll(QUOTES)]
+    .filter(([, backslashes, quote]) => ((backslashes.length - (quote === '"' ? unit - 1 : 0)) / unit) % 2 === 0)
+    .map((m) => ({ quote: m[2], at: m.index }));
+}
+
+/** Whether `line` has a quote without its pair, but for the apostrophes of words. */
+function hasUnpairedQuote(line: string, level: number): boolean {
+  let single = false;
+  let double = false;
+  for (const { quote, at } of ownQuotes(line, level)) {
+    if (quote === '"') double = !double;
+    else if (single || !(isLiteralQuote(line, readQuote(line, at), []) || opensNoPlural(line, at))) single = !single;
+  }
+  return single || double;
+}
+
+/** Whether a shell that starts reading at `word` is inside a quoted string at its end. */
+function leavesQuoteOpen(word: string, level: number): boolean {
+  let open = "";
+  for (const { quote } of ownQuotes(word, level)) {
+    if (open === "") open = quote;
+    else if (open === quote) open = "";
+  }
+  return open !== "";
+}
+
+/**
+ * Whether the quotes of `line` are closed at its end, so that a value there ends with it. The last word is read by
+ * itself too, for the apostrophe of `the '90s` pairs with the quote that opens a value: there, only quotes at its end
+ * may close what an earlier word opened.
+ */
+function closesQuotes(line: string, level: number): boolean {
+  if (hasUnpairedQuote(line, level)) return false;
+  let from = line.length;
+  while (from > 0 && !WHITESPACE.test(line[from - 1])) from -= 1;
+  let word = line.slice(from);
+  if (!leavesQuoteOpen(word, level)) return true;
+  // `x'"` closes two of them.
+  for (let i = 0; i < 2 && /["']$/.test(word); i += 1) {
+    word = word.slice(0, -1).replace(/(?<!\\)\\+$/, "");
+    if (!leavesQuoteOpen(word, level)) return !/(?:^|[=:$])$/.test(word);
+  }
+  return false;
+}
+
+/** An option that starts a string: `"--password=x"`. The string is the quote around its value. */
+const STARTS_WITH_OPTION = /^--?[a-z]/i;
+
+/**
+ * Where a line that a JSON string writes ends in a value: at a break with exactly the backslashes of that string. More
+ * are a continuation or a literal `\n`, as in a path, and in any other string `\n` may be two characters of the value.
+ */
+function openValueLineEnds(text: string): number[] {
+  const ends: number[] = [];
+  const open: string[] = [];
+  /** Where each open string of JSON starts, by its quote's key. */
+  const starts = new Map<string, number>();
+  let from = 0;
+  const endsInValue = (at: number, backslashes: number): boolean => {
+    const string = open.at(-1);
+    const start = string === undefined ? undefined : starts.get(string);
+    if (string === undefined || start === undefined) return false;
+    const level = Number.parseInt(string, 10);
+    if (backslashes !== level + 1) return false;
+    const line = text.slice(Math.max(from, start), at).replace(COLOUR_CODES, "");
+    if (from <= start && STARTS_WITH_OPTION.test(line)) return false;
+    return endsInOpenValue(line) && closesQuotes(line, level);
+  };
+  for (let i = skipTo(text, 0, QUOTE_ESCAPE_OR_BREAK); i < text.length; i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK)) {
+    if (text[i] === "\n") {
+      open.length = 0;
+      i += 1;
+      from = i;
+      continue;
+    }
+    const token = readQuote(text, i);
+    if (isWrittenBreak(text, token)) {
+      if (endsInValue(i, token.backslashes)) ends.push(i);
+      from = token.end + 1;
+    }
+    const depth = open.length;
+    readInto(open, text, i, token, opensNoPlural);
+    if (open.length > depth) {
+      if (opensJson(text, i, token)) starts.set(token.key, token.end);
+      else starts.delete(token.key);
+    }
+    i = token.end;
+  }
+  return ends;
+}
+
+/** What `redact` makes of `text` when each such value ends at its written line break. */
+function atLineEnds(text: string, redact: (marked: string) => string): string {
+  const ends = /\\[nr]/.test(text) && !text.includes(LINE_END_MARK) ? openValueLineEnds(text) : [];
+  if (ends.length === 0) return redact(text);
+  const parts = [0, ...ends].map((from, i) => text.slice(from, ends[i]));
+  return redact(parts.join(LINE_END_MARK)).replaceAll(LINE_END_MARK, "");
+}
+
 export function redactText(input: string): string {
-  const text = String(input ?? "");
+  return atLineEnds(String(input ?? ""), redactMarked);
+}
+
+/** `redactText` over a text whose line ends are marked. */
+function redactMarked(text: string): string {
   const late = addedSpans(text);
   return hideLast(redactPart(text, [], [], late), late);
 }
@@ -4592,8 +4788,12 @@ function chunkEnds(cuttable: Cuttable, openAt: OpenStrings): (from: number) => n
  * redacted once more as a whole, so a secret on a cut is still found.
  */
 export function redactLargeText(input: string): string {
-  const text = String(input ?? "");
-  if (text.length <= REDACT_CHUNK) return redactText(text);
+  return atLineEnds(String(input ?? ""), redactLargeMarked);
+}
+
+/** `redactLargeText` over a text whose line ends are marked. */
+function redactLargeMarked(text: string): string {
+  if (text.length <= REDACT_CHUNK) return redactMarked(text);
   const cuttable = hideFarValues(text.includes("PRIVATE KEY-----") ? redactPrivateKeys(text) : text);
   const withoutKeys = cuttable.text;
   const pieces: string[] = [];
