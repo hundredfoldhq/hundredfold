@@ -1,6 +1,6 @@
 import { useMemo } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { useTriggerCronJob } from "@/hooks/use-cron"
 import {
@@ -23,6 +23,7 @@ import {
   type CronRunWire,
 } from "./shared"
 import { RunRow } from "./run-row"
+import { useJobSwitch } from "./use-job-switch"
 import { Banner } from "@/components/ui/banner"
 import { InlineMessage } from "@/components/ui/inline-message"
 
@@ -62,11 +63,31 @@ function OverviewRow({ label, children }: { label: string; children: React.React
   )
 }
 
+/** An Overview row for one of the job's yes-or-no settings, saying why when a save fails. */
+function SwitchRow({ label, text, testId, checked, save }: {
+  label: string
+  text: string
+  testId: string
+  checked: boolean
+  save: ReturnType<typeof useJobSwitch>
+}) {
+  return (
+    <OverviewRow label={label}>
+      <ToggleSwitch checked={checked} onChange={(value) => save.mutate(value)} label={text} />
+      <span data-testid={testId}>{text}</span>
+      {save.isError && (
+        <InlineMessage level="error" size="caption" as="span">
+          {save.error instanceof Error ? save.error.message : "Couldn't change it"}
+        </InlineMessage>
+      )}
+    </OverviewRow>
+  )
+}
+
 export default function CronDetailPage() {
   const params = useParams<{ id: string }>()
   const id = params.id ? decodeURIComponent(params.id) : ""
   const navigate = useNavigate()
-  const qc = useQueryClient()
   const now = useMemo(() => new Date(), [])
 
   // The read tier has no single-job GET; the list query is the source of truth
@@ -91,38 +112,11 @@ export default function CronDetailPage() {
   const org = useQuery({ queryKey: ["org"], queryFn: api.getOrg, staleTime: 60_000 })
   const byName = useMemo(() => new Map((org.data?.employees ?? []).map((e) => [e.name, e])), [org.data])
 
-  const toggle = useMutation({
-    mutationFn: (enabled: boolean) => api.updateCronJob(id, { enabled }),
-    onMutate: async (enabled) => {
-      await qc.cancelQueries({ queryKey: ["cron-jobs"] })
-      const prev = qc.getQueryData(["cron-jobs"])
-      qc.setQueryData(["cron-jobs"], (old: unknown) =>
-        Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === id ? { ...j, enabled } : j)) : old,
-      )
-      return { prev }
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData(["cron-jobs"], ctx.prev)
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
-  })
-
+  const toggle = useJobSwitch(id, "enabled")
   // "Keep a Todo for each run": on unless the job says `todo: false`, as every job always has.
-  const keepTodo = useMutation({
-    mutationFn: (keep: boolean) => api.updateCronJob(id, { todo: keep }),
-    onMutate: async (keep) => {
-      await qc.cancelQueries({ queryKey: ["cron-jobs"] })
-      const prev = qc.getQueryData(["cron-jobs"])
-      qc.setQueryData(["cron-jobs"], (old: unknown) =>
-        Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === id ? { ...j, todo: keep, problem: undefined } : j)) : old,
-      )
-      return { prev }
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData(["cron-jobs"], ctx.prev)
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
-  })
+  const keepTodo = useJobSwitch(id, "todo")
+  // "Run late if a scheduled time is missed": off unless the job says `runIfMissed: true`.
+  const runIfMissed = useJobSwitch(id, "runIfMissed")
 
   const { trigger, triggered } = useTriggerCronJob(id)
 
@@ -176,6 +170,12 @@ export default function CronDetailPage() {
                 </Banner>
               )}
 
+              {job.problem && (
+                <Banner level="error" className="mt-4">
+                  {job.problem}
+                </Banner>
+              )}
+
               <section className="mt-8">
                 <div className="flex items-baseline gap-2 px-2 pb-2">
                   <h2 className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">
@@ -211,23 +211,21 @@ export default function CronDetailPage() {
                     <OverviewRow label="Next run">{formatRunTime(next.getTime(), now)}</OverviewRow>
                   )}
                   {!job.action && (
-                    <OverviewRow label="Todo">
-                      <ToggleSwitch
-                        checked={job.todo !== false && !job.problem}
-                        onChange={(keep) => keepTodo.mutate(keep)}
-                        label="Keep a Todo for each run"
-                      />
-                      <span data-testid="cron-keep-todo-text">Keep a Todo for each run</span>
-                      {job.problem && (
-                        <InlineMessage level="error" size="caption" as="span">{job.problem}</InlineMessage>
-                      )}
-                      {keepTodo.isError && (
-                        <InlineMessage level="error" size="caption" as="span">
-                          {keepTodo.error instanceof Error ? keepTodo.error.message : "Couldn't change it"}
-                        </InlineMessage>
-                      )}
-                    </OverviewRow>
+                    <SwitchRow
+                      label="Todo"
+                      text="Keep a Todo for each run"
+                      testId="cron-keep-todo-text"
+                      checked={job.todo !== false && !job.problem?.includes("todo must")}
+                      save={keepTodo}
+                    />
                   )}
+                  <SwitchRow
+                    label="Missed runs"
+                    text="Run late if a scheduled time is missed"
+                    testId="cron-run-if-missed-text"
+                    checked={job.runIfMissed === true}
+                    save={runIfMissed}
+                  />
                   <OverviewRow label="Status">
                     <span className={job.enabled ? "text-[var(--success-soft-foreground)]" : "text-[var(--text-tertiary)]"}>
                       {job.enabled ? "Enabled" : "Disabled"}
@@ -270,7 +268,7 @@ export default function CronDetailPage() {
                 ) : (
                   <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary" data-testid="cron-runs">
                     {runs.map((run, i) => (
-                      <RunRow key={`${runTimestamp(run) ?? "run"}-${i}`} run={run} now={now} />
+                      <RunRow key={`${runTimestamp(run) ?? "run"}-${i}`} run={run} now={now} timezone={job.timezone} />
                     ))}
                   </div>
                 )}

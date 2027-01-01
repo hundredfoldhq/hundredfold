@@ -45,6 +45,7 @@ when you save the file.
 | `prompt` | What to send |
 | `delivery` | Where to post the reply: the name of a [connector](connectors.md) and a channel. Without it, the reply stays in the run's chat |
 | `todo` | `false` stops the job making a Todo for each run |
+| `runIfMissed` | `true` runs the job late when a scheduled time is missed. Off by default. See [Missed times](#missed-times) |
 
 If you leave out `delivery`, the job uses `cron.defaultDelivery` from `config.yaml` when that is set.
 
@@ -54,10 +55,23 @@ Open **Cron**. The **Jobs** tab lists every job by agent, with its next run. The
 
 - Use the switch beside a job to pause it or turn it back on.
 - Open a job to see its schedule, its next run and its run history. Select a run to open its chat.
+- On a job's page, turn on **Run late if a scheduled time is missed** for work that must not be skipped.
 - Press **Run now** to run it immediately. The schedule does not change.
 - To change the prompt or the schedule, ask an agent or edit the file.
 
 From a connected chat app, `/cron list`, `/cron run <name>`, `/cron enable <name>` and `/cron disable <name>` do the same.
+
+## Missed times
+
+A time can be missed because the gateway was stopped, restarting or upgrading, or the host was asleep or off. By default the job
+waits for its next time. With `runIfMissed` on, it runs late, as soon as the scheduler can run it, and the run history marks that
+run as a catch-up with the time it was for.
+
+- However many times were missed, the job runs once, for the newest. Nothing older than 31 days is run.
+- A run that started and failed is not repeated. A chat cut off by a restart is resumed by the gateway rather than run again.
+- A new, re-enabled or rescheduled job does not make up earlier times. A disabled job never catches up.
+- **Run now** does not count as the scheduled run.
+- With a `timezone`, a time skipped by the clocks going forward is not run, and a time repeated when they go back runs once.
 
 ## Todos for each run
 
@@ -90,7 +104,7 @@ If you delete it, it does not come back.
 
 ## Limits
 
-- A run that was due while the gateway was stopped is not made up later.
+- A run that was due while the gateway was stopped is not made up later, unless the job has [`runIfMissed`](#missed-times) on.
 - A cron job cannot use an agent that belongs to a [personal board](private-boards.md). Use a repeating Todo on that board.
 - It also cannot use an agent in a [scoped department](departments.md).
 

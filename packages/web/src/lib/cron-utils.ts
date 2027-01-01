@@ -357,21 +357,52 @@ export function formatNextRun(next: Date | null, now: Date = new Date()): string
   return next.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
+/** The wall clock at an instant, in `timeZone` or else the browser's own. */
+function clockParts(d: Date, timeZone?: string): { year: number; month: number; day: number; hour: number; minute: number } {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+  })
+  const parts = dtf.formatToParts(d)
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+  return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute') }
+}
+
 /** Friendly absolute time for run history: "Today, 8:00 AM",
- *  "Yesterday, 8:00 AM", "Jul 9, 8:00 AM" (+year when not this year). */
-export function formatRunTime(iso: string | number, now: Date = new Date()): string {
+ *  "Yesterday, 8:00 AM", "Jul 9, 8:00 AM" (+year when not this year).
+ *  The days and the clock are `timeZone`'s when one is given; `dated` always says the date. */
+export function formatRunTime(iso: string | number, now: Date = new Date(), timeZone?: string, dated = false): string {
   const d = new Date(iso)
   if (isNaN(d.getTime())) return '—'
-  const time = formatTimeWithMinute(d.getHours(), d.getMinutes())
-  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-  const dayDiff = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000)
-  if (dayDiff === 0) return `Today, ${time}`
-  if (dayDiff === 1) return `Yesterday, ${time}`
+  const at = clockParts(d, timeZone)
+  const today = clockParts(now, timeZone)
+  const time = formatTimeWithMinute(at.hour, at.minute)
+  const startOfDay = (x: typeof at) => Date.UTC(x.year, x.month - 1, x.day)
+  const dayDiff = Math.round((startOfDay(today) - startOfDay(at)) / 86_400_000)
+  if (!dated && dayDiff === 0) return `Today, ${time}`
+  if (!dated && dayDiff === 1) return `Yesterday, ${time}`
   const opts: Intl.DateTimeFormatOptions =
-    d.getFullYear() === now.getFullYear()
+    at.year === today.year
       ? { month: 'short', day: 'numeric' }
       : { month: 'short', day: 'numeric', year: 'numeric' }
-  return `${d.toLocaleDateString('en-US', opts)}, ${time}`
+  return `${d.toLocaleDateString('en-US', { ...opts, timeZone })}, ${time}`
+}
+
+/**
+ * A time as a job's own `timezone` reads it. When that clock is not the browser's it is named and
+ * dated ("Jun 17, 9:00 AM EDT"): its "today" may not be that of the local times beside it. Without a zone, or with one the
+ * browser does not know, the browser's own.
+ */
+export function formatZonedRunTime(iso: string | number, now: Date, timeZone?: string | null): string {
+  const d = new Date(iso)
+  if (!timeZone || isNaN(d.getTime()) || !tzFormatter(timeZone)) return formatRunTime(iso, now)
+  const there = clockParts(d, timeZone)
+  const here = clockParts(d)
+  if (there.day === here.day && there.hour === here.hour && there.minute === here.minute) return formatRunTime(iso, now, timeZone)
+  const zoned = formatRunTime(iso, now, timeZone, true)
+  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
+    .formatToParts(d)
+    .find((p) => p.type === 'timeZoneName')?.value
+  return name ? `${zoned} ${name}` : zoned
 }
 
 /** Relative "ran 2h ago" ago-label. Returns "" for missing input. */

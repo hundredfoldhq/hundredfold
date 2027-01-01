@@ -14,6 +14,13 @@ export interface CronRunWire {
   sessionId?: string
   status?: string
   durationMs?: number
+  /** Set on a run made late for a scheduled time that passed without one (`runIfMissed`). */
+  catchUp?: {
+    /** The newest time it made up, as an ISO instant. */
+    scheduledFor: string
+    /** How many scheduled times had passed, this one among them. */
+    missed: number
+  }
 }
 
 export interface CronJobWire {
@@ -28,7 +35,9 @@ export interface CronJobWire {
   action?: string | null
   /** `false` keeps no Todo for the job's runs; absent, it keeps one as every job always has. */
   todo?: boolean
-  /** Why the job's `todo` cannot be used (written by hand to something that is neither true nor false). */
+  /** Run late when a scheduled time is missed; absent, off. */
+  runIfMissed?: boolean
+  /** Why the job's `todo` or `runIfMissed` cannot be used (written by hand to something that is neither true nor false). */
   problem?: string
   lastRun?: CronRunWire | null
   [key: string]: unknown

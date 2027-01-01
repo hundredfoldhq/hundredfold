@@ -16,6 +16,7 @@ interface CronJob {
   effortLevel?: string;
   employee?: string;
   todo?: boolean;
+  runIfMissed?: boolean;
   prompt: string;
   delivery?: { connector: string; channel: string };
   action?: "board-walk" | "calendar";
@@ -27,6 +28,8 @@ interface CronJob {
 `todo` says whether each run keeps a Todo. A job with a prompt makes a Todo every time it runs, closed by itself when the run succeeds; leaving `todo` out, or `true`, keeps that. `"todo": false` makes none, which suits a chore nobody needs a Todo for: the run history and the chat of each run remain. A job that has no `todo` is unchanged by this field, and so is every job that was already there. A `todo` that is neither `true` nor `false` (written by hand, say `"false"`) is refused when saved through the API, and in the file it skips that one job, with the reason in the log and in the Cron list; the other jobs are not held up.
 
 A cron job cannot run as a person's own agent (one in a personal department): its prompt is in this file, which every agent can read, and its Todo is the company's. Saving one through the API is refused with `409 personal_employee`, and a job in the file that names one does not run. To repeat work for a person's own agent, use a repeating Todo in their personal department, which starts them as theirs.
+
+`runIfMissed` runs a job late when a scheduled time was missed (gateway stopped, restarting or upgrading; host asleep or off). It is off by default; without it the job waits for its next time. Offer it when a user says a job must not be skipped. However many times were missed, the job runs once, for the newest, and nothing older than 31 days is run. A run that started and failed is not repeated, and a chat cut off by a restart is resumed by the gateway rather than run again. A new, re-enabled or rescheduled job does not make up earlier times, a disabled job never catches up, and **Run now** does not count as the scheduled run. With a `timezone`, a time skipped by the clocks going forward is not run, and a time repeated when they go back runs once. A catch-up run in the history has `catchUp: { scheduledFor, missed }`.
 
 The Cron list also shows the repeating Todos that start an agent (`GET /api/cron/series`, and in the result of `list_cron_jobs`), each with its next time. They are the calendar's, not jobs, and are not changed here: each opens its own editor. A reader is listed only the ones it may read, so a person's own repeating Todos are theirs alone, and one in a private department is listed to that department's members.
 
