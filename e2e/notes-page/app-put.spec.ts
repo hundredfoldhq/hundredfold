@@ -182,6 +182,9 @@ export default Page
     expect(answer.refused, answer.text).toBe(false)
   }
   await save({ append: '```app\nseed-count\n```' })
+  // An app starts turned off. Turned on, it runs in the note that is open.
+  await expect(tab.getByText('This app is off.')).toBeVisible()
+  expect(await page.evaluate(async () => (await fetch('/api/apps/seed-count/enabled', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status)).toBe(200)
   const field = tab.locator('iframe[data-app-frame]').contentFrame().locator('iframe').contentFrame().getByLabel('Packets')
   await expect(field).toBeVisible({ timeout: 20_000 })
   await field.click()
