@@ -30,18 +30,31 @@ const listenToPerson: Listen = (type, heard) =>
 function reportPresses(tell: (report: PersonReport) => void, listen: Listen): void {
   const pointerType = reader(PointerEvent, 'pointerType')
   let touching = false
+  /** The press under way has been heard of, or has come to nothing. */
+  let heard = false
   const lifted = () => {
     if (touching) tell('press')
     touching = false
   }
   listen('pointerdown', (event) => {
+    heard = true
     touching = pointerType(event) === 'touch'
     if (!touching) tell('press')
   })
-  listen('pointerup', lifted)
+  // WebKit raises no `pointerdown` for the first press after something was dragged and dropped, here or in the dashboard.
+  listen('mousedown', () => {
+    if (!heard) tell('press')
+    heard = false
+  })
+  listen('pointerup', () => {
+    // With its `pointerdown` prevented a press has no mouse event. A tap has it after this.
+    if (!touching) heard = false
+    lifted()
+  })
   listen('contextmenu', lifted)
   listen('pointercancel', () => {
     touching = false
+    heard = false
   })
 }
 

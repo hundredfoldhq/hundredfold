@@ -87,6 +87,20 @@ describe('the focus the dashboard gives back', () => {
     refocus()
     expect(document.activeElement).toBe(document.body)
   })
+
+  it('goes to the frame in here that had it, which is given it anew', () => {
+    const refocus = followFocus()
+    const inside = document.body.appendChild(document.createElement('iframe'))
+    inside.focus()
+    const given = vi.spyOn(inside, 'focus')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    window.dispatchEvent(new FocusEvent('blur'))
+    vi.runAllTimers()
+    vi.useRealTimers()
+    refocus()
+    expect(given).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(inside)
+  })
 })
 
 describe('an app’s asset in a frame', () => {

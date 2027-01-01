@@ -38,6 +38,16 @@ export default function App() {
 }`,
 })
 
+/** Puts something to drag, and somewhere to drop it, at the end of a page. */
+const DRAGGED = `{
+  const [from, to] = ['Drag this', 'Drop it here'].map((text) => Object.assign(document.createElement('p'), { textContent: text, style: 'position: relative; z-index: 1; width: 120px; height: 20px; margin: 0; background: silver' }))
+  from.draggable = true
+  from.addEventListener('dragstart', (event) => event.dataTransfer.setData('text/plain', 'x'))
+  to.addEventListener('dragover', (event) => event.preventDefault())
+  to.addEventListener('drop', (event) => { event.preventDefault(); to.textContent = 'Dropped' })
+  document.body.prepend(from, to)
+}`
+
 const message = (page: Page) => page.getByLabel('Message')
 const frame = (page: Page, name: string) => page.frameLocator(`iframe[data-app-frame="${name}"]`)
 const field = (page: Page, name: string) => frame(page, name).getByLabel('Field')
@@ -144,6 +154,24 @@ test('the keyboard goes from one app to another by a press, and not by the other
   await page.keyboard.type('e')
   await typed(page, 'two', 'cde')
 })
+
+for (const where of ['the dashboard', 'the app']) {
+  test(`the first press counts after something was dragged and dropped in ${where}`, async ({ page }) => {
+    await openFramePage(page, [app('one', { more: DRAGGED })])
+    await page.evaluate(DRAGGED)
+    const within = where === 'the app' ? frame(page, 'one') : page
+    await message(page).click()
+    await page.keyboard.type('m')
+    await within.getByText('Drag this').dragTo(within.getByText('Drop it here'))
+    await expect(within.getByText('Dropped')).toBeVisible()
+    await message(page).focus()
+    await page.waitForTimeout(1100)
+    await field(page, 'one').click()
+    await page.keyboard.type('a')
+    await typed(page, 'one', 'a')
+    await typed(page, 'dashboard', 'm')
+  })
+}
 
 test('Tab goes into an app, on to the next and back', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', 'its frames hear nothing of the focus moving by Tab, under Playwright')
@@ -271,6 +299,33 @@ test('a frame inside an app has the keyboard from the app, and presses in it do 
   await page.waitForTimeout(150)
   await page.keyboard.type('b')
   await expect(inner).toHaveValue('b')
+})
+
+test('a frame inside an app keeps the keyboard it has from a press in the app, until a press elsewhere', async ({ page, browserName }) => {
+  await openFramePage(page, [app('one', { whole: true }), app('two')])
+  const inner = frame(page, 'one').frameLocator('iframe').getByLabel('Inner')
+  await message(page).click()
+  await page.keyboard.type('m')
+  await field(page, 'one').click()
+  await inner.click()
+  await page.waitForTimeout(150)
+  await page.keyboard.type('a')
+  // Longer than any press counts.
+  await page.waitForTimeout(1300)
+  await page.keyboard.type('b')
+  await expect(inner).toHaveValue('ab')
+  // Another app that reaches for it has none of it. The frame has it back, and in WebKit its field too.
+  await have(page, 'two', 'take')
+  await page.keyboard.type('c')
+  await inner.click()
+  await page.keyboard.type('d')
+  await expect(inner).toHaveValue(browserName === 'webkit' ? 'abcd' : 'abd')
+  expect(await keys(page, 'one') + (await keys(page, 'two'))).toBe('')
+  await field(page, 'two').click()
+  await page.keyboard.type('e')
+  await typed(page, 'two', 'e')
+  await typed(page, 'dashboard', 'm')
+  expect((await said(page)).filter((what) => what.includes('stopped'))).toEqual([])
 })
 
 test('a frame inside an app cannot be used to take the keyboard', async ({ page }) => {
