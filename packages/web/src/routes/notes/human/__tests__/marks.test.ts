@@ -90,6 +90,11 @@ describe("what was changed", () => {
     expect(did(of([change("a", { blocks: ["one"] })]))).toBe("changed 1 line")
   })
 
+  it("does not lay a person's own removal on somebody else, asked of their change", () => {
+    const mine = change("a", { agent: false, by: "Ada Fox", blocks: ["gone"] })
+    expect(of([mine])).toMatchObject({ removed: 1, gone: 0 })
+  })
+
   it("does not lay somebody else's removal on the agent", () => {
     const mine = change("a", { blocks: ["x", "card"] })
     const person = (more: Partial<NoteChange>) => change("p", { agent: false, by: "Ada Fox", blocks: ["x"], ...more })

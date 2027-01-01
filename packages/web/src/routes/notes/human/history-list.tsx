@@ -1,6 +1,6 @@
 // The rows of a note's history. A row says who, what and when, and opens to its lines in the note and what can be done
 // about it; a saved version is looked at before anything is done with it.
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { sessionPath } from "@/components/chat/chat-route-helpers"
@@ -42,6 +42,8 @@ type Row = Extract<HistoryItem, { kind: "change" }>
 export interface Marked {
   lines: string[]
   agent?: string
+  /** Which opening of a row this is: the note is scrolled once for each, and not as the row's lines change. */
+  opening: number
 }
 
 /** The chat an agent made the change from, for whoever may open it. */
@@ -161,23 +163,28 @@ const NO_LINES: string[] = []
 const linesOf = ({ changes }: Row, words: Words): string[] =>
   changes[0]!.kind === "edit" || changes[0]!.kind === "undo" ? words.lines(changes) : NO_LINES
 
-/** Tells of the open row's lines, until it is shut. */
-function useMarking(row: Row, open: boolean, { words, onMark }: HistoryListProps): boolean {
+/** Tells of the open row's lines, until it is shut. `opening` is 0 for a row that is shut. */
+function useMarking(row: Row, opening: number, { words, onMark }: HistoryListProps): boolean {
   const lines = linesOf(row, words)
-  const marked = open ? lines.join(" ") : ""
+  const marked = opening ? lines.join(" ") : ""
   const agent = row.changes[0]!.agent ? row.changes[0]!.by : undefined
   useEffect(() => {
     if (!marked) return
-    onMark({ lines: marked.split(" "), agent })
+    onMark({ lines: marked.split(" "), agent, opening })
     return () => onMark(null)
-  }, [marked, agent, onMark])
+  }, [marked, agent, opening, onMark])
   return lines.length > 0
 }
 
-function ChangeRow({ row, open, onToggle, ...list }: { row: Row; open: boolean; onToggle(): void } & HistoryListProps) {
-  const pointing = useMarking(row, open, list)
+/** Whether there is anything under a row besides its lines in the note. */
+const holdsMore = (row: Row, { canEdit, actions }: HistoryListProps): boolean =>
+  !!chatOf(row) || !!whyNot(row.changes) || mayUndo(row.changes, canEdit) || !!actions.outcomes[row.id]
+
+function ChangeRow({ row, opening, onToggle, ...list }: { row: Row; opening: number; onToggle(): void } & HistoryListProps) {
+  const open = opening > 0
+  const pointing = useMarking(row, opening, list)
   // With nothing to open it to, it is a line to read.
-  const more = pointing || !!chatOf(row) || !!whyNot(row.changes) || mayUndo(row.changes, list.canEdit) || !!list.actions.outcomes[row.id]
+  const more = pointing || holdsMore(row, list)
   const line: ReactNode = <Said row={row} {...list} />
   const opened = more && open
   return (
@@ -202,7 +209,9 @@ function VersionRow({ id, at, onView }: { id: string; at: string; onView: Histor
 }
 
 export function HistoryList(props: HistoryListProps) {
-  const [open, setOpen] = useState<string>()
+  const [open, setOpen] = useState<{ id: string; opening: number }>()
+  const openings = useRef(0)
+  const toggle = (id: string) => setOpen(open?.id === id ? undefined : { id, opening: ++openings.current })
   return (
     <>
       {props.days.map((day) => (
@@ -211,7 +220,7 @@ export function HistoryList(props: HistoryListProps) {
           <ol className="m-0 p-0">
             {day.items.map((item) => item.kind === "version"
               ? <VersionRow key={item.id} id={item.id} at={item.at} onView={props.onView} />
-              : <ChangeRow key={item.id} {...props} row={item} open={open === item.id} onToggle={() => setOpen(open === item.id ? undefined : item.id)} />)}
+              : <ChangeRow key={item.id} {...props} row={item} opening={open?.id === item.id ? open.opening : 0} onToggle={() => toggle(item.id)} />)}
           </ol>
         </section>
       ))}

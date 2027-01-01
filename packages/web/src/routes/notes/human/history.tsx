@@ -47,6 +47,8 @@ export type HistoryShown = ReturnType<typeof useHistoryShown>
 interface NoteHistoryProps {
   id: string
   doc: Y.Doc
+  /** The note has arrived in `doc`. Until it has, and where it cannot, nothing is counted in it. */
+  synced: boolean
   canEdit: boolean
   shown: HistoryShown
   /** Where the focus goes back to. */
@@ -66,9 +68,33 @@ function useHistory(id: string) {
   }
 }
 
-/** Each row is looked up in the note once for each reading of the history, and only if it is drawn. */
-function useWords(doc: Y.Doc, changes: readonly NoteChange[] | undefined): Words {
+/** How often at most the rows are worded again while the note is typed into. */
+const REWORD_MS = 500
+
+/** Goes up when the note has changed. */
+function useEdits(doc: Y.Doc): number {
+  const [edits, setEdits] = useState(0)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const heard = () => {
+      timer ??= setTimeout(() => {
+        timer = undefined
+        setEdits((was) => was + 1)
+      }, REWORD_MS)
+    }
+    doc.on("update", heard)
+    return () => {
+      clearTimeout(timer)
+      doc.off("update", heard)
+    }
+  }, [doc])
+  return edits
+}
+
+/** Each row is looked up in the note as it now is, once for each reading of either. */
+function useWords(doc: Y.Doc, synced: boolean, changes: readonly NoteChange[] | undefined): Words {
   const named = useEmployeeNamer()
+  const edits = useEdits(doc)
   const { found, order } = useMemo(() => {
     const order = inOrder(doc)
     const held = new Map<string, Touched>()
@@ -79,28 +105,38 @@ function useWords(doc: Y.Doc, changes: readonly NoteChange[] | undefined): Words
       return touches
     }
     return { found, order }
-  }, [doc, changes])
+  // `edits` and `synced` stand for what the document holds.
+  }, [doc, synced, edits, changes])
   return {
     name: (change) => (change.agent && change.by !== UNNAMED ? named(change.by) : change.by),
     edited: (of) => {
       const takenOut = of.every((change) => change.removedOnly)
+      // With no note to look in, nothing is said of its lines: every one of them would seem to be gone.
+      if (!synced) return takenOut ? "took words out of the note" : "changed the note"
       return of[0]!.undoneBy === null ? did(found(of), takenOut) : hadDone(doc, of, order, takenOut)
     },
-    lines: (of) => found(of).lines,
+    lines: (of) => (synced ? found(of).lines : []),
   }
 }
 
 /**
- * The open row's lines are marked in the note, as the agents' notice marks them, and the first brought into view. Where
- * the history covers the note, it makes room for this, and the row stays in sight.
+ * The open row's lines are marked in the note, as the agents' notice marks them, and as the row is opened the first is
+ * brought into view. Not again as its lines change, which they do as it is typed into: the reader stays where they are.
+ * Where the history covers the note, it makes room for this, and the row stays in sight.
  */
-function Marks({ id, doc, marked, panel }: { id: string; doc: Y.Doc; marked: Marked; panel: RefObject<HTMLElement | null> }) {
+function Marks({ id, doc, marked, panel }: { id: string; doc: Y.Doc; marked: Marked | null; panel: RefObject<HTMLElement | null> }) {
   const emoji = useAgentEmoji()
+  const shown = useRef(0)
   useEffect(() => {
+    if (!marked || shown.current === marked.opening) return
     panel.current?.querySelector("[data-open]")?.scrollIntoView?.({ block: "nearest" })
-    const frame = requestAnimationFrame(() => blockElement(id, marked.lines[0]!)?.scrollIntoView?.({ block: "center", behavior: "smooth" }))
+    const frame = requestAnimationFrame(() => {
+      shown.current = marked.opening
+      blockElement(id, marked.lines[0]!)?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    })
     return () => cancelAnimationFrame(frame)
   }, [id, marked, panel])
+  if (!marked) return null
   return <style>{markStyles(id, inOrder(doc), [{ ids: marked.lines, emoji: marked.agent ? emoji(marked.agent) : "" }])}</style>
 }
 
@@ -118,19 +154,19 @@ function Restored({ actions }: { actions: HistoryActions }) {
 
 /** For a screen reader: what came of the last thing asked. Said from a region that was there before it. */
 function Announced({ actions }: { actions: HistoryActions }) {
-  const last = Object.values(actions.outcomes).at(-1)
+  const last = actions.asked === undefined ? undefined : actions.outcomes[actions.asked]
   return <p aria-live="polite" className="sr-only">{last ? outcomeLine(last) : ""}</p>
 }
 
-interface PanelProps extends Pick<NoteHistoryProps, "doc" | "canEdit"> {
+interface PanelProps extends Pick<NoteHistoryProps, "doc" | "synced" | "canEdit"> {
   actions: HistoryActions
   history: ReturnType<typeof useHistory>
   onView(version: Version): void
   onMark(marked: Marked | null): void
 }
 
-function Listed({ doc, canEdit, actions, history: { changes, versions, failed }, onView, onMark }: PanelProps) {
-  const words = useWords(doc, changes)
+function Listed({ doc, synced, canEdit, actions, history: { changes, versions, failed }, onView, onMark }: PanelProps) {
+  const words = useWords(doc, synced, changes)
   const days = useMemo(() => (changes && versions ? byDay(historyItems(changes, versions), new Date()) : undefined), [changes, versions])
   const times = useMemo(() => new Map(versions?.map((one) => [one.id, one.at])), [versions])
   const quiet = "m-0 px-2 py-3 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
@@ -140,15 +176,19 @@ function Listed({ doc, canEdit, actions, history: { changes, versions, failed },
   return <HistoryList days={days} changes={changes!} words={words} canEdit={canEdit} actions={actions} versions={times} onView={onView} onMark={onMark} />
 }
 
-/** A button that is pressed and then goes takes the focus with it, and with that the keys: the list takes it back. */
-function useHeldFocus(panel: RefObject<HTMLElement | null>, busy: boolean, outcomes: HistoryActions["outcomes"]) {
-  const pressed = useRef(false)
+/**
+ * A button that is pressed and then goes takes the focus with it, and with that the keys: the row it was in takes it
+ * back, or the list where that is no row.
+ */
+function useHeldFocus(panel: RefObject<HTMLElement | null>, { busy, asked, outcomes }: HistoryActions, changes: readonly NoteChange[] | undefined) {
+  const pressed = useRef<string | null>(null)
   useEffect(() => {
-    if (busy) pressed.current = true
-    if (busy || !pressed.current || document.activeElement !== document.body) return
-    pressed.current = false
-    panel.current?.focus({ preventScroll: true })
-  }, [panel, busy, outcomes])
+    if (busy) pressed.current = asked ?? null
+    if (busy || pressed.current === null || document.activeElement !== document.body) return
+    const row = panel.current?.querySelector<HTMLElement>(`[data-change="${CSS.escape(pressed.current)}"] button`)
+    pressed.current = null
+    ;(row ?? panel.current)?.focus({ preventScroll: true })
+  }, [panel, busy, asked, outcomes, changes])
 }
 
 /** The focus goes to the list when it opens, and back to the row of a version that is left. */
@@ -167,12 +207,16 @@ function useFocusInList(viewing: Version | null) {
   return panel
 }
 
-export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryProps) {
+export function NoteHistory({ id, doc, synced, canEdit, shown, onClosed }: NoteHistoryProps) {
   const actions = useHistoryActions(id)
   const history = useHistory(id)
   const { viewing, marked } = shown
   const panel = useFocusInList(viewing)
-  useHeldFocus(panel, actions.busy, actions.outcomes)
+  useHeldFocus(panel, actions, history.changes)
+  const { reconcile, outcomes } = actions
+  useEffect(() => {
+    if (history.changes) reconcile(history.changes)
+  }, [history.changes, outcomes, reconcile])
   const close = () => {
     shown.close()
     onClosed()
@@ -192,7 +236,7 @@ export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryPr
   }
   return (
     <div className="contents" onKeyDown={escape}>
-      {marked && <Marks id={id} doc={doc} marked={marked} panel={panel} />}
+      <Marks id={id} doc={doc} marked={marked} panel={panel} />
       {viewing && <HistoryVersion id={id} version={viewing} canEdit={canEdit} busy={actions.busy} onBack={() => shown.view(null)} onRestore={() => void restore(viewing)} />}
       <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none focus-visible:!shadow-none focus-visible:!outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${marked ? "@max-[720px]/row:top-[45%] @max-[720px]/row:border-t" : ""} ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
         <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-2">
@@ -202,7 +246,7 @@ export function NoteHistory({ id, doc, canEdit, shown, onClosed }: NoteHistoryPr
         <Announced actions={actions} />
         <Restored actions={actions} />
         <div data-note-history-rows data-scrollable className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          <Listed doc={doc} canEdit={canEdit} actions={actions} history={history} onView={shown.view} onMark={shown.mark} />
+          <Listed doc={doc} synced={synced} canEdit={canEdit} actions={actions} history={history} onView={shown.view} onMark={shown.mark} />
         </div>
       </aside>
     </div>

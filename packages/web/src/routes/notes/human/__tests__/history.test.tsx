@@ -28,14 +28,25 @@ const mark = vi.fn()
 function open(canEdit: boolean, viewing: HistoryShown["viewing"] = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const shown: HistoryShown = { open: true, viewing, marked: null, mark, show: () => {}, view, close }
-  return render(
+  const doc = new Y.Doc()
+  const page = (synced: boolean) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <NoteHistory id="n" doc={new Y.Doc()} canEdit={canEdit} shown={shown} onClosed={() => {}} />
+        <NoteHistory id="n" doc={doc} synced={synced} canEdit={canEdit} shown={shown} onClosed={() => {}} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+  const drawn = render(page(true))
+  return {
+    /** The note has not arrived in the document, or now has. */
+    arrived: (synced: boolean) => drawn.rerender(page(synced)),
+    /** Something changed elsewhere, and everything of the notes is asked for again. */
+    again: () => client.invalidateQueries({ queryKey: ["human-notes"] }),
+  }
 }
+
+/** For a step that waits on several readings, on a loaded machine. */
+const SLOW = { timeout: 5_000 }
 
 const row = (name: RegExp) => screen.findByRole("button", { name })
 
@@ -74,6 +85,45 @@ describe("a note's history", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo these 2 changes" }))
     await waitFor(() => expect(screen.getAllByText("All 2 changes were taken back.").length).toBeGreaterThan(0))
     expect(asked.undoChange.mock.calls.map(([, id]) => id)).toEqual(["c2", "c1"])
+  })
+
+  it("counts no line in a note that has not arrived, and counts once it has", async () => {
+    asked.noteChanges.mockResolvedValue({ changes: [change("c1", { blocks: ["not-here"] })] })
+    const history = open(true)
+    history.arrived(false)
+    await screen.findByText("Ada Fox")
+    expect(document.querySelector("[data-change]")?.textContent).toContain("changed the note")
+    history.arrived(true)
+    await waitFor(() => expect(document.querySelector("[data-change]")?.textContent).toContain("removed 1 line"))
+  })
+
+  it("stops saying a change was taken back once the history shows it standing again, and keeps the focus on its row", async () => {
+    asked.undoChange.mockResolvedValue({ changeId: "u", left: [], exact: true })
+    const history = open(true)
+    const toggle = await row(/Ada Fox/)
+    // The list takes the focus a moment after it opens, before which nobody presses anything.
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("ASIDE"), SLOW)
+    fireEvent.click(toggle)
+    const undo = screen.getByRole("button", { name: "Undo this change" })
+    asked.noteChanges.mockResolvedValue({ changes: [change("c1", { undoneBy: "u" })] })
+    undo.focus()
+    fireEvent.click(undo)
+    await waitFor(() => expect(screen.getAllByText("The change was taken back.").length).toBeGreaterThan(0), SLOW)
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo this change" })).toBeNull(), SLOW)
+    await waitFor(() => expect(document.activeElement).toBe(toggle), SLOW)
+    // Undone from another row, say: it stands again.
+    asked.noteChanges.mockResolvedValue({ changes: [change("c1")] })
+    await history.again()
+    await waitFor(() => expect(screen.queryByText("The change was taken back.")).toBeNull(), SLOW)
+    expect(screen.getByRole("button", { name: "Undo this change" })).toBeTruthy()
+  }, 30_000)
+
+  it("asks for a version once, whatever changes in the notes meanwhile", async () => {
+    asked.noteVersion.mockResolvedValue({ id: "v1", at: AT, title: "Beans", markdown: "By the wall.", canvas: false, omitted: false })
+    const history = open(true, { id: "v1", at: AT })
+    await screen.findByText("By the wall.")
+    await history.again()
+    expect(asked.noteVersion).toHaveBeenCalledTimes(1)
   })
 
   it("takes one change back and says what came of it", async () => {

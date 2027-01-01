@@ -385,7 +385,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
           <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
           <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} quiet={history.open} />
         </div>
-        {history.open && <NoteHistory id={id} doc={view.doc} canEdit={view.link.edit === true} shown={history} onClosed={focusMore(id)} />}
+        {history.open && <NoteHistory id={id} doc={view.doc} synced={view.link.synced} canEdit={view.link.edit === true} shown={history} onClosed={focusMore(id)} />}
       </div>
     </div>
   )

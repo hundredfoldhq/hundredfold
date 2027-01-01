@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { ChevronLeft } from "@/components/ui/icon"
-import { HUMAN_NOTES_KEY } from "../people"
 import { noteVersion, type NoteVersion } from "./api"
 import { RestoreDialog } from "./restore-dialog"
 import { whenWas } from "./history-words"
@@ -56,7 +55,9 @@ export function HistoryVersion({ id, version, canEdit, busy, onBack, onRestore }
   const [asking, setAsking] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus({ preventScroll: true }), [version.id])
-  const opened = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "versions", version.id], queryFn: () => noteVersion(id, version.id), gcTime: 0, retry: false })
+  // A version never changes, so it is not asked for again while it is looked at: each asking is drawn anew and counted to
+  // the reader. Its key is apart from the note's, whose changes ask for everything under that.
+  const opened = useQuery({ queryKey: ["human-note-version", id, version.id], queryFn: () => noteVersion(id, version.id), staleTime: Infinity, gcTime: 0, retry: false })
   return (
     <section aria-label="Earlier version" data-note-version className="absolute inset-y-0 left-0 right-80 z-20 flex flex-col bg-[var(--bg)] @max-[720px]/row:right-0">
       <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--separator)] bg-[var(--fill-quaternary)] px-3 py-1">

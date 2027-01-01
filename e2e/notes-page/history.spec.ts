@@ -290,7 +290,24 @@ test('the history says who changed what, takes one change back, shows a version 
   for (let index = 0; index < 8; index++) await page.keyboard.press('Backspace')
   await saved(page)
   await openHistory(page)
-  await expect(change(page, /You took words out of 1 line/)).toHaveCount(1)
+  const taken = change(page, /You took words out of 1 line/)
+  await expect(taken).toHaveCount(1)
+
+  // Typing somewhere else with a row open: the row takes the new line up, and the note stays where the typing is.
+  const row = panel(page).locator(`[data-change="${await taken.getAttribute('data-change')}"]`)
+  await toggle(row).click()
+  await expect(line(page, 'Ring the')).toBeInViewport()
+  // The note goes to it smoothly.
+  await page.waitForTimeout(800)
+  await line(page, 'Book the hall.').scrollIntoViewIfNeeded()
+  await line(page, 'Book the hall.').locator('v-line').click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Buy tape.')
+  await saved(page)
+  await expect(row).toContainText('changed 2 lines')
+  await page.waitForTimeout(1500)
+  await expect(line(page, 'Buy tape.')).toBeInViewport()
   // WebKit says this where the list narrows the editor, which watches its own size: nothing is lost by it.
   expect(first.errors.filter((error) => !error.startsWith('ResizeObserver loop'))).toEqual([])
   await first.context.close()
@@ -302,13 +319,15 @@ test('a history of several hundred changes opens at once and scrolls to its end'
   const page = first.page
   const note = await newNote(page, 'Long history', 'Start.')
   const db = registry()
+  // Each row is looked up in the note, so each names the blocks the note's own first words did.
+  const { blocks } = db.prepare("SELECT blocks FROM human_note_changes WHERE note_id = ? AND kind = 'edit' LIMIT 1").get(note) as { blocks: string }
   const add = db.prepare(`INSERT INTO human_note_changes (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown)
-    VALUES (?, ?, '@operator', NULL, ?, ?, 'edit', '[]', 1)`)
+    VALUES (?, ?, '@operator', NULL, ?, ?, 'edit', ?, 1)`)
   const from = Date.now() - 20 * 86_400_000
   db.exec('BEGIN')
   for (let index = 0; index < 600; index++) {
     const at = new Date(from + index * 40 * 60_000).toISOString()
-    add.run(`long${String(index).padStart(12, '0')}`, note, at, at)
+    add.run(`long${String(index).padStart(12, '0')}`, note, at, at, blocks)
   }
   db.exec('COMMIT')
   db.close()
