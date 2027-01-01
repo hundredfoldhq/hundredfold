@@ -121,13 +121,21 @@ describe("cron directory replacement", () => {
   afterAll(() => fs.rmSync(CRON_JOBS, { force: true }));
 
   it("follows the path when the cron directory itself is replaced", { timeout: 60_000 }, async () => {
+    fs.writeFileSync(CRON_JOBS, "[]\n");
     await start();
     fs.renameSync(cronDir, `${cronDir}.old`);
     await settle();
     fs.mkdirSync(cronDir);
-    for (const attempt of [1, 2]) {
+    const saves = [
+      () => fs.writeFileSync(CRON_JOBS, "[ ]\n"),
+      () => {
+        fs.writeFileSync(`${CRON_JOBS}.tmp`, "[  ]\n");
+        fs.renameSync(`${CRON_JOBS}.tmp`, CRON_JOBS);
+      },
+    ];
+    for (const save of saves) {
       onCronReload.mockClear();
-      fs.writeFileSync(CRON_JOBS, `[${" ".repeat(attempt)}]\n`);
+      save();
       await vi.waitFor(() => expect(onCronReload).toHaveBeenCalled(), { timeout: 5000, interval: 50 });
     }
     fs.rmSync(`${cronDir}.old`, { recursive: true, force: true });
