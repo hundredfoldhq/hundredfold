@@ -51,7 +51,7 @@ Modular adapters that implement a standard interface. Each connector translates 
 Uses `node-cron` to run scheduled AI jobs. Watches `cron/jobs.json` for hot-reload. See `cron.md`.
 
 ### File Watcher
-Uses `chokidar` to watch parts of `~/.hundredfold/` and trigger appropriate reloads:
+Polls `config.yaml` and `cron/jobs.json` by path and uses `chokidar` to watch the directories in `~/.hundredfold/`, then triggers the appropriate reloads:
 - `config.yaml` changes → re-read the configuration in memory (see `self-modification.md` for what a reload does not apply)
 - `cron/jobs.json` changes → reschedule cron jobs
 - `org/` changes → rebuild agent registry
