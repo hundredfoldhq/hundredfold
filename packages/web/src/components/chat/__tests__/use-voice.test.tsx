@@ -23,6 +23,10 @@ vi.mock('@/lib/voice/session', async () => {
     getSnapshot = () => this.store.snapshot
     subscribe = this.store.subscribe
     kind = 'browser'
+    boundSessionId = (): string | null => {
+      const { sessionId } = this.options as { sessionId: unknown }
+      return typeof sessionId === 'string' ? sessionId : null
+    }
     constructor(public options: unknown) { controllers.push(this as never) }
   }
   return { BrowserVoiceSession }
@@ -53,6 +57,7 @@ vi.mock('@/platform/native-bridge', () => ({ nativeBridge: () => shell.bridge })
 vi.mock('@/lib/gateway-transport', () => ({ gatewayTransport: () => ({ profile: { origin: 'https://gw.example.test' } }) }))
 
 import { nextChipCheckMs, tapAction, useVoice } from '../use-voice'
+import { endLiveCall, liveCall } from '@/lib/voice/live-call'
 import { resetVoiceConfigCache } from '../use-voice-config'
 
 const ENABLED = { enabled: true, available: true, reason: null, mode: 'hands-free', onset: { threshold: 0.02, minSpeechMs: 250 }, bargeIn: { enabled: true }, install: { state: 'ready', progress: 1 } }
@@ -73,6 +78,8 @@ beforeEach(() => {
   resetVoiceConfigCache()
   stubBrowserAudio()
 })
+
+afterEach(() => { act(() => endLiveCall()) })
 afterEach(() => {
   vi.unstubAllGlobals()
   Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true })
@@ -434,7 +441,7 @@ describe('useVoice on a new chat', () => {
     expect(result.current.controller).toBe(first)
   })
 
-  it('moving to another chat ends the run', async () => {
+  it('moving to another chat lets go of a controller that never started', async () => {
     getVoiceConfig.mockResolvedValue(ENABLED)
     const { result, rerender } = renderHook(({ id, s }: { id: string | null; s: typeof starter | null }) => useVoice(id, null, undefined, s), {
       initialProps: { id: null as string | null, s: starter as typeof starter | null },
@@ -446,75 +453,95 @@ describe('useVoice on a new chat', () => {
     expect(first.dispose).toHaveBeenCalled()
     expect(controllers).toHaveLength(2)
   })
-  it('a pane that remounts onto the chat the controller created takes the controller over; the old pane leaves it running', async () => {
+  it('a pane that remounts onto the chat the controller created carries the running call on', async () => {
     getVoiceConfig.mockResolvedValue(ENABLED)
-    const { offerHandoff } = await import('@/lib/voice/controller')
     const seen: { latest: ReturnType<typeof useVoice> | null } = { latest: null }
     function Pane({ id }: { id: string | null }) {
       seen.latest = useVoice(id, null, undefined, id ? null : starter)
       return null
     }
-    // The keyed pane: a new key unmounts the old pane and mounts a new one in one commit, rendering the new one first.
     const view = render(<Pane key="tab" id={null} />)
     await waitFor(() => expect(seen.latest?.enabled).toBe(true))
-    const first = controllers[0] as unknown as { dispose: ReturnType<typeof vi.fn> }
-    offerHandoff('new-1', first as never)
+    act(() => seen.latest!.onTap())
+    const first = controllers[0] as unknown as Held
+    first.boundSessionId = () => 'new-1'
     view.rerender(<Pane key="new-1" id="new-1" />)
-    expect(first.dispose).not.toHaveBeenCalled()
-    expect(controllers).toHaveLength(1)
     expect(seen.latest?.controller).toBe(first)
+    expect(controllers).toHaveLength(1)
     view.unmount()
-    expect(first.dispose).toHaveBeenCalledTimes(1)
+    expect(first.dispose).not.toHaveBeenCalled()
+    expect(first.stop).not.toHaveBeenCalled()
   })
+})
 
-  it('a pane that is torn down first and replaced a moment later still hands the controller over, past the grace too', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      getVoiceConfig.mockResolvedValue(ENABLED)
-      const { offerHandoff, HANDOFF_GRACE_MS } = await import('@/lib/voice/controller')
-      const old = renderHook(() => useVoice(null, null, undefined, starter))
-      await waitFor(() => expect(old.result.current.enabled).toBe(true))
-      const first = controllers[0] as unknown as { dispose: ReturnType<typeof vi.fn> }
-      offerHandoff('new-3', first as never)
-      old.unmount()
-      expect(first.dispose).not.toHaveBeenCalled()
-      const next = renderHook(() => useVoice('new-3', null))
-      expect(next.result.current.controller).toBe(first)
-      // The old pane's grace timer still fires; the controller the new pane claimed carries on.
-      vi.advanceTimersByTime(HANDOFF_GRACE_MS + 10)
-      expect(first.dispose).not.toHaveBeenCalled()
-      expect(next.result.current.controller).toBe(first)
-      next.unmount()
-      expect(first.dispose).toHaveBeenCalledTimes(1)
-    } finally { vi.useRealTimers() }
-  })
+type Held = { boundSessionId?: () => string | null; dispose: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }
 
-  it('an offered controller nobody claims is disposed once the grace runs out', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      getVoiceConfig.mockResolvedValue(ENABLED)
-      const { offerHandoff, HANDOFF_GRACE_MS } = await import('@/lib/voice/controller')
-      const old = renderHook(() => useVoice(null, null, undefined, starter))
-      await waitFor(() => expect(old.result.current.enabled).toBe(true))
-      const first = controllers[0] as unknown as { dispose: ReturnType<typeof vi.fn> }
-      offerHandoff('new-4', first as never)
-      old.unmount()
-      expect(first.dispose).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(HANDOFF_GRACE_MS + 10)
-      expect(first.dispose).toHaveBeenCalledTimes(1)
-    } finally { vi.useRealTimers() }
-  })
-
-  it('a controller that was stopped is not handed over', async () => {
+describe('useVoice: the call outlives the pane', () => {
+  async function paneOn(id: string) {
     getVoiceConfig.mockResolvedValue(ENABLED)
-    const { offerHandoff, dropHandoff } = await import('@/lib/voice/controller')
-    const old = renderHook(() => useVoice(null, null, undefined, starter))
-    await waitFor(() => expect(old.result.current.enabled).toBe(true))
-    const first = controllers[0]
-    offerHandoff('new-2', first as never)
-    dropHandoff(first as never)
-    renderHook(() => useVoice('new-2', null))
-    await waitFor(() => expect(controllers).toHaveLength(2))
+    const pane = renderHook(({ chat }: { chat: string }) => useVoice(chat, null), { initialProps: { chat: id } })
+    await waitFor(() => expect(pane.result.current.enabled).toBe(true))
+    return pane
+  }
+
+  it('a pane going away leaves the running call connected, and the next pane on the chat picks it up', async () => {
+    const pane = await paneOn('s1')
+    act(() => pane.result.current.onTap())
+    const call = controllers[0] as unknown as Held
+    pane.unmount()
+    expect(call.dispose).not.toHaveBeenCalled()
+    expect(call.stop).not.toHaveBeenCalled()
+    const next = await paneOn('s1')
+    expect(next.result.current.controller).toBe(call)
+    expect(next.result.current.phase).not.toBe('off')
+    expect(controllers).toHaveLength(1)
+  })
+
+  it('a pane moved to another chat and back keeps the same call', async () => {
+    const pane = await paneOn('s1')
+    act(() => pane.result.current.onTap())
+    const call = controllers[0] as unknown as Held
+    pane.rerender({ chat: 's2' })
+    expect(pane.result.current.controller).not.toBe(call)
+    expect(pane.result.current.phase).toBe('off')
+    pane.rerender({ chat: 's1' })
+    expect(pane.result.current.controller).toBe(call)
+    expect(call.dispose).not.toHaveBeenCalled()
+    expect(call.stop).not.toHaveBeenCalled()
+  })
+
+  it('a pane already holding an idle controller shows the call once it starts on its chat elsewhere', async () => {
+    const idle = await paneOn('s1')
+    const other = await paneOn('s1')
+    act(() => other.result.current.onTap())
+    expect(idle.result.current.controller).toBe(other.result.current.controller)
+    expect(idle.result.current.phase).not.toBe('off')
+  })
+
+  it('starting voice on another chat ends the first call', async () => {
+    const one = await paneOn('s1')
+    act(() => one.result.current.onTap())
+    const two = await paneOn('s2')
+    act(() => two.result.current.onTap())
+    expect(controllers[0].stop).toHaveBeenCalledTimes(1)
+    expect(liveCall()?.sessionId).toBe('s2')
+    expect(one.result.current.phase).toBe('off')
+  })
+
+  it('a pane with no call running disposes its controller when it goes', async () => {
+    const pane = await paneOn('s1')
+    pane.unmount()
+    expect(controllers[0].dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('an ended call is no longer held, so a later pane makes a new controller', async () => {
+    const pane = await paneOn('s1')
+    act(() => pane.result.current.onTap())
+    act(() => pane.result.current.onTap())
+    expect(liveCall()).toBeNull()
+    pane.unmount()
+    await paneOn('s1')
+    expect(controllers).toHaveLength(2)
   })
 })
 

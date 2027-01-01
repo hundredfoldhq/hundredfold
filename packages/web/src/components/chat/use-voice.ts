@@ -6,7 +6,8 @@ import { voiceLog } from '@/lib/voice-log'
 import { nativeBridge } from '@/platform/native-bridge'
 import { BACKGROUND_FIRST_READ_GRACE_MS, deriveBackgroundChip, FRESH_CHIP_MEMORY, type BackgroundChip, type ChipMemory } from '@/lib/voice/background-chip'
 import type { VoiceClientConfig } from '@/lib/voice/config'
-import { awaitsClaim, claimHandoff, dropHandoff, HANDOFF_GRACE_MS, wasAdopted, isClaimed, releaseClaim, type VoiceController, type VoiceSessionStarter } from '@/lib/voice/controller'
+import type { VoiceController, VoiceSessionStarter } from '@/lib/voice/controller'
+import { liveCall, liveControllerFor, subscribeLiveCall, trackCall } from '@/lib/voice/live-call'
 import { NativeVoiceSession, nativeVoiceBridge } from '@/lib/voice/native'
 import { BrowserVoiceSession, isDesktopShell } from '@/lib/voice/session'
 import { INITIAL_VOICE_STATE, voicePhase, type VoicePhase, type VoiceUiState } from '@/lib/voice/state'
@@ -29,7 +30,7 @@ function createController(config: EnabledConfig, sessionId: string | VoiceSessio
   const native = nativeVoiceBridge(nativeBridge())
   if (native) {
     voiceLog.info('controller_created', { kind: 'native', mode: config.mode, new_chat: typeof sessionId !== 'string' })
-    return new NativeVoiceSession(native, { sessionId, mode: config.mode, origin: gatewayTransport().profile.origin })
+    return trackCall(new NativeVoiceSession(native, { sessionId, mode: config.mode, origin: gatewayTransport().profile.origin }))
   }
   const problem = browserVoiceProblem()
   if (problem) {
@@ -37,7 +38,7 @@ function createController(config: EnabledConfig, sessionId: string | VoiceSessio
     return null
   }
   voiceLog.info('controller_created', { kind: 'browser', mode: config.mode, barge_in: config.bargeIn, new_chat: typeof sessionId !== 'string' })
-  return new BrowserVoiceSession({ sessionId, mode: config.mode, bargeIn: config.bargeIn })
+  return trackCall(new BrowserVoiceSession({ sessionId, mode: config.mode, bargeIn: config.bargeIn }))
 }
 
 const NO_STATE = () => INITIAL_VOICE_STATE
@@ -116,24 +117,30 @@ function useBackgroundChip(state: VoiceUiState, controller: VoiceController | nu
   return derived.chip
 }
 
-/** The controller a pane already holds, or one handed over from the pane it replaces, for this chat. */
+/** A new chat's own call that has no chat yet: it stays with the pane that started it. */
+function unboundCall(held: VoiceController | null): VoiceController | null {
+  return held && liveCall()?.controller === held && held.boundSessionId?.() === null ? held : null
+}
+
+/** A controller this pane can carry on with: the running call on this chat, or the one it already holds for it. */
 function carriedOver(sessionId: string | null | undefined, held: VoiceController | null): VoiceController | null {
-  if (!sessionId) return null
-  if (held?.boundSessionId?.() === sessionId) { dropHandoff(held); return held }
-  return claimHandoff(sessionId) ?? null
+  if (!sessionId) return unboundCall(held)
+  return liveControllerFor(sessionId) ?? (held?.boundSessionId?.() === sessionId ? held : null)
 }
 
 function pickController(
   config: EnabledConfig | null, sessionId: string | null | undefined, newChat: VoiceSessionStarter | null | undefined, held: VoiceController | null,
 ): VoiceController | null {
-  if (!config || !config.available) return null
+  const carried = carriedOver(sessionId, held)
+  if (carried) return carried
   const target = sessionId || newChat
-  return carriedOver(sessionId, held) ?? (target ? createController(config, target) : null)
+  return config?.available && target ? createController(config, target) : null
 }
 
 /**
- * The controller for the chat in the pane. On a new chat it is made with a way to create the chat on the first tap; once
- * the pane is bound to the chat it created, that same controller carries on (a new one would stop the conversation).
+ * The controller for the chat in the pane. The running call is picked up again by whichever pane shows its chat, and
+ * is never disposed by one going away (lib/voice/live-call.ts). On a new chat the controller is made with a way to
+ * create the chat on the first tap, and it carries on once the pane is bound to that chat.
  */
 function useController(
   config: EnabledConfig | null,
@@ -141,27 +148,17 @@ function useController(
   newChat: VoiceSessionStarter | null | undefined,
 ): VoiceController | null {
   const held = useRef<VoiceController | null>(null)
-  // Only the chat and the config decide the controller; the starter is read at tap time through its own ref.
-  const controller = useMemo(
+  const running = useSyncExternalStore(subscribeLiveCall, () => liveControllerFor(sessionId))
+  // Only the chat and the config decide the pane's own controller; the starter is read at tap time through its own ref.
+  const own = useMemo(
     () => pickController(config, sessionId, newChat, held.current),
     [config, sessionId, Boolean(newChat)],
   )
-  held.current = controller
-  useEffect(() => {
-    if (controller) releaseClaim(controller)
-    // A pane that remounts onto the chat its controller created has claimed it: it carries on in the new pane.
-    return () => {
-      if (!controller || isClaimed(controller)) return
-      if (!awaitsClaim(controller)) { controller.dispose(); return }
-      // Offered but not yet claimed: the pane that replaces this one may mount a moment after this one goes.
-      setTimeout(() => {
-        if (wasAdopted(controller)) return
-        dropHandoff(controller)
-        controller.dispose()
-      }, HANDOFF_GRACE_MS)
-    }
-  }, [controller])
-  return controller
+  held.current = own
+  useEffect(() => () => {
+    if (own && liveCall()?.controller !== own) own.dispose()
+  }, [own])
+  return running ?? own
 }
 
 interface TapContext {
@@ -215,6 +212,22 @@ function useSync(tick: number, onSync: (() => void) | undefined): void {
     const timer = setTimeout(() => latest.current?.(), SYNC_DELAY_MS)
     return () => clearTimeout(timer)
   }, [tick])
+}
+
+/** A running call as the voice control draws it, for showing it away from its chat. */
+export function useRunningCall(controller: VoiceController): UseVoice {
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
+  const phase = voicePhase(state)
+  const onTap = () => {
+    const action = tapAction(phase, state.needsTap, state.mode)
+    voiceLog.info('voice_tap', { action, phase, needs_tap: state.needsTap, mode: state.mode, away: true })
+    if (action === 'resume') void controller.resumeFromTap()
+    else if (action === 'stop') controller.stop()
+  }
+  return {
+    enabled: true, unavailable: null, installing: null, mode: state.mode, chip: null, note: null,
+    showNote: () => undefined, inShell: nativeBridge() !== undefined, state, phase, controller, onTap,
+  }
 }
 
 /** Voice mode for one chat: gateway config, the controller, and the state the composer renders. */

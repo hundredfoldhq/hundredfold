@@ -181,14 +181,14 @@ describe("Sprint", () => {
     { id: "spr_0", name: "Sprint 0", goal: null, status: "closed", startsAt: null, endsAt: null },
   ]
 
-  it("lists the running sprint, the backlog, each open sprint and the closed ones, and combines them", async () => {
+  it("lists the running sprint, No sprint, each open sprint and the closed ones, and combines them", async () => {
     setup()
     listSprints.mockResolvedValue({ sprints })
     const bar = mountFilterBar()
     await openChip("filter-chip-sprint")
-    for (const name of ["Active sprint", "Backlog (no sprint)", /^Sprint 1/, /^Sprint 2/, "Sprint 0"]) await box(name)
+    for (const name of ["Active sprint", "No sprint", /^Sprint 1/, /^Sprint 2/, "Sprint 0"]) await box(name)
     fireEvent.click(await box("Active sprint"))
-    fireEvent.click(await box("Backlog (no sprint)"))
+    fireEvent.click(await box("No sprint"))
     fireEvent.click(await box("Sprint 0"))
     expect(bar.latest().fields?.sprint?.values).toEqual(["active", "none", "spr_0"])
     expect(screen.getByTestId("filter-chip-sprint").textContent).toBe("Sprint: Sprint 1 (active) +2")
