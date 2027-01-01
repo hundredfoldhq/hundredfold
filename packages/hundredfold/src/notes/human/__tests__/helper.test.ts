@@ -531,7 +531,7 @@ describe("somebody who stays inside every minute", () => {
     const since = new Date(0).toISOString()
     await note.write(PERSON, writing((doc) => ({ result: void type("large ")(doc) })), yes, "made")
     await pass(61_000)
-    const [made] = note.changes(yes, since)!.filter((change) => change.by === PERSON.person)
+    const [made] = note.changes(yes, since)!.filter((change) => change.by === "user:1")
     const undone = (await note.undo(made.id, PERSON, yes, since)) as { changeId: string }
     await pass(61_000)
     expect(await note.undo(undone.changeId, PERSON, yes, since)).toHaveProperty("changeId")
