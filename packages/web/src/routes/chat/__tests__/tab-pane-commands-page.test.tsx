@@ -542,6 +542,9 @@ describe('the tab and pane commands of the chat page', () => {
     const PALETTE_VERBS: CommandId[] = ['todo-assign', 'todo-move', 'todo-new', 'cron-run']
     /** Registered by the Todos board while it is on screen (routes/todos/archive-done), which this page harness does not mount. */
     const BOARD_COMMANDS: CommandId[] = ['todo-archive-done']
+    // Open Memory is registered only where memory is on (components/app-commands.tsx).
+    beforeEach(() => { apiMocks.getFeatures.mockResolvedValue({ notesEnabled: false, memoryEnabled: true }) })
+    afterEach(() => { apiMocks.getFeatures.mockResolvedValue({ notesEnabled: false }) })
 
     it.each([['the desktop app', true], ['a browser', false]] as const)('with the chat page mounted in %s, every catalog command on that host has a live handler', async (_host, desktop) => {
       if (desktop) asDesktopApp()

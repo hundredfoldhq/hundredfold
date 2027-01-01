@@ -112,6 +112,18 @@ describe("remote MCP tool profile", () => {
     for (const name of ["send_to_session", "delegate_task"]) expect(byName.get(name)!.description).not.toMatch(/END YOUR TURN|never poll/);
   });
 
+  it("does not say a session is working a delegation that started nothing", async () => {
+    const delegate = buildRemoteMcpTools(false).find((tool) => tool.name === "delegate_task")!;
+    const fetchFn = (async () => new Response(JSON.stringify({ workItemId: "TST-9", sessionId: null, employee: "qa-emp", status: null, todoStatus: "done", replayed: true }), {
+      status: 200, headers: { "content-type": "application/json" },
+    })) as typeof fetch;
+    const ctx: HundredfoldMcpContext = { gatewayUrl: "http://127.0.0.1:1", token: "t", callerSessionId: "s-1", sessionCapability: "cap", fetchFn };
+    const out = await delegate.handler({ task: "do it", employee: "qa-emp", idempotencyKey: "k" }, ctx) as { hint: string };
+    expect(out).toMatchObject({ workItemId: "TST-9", sessionId: null, todoStatus: "done" });
+    expect(out.hint).toMatch(/^Nothing was started: Todo TST-9 /);
+    expect(out.hint).not.toMatch(/is working it/);
+  });
+
   it("lists attachment metadata only: no gateway disk path, no this-host read locations", async () => {
     const listTool = buildRemoteMcpTools(false).find((tool) => tool.name === "list_work_item_attachments")!;
     const row = { id: "wia_0a1b2c3d4e5f", sha256: "a".repeat(64), bytes: 3, storagePath: "/gw/attachments/aa/x" };

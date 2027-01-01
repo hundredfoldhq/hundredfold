@@ -16,7 +16,7 @@
 
 ## File Watcher Reactions
 
-The gateway uses chokidar to watch for changes:
+The gateway checks `config.yaml` and `cron/jobs.json` for changes by polling each path, and uses chokidar to watch the directories:
 
 - **config.yaml** → Re-read the configuration in memory: sessions, the model and capability registry and the built-in `hundredfold` MCP gate pick up the new values, as does which custom apps are enabled. The listening `port` and `host` and the `logging` settings are applied once at startup, and running connectors are not restarted by a config edit (`POST /api/connectors/reload` does that)
 - **cron/jobs.json** → Parse JSON, validate each job, reschedule the valid ones (an invalid job is skipped with a warning, not allowed to block the rest)

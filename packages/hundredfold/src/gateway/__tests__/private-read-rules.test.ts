@@ -31,7 +31,7 @@ const NOT_HANDED_OUT: Readonly<Record<string, string>> = {
   "accounts/member-writes.ts": "asks only whether anything runs on a Todo, and tells the member nothing of any session",
   "gateway/board-walk-api.ts": "its replies are pruned (private-read-filter.ts)",
   "gateway/delegation-fresh-session.ts": "the caller's own children, to pick one to hand a Todo to",
-  "gateway/held/todos.ts": "the sessions on a Todo its own held session made on its person's personal board, to answer a replayed delegation with the one it started, or to tell that its start is still owed",
+  "gateway/delegation-retry.ts": "the sessions on a Todo a keyed delegation itself made, to tell whether its start is still owed; only a held retry is told an id, that of a session on its person's personal board",
   "gateway/server.ts": "ids, to sweep files left by sessions that are gone",
   "gateway/session-fallback-cascade.ts": "the sessions below one the caller may change; a scheduler run has no parent",
   "gateway/status-reconciler.ts": "to settle sessions left running",

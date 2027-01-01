@@ -38,6 +38,8 @@ Not protected, by design:
   `allow-top-navigation` and `allow-popups` it cannot move the window or open another. Its `allow` refuses the camera,
   the microphone, screen capture and location: the Linux shell answers a microphone request from its window with a yes
   (`linux_media.rs`), the phone ones once voice mode was allowed it, and the request does not say which frame asked.
+- It has `referrerpolicy="no-referrer"`, so `document.referrer` in it is empty. The dashboard's address, which can name a
+  chat or hold search words, is not told to it.
 - Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
   `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
 - The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
