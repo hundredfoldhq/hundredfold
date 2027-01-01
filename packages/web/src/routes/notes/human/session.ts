@@ -7,6 +7,7 @@ import { gatewayTransport } from "@/lib/gateway-transport"
 import { linkNote, type LinkEnd, type LinkOptions, type LinkSocket, type LinkState, type NoteLink } from "@/lib/notes-live/link"
 import { dismissUnplaced } from "./api"
 import { noteFiles, type NoteFiles } from "./files"
+import { shownOffers } from "./offers"
 
 /** Words the person typed that are not in the note, offered until they put them away. */
 export interface Offer {
@@ -78,7 +79,7 @@ export class NoteSession {
 
   /** Something here would be lost with the page. */
   get unsaved(): boolean {
-    return this.view.link.unsaved || this.view.offers.length > 0 || this.files.waiting > 0
+    return this.view.link.unsaved || shownOffers(this.view.offers).length > 0 || this.files.waiting > 0
   }
 
   /** Over for this document, and worth another try when somebody looks at the note again. */
