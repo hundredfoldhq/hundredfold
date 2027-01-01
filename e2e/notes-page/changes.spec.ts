@@ -1,0 +1,155 @@
+// What an agent changed, on a real gateway: an agent saves to a person's note through its own tools, and the page marks
+// the lines and offers Show, Undo and Stop. Every word and name is made up.
+import fs from 'node:fs'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { expect, test, type Page } from '@playwright/test'
+import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
+import { noteTools } from './agent-tools'
+
+const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
+const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
+
+const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
+const words = (page: Page) => tabOf(page).locator('affine-page-root')
+const notice = (page: Page) => tabOf(page).locator('[data-note-agent-notice]')
+
+async function ready(page: Page) {
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+}
+
+async function shot(page: Page, name: string) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${THEME}-${page.viewportSize()!.width}.png` })
+}
+
+/** The lines with a mark beside them, by their words. */
+const marked = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.human-note [data-block-id]')]
+  .filter((block) => getComputedStyle(block, '::before').width === '3px')
+  .map((block) => block.querySelector('v-line')?.textContent ?? ''))
+
+/** The sandbox chat the agent speaks from is given to an employee with a name and a picture. */
+function employ(chat: string): void {
+  const home = process.env.HUNDREDFOLD_VERIFY_HOME!
+  const department = path.join(home, 'org', 'workshop')
+  fs.mkdirSync(department, { recursive: true })
+  fs.writeFileSync(path.join(department, 'department.yaml'), 'name: workshop\ndisplayName: Workshop\n')
+  fs.writeFileSync(path.join(department, 'release-agent.yaml'), 'name: release-agent\ndisplayName: Release agent\ndepartment: workshop\nrank: employee\nengine: claude\nmodel: sonnet\nemoji: "🚢"\npersona: Made up for a test.\n')
+  const db = new DatabaseSync(path.join(home, 'sessions', 'registry.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  db.prepare("UPDATE sessions SET employee = 'release-agent' WHERE id = ?").run(chat)
+  db.close()
+}
+
+test('what an agent changed is marked, shown, taken back, and the agent stopped', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  employ(first.chat)
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await ready(page)
+  await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Launch list')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Book the hall.')
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  const address = new URL(page.url()).pathname
+  const note = `people/${address.split('/').at(-1)}.md`
+
+  const agent = noteTools(first.chat)
+  await agent.start()
+  const save = async (append: string) => {
+    const read = await agent.call('read_note', { path: note })
+    expect(read.refused, read.text).toBe(false)
+    return agent.call('update_note', { path: note, expectedRevision: JSON.parse(read.text).note.revision, append })
+  }
+  const add = async (line: string) => {
+    const saved = await save(line)
+    expect(saved.refused, saved.text).toBe(false)
+    await expect(words(page)).toContainText(line)
+  }
+
+  // While the note is open: one notice, which a second save updates.
+  await expect(notice(page)).toHaveCount(0)
+  await add('Print the posters.')
+  await expect(notice(page)).toContainText('Release agent changed 1 line')
+  await add('Order the chairs.')
+  await expect(notice(page)).toContainText('Release agent changed 2 lines')
+  await expect(notice(page)).toHaveCount(1)
+  await expect.poll(() => marked(page)).toEqual(['Print the posters.', 'Order the chairs.'])
+  await shot(page, 'changes')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(notice(page)).toBeVisible()
+  await shot(page, 'changes')
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Looked at for long enough, the marks go and the notice stays. Show puts them back.
+  await ready(page)
+  await expect.poll(() => marked(page)).toHaveLength(2)
+  const from = Date.now()
+  await expect.poll(() => marked(page), { timeout: 30_000 }).toEqual([])
+  expect(Date.now() - from).toBeGreaterThan(15_000)
+  await expect(notice(page)).toContainText('changed 2 lines')
+  await notice(page).getByRole('button', { name: 'Show' }).click()
+  await expect.poll(() => marked(page)).toHaveLength(2)
+
+  // Closed, it does not come back.
+  await notice(page).getByRole('button', { name: 'Close' }).click()
+  await expect(notice(page)).toHaveCount(0)
+  await expect.poll(() => marked(page)).toEqual([])
+  await page.reload({ waitUntil: 'networkidle' })
+  await ready(page)
+  await expect(words(page)).toContainText('Order the chairs.')
+  await page.waitForTimeout(1000)
+  await expect(notice(page)).toHaveCount(0)
+
+  // Saved while nobody has the note open, it is told on coming back.
+  await page.goto('/', { waitUntil: 'networkidle' })
+  for (const line of ['Ring the florist.', 'Hire the urn.']) expect((await save(line)).refused).toBe(false)
+  await page.goto(address, { waitUntil: 'networkidle' })
+  await ready(page)
+  await expect(notice(page)).toContainText('Release agent changed 2 lines')
+
+  // One undo takes back both, by the keyboard.
+  await notice(page).getByRole('button', { name: 'Undo' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(notice(page)).toContainText('All 2 changes were taken back.')
+  await expect(words(page)).not.toContainText('Ring the florist.')
+  await expect(words(page)).not.toContainText('Hire the urn.')
+  await expect(words(page)).toContainText('Order the chairs.')
+  await shot(page, 'changes-undone')
+  await notice(page).getByRole('button', { name: 'Close' }).click()
+
+  // One change of one line, and a refusal part way through several.
+  await add('Test the microphone.')
+  await add('Label the keys.')
+  let undone = 0
+  await page.route('**/api/human-notes/*/changes/*/undo', async (route) => {
+    if (++undone < 2) return route.continue()
+    await route.fulfill({ status: 409, json: { error: 'This change is too big to take back at once. There is no earlier version for you to restore.', refused: 'large', version: null } })
+  })
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(notice(page)).toContainText('Took back 1 of 2 changes.')
+  await expect(words(page)).not.toContainText('Label the keys.')
+  await expect(words(page)).toContainText('Test the microphone.')
+  await expect(notice(page).getByRole('button', { name: 'Show' })).toBeVisible()
+  await shot(page, 'changes-refused')
+  await page.unroute('**/api/human-notes/*/changes/*/undo')
+
+  // Stopped, it cannot save here. Let back, it can.
+  await notice(page).getByRole('button', { name: 'Stop Release agent' }).click()
+  await expect(notice(page)).toContainText('It is stopped in this note.')
+  const held = await save('Never this.')
+  expect(held.refused, held.text).toBe(true)
+  await notice(page).getByRole('button', { name: 'Close' }).click()
+  await tabOf(page).getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Let Release agent back' }).click()
+  await expect.poll(() => page.evaluate(async (id) => (await (await fetch(`/api/human-notes/${id}`)).json()).stopped, address.split('/').at(-1)!)).toEqual([])
+  await add('Fill the urn.')
+  await expect(words(page)).not.toContainText('Never this.')
+  await expect(notice(page)).toContainText('Release agent changed 1 line')
+
+  agent.stop()
+  expect(first.errors).toEqual([])
+  await first.context.close()
+})

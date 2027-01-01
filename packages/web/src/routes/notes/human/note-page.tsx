@@ -15,6 +15,7 @@ import { useIsDark, useNotesShell } from "../note-shell"
 import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
+import { AgentChanges } from "./agent-changes"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
@@ -185,7 +186,7 @@ function Bar({ data, link, editor, status }: BarProps) {
       <NotePeople people={link.people} you={link.you} />
       <NoteUndoRedo editor={editor} />
       {/* Share goes before this once it has its dialog, and the canvas button before Share once there is a canvas. */}
-      {data && <NoteMore note={data.note} />}
+      {data && <NoteMore note={data.note} stopped={data.stopped ?? []} />}
     </div>
   )
 }
@@ -308,6 +309,12 @@ function useKeeping(onKeep: () => void): Ref<HTMLDivElement> {
   return holder
 }
 
+/** What agents changed, marked once the editor has drawn the note. */
+function Agents({ session, view, data, state }: BodyProps) {
+  const stopped = (data?.stopped ?? []).map((one) => one.employee)
+  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} />
+}
+
 function Body(props: BodyProps) {
   const { session, view, data, state, waiting, onKeep } = props
   const { live, drawn } = state
@@ -344,6 +351,7 @@ function Body(props: BodyProps) {
         </div>
       )}
       <WaitingWords {...waiting} />
+      <Agents {...props} />
     </div>
   )
 }

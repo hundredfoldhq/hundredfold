@@ -1,0 +1,137 @@
+// What an agent changed, as the reader has yet to see it (contracts/screens.md, "What an agent changed"). The browser
+// keeps the id of a change and nothing of the note.
+import type * as Y from "yjs"
+import type { NoteChange } from "./api"
+
+const STORE = "hundredfold:notes-seen"
+/** How many notes are remembered, the oldest dropped. */
+export const SEEN_MOST = 200
+/** With nothing remembered, changes this recent count as new. */
+const FRESH_MS = 24 * 60 * 60_000
+
+type Seen = Record<string, string>
+
+const read = (): Seen => {
+  try {
+    const held: unknown = JSON.parse(localStorage.getItem(STORE) ?? "{}")
+    return held && typeof held === "object" ? (held as Seen) : {}
+  } catch {
+    return {}
+  }
+}
+
+export const lastSeen = (account: string, note: string): string | undefined => read()[`${account}/${note}`]
+
+export function keepSeen(account: string, note: string, change: string): void {
+  const key = `${account}/${note}`
+  const { [key]: _old, ...rest } = read()
+  const entries = [...Object.entries(rest), [key, change] as const].slice(-SEEN_MOST)
+  // A browser that keeps nothing only shows the same changes again.
+  try {
+    localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(entries)))
+  } catch { /* full, or storage is off */ }
+}
+
+/** An agent's own change that is still in effect. */
+const counts = (change: NoteChange): boolean => change.agent && change.kind === "edit" && change.undoneBy === null
+
+/** The agents' changes after the last one seen, oldest first. */
+export function unseen(changes: readonly NoteChange[], seen: string | undefined, now: number): NoteChange[] {
+  const at = changes.findIndex((change) => change.id === seen)
+  const after = at >= 0 ? changes.slice(at + 1) : changes.filter((change) => now - Date.parse(change.startedAt) < FRESH_MS)
+  return after.filter(counts)
+}
+
+/** The newest change with nothing still to be seen before it or at it: what may be remembered. */
+export function seenUpTo(changes: readonly NoteChange[], waiting: ReadonlySet<string>): string | undefined {
+  const first = changes.findIndex((change) => waiting.has(change.id))
+  return (first < 0 ? changes.at(-1) : changes[first - 1])?.id
+}
+
+export interface AgentChanges {
+  /** The agent's name as a change records it. */
+  agent: string
+  /** Oldest first. */
+  changes: NoteChange[]
+}
+
+/** One for each agent, in the order of their first change. */
+export function byAgent(changes: readonly NoteChange[]): AgentChanges[] {
+  const found = new Map<string, NoteChange[]>()
+  for (const change of changes) found.set(change.by, [...(found.get(change.by) ?? []), change])
+  return [...found].map(([agent, of]) => ({ agent, changes: of }))
+}
+
+/** Blocks that hold the note's lines and are not lines themselves. */
+const FRAMES = new Set(["affine:page", "affine:surface", "affine:note"])
+
+export interface Touched {
+  /** Lines that are there, as the note orders them. */
+  lines: string[]
+  removed: number
+  /** Something was changed that is no line: the title, or the canvas. */
+  other: "title" | "canvas" | null
+}
+
+type Block = Y.Map<unknown>
+
+/** Every block of the note, as it is read from top to bottom. */
+export function inOrder(doc: Y.Doc): string[] {
+  const blocks = doc.getMap<Block>("blocks")
+  const children = (id: string) => (blocks.get(id)?.get("sys:children") as Y.Array<string> | undefined)?.toArray() ?? []
+  const order: string[] = []
+  const walk = (id: string) => {
+    order.push(id)
+    children(id).forEach(walk)
+  }
+  for (const [id, block] of blocks) if (block.get("sys:flavour") === "affine:page") walk(id)
+  return order
+}
+
+export function touched(doc: Y.Doc, changes: readonly NoteChange[]): Touched {
+  const blocks = doc.getMap<Block>("blocks")
+  const ids = new Set(changes.flatMap((change) => change.blocks))
+  const flavours = new Set([...ids].map((id) => blocks.get(id)?.get("sys:flavour")))
+  const lines = inOrder(doc).filter((id) => ids.has(id) && !FRAMES.has(blocks.get(id)!.get("sys:flavour") as string))
+  const removed = [...ids].filter((id) => !blocks.has(id)).length
+  const other = flavours.has("affine:surface") ? "canvas" : flavours.has("affine:page") ? "title" : null
+  return { lines, removed, other }
+}
+
+const lines = (count: number) => `${count} ${count === 1 ? "line" : "lines"}`
+
+/** "changed 3 lines, removed 1". */
+export function did({ lines: changed, removed, other }: Touched): string {
+  const parts = [changed.length && `changed ${lines(changed.length)}`, removed && `removed ${changed.length ? removed : lines(removed)}`].filter(Boolean)
+  if (parts.length) return parts.join(", ")
+  return other ? `changed the ${other}` : "changed the note"
+}
+
+const selector = (note: string, id: string) => `[data-note-tab="${CSS.escape(note)}"] .human-note [data-block-id="${CSS.escape(id)}"]`
+
+/** The first of each run of marked lines, as the note orders its blocks. */
+export function runStarts(order: readonly string[], marked: ReadonlySet<string>): string[] {
+  return order.filter((id, index) => marked.has(id) && !marked.has(order[index - 1]!))
+}
+
+export interface Marked {
+  ids: string[]
+  emoji: string
+}
+
+/**
+ * A line in the margin beside each block, and the agent's picture beside the first of each run. A stylesheet, so that
+ * the editor's own elements are left alone however often it draws them again.
+ */
+export function markStyles(note: string, order: readonly string[], agents: readonly Marked[]): string {
+  const of = (id: string) => selector(note, id)
+  return agents.flatMap(({ ids, emoji }) => {
+    if (!ids.length) return []
+    const starts = runStarts(order, new Set(ids))
+    return [
+      `${ids.map(of).join(",")}{position:relative}`,
+      `${ids.map((id) => `${of(id)}::before`).join(",")}{content:"";position:absolute;left:-10px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--accent);pointer-events:none}`,
+      `${starts.map((id) => `${of(id)}::after`).join(",")}{content:${JSON.stringify(emoji)};position:absolute;left:-25px;top:2px;font-size:12px;line-height:18px;pointer-events:none}`,
+    ]
+  }).join("\n")
+}
