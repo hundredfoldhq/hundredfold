@@ -363,7 +363,8 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
   path, and a copy of the note, MUST wait again. It MUST go when the note is deleted, when the person loses the note, and
   with their account.
 - **FR-049**: Nothing typed in an app may reach the note, and nothing typed in the note may reach an app. An app MUST
-  get the keyboard only by the reader's press in it, or Enter on its block. The keyboard alone MUST be enough to go into
+  get the keyboard only by the reader's press in it, or Enter on its block, and one that takes it MUST have it taken back
+  at once. One press MUST be enough, wherever the reader was typing. The keyboard alone MUST be enough to go into
   an app, and to come out of it whatever the app does with its keys. An app on the canvas MUST be selected before it can
   be used, and be in front of everything while it is. Its use MUST end when somebody else moves, resizes, covers or
   changes it.

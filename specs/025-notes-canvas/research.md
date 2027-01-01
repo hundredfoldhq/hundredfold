@@ -738,7 +738,7 @@ Chromium.
 | Selected, moved, resized and used on the canvas | works |
 | Typing in the app, with Backspace, Delete and Ctrl+Z, and letters that pick tools on a canvas | the note's document is the same to the byte |
 | Escape comes out, Enter goes back in | works, also for an app that stops both keys from going further |
-| An app that reports what it can see of the page it is in | nothing of the note, no network |
+| An app that reports what it can see of the page it is in | nothing of the note, and no request gets out |
 | Twelve apps scrolled past | never more than four run |
 | The note opened to read only; an app that is not there; a reader with no apps | as in screens.md |
 | The Markdown block: read, saved back, moved, removed, another page, another app | nothing changes that was not asked for; a move keeps the block and its size |

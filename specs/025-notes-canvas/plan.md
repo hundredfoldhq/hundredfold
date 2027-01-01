@@ -513,13 +513,13 @@ The gateway's check, the converter and the page all ask it, so they cannot come 
 
 | What | The rule |
 | --- | --- |
-| Which page | the policy goes with the file that is served |
+| Which page | the policy goes with the file that is served, however its address is written, upper and lower case included |
 | Who may have it | anybody, as for the rest of the web build: it holds nothing of the instance |
 | Its origin | none of its own, in a frame or in a tab |
 | Scripts | `/app-frame.js`, and `blob:` for the app's own code |
 | Styles and fonts | `/assets/`, and styles in the page |
 | Pictures and media | `data:` and `blob:`. The app's own files reach it as `blob:` |
-| Network, frames, forms | none |
+| Network, frames, forms | no requests, sockets, frames or forms. WebRTC is the exception, as `docs/internals/app-frames.md` says of phones: no browser's policy covers it |
 | Where else it may go | nowhere: the page it stands in may frame `/app-frame.html` and nothing else |
 | Who may frame it | this gateway's own pages, by the address the reader reached it at (`accounts/origin.ts`) |
 | In a tab of its own | it is empty, and runs nothing |
@@ -530,8 +530,8 @@ The gateway's check, the converter and the page all ask it, so they cannot come 
 `default-src 'none'`, its own styles, and `frame-src` with the address of `/app-frame.html`. The dashboard makes the app's
 frame inside it. Tried by itself in Chromium, Firefox and WebKit: the app runs, and no request leaves for another site. The
 rule is on the holder and not on the dashboard's page, because an app in a tab of its own runs in that page and may show
-other sites there. The dashboard has the focus on the holder and the pointer over the app's frame inside it, so what the
-person is doing (`person.ts`) is asked of both.
+other sites there. The dashboard has the focus on the holder, and the app's frame inside it says what the person does
+(`person.ts`). A page is given the app, and anything of the reader's, only if it is the one the dashboard put there.
 
 The policy names the gateway by that address, for `http` and `https`, because `'self'` is nothing to a
 sandboxed page in WebKit. An address that is not plain is left out, and then nothing may frame the page. The fonts are served
@@ -583,11 +583,12 @@ would open, and has Start. The gateway keeps the press for that person, note, ap
 
 **Using it**
 
-- *On the page* a press in the app goes to the app, except while the keyboard is in the note's words: then the first press
-  takes it out of them, and the next is the app's. Its bar, and the handle the editor has for every block, are the note's.
-  An app that was just put in is selected, so the keyboard is out of the words and it can be used at once.
-- *The keyboard stays in the note's words* until the reader presses an app or goes in with Enter. Till then the frame takes
-  no pointer, and a focus it takes is handed back at once. One that goes on taking it is stopped, as today.
+- *On the page* a press in the app goes to the app, straight after typing in the note too. Its bar, and the handle the
+  editor has for every block, are the note's.
+- *The keyboard stays in the note's words* until the reader presses in an app or goes in with Enter, wherever the pointer
+  rests. A focus an app takes is handed back at once, to the words or to the other app that had it, and one that goes on
+  taking it is stopped. This is the rule of the installed apps' frames (`docs/internals/app-frames.md`, "Who has the
+  keyboard"), and a note uses the same code.
 - *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card.
   While it is in use it stands in front of everything on the canvas. If somebody else, or an agent, moves, resizes or changes
   the block, or puts anything over it, it is no longer in use and needs a press again. A change to the block ends its use on

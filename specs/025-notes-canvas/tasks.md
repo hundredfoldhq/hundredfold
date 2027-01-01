@@ -240,7 +240,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       the holder. The frame's two files are in the web build, the npm package and `pnpm dev`, and the service worker
       does not fetch them at start. No referrer, the dashboard's styles alone and no events about people's notes are
       done, with their tests; the list of `<html>` attributes is not. For a frame in a note, all of P12, "What is
-      different for a frame in a note", with the messages `leave` and `gone`, and who has the keyboard (FR-049). Each
+      different for a frame in a note", with the messages `leave` and `gone`. Who has the keyboard (FR-049) is settled
+      for every frame in `person.ts`, and is made to hold for one in a holder and beside the editor. It can be two pull
+      requests: the page, its policy and the holder, then the keyboard. Each
       row and each rule is a test in Chromium, Firefox and WebKit, with a test app that does not keep to the rules:
       - it finds no referrer, no style, attribute or event of a note, and nothing of the page around it, and cannot
         fetch;
@@ -248,10 +250,11 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       - no other site is asked for anything, and the frame is taken down when its page goes, and not when its block is
         moved or it reloads itself;
       - a web link opens a new tab, and the note is still there;
-      - what is typed in the note arrives in the note, as an app beside it starts and later; the first press takes the
-        keyboard out of the words and the second is the app's;
+      - a page that comes to stand where the app's was is given nothing, whatever it says of itself;
+      - what is typed in the note arrives in the note, as an app beside it starts and later, with the pointer over the
+        app; one press gives the app the keyboard;
       - Escape twice comes out of an app that stops every key;
-      - the page is always served with its policy, and its script runs nothing in a page that has an origin, each tested
+      - the page is always served with its policy, however its address is written, and its script runs nothing in a page that has an origin, each tested
         without the other; the policy is right behind a proxy with `https`, and one that changes the `Host`;
       - a frame that is never ready ends in the box within 10 seconds.
       An app in a tab of its own still shows other sites in frames, and file and document previews still open. The
