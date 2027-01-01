@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { clearBoardTabState, readBoardTabSearch, writeBoardTabSearch } from '@/routes/todos/board/board-tab-state'
 import { createSplitLayout, openDocTab, replaceDocTab, type SplitLayout } from '../split-layout'
 import { closeUserTab } from '../pinned-tabs'
-import { useForgetClosedBoardTabs } from '../use-forget-closed-board-tabs'
+import { useForgetClosedTabs } from '../use-forget-closed-tabs'
 
 const board = 'board:platform'
 const stored = (tabId: string) => localStorage.getItem(`hundredfold-board-tab:${tabId}`)
@@ -18,7 +18,7 @@ describe('a board tab\'s stored filters go with the tab', () => {
   function host(initial: SplitLayout) {
     return renderHook(() => {
       const [layout, setLayout] = useState(initial)
-      useForgetClosedBoardTabs(layout)
+      useForgetClosedTabs(layout)
       return { layout, setLayout }
     })
   }

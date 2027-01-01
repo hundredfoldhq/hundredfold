@@ -133,7 +133,7 @@ const UNASKED: Array<[string, RouteEntry]> = [
     /api/auth/logout /api/auth/devices/* /api/account/password /api/member/password /api/member/sessions /api/member/sessions/:
     /api/people/:/sessions /api/people/:/sessions/:`),
   ...list("unasked", "not a route of its own: a prefix a table is written with, whose routes are each listed", `
-    /api/ /api/* /api/apps* /api/auth* /api/auto-dispatch* /api/board-walk* /api/board-walk/turn/ /api/boards* /api/calendar*
+    /api/ /api/: /api/* /api/apps* /api/auth* /api/auto-dispatch* /api/board-walk* /api/board-walk/turn/ /api/boards* /api/calendar*
     /api/calendar/google* /api/calendar/run-turn /api/callback-deliveries* /api/connectors* /api/cron* /api/engine-limits*
     /api/engines* /api/fallback-chains* /api/files* /api/files/ /api/hooks* /api/hooks/runs/ /api/instances* /api/labels* /api/member/ /api/notices*
     /api/org* /api/personal-employees* /api/pins* /api/search* /api/search/ /api/search/* /api/sessions/

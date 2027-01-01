@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { seesAll } from "./sees-all.js";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,7 +57,7 @@ async function upload(filename: string, bytes: Buffer): Promise<Record<string, u
   const req = Readable.from([Buffer.from(body)]) as unknown as import("node:http").IncomingMessage;
   (req as unknown as { headers: Record<string, string> }).headers = { "content-type": "application/json" };
   const { res, out } = fakeRes();
-  await files.handleFilesRequest(req, res, route("POST", "/api/files"), ctx);
+  await files.handleFilesRequest(req, res, route("POST", "/api/files"), ctx, seesAll);
   expect(out.status).toBe(201);
   return JSON.parse(out.body!) as Record<string, unknown>;
 }
@@ -64,7 +65,7 @@ async function upload(filename: string, bytes: Buffer): Promise<Record<string, u
 async function readMeta(id: string): Promise<Record<string, unknown>> {
   const { res, out } = fakeRes();
   const req = { headers: {} } as unknown as import("node:http").IncomingMessage;
-  await files.handleFilesRequest(req, res, route("GET", `/api/files/${id}/meta`), ctx);
+  await files.handleFilesRequest(req, res, route("GET", `/api/files/${id}/meta`), ctx, seesAll);
   return JSON.parse(out.body!) as Record<string, unknown>;
 }
 

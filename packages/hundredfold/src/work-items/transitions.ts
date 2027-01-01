@@ -8,7 +8,7 @@ import { clearWorkItemRecovery } from './recovery-rows.js';
 import { isChildSettle, recordChildSettle } from './child-settles.js';
 import { clearBlockRecord, DEFAULT_BLOCK_KIND, recordBlock, resolveBlock, restateBlockKind, type BlockKind } from './blocks.js';
 import { cascadeCloseDescendants } from './cascade.js';
-import { closeToUndo, readCloseRecord, restoreClosed, undoCascade, type CloseRecord } from './undo-close.js';
+import { closeToUndo, skipToUndo, readCloseRecord, restoreClosed, undoCascade, type CloseRecord } from './undo-close.js';
 import { holdLiveSignalsUntilCommit, notifyTodoChanged, notifyTodoCommittedStatus, notifyTodoStatusChange, runAfterCommit } from './live-events.js';
 import { withdrawOpenDecisionOfTodo } from '../decisions/todo-hook.js';
 import { announceDecision } from '../decisions/announce.js';
@@ -108,6 +108,16 @@ export interface TransitionOptions {
    * every exit from a sticky terminal does.
    */
   undoClose?: boolean;
+  /**
+   * Closing into `cancelled`: the calendar drops this Todo because this earlier one was skipped (specs/024-calendar-order,
+   * research R6). The close keeps what it cleared, as a move into `done` does. Only `calendar/orders/skips.ts` sets it.
+   */
+  skippedFor?: string;
+  /**
+   * Take back the skip this Todo stands on, made for this earlier one. Legal from `cancelled` to the status that skip took
+   * it from, and to nothing else. Needs no `human`: whoever opened the earlier one again did. Only `calendar/orders/skips.ts` sets it.
+   */
+  undoSkip?: string;
   /** Why this stop will end: the moment a clock-wait is over, or what
    *  has to happen and who has to do it. Stored only when the move lands in
    *  `blocked`; leaving it deletes whatever was stored. */
@@ -164,8 +174,9 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     const item = getWorkItem(id);
     if (!item) throw new TransitionError('not-found', `work item ${id} not found`);
     const from = item.status;
-    const blockKind: BlockKind | null = to === 'blocked' && !opts.undoClose ? (opts.blockKind ?? DEFAULT_BLOCK_KIND) : null;
-    if (from === to) {
+    const blockKind: BlockKind | null = to === 'blocked' && !opts.undoClose && !opts.undoSkip ? (opts.blockKind ?? DEFAULT_BLOCK_KIND) : null;
+    // Taking a skip back is refused wherever the Todo does not stand on it, at the status asked for included.
+    if (from === to && !opts.undoSkip) {
       // An explicit kind that differs from the one on record is the same stop
       // understood differently: the record follows it, with no status event.
       if (to === 'blocked' && opts.blockKind) restateBlockKind(db, id, opts.blockKind, new Date().toISOString());
@@ -176,13 +187,13 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
       return restateStopCause(db, item, { merged: changed, stated: opts.stopCause!, actor, detail: opts.detail });
     }
 
-    if (STICKY_STATUSES.has(from) && !opts.human) {
+    if (STICKY_STATUSES.has(from) && !opts.human && !opts.undoSkip) {
       throw new TransitionError(
         'human-required',
         `work item ${id} is ${from} — leaving a sticky terminal is a human decision (operator surface only)`,
       );
     }
-    const undone = opts.undoClose ? closeToUndo(db, id, to) : undefined;
+    const undone = opts.undoSkip ? skipToUndo(db, id, to, opts.undoSkip) : opts.undoClose ? closeToUndo(db, id, to) : undefined;
     // The operator sending work back from review is the review bounce (below).
     const bounce = opts.bounce || (opts.human === true && opts.manual === true && from === 'in_review' && to === 'executing');
     if (!opts.agent && !bounce && !undone && opts.manual && to === 'executing' && from !== 'backlog' && from !== 'blocked') {
@@ -238,7 +249,8 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     // this write (cross-process only — better-sqlite3 calls are synchronous).
     const now = new Date().toISOString();
     const closing = target === 'done' || target === 'cancelled';
-    const closed: CloseRecord = target === 'done' ? { ...readCloseRecord(db, id, from), ...(subTodos.length > 0 ? { subTodos } : {}) } : {};
+    const kept = target === 'done' || (target === 'cancelled' && opts.skippedFor !== undefined);
+    const closed: CloseRecord = kept ? { ...readCloseRecord(db, id, from), ...(subTodos.length > 0 ? { subTodos } : {}) } : {};
     const result = db
       .prepare(`UPDATE work_items SET status = ?, rounds = ?, updated_at = ?, version = version + 1${
         closing ? ', closed_at = COALESCE(closed_at, ?)' : ', closed_at = NULL'
@@ -250,7 +262,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
 
     if (closing) {
       const dispatch = dropOccurrenceDispatch(db, id, actor);
-      if (target === 'done' && dispatch) closed.dispatch = dispatch;
+      if (kept && dispatch) closed.dispatch = dispatch;
     }
     // A Todo reopened on a personal board takes the owner again: the fill leaves closed Todos as they were.
     else if (from === 'done' || from === 'cancelled') fillBoardPerson(db, [id], { setBy: actor });
@@ -268,7 +280,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     // A decision the Todo was blocked on is withdrawn with the wait, in this transaction, unless the move is the decision's own.
     if (from === 'blocked' && target !== 'blocked' && !opts.decision) {
       effects.withdrawn = withdrawOpenDecisionOfTodo(db, id, closing ? 'todo-closed' : 'todo-moved', now);
-      if (target === 'done' && effects.withdrawn) closed.decision = effects.withdrawn.id;
+      if (kept && effects.withdrawn) closed.decision = effects.withdrawn.id;
     }
     // The stop's cause belongs to the stop, so it is written with the
     // status that made it true and deleted the moment the Todo is no longer
@@ -292,6 +304,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
       actor,
       detail: {
         ...(opts.detail ?? {}),
+        ...(opts.skippedFor !== undefined ? { skippedFor: opts.skippedFor } : {}),
         ...(bounce ? { bounce: true, rounds } : {}),
         ...(releasedSessions.length > 0 ? { releasedSessions } : {}),
         ...(Object.keys(closed).length > 0 ? { closed } : {}),

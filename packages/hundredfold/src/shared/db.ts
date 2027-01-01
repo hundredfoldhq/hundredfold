@@ -10,6 +10,7 @@ import { getPackageVersion } from './version.js';
 import { logger } from './logger.js';
 import { migrateWorkItemsSchema, preflightWorkItemsDatabase, UNSUPPORTED_PRERELEASE_TODO_DATA, WORK_ITEMS_BACKUP_SUFFIX } from '../work-items/migrate.js';
 import { backfillDateOnly } from "../calendar/backfill.js";
+import { markOrdersSince } from "../calendar/orders/schema.js";
 import { fillPersonalBoardsOnce } from "../work-items/board-person.js";
 import type { WorkItemSchemaPreflight } from '../work-items/migrate.js';
 import { migrateWorkItemSearchIndex } from '../work-items/search-index.js';
@@ -21,6 +22,7 @@ import { MEMBER_ALLOWANCE_DDL } from '../sessions/held/allowance-schema.js';
 import { migrateAppsSchema } from '../apps/migrate.js';
 import { migrateWorkGrantsSchema } from '../work-grants/gateway-store.js';
 import { migrateFilesSchema } from '../sessions/migrate-files.js';
+import { migrateFileChats } from '../sessions/file-chats-schema.js';
 import { CREATE_ENGINE_SPEND_TABLE } from '../sessions/engine-spend.js';
 import { CREATE_SESSION_COST_MARKS_TABLE } from '../sessions/cost-marks.js';
 import { migrateUsageLedger } from '../sessions/usage-ledger.js';
@@ -273,6 +275,7 @@ export function initDb(): Database.Database {
     // directly, or replace only a read-only-preflighted empty prerelease shape.
     migrateWorkItemsSchema(database, todoPreflight);
     backfillDateOnly(database); // once: flags the date-only values the date picker wrote
+    markOrdersSince(database); // once: a Todo cancelled before orders began holds nothing
     fillPersonalBoardsOnce(database); // once: the owner of a personal board becomes the person on every open Todo there
     migrateWorkItemSearchIndex(database);
     migrateHeartbeatsSchema(database);
@@ -293,6 +296,7 @@ export function initDb(): Database.Database {
     database.exec(MEMBER_ALLOWANCE_DDL);
     database.exec(CREATE_FILES_TABLE);
     migrateFilesSchema(database);
+    migrateFileChats(database); // once: the files already on messages
     database.exec(CREATE_CHAT_PINS_TABLE);
     database.exec(CREATE_TOOL_DETAILS_TABLE);
     database.exec(CREATE_ENGINE_SPEND_TABLE);

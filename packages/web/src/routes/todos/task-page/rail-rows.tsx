@@ -19,7 +19,9 @@ export function RailKicker({ children, later, aside }: { children: React.ReactNo
 /** One rail row. Interactive rows are buttons (tabbable, Enter/Space opens);
  *  read-only rows render without the hover affordance (§7.3). The open state
  *  keeps the wash + chevron while a picker superimposes the row. An interactive
- *  row takes a menu trigger's props (`asChild`) onto its button. */
+ *  row takes a menu trigger's props (`asChild`) onto its button. A `cell` is a
+ *  row that shares its line with another: it keeps inside its own column, and
+ *  its chevron sits in the corner so the value has the whole width. */
 export const RailRow = forwardRef<HTMLButtonElement, {
   children: React.ReactNode
   quiet?: boolean
@@ -27,8 +29,9 @@ export const RailRow = forwardRef<HTMLButtonElement, {
   open?: boolean
   testId?: string
   label?: string
-} & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type" | "onClick">>(function RailRow({ children, quiet, onOpen, open, testId, label, ...trigger }, ref) {
-  const base = "relative -mx-2 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-subheadline)] font-medium"
+  cell?: boolean
+} & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type" | "onClick">>(function RailRow({ children, quiet, onOpen, open, testId, label, cell, ...trigger }, ref) {
+  const base = `relative ${cell ? "min-w-0" : "-mx-2"} flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-subheadline)] font-medium`
   const ink = quiet ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
   if (!onOpen) {
     return (
@@ -47,7 +50,7 @@ export const RailRow = forwardRef<HTMLButtonElement, {
       aria-haspopup="menu"
       aria-expanded={open || false}
       onClick={onOpen}
-      className={`${base} ${ink} focus-outline group/rail w-[calc(100%+20px)] text-left outline-none hover:bg-[var(--fill-quaternary)] ${
+      className={`${base} ${ink} focus-outline group/rail ${cell ? "w-full" : "w-[calc(100%+20px)]"} text-left outline-none hover:bg-[var(--fill-quaternary)] ${
         open ? "bg-[var(--fill-quaternary)]" : ""
       }`}
     >
@@ -55,7 +58,7 @@ export const RailRow = forwardRef<HTMLButtonElement, {
       <ChevronDown
         size={11}
         aria-hidden
-        className={`ml-auto flex-none text-[var(--text-quaternary)] transition-opacity duration-120 ${
+        className={`${cell ? "absolute right-1.5 top-2" : "ml-auto"} flex-none text-[var(--text-quaternary)] transition-opacity duration-120 ${
           open ? "opacity-100" : "opacity-0 group-hover/rail:opacity-100"
         }`}
       />

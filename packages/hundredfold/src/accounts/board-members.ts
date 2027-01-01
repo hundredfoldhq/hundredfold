@@ -54,17 +54,41 @@ function notifyGrantChanged(userId: string): void {
   }
 }
 
+/** Run before a write that can change who is on a board; what it returns is run once the write is done. */
+type AccessWatch = (db: DatabaseType) => () => void;
+
+const accessWatches = new Set<AccessWatch>();
+
+/** Watch every write of a grant or an account, so that what the write changed can be told from before and after it. */
+export function watchAccessWrites(watch: AccessWatch): () => void {
+  accessWatches.add(watch);
+  return () => { accessWatches.delete(watch); };
+}
+
+/** A watcher that fails must not stop the change, or undo it. */
+function unfailing<T>(run: () => T): T | undefined {
+  try { return run(); } catch { return undefined; }
+}
+
+/** Make a write of a grant or an account where the watchers see it. */
+export function accessWrite<T>(db: DatabaseType, write: () => T): T {
+  const after = [...accessWatches].map((watch) => unfailing(() => watch(db)));
+  const result = write();
+  for (const done of after) unfailing(() => done?.());
+  return result;
+}
+
 /** Add the grant, or change its role when the person is already on the board. */
 export function upsertGrant(db: DatabaseType, grant: { userId: string; department: string; role: BoardRole; grantedBy: string; now?: number }): BoardGrant {
-  db.prepare(`INSERT INTO board_members (user_id, department, role, granted_by, granted_at) VALUES (?, ?, ?, ?, ?)
+  accessWrite(db, () => db.prepare(`INSERT INTO board_members (user_id, department, role, granted_by, granted_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(user_id, department) DO UPDATE SET role = excluded.role, granted_by = excluded.granted_by, granted_at = excluded.granted_at`)
-    .run(grant.userId, grant.department, grant.role, grant.grantedBy, isoNow(grant.now ?? Date.now()));
+    .run(grant.userId, grant.department, grant.role, grant.grantedBy, isoNow(grant.now ?? Date.now())));
   notifyGrantChanged(grant.userId);
   return getGrant(db, grant.userId, grant.department)!;
 }
 
 export function removeGrant(db: DatabaseType, userId: string, department: string): boolean {
-  const removed = db.prepare("DELETE FROM board_members WHERE user_id = ? AND department = ?").run(userId, department).changes > 0;
+  const removed = accessWrite(db, () => db.prepare("DELETE FROM board_members WHERE user_id = ? AND department = ?").run(userId, department).changes > 0);
   if (removed) notifyGrantChanged(userId);
   return removed;
 }

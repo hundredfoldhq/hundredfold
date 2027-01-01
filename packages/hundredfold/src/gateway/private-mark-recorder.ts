@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import { calendarsNamedIn, notesCarried, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
 import { inheritMarks, inheritNoteMarks, keepLinkMark, recordMarks, recordNoteMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
+import { chatsBehindFile } from "../calendar/privacy/file-access.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { getScheduledMessage } from "../sessions/scheduled-messages.js";
@@ -57,26 +58,32 @@ function readsItself(route: ParsedRoute, sessionId: string): boolean {
   return route.method === "GET" && named === sessionId && matchRoute("/api/sessions/:id/children", route.pathname) === null;
 }
 
-/** A read is about what its path names: a file or a log of a Todo or session names neither in its body. */
+/** A read is about what its path names: a file or a log of a Todo or session names neither in its body, nor does a stored file its chats. */
 function namedByPath(named: Named, route: ParsedRoute): void {
+  for (const id of chatsBehindFile(route)) named.sessions.add(id);
   if (route.method !== "GET") return;
   const head = route.pathname.split("/").slice(0, 4).join("/");
   addId(named, matchRoute("/api/work-items/:id", head)?.id);
   addId(named, matchRoute("/api/sessions/:id", head)?.id);
 }
 
-/** Marks the session with the private boards among what was named that it is a member of, or was started for, and with the notes. */
-function recordNamed(db: DatabaseType, sessionId: string, seen: Visibility, named: Named, body: unknown): void {
+/** The private boards among what was named that the caller is a member of, or was started for. */
+function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: unknown): string[] {
   const rows = db.prepare("SELECT id, work_item_id AS workItemId FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
     .all(JSON.stringify([...named.sessions])) as Array<{ id: string; workItemId: string | null }>;
   const todos = [...named.todos, ...rows.flatMap((row) => row.workItemId ?? [])].filter((id) => seen.canReadTodo(id));
-  const sessions = rows.map(({ id }) => ({ id }));
-  const marked = privateBoardsCarried(db, { sessions });
-  recordMarks(db, sessionId, [
+  const marked = privateBoardsCarried(db, { sessions: [...named.sessions].map((id) => ({ id })) }); // a deleted chat keeps its marks, and its files
+  return [
     ...privateBoardsCarried(db, { todos }),
-    ...[...marked, ...privateBoardsCarried(db, { eventsOf: calendarsNamedIn(db, body), boards: [...seriesBoardsIn(body), ...projectBoardsIn(db, body)] })]
+    ...[...marked, ...privateBoardsCarried(db, { eventsOf: calendarsNamedIn(db, body), boards: [...seriesBoardsIn(db, body), ...projectBoardsIn(db, body)] })]
       .filter((board) => seen.canReadBoard(board)),
-  ]);
+  ];
+}
+
+/** Marks the session with what was named that it may read: the private boards, and the notes of the chats named. */
+function recordNamed(db: DatabaseType, sessionId: string, seen: Visibility, named: Named, body: unknown): void {
+  recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
+  const sessions = [...named.sessions].map((id) => ({ id })); // a deleted chat keeps these as well
   recordNoteMarks(db, sessionId, notesCarried(db, { sessions }).filter((note) => seen.canReadNote(note)));
 }
 

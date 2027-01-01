@@ -37,6 +37,7 @@ Select the Todo in the **At risk** list, or select one of its blocks. You see ho
 - move the deadline
 - make the deadline hard
 - shorten the estimate
+- set aside an [order](calendar-planning.md#put-one-todo-after-another) that makes it late
 - free blocked time that is in the way, or unpin another block
 - raise the priority
 
@@ -52,6 +53,8 @@ Freeing blocked time deletes it. Blocks that repeat, days off and fixed events a
 | It says | What to do |
 |---|---|
 | **Needs an estimate** | Set one on the Todo |
+| **Out of order** | Two Todos are the wrong way round for their [order](calendar-planning.md#when-the-order-cant-be-kept). Move one, or set the order aside |
+| **Waiting for your choice** | What this one must come after was cancelled. [Choose what happens](calendar-planning.md#when-the-earlier-one-is-skipped-or-cancelled) |
 | **Not placed** | Read the reason beside it. A single long piece may need a smaller **Min chunk** |
 | **Conflict** | A block overlaps a meeting, blocked time or another block. Move one of them |
 | **Stack full** | A [repeating Todo](calendar-repeating.md#when-you-miss-one) has too many open. Finish or skip some |

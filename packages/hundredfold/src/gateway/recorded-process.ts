@@ -74,7 +74,8 @@ function hasIdentity(pid: number, recorded: string, ifUnreadable: boolean): bool
  * its record yet.
  *
  * `ifUnreadable` answers for a live process whose identity cannot be read just now (no file
- * descriptor left, no answer from ps). A caller about to change the gateway's files passes true.
+ * descriptor left, no answer from ps), and counts another user's process as live. A caller about to
+ * change the gateway's files passes true.
  */
 export function isRecordedGatewayRunning(
   info: Partial<GatewayInfo> | null | undefined,
@@ -86,5 +87,5 @@ export function isRecordedGatewayRunning(
   if (identities[pid] !== undefined) return hasIdentity(pid, identities[pid], ifUnreadable);
   // The record keeps identities and has none for its own pid: its holder is not shown to be it.
   if (info?.pid === pid && Object.keys(identities).length > 0) return false;
-  return isLive(pid);
+  return isLive(pid, { anyUser: ifUnreadable });
 }

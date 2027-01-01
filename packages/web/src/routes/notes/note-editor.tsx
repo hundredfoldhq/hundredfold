@@ -344,7 +344,7 @@ export function NoteEditor({
         </Banner>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-36 pt-3 @xl/note:px-10 @xl/note:pb-32 @xl/note:pt-5">
+      <div data-scrollable className="min-h-0 flex-1 overflow-y-auto px-3 pb-36 pt-3 @xl/note:px-10 @xl/note:pb-32 @xl/note:pt-5">
         {editing ? (
           <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col px-2">
             <h1 className="sr-only">{editor.draft.title || "Note"}</h1>

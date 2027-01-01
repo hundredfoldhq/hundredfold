@@ -12,11 +12,11 @@
 import { curlCommands, FLAGS_BEFORE_USER } from "./redact-curl-words.js";
 
 /** An item that is `curl`, or a path to it. */
-const CURL_ITEM = /(?<!\\)(\\*)(["'])(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\1\2/i;
+export const CURL_ITEM = /(?<!\\)(\\*)(["'])(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\1\2/i;
 /** `-u`, also behind other flags, or `--user`. */
 const USER_NAME = String.raw`(?:-${FLAGS_BEFORE_USER}{0,24}u|--user)`;
 /** What stands between two items, also with the line breaks that a string writes. */
-const BETWEEN_ITEMS = String.raw`(?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}`;
+export const BETWEEN_ITEMS = String.raw`(?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}`;
 /** Such an option as an item, up to the text of the item after it, whose quote and its backslashes are captured. */
 const USER_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])${USER_NAME}\1\2${BETWEEN_ITEMS}[bBrRuUfF]{0,2}(\\*)(["'\x60])`, "g");
 /** The same with the value in the item itself, up to that value. */
@@ -229,14 +229,14 @@ function readList(text: string, from: number): { items: [number, number][]; end:
 const COMMAND_PAIR = new RegExp(`(?<![\\w-])${keyOf("command|cmd|program|executable")}`, "gi");
 
 /** The passwords in the list of arguments that follows a command at `at`, in the same object. */
-function argsAfterSpans(text: string, at: number): [number, number][] {
+function argsAfterSpans(text: string, at: number, read: ItemsReader): [number, number][] {
   let from = at;
   for (let pairs = 0; pairs <= PAIRS_BETWEEN; pairs += 1) {
     NEXT_PAIR.lastIndex = from;
     const key = NEXT_PAIR.exec(text)?.[1];
     if (key === undefined) break;
     const valueAt = NEXT_PAIR.lastIndex;
-    if (ARGS_FIELD.test(key) && text[valueAt] === "[") return itemSpans(text, readList(text, valueAt + 1).items);
+    if (ARGS_FIELD.test(key) && text[valueAt] === "[") return read(text, readList(text, valueAt + 1).items);
     const value = readScalar(text, valueAt);
     if (!value) break;
     from = value.end;
@@ -259,13 +259,16 @@ function passwordPlaces(items: readonly string[], wider = false): [index: number
   return places;
 }
 
+/** What a list of curl's arguments, by the ranges of its items, has to hide. */
+export type ItemsReader = (text: string, items: readonly [number, number][]) => [number, number][];
+
 /** The passwords among the items of a list of curl's arguments. */
 function itemSpans(text: string, items: readonly [number, number][]): [number, number][] {
   const places = passwordPlaces(items.map(([from, to]) => text.slice(from, to)));
   return places.map(([i, at]) => [items[i][0] + at, items[i][1]]);
 }
 
-const isCurlName = (value: unknown): boolean => typeof value === "string" && CURL_NAME.test(value);
+export const isCurlName = (value: unknown): boolean => typeof value === "string" && CURL_NAME.test(value);
 
 /**
  * `list` with curl's passwords hidden: those after its `curl` item, or anywhere in it where the object around it
@@ -287,29 +290,32 @@ export function namesCurl(fields: Record<string, unknown>, wider = false): boole
   );
 }
 
-/** The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide. */
-export function curlListFirstSpans(text: string, wider = false): [number, number][] {
+/**
+ * The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide, or what else
+ * `read` finds in them.
+ */
+export function curlListFirstSpans(text: string, wider = false, read: ItemsReader = itemSpans): [number, number][] {
   if (!HAS_ARGS_KEY.test(text)) return [];
   const spans: [number, number][] = [];
-  let read = 0;
+  let done = 0;
   for (const m of text.matchAll(ARGS_KEY)) {
-    if (m.index < read) continue;
+    if (m.index < done) continue;
     const list = readList(text, m.index + m[0].length);
-    read = list.end;
+    done = list.end;
     // One by one: a long list has more spans than one call takes arguments.
-    if (list.closed && namesCurlNext(text, list.end, wider)) for (const span of itemSpans(text, list.items)) spans.push(span);
+    if (list.closed && namesCurlNext(text, list.end, wider)) for (const span of read(text, list.items)) spans.push(span);
   }
   return spans;
 }
 
-/** The passwords in the lists of arguments beside a command line in `text` that runs curl, before it or after. */
-export function commandLineSpans(text: string): [number, number][] {
+/** What `read` finds, by default passwords, in the lists of arguments beside a command line in `text` that runs curl. */
+export function commandLineSpans(text: string, read: ItemsReader = itemSpans): [number, number][] {
   if (!/curl/i.test(text) || !HAS_ARGS_KEY.test(text)) return [];
-  const spans = curlListFirstSpans(text, true);
+  const spans = curlListFirstSpans(text, true, read);
   for (const m of text.matchAll(COMMAND_PAIR)) {
     const value = readScalar(text, m.index + m[0].length);
     if (!value || !runsCurl(unwritten(text, value.from, value.to))) continue;
-    for (const span of argsAfterSpans(text, value.end)) spans.push(span);
+    for (const span of argsAfterSpans(text, value.end, read)) spans.push(span);
   }
   return spans;
 }

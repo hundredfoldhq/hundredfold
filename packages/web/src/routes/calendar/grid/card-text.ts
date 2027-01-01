@@ -1,4 +1,5 @@
 import type { BlockWire, BusyWire, CalendarWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
+import { OUT_OF_ORDER, skippedBecause, type OrderEnd } from "@/lib/orders"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { Check, Pin, Repeat, TriangleAlert, type IconComponent } from "@/components/ui/icon"
 import { boardLook, NO_BOARD, type BoardLook } from "../board"
@@ -13,6 +14,8 @@ export type Tone = "work" | "done" | "skipped" | "event" | "off" | "block" | "pr
 
 export interface CardText {
   title: string
+  /** Said before the title, in words, however small the card: its order is not kept. */
+  flag?: string
   /** Everything else its name says, whatever the card has room for. */
   sub: string
   /** The second line, after the time: how much of the Todo this is, and whose guess its length is. */
@@ -45,6 +48,8 @@ function progressText(block: BlockWire): string {
 /** What a block of a repeating Todo's occurrence adds: it was skipped, or it heads a stack of overdue ones (FR-043, FR-045). */
 export interface RepeatLook {
   skipped: boolean
+  /** It was skipped because the one it must come after was: that one. */
+  skippedFor?: OrderEnd | null
   /** "×2 overdue" on the oldest open occurrence of a stack, else "". */
   stack: string
 }
@@ -64,7 +69,7 @@ const late = (block: BlockWire): boolean => Boolean(block.deadlineState && block
 function markOf(block: BlockWire, { repeat, conflict }: BlockContext): IconComponent | undefined {
   if (repeat?.skipped) return undefined
   if (isDone(block)) return Check
-  if (late(block) || conflict) return TriangleAlert
+  if (late(block) || conflict || block.outOfOrder) return TriangleAlert
   if (block.pinned || block.source === "fixed") return Pin
   return repeat ? Repeat : undefined
 }
@@ -84,11 +89,13 @@ function toneOf(block: BlockWire, repeat: RepeatLook | undefined): Tone {
   return isDone(block) ? "done" : "work"
 }
 
+const skippedWords = ({ skippedFor }: RepeatLook): string => (skippedFor === undefined ? "Skipped" : skippedBecause(skippedFor))
+
 /** The Todo, which chunk of it this is, and every state its look stands for, in words. */
 function blockName(block: BlockWire, context: BlockContext): string {
   const { repeat, parentId, conflict, blocks } = context
   return [
-    repeat?.skipped ? "Skipped" : repeat?.stack, late(block) && DEADLINE_STATE[block.deadlineState!], conflict && "Overlaps time that is taken", block.todoId,
+    repeat?.skipped ? skippedWords(repeat) : repeat?.stack, late(block) && DEADLINE_STATE[block.deadlineState!], conflict && "Overlaps time that is taken", block.todoId,
     parentId && `under ${parentId}`, chunkText(blocks, block), held(block), aroundText(block), guessName(block), progressText(block),
   ].filter(Boolean).join(" · ")
 }
@@ -98,7 +105,7 @@ function blockText(block: BlockWire, board: BoardLook, context: BlockContext): C
   const { repeat, blocks } = context
   const state = repeat?.skipped ? "Skipped" : repeat?.stack
   return {
-    title: block.title ?? "Busy", sub: blockName(block, context), tone: toneOf(block, repeat), mark: markOf(block, context), board, todoId: block.todoId,
+    title: block.title ?? "Busy", flag: block.outOfOrder ? OUT_OF_ORDER : undefined, sub: blockName(block, context), tone: toneOf(block, repeat), mark: markOf(block, context), board, todoId: block.todoId,
     detail: [state, chunkText(blocks, block), isGuess(block) && `~${formatMinutes(block.estimateMin!)}`].filter(Boolean).join(" · "),
     around: aroundText(block) || undefined,
   }

@@ -37,8 +37,8 @@ export interface ChatListFilter {
   /** Chats after this one in the order they are listed in, for the next page: last used before this moment, or at it with a smaller id. */
   before?: string;
   beforeId?: string;
-  /** Chats left out of the page: those the member may no longer open. */
-  excludeIds: readonly string[];
+  /** Sessions to leave out: those the member may not open now. Left out here, so that a page is as full as it says. */
+  except: readonly string[];
 }
 
 /**
@@ -57,6 +57,6 @@ export function listChatsOf(db: DatabaseType, person: string, filter: ChatListFi
     ORDER BY s.last_activity DESC, s.id DESC LIMIT ?
   `).pluck().all(
     person, CHAT_TOOLSET, filter.employee ?? null, filter.employee ?? null,
-    filter.archived ? 1 : 0, filter.archived ? 1 : 0, filter.before ?? null, filter.before ?? null, filter.before ?? null, filter.beforeId ?? null, filter.beforeId ?? null, JSON.stringify(filter.excludeIds), filter.limit,
+    filter.archived ? 1 : 0, filter.archived ? 1 : 0, filter.before ?? null, filter.before ?? null, filter.before ?? null, filter.beforeId ?? null, filter.beforeId ?? null, JSON.stringify(filter.except), filter.limit,
   ) as string[];
 }

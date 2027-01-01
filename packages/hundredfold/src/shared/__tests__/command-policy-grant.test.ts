@@ -114,7 +114,7 @@ describe("the command policy judges the command inside a grant", () => {
     // Nested as text, each level doubles the backslashes of the one inside it.
     let line = "echo $'a'";
     for (let i = 0; i < 8; i++) line = `hundredfold grant run --shell ${ansi(line)}`;
-    expect(["allow", "block"]).toContain(action(line));
+    expect(action(line)).toBe("allow");
     expect(Date.now() - startedAt).toBeLessThan(4_000);
   });
 

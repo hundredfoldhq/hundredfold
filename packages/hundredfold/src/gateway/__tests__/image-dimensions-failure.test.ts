@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
+import { seesAll } from "./sees-all.js";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -58,7 +59,7 @@ describe("a failing dimension probe", () => {
       method: "POST",
       pathname: "/api/files",
       url: new URL("/api/files", "http://localhost"),
-    }, ctx);
+    }, ctx, seesAll);
 
     expect(out.status).toBe(201);
     const uploaded = JSON.parse(out.body!) as { id: string };

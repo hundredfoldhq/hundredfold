@@ -1,3 +1,4 @@
+import { isClosedToItsMember } from "../../calendar/privacy/session-access.js";
 import { loadConfig } from "../../shared/config.js";
 import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
 import { getSession } from "../registry.js";
@@ -24,12 +25,16 @@ function refused(opts: EngineRunOpts, error: string): EngineResult {
   return { sessionId: opts.resumeSessionId ?? "", result: "", error };
 }
 
+// Both reasons, whichever it is: the answer says no more than that.
+const CLOSED_TO_MEMBER = "held: this chat is closed while you are off a private board it has read, or may not read a note it has read";
+
 /** Why a held session's turn may not be tried again, or undefined: it is gone, or it was stopped, since the first try. */
 function whyNotAgain(sessionId: string): string | undefined {
   const session = getSession(sessionId);
   if (!session) return "held: the session cannot be found";
   // Stopped by its person or an owner while it waited (for a usage limit to lift, or for a place among their two turns).
   if (isStoppedByUser(session)) return "held: this chat was stopped";
+  if (isClosedToItsMember(initDb(), sessionId)) return CLOSED_TO_MEMBER;
   const hold = getHold(sessionId);
   return hold && !hold.closedAt ? undefined : "held: this chat was stopped";
 }
@@ -60,6 +65,8 @@ async function runHeldSession(
 ): Promise<EngineResult> {
   const session = getSession(sessionId);
   if (!session) return refused(opts, "held: the session cannot be found");
+  // A member's chat closed to them takes no turn, whatever queued it: they could not read it, stop it or see what it cost.
+  if (isClosedToItsMember(initDb(), sessionId)) return refused(opts, CLOSED_TO_MEMBER);
   // One engine: if it is out of allowance the chat waits, and never moves to another.
   if (engineName !== undefined && engineName !== session.engine) return refused(opts, "held: a held session runs on its own engine only");
   const gate = heldTurnGate(session, { remoteHost: opts.remoteHost }, loadConfig());

@@ -7,7 +7,7 @@ import { closeUserTab } from '../pinned-tabs'
 import { openTodoBoardTab } from '../todos-tab'
 import { todoBoardTabId, todoTabId } from '../tab-kind'
 import { groupStripTabs, todoOfTab } from '../tab-groups'
-import { useForgetClosedBoardTabs } from '../use-forget-closed-board-tabs'
+import { useForgetClosedTabs } from '../use-forget-closed-tabs'
 import { useTodoBoardTabOpener } from '../use-todo-board-tab-opener'
 
 const board = todoBoardTabId('ACM-7')
@@ -22,7 +22,7 @@ describe('a sub-board tab\'s stored state goes with the tab', () => {
   function host(initial: SplitLayout) {
     return renderHook(() => {
       const [layout, setLayout] = useState(initial)
-      useForgetClosedBoardTabs(layout)
+      useForgetClosedTabs(layout)
       return { layout, setLayout }
     })
   }

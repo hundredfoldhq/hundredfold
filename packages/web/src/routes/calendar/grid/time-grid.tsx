@@ -6,7 +6,7 @@ import { HourNames, hoursStyle } from "./hours-frame"
 import type { ItemContext } from "./item-card"
 import { useSlots } from "./slot-controller"
 import { PhoneStrips, Strips } from "./strips"
-import { useHoursScroll } from "./use-hours-scroll"
+import { useHoursScroll, useKeepsPlace } from "./use-hours-scroll"
 
 export interface TimeGridProps extends ItemContext {
   days: DayModel[]
@@ -27,6 +27,7 @@ export interface TimeGridProps extends ItemContext {
 export function TimeGrid(props: TimeGridProps) {
   const { days, header, data, owner, sheet, pxPerHour, zone, now, onDrop, onOpenDue, bare = false } = props
   const scroller = useHoursScroll({ days, now, zone, pxPerHour, bare })
+  const keepsPlace = useKeepsPlace(bare)
   const { api, stop } = useSlots({ days, zone, calendarZone: data.timeZone, now, owner, sheet, onDrop, off: bare })
   const gutter = sheet ? PHONE_GUTTER_PX : HOUR_GUTTER_PX
   const columns = `${gutter}px repeat(${days.length}, minmax(0, 1fr))`
@@ -44,7 +45,7 @@ export function TimeGrid(props: TimeGridProps) {
           ? <PhoneStrips day={days[0]!} data={data} owner={owner} columns={columns} onOpen={onOpenDue} />
           : <Strips key={days[0]!.day} days={days} data={data} owner={owner} columns={columns} alone={alone} />)}
       </div>
-      <div ref={scroller} data-testid={bare ? "hours-frame" : "hours-scroll"} data-cal-hours="" className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
+      <div ref={scroller} data-testid={bare ? "hours-frame" : "hours-scroll"} data-cal-hours="" {...keepsPlace} className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
         <div className="cal-hours" style={hoursStyle(columns, pxPerHour, gutter)}>
           <HourNames now={now} zone={zone} today={days.some((day) => day.isToday)} />
           {days.map((day) => <DayColumn key={day.day} {...props} window={FULL_DAY} day={day} slots={api} alone={alone} />)}

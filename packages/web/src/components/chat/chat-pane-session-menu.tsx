@@ -1,6 +1,7 @@
 import { Ellipsis, ExternalLink, ListTree, PanelRightOpen, Share2 } from '@/components/ui/icon'
 import { revealInspectorSection } from '@/components/chat/inspector/inspector-store'
 import { useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
 import { ViewModeItems } from '@/components/chat/view-mode-items'
 import { usePaneShownDoc, usePaneTabId } from '@/components/chat/pane-tabs-context'
@@ -13,7 +14,7 @@ import { isTerminalSession } from '@/lib/terminal-session'
 import { openExternal } from '@/platform'
 import type { ViewMode } from '@/lib/view-mode'
 
-async function renamePane(title: string, sessionId: string, actions: PaneSessionActions, onRenamed: (title: string) => void): Promise<void> {
+async function renamePane(title: string, sessionId: string, actions: PaneSessionActions, onRenamed: (title: string) => void = () => {}): Promise<void> {
   const next = (await askText({ title: 'Rename chat', value: title, action: 'Rename' }))?.trim()
   if (!next || next === title) return
   onRenamed(next)
@@ -28,7 +29,9 @@ interface ChatPaneSessionMenuProps {
   title: string
   session: Session
   actions: PaneSessionActions
-  onRenamed: (title: string) => void
+  onRenamed?: (title: string) => void
+  /** `bar` is the pane's title bar; `rail` is the inspector rail at its right edge. */
+  placement?: 'bar' | 'rail'
   viewMode: ViewMode
   cliModeAvailable: boolean
   viewSwitchLocked: boolean
@@ -49,6 +52,17 @@ function PaneMenuTrigger({ title }: Pick<ChatPaneSessionMenuProps, 'title'>) {
       >
         <Ellipsis size={14} aria-hidden />
       </button>
+    </DropdownMenuTrigger>
+  )
+}
+
+/** Always in sight, above the rail's views: the way to a chat's actions that needs no hover to find. */
+function RailMenuTrigger({ title }: Pick<ChatPaneSessionMenuProps, 'title'>) {
+  return (
+    <DropdownMenuTrigger asChild>
+      <Button variant="ghost" size="icon-sm" data-rail-session-menu aria-label={`Session menu for ${title}`} title="Session actions" className="text-[var(--text-tertiary)] data-[menu-open]:bg-[var(--fill-secondary)] data-[menu-open]:text-[var(--text-primary)]">
+        <Ellipsis aria-hidden />
+      </Button>
     </DropdownMenuTrigger>
   )
 }
@@ -137,10 +151,12 @@ export function ChatPaneSessionMenu(props: ChatPaneSessionMenuProps) {
       setOpen(false)
     }
   }
+  const rail = props.placement === 'rail'
+  const Trigger = rail ? RailMenuTrigger : PaneMenuTrigger
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <PaneMenuTrigger title={props.title} />
-      <DropdownMenuContent align="end" data-pane-focus-preserving onClick={(event) => event.stopPropagation()} className={SESSION_MENU_CONTENT_CLASS}>
+      <Trigger title={props.title} />
+      <DropdownMenuContent side={rail ? 'left' : 'bottom'} align={rail ? 'start' : 'end'} data-pane-focus-preserving onClick={(event) => event.stopPropagation()} className={SESSION_MENU_CONTENT_CLASS}>
         <PaneViewControls {...props} onChange={changeViewMode} />
         {isTerminalSession(props.session) ? null : (
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => revealInspectorSection(props.session.id, 'sessions')}>
