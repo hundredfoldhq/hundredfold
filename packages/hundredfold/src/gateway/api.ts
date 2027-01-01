@@ -4684,6 +4684,7 @@ export async function handleApiRequest(
         scopedCaller: resolveScopedCaller(spawnCaller) !== null,
         operatorCaller: spawnCaller.kind === "operator",
         agentStarted: spawnCaller.kind === "operator" && spawnCaller.namedSession !== undefined,
+        fromAppPage: req.headers[wireHeader("caller-kind")] === "page",
         fallbackMode: body.fallbackMode,
         fallbackTarget: body.fallbackTarget,
         parentSessionId: body.parentSessionId,
