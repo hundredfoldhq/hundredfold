@@ -12,6 +12,6 @@ export function useNamedRecents(recents: readonly RecentItem[], open: boolean): 
     const id = personNoteOf(item.href)
     if (id === undefined) return [item]
     const note = notes?.find((one) => one.id === id && !one.deletedAt)
-    return note ? [{ ...item, label: note.title || "Untitled" }] : []
+    return note ? [{ ...item, label: note.title || "Untitled", look: note.hasCanvas ? "canvas" as const : "page" as const }] : []
   }), [recents, notes])
 }

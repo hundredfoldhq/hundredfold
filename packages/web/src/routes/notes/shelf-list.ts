@@ -1,4 +1,5 @@
 // What the sidebar's list and the overview are made of: the reader's notes, those shared with them, and agents' files.
+import { matcher } from "@/lib/find-in-note"
 import { noteLook, type NoteLook, type NoteRef } from "./note-address"
 import type { HumanNote, NoteSummary } from "./types"
 
@@ -18,6 +19,8 @@ export interface ShelfNote {
   locked?: boolean
   closedToAgents?: boolean
   deleted?: boolean
+  /** On a search's result: the words round the first match, and the words asked for. */
+  found?: { snippet?: string; words: string }
 }
 
 export interface FolderNode {
@@ -50,10 +53,12 @@ export function humanNote(note: HumanNote): ShelfNote {
 
 export const newestFirst = (notes: ShelfNote[]): ShelfNote[] => notes.toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
 
-/** People's notes are searched here, by title and first lines; agents' notes are searched by the gateway. */
-export function matching(notes: ShelfNote[], query: string): ShelfNote[] {
-  const wanted = query.trim().toLocaleLowerCase()
-  return wanted ? notes.filter((note) => `${note.title}\n${note.preview}`.toLocaleLowerCase().includes(wanted)) : notes
+/** Notes with a word in their title first, each group as it was: the order of a search (FR-016). */
+export function titledFirst(notes: ShelfNote[], query: string): ShelfNote[] {
+  const matches = matcher(query)
+  if (!matches) return notes
+  const titled = new Set(notes.filter((note) => matches(note.title)))
+  return [...titled, ...notes.filter((note) => !titled.has(note))]
 }
 
 /** A folder and every folder above it, outermost first. */

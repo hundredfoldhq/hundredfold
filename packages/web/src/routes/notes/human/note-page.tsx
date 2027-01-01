@@ -18,6 +18,7 @@ import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
+import { useAskedWords } from "./use-asked-words"
 import { NoteMessages, savingLine } from "./messages"
 import { NoteMore } from "./more"
 import { NoteOffers } from "./offers"
@@ -362,6 +363,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
   const waiting = useWaiting(state.ready, state.closed, session.unplaced)
   const gettingReady = waiting.active && !state.ready
+  useAskedWords(id, view.doc, state.drawn)
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
       <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />

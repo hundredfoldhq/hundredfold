@@ -20,6 +20,12 @@
   container: viewport / inline-size;
 }
 
+/* Where a search's words were found, pointed at for a moment. */
+.human-note [data-note-found] {
+  border-radius: var(--radius-sm);
+  background: var(--accent-fill);
+}
+
 .human-note .affine-edgeless-viewport {
   position: relative;
   display: block;

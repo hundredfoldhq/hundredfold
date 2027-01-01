@@ -1,5 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import { Link, useLocation } from "react-router-dom"
+import { MatchSnippet } from "@/components/global-search/match-snippet"
+import { findInNote } from "@/lib/find-in-note"
 import { ChevronDown, ChevronRight, EyeOff, Lock, Search, Trash2 } from "@/components/ui/icon"
 import { HumanAvatar } from "@/components/ui/human-avatar"
 import { Input } from "@/components/ui/input"
@@ -86,6 +88,25 @@ interface RowContext {
   touch: boolean
 }
 
+/** A person's note that a search found opens where the words are. */
+function handOn(note: ShelfNote): void {
+  if (note.found && note.ref.kind === "human") findInNote(note.ref.id, note.found.words)
+}
+
+/** A note's title, and on a search's result the words round what was found. */
+function RowWords({ note }: { note: ShelfNote }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate">{note.title}</span>
+      {note.found?.snippet && (
+        <span data-note-snippet className="block truncate text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          <MatchSnippet snippet={note.found.snippet} />
+        </span>
+      )}
+    </span>
+  )
+}
+
 /** A note on one line: its icon and its title. A press opens its tab; on the desktop it can be dragged to one. */
 function NoteRow({ note, depth, openId, touch }: RowContext & { note: ShelfNote; depth: number }) {
   const tabId = noteTabId(note.ref)
@@ -97,16 +118,18 @@ function NoteRow({ note, depth, openId, touch }: RowContext & { note: ShelfNote;
       aria-current={current ? "page" : undefined}
       data-note-row={note.ref.kind === "agent" ? note.ref.path : `people/${note.ref.id}`}
       {...(touch ? null : openTabDragProps(tabId))}
+      onClick={() => handOn(note)}
       style={indent(depth)}
       className={cn(
         "focus-outline flex w-full items-center gap-2 rounded-[var(--radius-md)] pr-2.5 outline-none transition-[background-color] duration-150",
         touch ? "min-h-11 text-[length:var(--text-body)]" : "min-h-8 text-[length:var(--text-subheadline)]",
+        note.found && "py-1",
         current ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)] hover:bg-[var(--fill-quaternary)] active:bg-[var(--fill-quaternary)]",
       )}
     >
       <Icon size={15} data-note-icon={note.look} aria-hidden className={cn("shrink-0", current ? "" : "text-[var(--text-secondary)]")} />
       <span className="sr-only">{`${NOTE_LOOK_NAMES[note.look]}: `}</span>
-      <span className="min-w-0 flex-1 truncate">{note.title}</span>
+      <RowWords note={note} />
       <NoteMarks note={note} />
       {note.owner && <HumanAvatar name={note.owner.name} size={18} round />}
     </Link>
