@@ -203,6 +203,7 @@ export class HistoryNote extends Note {
     // It may have been opened again while this waited its turn. What was accepted is written first, to be kept with the rest.
     if (this.shared.guard.refusal(undefined, this.id) !== "closed" || !this.flush()) return { refused: "busy" }
     if (!allowed(may)) return { refused: "denied" }
+    if (this.shared.guard.isTurnedAway(nameOf(by), this.id)) return { refused: "spent" }
     // It becomes what is stored, so what marks nothing goes first, as it would have from a note that could be opened.
     const state = await this.cleaned(version, nameOf(by))
     if (!state) return { refused: "busy" }

@@ -288,8 +288,17 @@ export class Note {
       return "failed" in answer ? undefined : answer.result.state
     } catch (error) {
       if (!(error instanceof HelperDied)) throw error
+      // Held against who asked, however it ended: a closed note can be asked this again and again.
+      if (error.culprit && !(error.how === "memory" && error.heapWasHigh)) this.blameClosed(person)
       return undefined
     }
+  }
+
+  private blameClosed(person: string): void {
+    const verdict = this.shared.guard.died(person, this.id, false, true)
+    this.spent(person, { ms: GUARD.restartMs, heap: 0 })
+    if (verdict === "all") this.shared.stopPerson(person)
+    if (verdict !== "first") throw new Refused("spent")
   }
 
   /**

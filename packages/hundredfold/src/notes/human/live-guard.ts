@@ -68,9 +68,13 @@ export class Guard {
   /** Why nothing is to be done for this person on this note just now, if nothing is. */
   refusal(person: string | undefined, note: string): "spent" | "closed" | undefined {
     if (this.isAway(note, this.shut)) return "closed"
-    const spent = this.isAway(NOTE + note) || (person !== undefined &&
+    return this.isTurnedAway(person, note) ? "spent" : undefined
+  }
+
+  /** Whether the note's time is spent, or this person is turned away, whether or not the note is closed. */
+  isTurnedAway(person: string | undefined, note: string): boolean {
+    return this.isAway(NOTE + note) || (person !== undefined &&
       (this.isAway(PERSON + person) || this.isAway(`${PERSON}${person} ${NOTE}${note}`)))
-    return spent ? "spent" : undefined
   }
 
   private add(key: string, ms: number, person?: string): boolean {
@@ -104,12 +108,15 @@ export class Guard {
     this.shut.delete(note)
   }
 
-  /** The helper ended at this message. `loading`: it was loading the note, which closes at the second. */
-  died(person: string | undefined, note: string, loading = false): Verdict {
+  /**
+   * The helper ended at this message. `loading`: it was loading the note, which closes at the second. `shut`: the note
+   * is closed already, so only who asked is counted, and closing it again would forget them.
+   */
+  died(person: string | undefined, note: string, loading = false, shut = false): Verdict {
     this.deaths = this.since(this.deaths, GUARD.deathWindowMs)
     this.deaths.push({ at: Date.now(), person, note })
     const onNote = this.deaths.filter((death) => death.note === note)
-    if (onNote.length >= (loading ? GUARD.deaths - 1 : GUARD.deaths)) {
+    if (!shut && onNote.length >= (loading ? GUARD.deaths - 1 : GUARD.deaths)) {
       this.close(note)
       return "closed"
     }

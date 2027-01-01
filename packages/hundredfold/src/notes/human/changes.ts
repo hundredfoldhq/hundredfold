@@ -35,8 +35,9 @@
  *   which, so an undo is given the records made after it and follows them. A character the change copied
  *   comes back only if its copy is still there, so what others deleted from the copy stays deleted. The copy
  *   goes only once the original is back: if its old home is gone, the text stays where it is.
- * - Text the change took out that is in the note again, as a restore or an undo leaves it, is not brought back a
- *   second time, and the rest goes in around it. A change with any such text is not put back exactly.
+ * - Text the change took out that is in the note again, as a restore or an undo since leaves it, is not brought back a
+ *   second time, and the rest goes in around it. Where one change took out the same words twice, with a restore or
+ *   an undo between, only what it took last comes back. A change with any such text is not put back exactly.
  * - Text the change took out of a block and ended by putting back into it, as a split and a join do, has not
  *   moved: it is neither brought back nor taken out, and whoever moved it since keeps it where they put it.
  * - A text the change replaced with another goes back while the new one is as the change left it, in its words
@@ -247,5 +248,6 @@ export function undoChange(
   const plan = planPutBack(doc, record, later)
   const context = new UndoContext(doc, record, later, earlier)
   // What was taken out may be in the note again by another way, which putting back exactly would not see.
-  return plan && !context.standing.size ? putBack(doc, plan, origin) : carefully(doc, context, origin)
+  const again = context.standing.size || context.twice.size
+  return plan && !again ? putBack(doc, plan, origin) : carefully(doc, context, origin)
 }

@@ -244,7 +244,8 @@ export interface Recorded {
 /**
  * The history of a note (FR-008, 017). `since` is the reader's, from when they were given access: they see no change
  * started and no version kept before it, and one asked for by its id is answered as one that does not exist. It is always
- * given: `historyFrom` (`access.ts`) says what it is, `FROM_THE_START` for the owner. `may` asks `access.ts` again, after whatever was waited for and before anything is stored or handed out.
+ * given: `historyFrom` (`access.ts`) says what it is, `FROM_THE_START` for the owner.
+ * `may` asks `access.ts` again, after whatever was waited for and before anything is stored or handed out.
  */
 export interface LiveHistory {
   /** The changes, the oldest first; a change still being typed too. Never a record, which holds removed text. */

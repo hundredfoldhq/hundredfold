@@ -47,14 +47,28 @@ class History {
 
   constructor(readonly doc: Y.Doc) {}
 
-  /** One thing a person did. */
-  change(work: () => void): number {
+  /** One thing a person did, or several that make one change. */
+  change(...work: (() => void)[]): number {
     const recorder = new ChangeRecorder()
     const listen = (tr: Y.Transaction): void => void (tr.origin === "change" && recorder.add(tr, { oneAction: true }))
     this.doc.on("afterTransaction", listen)
-    this.doc.transact(work, "change")
+    for (const one of work) this.doc.transact(one, "change")
     this.doc.off("afterTransaction", listen)
     return this.records.push(structuredClone(recorder.close())) - 1
+  }
+
+  /** A change still being made when somebody else restores or undoes: `between` is recorded after it. */
+  around(first: () => void, between: () => void, then: () => void): number {
+    const recorder = new ChangeRecorder()
+    const listen = (tr: Y.Transaction): void => void (tr.origin === "change" && recorder.add(tr, { oneAction: true }))
+    this.doc.on("afterTransaction", listen)
+    this.doc.transact(first, "change")
+    const at = this.records.length
+    between()
+    this.doc.transact(then, "change")
+    this.doc.off("afterTransaction", listen)
+    this.records.splice(at, 0, structuredClone(recorder.close()))
+    return at
   }
 
   keep(): number {
@@ -137,6 +151,15 @@ describe("undoing a change whose words are in the note again", () => {
     expect(texts(doc)).toEqual(["hello world"])
   })
 
+  it("puts the rest before what is there, where that has moved on since", () => {
+    const { doc, history, version, taken } = deleted()
+    history.restore(version)
+    history.change(() => textOf(doc, "a").delete(5, 3))
+    history.change(() => split(doc, "a", 5, "n"))
+    history.undo(taken)
+    expect(texts(doc)).toEqual(["hello", " world"])
+  })
+
   it("keeps the order where what stood before was erased too", () => {
     const { doc, history, version, taken } = deleted()
     history.restore(version)
@@ -211,6 +234,101 @@ describe("undoing a change whose words are in the note again", () => {
   })
 })
 
+describe("undoing a change that took the same words out twice, or one of two copies", () => {
+  const out = (doc: Y.Doc) => () => textOf(doc, "a").delete(5, 6)
+
+  it.each([
+    ["a restore", false],
+    ["an undo", true],
+  ])("brings them back once, with %s between the two", (_, undone) => {
+    const { doc, history, version, taken } = deleted()
+    history.undo(taken)
+    const first = history.records.length - 1
+    history.undo(first)
+    history.undo(taken)
+    const back = (): void => void (undone ? history.undo(history.records.length - 2) : history.restore(version))
+    const both = history.around(out(doc), back, out(doc))
+    expect(texts(doc)).toEqual(["hello"])
+    history.undo(both)
+    expect(texts(doc)).toEqual(["hello world"])
+  })
+
+  it("brings them back once after three times", () => {
+    const doc = note(paragraph("hello world"))
+    const history = new History(doc)
+    const version = history.keep()
+    const all = history.around(out(doc), () => {
+      history.restore(version)
+      out(doc)()
+      history.restore(version)
+    }, out(doc))
+    history.undo(all)
+    expect(texts(doc)).toEqual(["hello world"])
+  })
+
+  it("brings a whole paragraph back once", () => {
+    const doc = note(paragraph("first"), paragraph("hello world"))
+    const history = new History(doc)
+    const version = history.keep()
+    const both = history.around(() => remove(doc, "b"), () => history.restore(version), () => remove(doc, "b"))
+    history.undo(both)
+    expect(texts(doc)).toEqual(["first", "hello world"])
+  })
+
+  it("brings back both of two copies that were there before", () => {
+    const { doc, history, both } = doubled()
+    const gone = history.change(() => {
+      remove(doc, "one")
+      remove(doc, "two")
+    })
+    history.undo(gone)
+    expect(texts(doc)).toEqual(both)
+  })
+
+  it("brings back one of two copies that was deleted", () => {
+    const { doc, history, both } = doubled()
+    const gone = history.change(() => remove(doc, "two"))
+    expect(history.undo(gone)).toMatchObject({ made: true })
+    expect(texts(doc)).toEqual(both)
+  })
+})
+
+/** Two people split a paragraph at once, so that its end stands twice. */
+function doubled(): { doc: Y.Doc; history: History; both: string[] } {
+  const doc = note(paragraph("hello world"))
+  const history = new History(doc)
+  const other = new Y.Doc()
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc))
+  history.change(() => split(doc, "a", 5, "one"))
+  const theirs = new ChangeRecorder()
+  const before = Y.encodeStateVector(doc)
+  const words = textOf(other, "a")._start!.id
+  other.transact(() => split(other, "a", 5, "two"))
+  const listen = (tr: Y.Transaction): void => void (tr.origin === "theirs" && theirs.add(tr, { oneAction: true }))
+  doc.on("afterTransaction", listen)
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, before), "theirs")
+  doc.off("afterTransaction", listen)
+  // The words were gone here already, so where their copy came from is stated, as the gateway does for words that
+  // arrive late.
+  const copy = textOf(doc, "two")._start!.id
+  theirs.complete({ copies: [[words.client, words.clock + 5, copy.client, copy.clock, 6]] })
+  history.records.push(structuredClone(theirs.close()))
+  return { doc, history, both: texts(doc) }
+}
+
+it("reads the copies a long history states by their stretches, and only when something was taken out", () => {
+  const doc = note(paragraph("hello world"))
+  const history = new History(doc)
+  // Far more ids than could be gone through one at a time.
+  const copies: ChangeRecord["copies"] = [[doc.clientID, 0, 1, 0, 2 ** 40], [1, 0, 2, 0, 2 ** 40]]
+  history.records.push({ version: 1, steps: [], copies, replaced: [], returned: { ids: [], was: [] } })
+  const typed = history.change(() => textOf(doc, "a").insert(0, "X"))
+  const gone = history.change(() => textOf(doc, "a").delete(6, 6))
+  history.undo(gone)
+  history.undo(typed)
+  expect(texts(doc)).toEqual(["hello world"])
+})
+
 /** Letters that are each typed once only, so that any one standing twice is a fault. */
 function letters(): (count: number) => string {
   let next = 0x4e00
@@ -237,7 +355,7 @@ function step(history: History, rng: Random, type: (count: number) => string, fr
   const at = rng.below(text.length + 1)
   const some = 1 + rng.below(6)
   const ids = childrenOf(doc).toArray()
-  switch (rng.below(9)) {
+  switch (rng.below(11)) {
     case 0:
       history.change(() => text.insert(at, type(some)))
       return []
@@ -256,9 +374,33 @@ function step(history: History, rng: Random, type: (count: number) => string, fr
     case 5:
       history.restore(rng.below(history.versions.length))
       return []
+    case 6:
+    case 7:
+      within(history, rng, id)
+      return []
     default:
       return history.records.length ? history.undo(rng.below(history.records.length)).left : []
   }
+}
+
+/** Deletes, has the note restored or a change undone by somebody else, and deletes again: all one change. */
+function within(history: History, rng: Random, id: string): void {
+  const { doc } = history
+  const cut = (): void => {
+    if (!childrenOf(doc).length) return
+    const from = childrenOf(doc).toArray().includes(id) ? id : any(doc, rng)
+    const text = textOf(doc, from)
+    if (childrenOf(doc).length > 1 && !rng.below(4)) remove(doc, from)
+    else if (text.length) {
+      const at = rng.below(text.length)
+      text.delete(at, Math.min(1 + rng.below(8), text.length - at))
+    }
+  }
+  const between = (): void => {
+    if (history.records.length && rng.below(2)) history.undo(rng.below(history.records.length))
+    else history.restore(rng.below(history.versions.length))
+  }
+  history.around(cut, between, cut)
 }
 
 function round(seed: number): void {

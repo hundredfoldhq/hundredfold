@@ -34,8 +34,8 @@ interface Spot {
 type Item = ReturnType<typeof unitsIn>[number]
 
 /** Whether it is where it was, under another id, is in the note again, or stays where it is. */
-const settled = ({ passed, standing, kept }: UndoContext, key: string): boolean =>
-  passed.has(key) || standing.has(key) || kept.has(key)
+const settled = (context: UndoContext, key: string): boolean =>
+  context.passed.has(key) || context.held(key) || context.kept.has(key)
 
 /** A unit the change copied elsewhere comes back as its copy is now, and not at all if that is gone. */
 export function current(context: UndoContext, block: string): (id: UnitId, run: Run) => Run | null {
@@ -119,7 +119,8 @@ function piecesOfCut(context: UndoContext, { kind, runs }: Pick<Cut, "kind" | "r
   const wanted = new Map(items.map((item) => [unitKey(item.id), item]))
   const all = unitsIn({ kind, runs })
   const standsAs = ({ id }: Item): UnitId | undefined =>
-    context.standing.get(unitKey(id)) ?? (context.passed.has(unitKey(id)) ? context.follow(id) : undefined)
+    context.standing.get(unitKey(id)) ??
+    (context.passed.has(unitKey(id)) || context.twice.has(unitKey(id)) ? context.follow(id) : undefined)
   // All at once: a search for each character would take a long text's length squared.
   const back = context.locate(all.map(standsAs).filter((id) => id !== undefined))
   let piece: Piece = { items: [] }
@@ -134,7 +135,7 @@ function piecesOfCut(context: UndoContext, { kind, runs }: Pick<Cut, "kind" | "r
     if (!there || !back.has(unitKey(there))) continue
     if (piece.items.length) {
       // What a split or a join put back is found by what stood before the cut, as it always was.
-      if (context.standing.has(unitKey(unit.id))) piece.before = there
+      if (context.held(unitKey(unit.id))) piece.before = there
       pieces.push((piece = { items: [] }))
     }
     piece.after = there
@@ -167,7 +168,7 @@ const losable = (context: UndoContext, snap: Snap): string =>
       // A copy whose original comes back from where it was is not what would be lost.
       const original = context.movedByChange.get(key)
       if (original && context.restoring.has(unitKey(original))) return false
-      if (context.passed.has(key) || context.standing.has(key)) return false
+      if (context.passed.has(key) || context.held(key)) return false
       return !context.typed.has(key) && !context.copiedByChange.has(key)
     })
     .map(({ value }) => value)
@@ -358,7 +359,7 @@ export function keepStranded(context: UndoContext): void {
 function uncopied(context: UndoContext, step: Step): string[] {
   const lost = ({ id, value }: Item): boolean => {
     const key = unitKey(id)
-    const back = context.passed.has(key) || context.standing.has(key)
+    const back = context.passed.has(key) || context.held(key)
     const known = back || context.copiedByChange.has(key) || context.typed.has(key)
     return typeof value === "string" && !known
   }
