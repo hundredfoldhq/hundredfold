@@ -8,7 +8,7 @@ import {
   dismissUnplaced, documentNumber, lastMade, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
   undoneBy, unplacedFor, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
 } from "./history-store.js"
-import { allowed, nameOf, Note } from "./live-note.js"
+import { allowed, countedAs, nameOf, Note } from "./live-note.js"
 import { storeWords } from "./live-store.js"
 import type { Span } from "./change-types.js"
 import type { Kept, Results } from "./helper-protocol.js"
@@ -75,7 +75,7 @@ export class HistoryNote extends Note {
    */
   private async tryCut(by: Author, give: (since: string) => void): Promise<Cut> {
     if (this.gone) return { refused: "gone" }
-    const person = nameOf(by)
+    const person = countedAs(by)
     const outcome = await this.whenSettled(person, () => this.cutNow(person, give))
     if ("thrown" in outcome) throw outcome.thrown
     return outcome
@@ -116,7 +116,7 @@ export class HistoryNote extends Note {
     Promise<Undid | Refused | NotUndone | undefined> {
     if (!listedChange(this.shared.db, this.id, changeId, since)) return undefined
     if (this.gone) return { refused: "gone" }
-    const answer = await this.whenSettled(nameOf(by), async () => ({ undid: await this.undoNow(changeId, by, may, since) }))
+    const answer = await this.whenSettled(countedAs(by), async () => ({ undid: await this.undoNow(changeId, by, may, since) }))
     const result = "refused" in answer ? answer : answer.undid
     if (!result || !("refused" in result) || result.refused !== "large") return result
     // Too much to take back is not too much to restore: the version from before it is the way.
@@ -131,7 +131,7 @@ export class HistoryNote extends Note {
     if (already) return { changeId: already, left: [], exact: true }
     const rows = this.toUndo(changeId, since)
     if (!rows || "refused" in rows) return rows
-    const person = nameOf(by)
+    const person = countedAs(by)
     // With the words, whenever they were last read: the title and search are stored with what is taken back.
     const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), watch: this.reported.watched(), words: true }, person)
     if ("gap" in result) return this.unrecorded(versionBefore(this.shared.db, this.id, changeId, since))
@@ -187,7 +187,7 @@ export class HistoryNote extends Note {
     const version = versionState(this.shared.db, this.id, versionId, since)
     if (!version) return undefined
     if (this.gone) return { refused: "gone" }
-    const person = nameOf(by)
+    const person = countedAs(by)
     const closed = () => this.answering(() => this.restoreClosed(version, by, may))
     if (this.shared.guard.refusal(person, this.id) === "closed") return closed()
     const outcome = await this.whenSettled(person, () => this.restoreNow(version, by, may))
@@ -195,7 +195,7 @@ export class HistoryNote extends Note {
   }
 
   private async restoreNow(version: VersionState, by: Author, may: () => boolean): Promise<Undid | Refused> {
-    const person = nameOf(by)
+    const person = countedAs(by)
     const earlier = this.flush() ? await this.keepVersion(person, true) : undefined
     if (!earlier) return { refused: "busy" }
     const result = await this.send<"restore">({ kind: "restore", by, ...version, watch: this.reported.watched(), words: true }, person)
@@ -203,7 +203,7 @@ export class HistoryNote extends Note {
     if (!allowed(may)) this.deny(person)
     const { id, writes } = made(by, "restore", result.history ? [result.history] : [])
     for (const write of writes) if (write.lost) write.version = earlier
-    this.commit(result, result.made, person, writes)
+    this.commit(result, result.made, nameOf(by), writes)
     this.takeBackReports(result.found)
     this.treeSeen()
     await this.applyDue()
@@ -216,9 +216,9 @@ export class HistoryNote extends Note {
     // It may have been opened again while this waited its turn. What was accepted is written first, to be kept with the rest.
     if (this.shared.guard.refusal(undefined, this.id) !== "closed" || !this.flush()) return { refused: "busy" }
     if (!allowed(may)) return { refused: "denied" }
-    if (this.shared.guard.isTurnedAway(nameOf(by), this.id)) return { refused: "spent" }
+    if (this.shared.guard.isTurnedAway(countedAs(by), this.id)) return { refused: "spent" }
     // It becomes what is stored, so what marks nothing goes first, as it would have from a note that could be opened.
-    const clean = await this.cleaned(version, nameOf(by))
+    const clean = await this.cleaned(version, countedAs(by))
     if (!clean) return { refused: "busy" }
     if (this.gone) return { refused: "gone" }
     if (!allowed(may)) return { refused: "denied" }
@@ -228,7 +228,7 @@ export class HistoryNote extends Note {
     replaceStored(this.shared.db, this.id, { state: Buffer.from(state) }, writes[0],
       () => words && storeWords(this.shared.db, this.id, words))
     this.startAfresh()
-    await this.listFiles(nameOf(by))
+    await this.listFiles(countedAs(by))
     this.shared.changed(this.id)
     return { changeId: id, left: [], exact: true }
   }

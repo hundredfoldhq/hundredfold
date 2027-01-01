@@ -154,7 +154,7 @@ describe("making and reading a note", () => {
 
   it("leaves nothing of a note whose document could not be made", async () => {
     const before = w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get()
-    faults.dies = (message) => (message.kind === "save" ? { how: "crash" } : undefined)
+    faults.dies = (message) => (message.kind === "save" ? { how: "killed" } : undefined)
     try {
       const made = await ask(w.op.cookie, "POST", "/api/human-notes", { title: "Never made" })
       expect(made.status).toBe(503)

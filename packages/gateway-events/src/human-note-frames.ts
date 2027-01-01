@@ -109,7 +109,7 @@ export const NOTE_CLOSE = {
   deleted: 4404,
   /** The gateway speaks a newer version, or the document has been replaced. The page reloads before it writes. */
   newer: 4409,
-  /** Past the time allowed in a minute. The page keeps its words and connects again after a minute. */
+  /** Past the time allowed for now. The page keeps its words, and connects again each minute until it is let in. */
   spent: 4420,
   /** The note cannot be opened just now. */
   closed: 4422,
