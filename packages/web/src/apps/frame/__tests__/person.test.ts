@@ -108,6 +108,25 @@ describe('a frame taking the focus', () => {
     expect(document.activeElement).toBe(composer)
   })
 
+  it('comes back from where a Tab took it that was pressed in the frame which had taken it', () => {
+    HTMLElement.prototype.focus.call(frame)
+    frame.blur()
+    person.came()
+    person.tabbed()
+    expect(document.activeElement).toBe(composer)
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(composer)
+    expect(person.holds()).toBe(false)
+    // Handed back in time, it is where the person has it since.
+    const next = document.body.appendChild(document.createElement('input'))
+    takeFocus()
+    person.came()
+    next.focus()
+    person.tabbed()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(next)
+  })
+
   it('hears of Tab still once another frame is gone', () => {
     watchPerson(document.body.appendChild(document.createElement('iframe')), { grabbing, refocus, ask }).dispose()
     composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))

@@ -72,6 +72,10 @@ The gateway serves `app-frame.html` from the web build with a policy of its own 
   judged is what the address comes to once the router has read it, and that is what is opened.
 - A web link opens in a new tab that is told nothing of this one.
 - A press in the app is told to the guest. It is not raised on the frame, where the note's editor would hear it.
+- **Escape** comes out of the app and is told to the guest: once where the app had no use for the key, and at the second press within a
+  second whatever the app does with it. A dialog or popover of the browser's own closes first. In a frame inside the app's page Escape
+  is that frame's, as no browser tells the page of it.
+- A Tab the note's editor uses, to indent a line, goes into no app.
 - When a frame is taken down the guest is told why, and draws what stands in its place.
 
 ## The only way out
@@ -127,7 +131,8 @@ A press is also replayed on the `<iframe>` element, so its pane comes forward an
 real press is ever heard there, so a gesture that reads where a press was (`use-edge-back-gesture.ts`) leaves those alone.
 
 **A press in a frame inside an app's page does not give the app the keyboard.** No browser tells the page of
-one. Pressed in first, the app has the keyboard, and a frame inside it has it from there, as a field would. Such presses count toward taking the app down only as they do with nothing being typed.
+one. Pressed in first, the app has the keyboard, and a frame inside it has it from there, as a field would. Such presses are let pass
+five times in ten seconds while something is being typed elsewhere.
 
 A frame that takes the focus a third time in ten seconds while something is being typed is taken down, with a notice naming the app.
 With nothing being typed that is the twenty-first time: a touch that turns into a scroll may move the focus a few times and be
