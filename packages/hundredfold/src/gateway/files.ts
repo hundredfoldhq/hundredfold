@@ -21,7 +21,8 @@ import { FileAccess } from "../calendar/privacy/file-access.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import type { ApiContext } from "./api.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER, UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/identity.js";
-import { resolveCallerIdentity } from "./session-comm-guards.js";
+import { resolveCallerIdentity, type CallerIdentity } from "./session-comm-guards.js";
+import { handOver } from "./hand-over.js";
 import { verifyGatewayAuth } from "./auth.js";
 import { badRequest, clientGone, json, notFound, serverError, type ParsedRoute } from "./route-helpers.js";
 import { streamFile } from "./byte-range.js";
@@ -1020,6 +1021,17 @@ export function rehomeAttachmentsToSession(fileIds: unknown, sessionId: string):
   }
 }
 
+/** The message for a file pushed into a chat, with the pushing session's marks. A file that could not be posted is not kept. */
+function postAttachment(meta: FileMeta, by: CallerIdentity, write: () => string, sessionId: string): string {
+  try {
+    return handOver(by, write, () => [sessionId]);
+  } catch (err) {
+    if (meta.path) fs.rmSync(meta.path, { force: true });
+    deleteFile(meta.id);
+    throw err;
+  }
+}
+
 /** Persist a session-scoped file, attach it as an assistant message, and push it to the UI. */
 async function finalizeAttachment(
   res: ServerResponse,
@@ -1028,6 +1040,7 @@ async function finalizeAttachment(
   buffer: Buffer,
   caption: string,
   context: ApiContext,
+  by: CallerIdentity,
 ): Promise<void> {
   const meta = await saveFile({
     id: crypto.randomUUID(),
@@ -1041,7 +1054,7 @@ async function finalizeAttachment(
   // Insert FIRST so the row is committed before we emit — the WS payload carries the
   // canonical message id so the web client can append optimistically AND dedupe/merge
   // it against the next history fetch (no disappear, no double-render).
-  const messageId = insertMessage(sessionId, "assistant", caption, [media]);
+  const messageId = postAttachment(meta, by, () => insertMessage(sessionId, "assistant", caption, [media]), sessionId);
   recordReply(sessionId);
   const timestamp = Date.now();
   context.emit("session:attachment", { sessionId, id: messageId, content: caption, media: [media], timestamp });
@@ -1055,6 +1068,7 @@ async function handleAttachmentMultipart(
   res: ServerResponse,
   sessionId: string,
   context: ApiContext,
+  by: CallerIdentity,
 ): Promise<void> {
   return new Promise((resolve) => {
     const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
@@ -1078,7 +1092,7 @@ async function handleAttachmentMultipart(
       if (fileTruncated) { badRequest(res, `File exceeds ${MAX_FILE_SIZE / 1024 / 1024} MB limit`); resolve(); return; }
       if (!fileBuffer || !filename) { badRequest(res, "No file provided"); resolve(); return; }
       try {
-        await finalizeAttachment(res, sessionId, filename, fileBuffer, caption, context);
+        await finalizeAttachment(res, sessionId, filename, fileBuffer, caption, context, by);
       } catch (err) {
         serverError(res, err instanceof Error ? err.message : "Attachment failed");
       }
@@ -1096,6 +1110,7 @@ async function handleAttachmentJson(
   sessionId: string,
   context: ApiContext,
   seen: () => Visibility,
+  by: CallerIdentity,
 ): Promise<void> {
   let body: Record<string, unknown>;
   try {
@@ -1148,7 +1163,7 @@ async function handleAttachmentJson(
   }
 
   try {
-    await finalizeAttachment(res, sessionId, filename!, buffer, caption, context);
+    await finalizeAttachment(res, sessionId, filename!, buffer, caption, context, by);
   } catch (err) {
     serverError(res, err instanceof Error ? err.message : "Attachment failed");
   }
@@ -1161,12 +1176,13 @@ export async function handleSessionAttachment(
   sessionId: string,
   context: ApiContext,
   seen: () => Visibility,
+  by: CallerIdentity,
 ): Promise<void> {
   const contentType = (req.headers["content-type"] || "").toLowerCase();
   if (contentType.includes("multipart/form-data")) {
-    await handleAttachmentMultipart(req, res, sessionId, context);
+    await handleAttachmentMultipart(req, res, sessionId, context, by);
   } else {
-    await handleAttachmentJson(req, res, sessionId, context, seen);
+    await handleAttachmentJson(req, res, sessionId, context, seen, by);
   }
 }
 

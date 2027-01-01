@@ -93,12 +93,16 @@ import { CalendarNotices } from "../calendar/notices.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
+import { startMemoryRuntime } from "../memory/runtime.js";
+import { startMemorySweep } from "../memory/sweep.js";
+import { memoryOn, warnAboutMemoryProblems } from "../shared/memory-config.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, ownerAccessMessages, socketReader, watchOperatorBoards } from "../calendar/privacy/feed.js";
+import { memoryMessages, setMemoryEmitter } from "../memory/live.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -883,9 +887,11 @@ export async function startGateway(
   let publishToMembers: (event: string, payload: unknown) => void = () => {};
   // Who is behind each operator socket, so a frame carrying a private board reaches only those on it.
   const socketReaders = new WeakMap<import("ws").WebSocket, ReturnType<typeof socketReader>>();
-  const sendToOperatorSockets = (messageFor: ReturnType<typeof operatorMessages>): void => {
+  // What each socket was opened with, for what is asked of the sign-in behind it on every frame (memory/live.ts).
+  const socketHeaders = new WeakMap<import("ws").WebSocket, import("node:http").IncomingHttpHeaders>();
+  const sendToSockets = (messageFor: (client: import("ws").WebSocket) => string | null): void => {
     for (const client of wsClients) {
-      const message = messageFor(socketReaders.get(client));
+      const message = messageFor(client);
       if (message !== null && client.readyState === 1) {
         try {
           client.send(message);
@@ -896,9 +902,13 @@ export async function startGateway(
       }
     }
   };
+  const sendToOperatorSockets = (messageFor: ReturnType<typeof operatorMessages>): void =>
+    sendToSockets((client) => messageFor(socketReaders.get(client)));
   const broadcast: GatewayEmit = (event, payload): void => {
     publishToMembers(event, payload);
-    sendToOperatorSockets(operatorMessages(initDb, event, payload));
+    const memory = memoryMessages(initDb, HUNDREDFOLD_HOME, event, payload);
+    if (memory) sendToSockets((client) => memory(socketHeaders.get(client)));
+    else sendToOperatorSockets(operatorMessages(initDb, event, payload));
   };
   // Voice mode (specs/009-voice-mode): null, and nothing below changes, unless `voice.enabled` at boot.
   const voice = createVoiceRuntime({
@@ -914,6 +924,7 @@ export async function startGateway(
   // In-process Todo writes (cron mints, session-lifecycle reconciles)
   // reach the dashboard through the same company:changed lane the routes use.
   setTodoLiveEmitter((event) => emit("company:changed", event));
+  setMemoryEmitter((change) => emit("company:changed", change));
   // A child's reply held while it waited on its own background work goes out
   // once its Todo leaves execution, even if a task it launched never ends.
   // The listener is a single slot: a second user takes `addTodoStatusChangeListener` instead.
@@ -1073,11 +1084,13 @@ export async function startGateway(
     sessionCommGuards.setMaxHops(cfg.sessions?.lateralMaxHops ?? LATERAL_MAX_HOPS);
   };
   applyLateralHopConfig(currentConfig);
+  warnAboutMemoryProblems(currentConfig);
 
   const reloadConfig = (): void => {
     try {
       const previousConfig = currentConfig;
       currentConfig = loadConfig();
+      warnAboutMemoryProblems(currentConfig);
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       followWorkGrantsSwitch(previousConfig, currentConfig);
       void apiContext.workGrants?.configChanged();
@@ -1219,6 +1232,7 @@ export async function startGateway(
 
   wss.on("connection", (ws, req) => {
     socketReaders.set(ws, readerOfUpgrade(req));
+    socketHeaders.set(ws, req.headers);
     wsClients.add(ws);
     calendarNotices.plan();
     trackHeartbeat(ws);
@@ -1403,6 +1417,9 @@ export async function startGateway(
   const stopTodoTreeWake = startTodoTreeWake(apiContext);
   // An executing Todo with nothing running is nudged, then escalated upward.
   const stopTodoQuietWatch = startTodoQuietWatch(apiContext);
+  const stopMemorySweep = startMemorySweep(() => memoryOn(currentConfig));
+  // The memory backend and its indexer, which follow the config as it is reloaded.
+  const memoryRuntime = startMemoryRuntime({ getConfig: () => currentConfig });
   // An agent-to-agent message that sits undelivered is dispatched again, or its sender is told.
   const stopLateralSendWatch = startLateralSendWatch(apiContext);
   // FTS migration installs guarded triggers synchronously, but historical row
@@ -1492,7 +1509,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopMemorySweep(); void memoryRuntime.stop(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks(); apiContext.workGrants?.stop();
 
     // Stop caffeinate

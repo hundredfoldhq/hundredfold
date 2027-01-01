@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +17,7 @@ process.env.HUNDREDFOLD_HOME = home;
 process.env.HUNDREDFOLD_INSTANCES_REGISTRY = path.join(root, "instances.json");
 fs.writeFileSync(path.join(home, "config.yaml"), "gateway:\n  host: 127.0.0.1\n  port: 1\n");
 
-const { getStatus, stop } = await import("../lifecycle.js");
+const { getStatus, stop, stopAndWait } = await import("../lifecycle.js");
 const { writeGatewayInfo } = await import("../gateway-info-writer.js");
 
 /** Above the largest pid Linux or macOS hands out. */
@@ -81,6 +83,58 @@ describe("whose gateway holds the port", { timeout: 30_000 }, () => {
     const gateway = await startListeningGateway("daemon", { HUNDREDFOLD_HOME: home });
 
     expect(getStatus(gateway.port)).toEqual({ running: true, pid: gateway.pid });
+  });
+});
+
+// `start --port N` leaves no PID file, and config.yaml does not know the port.
+describe("a gateway on another port than the configured one", { timeout: 30_000 }, () => {
+  it.each([["a current", recordCurrent], ["a released", recordReleased]] as const)("is found and stopped through %s build's record", async (_name, record) => {
+    const gateway = await startListeningGateway("foreground");
+    record(gateway.pid, gateway.port);
+
+    expect(getStatus()).toEqual({ running: true, pid: gateway.pid });
+    expect(stop()).toBe(true);
+    await expect.poll(() => alive(gateway.pid)).toBe(false);
+  });
+
+  itReadsProcesses("is stopped without the program that holds the port asked about, which --take-port stops too", async () => {
+    const [gateway, program] = [await startListeningGateway("foreground"), await startListener({ HUNDREDFOLD_HOME: home })];
+    recordCurrent(gateway.pid, gateway.port);
+
+    expect(stop(program.port)).toBe(true);
+    await expect.poll(() => alive(gateway.pid)).toBe(false);
+    expect(alive(program.pid)).toBe(true);
+
+    const next = await startListeningGateway("foreground");
+    recordCurrent(next.pid, next.port);
+    expect(stop(program.port, { takePort: true })).toBe(true);
+    await expect.poll(() => alive(next.pid) || alive(program.pid)).toBe(false);
+  });
+
+  // The restart helper takes the port next, so stopping the gateway first would leave none running.
+  itReadsProcesses("is left running by a restart onto a port it may not take", async () => {
+    const [gateway, program] = [await startListeningGateway("foreground"), await startListener()];
+    recordCurrent(gateway.pid, gateway.port);
+
+    await expect(stopAndWait(program.port)).rejects.toThrow(/in use by another program/);
+    expect(alive(gateway.pid)).toBe(true);
+  });
+
+  itReadsProcesses("is forced out though it withdrew its record when told to stop", async () => {
+    const script = path.join(fs.mkdtempSync(path.join(root, "stuck-")), "hundredfold.js");
+    fs.writeFileSync(script, `process.on("SIGTERM", () => require("node:fs").rmSync(${JSON.stringify(recordFile)})); setInterval(() => {}, 1000); console.log("up");`);
+    const child = spawn(process.execPath, [script, "start"], { env: { PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      await once(child.stdout, "data");
+      recordCurrent(child.pid!, 1);
+      const exited = once(child, "exit");
+
+      await expect(stopAndWait(undefined, 200)).resolves.toBe(true);
+      await exited;
+      expect(child.signalCode).toBe("SIGKILL");
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 });
 

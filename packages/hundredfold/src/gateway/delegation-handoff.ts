@@ -20,6 +20,8 @@ import { appendWorkItemEvent, getWorkItem, linkSession, type WorkItem } from "..
 import { persistAndEmitActivityBlock, type ChatActivityContext } from "./chat-activity.js";
 import { fileIdsToMedia, rehomeAttachmentsToSession } from "./files.js";
 import { surfaceManagerVisibility } from "./manager-visibility.js";
+import { handOver } from "./hand-over.js";
+import type { CallerIdentity } from "./session-comm-guards.js";
 import type { RouteTodoClaim } from "./todo-claim.js";
 import { REPLACED_SESSION_META_KEY } from "./delegation-fresh-session.js";
 import { resolveAttachmentPaths } from "./web-session-dispatch.js";
@@ -45,6 +47,10 @@ export interface DelegationAnnouncement {
   roster: Map<string, Employee> | undefined;
   title: string;
   dispatchedAt: number;
+  /** Who delegated: the card and the manager's notice carry their words. */
+  caller: CallerIdentity;
+  /** Whether the delegator may message this session, which the manager's notice is. */
+  mayTell(manager: Session): boolean;
 }
 
 /** The delegation card in the delegator's chat. A reused session's card is
@@ -70,7 +76,7 @@ function putHandoffCard(parentSessionId: string, input: DelegationAnnouncement):
     },
   };
   try {
-    applyBlockEnvelope(parentSessionId, handoffEnvelope, title);
+    handOver(input.caller, () => applyBlockEnvelope(parentSessionId, handoffEnvelope, title), () => [parentSessionId]);
     input.context.emit("session:delta", { sessionId: parentSessionId, type: "block", content: title, block: handoffEnvelope });
   } catch (blockErr) {
     logger.warn(`Delegation ${workItem.id} handoff block failed: ${blockErr instanceof Error ? blockErr.message : blockErr}`);
@@ -89,6 +95,7 @@ export function announceDelegation(input: DelegationAnnouncement): void {
       childSession: session,
       workItemId: workItem.id,
       title: input.title,
+      mayTell: input.mayTell,
     });
   }
   // The delegation card above is the atomic response's sole transcript row.

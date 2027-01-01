@@ -14,6 +14,7 @@ import { markOrdersSince } from "../calendar/orders/schema.js";
 import { fillPersonalBoardsOnce } from "../work-items/board-person.js";
 import type { WorkItemSchemaPreflight } from '../work-items/migrate.js';
 import { migrateWorkItemSearchIndex } from '../work-items/search-index.js';
+import { migrateMemorySearchIndex } from '../memory/search-index.js';
 import { migrateHeartbeatsSchema } from '../heartbeats/migrate.js';
 import { migrateBoardHooksSchema } from '../board-hooks/migrate.js';
 import { LOGIN_STOPS_DDL } from '../sessions/login-stops-schema.js';
@@ -278,6 +279,7 @@ export function initDb(): Database.Database {
     markOrdersSince(database); // once: a Todo cancelled before orders began holds nothing
     fillPersonalBoardsOnce(database); // once: the owner of a personal board becomes the person on every open Todo there
     migrateWorkItemSearchIndex(database);
+    migrateMemorySearchIndex(database);
     migrateHeartbeatsSchema(database);
     migrateBoardHooksSchema(database);
     database.exec('DROP TABLE IF EXISTS plugin_kv'); // the key/value store of plugins, which no longer load

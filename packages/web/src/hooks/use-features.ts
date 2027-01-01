@@ -4,6 +4,7 @@ import { api } from "@/lib/api"
 export interface Features {
   notesEnabled: boolean
   calendarEnabled: boolean
+  memoryEnabled: boolean
   /** Absent from a gateway that has no work grants, which reads as off. */
   workGrantsEnabled?: boolean
 }
@@ -41,7 +42,7 @@ export function useFeatures() {
         // A later read that fails leaves the switches as they were last known.
         if (cancelled || asked > 0) return
         setFailed(true)
-        setFeatures({ notesEnabled: false, calendarEnabled: false })
+        setFeatures({ notesEnabled: false, calendarEnabled: false, memoryEnabled: false })
       })
       .finally(() => { if (!cancelled) setIsPending(false) })
     return () => { cancelled = true }
