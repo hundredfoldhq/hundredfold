@@ -116,17 +116,13 @@ function armingCaller(row: DueDispatchSchedule, item: WorkItem, employees: () =>
   return barred ? { ok: false, reason: barred } : { ok: true, caller };
 }
 
-/** Who is behind a scheduled start, and the chat whose private marks go with it: the arming session, or whoever the operator armed it as. */
-function behindArm(row: DueDispatchSchedule, caller: WorkItemCaller) {
+/** Who is behind a scheduled start for notes, and the chat whose private marks go with it. */
+function notesAndMarks(row: DueDispatchSchedule, caller: WorkItemCaller) {
   const db = initDb();
-  if (caller.kind === "session") {
-    const { id } = caller.session;
-    return { behind: behindSession(db, id), noteBehind: peopleBehindChat(db, id), wordsOf: id };
-  }
-  const behind = behindRequest(personRecorded(db, row.userId));
+  if (caller.kind === "session") return { noteBehind: peopleBehindChat(db, caller.session.id), wordsOf: caller.session.id };
   // A session named beside the gateway's token is nobody we can name, as where that token presses now (`starter.ts`).
   const named = armMarksSession(db, row);
-  return { behind, noteBehind: named ? NOTE_UNRECORDED : asNoteBehind(behind), wordsOf: named };
+  return { noteBehind: named ? NOTE_UNRECORDED : asNoteBehind(behindRequest(personRecorded(db, row.userId))), wordsOf: named };
 }
 
 /** How the Dispatcher is started for a claimed dispatch: as the arming caller's start, carrying the account behind it. */
@@ -135,8 +131,9 @@ function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProj
     actor: row.armedBy,
     // Who armed it: a personal employee is started only for that person or their other employees, judged now (call C83).
     // Whoever armed it is behind the Dispatcher it starts: the session's own people, or the person the operator armed it as.
+    behind: caller.kind === "session" ? behindSession(initDb(), caller.session.id) : behindRequest(personRecorded(initDb(), row.userId)),
     // The chat started carries the arming session's private marks, as they stand now (FR-078).
-    ...behindArm(row, caller),
+    ...notesAndMarks(row, caller),
     by: caller.kind === "session" ? starterOfSession(initDb(), caller.session) : { kind: "person", slots: slotsOfPerson(initDb(), personRecorded(initDb(), row.userId)) },
     // The Dispatcher is a root: it carries the arming session's own account, or the one the operator armed it under.
     userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? (row.userId === NO_ACCOUNT_MARK ? undefined : row.userId) ?? undefined,

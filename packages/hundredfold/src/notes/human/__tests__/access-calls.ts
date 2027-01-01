@@ -47,6 +47,7 @@ export const ENDS: Readonly<Record<string, string>> = {
   "gateway/held/chats.ts startChat": TOOL,
   "voice/decision-port.ts answer": TOOL,
   "calendar/hooks/payload.ts tellHook": "an event: what a calendar hook is told",
+  "gateway/todo-dispatch.ts createDispatcherSession": SENDS,
   "gateway/todo-employee-session.ts createLinkedSession": SENDS,
   "gateway/todo-employee-session.ts deliverIntoSessionOutcome": SENDS,
   "sessions/registry.ts claimSessionDelivery": "the mark is written with the delivery this returns, and that is what is sent",
