@@ -4673,6 +4673,7 @@ export async function handleApiRequest(
         effortLevel: body.effortLevel,
         scopedCaller: resolveScopedCaller(spawnCaller) !== null,
         operatorCaller: spawnCaller.kind === "operator",
+        agentStarted: spawnCaller.kind === "operator" && spawnCaller.namedSession !== undefined,
         fallbackMode: body.fallbackMode,
         fallbackTarget: body.fallbackTarget,
         parentSessionId: body.parentSessionId,
