@@ -1,4 +1,4 @@
-import { serialize } from "node:v8"
+import { deserialize, serialize } from "node:v8"
 import { beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { ChangeRecorder, type ChangeRecord } from "../changes.js"
@@ -61,7 +61,8 @@ describe("keeping a record", () => {
     }))
     const { data, size } = pack(record)
     const back = unpack(data)!
-    expect(serialize(back).equals(serialize(record))).toBe(true)
+    // Read back once on both sides: an array as it was built and one as it was read are written differently, values alike.
+    expect(serialize(back).equals(serialize(deserialize(serialize(record))))).toBe(true)
     expect(size).toBe(serialize(record).length)
     expect(back).toStrictEqual(record)
   })
