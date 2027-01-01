@@ -372,6 +372,35 @@ describe.each([
   })
 })
 
+const OTHER: Author = { person: "user:3" }
+
+const appendTo = (text: (doc: Y.Doc) => Y.Text, words: string) => (doc: Y.Doc): void => {
+  const found = text(doc)
+  found.insert(found.length, words)
+}
+
+describe("words two people typed where nobody sees them any more", () => {
+  it("are each told to whoever typed them, and to nobody else", async () => {
+    const note = await fresh(withTable)
+    const removal = (await Page.open(note, BEN)).make(removeLine("columns", "c1"))
+    const cell = (doc: Y.Doc) => table(doc).get("prop:cells.r2:c1.text") as Y.Text
+    await apply(note, (await Page.open(note)).make(startCell("r2:c1", "ANNS")))
+    await apply(note, (await Page.open(note, OTHER)).make(appendTo(cell, " CAROLS")), OTHER)
+    await apply(note, removal, BEN)
+    expect(unplaced).toEqual([lost(ANN, "table", "ANNS"), lost(OTHER, "table", " CAROLS")])
+  })
+
+  it("are so told for a shape's label, whoever drew the shape being told of it", async () => {
+    const note = await fresh(twoShapes)
+    const removal = (await Page.open(note, BEN)).make(removeShape("b"))
+    const label = (doc: Y.Doc) => elements(doc).get("link")!.get("text") as Y.Text
+    await apply(note, (await Page.open(note)).make(connector("a", "b")))
+    await apply(note, (await Page.open(note, OTHER)).make(appendTo(label, " CAROLS")), OTHER)
+    await apply(note, removal, BEN)
+    expect(unplaced).toEqual([lost(ANN, "surface", "then"), lost(OTHER, "surface", " CAROLS")])
+  })
+})
+
 const shape = (id: string) => (doc: Y.Doc): void => void elements(doc).set(id, new Y.Map<unknown>([["type", "shape"]]))
 
 const connector = (from: string, to: string) => (doc: Y.Doc): void =>

@@ -162,9 +162,10 @@ function say<T>(said: Said<T>, [client, clock]: UnitId, length: number, value: T
   else said.set(client, [{ clock, length, value }])
 }
 
-function saidOf<T>(said: Said<T>, [client, clock]: UnitId): { value: T; offset: number } | undefined {
+/** `left`: how many ids from `id` on the same range says it of. */
+function saidOf<T>(said: Said<T>, [client, clock]: UnitId): { value: T; offset: number; left: number } | undefined {
   const range = said.get(client)?.find((one) => clock >= one.clock && clock < one.clock + one.length)
-  return range && { value: range.value, offset: clock - range.clock }
+  return range && { value: range.value, offset: clock - range.clock, left: range.clock + range.length - clock }
 }
 
 interface Authorship {
@@ -196,15 +197,20 @@ function authorship(records: readonly Recorded[]): Authorship {
   return found
 }
 
-/** Who typed a character: whoever's record put it in, under this id or one it was copied from. */
-function typist(index: Authorship, id: UnitId): Author | undefined {
+/**
+ * Who typed a character: whoever's record put it in, under this id or one it was copied from. With how many characters
+ * from it on that is known to hold for.
+ */
+function typist(index: Authorship, id: UnitId): [by: Author, length: number] | undefined {
   let current = id
+  let length = Infinity
   // A record is data from outside this run: a loop in it must not hang the gateway.
   for (let step = 0; step < 100; step++) {
     const typed = saidOf(index.puts, current)
-    if (typed) return typed.value
+    if (typed) return [typed.value, Math.min(length, typed.left)]
     const copied = saidOf(index.from, current)
     if (!copied) return undefined
+    length = Math.min(length, copied.left)
     current = [copied.value[0], copied.value[1] + copied.offset]
   }
   return undefined
@@ -214,16 +220,18 @@ function authorsBy(records: () => readonly Recorded[], sender: Author): Authors 
   let index: Authorship | undefined
   const read = () => (index ??= authorship(records()))
   // Records that cannot be read cost the name, never the report: the sender is told instead.
-  const of = (find: (index: Authorship) => Author | undefined): Author => {
+  const of = <T>(find: (index: Authorship) => T | undefined, otherwise: T): T => {
     try {
-      return find(read()) ?? sender
+      return find(read()) ?? otherwise
     } catch {
-      return sender
+      return otherwise
     }
   }
+  const stretch: Authors["stretch"] = (id) => of((found) => typist(found, id), [sender, 1])
   return {
-    typed: (id) => of((found) => typist(found, id)),
-    drew: (surface, element) => of((found) => found.drawn.get(JSON.stringify([surface, element]))),
+    typed: (id) => stretch(id)[0],
+    stretch,
+    drew: (surface, element) => of((found) => found.drawn.get(JSON.stringify([surface, element])), sender),
     sender,
   }
 }

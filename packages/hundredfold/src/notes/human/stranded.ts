@@ -3,6 +3,7 @@
  * in a table cell whose row or column is gone, and a connector, group or mind map naming a shape that is gone.
  * Nothing is moved or removed. Whoever made it is told.
  */
+import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import { elementsOf, linesOf, namedBy } from "./change-hanging.js"
 import type { Span, UnitId } from "./change-types.js"
@@ -14,6 +15,8 @@ import type { Gone, Taken } from "./taken-out.js"
 /** Who made what the records know of, and whoever sent the update for the rest. */
 export interface Authors {
   typed(id: UnitId): Author
+  /** Who typed `id`, and how many characters from it on are theirs too: at least the one. */
+  stretch(id: UnitId): [by: Author, length: number]
   drew(surface: string, element: string): Author
   sender: Author
 }
@@ -59,6 +62,27 @@ function report(by: Author, block: string, text: string): Unplaced {
   return { by, block: isPlainId(block) ? block : null, text }
 }
 
+interface Words {
+  by: Author
+  words: string
+}
+
+/** The words in `text`, each typist's apart: nobody is handed another's. */
+function wordsOf(text: Y.Text, authors: Authors): Words[] {
+  const found: Words[] = []
+  for (let item = text._start; item; item = item.right) {
+    if (item.deleted || !(item.content instanceof Y.ContentString)) continue
+    for (let at = 0; at < item.length; ) {
+      const [by, length] = authors.stretch([item.id.client, item.id.clock + at])
+      const words = item.content.str.slice(at, (at += length))
+      const theirs = found.find((one) => isDeepStrictEqual(one.by, by))
+      if (theirs) theirs.words += words
+      else found.push({ by, words })
+    }
+  }
+  return found
+}
+
 /** Words the update put into a cell that is not seen. */
 function typedUnseen(blocks: Blocks, items: Y.Item[], authors: Authors): Unplaced[] {
   return items.flatMap((item) => {
@@ -75,8 +99,7 @@ function leftUnseen(blocks: Blocks, gone: Gone, authors: Authors): Unplaced[] {
   return [...(table?.entries() ?? [])].flatMap(([key, value]) => {
     const inLine = linesOf(key).includes(`${gone.axis} ${gone.id}`)
     if (!inLine || !(value instanceof Y.Text) || !value.length || !cellUnseen(table!, key)) return []
-    const { client, clock } = value._start!.id
-    return [report(authors.typed([client, clock]), gone.block, value.toString())]
+    return wordsOf(value, authors).map(({ by, words }) => report(by, gone.block, words))
   })
 }
 
@@ -165,13 +188,16 @@ function namingNothing(blocks: Blocks, items: Y.Item[], removed: Gone[], authors
     const names = missing(blocks, element)
     if (!names.length) return []
     const by = touched.get(element.map)
-    const words = element.map.get("text")
-    const all = words instanceof Y.Text ? words.toString() : ""
-    if (by?.renamed) return [report(authors.sender, element.surface, all)]
-    // What this update left naming nothing is whoever drew it.
-    if (names.some((name) => gone.has(name))) {
-      return [report(authors.drew(element.surface, element.map._item!.parentSub!), element.surface, all)]
+    /** Each typist's words to them, and `to` told of it whether any are theirs or not. */
+    const told = (to: Author): Unplaced[] => {
+      const words = element.map.get("text")
+      const said = words instanceof Y.Text ? wordsOf(words, authors) : []
+      if (!said.some((one) => isDeepStrictEqual(one.by, to))) said.unshift({ by: to, words: "" })
+      return said.map((one) => report(one.by, element.surface, one.words))
     }
+    if (by?.renamed) return told(authors.sender)
+    // What this update left naming nothing is whoever drew it.
+    if (names.some((name) => gone.has(name))) return told(authors.drew(element.surface, element.map._item!.parentSub!))
     return by?.typed ? [report(authors.sender, element.surface, by.typed)] : []
   })
 }

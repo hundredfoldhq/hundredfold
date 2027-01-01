@@ -76,3 +76,7 @@ answered as for a note that is not there.
 
 One person may have 32 pages open and one note 64, and one more is closed with 4420. A frame past twice the largest update
 ends the connection (1009) before it is read. A page that stops reading what it is sent is dropped.
+
+An `unplaced` item is an id, a block's id where it is known, and letters its person typed, and nothing else of the note:
+a person is sent their own waiting items whatever `since` they now have, and as a page of theirs closes. Letters whose
+typist the records no longer name are told to whoever sent the update that found them.

@@ -423,6 +423,50 @@ describe("words that arrive for a place somebody removed", () => {
     expect(kept).toEqual([id])
   })
 
+  it("hand each typist their own letters and the block's id, and nothing else of the note", async () => {
+    const note = await w.make(w.op, "TITLE-NOT-THEIRS")
+    w.share(note, w.mo, "edit")
+    const mine = await w.open(w.mo, note)
+    const theirs = await w.open(w.op, note)
+    const remover = await w.open(w.op, note)
+    // As it was before either typed, which is what the removal is made on.
+    const before = new Y.Doc()
+    Y.applyUpdate(before, Y.encodeStateAsUpdate(remover.doc))
+    // Letter by letter, each after the other's, so that their stretches are mixed in one text.
+    for (const [page, letter] of [[mine, "m"], [theirs, "O"], [mine, "n"], [theirs, "P"]] as const) {
+      type(page, letter)
+      await page.until(() => wordsIn(page).endsWith(letter))
+      await Promise.all([mine, theirs].map((other) => other.until(() => wordsIn(other).endsWith(letter))))
+    }
+    expect(wordsIn(mine)).toBe("mOnP")
+    const made: Uint8Array[] = []
+    before.on("update", (update: Uint8Array) => made.push(update))
+    const [id] = [...blocks.blocks(before)].find(([, block]) => block.get("sys:flavour") === "affine:paragraph")!
+    before.transact(() => {
+      for (const block of blocks.blocks(before).values()) {
+        const list = block.get("sys:children") as Y.Array<string>
+        const at = list.toArray().indexOf(id)
+        if (at >= 0) list.delete(at, 1)
+      }
+      blocks.blocks(before).delete(id)
+    })
+    remover.send(noteFrame(NOTE_FRAME.update, made[0]!))
+    await remover.saved(1)
+    const handed = (page: Page) => page.notices("unplaced").flatMap((one) => one.items)
+    await mine.until(() => handed(mine).length > 0)
+    await theirs.until(() => handed(theirs).length > 0)
+    // One item a stretch, and no block named where the words went with the whole of theirs.
+    const only = (...texts: string[]) => texts.map((text) => ({ id: expect.any(String), block: null, text }))
+    expect(handed(mine)).toEqual(only("m", "n"))
+    expect(handed(theirs)).toEqual(only("O", "P"))
+    // Waiting still after access was taken and given anew, which sees nothing from before: their own, and no more.
+    w.db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(note, w.mo.slot)
+    w.share(note, w.mo, "read")
+    const again = await w.open(w.mo, note)
+    await again.until(() => handed(again).length > 0)
+    expect(handed(again)).toEqual(only("m", "n"))
+  }, 30_000)
+
   it("are kept, and told again at each opening of theirs and to nobody else, until dismissed", async () => {
     const { page, typed, note } = await late("waits-to-be-put-somewhere")
     // Gone before it can have heard anything of it.
