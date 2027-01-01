@@ -1103,3 +1103,65 @@ describe("an undo of a change that took out what it had put in", () => {
     expect(left).toContainEqual({ block: "a", what: "back" })
   })
 })
+
+// A page can write an embed into a text, which the editor's own writing does not.
+describe("embeds in something removed", () => {
+  const blocks = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("blocks")
+  const listOf = (doc: Y.Doc, id: string) => blocks(doc).get(id)!.get("sys:children") as Y.Array<string>
+  const block = (doc: Y.Doc, id: string, flavour: string, held: string[], values: [string, unknown][] = []) =>
+    void blocks(doc).set(id, new Y.Map<unknown>([["sys:id", id], ["sys:flavour", `affine:${flavour}`],
+      ["sys:children", Y.Array.from(held)], ...values]))
+
+  /** A note with one paragraph, with embeds in its text and in a text among its settings. */
+  function withEmbeds(): Y.Doc {
+    const doc = new Y.Doc()
+    const texts = [new Y.Text(), new Y.Text()]
+    doc.transact(() => {
+      block(doc, "a", "paragraph", [], [["prop:text", texts[0]], ["prop:cells", new Y.Map([["cell", texts[1]]])]])
+      block(doc, "note", "note", ["a"])
+      block(doc, "page", "page", ["note"])
+      for (const text of texts) {
+        text.insert(0, "xy")
+        text.insertEmbed(1, { n: 1 })
+        text.insertEmbed(2, { n: 2 })
+      }
+    })
+    return doc
+  }
+
+  const held = (doc: Y.Doc): unknown => {
+    const a = blocks(doc).get("a")
+    const cell = a && (a.get("prop:cells") as Y.Map<Y.Text>).get("cell")
+    return a ? [(a.get("prop:text") as Y.Text).toDelta(), cell!.toDelta()] : null
+  }
+
+  function recorded(doc: Y.Doc, work: () => void): ChangeRecord {
+    const recorder = new ChangeRecorder()
+    const listen = (tr: Y.Transaction): void => recorder.add(tr, { oneAction: true })
+    doc.on("afterTransaction", listen)
+    doc.transact(work)
+    doc.off("afterTransaction", listen)
+    return structuredClone(recorder.close())
+  }
+
+  it.each([["as it was", false], ["by the rules", true]])("are all put back %s, and undone again", (_, typed) => {
+    const doc = withEmbeds()
+    const had = held(doc)
+    const removal = recorded(doc, () => {
+      listOf(doc, "note").delete(0, 1)
+      blocks(doc).delete("a")
+    })
+    // Something written since sends it the other way.
+    const later = typed ? [recorded(doc, () => {
+      block(doc, "z", "paragraph", [], [["prop:text", new Y.Text("since")]])
+      listOf(doc, "note").push(["z"])
+    })] : []
+
+    const back = undoChange(doc, removal, later, {})
+    expect(held(doc)).toEqual(had)
+    const gone = undoChange(doc, back.record, [], {})
+    expect([back.exact, gone.exact, held(doc)]).toEqual([true, true, null])
+    undoChange(doc, gone.record, [], {})
+    expect(held(doc)).toEqual(had)
+  })
+})

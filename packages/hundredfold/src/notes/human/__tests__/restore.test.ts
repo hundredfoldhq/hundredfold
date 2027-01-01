@@ -132,4 +132,24 @@ describe("writing a version back into a note", () => {
     undoChange(doc, record, [], {})
     expect(content(doc)).toEqual(before)
   })
+
+  it("writes back a removed block with every embed it held, and the undo of that takes it out again", () => {
+    const doc = note((blocks) => blocks.set("a", block({ "prop:text": new Y.Text() })))
+    textOf(doc, "a").insert(0, "wxyz")
+    textOf(doc, "a").format(0, 2, { bold: true })
+    textOf(doc, "a").insertEmbed(3, { n: 1 })
+    textOf(doc, "a").insertEmbed(4, { n: 2 })
+    const state = Y.encodeStateAsUpdate(doc)
+    const then = content(doc)
+    doc.getMap("blocks").delete("a")
+    const before = content(doc)
+
+    const record = restore(doc, state)
+    expect(content(doc)).toEqual(then)
+
+    const undone = undoChange(doc, record, [], {})
+    expect(content(doc)).toEqual(before)
+    undoChange(doc, undone.record, [], {})
+    expect(content(doc)).toEqual(then)
+  })
 })

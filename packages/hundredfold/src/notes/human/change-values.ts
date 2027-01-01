@@ -325,11 +325,12 @@ export function build(snap: Snap): unknown {
     return list
   }
   const text = new Y.Text()
+  // Characters go in a run at a time, anything else in a run one by one.
   text.applyDelta(
-    snap.runs.map(([, , items, attributes]) => ({
-      insert: typeof items === "string" ? items : (build(items[0]) as object),
-      attributes: attributes ?? {},
-    })),
+    snap.runs.flatMap(([, , items, attributes]) => {
+      const inserts = typeof items === "string" ? [items] : items.map((item) => build(item) as object)
+      return inserts.map((insert) => ({ insert, attributes: attributes ?? {} }))
+    }),
   )
   return text
 }

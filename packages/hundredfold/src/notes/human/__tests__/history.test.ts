@@ -972,6 +972,31 @@ describe("when something fails", () => {
   })
 })
 
+// Embeds are no writing of the editor's, but a page may send them, and what is removed has to come back whole.
+describe("embeds in something removed", () => {
+  it("all come back when the removal is undone", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, (doc) => doc.transact(() => {
+      addParagraph(doc, "embedded", "xy")
+      textOf(doc, "embedded").insertEmbed(1, { n: 1 })
+      textOf(doc, "embedded").insertEmbed(2, { n: 2 })
+    }))
+    await pass(11 * MINUTE)
+    const held = async () => textOf(await loaded(note), "embedded")?.toDelta()
+    const had = await held()
+    await say(note, page, (doc) => doc.transact(() => {
+      const list = children(doc, "note")
+      list.delete(list.toArray().indexOf("embedded"), 1)
+      blocks(doc).delete("embedded")
+    }))
+    await pass(6 * MINUTE)
+    const removal = edits(note).at(-1)!
+
+    expect(await note.undo(removal.id, PERSON, yes, FROM_THE_START)).toMatchObject({ exact: true, left: [] })
+    expect(await held()).toEqual(had)
+  })
+})
+
 describe("a change too large", () => {
   const LINE = "Some ordinary words of a paragraph in a note, about a hundred characters long, as people write them."
   const paste = (count: number, words = LINE) => (doc: Y.Doc) => doc.transact(() => {
