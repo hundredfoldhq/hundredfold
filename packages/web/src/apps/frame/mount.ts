@@ -10,6 +10,7 @@ import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { openAppStorage } from './app-storage'
 import { createAppBroker, forThePerson, type BrokerDeps } from './broker'
+import { edgesOf } from './edges'
 import { cannotNotice, noteLink, OTHER_APP, type FrameGuest } from './guest'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameAsk, type FrameKey, type FrameLook, type FrameReport, type FrameTask, type ToFrame } from './protocol'
@@ -220,13 +221,22 @@ function lineTo(seat: Seat, spec: FrameSpec) {
   }
 }
 
-function personAt(seat: Seat, line: ReturnType<typeof lineTo>, grabbing: () => void): Person {
-  return watchPerson(seat.element, {
+function personAt(seat: Seat, line: ReturnType<typeof lineTo>, name: string, grabbing: () => void): Person {
+  const edges = edgesOf(seat.element, name)
+  const person = watchPerson(seat.element, {
     grabbing,
     refocus: line.refocus,
     ask: () => line.ask('inner'),
+    inside: edges.stops,
     give: seat.held ? () => seat.page()?.focus() : undefined,
   })
+  return {
+    ...person,
+    dispose(): void {
+      person.dispose()
+      edges.remove()
+    },
+  }
 }
 
 export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { seated(): void; loaded(): void } {
@@ -245,7 +255,7 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     spec.onDone?.(STOPPED[reason])
   }
   const watch = seat.held ? watchPage({ show: (shown) => showPage(frame, shown), ask: () => line.ask('here'), lost: stop }) : noWatch
-  const person = personAt(seat, line, () => stop('keyboard'))
+  const person = personAt(seat, line, spec.name, () => stop('keyboard'))
   const heed = heedFrame(frame, person, watch, spec.guest)
   const restart = () => {
     const inUse = person.holds()

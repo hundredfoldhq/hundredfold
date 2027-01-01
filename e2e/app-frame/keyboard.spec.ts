@@ -390,6 +390,63 @@ test('an app that goes on giving the keyboard to a frame inside it is stopped so
   expect((await keys(page, 'dashboard')).length).toBeGreaterThan(33)
 })
 
+/** An app with a page of its own inside it, which knows nothing of the app, and with something before and after that page, or not. */
+const withPage = (name: string, { around }: { around: boolean }): TestApp => ({
+  name,
+  note: true,
+  source: `import { React } from '@hundredfold/app'
+addEventListener('keydown', (event) => top.postMessage({ says: '${name} heard ' + event.key }, '*'), true)
+const own = (name) => ${around} && React.createElement('input', { 'aria-label': name })
+export default () => React.createElement('div', null, React.createElement('p', null, 'Some words'), own('Before'),
+  React.createElement('iframe', { title: 'Inside', srcDoc: '<body style="overflow: hidden"><input aria-label="First"><input aria-label="Second">', style: { display: 'block', height: 50 } }), own('After'))`,
+})
+
+/** Presses in the app, and then in the page inside it, and types there. */
+async function useInside(page: Page, name: string, label: string): Promise<void> {
+  await appPage(page, name).getByText('Some words').click()
+  const inside = appPage(page, name).frameLocator('iframe').getByLabel(label)
+  await inside.click()
+  await page.waitForTimeout(150)
+  await page.keyboard.type('a')
+  await expect(inside).toHaveValue('a')
+  // Longer than any press counts.
+  await page.waitForTimeout(1100)
+}
+
+for (const [key, from, to] of [['Tab', 'Second', 'After'], ['Shift+Tab', 'First', 'Before']] as const) {
+  test(`${key} leads out of a page inside an app, and Escape then out of the app`, async ({ page }) => {
+    await openFramePage(page, [withPage('one', { around: true })])
+    await useInside(page, 'one', from)
+    await page.keyboard.press(key)
+    // Long enough for the keyboard to be given back, if it were going to be.
+    await page.waitForTimeout(400)
+    await page.keyboard.type('b')
+    await expect(appPage(page, 'one').getByLabel(to)).toHaveValue('b')
+    if (test.info().project.metadata.inBrowser !== true) return
+    await page.keyboard.press('Escape')
+    await expect.poll(() => times(page, 'one left')).toBe(1)
+    await page.keyboard.type('c')
+    await typed(page, 'dashboard', 'c')
+    expect((await said(page)).filter((what) => what.includes('stopped'))).toEqual([])
+  })
+
+  test(`${key} leads out of a page that is all there is in an app, and on to another app`, async ({ page }) => {
+    await openFramePage(page, [app('two'), withPage('one', { around: false }), app('three')])
+    await useInside(page, 'one', from)
+    await page.keyboard.press(key)
+    await page.waitForTimeout(400)
+    await page.keyboard.type('b')
+    // At the app's edge. Firefox stops first at what scrolls in the app, going back.
+    expect((await keys(page, 'dashboard')) + (await keys(page, 'one'))).toBe('b')
+    await page.keyboard.press(key)
+    await page.waitForTimeout(400)
+    await page.keyboard.type('c')
+    await expect.poll(() => keys(page, key === 'Tab' ? 'three' : 'two')).toBe('c')
+    await expect(appPage(page, 'one').frameLocator('iframe').getByLabel(from)).toHaveValue('a')
+    expect((await said(page)).filter((what) => what.includes('stopped'))).toEqual([])
+  })
+}
+
 test.describe('Escape, in a note', () => {
   test.beforeEach(() => test.skip(test.info().project.metadata.inBrowser !== true, 'as for an installed app, whose notes come later'))
 

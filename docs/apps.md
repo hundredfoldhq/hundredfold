@@ -186,7 +186,7 @@ itself or another app's page. So a few things a page can do in the browser, it c
   that matters: it also follows you to other devices.
 - Draw a menu or dialog outside its own frame.
 - Give the keyboard straight to a frame inside its page, such as an embedded editor: press in the app first, then in that frame.
-  It then keeps the keyboard until you press somewhere else.
+  It then keeps the keyboard until you press somewhere else, or leave it with Tab.
 - Save a file to your computer or phone, or open a `mailto:` or `tel:` link. The app says so instead.
 - Show a file from its `assets/` folder any other way than as an element's `src` or `poster`: not from a stylesheet, as a font
   or with `new Audio()`.

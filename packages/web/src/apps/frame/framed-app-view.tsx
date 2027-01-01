@@ -89,7 +89,7 @@ function Frame({ appId, part, path, name, source, guest }: FrameProps & { source
           {STOPPED[stopped].text}
         </Notice>
       )}
-      <div ref={container} className="flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped !== null} />
+      <div ref={container} className="relative flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped !== null} />
     </>
   )
 }
