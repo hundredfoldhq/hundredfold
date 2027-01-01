@@ -36,19 +36,19 @@ export interface TitleProps {
 /** A key that belongs to a word still being composed is the input method's. */
 const composing = (event: KeyboardEvent): boolean => event.nativeEvent.isComposing || event.keyCode === 229
 const isHistory = (event: KeyboardEvent): boolean => (event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)
+/** The keys the title answers. It keeps them: the editor listens further out, and Enter hands it the focus mid-press. */
+const ours = (event: KeyboardEvent): boolean => event.key === "Enter" || isHistory(event)
 
 export function NoteTitle({ value, onChange, onUndo, onRedo, onDone }: TitleProps) {
+  // The history is the note's, not the field's.
+  const history = (event: KeyboardEvent) => (event.shiftKey || event.key.toLowerCase() === "y" ? onRedo : onUndo)?.()
   const keys = (event: KeyboardEvent) => {
+    if (!ours(event)) return
+    event.stopPropagation()
     if (composing(event)) return
-    if (event.key === "Enter") {
-      event.preventDefault()
-      onDone?.()
-    } else if (isHistory(event)) {
-      // The history is the note's, not the field's.
-      event.preventDefault()
-      if (event.shiftKey || event.key.toLowerCase() === "y") onRedo?.()
-      else onUndo?.()
-    }
+    event.preventDefault()
+    if (event.key === "Enter") onDone?.()
+    else history(event)
   }
   return (
     // The hidden copy of the words gives the field its height, whether or not it is on the page yet.
