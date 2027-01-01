@@ -15,7 +15,7 @@ import { KNOWLEDGE_SEARCH_LIMIT, KNOWLEDGE_SNIPPET_CHAR_CAP } from "../store.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { chatAccess, chatActsFor, reachableNotes, UNNAMED_AGENT } from "./access.js"
-import { addsTooMuch, isLong, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH } from "./agent-limits.js"
+import { addsTooMuch, isLong, TOO_LARGE, TOO_LONG, TOO_LONG_TO_CHANGE, TOO_MUCH } from "./agent-limits.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
 import {
@@ -82,7 +82,7 @@ async function holding<T>(at: AgentNotes, noteId: string, work: (note: LiveNote)
 const missing = (res: ServerResponse, path: string): void => json(res, { error: `no such note: ${path}` }, 404)
 
 const REFUSED: Partial<Record<Refusal, [number, string]>> = {
-  large: [413, "This would make the note larger than a note may be"],
+  large: [413, TOO_LARGE],
   spent: [429, "Too much has been asked of this note in the last minute. Try again shortly."],
   worn: [409, "This note can take no more writers"],
   closed: [422, "This note cannot be opened just now"],
@@ -365,9 +365,8 @@ function toSave(res: ServerResponse, at: AgentNotes, asked: AgentUpdate): Save |
 const making = new Map<string, Promise<AgentWrote | Refusal>>()
 
 function saved(res: ServerResponse, at: AgentNotes, { noteId, read: was, body }: Save, wrote: AgentWrote | Refusal, sent: string): void {
-  // A save that ran out of time leaves the note as busy as anything else does, and would run out again: a long note's is
-  // taken for that.
-  if (wrote === "busy" && isLong(was.markdown)) return json(res, { error: body === undefined ? TOO_LONG : TOO_LONG_TO_CHANGE }, 413)
+  // Refused as too large, a long note takes no smaller change of its text either.
+  if (wrote === "large" && isLong(was.markdown)) return json(res, { error: body === undefined ? TOO_LONG : TOO_LONG_TO_CHANGE }, 413)
   if (typeof wrote === "string") return notSaved(res, at, noteId, wrote)
   if ("line" in wrote) return json(res, { error: wrote.line }, 400)
   if ("renamed" in wrote) return json(res, { error: RENAMED }, 409)
