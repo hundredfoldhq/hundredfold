@@ -588,8 +588,9 @@ would open, and has Start. The gateway keeps the press for that person, note, ap
 - *On the page* a press in the app goes to the app, straight after typing in the note too. Its bar, and the handle the
   editor has for every block, are the note's.
 - *The keyboard stays in the note's words* until the reader presses in an app or goes in with Enter, wherever the pointer
-  rests. A focus an app takes is handed back at once, to the words or to the other app that had it, and one that goes on
-  taking it is stopped. This is the rule of the installed apps' frames (`docs/internals/app-frames.md`, "Who has the
+  rests. A Tab the editor uses, to indent a line or go to the next cell, is the note's and never counts. One it leaves to
+  the browser goes into an app as into any control. A focus an app takes is handed back at once, to the words or to the
+  other app that had it, and one that goes on taking it is stopped. This is the rule of the installed apps' frames (`docs/internals/app-frames.md`, "Who has the
   keyboard"), and a note uses the same code.
 - *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card.
   While it is in use it stands in front of everything on the canvas. If somebody else, or an agent, moves, resizes or changes

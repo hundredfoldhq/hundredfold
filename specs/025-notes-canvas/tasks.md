@@ -261,7 +261,8 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       - a web link opens a new tab, and the note is still there;
       - a page that comes to stand where the app's was is given nothing, whatever it says of itself;
       - what is typed in the note arrives in the note, as an app beside it starts and later, with the pointer over the
-        app; one press gives the app the keyboard;
+        app; one press on the page gives the app the keyboard;
+      - a line is indented with Tab, the app takes the keyboard at that moment, and what is typed next is in the note;
       - Escape twice comes out of an app that stops every key;
       - the page is always served with its policy, however its address is written, and its script runs nothing in a page that has an origin, each tested
         without the other; the policy is right behind a proxy with `https`, and one that changes the `Host`;
@@ -275,14 +276,14 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       with the text, in its `markdown` read (`G/notes/human/helper-works.ts`). Tests: saved back unchanged,
       nothing changes; a move keeps the block and its size; a removal, a move and a new size are undone exactly; random
       rounds with apps among the blocks; a canvas line changed to another app keeps its name, place, size and arrows; an
-      appended `app` line with a name already there refuses the save; a block with no path or part is read as P12 says; one whose
-      app, path or part is not plain is in neither the text nor the sizes, and is still in the note after a save.
+      appended `app` line with a name already there refuses the save; a block with no path or part is read as P12 says;
+      one whose app, path or part is not plain is in neither the text nor the sizes, and is still in the note after a save.
 - [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
       canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where
       it was in the app. After T031, T040 and T043. No patch to the editor. An app on the page is stored
       with `xywh` `[0,0,0,0]`, one put in from the sidebar or the menu and one dragged back from the canvas alike. Test: one
-      whose place in the page is lost is put back on the page by the gateway's repair. A pasted block whose app, path, part or size
-      is not plain is left out before it is in the document. A resize is one step to undo and is sent as one action: it
+      whose place in the page is lost is put back on the page by the gateway's repair. A pasted block whose app, path,
+      part or size is not plain is left out before it is in the document. A resize is one step to undo and is sent as one action: it
       has to be written in a transaction of the editor's store, or the history never hears of it. What is copied as text
       is its Markdown. A test each: on the canvas the first press selects and the second uses; in use it is in front of
       everything; its use ends when somebody else moves it, resizes it, opens it elsewhere or covers it, with a card and
