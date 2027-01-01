@@ -123,6 +123,9 @@ describe("remote live-database refusal", () => {
     (script: string) => `env -S "bash -c '${script}'"`,
     (script: string) => `runuser app -c '${script}'`,
     (script: string) => `runuser -l app -c '${script}'`,
+    (script: string) => `runuser -u app -- bash -c '${script}'`,
+    (script: string) => `runuser --user=app bash -c '${script}'`,
+    (script: string) => `runuser -u app -- bash <<< '${script}'`,
     (script: string) => `bash <<< '${script}'`,
     (script: string) => `sh -e <<<'${script}'`,
     (script: string) => `bash -s -- x <<< '${script}'`,
@@ -137,11 +140,16 @@ describe("remote live-database refusal", () => {
     `runuser app -c 'ssh gateway "cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db"'`,
     `bash <<< 'ssh gateway "cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db"'`,
     `bash <<< 'cd /tmp && sqlite3 registry.db'`,
+    `runuser -u app -- bash -c 'ssh gateway "cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db"'`,
     // The here-string is the input of a script named otherwise, not a script.
     `bash run.sh <<< 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
     `bash -c 'cat' <<< 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
   ])("allows %s", (command) => {
     expect(actionOf(command)).toBe("allow");
+  });
+
+  it("still takes `runuser` for the command that names the registry", () => {
+    expect(actionOf(`cd ${MOUNT}/sessions && runuser -u app -- grep x registry.db`)).toBe("block");
   });
 
   it("judges very many scripts handed over without stalling", () => {

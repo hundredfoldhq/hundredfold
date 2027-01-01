@@ -10,9 +10,17 @@ const ALWAYS_TRUE = /^-(?:true|print|print0|ls|depth|d|xdev|mount|follow|noleaf|
 /** What a `-delete` amounts to, as a command line on what is found. */
 export const DELETES: string[] = ["rm", "-r", "{}"];
 
+/** A `-name` or `-path` test of a `find`. */
+export interface NameTest {
+  is: "name";
+  pattern: string;
+  wholePath: boolean;
+  ignoreCase: boolean;
+}
+
 /** One primary of a `find` expression. An `unknown` one may hold or not: it is not read here. */
 type FindPrimary =
-  | { is: "name"; pattern: string; wholePath: boolean; ignoreCase: boolean }
+  | NameTest
   | { is: "type"; types: readonly string[] }
   | { is: "run"; words: string[]; batched: boolean }
   | { is: "delete" | "prune" | "true" | "false" | "unknown" }
@@ -34,8 +42,8 @@ export interface FindCommand {
   /** Whether a directory's contents come before it (`-depth`, `-delete`), so that a `-prune` leaves nothing out. */
   depthFirst: boolean;
   deletes: boolean;
-  /** Whether any test is of a name or a path. */
-  namesTested: boolean;
+  /** Every test of a name or a path, wherever it stands in the expression. */
+  nameTests: NameTest[];
   /** The command lines it runs on what it finds, the words as written. */
   runs: string[][];
 }
@@ -56,7 +64,7 @@ const emptyList = (): FindList => [[[]]];
 export function readFind(args: readonly string[]): FindCommand {
   const plain = args.map(unquote);
   const expression = emptyList();
-  const find: FindCommand = { starts: [], expression, minDepth: 0, maxDepth: Infinity, depthFirst: false, deletes: false, namesTested: false, runs: [] };
+  const find: FindCommand = { starts: [], expression, minDepth: 0, maxDepth: Infinity, depthFirst: false, deletes: false, nameTests: [], runs: [] };
   const reader: Reader = { find, args, plain, list: expression, around: [], negated: false };
   for (let i = readStarts(find, plain); i < plain.length;) i = readWord(reader, i);
   return find;
@@ -124,8 +132,9 @@ function readPrimary(reader: Reader, at: number): number {
   if (EXEC_ACTION.test(word)) return readRun(reader, at + 1);
   const name = NAME_TEST.exec(word);
   if (name) {
-    find.namesTested = true;
-    addTerm(reader, { is: "name", pattern: value, wholePath: name[2] !== "name", ignoreCase: name[1] === "i" });
+    const test: NameTest = { is: "name", pattern: value, wholePath: name[2] !== "name", ignoreCase: name[1] === "i" };
+    find.nameTests.push(test);
+    addTerm(reader, test);
   } else if (word === "-type") addTerm(reader, { is: "type", types: value.split(",") });
   else if (word === "-maxdepth") find.maxDepth = Number(value);
   else if (word === "-mindepth") find.minDepth = Number(value);
@@ -238,12 +247,17 @@ function plainOutcomes(primary: Exclude<FindPrimary, { is: "run" | "group" }>, t
   }
 }
 
-function nameOutcomes(test: Extract<FindPrimary, { is: "name" }>, { path, matches }: Trial): number[] {
+function nameOutcomes(test: NameTest, { path, matches }: Pick<Trial, "path" | "matches">): number[] {
   const name = test.wholePath ? path : path.replace(/^.*\//, "");
   // `*` matches a `/` in these patterns, so it is made an ordinary character.
   const [pattern, text] = [test.pattern, name].map((part) => part.replaceAll("/", "\u0001"));
   const holds = test.ignoreCase ? matches(pattern!.toLowerCase(), text!.toLowerCase()) : matches(pattern!, text!);
   return holds === undefined ? [HOLDS, 0] : [holds ? HOLDS : 0];
+}
+
+/** Whether any name or path test of `find` may hold of what it would print as `path`. */
+export function mayBeNamed(find: FindCommand, path: string, matches: Trial["matches"]): boolean {
+  return find.nameTests.some((test) => nameOutcomes(test, { path, matches }).includes(HOLDS));
 }
 
 /**

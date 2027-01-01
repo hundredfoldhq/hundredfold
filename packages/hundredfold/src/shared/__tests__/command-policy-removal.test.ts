@@ -192,6 +192,10 @@ describe("destructive removal", () => {
     "sudo sh -c 'rm -rf \"$1\"' _ /etc",
     "runuser app -c 'rm -rf /'",
     "find ~ -exec sh -c 'rm -rf \"${0%/}\"' {} \\;",
+    `sh -c "# don't\nrm -rf \\"\\$0\\"; true" /`,
+    "runuser -u app -- rm -rf /",
+    "runuser --user=app sh -c 'rm -rf /'",
+    "sudo runuser -u app -- find ~ -delete",
   ])("refuses %j, which hands a shell what is removed", (command) => {
     expect(evaluateCommandPolicy(command).action).toBe("block");
   });
@@ -205,6 +209,8 @@ describe("destructive removal", () => {
     "sh -c \"echo 'rm -rf \\$0'\" /",
     "sh -c 'rm -rf \"$$0\"' /",
     "sh -c 'rm -rf \"${1:+/tmp/x}\"' _ /",
+    "runuser -u app -- grep -c \"rm -rf /\" /tmp/log",
+    "runuser -u app -- rm -rf /tmp/x",
   ])("allows %j, which removes nothing protected", (command) => {
     expect(evaluateCommandPolicy(command)).toEqual({ action: "allow" });
   });
@@ -222,8 +228,11 @@ describe("destructive removal", () => {
     "find / -path '/var/*' -exec rm -rf {} +",
     "find /* -name ssh -exec rm -rf {} +",
     `find ${Array.from({ length: 8 }, (_, i) => `/usr/d${i}`).join(" ")} /etc -path '/etc*' -exec rm -rf {} +`,
-    // Too many places to start from for the tests to be read.
-    `find ${Array.from({ length: 100 }, (_, i) => `/d*${i}`).join(" ")} -name x -exec rm -rf {} +`,
+    // A wildcard in the start stands for the place itself.
+    "find /* -name etc -exec rm -rf {} +",
+    "find /usr/* -maxdepth 0 -name lib -exec rm -rf {} +",
+    // A start too long to expand: the tests are not read.
+    `find /{usr,${"a,".repeat(30_000)}b} -name zzz -delete`,
   ])("refuses %j, which picks a protected place", (command) => {
     expect(evaluateCommandPolicy(command).action).toBe("block");
   });
@@ -238,6 +247,18 @@ describe("destructive removal", () => {
     "find / -maxdepth 1 -mindepth 2 -name etc -exec rm -rf {} +",
     `find ${Array.from({ length: 12 }, (_, i) => `/usr/d${i}`).join(" ")} -name '*.pyc' -exec rm -rf {} +`,
   ])("allows %j, which picks nothing protected", (command) => {
+    expect(evaluateCommandPolicy(command)).toEqual({ action: "allow" });
+  });
+
+  // Looking for what a test could pick takes nothing from the work there is for what is below the starts.
+  const numbered = (count: number, line: (i: number) => string) => Array.from({ length: count }, (_, i) => line(i)).join("\n");
+  it.each([
+    ["17 finds that delete by extension", numbered(17, (i) => `find / -xdev -type f -name '*.e${i}' -delete`)],
+    ["one find with 69 names", `find / -xdev \\( ${Array.from({ length: 69 }, (_, i) => `-name '*.e${i}'`).join(" -o ")} \\) -delete`],
+    ["200 finds from /", numbered(200, (i) => `find / -name x${i} -exec rm -rf {} +`)],
+    ["250 finds from /var and /opt", numbered(250, (i) => `find /var /opt -name '*.log${i}' -delete`)],
+    ["many finds, then one from a home", `${numbered(40, (i) => `find / -name x${i} -delete`)}\nfind ~ -name '*.pyc' -delete`],
+  ])("allows %s", (_name, command) => {
     expect(evaluateCommandPolicy(command)).toEqual({ action: "allow" });
   });
 
@@ -262,6 +283,7 @@ describe("destructive removal", () => {
     ["very many -delete words", "block", `find ~ -name x ${"-delete ".repeat(50_000)}`],
     ["very many finds that delete", "allow", finds(2_000, () => "find ~ -name x -delete")],
     ["very many finds that may pick a protected place", "block", finds(2_000, (i) => `find / -name x${i} -exec rm -rf {} +`)],
+    ["very long brace starts", "block", `find /{usr,${"a,".repeat(60_000)}b} -name zzz -delete`],
     ["very many patterns for starts", "allow", `find ${Array.from({ length: 5_000 }, (_, i) => `/u*${i}`).join(" ")} -name x -exec rm {} +`],
     ["many starts and many different actions", "block", `find ${Array.from({ length: 2_000 }, (_, i) => `/usr/d${i}`).join(" ")} ${Array.from({ length: 2_000 }, (_, i) => `-name x -exec rm -v${i} {} \\;`).join(" ")}`],
     ["very many shell parameters", "allow", `sh -c '${'"$@" '.repeat(100_000)}' ${"a ".repeat(100_000)}`],
