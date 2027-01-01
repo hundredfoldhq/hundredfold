@@ -1,5 +1,5 @@
 /**
- * What recording one transaction, or taking one change back, may take. It is counted in steps of work and not in time,
+ * What recording one transaction may take. It is counted in steps of work and not in time,
  * so that the same change gives the same answer on every machine, and spent inside the loops that grow faster than a
  * change does, so that one past it is given up early, with little made of it.
  */

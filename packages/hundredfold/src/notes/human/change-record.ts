@@ -345,7 +345,7 @@ export interface Limits {
   size: number
 }
 
-export const LIMITS: Limits = { work: 120_000, size: 250_000 }
+export const LIMITS: Limits = { work: 150_000, size: 250_000 }
 export const UNLIMITED: Limits = { work: Infinity, size: Infinity }
 
 const emptyRecord = (): ChangeRecord =>
