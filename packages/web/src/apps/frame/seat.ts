@@ -36,8 +36,9 @@ function pageIn(owner: Document, title: string): HTMLIFrameElement {
   return frame
 }
 
-const holderPage = (origin: string) => `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; frame-src ${origin}${FRAME_PAGE}">
+/** `page` is the full address of the one page it may show. */
+const holderPage = (page: string) => `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; frame-src ${page}">
 <style>html,body{height:100%;margin:0;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>
 </head><body></body></html>`
 
@@ -55,7 +56,7 @@ function holderSeat(title: string, { seated, loaded }: SeatEvents): Seat {
     const root = element.contentDocument?.documentElement
     if (root) root.style.colorScheme = getComputedStyle(element).colorScheme
   }
-  element.srcdoc = holderPage(window.location.origin)
+  element.srcdoc = holderPage(new URL(FRAME_PAGE, document.baseURI).href)
   element.addEventListener('load', () => {
     const inside = element.contentDocument
     if (!inside?.body || inside.URL !== 'about:srcdoc' || page?.ownerDocument === inside) return

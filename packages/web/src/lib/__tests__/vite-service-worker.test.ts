@@ -5,7 +5,7 @@ import viteConfig from '../../../vite.config'
 /** What the built service worker is told to do with a request, read from the options the PWA plugin is given. */
 
 interface Rule {
-  urlPattern: (context: { request: { mode: string }; url: URL }) => boolean
+  urlPattern: (context: { request: { mode: string; destination: string }; url: URL }) => boolean
   handler: string
 }
 
@@ -18,9 +18,9 @@ vi.mock('vite-plugin-pwa', () => ({
   },
 }))
 
-function handlersFor(path: string, mode = 'navigate'): string[] {
+function handlersFor(path: string, destination = 'document'): string[] {
   if (typeof viteConfig === 'function') void viteConfig({ command: 'build', mode: 'production' })
-  const request = { request: { mode }, url: new URL(path, 'http://dashboard.test') }
+  const request = { request: { mode: 'navigate', destination }, url: new URL(path, 'http://dashboard.test') }
   return (pwa.rules as Rule[]).filter((rule) => rule.urlPattern(request)).map((rule) => rule.handler)
 }
 
@@ -33,5 +33,12 @@ describe('the service worker', () => {
   it('still keeps the dashboard for its own pages, the Hooks page among them', () => {
     for (const path of ['/', '/todos', '/hooks']) expect(handlersFor(path)).toEqual(['NetworkFirst'])
     expect(handlersFor('/api/apps')).toEqual(['NetworkOnly'])
+  })
+
+  // The page a custom app runs in comes with a policy of its own, and must not be kept as the dashboard, nor the dashboard shown for it.
+  it('leaves what a frame shows alone, and the page of an app’s frame wherever it is opened', () => {
+    expect(handlersFor('/app-frame.html', 'iframe')).toEqual([])
+    expect(handlersFor('/app-frame.html')).toEqual([])
+    expect(handlersFor('/todos', 'iframe')).toEqual([])
   })
 })

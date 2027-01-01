@@ -158,7 +158,7 @@ for (const where of ['the dashboard', 'the app']) {
   test(`the first press counts after something was dragged and dropped in ${where}`, async ({ page }) => {
     await openFramePage(page, [app('one', { more: DRAGGED })])
     await page.evaluate(DRAGGED)
-    const within = where === 'the app' ? frame(page, 'one') : page
+    const within = where === 'the app' ? appPage(page, 'one') : page
     await message(page).click()
     await page.keyboard.type('m')
     await within.getByText('Drag this').dragTo(within.getByText('Drop it here'))
@@ -315,7 +315,7 @@ test('a frame inside an app has the keyboard from the app, and presses in it do 
 
 test('a frame inside an app keeps the keyboard it has from a press in the app, until a press elsewhere', async ({ page, browserName }) => {
   await openFramePage(page, [app('one', { whole: true }), app('two')])
-  const inner = frame(page, 'one').frameLocator('iframe').getByLabel('Inner')
+  const inner = appPage(page, 'one').frameLocator('iframe').getByLabel('Inner')
   await message(page).click()
   await page.keyboard.type('m')
   await field(page, 'one').click()
