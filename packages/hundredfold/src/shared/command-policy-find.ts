@@ -7,6 +7,9 @@ const START_OF_EXPRESSION = /^(?:-.|[(!]$)/;
 /** Words that are always true and change nothing about which files are reached. */
 const ALWAYS_TRUE = /^-(?:true|print|print0|ls|depth|d|xdev|mount|follow|noleaf|daystart)$/;
 
+/** What a `-delete` amounts to, as a command line on what is found. */
+export const DELETES: string[] = ["rm", "-r", "{}"];
+
 /** One primary of a `find` expression. An `unknown` one may hold or not: it is not read here. */
 type FindPrimary =
   | { is: "name"; pattern: string; wholePath: boolean; ignoreCase: boolean }
@@ -31,6 +34,8 @@ export interface FindCommand {
   /** Whether a directory's contents come before it (`-depth`, `-delete`), so that a `-prune` leaves nothing out. */
   depthFirst: boolean;
   deletes: boolean;
+  /** Whether any test is of a name or a path. */
+  namesTested: boolean;
   /** The command lines it runs on what it finds, the words as written. */
   runs: string[][];
 }
@@ -51,7 +56,7 @@ const emptyList = (): FindList => [[[]]];
 export function readFind(args: readonly string[]): FindCommand {
   const plain = args.map(unquote);
   const expression = emptyList();
-  const find: FindCommand = { starts: [], expression, minDepth: 0, maxDepth: Infinity, depthFirst: false, deletes: false, runs: [] };
+  const find: FindCommand = { starts: [], expression, minDepth: 0, maxDepth: Infinity, depthFirst: false, deletes: false, namesTested: false, runs: [] };
   const reader: Reader = { find, args, plain, list: expression, around: [], negated: false };
   for (let i = readStarts(find, plain); i < plain.length;) i = readWord(reader, i);
   return find;
@@ -118,8 +123,10 @@ function readPrimary(reader: Reader, at: number): number {
   const value = plain[at + 1] ?? "";
   if (EXEC_ACTION.test(word)) return readRun(reader, at + 1);
   const name = NAME_TEST.exec(word);
-  if (name) addTerm(reader, { is: "name", pattern: value, wholePath: name[2] !== "name", ignoreCase: name[1] === "i" });
-  else if (word === "-type") addTerm(reader, { is: "type", types: value.split(",") });
+  if (name) {
+    find.namesTested = true;
+    addTerm(reader, { is: "name", pattern: value, wholePath: name[2] !== "name", ignoreCase: name[1] === "i" });
+  } else if (word === "-type") addTerm(reader, { is: "type", types: value.split(",") });
   else if (word === "-maxdepth") find.maxDepth = Number(value);
   else if (word === "-mindepth") find.minDepth = Number(value);
   else {
@@ -173,7 +180,7 @@ interface Trial {
   directory: boolean;
   /** Whether the pattern holds of the name, or undefined where that cannot be told. */
   matches: (pattern: string, name: string) => boolean | undefined;
-  opens: (run: readonly string[]) => boolean;
+  opens: (run: readonly string[], path: string) => boolean;
 }
 
 /** The outcomes of `first` followed by `next`, which is reached only from those `goesOn` holds for. */
@@ -207,7 +214,7 @@ function termOutcomes({ negated, primary }: FindTerm, trial: Trial): Outcomes {
 function primaryOutcomes(primary: FindPrimary, trial: Trial): Outcomes {
   if (primary.is === "group") return listOutcomes(primary.list, trial);
   if (primary.is !== "run") return new Set(plainOutcomes(primary, trial));
-  const opened = trial.opens(primary.words) ? OPENS : 0;
+  const opened = trial.opens(primary.words, trial.path) ? OPENS : 0;
   return new Set(primary.batched ? [opened | HOLDS] : [opened | HOLDS, opened]);
 }
 
@@ -219,6 +226,8 @@ function plainOutcomes(primary: Exclude<FindPrimary, { is: "run" | "group" }>, t
     case "type":
       return [primary.types.includes(trial.directory ? "d" : "f") ? HOLDS : 0];
     case "delete":
+      // Told of the action reached; it opens what it deletes whatever the answer.
+      trial.opens(DELETES, trial.path);
       return [OPENS | HOLDS, OPENS];
     case "prune":
       return [PRUNES | HOLDS];
@@ -254,9 +263,23 @@ export function findOpens(find: FindCommand, printed: string, depth: number, tri
   return outcomes(printed, trialOf.directory ?? false).some((outcome) => outcome & OPENS);
 }
 
-/** The command lines `find` can reach for what it would print as `printed` (see {@link findOpens}). */
-export function runsReached(find: FindCommand, printed: string, depth: number, directory: boolean, matches: Trial["matches"]): string[][] {
+/** A file as `find` would print it, `depth` levels below where it starts. */
+export interface PrintedFile {
+  printed: string;
+  depth: number;
+  directory: boolean;
+}
+
+/**
+ * The command lines `find` can reach for a file (see {@link findOpens}), a `-delete` among them as {@link DELETES}.
+ * With `itself`, not those reached only for a directory on the way.
+ */
+export function runsReached(find: FindCommand, { printed, depth, directory }: PrintedFile, matches: Trial["matches"], itself = false): string[][] {
   const reached = new Set<string[]>();
-  findOpens(find, printed, depth, { matches, directory, opens: (run) => (reached.add(run as string[]), false) });
+  const opens = (run: readonly string[], path: string): boolean => {
+    if (!itself || path === printed) reached.add(run as string[]);
+    return false;
+  };
+  findOpens(find, printed, depth, { matches, directory, opens });
   return [...reached];
 }

@@ -116,6 +116,48 @@ describe("remote live-database refusal", () => {
     expect(actionOf(command)).toBe("block");
   });
 
+  // Other ways a command hands a script to a shell.
+  it.each([
+    (script: string) => `flock /tmp/l -c '${script}'`,
+    (script: string) => `flock -w 5 /tmp/l --command '${script}'`,
+    (script: string) => `env -S "bash -c '${script}'"`,
+    (script: string) => `runuser app -c '${script}'`,
+    (script: string) => `runuser -l app -c '${script}'`,
+    (script: string) => `bash <<< '${script}'`,
+    (script: string) => `sh -e <<<'${script}'`,
+    (script: string) => `bash -s -- x <<< '${script}'`,
+    (script: string) => `find . -exec flock /tmp/l -c '${script}' \\;`,
+  ])("refuses a relative open handed over like %s", (carried) => {
+    expect(actionOf(carried(`cd ${MOUNT}/sessions && sqlite3 registry.db`))).toBe("block");
+  });
+
+  it.each([
+    `flock /tmp/l -c 'ssh gateway "cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db .tables"'`,
+    `env -S "ssh gateway 'cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db'"`,
+    `runuser app -c 'ssh gateway "cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db"'`,
+    `bash <<< 'ssh gateway "cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db"'`,
+    `bash <<< 'cd /tmp && sqlite3 registry.db'`,
+    // The here-string is the input of a script named otherwise, not a script.
+    `bash run.sh <<< 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
+    `bash -c 'cat' <<< 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
+  ])("allows %s", (command) => {
+    expect(actionOf(command)).toBe("allow");
+  });
+
+  it("judges very many scripts handed over without stalling", () => {
+    const many = (script: (i: number) => string) => Array.from({ length: 1_000 }, (_, i) => script(i)).join("; ");
+    for (const command of [
+      many((i) => `flock /tmp/l -c 'echo ${i}'`),
+      many((i) => `env -S "bash -c 'echo ${i}'"`),
+      many((i) => `runuser app -c 'echo ${i}'`),
+      `bash ${"<<< 'echo a' ".repeat(5_000)}`,
+    ]) {
+      const started = performance.now();
+      expect(actionOf(command)).toBe("allow");
+      expect(performance.now() - started).toBeLessThan(5_000);
+    }
+  }, 30_000);
+
   // What these run is not followed; they are refused by reading the quotes loosely.
   it.each([
     `bash -c 'su app -c $'\\''(cd ${MOUNT}/sessions; sqlite3 registry.db)'\\'''`,
