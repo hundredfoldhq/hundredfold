@@ -661,9 +661,10 @@ describe("a save that meets something else", () => {
     const inside = new Promise<void>((resolve) => { entered = resolve })
     const held = new Promise<void>((resolve) => { fail = resolve })
     // The first save is taken into the note and held there, and then comes to nothing.
+    let writes = 0
     w.h.context.humanNotes = {
       ...real, open: (noteId: string) => Object.assign(real.open(noteId), {
-        write: async () => { entered(); await held; return { refused: "busy" as const } },
+        write: async () => { writes += 1; entered(); await held; return { refused: "busy" as const } },
       }),
     }
     try {
@@ -674,6 +675,8 @@ describe("a save that meets something else", () => {
       fail()
       expect((await first).refused).toContain("HTTP 503")
       expect((await again).refused).toContain("HTTP 503")
+      // The one sent again made no attempt of its own.
+      expect(writes).toBe(1)
     } finally {
       w.h.context.humanNotes = real
     }
