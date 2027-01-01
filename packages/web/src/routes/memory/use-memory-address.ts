@@ -2,14 +2,16 @@
  * so that a link, a reload and the back button all mean what they say. */
 import { useCallback, useMemo, useRef } from "react"
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
+import type { SuggestionKind } from "@/lib/memory-api"
 import { readFilters, writeFilters, type MemoryFilters } from "./filters"
 import { ACTION_WORD } from "./history"
+import { SUGGESTION_KINDS } from "./review-counts"
 
 const ADD = "add"
 const ENTRY = "entry"
 const TAB = "tab"
 
-export const MEMORY_TABS = ["entries", "pinned", "archive", "activity"] as const
+export const MEMORY_TABS = ["entries", "pinned", "review", "archive", "activity"] as const
 export type MemoryTab = (typeof MEMORY_TABS)[number]
 
 export interface ActivityFilters {
@@ -32,6 +34,9 @@ function withParams(current: URLSearchParams, set: Record<string, string | null>
   }
   return next
 }
+
+const SUGGESTION = "suggestion"
+const readSuggestionKind = (params: URLSearchParams): SuggestionKind | null => SUGGESTION_KINDS.find((kind) => kind === params.get(SUGGESTION)) ?? null
 
 const readTab = (params: URLSearchParams): MemoryTab => MEMORY_TABS.find((tab) => tab === params.get(TAB)) ?? "entries"
 
@@ -110,11 +115,13 @@ export function useMemoryAddress(phone: boolean) {
   const adding = params.get(ADD) === "1"
   const entry = adding ? null : params.get(ENTRY) || null
   const activity = readActivity(params)
+  const suggestion = readSuggestionKind(params)
+  const setSuggestion = useCallback((kind: SuggestionKind | null) => change((current) => withParams(current, { [SUGGESTION]: kind })), [change])
   const setFilters = useCallback((next: MemoryFilters) => change((current) => writeFilters(next, current)), [change])
   /** Changes some of the filters and keeps whatever else has just been asked for. */
   const patchFilters = useCallback((patch: Partial<MemoryFilters>) => change((current) => writeFilters({ ...readFilters(current), ...patch }, current)), [change])
   const patchActivity = useCallback((patch: Partial<ActivityFilters>) => change((current) => withParams(current, patch)), [change])
   /** Another section, with nothing left open from this one. */
   const setTab = useCallback((next: MemoryTab) => change((current) => withParams(current, { tab: next === "entries" ? null : next, add: null, entry: null })), [change])
-  return { filters, setFilters, patchFilters, tab, setTab, activity, patchActivity, adding, entry, ...useViews(phone, address) }
+  return { filters, setFilters, patchFilters, tab, setTab, activity, patchActivity, suggestion, setSuggestion, adding, entry, ...useViews(phone, address) }
 }

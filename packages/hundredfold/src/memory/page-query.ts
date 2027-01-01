@@ -59,7 +59,7 @@ export function pageLimit(params: URLSearchParams): number {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A time, or a day. A day `to` takes all of it, so the bound above is always exclusive. */
-function bound(params: URLSearchParams, name: "from" | "to"): string | undefined {
+export function bound(params: URLSearchParams, name: "from" | "to"): string | undefined {
   const given = text(params, name);
   if (given === undefined) return undefined;
   const past = name === "to" ? (DAY.test(given) ? 86_400_000 : 1) : 0;

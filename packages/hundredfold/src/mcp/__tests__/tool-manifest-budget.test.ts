@@ -405,9 +405,10 @@ const ATTESTED = {
 // one enum value. Which run is `args.runId`, which the schema does not list, so it costs nothing.
 const WITH_CALENDAR = { rpc: 4730, pi: 5147, openai: 4881 } as const;
 
-// `memory` costs 135 on Pi, 129 on JSON-RPC and 132 on OpenAI, alone or beside the calendar (specs/017-memory-stores).
-const WITH_MEMORY = { rpc: 4677, pi: 5094, openai: 4828 } as const;
-const WITH_BOTH = { rpc: 4859, pi: 5282, openai: 5013 } as const;
+// `memory` costs 149 on Pi, 143 on JSON-RPC and 146 on OpenAI, alone or beside the calendar (specs/017-memory-stores).
+// 14 of each are `pin` and `unpin`, and the sentence that says what a pin does.
+const WITH_MEMORY = { rpc: 4691, pi: 5108, openai: 4842 } as const;
+const WITH_BOTH = { rpc: 4873, pi: 5296, openai: 5027 } as const;
 
 async function measured(tools: ManifestTools): Promise<Record<string, number>> {
   const [{ Tiktoken }, ranks] = await loadPinnedTokenizer();

@@ -764,6 +764,14 @@ describe("the actions", () => {
     await waitFor(() => expect(api.remove.mock.calls).toEqual([["one", 2]]))
   })
 
+  it.each([[true, 1], [false, 0]])("move says a pin comes off where there is one (pinned: %s)", async (pinned, told) => {
+    held.set("one", detail(entry("one", { pinned })))
+    open()
+    await press("Move…")
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.queryAllByText("Moving it takes its pin off.")).toHaveLength(told)
+  })
+
   it("move to a store that takes entries, and keep the dialog where it failed", async () => {
     api.move.mockRejectedValueOnce(new Error("down"))
     api.move.mockImplementation(async (id: string, to: string) => ({ entry: change(id, { store: to, storeName: "Company" }) }))

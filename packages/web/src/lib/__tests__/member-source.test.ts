@@ -51,12 +51,16 @@ describe("member request source", () => {
     await source("/api/memory/activity?limit=5", { method: "GET" })
     await source("/api/memory/entries", { method: "POST", ...json, body: JSON.stringify({ store: "support", text: "a" }) })
     await source("/api/memory/entries/mem_1/pin", { method: "PUT", ...json, body: JSON.stringify({ pinned: true }) })
+    await source("/api/memory/review?limit=1", { method: "GET" })
+    await source("/api/memory/review/decide", { method: "POST", ...json, body: JSON.stringify({ decisions: [] }) })
     expect(calls().map((call) => `${call.method} ${call.path}`)).toEqual([
       "GET /api/member/memory/entries?q=a&store=board%3Asupport",
       "GET /api/member/memory/stores",
       "GET /api/member/memory/activity?limit=5",
       "POST /api/member/memory/entries",
       "PUT /api/member/memory/entries/mem_1/pin",
+      "GET /api/member/memory/review?limit=1",
+      "POST /api/member/memory/review/decide",
     ])
     for (const path of ["/api/memory/status", "/api/memory/scope", "/api/memory/recall", "/api/memory/adopt"]) {
       expect((await source(path, { method: "GET" })).status, path).toBe(403)

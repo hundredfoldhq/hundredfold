@@ -535,6 +535,8 @@ export interface Connector {
   removeReaction(target: Target, emoji: string): Promise<void>;
   editMessage(target: Target, text: string): Promise<void>;
   setTypingStatus?(channelId: string, threadTs: string | undefined, status: string): Promise<void>;
+  /** The turn answering `target` is over, however it ended. A stopped or reset one never clears its typing status. */
+  turnEnded?(target: Target): void;
   onMessage(handler: (msg: IncomingMessage) => void): void;
   getEmployee?(): string | undefined;
 }
@@ -553,6 +555,20 @@ export interface IncomingMessage {
   /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
   typedText?: string;
   attachments: Attachment[];
+  /** Set only by a connector that addresses employees: where a leading `@<employee>` is looked for. Empty: nowhere here. */
+  addressText?: string;
+  /** The employee whose message this replies to, by the connector's own reply feature. */
+  answersEmployee?: string;
+  /** The words of that message, which the session that gets the reply may never have seen. */
+  answeredText?: string;
+  /** The private boards that message carries content of. Null or absent: not known, so its words are not passed on. */
+  answeredBoards?: string[] | null;
+  /** Put ahead of `text` for the session: those words, once it is known who gets them, and the boards that then mark it. */
+  quote?: { text: string; boards: string[] };
+  /** Who the replied-to message is from could not be looked up. */
+  lookupFailed?: boolean;
+  /** The album this message is a part of, so what is said about an album is said once. */
+  album?: string;
   /** Names of files the sender attached that could not be downloaded, so the turn is told they are missing. */
   failedAttachments?: string[];
   raw: unknown;
@@ -566,11 +582,21 @@ export interface Attachment {
   localPath?: string;
 }
 
+export interface MessageSender {
+  employee: string;
+  /** The session whose words these are, which says what private content they carry. Null: the gateway's own words. */
+  session: string | null;
+}
+
 export interface Target {
   channel: string;
   thread?: string;
   messageTs?: string;
   replyContext?: ReplyContext;
+  /** Whose message is being sent, so a reply to it can go back to them. */
+  sentBy?: MessageSender;
+  /** The employee's display name, to head the message with where the connector labels answers. */
+  label?: string;
 }
 
 export interface EngineSessionRef {
@@ -984,6 +1010,8 @@ export interface TelegramConnectorConfig {
   botToken: string;
   allowFrom?: number[];
   ignoreOldMessagesOnBoot?: boolean;
+  /** Let a message name the employee it is for, with `@<employee>` or a reply to them. Ignored when `employee` is set. */
+  addressEmployees?: boolean;
   telegramAuth?: {
     enabled?: boolean;
     ownerUserIds?: number[];

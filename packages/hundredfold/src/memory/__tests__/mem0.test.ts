@@ -145,6 +145,21 @@ describe("failures", () => {
     }
   });
 
+  it("names no ref and no namespace either, since the status shows the message to whoever asks for it", async () => {
+    double.status = 401;
+    for (const call of [
+      () => backend.put("hundredfold:0000:board:vault", "mem_1", SECRET),
+      () => backend.replace(GONE, SECRET),
+      () => backend.search("hundredfold:0000:board:vault", SECRET, 3),
+      () => backend.remove(GONE),
+    ]) {
+      const { message } = await failureOf(call());
+      expect(message).not.toContain(GONE);
+      expect(message).not.toContain("vault");
+      expect(message).not.toContain("mem_1");
+    }
+  });
+
   it("is unreachable when no answer comes, quoting nothing of the error underneath", async () => {
     // A key that cannot be a header value: fetch's own error quotes it.
     const bad = new Mem0Backend({ url: double.url, apiKey: `${KEY}\n${KEY}` });

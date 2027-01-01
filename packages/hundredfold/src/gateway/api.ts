@@ -1672,7 +1672,7 @@ export async function handleApiRequest(
     const hundredfoldHome = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
 
     const identifiedCaller = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
-    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome };
+    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome, emit: context.emit };
     // A memory route says how a session identifies itself where the gateway's own refusal would not (memory/routes.ts).
     if (identifiedCaller && refuseUnverifiedMemoryCaller(req, res, { method, pathname }, memoryDeps)) return;
     if (identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) {
@@ -5512,8 +5512,11 @@ export async function handleApiRequest(
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
       if (!body.channel || !body.text) return badRequest(res, "channel and text are required");
+      // A session's message is its employee's, so a reply to it in the chat can go back to them.
+      const sender = resolveScopedWriteCallerIdentity(req, context);
+      const from = sender.kind === "session" ? getSession(sender.callerId) : undefined;
       await connector.sendMessage(
-        { channel: body.channel, thread: body.thread },
+        { channel: body.channel, thread: body.thread, ...(from?.employee ? { sentBy: { employee: from.employee, session: from.id } } : {}) },
         redactText(String(body.text)),
       );
       return json(res, { status: "sent" });
