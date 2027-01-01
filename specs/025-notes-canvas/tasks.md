@@ -198,7 +198,7 @@ Nothing shows a note until this stage is reviewed.
       still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
       The notice says when part of a change could not be undone, and when text is back that somebody may have deleted since.
-- [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
+- [x] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill
       with the text in [notes-skill.md](contracts/notes-skill.md) (FR-042), with its migration. Closed departments through their own gate (FR-011).
       A read and a save wait for a sound tree as in P4.
@@ -237,6 +237,9 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
 - [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
+      Each of these, and confirming the operator, tells open pages of the notes it touches, so that the line under the title
+      and the sidebar are right at once in both directions: who has lost a note, and who can read it now. It goes by the one
+      watch of account changes there is (`G/accounts/board-members.ts`), not a second.
 - [ ] T063 The remote connector: its person's notes, and the private notice. Tests: a reply that carries a member's words closes
       notes to it, and an hour later they open again; a chat it started within that hour stays closed; a second reply starts
       the hour again (FR-031).

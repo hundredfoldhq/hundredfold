@@ -117,16 +117,12 @@ export function buildKnowledgeTools(wording: KnowledgeSearchWording = {}): Hundr
       const query = requireString(args, "query", KNOWLEDGE_QUERY_CHAR_CAP);
       const { status, body } = await gatewayGet(ctx, `/api/knowledge/search?q=${encodeURIComponent(query)}`);
       if (status >= 400) throw gatewayFailure("searching knowledge", status, body);
-      const rec = (body ?? {}) as { results?: Array<Record<string, unknown>> };
+      // The gateway says what comes next where the hits are people's notes, and what it left out where they are not.
+      const rec = (body ?? {}) as { results?: Array<Record<string, unknown>>; hint?: unknown; peopleHint?: unknown };
       const results = Array.isArray(rec.results) ? rec.results : [];
-      return {
-        query,
-        results,
-        hint:
-          results.length === 0
-            ? missHint || "No hits. Try fewer words."
-            : "Next: read_knowledge { path }.",
-      };
+      const next = typeof rec.hint === "string" ? rec.hint
+        : results.length === 0 ? missHint || "No hits. Try fewer words." : "Next: read_knowledge { path }.";
+      return { query, results, hint: typeof rec.peopleHint === "string" ? `${next} ${rec.peopleHint}` : next };
     },
   };
 

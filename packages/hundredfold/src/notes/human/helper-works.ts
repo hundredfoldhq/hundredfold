@@ -7,9 +7,10 @@ import type { Named } from "./helper-protocol.js"
 import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
-import { writeNote } from "./markdown/index.js"
+import { rootOf } from "./markdown/note.js"
+import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
 import { ensureRoot } from "./markdown/build.js"
-import { readNote } from "./markdown/read.js"
+import { readNote, type NoteRead } from "./markdown/read.js"
 
 export type Read = (copy: Y.Doc, data: unknown) => unknown
 export type Write = (copy: Y.Doc, data: unknown) => Written<unknown>
@@ -36,6 +37,64 @@ function retitle(doc: Y.Doc, title: string): void {
   })
 }
 
+/**
+ * A read with the title the document has, so that title and text are of one moment. The row a list shows of a note can be
+ * behind its document.
+ */
+export type AgentRead = NoteRead & { title: string }
+
+const titleIn = (doc: Y.Doc): string => String(rootOf(doc)?.get("prop:title") ?? "")
+
+const agentRead = (doc: Y.Doc, noteId: string): AgentRead => ({ ...readNote(doc, filesOf(noteId)), title: titleIn(doc) })
+
+/** What an agent's save asks for: new text made against what was read, or text to add, or a new title. */
+export interface AgentSave {
+  noteId: string
+  read: NoteRead
+  title?: string
+  /** The title the chat was given, which `title` changes. */
+  titleWas?: string
+  body?: string
+  append?: string
+}
+
+/** What came of an agent's save or its new note: the note as it then is, or why nothing was made of it. */
+export type AgentStarted = ({ read: AgentRead } & Saved) | { line: string }
+/** As a new note's, or a save refused because somebody has renamed the note since it was read. */
+export type AgentWrote = AgentStarted | { renamed: true }
+
+/** A line of a `canvas` block that cannot be read refuses the whole save, and is found before anything is changed. */
+function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Written<AgentStarted> {
+  try {
+    const saved = work()
+    return { result: { ...saved, read: agentRead(doc, noteId) } }
+  } catch (error) {
+    if (error instanceof CanvasLineError) return { result: { line: error.message } }
+    throw error
+  }
+}
+
+const NOTHING_SAVED: Saved = { broughtBack: [], removed: [] }
+
+function agentSave(doc: Y.Doc, { noteId, read, title, titleWas, body, append }: AgentSave): Written<AgentWrote> {
+  // A new title over one somebody has changed since would lose theirs: asked before anything is written.
+  if (title !== undefined && titleIn(doc) !== titleWas && titleIn(doc) !== title) return { result: { renamed: true } }
+  const files = filesOf(noteId)
+  return unlessALineIsWrong(doc, noteId, () => {
+    const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, body, files)
+    if (append !== undefined) appendToNote(doc, append, files)
+    if (title !== undefined) retitle(doc, title)
+    return saved
+  })
+}
+
+function agentStart(doc: Y.Doc, { noteId, title, markdown }: { noteId: string; title: string; markdown: string }): Written<AgentStarted> {
+  return unlessALineIsWrong(doc, noteId, () => {
+    writeNote(doc, { title, markdown }, filesOf(noteId))
+    return NOTHING_SAVED
+  })
+}
+
 export const WORKS: Works = {
   reads: {
     copy: (doc): NoteContent => {
@@ -44,8 +103,11 @@ export const WORKS: Works = {
       return { state: Y.encodeStateAsUpdate(afresh), files: fileSources(afresh) }
     },
     markdown: (doc, noteId) => readNote(doc, filesOf(noteId as string)).markdown,
+    agentRead: (doc, noteId) => agentRead(doc, noteId as string),
   },
   writes: {
+    agentSave: (doc, data) => agentSave(doc, data as AgentSave),
+    agentStart: (doc, data) => agentStart(doc, data as Parameters<typeof agentStart>[1]),
     /** A new note: its page, its canvas and a line to type on. */
     start: (doc, data) => {
       const { noteId, title } = data as { noteId: string; title: string }
@@ -79,6 +141,10 @@ export interface NoteContent {
 export const copyOfNote = (): NamedRead<NoteContent> => ({ name: "copy" })
 /** The note as Markdown, as it is first drawn. */
 export const markdownOfNote = (noteId: string): NamedRead<string> => ({ name: "markdown", data: noteId })
+export const agentReadOfNote = (noteId: string): NamedRead<AgentRead> => ({ name: "agentRead", data: noteId })
+export const agentSaveOfNote = (save: AgentSave): NamedWrite<AgentWrote> => ({ name: "agentSave", data: save })
+export const agentStartOfNote = (noteId: string, title: string, markdown: string): NamedWrite<AgentStarted> =>
+  ({ name: "agentStart", data: { noteId, title, markdown } })
 export const startOfNote = (noteId: string, title: string): NamedWrite<undefined> => ({ name: "start", data: { noteId, title } })
 export const titleOfNote = (title: string): NamedWrite<undefined> => ({ name: "title", data: title })
 export const contentOfNote = (state: Uint8Array): NamedWrite<undefined> => ({ name: "fill", data: state })

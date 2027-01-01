@@ -10,6 +10,7 @@ import { matchesReceiptlessRetiredSkill, receiptlessRetiredSkillNames } from "./
 import { stampVersionInYaml } from "./version-marker.js"
 import { writeConfigFile } from "../shared/config-document.js"
 import { offeredTemplateSkills } from "../work-grants/skill.js"
+import { notesOn } from "../shared/notes-config.js"
 import { LEGACY_RECEIPT_FILE, RECEIPT_FILE } from "./receipt-names.js"
 
 /** The names Hundredfold shipped the last time it synced. The template alone says which
@@ -41,7 +42,8 @@ type BackupWriter = ReturnType<typeof backupWriter>
 
 interface PlanContext {
   skillsRoot: string
-  templateSkillsRoot: string
+  /** Where the template keeps the skill of this name, for this instance. */
+  templateSkillDir: (name: string) => string
   inputs: TemplateMaterializationInputs
 }
 
@@ -71,7 +73,7 @@ export function syncTemplateSkills(options: {
   const config = readInstanceConfig(home)
   const context: PlanContext = {
     skillsRoot: path.join(home, "skills"),
-    templateSkillsRoot: path.join(options.templateDir, "skills"),
+    templateSkillDir: (name) => templateSkillDir(options.templateDir, name, config),
     inputs: deriveTemplateMaterializationInputs(config),
   }
   // A skill of a switched-off feature is left out of the receipt too, so switching it off removes it.
@@ -100,15 +102,24 @@ export function shippedSkillNames(templateDir: string): string[] {
   return listDirectories(path.join(templateDir, "skills"))
 }
 
+/**
+ * With Notes off, a skill that has a copy in `notes-off/` is given that one, which says nothing of what only an
+ * instance with Notes on has.
+ */
+function templateSkillDir(templateDir: string, name: string, config: InstanceConfig | null): string {
+  const without = path.join(templateDir, "notes-off", "skills", name)
+  return config && !notesOn(config) && fs.existsSync(without) ? without : path.join(templateDir, "skills", name)
+}
+
 function planShippedSkill(plan: SyncPlan, context: PlanContext, name: string): void {
-  const templateSkillDir = path.join(context.templateSkillsRoot, name)
+  const source = context.templateSkillDir(name)
   const instanceSkillDir = resolveSkillPath(context.skillsRoot, name)
   const existed = fs.existsSync(instanceSkillDir)
-  const shippedFiles = listFilesRecursive(templateSkillDir)
+  const shippedFiles = listFilesRecursive(source)
   let changed = false
 
   for (const relative of shippedFiles) {
-    const write = plannedWrite(context, name, templateSkillDir, relative)
+    const write = plannedWrite(context, name, source, relative)
     if (!write) continue
     plan.writes.push(write)
     changed = true
@@ -245,7 +256,11 @@ function backupWriter(home: string, packageVersion: string) {
 
 const timestamp = () => new Date().toISOString().replace(/[:.]/g, "-")
 
-type InstanceConfig = { portal?: { portalName?: string }; workGrants?: { enabled?: unknown } | null }
+type InstanceConfig = {
+  portal?: { portalName?: string }
+  workGrants?: { enabled?: unknown } | null
+  gateway?: { notesEnabled?: boolean }
+}
 
 function readInstanceConfig(home: string): InstanceConfig | null {
   const configPath = path.join(home, "config.yaml")

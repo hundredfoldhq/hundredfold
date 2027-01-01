@@ -126,6 +126,11 @@ history, and cannot be undone. A repair is the gateway mending a broken block tr
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
+Words are late only where their sender cannot be shown to have seen the replacement. They have seen it where their own
+Yjs writer wrote it, where something that writer had written by then names what its author wrote no earlier, or where
+the one action the update holds deletes it. Words that can be seen where they were typed then stay there. Where nothing
+shows it, as when somebody undoes after another has split, joined or moved the same text, they are taken as late.
+
 **Known limits.** In each, nobody's words are lost and only the warning is missing:
 
 - Where a change took a block out and brought it back while others were typing in it, undoing it can bring back letters somebody has erased since, without saying so.
@@ -149,7 +154,9 @@ which nothing can read them off, those the note is recorded as having. Whoever m
 **`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `typist_known`, `at`): late words
 that could not be put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while
 they may read the note, until they dismiss it. Where nothing says who typed it (`typist_known` 0) it is whoever sent the
-update's, and is theirs only while it is no older than their `since`. They go when the note is purged.
+update's, and is theirs only while it is no older than their `since`. Where an action of theirs then deletes some of those
+characters, as a split or a join that was already on its way does before writing them again, they leave the row with that
+update, and the row goes once none is left. An open page is not told of this. They go when the note is purged.
 
 **`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
 a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would
