@@ -149,12 +149,16 @@ was (a character the note or the record still holds is named by its id only), a 
 ids and formatting of their characters, a hash of the rest, and for a block it altered the keys that lead to each), and the
 children each list gained and lost, with their nearest siblings. `before` is absent once somebody else has written in what the change altered. `stated` marks a record whose copies
 were said by code, as an undo's, a restore's and a repair's are. For words that arrive late, `gone` lists for each text
-taken out its ids in order and which were erased already, without what they held; `carried` names copies made afterwards of
+taken out its ids in order, which were erased already and which are format marks, without what they held, and where two people typed at one spot what
+each was typed between, so that the order is the one every page has; `carried` names copies made afterwards of
 words the change took out without its writer having seen them, which an undo follows but does not count as the change's own,
-and a record that names any keeps no `before`. Where the typing or erasing is what arrived late, what carries it over is
+and a record that names any keeps no `before`. Three more are read by late words alone, and an undo does not follow them:
+`moved`, for each action what it took out and wrote again, where the record itself has no copy; `same`, late
+characters that were not written because the note had them under the id named; and `forwarded`, the ids the gateway wrote
+for late words. Where the typing or erasing is what arrived late, what carries it over is
 part of the sender's change: it is in that record, its copies with the change's own, and is shown and undone with it.
 Where the replacement arrived late, the write that puts the words it took out unseen in place is kept out of the
-history, as a repair is, and cannot be undone; words the same change had itself put there are part of it. A record that holds only `gone` or `carried` is kept, not shown in the
+history, as a repair is, and cannot be undone; words the same change had itself put there are part of it. A record that holds only these is kept, not shown in the
 history, and cannot be undone. A repair is the gateway mending a broken block tree by itself: its `by` is `nobody`,
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
@@ -164,7 +168,31 @@ Yjs writer wrote it, where something that writer had written by then names what 
 the one action the update holds deletes it. Words that can be seen where they were typed then stay there. Where nothing
 shows it, as when somebody undoes after another has split, joined or moved the same text, they are taken as late.
 
-**Known limits.** In each, nobody's words are lost and only the warning is missing:
+**A word is in the note once** through anything the gateway does. A page that splits, joins or turns a block takes its
+characters out and writes them again. The two halves are put together from what the update itself names as deleted and the order
+kept of the text, the end of one against the end of the other, and only characters that can be read on both sides and are
+equal are taken for the same. What the note has already is not written again, unless it can be seen where it was typed.
+
+The gateway takes a word out of the note for one of two reasons. It is the other copy of a word: then it goes only if the first
+can be seen in the note once all else is written, and is the same there. Or somebody erased it without having seen where it had
+gone. An action says that by itself, and a letter erased so is an erasure like any other. A page's answer to a sync names all
+that was ever deleted, so there it counts only where nothing the page had heard of explains it, and the letter is offered to
+whoever typed it, unless the same answer brings its words again. A page that connects again with nothing of its own changes
+nothing, whenever it last heard of the note, and neither does one that sends again what the note has. At the end each word that
+came or was taken out unseen is in the note, about to be written, or offered.
+
+In the note is what somebody looking at it can see, not what only hangs in a block that nothing
+lists or a cell of no row. A late word may still be put beside its neighbours in a block that nothing lists for the moment, as
+while its parent changes kind, but not because the gateway paired something with it.
+Whatever cannot be told for certain is written or
+reported: a word may then show twice, and none is left out for a likeness. A page that says falsely what it moved can do
+no more than it could by editing. What is looked up for this is counted, and past a limit every late word is a new one.
+
+**Known limits.** Where two people change one paragraph's kind and split or join it at the same moment, each page writes its
+words again and they can show twice. So can words that somebody brings back by undoing a change or an erasure, where another
+person's split, join or change of kind of them was on its way. Nothing is lost, and both stay, as each is what somebody did.
+
+In each of these nobody's words are lost and only the warning is missing:
 
 - Where a change took a block out and brought it back while others were typing in it, undoing it can bring back letters somebody has erased since, without saying so.
 - A block moved in two steps, out and then in, into or within a block whose kind also changed, stays where the change put it, and undo does not say so.
@@ -184,12 +212,16 @@ is given comes from that.
 `files` are the hashes of the files the version holds, read off its document with the words; for one made of stored bytes,
 which nothing can read them off, those the note is recorded as having. Whoever may see a version may have its files.
 
-**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `typist_known`, `at`): late words
+**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `typist_known`, `units`, `at`): late words
 that could not be put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while
 they may read the note, until they dismiss it. Where nothing says who typed it (`typist_known` 0) it is whoever sent the
 update's, and is theirs only while it is no older than their `since`. Where an action of theirs then deletes some of those
 characters, as a split or a join that was already on its way does before writing them again, they leave the row with that
-update, and the row goes once none is left. An open page is not told of this. They go when the note is purged.
+update, and the row goes once none is left. So do those the note has again, whoever brought them back: by a move, an undo or
+a restored version. `units` are the ids of the characters in `text`, by which this is told, after a restart too. They are
+never sent to a page or given by a route. A row may list none, where it is not known which characters they are, and then it
+stays until it is dismissed. An open page is not told of any of this. They go when the note is purged. No release has had
+the table without this column: a database that an unreleased build made so is not opened.
 
 **`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
 a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would

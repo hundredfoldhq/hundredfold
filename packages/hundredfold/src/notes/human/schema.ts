@@ -180,6 +180,7 @@ CREATE TABLE IF NOT EXISTS human_note_unplaced (
   block      TEXT,
   text       TEXT NOT NULL,
   typist_known INTEGER NOT NULL,
+  units      TEXT NOT NULL DEFAULT '[]',
   at         TEXT NOT NULL
 )`;
 
@@ -269,7 +270,8 @@ const table = (name: string, tableDdl: string, ...indexes: string[]) =>
 /** In the form the boot migration makes and verifies tables (work-items/migrate.ts). */
 export const NOTES_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   table("human_notes", HUMAN_NOTES_TABLE_DDL,
-    "CREATE INDEX IF NOT EXISTS idx_human_notes_owner ON human_notes(owner)"),
+    "CREATE INDEX IF NOT EXISTS idx_human_notes_owner ON human_notes(owner)",
+    "CREATE INDEX IF NOT EXISTS idx_human_notes_open ON human_notes(owner) WHERE open_to_company = 1 AND deleted_at IS NULL AND purged_at IS NULL"),
   table("human_note_people", HUMAN_NOTE_PEOPLE_TABLE_DDL,
     "CREATE INDEX IF NOT EXISTS idx_human_note_people_person ON human_note_people(person)"),
   table("human_note_departments", HUMAN_NOTE_DEPARTMENTS_TABLE_DDL),

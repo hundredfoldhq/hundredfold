@@ -11,6 +11,11 @@ export class IdRanges {
   private readonly clients = new Map<number, Range[]>()
   private readonly unsorted = new Set<number>()
 
+  /** Whether it holds nothing. */
+  get none(): boolean {
+    return !this.clients.size
+  }
+
   add([client, clock]: UnitId, length = 1): void {
     const list = this.clients.get(client)
     if (!list) return void this.clients.set(client, [[clock, clock + length]])

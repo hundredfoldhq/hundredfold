@@ -16,6 +16,7 @@ import { copyPinnedTodo } from "../memory/pin.js";
 import { memoryAfterCompaction } from "../memory/told.js";
 import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.js";
 import { notesOn } from "../shared/notes-config.js";
+import { appReader } from "../notes/human/access.js";
 import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
 import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
@@ -332,7 +333,7 @@ import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js"
 import { behindSession, behindStart, joinNoteBehind, NOTE_UNRECORDED, recordNoteStarter, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
 import { noteBehindTodos, peopleBehindChat } from "../notes/human/chat-people.js";
 import { behindCaller, behindRequestOf, noteBehindCaller, noteBehindRequest, starterOfCaller, writersOfCaller, writersOfRequest } from "./starter.js";
-import { namedSessionOf, withNamedSession } from "./named-session.js";
+import { marksSessionOf, namedSessionOf, withNamedSession } from "./named-session.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -719,7 +720,10 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
     return undefined;
   }
-  if (identity.kind === "operator") return { kind: 'operator', origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
+  if (identity.kind === "operator") {
+    const named = identity.namedSession;
+    return { kind: 'operator', origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]), ...(named ? { namedSession: named } : {}) };
+  }
   const session = getSession(identity.callerId);
   if (!session) {
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
@@ -958,6 +962,14 @@ function behindOfWrite(req: HttpRequest, context: ApiContext): Behind {
 /** What the private boards let this request see. */
 function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
   return new Visibility(initDb(), () => requestReader(req, context));
+}
+
+/** What says who is at the app behind a request, for people's notes (`appReader`). */
+function noteSignIn(req: HttpRequest, context: ApiContext, config: HundredfoldConfig) {
+  return {
+    home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, accounts: context.accounts, gatewayAuthToken: context.gatewayAuthToken,
+    signInRequired: shouldRequireGatewayAuth(config), sameOriginBrowser: isSameOriginBrowserRequest(req, config),
+  };
 }
 
 function requestReader(req: HttpRequest, context: ApiContext): Reader {
@@ -1379,9 +1391,11 @@ function workItemCommentAuthor(caller: WorkItemCaller): { author: string; author
 }
 
 /** The session a comment came from, from the verified caller identity — the
- *  agent never supplies it. The operator's own surface has none. */
-function workItemCommentSession(caller: WorkItemCaller): { sessionId?: string } {
-  return caller.kind === 'session' ? { sessionId: caller.callerId } : {};
+ *  agent never supplies it. The operator's own surface has none; a session named
+ *  beside the gateway's token writes nothing as itself, and its marks go with it. */
+function workItemCommentSession(caller: WorkItemCaller): { sessionId?: string; marksOf?: string } {
+  if (caller.kind === 'session') return { sessionId: caller.callerId };
+  return caller.namedSession ? { marksOf: caller.namedSession } : {};
 }
 
 /** The account an operator-surface comment is written under: the signed-in owner, or the forwarded proxy identity when
@@ -1772,9 +1786,7 @@ export async function handleApiRequest(
     if (humanNotes) {
       const config = context.getConfig();
       return await humanNotes(req, res, {
-        db: initDb(), home: hundredfoldHome, notesEnabled: notesOn(config), accounts: context.accounts,
-        gatewayAuthToken: context.gatewayAuthToken, signInRequired: shouldRequireGatewayAuth(config),
-        sameOriginBrowser: isSameOriginBrowserRequest(req, config),
+        db: initDb(), notesEnabled: notesOn(config), ...noteSignIn(req, context, config),
         notes: () => liveNotesOf(context), emit: context.emit, operatorName: config.portal?.operatorName ?? "Operator",
       });
     }
@@ -2184,6 +2196,7 @@ export async function handleApiRequest(
       compactSessionSummary,
       resolveNeedsAttentionTarget: (requested) => resolveNeedsAttentionTarget(req, res, requested, context),
       visibility: () => requestVisibility(req, context),
+      noteReader: () => appReader(initDb(), { req, ...noteSignIn(req, context, context.getConfig()) }),
     })) return;
 
     if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
@@ -3531,8 +3544,10 @@ export async function handleApiRequest(
       const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id), starterOfCaller(initDb(), req, context, caller));
       if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
       if (verdict.kind === "later") {
-        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId,
-          caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined);
+        const scheduled = scheduleDispatch(item, verdict, {
+          by: workItemActor(caller), userId: requesterUserId, marksOf: caller.kind === "operator" ? caller.namedSession : undefined,
+          person: caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined,
+        });
         emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
         return json(res, scheduled);
       }
@@ -3541,6 +3556,8 @@ export async function handleApiRequest(
       const press = itemForPress(item);
       const started = startTodoDispatcher(press.item, context, {
         actor: workItemActor(caller),
+        // The chat started carries the pressing session's private marks (FR-078).
+        wordsOf: marksSessionOf(caller),
         // Who is behind the press: a person's own employee is started only for that person or their other employees (call C83).
         by: starterOfCaller(initDb(), req, context, caller),
         behind: behindCaller(initDb(), req, context, caller),
@@ -4570,10 +4587,11 @@ export async function handleApiRequest(
           // The task, in its title and first message, is the caller's words: the row is written with their marks or not at all.
           if (taskWriter) recordNoteStarter(initDb(), created.id, taskWriter); // it may name another chat as the parent
           const briefedDelegate = handOnDelegation(delegatorSession?.id, created);
+          // The brief's own marks, in the write that stores it: a chat that cannot carry them is not made.
+          recordMarks(initDb(), created.id, project.boards);
           new FileAccess(requestVisibility(req, context)).markGiven(attachments, created.id);
           return briefedDelegate;
         }, (created) => [created.id]);
-        recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
         rehomeAttachmentsToSession(attachments, session.id);
@@ -4740,6 +4758,7 @@ export async function handleApiRequest(
         effortLevel: body.effortLevel,
         scopedCaller: resolveScopedCaller(spawnCaller) !== null,
         operatorCaller: spawnCaller.kind === "operator",
+        agentStarted: spawnCaller.kind === "operator" && spawnCaller.namedSession !== undefined,
         fallbackMode: body.fallbackMode,
         fallbackTarget: body.fallbackTarget,
         parentSessionId: body.parentSessionId,

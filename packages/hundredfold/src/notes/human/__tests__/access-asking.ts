@@ -91,6 +91,7 @@ const EXTRA_QUERIES: Readonly<Record<string, readonly string[]>> = {
   "/api/sessions": ["pinned=1", "parentSessionId={chat}", "idPrefix={prefix}", "workItemId={todo}", "view=grouped", "employee=alice&limit=200"],
   "/api/search/sessions": [`text=${FIND}`, "needsAttention=true", "parentSessionId={chat}"],
   "/api/search/messages": [`query=${FIND}&sessionId={chat}`],
+  "/api/human-notes": [`q=${FIND}`],
   "/api/search/global": [`q=${FIND}`],
   // Without the days asked for it is refused.
   "/api/calendar": ["from={yesterday}&to={later}"],

@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto"
 import { deflateRawSync } from "node:zlib"
 import type { Database } from "better-sqlite3"
+import type { Span } from "./change-types.js"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Retracted } from "./live-reported.js"
 import type { Author, ChangeEntry, Returned, Unplaced, VersionEntry } from "./live-types.js"
@@ -140,17 +141,17 @@ export function writeHistory(db: Database, noteId: string, writes: HistoryWrite[
   if (!unplaced.length) return
   // Under the id the page was told, by which it is dismissed.
   const insert = db.prepare(`INSERT INTO human_note_unplaced
-    (id, note_id, person, session_id, block, text, typist_known, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    (id, note_id, person, session_id, block, text, typist_known, units, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   const at = new Date().toISOString()
-  for (const { id = newId(), by, block, text, unknownTypist } of unplaced) {
-    insert.run(id, noteId, ...stored(by), block, text, unknownTypist ? 0 : 1, at)
+  for (const { id = newId(), by, block, text, unknownTypist, units = [] } of unplaced) {
+    insert.run(id, noteId, ...stored(by), block, text, unknownTypist ? 0 : 1, JSON.stringify(units), at)
   }
 }
 
 /** Inside the caller's transaction: what is left of each report, and those with nothing left. */
 export function retractUnplaced(db: Database, noteId: string, retracted: readonly Retracted[]): void {
-  for (const { id, text } of retracted) {
-    if (text) db.prepare("UPDATE human_note_unplaced SET text = ? WHERE id = ? AND note_id = ?").run(text, id, noteId)
+  for (const { id, text, units } of retracted) {
+    if (text) db.prepare("UPDATE human_note_unplaced SET text = ?, units = ? WHERE id = ? AND note_id = ?").run(text, JSON.stringify(units), id, noteId)
     else db.prepare("DELETE FROM human_note_unplaced WHERE id = ? AND note_id = ?").run(id, noteId)
   }
 }
@@ -332,6 +333,13 @@ export function versionsAt(db: Database, noteId: string): { at?: number; changed
  * down to them from their `since` on, as the rest of the note's past is. It takes the person, session and `since`.
  */
 const THEIRS = "person = ? AND session_id IS ? AND (typist_known = 1 OR at >= ?)"
+
+/** Every report of the note's that stands, with the ids of its characters. */
+export function reportsOf(db: Database, noteId: string): { id: string; person: string; text: string; units: Span[] }[] {
+  const rows = db.prepare("SELECT id, person, text, units FROM human_note_unplaced WHERE note_id = ? ORDER BY at, rowid")
+    .all(noteId) as { id: string; person: string; text: string; units: string }[]
+  return rows.map((row) => ({ ...row, units: JSON.parse(row.units) as Span[] }))
+}
 
 export function unplacedFor(db: Database, noteId: string, by: Author, since: string): Returned[] {
   return db.prepare(`SELECT id, block, text, at FROM human_note_unplaced

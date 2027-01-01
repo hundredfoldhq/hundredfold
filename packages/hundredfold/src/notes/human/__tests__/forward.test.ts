@@ -433,6 +433,69 @@ describe("words removed late that somebody else has moved since", () => {
     expect(unplaced.map(({ by, text }) => [by, text])).toEqual([[ANN, "ANNS"]])
   })
 
+  describe("taken elsewhere, where a record is wrong about their copies", () => {
+    /** The end of `first` in a block of its own, which the page lists or not. */
+    const movesEnd = (listed: boolean) => (doc: Y.Doc): void => doc.transact(() => {
+      const text = textOf(doc, "first")
+      addBlock(doc, "end", "affine:paragraph", undefined, { "prop:text": new Y.Text(text.toString().slice(2)) })
+      if (listed) children(doc, "note").push(["end"])
+      text.delete(2, text.length - 2)
+    })
+    const idOf = (doc: Y.Doc, id: string): [number, number] => {
+      const { client, clock } = textOf(doc, id)._start!.id
+      return [client, clock]
+    }
+
+    const beside = (id: string, words: string) => (doc: Y.Doc): void => doc.transact(() => {
+      addBlock(doc, id, "affine:paragraph", undefined, { "prop:text": new Y.Text(words) })
+      children(doc, "note").push([id])
+    })
+
+    it("stay where the copy is another letter", async () => {
+      const note = await fresh()
+      const late = await Page.open(note)
+      await agentDoes(note, intoTask("first", "task"))
+      await apply(note, (await Page.open(note)).make(beside("other", "abcd")))
+      const now = await loaded(note)
+      const from = idOf(late.doc, "first")
+      const copies = ["other", "task"].map((id) => [...from, ...idOf(now, id), 4]) as Recorded["record"]["copies"]
+      history = [{ by: AGENT, record: { ...history[0].record, copies } }]
+      await apply(note, late.make(movesEnd(true)))
+      expect(await words(note)).toEqual({ task: "mi", other: "abcd", end: "lk" })
+      note.release()
+    })
+
+    it("stay where there are two copies, and nothing else of them can be seen", async () => {
+      const note = await fresh()
+      const late = await Page.open(note)
+      await agentDoes(note, intoTask("first", "task"))
+      await apply(note, (await Page.open(note)).make(beside("again", "milk")))
+      const [client, clock] = idOf(late.doc, "first")
+      const now = await loaded(note)
+      const copies = ["task", "again"].map((id) => [client, clock, ...idOf(now, id), 4]) as Recorded["record"]["copies"]
+      history = [{ by: AGENT, record: { ...history[0].record, copies } }]
+      await apply(note, late.make(movesEnd(false)))
+      const all = await words(note)
+      expect([all.task, all.again]).toEqual(["milk", "milk"])
+      note.release()
+    })
+  })
+
+  it("are reported, whatever a record says of them, where the note does not have them", async () => {
+    const note = await fresh()
+    const late = await Page.open(note)
+    await agentDoes(note, intoTask("first", "task"))
+    const clock = Y.getState(late.doc.store, late.doc.clientID)
+    const typed = late.make(typing(" and eggs"))
+    // The copy it names has never been.
+    const copies = [[late.doc.clientID, clock, 1, 1000, 9]] as Recorded["record"]["copies"]
+    history.push({ by: BEN, record: { ...history[0].record, steps: [], copies, gone: [] } })
+    await apply(note, typed)
+    expect(await words(note)).toEqual({ task: "milk" })
+    expect(unplaced.map(({ by, text }) => ({ by, text }))).toEqual([{ by: ANN, text: " and eggs" }])
+    note.release()
+  })
+
   it("are reported with the records read once where they cannot be read, and in one piece", async () => {
     const note = await fresh(withTable)
     const removal = (await Page.open(note, BEN)).make(removeLine("columns", "c1"))

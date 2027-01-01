@@ -3,17 +3,19 @@
  * change of kind that was already on its way takes them from where they were typed and writes them again. The report is
  * taken back, by the ids of the characters, so that they are not offered as lost while the note has them.
  *
- * Kept in memory. A report that outlives it stays as it was, and its words may then be offered twice.
+ * Their ids are kept with the report and are for the gateway alone. One without them, as an older gateway made them, stays
+ * until its typist dismisses it.
  */
 import type { Span } from "./change-types.js"
 import { addSpan } from "./change-values.js"
 import { IdRanges } from "./id-ranges.js"
-import type { Unplaced } from "./live-types.js"
+import type { Unplaced, Watched } from "./live-types.js"
 
 /** What is left of a report: its row is to have this text, or to go if there is none. */
 export interface Retracted {
   id: string
   text: string
+  units: Span[]
 }
 
 interface Report {
@@ -32,19 +34,29 @@ export class Reported {
     }
   }
 
-  /** The characters of this person's reports, or nothing if they have none. */
-  watched(person: string): Span[] | undefined {
-    const units = [...this.reports.values()].filter((one) => one.person === person).flatMap((one) => one.units)
-    return units.length ? units : undefined
+  /** Those the database has, from before the note was opened. */
+  load(reports: readonly (Report & { id: string })[]): void {
+    for (const { id, ...report } of reports) if (report.units.length) this.reports.set(id, report)
   }
 
-  /** `removed` are those of them the person's update names as deleted. */
-  retract(person: string, removed: readonly Span[]): Retracted[] {
-    if (!removed.length) return []
-    const gone = new IdRanges()
-    for (const [client, clock, length] of removed) gone.add([client, clock], length)
+  /** The characters of every report that stands, with what they are for those of `person`, or nothing if there is none. */
+  watched(person?: string): Watched[] | undefined {
+    if (!this.reports.size) return undefined
+    return [...this.reports.values()].map(({ person: to, units, text }) => (to === person ? { units, text } : { units }))
+  }
+
+  /**
+   * Of those, `removed` are what this person's update names as deleted, which takes back only what was reported to them,
+   * and `found` what the note has again, by whatever way, which takes it back from anybody.
+   */
+  retract(person: string, removed: readonly Span[] = [], found: readonly Span[] = []): Retracted[] {
+    if (!removed.length && !found.length) return []
+    const back = new IdRanges()
+    for (const [client, clock, length] of found) back.add([client, clock], length)
+    const own = new IdRanges()
+    for (const [client, clock, length] of [...found, ...removed]) own.add([client, clock], length)
     return [...this.reports].flatMap(([id, report]) => {
-      if (report.person !== person) return []
+      const gone = report.person === person ? own : back
       const units: Span[] = []
       let text = ""
       let at = 0
@@ -56,9 +68,9 @@ export class Reported {
         at += length
       }
       if (text === report.text) return []
-      if (text) this.reports.set(id, { person, units, text })
+      if (text) this.reports.set(id, { ...report, units, text })
       else this.reports.delete(id)
-      return [{ id, text }]
+      return [{ id, text, units }]
     })
   }
 }

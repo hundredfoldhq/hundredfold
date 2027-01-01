@@ -24,12 +24,15 @@ import {
   access, answerNote, fields, forbidden, holding, listed, mayEdit, onlyOwner, refused, refusedAction, whileDeleted, writer,
   type Ask, type NoteAsk, type NoteGateway,
 } from "./route-ask.js"
+import { searchNotes, wantedWords } from "./search.js"
 import { share, unshare } from "./share-routes.js"
 
 export type { NoteGateway }
 
 const TITLE_MAX = 500
 const FOLDER_MAX = 500
+const QUERY_MAX = 200
+const MARKS = ["<mark>", "</mark>"] as const
 
 type OnNote = "read" | "change" | "delete" | "restore" | "settings" | "changes" | "versions" | "copy" | "appStart"
 /** What is asked about one thing that belongs to a note, which the address names as well. */
@@ -102,8 +105,16 @@ function folderFrom(value: unknown): string | null {
 const given = <T>(value: unknown, read: (value: unknown) => T | null): T | null | undefined =>
   value === undefined ? undefined : read(value)
 
-function list({ res, gateway: { db, operatorName }, slots }: Ask): void {
-  json(res, { notes: listedNotes(db, reachableNotes(db, { kind: "person", slots: slots() }), operatorName) })
+/** `?q=` keeps the notes every word is in, in the order found, each with the words round the first match. */
+function list({ req, res, gateway: { db, operatorName }, slots }: Ask): void {
+  const reached = reachableNotes(db, { kind: "person", slots: slots() })
+  const asked = new URL(req.url ?? "/", "http://localhost").searchParams.get("q")
+  if (asked === null) return json(res, { notes: listedNotes(db, reached, operatorName) })
+  if (asked.length > QUERY_MAX) return badRequest(res, `A search is text of at most ${QUERY_MAX} characters`)
+  const hits = searchNotes(db, reached.map((one) => one.id), { wanted: wantedWords(asked), marks: MARKS })
+  const found = new Set(hits.map((hit) => hit.id))
+  const rows = new Map(listedNotes(db, reached.filter((one) => found.has(one.id)), operatorName).map((row) => [row.id, row]))
+  json(res, { notes: hits.map(({ id, snippet }) => ({ ...rows.get(id)!, found: { snippet } })) })
 }
 
 /** Writes the new note's document, and the title and words a list shows of it. */

@@ -11,6 +11,7 @@ export interface ReviewNoteAuthor {
   author: string;
   authorKind: AddCommentInput['authorKind'];
   sessionId?: string;
+  marksOf?: string;
   userId?: string;
   origin?: WriteOrigin;
   /** Who wrote the note (notes/human/authors.ts). */

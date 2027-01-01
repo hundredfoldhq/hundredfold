@@ -16,7 +16,7 @@ const TYPED = "a type error";
  * Every call that hands a mark on, as `handOnSites` finds them: how many, and what shows one missing. A is
  * private-note-access, R note-marks-routes, M note-marks-member, C note-marks-calendar, L note-marks-live, F
  * note-marks-files, N note-marks-named, G the agent tools' own test
- * (agent.test), and B the
+ * (agent.test), S started-chat-note-marks, and B the
  * private-board tests, for a call a note's mark also goes another way round, or cannot reach.
  */
 export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
@@ -68,6 +68,7 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "gateway/api.ts handleApiRequest → markGiven": [4, "B: a file from a closed chat; the chat takes a note's mark by the calls beside each"],
   "gateway/api.ts handleApiRequest → readForAgent": [1, ITSELF],
   "gateway/api.ts handleApiRequest → recordReceived": [1, "R: it takes the mark"],
+  "gateway/api.ts handleApiRequest → startTodoDispatcher": [1, "S: a dispatch by a chat that read a note"],
   "gateway/api.ts handleApiRequest → searchForAgent": [1, ITSELF],
   "gateway/api.ts handleApiRequest → updateForAgent": [1, ITSELF],
   "gateway/decision-api.ts answer → answerDecision": [1, ITSELF],
@@ -95,6 +96,7 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "gateway/files.ts postAttachment → handOver": [1, ITSELF],
   "gateway/files.ts saveFile → markStoredFile": [1, "F: what a chat that read a note stores"],
   "gateway/hand-over.ts handOver → inheritMarks": [1, "R: who a message, a spawn and a delegation go to"],
+  "gateway/hand-over.ts storeMarked → handOver": [1, ITSELF],
   "gateway/queue-routes.ts (module) keeps editItem": [1, ITSELF],
   "gateway/queue-routes.ts editItem → handOver": [1, "N: a queued message rewritten"],
   "gateway/stored-file-marks.ts markStoredFile → handOver": [1, "F: a file stored into another chat"],
@@ -120,12 +122,24 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "gateway/scheduled-messages-api.ts handleRowRoutes → editRoute": [1, ITSELF],
   "gateway/scheduled-messages-api.ts handleSessionRoutes → createRoute": [1, ITSELF],
   "gateway/session-file-read.ts handleSessionFileRoutes → handleSessionAttachment": [1, ITSELF],
+  "gateway/todo-dispatch.ts createDispatcherSession → storeMarked": [1, "S: a dispatch by a chat that read a note"],
+  "gateway/todo-dispatch.ts startTodoDispatcher → createDispatcherSession": [1, ITSELF],
+  "gateway/member-start.ts startPuttingInProgress → startTodoDispatcher": [1, ITSELF],
+  "gateway/member-start.ts memberStart → startPuttingInProgress": [1, "no chat's words: a person's own press"],
+  "gateway/held/todos.ts startTodo → startPuttingInProgress": [1, "M: a Todo a held chat starts"],
+  "gateway/held/todos.ts delegateTodo → startPuttingInProgress": [1, "M: a Todo a held chat delegates"],
+  "gateway/dispatch-schedule-fire.ts fireDispatchSchedules keeps startTodoDispatcher": [1, "S: armed for later by a chat that read a note"],
+  "gateway/todo-redispatch.ts redispatchTodo → startTodoDispatcher": [1, "no chat's words: the Todo's and the reason its caller gives, judged below"],
+  "gateway/todo-recovery.ts tick → redispatchTodo": [1, "no chat's words: one fixed sentence of the gateway's"],
+  "gateway/todo-sweeps.ts startTodoSweeps → redispatchTodo": [1, "no chat's words: one fixed sentence of the gateway's"],
+  "gateway/todo-quiet-watch.ts startTodoQuietWatch → redispatchTodo": [1, "no chat's words: the gateway's sentences, a Todo's id, title and assignee, and a session id"],
+  "gateway/todo-tree-wake.ts startTodoTreeWake → redispatchTodo": [1, "no chat's words: the gateway's sentences and what is written on the child Todos"],
+  "board-walk/walk.ts defaultDispatch → startTodoDispatcher": [1, "no note's words: the walk's chat has the board's tools alone, so it reads no note"],
   "gateway/todo-employee-session.ts claimMarked → inheritNoteMarks": [1, "R: a chat it tags in a comment"],
   "gateway/todo-employee-session.ts createLinkedSession → inheritNoteMarks": [1, "R: who a comment of its wakes"],
   "gateway/todo-employee-session.ts deliverIntoSessionOutcome → claimMarked": [1, ITSELF],
-  "gateway/todo-employee-session.ts createLinkedSession → withMarksOf": [1, "M: the chat a Todo of its words is started in"],
-  "gateway/todo-employee-session.ts deliverIntoSessionOutcome → withMarksOf": [1, "M: the delegate's chat already on the Todo"],
-  "gateway/todo-employee-session.ts withMarksOf → handOver": [1, ITSELF],
+  "gateway/todo-employee-session.ts createLinkedSession → storeMarked": [1, "M: the chat a Todo of its words is started in"],
+  "gateway/todo-employee-session.ts deliverIntoSessionOutcome → storeMarked": [1, "M: the delegate's chat already on the Todo"],
   "notes/human/agent.ts createForAgent → give": [1, ITSELF],
   "notes/human/agent.ts give → recordNoteMarks": [1, "G: reading, saving and making mark the chat"],
   "notes/human/agent.ts listForAgent → marked": [1, "G: a list marks the chat with what it returned"],
