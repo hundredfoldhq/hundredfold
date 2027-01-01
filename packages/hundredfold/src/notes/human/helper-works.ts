@@ -105,6 +105,8 @@ function agentSave(doc: Y.Doc, { noteId, read, title, titleWas, body, append }: 
   // A new title over one somebody has changed since would lose theirs: asked before anything is written.
   if (title !== undefined && titleIn(doc) !== titleWas && titleIn(doc) !== title) return { result: { renamed: true } }
   const files = filesOf(noteId)
+  // A save that rewrites too much throws part of the way through. It is left to leave the work: only then is the copy the
+  // work writes dropped, with what was half written.
   return unlessALineIsWrong(doc, noteId, () => {
     const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, body, files)
     if (append !== undefined) appendToNote(doc, append, files)
