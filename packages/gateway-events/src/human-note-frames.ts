@@ -7,7 +7,9 @@
  * ## Opening
  *
  * The page connects with `?version=1`, and with `&document=<n>` once it has been told the note's document number. The
- * gateway sends `hello` first and then its sync step 1. The page sends its sync step 1 at once.
+ * gateway sends `hello` first, then `here`, the `unplaced` words still waiting for this person, and its sync step 1. The
+ * page sends its sync step 1 at once. A page whose version or document number is not the gateway's is sent `hello`, and
+ * then closed with `NOTE_CLOSE.newer`.
  *
  * The page sends no update before the gateway's step 1 has arrived. Then it sends what it still holds from before,
  * oldest first, each as it was kept (marked or not), then its step 2, and from then on each change as it is made. A page
@@ -23,22 +25,26 @@
  * - A frame that waits for something the note lacks holds back every number after it until it has been applied.
  * - A frame that changes nothing is counted and confirmed like any other.
  * - What was not confirmed, the page keeps, and sends again when it next connects. Sent twice, it is in the note once.
- * - A page left unconfirmed for long on an open connection closes it and connects again.
+ * - A page left unconfirmed for `NOTE_SILENCE_MS` on an open connection closes it and connects again. If that happens
+ *   again before anything is confirmed, it waits longer each time, so that reconnecting does not add to what is slow.
+ *
+ * ## Before a close
+ *
+ * Before any close the gateway makes itself, it commits what it had accepted and sends the last `saved`. Otherwise the
+ * page would offer back words that are in the note.
  */
 
 export const NOTE_PROTOCOL_VERSION = 1
 export const NOTE_QUERY = { version: "version", document: "document" } as const
 
-/** The first byte of a frame. */
+/** The first byte of a frame. Nothing of awareness goes over: the gateway knows who is connected, and says so in `here`. */
 export const NOTE_FRAME = {
   /** Both ways. The payload is one message as `y-protocols/sync` writes it. Never marked. */
   sync: 0,
-  /** Both ways. The payload is what `encodeAwarenessUpdate` of `y-protocols/awareness` answers. */
-  awareness: 1,
   /** Page to gateway. The payload is one Yjs update that holds what one input event did, and nothing else. */
-  update: 2,
+  update: 1,
   /** Gateway to page. The payload is a `NoteNotice` as UTF-8 JSON. */
-  notice: 3,
+  notice: 2,
 } as const
 
 export type NoteFrameKind = (typeof NOTE_FRAME)[keyof typeof NOTE_FRAME]
@@ -46,25 +52,40 @@ export type NoteFrameKind = (typeof NOTE_FRAME)[keyof typeof NOTE_FRAME]
 /** The largest update either end sends in one frame. The gateway refuses a larger one as too large. */
 export const NOTE_MAX_UPDATE_BYTES = 8 * 1024 * 1024
 
+/** A page ignores a notice whose `type` it does not know. */
 export type NoteNotice =
   /**
-   * `document` changes when the note's stored document is replaced, after which an older one cannot be written from.
-   * `you` is the id this person has in awareness, so that a page never shows them to themselves.
+   * `version` is the gateway's `NOTE_PROTOCOL_VERSION`: one that is not the page's reloads the app. `document` is an
+   * opaque number that changes when the note's stored document is replaced: another one than the page's has the note
+   * loaded afresh. `you` is this person's id in `here`, so that a page never shows them to themselves. `edit` says
+   * whether they may edit now.
    */
-  | { type: "hello"; document: number; you: string }
+  | { type: "hello"; version: number; document: number; you: string; edit: boolean }
+  /** Sent when whether this person may edit changes. The page changes over where it is. */
+  | { type: "access"; edit: boolean }
   | { type: "saved"; upTo: number }
-  /** Words this person typed that could not be put anywhere. `block` is where they were typed, if that is known. */
-  | { type: "unplaced"; items: { block: string | null; text: string }[] }
-  /** Why what the page just sent was not taken. A close follows, with the code that says what the page does next. */
+  /** Who has the note open, the whole list, at opening and at each change. */
+  | { type: "here"; people: NotePresence[] }
+  /**
+   * Words this person typed that could not be put anywhere: as they are found, and those still waiting when a page
+   * opens. `id` is what the person dismisses one by. `block` is where they were typed, if that is known.
+   */
+  | { type: "unplaced"; items: NoteUnplaced[] }
+  /**
+   * Why what the page just sent was not taken, where the page has to say why. `NOTE_CLOSE.refused` follows. Any other
+   * refusal is that close alone.
+   */
   | { type: "refused"; why: "large" | "read-only" }
 
-/**
- * One entry of awareness, as the gateway sends it: it writes `who` from whom the connection is and drops everything else
- * a page put there, so a page sends an empty object. An agent's entry is there for 6 seconds after it saves.
- */
+export interface NoteUnplaced {
+  id: string
+  block: string | null
+  text: string
+}
+
+/** One who has the note open. An agent is there for 6 seconds after it saves, with the blocks its save touched. */
 export interface NotePresence {
   who: { id: string; name: string; kind: "person" | "agent" }
-  /** The blocks an agent's save touched. */
   blocks?: string[]
 }
 
@@ -90,6 +111,9 @@ export const NOTE_CLOSE = {
   /** The note takes no new writer. The page goes on showing it and offers a copy and the unconfirmed words. */
   worn: 4429,
 } as const
+
+/** How long an open connection may leave an update unconfirmed before the page gives it up and connects again. */
+export const NOTE_SILENCE_MS = 30_000
 
 /** How long the page waits before it connects again after `NOTE_CLOSE.spent`. */
 export const NOTE_SPENT_WAIT_MS = 60_000

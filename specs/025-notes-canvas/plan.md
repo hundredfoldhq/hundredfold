@@ -203,8 +203,8 @@ gateway as separate updates and undoes exactly; the connection drops half way th
 - The document keeps no deleted text (`gc` on). Folding changes in and keeping a version go through a loaded document, because
   joining stored changes directly keeps deleted text. A page is always sent the document, never the log of changes. So text
   removed before somebody had access is never sent to them (FR-017). Tested, with `gc` off as the control.
-- Who made a change is decided by the connection it came in on, never by what the page says. The gateway writes the name
-  shown beside a cursor.
+- Who made a change is decided by the connection it came in on, never by what the page says. The gateway says who has
+  the note open, from the connections it has. No awareness goes over, and nobody's cursor is shown.
 - A viewer's connection can read only: anything it sends to the document is dropped, and the page is told.
 - Changes merged from several people can leave the tree broken: a block listed twice or nowhere, a loop, a child that is
   gone. Only the gateway repairs it. After a change to the tree it looks (`findBreaks`), looks again 2 seconds later, and
