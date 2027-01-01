@@ -55,7 +55,7 @@ const BY_RULES: Counting = {
   // Less to do than bringing it back, as it is still there.
   reformatted: 2 / 3,
   setting: 3.5,
-  written: 1.6,
+  written: 1.9,
 }
 
 /** A block to be moved is looked for, taken out and listed again. */
@@ -117,10 +117,12 @@ function wordsIn({ values, cuts, marks }: Step, counting: Counting): number {
 
 /**
  * How many texts the change only wrote into. The ids it put in run on from one text to the next, so they do not say; the
- * state kept for putting it back as it was does. Those with something taken out or reformatted are counted there.
+ * state kept for putting it back as it was does, and without that the note is asked (`holding`). Those with something
+ * taken out or reformatted are counted there.
  */
-function writtenIn({ steps, before }: ChangeRecord): number {
-  const texts = (before?.blocks ?? []).reduce((sum, { was, now }) => sum + (was && now ? now.sequences.length : 0), 0)
+function writtenIn({ steps, before }: ChangeRecord, holding?: number): number {
+  const texts = holding ??
+    (before?.blocks ?? []).reduce((sum, { was, now }) => sum + (was && now ? now.sequences.length : 0), 0)
   const counted = steps.reduce((sum, { cuts, marks }) => {
     return marks.reduce((spans, mark) => spans + mark.spans.length, sum + cuts.length)
   }, 0)
@@ -201,9 +203,12 @@ export const UNDO_ITEMS = 120_000_000
 
 /**
  * Throws where `record` is too large to take back, counted from what it and the records made since hold. `asItWas`
- * says that what it altered can be put back as it was; left out, that is not known yet.
+ * says that what it altered can be put back as it was; left out, that is not known yet. `holding` is how many texts
+ * hold what it put in, for a record with no state to tell by.
  */
-export function refuseLarge(record: ChangeRecord, later: readonly ChangeRecord[], asItWas = true): void {
+export function refuseLarge(
+  record: ChangeRecord, later: readonly ChangeRecord[], asItWas = true, holding?: number,
+): void {
   const counting = asItWas ? AS_IT_WAS : BY_RULES
   // What has been copied since is followed, whichever way.
   let size = later.reduce((sum, one) => sum + copied(one, (length) => FOLLOWED + (length >> 5)), 0)
@@ -213,7 +218,7 @@ export function refuseLarge(record: ChangeRecord, later: readonly ChangeRecord[]
   }
   for (const step of record.steps) size += blocksIn(step, counting) + wordsIn(step, counting)
   size += counting.made * madeIn(record, counting) + Math.floor(depths(record) / ANCESTORS)
-  size += counting.written * writtenIn(record)
+  size += counting.written * writtenIn(record, holding)
   for (const cuts of cutsByText(record)) size += counting.text + (asItWas ? 0 : cuts ** 2 / SCATTERED)
   if (size > UNDO_SIZE) tooLarge()
 }

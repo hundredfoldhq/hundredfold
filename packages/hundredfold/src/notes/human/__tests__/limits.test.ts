@@ -349,8 +349,8 @@ describe("what the estimate of an undo counts", () => {
   it("counts the texts that were only written into, either way", () => {
     refused(written(85_000))
     expect(() => refuseLarge({ ...EMPTY, ...written(82_000) }, [])).not.toThrow()
-    refused(written(95_000), false)
-    expect(() => refuseLarge({ ...EMPTY, ...written(92_000) }, [], false)).not.toThrow()
+    refused(written(80_000), false)
+    expect(() => refuseLarge({ ...EMPTY, ...written(78_000) }, [], false)).not.toThrow()
   })
 
   it("does not count a reformatted text again among those written into", () => {
@@ -372,6 +372,19 @@ describe("what the estimate of an undo counts", () => {
     }).close()
     expect(() => refuseLarge(record, [])).not.toThrow()
     expect(() => refuseLarge(record, [], false)).toThrow(UndoTooLarge)
+  })
+
+  it("counts the texts written into where the record keeps no state to tell by", { timeout: 60_000 }, () => {
+    const doc = noteOf(0)
+    const table = addBlock(doc, "t", "affine:table", "note")
+    doc.transact(() => ids(70_000, "c").forEach((id) => table.set(`prop:cells.${id}.text`, new Y.Text())))
+    const record = recording(doc, () => {
+      ids(70_000, "c").forEach((id) => (table.get(`prop:cells.${id}.text`) as Y.Text).insert(0, "x"))
+    }).close()
+    delete record.before
+    // What was typed alone is well inside.
+    expect(() => refuseLarge(record, [], false)).not.toThrow()
+    expect(() => undoChange(doc, record, [], {})).toThrow(UndoTooLarge)
   })
 
   it("counts the blocks above each that was moved", () => {

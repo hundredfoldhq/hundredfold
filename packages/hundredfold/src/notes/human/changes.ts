@@ -138,7 +138,7 @@
  * Not followed: text somebody else brings back with their editor's own undo is new text to this module, so
  * undoing an earlier change leaves it.
  */
-import type * as Y from "yjs"
+import * as Y from "yjs"
 import type { ChangeRecord, Left } from "./change-types.js"
 import { UndoContext, wordsBack, type Walked } from "./change-context.js"
 import { refuseLarge } from "./change-cost.js"
@@ -233,6 +233,21 @@ function carefully(doc: Y.Doc, context: UndoContext, origin: object): Undone {
 /** What a record says was copied. Its trace says the same. */
 export type Copied = Pick<ChangeRecord, "copies" | "carried">
 
+/** How many texts and lists hold what the change put in, by what the note has now. */
+function holding(doc: Y.Doc, { steps }: ChangeRecord): number {
+  const seen = new Set<unknown>()
+  for (const [client, clock, length] of steps.flatMap((step) => step.puts)) {
+    // A stored record is data from outside this run: no further than the note has anything.
+    const end = Math.min(clock + length, Y.getState(doc.store, client))
+    for (let at = clock; at < end; ) {
+      const item = Y.getItem(doc.store, Y.createID(client, at))
+      if (item instanceof Y.Item) seen.add(item.parent)
+      at = item.id.clock + item.length
+    }
+  }
+  return seen.size
+}
+
 /**
  * Undoes `record` in one transaction with `origin`, then repairs the tree if it was sound before. `later` is
  * every record made to the document since, oldest first: changes, undos, restores, repairs and a change still
@@ -256,7 +271,7 @@ export function undoChange(
   // Before the note is read, and again once it is known which way this goes.
   refuseLarge(record, later)
   const plan = planPutBack(doc, record, later)
-  if (!plan) refuseLarge(record, later, false)
+  if (!plan) refuseLarge(record, later, false, record.before ? undefined : holding(doc, record))
   // What was taken out may be in the note again by another way, which putting back exactly would not see.
   const back = wordsBack(doc, record, later, earlier)
   if (plan && !back.standing.size && !back.twice.size) return putBack(doc, plan, origin)
