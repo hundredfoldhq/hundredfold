@@ -203,6 +203,15 @@ export interface Aftermath {
   unplaced: Unplaced[]
   /** What to add to the record of the update, asked once the writes are in, of the note as it is then. */
   complete?: (note: Y.Doc) => Completion
+  /** Which of these characters, reported earlier as put nowhere, can be seen in it by then. */
+  found?: (watch: readonly Watched[]) => Span[]
+}
+
+/** Characters reported as put nowhere. */
+export interface Watched {
+  units: Span[]
+  /** What they are, in that order: said only to whoever sends the update at hand, of what was reported to them. */
+  text?: string
 }
 
 export interface Unplaced {
@@ -227,11 +236,15 @@ export interface Arrived {
    * has dropped it. Its deletions may name what was long gone.
    */
   update: Uint8Array
+  /** The update as the page sent it, with what the note had of it already. */
+  sent: Uint8Array
   /** The units it added. Only these are words that may be moved. */
   added: Span[]
   /** What it took out that its sender had not seen, asked while the words were still there. */
   taken: Taken
   by: Author
+  /** What has been reported so far. */
+  watch?: readonly Watched[]
   /** The update holds what one thing a person did made, and nothing else. */
   oneAction?: boolean
   /**

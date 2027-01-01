@@ -9,13 +9,14 @@ import * as Y from "yjs"
 import type { AppliedUpdate, Kept, Part, Seen } from "./helper-protocol.js"
 import { ChangeRecorder, NotRecorded, type Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, Span } from "./change-types.js"
+import { inTheNote } from "./forward.js"
 import { append } from "./change-values.js"
 import { applyUpdate } from "./live-apply.js"
 import {
   decodeBounded, isPiecemeal, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters, type Decoded,
 } from "./live-bounds.js"
 import { addedIsSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } from "./live-check.js"
-import type { AfterUpdate, Aftermath, Author, Recorded, Refusal, Unplaced, Written } from "./live-types.js"
+import type { AfterUpdate, Aftermath, Author, Recorded, Refusal, Unplaced, Watched, Written } from "./live-types.js"
 import { searchText, type SearchText } from "./live-words.js"
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
 import { decodedOnce, takenOut, type Taken, namedAmong } from "./taken-out.js"
@@ -208,11 +209,14 @@ function decode(update: Uint8Array): Decoded | undefined {
   }
 }
 
+/** What the step for late words came to. */
+type Moved = Pick<AppliedUpdate, "late" | "unplaced" | "found">
+
 export interface PageUpdate {
   update: Uint8Array
   by: Author
   oneAction: boolean
-  watch?: Span[]
+  watch?: Watched[]
   room: number
   heavy: boolean
   recording?: Recording
@@ -220,7 +224,7 @@ export interface PageUpdate {
 
 /** What the sender removed of the words reported to them, by the one thing they did. */
 const removedBy = ({ update, oneAction, watch }: PageUpdate): { removed?: Span[] } =>
-  oneAction && watch ? { removed: namedAmong(update, watch) } : {}
+  oneAction && watch ? { removed: namedAmong(update, watch.flatMap(({ units }) => units)) } : {}
 
 export class NoteDoc {
   private doc: Y.Doc
@@ -480,6 +484,13 @@ export class NoteDoc {
     return "made" in admitted ? admitted.made : []
   }
 
+  /** Which of these characters, reported as put nowhere, an undo or a restore has brought back. */
+  found(records: () => readonly Recorded[], watch?: readonly Watched[]): { found?: Span[] } {
+    let found: Span[] | undefined
+    if (watch) this.guard("Looking for reported words", () => void (found = inTheNote(this.doc, records, watch)))
+    return { found }
+  }
+
   /* ── Pages ──────────────────────────────────────────────────────────────── */
 
   /** A page's update, and the words that arrived late moved to where they belong. */
@@ -489,7 +500,7 @@ export class NoteDoc {
     const admitted = this.admit(page.update, { room: page.room, heavy: page.heavy }, watch, page.oneAction)
     if ("waiting" in admitted) return { waits: true, lacks: unmet(this.doc, needsOf(decodeBounded(page.update))) }
     if ("refused" in admitted) return admitted
-    const moved = { late: [] as Part[], unplaced: [] as Unplaced[] }
+    const moved: Moved = { late: [], unplaced: [] }
     if (afterUpdate && admitted.late) this.arrived(page, admitted, admitted.late, afterUpdate, moved)
     return { made: admitted.made, writers: admitted.writers, ...moved, ...removedBy(page) }
   }
@@ -514,7 +525,7 @@ export class NoteDoc {
    */
   private arrived(
     page: PageUpdate, { added, made }: Done, late: Late, afterUpdate: AfterUpdate,
-    into: { late: Part[]; unplaced: Unplaced[] },
+    into: Moved,
   ): void {
     if (!late.failed && (made.length || namesDeletions(late.update))) {
       const moved = this.guard("Moving words that arrived late", () => this.moveLate(page, added, late, afterUpdate, into))
@@ -525,15 +536,15 @@ export class NoteDoc {
   }
 
   private moveLate(
-    { by, oneAction }: PageUpdate, added: Span[], late: Late, afterUpdate: AfterUpdate,
-    into: { late: Part[]; unplaced: Unplaced[] },
+    { update: sent, by, oneAction, watch }: PageUpdate, added: Span[], late: Late, afterUpdate: AfterUpdate,
+    into: Moved,
   ): void {
     const { update, taken, recorder, recording } = late
     const records = (): Recorded[] => [...(recording?.earlier() ?? []), { by, record: recorder.standing() }]
     const aftermath: Aftermath | undefined = afterUpdate(
-      { noteId: this.id, doc: this.doc, update, added, taken, by, oneAction, records })
+      { noteId: this.id, doc: this.doc, update, sent, added, taken, by, watch, oneAction, records })
     if (!aftermath) return
-    const { writes, complete } = aftermath
+    const { writes, complete, found } = aftermath
     const failed: Unplaced[] = []
     if (writes.length) recorder.beforeLate?.()
     for (const one of writes) {
@@ -542,6 +553,7 @@ export class NoteDoc {
       else append(failed, one.otherwise ?? [])
     }
     if (complete) recorder.complete(complete(this.doc))
+    if (watch && found) into.found = found(watch)
     append(into.unplaced, aftermath.unplaced)
     append(into.unplaced, failed)
   }

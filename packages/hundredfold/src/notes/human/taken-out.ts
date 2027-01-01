@@ -41,6 +41,11 @@ export interface Taken {
   unseen: Set<string>
   /** Rows, columns, elements and blocks that went: what others may have hung on them is looked for. */
   removed?: Gone[]
+  /** The words it took out, each embed by what it holds, and the marks. */
+  words?: { id: UnitId; text: ArrayLike<string> }[]
+  marks?: UnitId[]
+  /** The blocks it brings, or brings back. */
+  brought?: string[]
 }
 
 export type Deletes = Map<number, { clock: number; len: number }[]>
@@ -102,6 +107,15 @@ function held(content: Y.Item["content"], at: number): Pick<Unit, "char" | "embe
   if (content instanceof Y.ContentEmbed) return { embed: content.embed as object }
   if (content instanceof Y.ContentFormat) return { format: [content.key, content.value] }
   return {}
+}
+
+/** What an embed is compared by, which no character is equal to. */
+export const embedSign = (embed: object): string => `embed ${JSON.stringify(embed)}`
+
+/** What stands in a text at one place of an item, as it is compared, or nothing for a mark and for what has gone. */
+export function charIn(content: Y.Item["content"], at: number): string | undefined {
+  if (content instanceof Y.ContentString) return content.str[at]
+  return content instanceof Y.ContentEmbed ? embedSign(content.embed as object) : undefined
 }
 
 /** The units of one item, from the `from`th on. */
@@ -191,14 +205,22 @@ export function takenOut(tr: Y.Transaction, update: Uint8Array): Taken {
   const named = deletesIn(update)
   const blocks = tr.doc.getMap("blocks") as unknown
   const late: Unit[] = []
-  const taken: Required<Taken> = { late, unseen: new Set(), removed: [] }
+  const taken: Required<Taken> = { late, unseen: new Set(), removed: [], words: [], marks: [], brought: [] }
   Y.iterateDeletedStructs(tr, tr.deleteSet, (struct) => {
     if (!(struct instanceof Y.Item)) return
+    const id: UnitId = [struct.id.client, struct.id.clock]
+    if (struct.content instanceof Y.ContentString) taken.words.push({ id, text: struct.content.str })
+    if (struct.content instanceof Y.ContentEmbed) taken.words.push({ id, text: [embedSign(struct.content.embed)] })
+    if (struct.content instanceof Y.ContentFormat) taken.marks.push(id)
     const thing = goneThing(blocks, struct)
     if (thing) taken.removed.push(thing)
     const type: unknown = struct.content instanceof Y.ContentType ? struct.content.type : null
     if (type instanceof Y.Text) append(late, unseenIn(type, tr, named, taken.unseen))
   })
   writtenBeside(tr, taken.unseen)
+  for (const key of tr.changed.get(blocks as never) ?? []) {
+    const item = key !== null && (blocks as Y.AbstractType<unknown>)._map.get(key)
+    if (item && !item.deleted && freshIn(tr, item)) taken.brought.push(key!)
+  }
   return taken
 }

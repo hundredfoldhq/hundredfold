@@ -7,7 +7,7 @@
  */
 import type { Left, Span } from "./change-types.js"
 import type { SearchText } from "./live-words.js"
-import type { Author, Refusal, Unplaced } from "./live-types.js"
+import type { Author, Refusal, Unplaced, Watched } from "./live-types.js"
 import type { Break } from "./repair.js"
 
 /**
@@ -63,8 +63,11 @@ export type ToHelper = { note: string } & (
     /** The change still being typed that it is part of. */
     change: string
     oneAction: boolean
-    /** Characters reported to the sender as put nowhere: which of them this update names as deleted is asked. */
-    watch?: Span[]
+    /**
+     * Characters reported as put nowhere: asked are which of them this update names as deleted, and which the note has
+     * by now under another id.
+     */
+    watch?: Watched[]
     /** How many writers this update may add. */
     room: number
     /** The note is near what can be loaded: nothing is taken that adds to it. */
@@ -80,9 +83,9 @@ export type ToHelper = { note: string } & (
    * Takes a change back: its records, the newest first, and every other record made since the first of them, the oldest
    * first. `earlier` is the traces of those made before.
    */
-  | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; earlier: Uint8Array[]; words: boolean }
+  | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; earlier: Uint8Array[]; watch?: Watched[]; words: boolean }
   /** Makes the note hold what a kept version held. */
-  | { kind: "restore"; by: Author; state: Uint8Array; parts?: number[]; words: boolean }
+  | { kind: "restore"; by: Author; state: Uint8Array; parts?: number[]; watch?: Watched[]; words: boolean }
   /** Takes out formatting that marks nothing. */
   | { kind: "tidy" }
   /**
@@ -124,6 +127,8 @@ export interface AppliedUpdate extends Seen {
   unplaced: Unplaced[]
   /** Those of `watch` that the sender has removed by this one thing they did. */
   removed?: Span[]
+  /** Those of `watch` that can be seen in the note again. */
+  found?: Span[]
   /** How many writers the update added. */
   writers: number
   /** What this update did, for the change it is part of. `UNRECORDED` where no record of it could be made. */
@@ -151,8 +156,8 @@ export interface Results {
    * `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be;
    * `gap`: one made since could not.
    */
-  undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
-  restore: (Seen & { made: Uint8Array[]; history?: Kept }) | { refused: Refusal }
+  undo: (Seen & { made: Uint8Array[]; history: Kept[]; found?: Span[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
+  restore: (Seen & { made: Uint8Array[]; history?: Kept; found?: Span[] }) | { refused: Refusal }
   tidy: Seen & { made: Uint8Array[] }
   /** `files`: the sources of the files it holds, where it is to be kept. */
   version: Seen & { state?: Uint8Array; files?: string[] }
