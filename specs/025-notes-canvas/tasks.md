@@ -215,9 +215,9 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T040 Page and canvas of one note, cards, shapes, arrows, pen, frames; view-only on a phone. Deleting a frame takes
       out the connectors on what was in it, which the editor leaves pointing at nothing. Test: delete such a frame, undo,
       redo: the note is as after the delete.
-- [ ] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing;
+- [x] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing;
       `append` with a block only adds, refuses a `text` line, and leaves one arrow where the same one is there. The block never shows on the page as code.
-- [ ] T042 Everything on a canvas readable as text, in reading order (FR-025).
+- [x] T042 Everything on a canvas readable as text, in reading order (FR-025).
 
 ## Stage 5b: custom apps in a note (US9; FR-045 to FR-052)
 
