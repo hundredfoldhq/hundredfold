@@ -149,6 +149,10 @@ anybody and never searched, and go after 90 days, or at once when the note is pu
 answers with that one. An undo of an undo puts the first change in effect again and clears its `undone_by`, and so on down
 the chain by `undoes`. An undo with nothing left to take back makes no change.
 
+What a change took out may be in the note again, by a restore or an earlier undo. Those words are not brought back a second
+time: they are known by the copies every record states, so an undo is sent the traces of the records made before the change
+too. Once the records that say so have been dropped, this is no longer known.
+
 **Who sees what**: the owner sees everything. Anybody else sees versions kept, and changes started, from their `since` on;
 an older one is answered as one that does not exist. Records are never sent to anybody.
 
