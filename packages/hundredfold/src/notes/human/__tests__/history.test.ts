@@ -1056,6 +1056,10 @@ describe("what waits to be written", () => {
     waiting.add({ made: [Uint8Array.of(0, 0)], seq: 2, by: "user:1", unplaced: [{ by: PERSON, block: null, text: "lost" }] })
     expect(waiting.trim(1, "user:1")).toBe(false)
     expect(waiting.length).toBe(1)
+    // A report to be taken back is kept as one to be made is.
+    waiting.add({ made: [Uint8Array.of(0, 0)], seq: 3, by: "user:1", retracted: [{ id: "r", text: "" }] })
+    expect(waiting.trim(1, "user:1")).toBe(false)
+    expect(waiting.length).toBe(2)
   })
 })
 

@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { HistoryWrite } from "./history-store.js"
 import { wordsBehind, writeParts } from "./live-store.js"
+import type { Retracted } from "./live-reported.js"
 import type { Unplaced } from "./live-types.js"
 import type { SearchText } from "./live-words.js"
 
@@ -21,7 +22,12 @@ export interface Unit {
   /** What it recorded, written with it. */
   history?: HistoryWrite[]
   unplaced?: Unplaced[]
+  /** Reports taken back, wholly or in part. */
+  retracted?: Retracted[]
 }
+
+/** What goes with an update into the database. */
+export type Rows = Pick<Unit, "history" | "unplaced" | "retracted">
 
 /** Who made the newest of these, unless they are all the gateway's own mending. */
 const newestWriter = (units: readonly Unit[]): string | undefined => [...units].reverse().find((unit) => unit.by !== undefined)?.by
@@ -93,7 +99,7 @@ export class Unwritten {
     unit.history = unit.history?.filter((write) => write.change.kind !== "late" && !(plain === null && write.record && !write.lost))
       .map((write) => (plain && write.record && !write.lost ? { ...write, record: plain.record, trace: plain.trace, size: plain.size } : write))
     this.words = undefined
-    if (unit.made.length || unit.history?.length || unit.unplaced?.length) return false
+    if (unit.made.length || unit.history?.length || unit.unplaced?.length || unit.retracted?.length) return false
     this.units.pop()
     return true
   }
@@ -127,6 +133,7 @@ export class Unwritten {
       behind,
       history: units.flatMap((unit) => unit.history ?? []),
       unplaced: units.flatMap((unit) => unit.unplaced ?? []),
+      retracted: units.flatMap((unit) => unit.retracted ?? []),
     })
     if (rows === undefined) return undefined
     this.units = []

@@ -723,3 +723,46 @@ Removing every stylesheet, spell checking, or the drawing of blocks off screen c
 `beforeinput` handler for each line of the note, all of which run on every key (about 30 ms of the 1,000-block time).
 No small fix was found. Recommendation: none for the first release; say in the help that very long notes are slow in
 Firefox.
+
+## 11. A custom app in a note, tried
+
+Throwaway code over the note page of T031, on a branch that is not to be merged: the example app `examples/apps/meal-prep`,
+run by a real sandbox gateway, in a note whose live connection was the page's own test stand-in. What plan.md P12 says was
+decided from this. The journeys on the page and on the canvas passed in Chromium, Firefox and WebKit; the rest ran in
+Chromium.
+
+| Check | Result |
+| --- | --- |
+| Dragged from the sidebar between two lines, and onto the canvas; picked from the `/` menu | works, with the editor's own line to show where it goes |
+| Moved by the editor's handle, resized at its corner, each undone and done again | works, one step each |
+| Selected, moved, resized and used on the canvas | works |
+| Typing in the app, with Backspace, Delete and Ctrl+Z, and letters that pick tools on a canvas | the note's document is the same to the byte |
+| Escape comes out, Enter goes back in | works, also for an app that stops both keys from going further |
+| An app that reports what it can see of the page it is in | nothing of the note, and no request gets out |
+| Twelve apps scrolled past | never more than four run |
+| The note opened to read only; an app that is not there; a reader with no apps | as in screens.md |
+| The Markdown block: read, saved back, moved, removed, another page, another app | nothing changes that was not asked for; a move keeps the block and its size |
+| A removal, a move and a new size undone by the recorder | exact, with no change to it |
+| A note with twelve apps and the same note with none, six openings each, until it can be typed in | medians 2.8 s and 3.0 s, on a machine busy with other work |
+| Somebody else moves, resizes, covers or opens it elsewhere while it is in use on the canvas | it is no longer in use |
+| Start pressed, and the note opened again; then the block opened at another path by somebody else | starts by itself; waits again. The trial kept the press in the browser; on the gateway (P12) it is not tried |
+| The frame's page against the table in P12: its policy, in a tab, and framed from elsewhere | as the table says |
+| The app's frame in an empty holder that may frame nothing but its page, tried by itself in all three browsers | the app runs, and no other site is asked for anything |
+| Typing in a text while an app starts beside it, by the rule of P12, tried by itself | nothing typed goes to the app, in all three. In Firefox T044 has still to see that it all reaches the text |
+| Patches to the editor | none |
+
+**Found on the way**
+
+- The gateway serves no page for a frame today: only the shell has it. It is one page and a script of 602 kB, 193 kB packed,
+  fetched when the first app in a note starts.
+- A block the editor moves is taken out of the page and put back, and a browser starts its frame again. So a frame that goes
+  is not always one that left.
+- A size written outside a transaction of the editor's store is in no step of its history: the next undo then took out the app.
+- Firefox keeps the focus in a frame that is only told to let go of it, so something outside has to take it. And it moves no
+  focus into a frame during a key press, only after it.
+- The editor's stylesheet has a class `truncate`, which moved the app's name in its bar.
+- While a block is dragged the editor scrolls the page by itself, so where the pointer was aimed is not where it ends.
+- A block that is selected on the canvas gets a grey tint from the editor, over the app too. The ring is enough.
+
+**Not tried:** a real phone and the installed apps; the `app` line of the canvas block; the box before the editor has
+loaded, and the one on a phone's canvas; a size outside the limits; copying an app as text.

@@ -8,6 +8,7 @@ export function createAppFrame(container: HTMLElement, spec: FrameSpec, title: s
   // The shell answers a microphone request from its window with a yes (linux_media.rs): a frame must not get to ask.
   element.setAttribute('allow', "clipboard-write; camera 'none'; display-capture 'none'; geolocation 'none'; microphone 'none'")
   element.setAttribute('data-app-frame', spec.appId)
+  element.setAttribute('referrerpolicy', 'no-referrer')
   element.title = title
   element.className = 'block h-full w-full flex-1 border-0'
   const mounted = mountAppFrame(element, spec)
