@@ -11,6 +11,13 @@ beforeEach(() => {
 })
 
 describe('host.onEvent', () => {
+  it('carries no event about people\u2019s notes', () => {
+    const handler = vi.fn()
+    for (const event of ['human-notes:changed', 'notes:changed']) host.onEvent(event, handler)
+    for (const event of ['human-notes:changed', 'notes:changed']) dispatchHostEvent({ event, payload: {} })
+    expect(handler.mock.calls.map(([frame]) => frame.event)).toEqual(['notes:changed'])
+  })
+
   it('delivers to the handlers after one that throws, and does not throw to the dispatcher', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const second = vi.fn()

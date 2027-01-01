@@ -11,7 +11,7 @@ remote connector.
 | `GET /api/human-notes` | person | own notes, and those shared with them |
 | `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
 | `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
-| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. The owner is also told who has it: `people` |
+| `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app on the page, `{ width, height }`, in the order of their `app` blocks in the text and without those on the canvas, so that its box is drawn at its size (plan.md, P12). `appStarts` is what the caller alone pressed Start for, `{ app, path }`. `audience` is who can open the note (below). The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
 | `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
@@ -19,6 +19,7 @@ remote connector.
 | `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit; a person | cut at the caller's `since`. See History |
 | `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit; a person | cut at the caller's `since`. See History |
 | `POST .../copy` | who may read; a person | a note of the caller's own with what this one holds now, its files, and nothing of its history. See Copy |
+| `PUT .../app-starts` | who may read and may use custom apps; a person | `{ app, path }`: keeps the caller's own press on Start, answered 204. 400 for an app or path that is not plain, and for `/`, which needs no press. Nothing in the note changes |
 | `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
 | `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now, and neither does how often a note is copied, or how much |
@@ -27,7 +28,7 @@ remote connector.
 | `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
 | `POST /api/instruction-authors/:kind/:ref/own` | operator, person | `{ fingerprint }`: take one on. 409 with the text as it is now if it has changed. 409 for a Todo that somebody else is known to have written on |
 
-Board members get the same routes, apart from `preview`, through their own router's list. `GET /api/features` tells them the
+Board members get the same routes, apart from `preview` and `app-starts`, through their own router's list. `GET /api/features` tells them the
 real Notes setting.
 
 **Refused to every agent**, whatever it can read: every route marked "person". A test sends each of them as every kind of
@@ -41,6 +42,9 @@ Taking it back waits for nothing, and a share that is still waiting for the note
 whose note was deleted or whose account was disabled while it waited, is answered 409, saying it was not shared. An account that is not
 there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
 with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
+
+A note is shared whole, with the ids and paths of the custom apps in it. Somebody who may use no apps is shown no name, and
+their page is still sent the ids, as they are in the document. That is accepted.
 
 ## History
 
@@ -57,6 +61,34 @@ with `refused: "closed"` and what to do about it. Who loses a note is sent its i
 The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
 not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
 original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts, unless its document had been stored, which makes it whole. Copies have no limit. A deleted note is answered 409.
+
+## Who can open a note
+
+`audience`, on `GET /api/human-notes/:id`, is what the line under the title is told from (FR-035). Every reader gets it,
+since whoever may read a note may know who else may. It holds names and no ids, and nobody who cannot open the note now: no
+disabled or removed account, and no person, department or note beyond that.
+
+```
+{ owner: { name, you? } | null,          // null where the account it was no longer opens it
+  people: [{ name, role: "edit" | "read", you? }],
+  operators?: [name],                    // other instance owners, before the operator's account is confirmed (FR-033)
+  agents: "edit" | "read" | "theirs",
+  departments?: { count, names? } }
+```
+
+- Before the operator's account is confirmed, several instance owners own the operator's note. Each is named once, by
+  their account: `owner` is the reader, or else the oldest of those accounts without `you`, and `operators` the others.
+- A deleted note comes with no `audience`: no agent reads it, and its page offers only to restore it.
+- `agents` is what the company's agents have: `edit`, or `read` for a locked note. `theirs` means they have nothing of
+  their own, and only an agent working for one of the people who can open the note has anything: that person's right,
+  and `read` while the note is locked. A note of a board member's shared with the operator is `theirs`, so the
+  operator's agents reach it while they work for the operator and for nobody else.
+- `departments` is the closed departments the note is opened to, whose agents have what `agents` says. It is left out for
+  `theirs`. Only an instance owner is given the names; anybody else gets the count.
+- Agents somebody stopped are not here: whoever may edit is told them apart, in `stopped`.
+
+The page asks again on `human-notes:changed`, and, since an account can change with no event for a note, when its window
+gets the focus back or it reconnects.
 
 ## Events
 
@@ -99,7 +131,7 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
 | 4404 | deleted | the owner is told so and offered Restore. Everybody else is told what 4403 tells them |
 | 4409 | the gateway speaks another version, or the note's document was replaced | reloads the app, or the note, before it writes |
-| 4420 | this person, or this note, is past the time the helper gives in a minute | keeps the unsent words, and connects again after a minute |
+| 4420 | this person, or this note, is past the time the helper gives in a minute, or this person past what it gives in ten, or their changes keep ending it | keeps the unsent words, and connects again after a minute, as often as it takes |
 | 4422 | the note cannot be opened just now | says so. The saved words can still be read by search, and an earlier version restored |
 | 4429 | the note can take no new writer | keeps showing it, offers a copy of the note (`POST /api/human-notes/:id/copy`) and the person's unsent words to copy |
 

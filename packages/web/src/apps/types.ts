@@ -1,4 +1,5 @@
 /** What the dashboard reads of the gateway's apps API (the developer contract, section 9). */
+import { APP_ID_PATTERN } from '@hundredfold/gateway-events'
 
 export type AppStatus = 'ok' | 'error' | 'disabled'
 
@@ -67,7 +68,7 @@ export interface WebhookCall extends WebhookCallSummary {
   bodyTruncated: boolean
 }
 
-export const APP_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}$/
+export { APP_ID_PATTERN }
 
 export function isAppId(value: string): boolean {
   return APP_ID_PATTERN.test(value)

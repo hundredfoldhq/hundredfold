@@ -24,6 +24,7 @@ export interface Purging {
 /** What is kept by note besides its row, its people, its files and its history, which `purgeHistory` takes. */
 const HELD = [
   "human_note_docs", "human_note_updates", "human_note_reads", "human_note_stops", "human_note_departments", "human_note_copies",
+  "human_note_app_starts",
 ]
 
 /** Answers with everybody who still had the note, to be told it is gone. */

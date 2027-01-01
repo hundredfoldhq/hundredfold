@@ -11,7 +11,7 @@ import { blocksOf, cardNotes, childrenOf, idOf, pageNotes, surfaceOf, type YBloc
 import { parse, type ParseOptions } from "./parse.js"
 import { boxes, freeBox, heightFor, xywh } from "./place-card.js"
 import { namedArrows, type ReadArrow, wordsOf } from "./read.js"
-import { arrows, canvasWords, elementsOf } from "./surface.js"
+import { arrows, canvasWords, elementsOf, type Words } from "./surface.js"
 import { addWords, mergeString, mergeText, target, writtenSince } from "./text-merge.js"
 
 export interface CanvasMerge {
@@ -194,13 +194,20 @@ function cards(merge: CanvasMerge, names: Map<string, string>): void {
   for (const card of before.values()) merge.context.leaving.push(() => removeCard(merge, card))
 }
 
+/** The label of an arrow that was read as a text, and whose loose end somebody has joined since. */
+function joinedSince(doc: Y.Doc, name: string): Words | undefined {
+  const arrow = arrows(doc).find((one) => nameOf(one.id) === name)
+  const text = arrow?.element.get("text")
+  return arrow && text instanceof Y.Text ? { name: arrow.id, text } : undefined
+}
+
 function reword(merge: CanvasMerge, names: Map<string, string>): void {
   const before = new Map((merge.before ?? EMPTY).texts.map((text) => [text.name, text.text]))
   const now = new Map(canvasWords(merge.context.tree.doc).map((words) => [nameOf(words.name), words]))
   for (const { name, text, line } of merge.after.texts) {
     const was = before.get(name)
     if (was === undefined || was === text) continue
-    const words = now.get(name)
+    const words = now.get(name) ?? joinedSince(merge.context.tree.doc, name)
     // What it labelled has been taken off the canvas since: the words are kept, as a card.
     if (!words) {
       if (text) broughtBack(merge, name, addCard(merge, { name, text, line }, names))

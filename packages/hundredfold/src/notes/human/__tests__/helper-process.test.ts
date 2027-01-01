@@ -66,6 +66,36 @@ describe("the helper as a process", () => {
     })
   }, 60_000)
 
+  it("refuses for good code's write that takes all its processor time", async () => {
+    await withHelper(async (_live, open) => {
+      await expect(open().write(PERSON, { name: "spin" } as never, yes)).resolves.toEqual({ refused: "large" })
+    })
+  }, 60_000)
+
+  // Something else stopping it is nobody's doing, and the write is to be made again. A fault of its own is the write's.
+  it.skipIf(process.platform === "win32").each([
+    ["SIGTERM", "busy"], ["SIGINT", "busy"], ["SIGHUP", "busy"], ["SIGABRT", "large"],
+  ])("ended by %s at a write, answers it as %s", async (signal, refused) => {
+    await withHelper(async (_live, open) => {
+      const write = { name: "signalled", data: signal } as never
+      await expect(open().write(PERSON, write, yes)).resolves.toEqual({ refused })
+    })
+  }, 60_000)
+
+  it("does not hold up a stop while it is held", async () => {
+    // Allowed far more processor time than the test takes, so that only the stop ends it.
+    const live = createLiveNotes(db, { helper: forkHelper(child, HEAP_MB, 60_000) })
+    const note = live.open(addNoteRow(db))
+    await expect(copy(note)).resolves.toHaveProperty("result")
+    const held = note.read(PERSON, named("spin"), yes)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const began = Date.now()
+    await live.close()
+    // What the gateway gives its whole stop.
+    expect(Date.now() - began).toBeLessThan(5_000)
+    await expect(held).resolves.toEqual({ refused: "busy" })
+  }, 60_000)
+
   it("is not ended at one note while the long answer about the note before is still on its way", async () => {
     const warn = vi.spyOn(logger, "warn")
     onTestFinished(() => warn.mockRestore())
@@ -142,11 +172,12 @@ describe("the helper as a process", () => {
     const built = await bundle(path.join(HERE, "../helper-entry.ts"), path.join(folder, "entry.mjs"))
     const inside = Object.keys(built.metafile.inputs)
     expect(inside.some((file) => file.endsWith("helper-note.ts"))).toBe(true)
-    expect(inside.filter((file) => /shared\/|live-store|live-note|better-sqlite3/.test(file))).toEqual([])
+    // Of what is shared, only the protocol's: constants and judges of plain values, which the page has too.
+    expect(inside.filter((file) => /shared\/(?!gateway-events\.)|live-store|live-note|better-sqlite3/.test(file))).toEqual([])
     const outside = built.metafile.outputs[Object.keys(built.metafile.outputs)[0]].imports.map((one) => one.path)
     // The document, and what turns it into Markdown and back.
     expect([...new Set(outside.filter((name) => !name.startsWith("node:")))].sort()).toEqual([
-      "fractional-indexing", "mdast-util-from-markdown", "mdast-util-gfm", "mdast-util-math", "micromark-extension-gfm",
+      "@hundredfold/gateway-events", "fractional-indexing", "mdast-util-from-markdown", "mdast-util-gfm", "mdast-util-math", "micromark-extension-gfm",
       "micromark-extension-math", "yjs",
     ])
   }, 30_000)

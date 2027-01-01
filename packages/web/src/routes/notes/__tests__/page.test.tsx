@@ -8,6 +8,12 @@ const mocks = vi.hoisted(() => ({
   createNote: vi.fn(),
   listHumanNotes: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
+  makeNote: vi.fn(),
+}))
+
+vi.mock("../human/api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../human/api")>(),
+  makeNote: mocks.makeNote,
 }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -234,7 +240,6 @@ describe("the sidebar's one list", () => {
 
     expect(await within(sidebar()).findByText("No notes of your own yet.")).toBeTruthy()
     expect(within_().queryByText("Notes could not be loaded.")).toBeNull()
-    expect(within_().queryByRole("button", { name: "New note" })).toBeNull()
   })
 
   it("opens agents' folders in place, and remembers what was opened on the device", async () => {
@@ -391,16 +396,27 @@ describe("the filter", () => {
 describe("New note", () => {
   const newNote = () => within_().queryByRole("button", { name: "New note" })
 
-  it("is offered from the Agents filter alone", async () => {
+  it("is offered from every filter but Shared", async () => {
     renderPage()
     await listed()
 
-    for (const name of ["All", "Mine", "Shared"]) {
+    for (const name of ["All", "Mine", "Agents"]) {
       choose(name)
-      expect(newNote()).toBeNull()
+      expect(newNote()).toBeTruthy()
     }
-    choose("Agents")
-    expect(newNote()).toBeTruthy()
+    choose("Shared")
+    expect(newNote()).toBeNull()
+  })
+
+  it.each(["All", "Mine"])("makes a person's note from %s, and opens it", async (filter) => {
+    mocks.makeNote.mockResolvedValue({ note: { id: "made1" } })
+    renderPage()
+    await listed()
+    choose(filter)
+    fireEvent.click(newNote()!)
+
+    await waitFor(() => expect(address()).toBe("/notes/people/made1"))
+    expect(mocks.createNote).not.toHaveBeenCalled()
   })
 
   it("makes an agent's note in the folder last opened, and opens it", async () => {
@@ -481,7 +497,7 @@ describe("a board member", () => {
 
     expect(within_().getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["All", "Mine", "Shared"])
     expect(screen.queryByText(/Agents/)).toBeNull()
-    expect(within_().queryByRole("button", { name: "New note" })).toBeNull()
+    expect(within_().getByRole("button", { name: "New note" })).toBeTruthy()
     expect(mocks.listNotes).not.toHaveBeenCalled()
   })
 

@@ -22,8 +22,6 @@ export function applyLook(look: FrameLook): void {
   for (const element of kept.values()) if (!linked.includes(element)) element.remove()
 }
 
-const notice = (title: string, description: string): FromFrame => ({ type: 'notify', notice: { title, description, level: 'info' } })
-
 const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toLowerCase()
 
 /**
@@ -32,14 +30,14 @@ const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toL
  */
 function linkMessage(href: string, saves: boolean, page: string): FromFrame | null {
   const scheme = schemeOf(href)
-  if (saves || scheme === 'blob' || scheme === 'data') return notice('The installed app can\u2019t save a file from an app', 'Open the app in a browser to download it.')
+  if (saves || scheme === 'blob' || scheme === 'data') return { type: 'cannot', what: 'save', address: '' }
   if (scheme === 'http' || scheme === 'https') return { type: 'open', url: href }
   if (href.startsWith('//')) return { type: 'open', url: `https:${href}` }
   if (!scheme) {
     const to = new URL(href, `http://dashboard.invalid${page}`)
     return { type: 'navigate', path: `${to.pathname}${to.search}${to.hash}` }
   }
-  return scheme === 'javascript' ? null : notice('Only web links open from an app in the installed app', href)
+  return scheme === 'javascript' ? null : { type: 'cannot', what: 'open', address: href }
 }
 
 function follow(link: FrameLink, anchor: Element, page: string): void {
@@ -80,7 +78,24 @@ export function followFocus(): () => void {
   document.addEventListener('focusin', (event) => {
     last = event.target instanceof HTMLElement ? event.target : null
   }, true)
+  // Left for nothing else in here, it is not to have it back. Nor is it then the whole frame that loses the focus, which its window
+  // says at once after the field does.
+  let forget: ReturnType<typeof setTimeout> | undefined
+  document.addEventListener('focusout', () => {
+    forget = setTimeout(() => {
+      if (document.activeElement !== last) last = null
+    })
+  }, true)
+  window.addEventListener('blur', () => {
+    clearTimeout(forget)
+    // To a frame in here, perhaps, which no other event says.
+    setTimeout(() => {
+      if (document.activeElement instanceof HTMLIFrameElement) last = document.activeElement
+    })
+  })
   return () => {
+    // A frame is still the active element when the keyboard comes back to this page, and is not given it again as it is.
+    if (last instanceof HTMLIFrameElement && document.activeElement === last) last.blur()
     // Not if the app has moved it since.
     if (last?.isConnected && (!document.activeElement || document.activeElement === document.body)) last.focus({ preventScroll: true })
   }
@@ -90,18 +105,9 @@ export function joinDashboard(link: FrameLink, page: () => string): void {
   document.addEventListener('click', (event) => followClick(link, event, page()))
   followDetachedClicks(link, page)
   window.addEventListener('keydown', (event) => forwardKey(link, event))
-  // The dashboard believes a press only from the frame the pointer is over, and a finger is over nothing until its touch
-  // has become a click. So a touch is told of then, before the app's own handlers hear it; one that scrolls is no press.
-  let touched = false
   let down: PointerEvent | null = null
   document.addEventListener('pointerdown', (event) => {
     down = event
-    touched = event.pointerType === 'touch'
-    if (!touched) link.send({ type: 'pointer' })
-  }, true)
-  document.addEventListener('click', () => {
-    if (touched) link.send({ type: 'pointer' })
-    touched = false
   }, true)
   // A press whose `pointerdown` was prevented has no mouse events. Android's web view forgets that when the focus leaves the
   // frame during the press, as it does when the dashboard takes it back, and the press would then move the focus itself.

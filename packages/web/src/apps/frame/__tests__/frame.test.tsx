@@ -58,6 +58,11 @@ describe('@hundredfold/app in a frame', () => {
 })
 
 describe('an app’s frame', () => {
+  // Where it stands in the dashboard itself. That it does as much in a browser's holder is tried in e2e/app-frame.
+  beforeEach(() => {
+    bridge.value = { platform: 'linux', appFrames: true }
+  })
+
   it('is sandboxed without the dashboard’s origin before it has a document', () => {
     const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
     expect(frame.element.getAttribute('sandbox')).toBe(FRAME_SANDBOX)
@@ -78,7 +83,43 @@ describe('an app’s frame', () => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: window }))
     expect(posted).not.toHaveBeenCalled()
     window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: frame.element.contentWindow }))
-    expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything()])
+    expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything(), expect.anything()])
+    frame.dispose()
+  })
+
+  it('is put in again when it says it is ready a second time, and only its new document is connected', () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    const putIn = vi.spyOn(document.body, 'insertBefore')
+    const connects = vi.fn()
+    const ready = () => {
+      const source = frame.element.contentWindow!
+      vi.spyOn(source, 'postMessage').mockImplementation(connects)
+      window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+      return [connects.mock.calls.length, putIn.mock.calls.length]
+    }
+    expect(ready()).toEqual([1, 0])
+    expect(ready()).toEqual([1, 1])
+    expect(ready()).toEqual([2, 1])
+    // Not for ever.
+    for (let i = 0; i < 20; i += 1) ready()
+    expect(ready()).toEqual([5, 4])
+    frame.dispose()
+  })
+
+  it('has a press it reports heard on its element, and no other message counts as one', async () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    const source = frame.element.contentWindow!
+    const posted = vi.spyOn(source, 'postMessage').mockImplementation(() => undefined)
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+    const [requests, reports] = (posted.mock.calls[0] as unknown as [unknown, string, MessagePort[]])[2] as [MessagePort, MessagePort]
+    const pressed = vi.fn()
+    frame.element.addEventListener('pointerdown', pressed)
+    for (const message of ['press', { type: 'press' }, { type: 'pointer' }]) requests.postMessage(message)
+    requests.postMessage({ type: 'loaded' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(pressed).not.toHaveBeenCalled()
+    reports.postMessage('press')
+    await vi.waitFor(() => expect(pressed).toHaveBeenCalledTimes(1))
     frame.dispose()
   })
 
@@ -174,8 +215,27 @@ describe('an app’s frame', () => {
     document.documentElement.setAttribute('data-theme', 'light')
     document.documentElement.setAttribute('data-pointer-held', '')
     document.documentElement.setAttribute('data-window-corners', 'rounded')
-    expect(readLook().attributes).toEqual([['data-theme', 'light']])
-    for (const name of ['data-theme', 'data-pointer-held', 'data-window-corners']) document.documentElement.removeAttribute(name)
+    document.documentElement.setAttribute('data-note-open', 'a note')
+    document.documentElement.setAttribute('lang', 'de')
+    expect(readLook().attributes).toEqual([['lang', 'de'], ['data-theme', 'light']])
+    for (const name of ['data-theme', 'data-pointer-held', 'data-window-corners', 'data-note-open', 'lang']) document.documentElement.removeAttribute(name)
+  })
+
+  it('takes the styles of the dashboard and not those of the notes editor or of the page', () => {
+    const style = (parent: HTMLElement, text: string, notes = false) => {
+      const element = Object.assign(document.createElement('style'), { textContent: text })
+      if (notes) element.dataset.notesEditor = 'style'
+      return parent.appendChild(element)
+    }
+    const added = [style(document.head, '.dashboard {}'), style(document.head, '.editor {}', true), style(document.body, '.page {}')]
+    expect(readLook().css).toEqual(['.dashboard {}'])
+    for (const element of added) element.remove()
+  })
+
+  it('is given no referrer', () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    expect(frame.element.getAttribute('referrerpolicy')).toBe('no-referrer')
+    frame.dispose()
   })
 
   it('is not deadened by the press it reports to the dashboard', () => {

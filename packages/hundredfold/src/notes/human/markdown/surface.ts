@@ -45,7 +45,8 @@ export function arrows(doc: Y.Doc): Arrow[] {
 function elementWords(doc: Y.Doc): Words[] {
   const found: Words[] = []
   for (const [name, element] of elementsOf(doc) ?? []) {
-    if (element.get("type") === "connector") continue
+    // An arrow between two things is an arrow line. One with a loose end has only its label to say.
+    if (element.get("type") === "connector" && endOf(element, "source") && endOf(element, "target")) continue
     const text = element.get("text") ?? element.get("title")
     if (text instanceof Y.Text && text.length > 0) found.push({ name, text })
   }

@@ -160,12 +160,15 @@ tells. Changes are written within 250 ms. After a crash, an open page sends agai
 
 - **A helper that ends costs no accepted word.** The next one is given each note, when it is next needed, from what is
   stored and what was accepted and not yet written. What the helper was at is refused or tried once more, and what was
-  only waiting goes on. Each helper has a number, and nothing from an earlier one counts.
+  only waiting goes on. Each helper has a number, and nothing from an earlier one counts. A stop of the gateway does not
+  wait for a busy one: it is given a moment, then ended, and what it had not answered counts against nobody.
 - **A time budget.** The helper's time, and each time it has to be started again, is counted for each person over all their
   notes and for each note: past what a minute allows, connections are closed and turned away for a while. What one
-  message and one minute are allowed fits large accepted work on slower machines and on Node 22. A note that
+  message and one minute are allowed fits large accepted work on slower machines and on Node 22. A person is also held
+  to what ten minutes allow: past it they change nothing until there is room again, and can read meanwhile. A note that
   ends the helper again and again, or cannot be loaded within its limits, is closed for a while; its saved words can still
-  be read by search.
+  be read by search. Somebody whose changes keep ending the helper waits longer each time before they can change
+  anything, and can read meanwhile. An agent counts as its chat.
 
 Every write goes through one place (the helper's `helper-note.ts`):
 
@@ -465,6 +468,165 @@ their own name and a pair of tabs.
 - One function gives a note's icon, and every place that draws one asks it (FR-044).
 - An agent note keeps today's editor behind **Edit Markdown**. Only its frame is new.
 
+### P12. A custom app in a note is a block with a frame in it
+
+Tried in the real app, with real custom apps from a sandbox gateway ([research.md](research.md), section 11).
+
+**What exists**
+
+| `path:line` | What it is | Used / rejected |
+| --- | --- | --- |
+| `W/apps/frame/create-frame.ts:5` | makes the sandboxed frame an installed app runs an app in | **reused**, in a browser too |
+| `W/apps/frame/broker.ts:229` | the only way out of that frame, for one app id | **reused**; two messages are added |
+| `W/apps/app-view.tsx:100` | draws an app in the page itself in a browser | **rejected** for a note (FR-046) |
+| `packages/shell/src-tauri/src/app_frame.rs:20` | the policy the shell serves the frame's page with | **pattern**: the gateway serves one like it |
+| `packages/web/vite.app-frame.config.ts:25` | builds the frame's page for the shell only | its output also ships with the web build |
+| `W/routes/chat/layout/use-split-grid-add.ts:50` | which drags the panes take | leaves an app over an open note to the note, as it leaves a chat over the composer |
+| `G/gateway/server.ts:222` | serves the web build's files | gains the policy for that one page |
+| the editor's embed blocks | blocks that hold a web page | **rejected**: each holds an address |
+
+**The block.** Its flavour is `affine:embed-app`. The editor's page card takes any content block and its canvas takes
+`affine:embed-*`, so neither list is changed and nothing in the editor is patched.
+
+| Property | What it holds |
+| --- | --- |
+| `app` | the app's id, by the rule the apps have: 2 to 39 small letters, digits and hyphens, the first a letter or a digit |
+| `path` | `/`, or names of letters, digits, `.`, `_`, `~` and `-` parted by `/`. No name starts with a dot. 200 characters at most. No `?`, `#` or `%` |
+| `part` | `page` or `panel` |
+| `width`, `height` | on the page, in pixels. A width of 0 is as wide as the note |
+| `xywh`, `index` and `lockedBySelf` | on the canvas, as for any block there. On the page `xywh` is `[0,0,0,0]`, as a picture's is: a size there is how the repair tells a block of the canvas |
+
+One module in `packages/gateway-events` says what a plain app, path and part are, and reads and writes the Markdown line.
+The gateway's check, the converter and the page all ask it, so they cannot come to differ.
+
+**What each part of the gateway needs**
+
+| Part | What changes |
+| --- | --- |
+| The check (`live-check.ts`) | `prop:app`, `prop:path` and `prop:part` hold only what the module allows, whatever block they are in, and an app block's `width` and `height` are finite numbers from 0 to 10,000. The block is judged whole, as it stands after the update, whenever its flavour or any of these five is written, because its flavour and its size can come in two updates. An update that leaves it otherwise is refused, as for a bad id. A stored note is not: one that holds such a block still opens. With a bad app, path or part the block is drawn as "can't be shown", and a bad size is brought within the limits ("Size", below). A block with no path is at `/`, and one with no part is the page, everywhere they are read |
+| The converter (`markdown/`) | one more kind of block, and one more kind of line in the canvas block. A block whose app, path or part is not plain is left out of the text and kept in the note, as a kind it does not know is |
+| The change recorder, undo, versions, restore, copy | nothing. They go by blocks and properties, not by kinds. Undo of a removal, a move and a new size is exact in tests |
+| The repair | nothing, as long as an app on the page is stored with `xywh` `[0,0,0,0]`. With a size there, one that was cut off would be put back on the canvas |
+| The helper | its `markdown` read, which gives the text for the first draw, gives the sizes of the apps with it. Only the helper opens a note |
+| The first draw (`routes.ts`) | the note's text comes with the size of each app on the page, in the order of their `app` blocks, since Markdown leaves it out. Both come from one read, so they cannot be of two states of the note. Apps straight on the canvas are not among them, as the first draw shows the page |
+| Search | nothing is added to the words. A note counts as having a canvas if an app stands straight on it |
+| Tables and routes | one of each, for who pressed Start ("Starting", below) |
+| The access rules | nothing. A custom app still reaches no note (FR-031) |
+
+**The frame, in a browser.** The gateway serves one page, `app-frame.html`, with a policy like the shell's:
+
+| What | The rule |
+| --- | --- |
+| Which page | the policy goes with the file that is served, however its address is written, upper and lower case included |
+| Who may have it | anybody, as for the rest of the web build: it holds nothing of the instance |
+| Its origin | none of its own, in a frame or in a tab |
+| Scripts | `/app-frame.js`, and `blob:` for the app's own code |
+| Styles and fonts | `/assets/`, and styles in the page |
+| Pictures and media | `data:` and `blob:`. The app's own files reach it as `blob:` |
+| Network, frames, forms | no requests, sockets, frames or forms. WebRTC is the exception, as `docs/internals/app-frames.md` says of phones: no browser's policy covers it |
+| Where else it may go | nowhere: the page it stands in may frame `/app-frame.html` and nothing else |
+| Who may frame it | this gateway's own pages, by the address the reader reached it at (`accounts/origin.ts`) |
+| In a tab of its own | it is empty, and runs nothing |
+| Whose orders it takes | the top page's, once, and only where it stands directly in that page or in its holder |
+| In a page that has an origin | its script does nothing |
+
+**The holder.** In a browser the app's frame stands in an empty frame of the dashboard's own, a `srcdoc` whose policy is
+`default-src 'none'`, its own styles, and `frame-src` with the address of `/app-frame.html`. The dashboard makes the app's
+frame inside it. Tried by itself in Chromium, Firefox and WebKit: the app runs, and no request leaves for another site. The
+rule is on the holder and not on the dashboard's page, because an app in a tab of its own runs in that page and may show
+other sites there. The dashboard has the focus on the holder, and the app's frame inside it says what the person does
+(`person.ts`). A page is given the app, and anything of the reader's, only if it is the one the dashboard put there.
+
+The policy names the gateway by that address, for `http` and `https`, because `'self'` is nothing to a
+sandboxed page in WebKit. An address that is not plain is left out, and then nothing may frame the page. The fonts are served
+so that a page with no origin may load them. In a tab of its own an app in a browser runs in the page, as today. That is not
+changed here.
+
+FR-046 holds for every frame, whichever app shows it: it gets no referrer, the dashboard's styles but none of the notes
+editor's, and no event about people's notes. Of the attributes of the dashboard's `<html>` it gets `lang`, `dir`, `class`,
+`style` and `data-theme`, and no others.
+
+What is different for a frame in a note:
+
+- A link to the app's own pages moves that view, for that reader, and is not stored. **Always open here** in the menu
+  stores it, and is there only where the address is one a block may hold. The path an app is given has no query, as in a tab.
+- Any address is worked out in full first, as the dashboard's router would, and what comes of it is what is judged and
+  opened. Another page of the dashboard opens only for somebody who is using the app just then. Another app's page does not
+  open from a note: a notice says to open that app from the sidebar.
+- A web link opens in a new browser tab that is told nothing of this one (`noopener`, `noreferrer`). The note stays.
+- What an app says to its reader about downloads and links names the note, and not "the installed app".
+- A press in the app is not passed on to the editor.
+- A frame shows the app's own page, and never another site's. It is hidden when that page goes or the frame
+  loads again, and taken down with a notice if the page is not ready within 2 seconds. A frame the editor moves loads
+  everything again, and has as long as a new one. It is no longer in use until it is pressed in again. In Firefox the browser's own notice can stand in the box until the app is opened again.
+- A frame that is not ready 10 seconds after it was made or moved is taken down, and the box says the app could not load,
+  with Start. Where the dashboard is open at an IPv6 address, or at a name with an underscore, no browser shows the
+  frame: the box says so at once.
+
+**Which view.** The page, or the panel for an app that has only that. Somebody who can edit the note can switch in the
+menu. No third export is made for small sizes: the frame is the app's whole window, so ordinary responsive styles and
+`100%` go by the size of the block. Light, dark and the accent colour already reach a frame and follow a change. An app
+asks for nothing new to be put in a note. What does not work in a frame does not work there either: `fetch` other than
+its own server functions, pictures from other sites, downloads, IndexedDB, cookies and the rest of the list in
+`docs/apps.md`, "In the Linux and phone apps".
+
+**Starting** (FR-048, FR-051). An app at `/` starts when it comes near the screen. At any other path the box says where it
+would open, and has Start. The gateway keeps the press for that person, note, app and exact path (`human_note_app_starts`,
+[data-model.md](data-model.md)), so it holds on their other devices and nothing of the note is in the browser (FR-032).
+
+- `PUT /api/human-notes/:id/app-starts` keeps one, for the caller alone and from a person alone. The note's details tell the
+  caller their own, so the page knows before it draws the box. Nobody is told of anybody else's, the owner included.
+- **Always open here** keeps the press first and then changes the block. Nothing else counts as one: not a paste, an undo, a
+  restore or a save by an agent.
+- It is asked again for another app or path, in a copy of the note, and after the note was deleted or the person lost it,
+  even if they have it back: a press counts only if it is later than when they last came to have the note
+  ([data-model.md](data-model.md)).
+- If the press cannot be kept, the app starts all the same, and is asked about the next time.
+
+- One small module counts for the whole window. It gives a place first to the app in use, then to those on screen that
+  run, then to those that come on screen.
+- An app that is scrolled away runs on while there is room, so that scrolling past does not restart it.
+- With no place left, the box has Start, which takes the place of the app that has been on screen longest.
+
+**Using it**
+
+- *On the page* a press in the app goes to the app, straight after typing in the note too. Its bar, and the handle the
+  editor has for every block, are the note's.
+- *The keyboard stays in the note's words* until the reader presses in an app or goes in with Enter, wherever the pointer
+  rests. A Tab the editor uses, to indent a line or go to the next cell, is the note's and never counts. One it leaves to
+  the browser goes into an app as into any control. A focus an app takes is handed back at once, to the words or to the
+  other app that had it, and one that goes on taking it is stopped. This is the rule of the installed apps' frames (`docs/internals/app-frames.md`, "Who has the
+  keyboard"), and a note uses the same code.
+- *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card.
+  While it is in use it stands in front of everything on the canvas. If somebody else, or an agent, moves, resizes or changes
+  the block, or puts anything over it, it is no longer in use and needs a press again. A change to the block ends its use on
+  the page too. Its bar and its name always show.
+- *By keyboard*, Enter on the selected block goes into the app, to where the focus was in it before. **Escape** comes out
+  if the app did not use the key itself, and pressing it twice within a second always does: the frame's own script hears
+  it before the app can. The block is then selected, and the note's keys work.
+- *Scrolling* over an app scrolls the app, and the note once the app is at its end, as browsers do for any frame. On the
+  canvas the wheel is the canvas's until the app is in use.
+- *On a phone* the page works the same, with two apps at once. On the canvas, which is only for viewing there, an app is a
+  box with its name that opens the app's own tab.
+
+**Size.** At least 240 by 160, so that its bar and some of the app always show, and at most 2,400 each way. Dragged to the
+edge of the note, the width is kept as 0, so it is as wide as the note on any screen. It is never drawn wider than the
+note, and a size outside these limits is brought within them as it is drawn, whatever the note says. A new one is as wide as
+the note and 360 high on the page, and 480 by 360 on the canvas. The menu, for somebody who cannot drag, has on the page
+Small (320 by 240), Medium (480 by 360) and Large (as wide as the note, by 560). On the canvas there is no such menu: a
+selected app is resized with the canvas's own keys and handles.
+
+**Where a drag goes.** Over an open note that the person can edit, an app lands in the note. Within 48 pixels of the left,
+right or lower edge of the note it opens beside it, and over the tabs it opens a tab, as today. An app on the page can be
+dragged by its handle out onto the canvas, as a paragraph can, and keeps its app, path and view.
+
+**The editor does not know apps.** It makes room for one and says which, through an interface the note's screen fills
+(`NoteApps`: which apps there are, and "show this one here"). So the editor's code holds nothing of the apps, and the
+app's frame is drawn by the same components as everywhere else.
+
+**Installed apps.** On Linux and phones the shell's own frame page is used. The Mac and Windows apps cannot run custom
+apps, so there the box offers to open the app in a browser.
+
 ## Risks
 
 | Risk | What we do |
@@ -475,6 +637,8 @@ their own name and a pair of tabs.
 | The editor holds code copied from others without credit | What ships was read and replaced or credited ([research.md](research.md)). A read cannot prove there is no more. The version changes only after the same audit is done again |
 | Undo of whole blocks is not proven | First task of the live document. If it fails, undo restores a version of the block instead, and the spec says so |
 | Typing on phones and in the desktop app on Linux | Tried on real ones in the first web stage, not at the end |
+| A frame restarts when its block is moved on the page, as browsers reload a frame that is taken out and put back | Said in the help. A way to move one without that is in new browsers only, and can be taken up later |
+| Styles of the editor reach the app's bar, which stands inside it, by a shared class name | The bar's own class names, held by a browser test of its looks |
 | `registry.db` grows | Old versions are compressed and dropped after 90 days. Pictures are files. Measured on a year of made-up notes |
 
 ## What the operator will notice

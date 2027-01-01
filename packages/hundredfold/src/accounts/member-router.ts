@@ -9,7 +9,7 @@ import { revokeUserSession } from "./user-sessions.js";
 import type { MemberPrincipal } from "./runtime.js";
 import type { MemberMessagePredicate } from "./member-chat-access.js";
 import { voiceSessionId } from "../voice/paths.js";
-import { notesAnswer, type NotesAnswer } from "../notes/human/api.js";
+import { memberNotesAnswer, type NotesAnswer } from "../notes/human/api.js";
 import { notesOn } from "../shared/notes-config.js";
 import { isMemberCalendarPath, runMemberCalendar } from "./member-calendar-routes.js";
 import type { MemberRouterDeps } from "./member-context.js";
@@ -102,7 +102,7 @@ async function memberApi(
 ): Promise<void> {
   const route = { ...target, url: new URL(req.url || "/", "http://localhost") };
   try {
-    const humanNotes = notesAnswer(target.method, target.pathname);
+    const humanNotes = memberNotesAnswer(target.method, target.pathname);
     if (humanNotes) return await memberNotes(req, res, deps, humanNotes);
     const run = isMemberCalendarPath(target.method, target.pathname)
       ? runMemberCalendar({ req, res, principal, deps, route, params: {} })
@@ -119,7 +119,7 @@ async function memberApi(
  * them until it is deliberately added here.
  *
  * The allowlist is exactly `/api/member/*`, `GET /api/auth/state`, `POST /api/auth/logout`, `GET /api/features`, the
- * routes of people's notes (`notes/human/api.ts`) and
+ * routes of people's notes bar the press on Start for a custom app (`notes/human/api.ts`) and
  * the calendar routes bar Google's (`member-calendar-routes.ts`). Inside `/api/member/*` only the routes in
  * `member-routes.ts` exist; any other path answers 404.
  */
@@ -136,7 +136,7 @@ export async function handleMemberRequest(
     return json(res, buildAuthState(deps.getConfig(), req, deps.gatewayAuthToken, deps.home, deps.accounts));
   }
   if (method === "POST" && pathname === "/api/auth/logout") return logout(req, res, principal, deps);
-  if (pathname.startsWith("/api/member/") || isMemberCalendarPath(method, pathname) || notesAnswer(method, pathname)) {
+  if (pathname.startsWith("/api/member/") || isMemberCalendarPath(method, pathname) || memberNotesAnswer(method, pathname)) {
     return memberApi(req, res, principal, deps, { method, pathname });
   }
   json(res, { error: NOT_AVAILABLE_TO_MEMBERS }, 403);
