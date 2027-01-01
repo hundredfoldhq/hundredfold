@@ -4,7 +4,6 @@
  */
 import { EdgelessSelectedRectViewExtension } from '@blocksuite/affine-widget-edgeless-selected-rect/view'
 import { FrameViewExtension } from '@blocksuite/affine/blocks/frame/view'
-import { SurfaceViewExtension } from '@blocksuite/affine/blocks/surface/view'
 import { BrushViewExtension } from '@blocksuite/affine/gfx/brush/view'
 import { ConnectorViewExtension } from '@blocksuite/affine/gfx/connector/view'
 import { NoteViewExtension as GfxNoteViewExtension } from '@blocksuite/affine/gfx/note/view'
@@ -15,13 +14,14 @@ import { FrameTitleViewExtension } from '@blocksuite/affine/widgets/frame-title/
 import type { BlockStdScope } from '@blocksuite/affine/std'
 import { arrowsGoWithTheirEnds, canvasControls, cardOnDoubleClick, framesKeepStillForUndo, showFirstCard } from './canvas'
 import { viewsFor } from './extensions'
+import { LeftOutOfCanvas } from './left-out'
 
 export const canvasViews = viewsFor({
   tools: [PointerViewExtension, GfxNoteViewExtension, BrushViewExtension, ShapeViewExtension, ConnectorViewExtension],
   frame: [FrameViewExtension],
-  surface: [SurfaceViewExtension],
   titles: [FrameTitleViewExtension],
   overlays: [EdgelessSelectedRectViewExtension, EdgelessDraggingAreaViewExtension],
+  leftOut: [LeftOutOfCanvas],
 })
 
 /** The canvas's bar, the card a double click makes, and where the canvas is first looked at. */

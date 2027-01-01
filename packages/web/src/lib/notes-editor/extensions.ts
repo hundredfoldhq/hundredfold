@@ -23,6 +23,7 @@ import { ParagraphViewExtension } from '@blocksuite/affine/blocks/paragraph/view
 import { RootStoreExtension } from '@blocksuite/affine/blocks/root/store'
 import { RootViewExtension } from '@blocksuite/affine/blocks/root/view'
 import { SurfaceStoreExtension } from '@blocksuite/affine/blocks/surface/store'
+import { SurfaceViewExtension } from '@blocksuite/affine/blocks/surface/view'
 import { TableStoreExtension } from '@blocksuite/affine/blocks/table/store'
 import { TableViewExtension } from '@blocksuite/affine/blocks/table/view'
 import { StoreExtensionManager, ViewExtensionManager } from '@blocksuite/affine/ext-loader'
@@ -76,13 +77,14 @@ export interface CanvasViews {
   /** The pointer and what is drawn with it, ahead of the blocks. */
   tools: Providers
   frame: Providers
-  surface: Providers
   /** The widgets, in the order they stack in: the frames' titles low down, what is selected on top. */
   titles: Providers
   overlays: Providers
+  /** What is taken out of what the above define. */
+  leftOut: Providers
 }
 
-const PAGE_ALONE: CanvasViews = { tools: [], frame: [], surface: [], titles: [], overlays: [] }
+const PAGE_ALONE: CanvasViews = { tools: [], frame: [], titles: [], overlays: [], leftOut: [] }
 
 export function viewsFor(canvas: CanvasViews = PAGE_ALONE): ViewExtensionManager {
   const views = new ViewExtensionManager([
@@ -97,7 +99,7 @@ export function viewsFor(canvas: CanvasViews = PAGE_ALONE): ViewExtensionManager
     NoteViewExtension,
     ParagraphViewExtension,
     TableViewExtension,
-    ...canvas.surface,
+    SurfaceViewExtension,
     RootViewExtension,
     LinkViewExtension,
     InlinePresetViewExtension,
@@ -114,6 +116,7 @@ export function viewsFor(canvas: CanvasViews = PAGE_ALONE): ViewExtensionManager
     ...canvas.overlays,
     // Last: it replaces things the ones above register.
     LeftOut,
+    ...canvas.leftOut,
   ])
   // Text on the canvas is drawn by script and names a face such as `blocksuite:surface:Inter`. The package would fetch
   // its faces from its authors' servers and another font host. Instead every name it can ask for is the app's own

@@ -194,6 +194,21 @@ export class LeftOut extends ViewExtensionProvider {
   override effect() {
     super.effect()
     keepUnknownLanguages()
+  }
+
+  override setup(context: ViewExtensionContext) {
+    super.setup(context)
+    context.register([...standIns, replaceMathsShortcut, ...toolbarsWithoutThem, noEmbeddedFiles, slashMenuWithoutThem, noGroups])
+    if (this.isEdgeless(context.scope)) context.register(NoCanvasTextTool)
+  }
+}
+
+/** What is left out of elements that only a canvas defines (`canvas-parts.ts`). */
+export class LeftOutOfCanvas extends ViewExtensionProvider {
+  override name = 'note-left-out-of-canvas'
+
+  override effect() {
+    super.effect()
     // The card tool's link card: a picture of one on the toolbar's button, and the button that makes one, the
     // second of the menu's first group (picture, link, file).
     hideInside('edgeless-note-senior-button', css`.link { display: none }`)
@@ -203,11 +218,5 @@ export class LeftOut extends ViewExtensionProvider {
     // Dragging a shape's arrow out offers to make something at its end. `Text` there, the fourth from the last, is
     // the loose text that is not one of the canvas's things.
     hideInside('edgeless-auto-complete-panel', css`.auto-complete-panel-container edgeless-tool-icon-button:nth-last-of-type(4) { display: none }`)
-  }
-
-  override setup(context: ViewExtensionContext) {
-    super.setup(context)
-    context.register([...standIns, replaceMathsShortcut, ...toolbarsWithoutThem, noEmbeddedFiles, slashMenuWithoutThem, noGroups])
-    if (this.isEdgeless(context.scope)) context.register(NoCanvasTextTool)
   }
 }
