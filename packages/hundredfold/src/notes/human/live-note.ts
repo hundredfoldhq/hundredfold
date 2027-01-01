@@ -333,7 +333,7 @@ export class Note {
   private flush(): boolean {
     clearTimeout(this.writeTimer)
     this.writeTimer = undefined
-    if (!this.unwritten.dirty(this.seq)) {
+    if (!this.unwritten.dirty()) {
       if (this.owed) this.tellSaved()
       return true
     }
@@ -365,7 +365,7 @@ export class Note {
   /** Reads the words of a note that has gone quiet, and gives them to search. */
   private async catchUp(): Promise<void> {
     if (!this.unwritten.behind) return
-    if (!this.unwritten.dirty(this.seq)) this.seen(await this.send<"words">({ kind: "words" }, undefined), this.seq)
+    if (!this.unwritten.dirty()) this.seen(await this.send<"words">({ kind: "words" }, undefined), this.seq)
     this.flush()
   }
 
