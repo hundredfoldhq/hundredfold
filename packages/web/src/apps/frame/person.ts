@@ -293,13 +293,14 @@ interface PersonDeps {
   refocus(): void
   /** Has the frame say whether a frame inside it has the keyboard. */
   ask(): void
+  /** Gives the app's page the focus, where that is not the frame's own. */
+  give?: (options?: FocusOptions) => void
 }
 
-export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask }: PersonDeps) {
+export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask, give = frame.focus.bind(frame) }: PersonDeps) {
   const { press, inner, stop } = handBackTakenFocus(frame, { grabbing, ask })
   // The dashboard's own `focus()` on the frame, as a closing palette gives it back, is the person's. App code cannot
   // reach this: its `focus()` is its own window's.
-  const give = frame.focus.bind(frame)
   frame.focus = (options) => {
     holder = frame
     give(options)

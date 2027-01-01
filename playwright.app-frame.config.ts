@@ -1,5 +1,5 @@
 /**
- * The frame a custom app runs in inside an installed app, in all three engines. It builds and serves what it needs, so
+ * The frame a custom app runs in, inside an installed app and in a browser, in all three engines. It builds and serves what it needs, so
  * no gateway is involved:
  *
  *   pnpm --filter @hundredfold/gateway-events build && pnpm exec playwright test -c playwright.app-frame.config.ts
@@ -18,5 +18,9 @@ export default defineConfig({
   outputDir: path.join(artifacts, 'playwright-results'),
   reporter: [['line']],
   use: { headless: true, viewport: { width: 800, height: 700 }, serviceWorkers: 'block' },
-  projects: (['chromium', 'firefox', 'webkit'] as const).map((browserName) => ({ name: browserName, use: { browserName } })),
+  // Each as an installed app has it, and as a browser does.
+  projects: (['chromium', 'firefox', 'webkit'] as const).flatMap((browserName) => [
+    { name: browserName, use: { browserName } },
+    { name: `${browserName}-tab`, use: { browserName }, metadata: { inBrowser: true } },
+  ]),
 })

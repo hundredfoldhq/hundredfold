@@ -10,12 +10,17 @@ import { shellReaches } from './alone'
 import { reportPerson } from './presses'
 import { start } from './start'
 
-// Outside a frame there is no dashboard to take orders from, and `window.parent` would be this window. In a frame an app
-// made, the orders would be the app's.
-if (window.parent !== window && window.parent === window.top) {
+/**
+ * Orders come from the dashboard: the page at the top, which this one stands in, or in its holder (seat.ts). Anywhere else there
+ * is none to take orders from. Nor is any app run in a page that has an origin, as the sandbox lets this one have none.
+ */
+const standsInDashboard = window.top !== window && (window.parent === window.top || window.parent.parent === window.top)
+
+if (window.origin === 'null' && standsInDashboard) {
+  const dashboard = window.top!
   const connect = (event: MessageEvent) => {
-    // Another app's frame can reach this window too: only the dashboard that framed it is heard, once.
-    if (event.source !== window.parent || event.data?.type !== CONNECT_MESSAGE || event.ports.length !== 2) return
+    // Another app's frame can reach this window too: only the dashboard is heard, once.
+    if (event.source !== dashboard || event.data?.type !== CONNECT_MESSAGE || event.ports.length !== 2) return
     window.removeEventListener('message', connect)
     reportPerson(event.ports[1]!)
     start(event.ports[0]!)
@@ -24,5 +29,5 @@ if (window.parent !== window && window.parent === window.top) {
   const exposed = shellReaches(window)
   if (!exposed) window.addEventListener('message', connect)
   // `*`: this origin is its own and cannot name the other. The message holds nothing.
-  window.parent.postMessage({ type: exposed ? EXPOSED_MESSAGE : READY_MESSAGE }, '*')
+  dashboard.postMessage({ type: exposed ? EXPOSED_MESSAGE : READY_MESSAGE }, '*')
 }

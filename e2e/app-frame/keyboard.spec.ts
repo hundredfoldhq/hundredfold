@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openFramePage, said, tell, type TestApp } from './frame-page'
+import { appPage, openFramePage, said, tell, type TestApp } from './frame-page'
 
 /** An app with a field, and a link and a frame of its own if it is `whole`, which says what its window hears and does what it is told. */
 const app = (name: string, { more = '', whole = false } = {}): TestApp => ({
@@ -22,7 +22,7 @@ export default function App() {
         told.take()
       },
       reload: () => location.reload(),
-      ready: () => parent.postMessage({ type: 'hundredfold:app-frame-ready' }, '*'),
+      ready: () => top.postMessage({ type: 'hundredfold:app-frame-ready' }, '*'),
     }
     addEventListener('message', ({ data }) => {
       if (!Object.hasOwn(told, data)) return
@@ -39,8 +39,7 @@ export default function App() {
 })
 
 const message = (page: Page) => page.getByLabel('Message')
-const frame = (page: Page, name: string) => page.frameLocator(`iframe[data-app-frame="${name}"]`)
-const field = (page: Page, name: string) => frame(page, name).getByLabel('Field')
+const field = (page: Page, name: string) => appPage(page, name).getByLabel('Field')
 /** The keys typed in the dashboard's own window, or in an app's. */
 const keys = async (page: Page, where: string) =>
   (await said(page)).filter((what) => what.startsWith(`${where} heard `)).map((what) => what.slice(`${where} heard `.length)).filter((key) => key.length === 1).join('')
@@ -257,7 +256,7 @@ test('a field the person left is not given the focus again with the app', async 
 
 test('a frame inside an app has the keyboard from the app, and presses in it do not stop the app', async ({ page }) => {
   await openFramePage(page, [app('one', { whole: true })])
-  const inner = frame(page, 'one').frameLocator('iframe').getByLabel('Inner')
+  const inner = appPage(page, 'one').frameLocator('iframe').getByLabel('Inner')
   await message(page).click()
   for (let times = 0; times < 4; times += 1) {
     await page.keyboard.type('a')
@@ -293,7 +292,7 @@ for (const hasTouch of [false, true]) {
     for (const from of ['the message', 'another app']) {
       test(`a link opens at the first press, from ${from}`, async ({ page }) => {
         let opened = 0
-        await page.route('https://example.com/', (route) => {
+        await page.context().route('https://example.com/', (route) => {
           opened += 1
           return route.fulfill({ status: 204 })
         })
@@ -301,7 +300,7 @@ for (const hasTouch of [false, true]) {
         await (from === 'another app' ? field(page, 'one') : message(page)).click()
         await page.keyboard.type('a')
         await page.waitForTimeout(150)
-        await frame(page, 'two').getByText('Link')[hasTouch ? 'tap' : 'click']()
+        await appPage(page, 'two').getByText('Link')[hasTouch ? 'tap' : 'click']()
         await expect.poll(() => opened).toBe(1)
       })
     }

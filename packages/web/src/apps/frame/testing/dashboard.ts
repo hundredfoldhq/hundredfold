@@ -39,4 +39,7 @@ window.addEventListener('message', (event) => {
 
 window.addEventListener('keydown', (event) => said.push(`dashboard heard ${event.key}`), true)
 
-window.framePage = { said, tell: (name, message) => frames.get(name)?.contentWindow?.postMessage(message, '*') }
+/** In a browser the app's page is in the frame's own. */
+const pageOf = (frame: HTMLIFrameElement | undefined) => (frame?.srcdoc ? frame.contentDocument?.querySelector('iframe') : frame)
+
+window.framePage = { said, tell: (name, message) => pageOf(frames.get(name))?.contentWindow?.postMessage(message, '*') }

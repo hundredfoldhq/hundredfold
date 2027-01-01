@@ -33,6 +33,8 @@ function useAppSource(appId: string, build: string | undefined): Source | null {
 const STOPPED: Record<StopReason, { title: (name: string) => string; text: string }> = {
   keyboard: { title: (name) => `${name} was stopped`, text: 'It kept taking the keyboard. Open it again to restart it.' },
   exposed: { title: (name) => `${name} can\u2019t run in this app`, text: 'This version of the app can\u2019t keep it apart from your sign-in. Open it in a browser instead.' },
+  left: { title: (name) => `${name} was stopped`, text: 'It left its own page for another.' },
+  late: { title: (name) => `${name} could not load`, text: 'Its page did not come. Open it again to try once more.' },
 }
 
 function Frame({ appId, part, path, name, source }: { appId: string; part: AppPart; path: string; name: string; source: string }) {

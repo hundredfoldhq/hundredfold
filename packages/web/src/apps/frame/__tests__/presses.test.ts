@@ -51,9 +51,9 @@ describe('what a frame tells of the person', () => {
   })
 
   it('is, when asked, that a frame inside it has the keyboard', () => {
-    const ask = () => {
+    const ask = (what = 'inner') => {
       tell.mockClear()
-      port.onmessage!({} as MessageEvent)
+      port.onmessage!(new MessageEvent('message', { data: what }))
       return tell.mock.calls.map(([report]) => report)
     }
     expect(ask()).toEqual([])
@@ -64,6 +64,11 @@ describe('what a frame tells of the person', () => {
     window.dispatchEvent(new FocusEvent('blur'))
     windowHas.mockReturnValue(false)
     expect(ask()).toEqual([])
+    expect(ask('here')).toEqual(['here'])
+  })
+
+  it('is that its page is going', () => {
+    expect(told(new Event('pagehide'))).toEqual(['gone'])
   })
 
   it('is as the browser says it, whatever app code makes of its events', () => {

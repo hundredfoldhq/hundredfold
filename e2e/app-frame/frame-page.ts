@@ -1,12 +1,13 @@
 /**
  * Builds a stand-in dashboard and the frame's own page, and serves them at an address no server has, with the content policies
- * the shell gives them. Nothing else is running: no gateway and no shell.
+ * they have in an installed app, or in a browser. Nothing else is running: no gateway and no shell.
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, type Page } from '@playwright/test'
+import { expect, test, type FrameLocator, type Page } from '@playwright/test'
+import { appFramePolicy } from '../../packages/hundredfold/src/shared/app-frame-policy'
 import '../../packages/web/src/apps/frame/testing/frame-page'
 
 const ORIGIN = 'http://tauri.localhost'
@@ -22,8 +23,12 @@ export default function buildFramePage(): () => void {
   return () => fs.rmSync(BUILT, { recursive: true, force: true })
 }
 
-/** The policies as the shell's source has them, so that a change there is tried here. */
-function policies(): { dashboard: string; frame: string } {
+/** Whether the app runs as in a browser, where its page stands in a holder, and not as in an installed app. */
+const inBrowser = () => test.info().project.metadata.inBrowser === true
+
+/** The policies as their sources have them, so that a change there is tried here. A browser's dashboard has none. */
+function policies(): { dashboard?: string; frame: string } {
+  if (inBrowser()) return { frame: appFramePolicy(new URL(ORIGIN).host) }
   const shell = path.resolve('packages/shell/src-tauri')
   const conf = JSON.parse(fs.readFileSync(path.join(shell, 'tauri.conf.json'), 'utf8')) as { app: { security: { csp: string } } }
   const macro = /concat!\(([\s\S]*?)\n\s*\)/.exec(fs.readFileSync(path.join(shell, 'src/app_frame.rs'), 'utf8'))?.[1]
@@ -50,13 +55,15 @@ ${apps.map(({ name, source }) => `<div data-app="${name}"></div><script type="te
 
 export async function openFramePage(page: Page, apps: TestApp[]): Promise<void> {
   const policy = policies()
+  // Only in the dashboard's own window, as the shell has it.
+  if (!inBrowser()) await page.addInitScript("if (window === top) window.__HUNDREDFOLD_NATIVE__ = { platform: 'linux', appFrames: true }")
   const built = (name: string) => fs.readFileSync(path.join(BUILT, name))
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname
     const script = at.endsWith('.js')
     return route.fulfill({
       contentType: script ? 'text/javascript' : 'text/html',
-      headers: { 'content-security-policy': at === '/app-frame.html' ? policy.frame : policy.dashboard },
+      headers: at === '/app-frame.html' ? { 'content-security-policy': policy.frame } : policy.dashboard ? { 'content-security-policy': policy.dashboard } : {},
       body: at === '/' ? html(apps) : built(path.basename(at)),
     })
   })
@@ -64,6 +71,12 @@ export async function openFramePage(page: Page, apps: TestApp[]): Promise<void> 
   for (const { name } of apps) await expect.poll(() => said(page)).toContain(`${name} loaded`)
   // A press while an app is still starting can be reported late, and the keyboard is then given a moment after it.
   await page.waitForTimeout(300)
+}
+
+/** The app's own page. */
+export function appPage(page: Page, name: string): FrameLocator {
+  const inDashboard = page.frameLocator(`iframe[data-app-frame="${name}"]`)
+  return inBrowser() ? inDashboard.frameLocator('iframe') : inDashboard
 }
 
 export const said = (page: Page): Promise<string[]> => page.evaluate(() => window.framePage.said)

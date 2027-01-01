@@ -1,12 +1,12 @@
 /**
- * Tells the dashboard of what the person does in this frame: a press, and the keyboard coming and going. It decides
+ * Tells the dashboard of what the person does in this frame, and of its page going: a press, and the keyboard coming and going. It decides
  * who has the keyboard by this (person.ts), so it goes by a port of its own, which is never handed to anything an app
  * can reach, and only what the browser itself raised counts.
  *
  * It starts before any app code does, and all it uses of the browser's is taken then: app code can put its own in the place of a
  * method, or of what an event says of itself. Its listeners are the window's first, so no app's can come before them.
  */
-import type { PersonReport } from '../protocol'
+import type { FrameReport, PersonReport } from '../protocol'
 
 /** Reads a property as the browser has it, whatever an app makes of it later. */
 function reader<Of extends object, Name extends keyof Of>(of: { prototype: Of }, name: Name): (from: Of) => Of[Name] {
@@ -65,7 +65,7 @@ function watchTab(listen: Listen): (left: Event) => boolean {
 }
 
 export function reportPerson(port: MessagePort, listen = listenToPerson): void {
-  const tell = port.postMessage.bind(port) as (report: PersonReport) => void
+  const tell = port.postMessage.bind(port) as (report: FrameReport) => void
   const phase = reader(Event, 'eventPhase')
   /** Raised at the window, and not at something in it on its way down. */
   const atWindow = (event: Event) => phase(event) === AT_TARGET
@@ -93,8 +93,11 @@ export function reportPerson(port: MessagePort, listen = listenToPerson): void {
     has = false
     tell(byTab(event) ? 'tabbed' : 'left')
   })
-  // No event says in here that a frame inside this one has it, or that it was pressed in.
-  port.onmessage = () => {
-    if (!has && hasFocus()) tell(inFrame() && isActive() ? 'innerUsed' : 'inner')
+  const asked = reader(MessageEvent, 'data')
+  port.onmessage = (event) => {
+    if (asked(event) === 'here') tell('here')
+    // No event says in here that a frame inside this one has it, or that it was pressed in.
+    else if (!has && hasFocus()) tell(inFrame() && isActive() ? 'innerUsed' : 'inner')
   }
+  listen('pagehide', () => tell('gone'))
 }

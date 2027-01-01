@@ -58,6 +58,11 @@ describe('@hundredfold/app in a frame', () => {
 })
 
 describe('an app’s frame', () => {
+  // Where it stands in the dashboard itself. That it does as much in a browser's holder is tried in e2e/app-frame.
+  beforeEach(() => {
+    bridge.value = { platform: 'linux', appFrames: true }
+  })
+
   it('is sandboxed without the dashboard’s origin before it has a document', () => {
     const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
     expect(frame.element.getAttribute('sandbox')).toBe(FRAME_SANDBOX)
@@ -210,8 +215,10 @@ describe('an app’s frame', () => {
     document.documentElement.setAttribute('data-theme', 'light')
     document.documentElement.setAttribute('data-pointer-held', '')
     document.documentElement.setAttribute('data-window-corners', 'rounded')
-    expect(readLook().attributes).toEqual([['data-theme', 'light']])
-    for (const name of ['data-theme', 'data-pointer-held', 'data-window-corners']) document.documentElement.removeAttribute(name)
+    document.documentElement.setAttribute('data-note-open', 'a note')
+    document.documentElement.setAttribute('lang', 'de')
+    expect(readLook().attributes).toEqual([['lang', 'de'], ['data-theme', 'light']])
+    for (const name of ['data-theme', 'data-pointer-held', 'data-window-corners', 'data-note-open', 'lang']) document.documentElement.removeAttribute(name)
   })
 
   it('takes the styles of the dashboard and not those of the notes editor or of the page', () => {
