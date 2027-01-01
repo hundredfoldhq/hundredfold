@@ -237,8 +237,6 @@ test('an app does not have the keyboard back from the one pressed in', async ({ 
   await field(page, 'two').click()
   await page.waitForTimeout(500)
   expect(await page.evaluate(() => document.activeElement?.getAttribute('data-app-frame'))).toBe('two')
-  // In WebKit the app pressed in has the keyboard by then, and at times its field only at the next press.
-  if (page.context().browser()?.browserType().name() === 'webkit') await field(page, 'two').click()
   await focused(page, 'two')
   await page.waitForTimeout(200)
   await page.keyboard.type('b')
