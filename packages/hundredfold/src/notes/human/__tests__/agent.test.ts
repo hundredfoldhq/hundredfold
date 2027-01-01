@@ -862,7 +862,10 @@ describe("how much one save may add", () => {
       ...real, open: (noteId: string) => Object.assign(real.open(noteId), { write: async () => ({ refused: "busy" as const }) }),
     }
     try {
-      expect((await save(owner, note.path, note.revision, { append: "x" })).refused).toMatch(answer)
+      const appended = (await save(owner, note.path, note.revision, { append: "x" })).refused
+      expect(appended).toMatch(answer)
+      // One whose append failed is never told to use append.
+      expect(appended).not.toContain("with append")
       // A long note's text that cannot be changed can still be added to, and the answer says so.
       const changed = (await save(owner, note.path, note.revision, { body: `${note.body} x` })).refused
       expect(changed).toMatch(more ? /\(413 too large\).*still add to its end with append.*Tell the person/ : answer)
