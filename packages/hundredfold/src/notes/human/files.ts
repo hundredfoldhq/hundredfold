@@ -193,6 +193,61 @@ export function copyNoteFile(db: Database, home: string, { from, to, source, per
   return !!file && !!storeNoteFile(db, home, { noteId: to, bytes: fs.readFileSync(file.path), name: file.name, person }, now)
 }
 
+export interface NoteCopy {
+  from: string
+  /** A new note. */
+  to: string
+  sources: readonly string[]
+}
+
+/**
+ * Gives a new note each of these files of another, listed as in it, under a second name where the disk has that and as a
+ * copy where it does not. Nothing of them is an upload, so what one person may have waiting has no part in it. A source
+ * the other note has no file for, such as a picture's address on the internet, is passed over.
+ */
+export async function copyNoteFiles(db: Database, home: string, { from, to, sources }: NoteCopy): Promise<void> {
+  for (const source of sources) {
+    // One whose bytes are not all there is left out, as it is not shown with the note either.
+    const found = openNoteFile(db, home, from, source)
+    if (!found) continue
+    const key = fileKey(source)!
+    // Listed before its bytes are there: a linked file has the original's time, which the sweep goes by for bytes no row names.
+    db.transaction(() => {
+      db.prepare("INSERT OR IGNORE INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)")
+        .run(to, key, found.name, found.type, found.size)
+      db.prepare("INSERT OR IGNORE INTO human_note_sources (note_id, sha256, present) VALUES (?, ?, 1)").run(to, key)
+    }).immediate()
+    await fs.promises.mkdir(folderOf(home, to), { recursive: true, mode: 0o700 })
+    await linkOrCopy(found.path, pathOf(home, to, key))
+  }
+}
+
+/** How a disk says it cannot give one file two names: it has no such thing, it is another volume, or it has too many. */
+const NO_LINK = new Set(["EXDEV", "EMLINK", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"])
+
+const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? ""
+
+/**
+ * The same bytes under a second name, which takes no space: a stored file is never written to again (`writeBytes`). A file
+ * is named for its bytes, so one that is there already, as from an upload to the new note, is this one, and stays as it is.
+ */
+async function linkOrCopy(from: string, to: string): Promise<void> {
+  await fs.promises.link(from, to)
+    .catch((error: unknown) => {
+      if (!NO_LINK.has(codeOf(error))) throw error
+      return fs.promises.copyFile(from, to, fs.constants.COPYFILE_EXCL)
+    })
+    .catch((error: unknown) => {
+      // The original's can have gone since it was looked at, as with a purge, and is then left out like any that is not there.
+      if (codeOf(error) !== "EEXIST" && codeOf(error) !== "ENOENT") throw error
+    })
+}
+
+const NO_ROOM = new Set(["ENOSPC", "EDQUOT", "SQLITE_FULL"])
+
+/** Whether this failed for want of room on the disk, as the file system or the database says it. */
+export const isNoRoom = (error: unknown): boolean => NO_ROOM.has((error as { code?: string }).code ?? "")
+
 /** What cannot be removed is left for the next sweep, and does not stop the rest of this one. */
 function attempt(what: string, work: () => void): void {
   try {

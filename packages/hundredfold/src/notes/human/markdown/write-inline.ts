@@ -132,6 +132,48 @@ function reads(markdown: string, delta: Delta, { oneLine, isNoteFile }: InlineOp
   return loose(plain(inline(source, first.children))) === loose(plain(delta))
 }
 
+interface Checked {
+  found: boolean
+  /** The addresses the check asked about, and whether each was one of the note's files. */
+  files: [address: string, isFile: boolean][]
+}
+
+/**
+ * Checks already made. A save answers with the whole note, nearly all of it written as it was when the note was read, and
+ * reading each formatted line again takes longer than anything else a save does.
+ */
+const checked = new Map<string, Checked>()
+/** In characters of all that is kept, so that long lines take no more of the helper's memory than short ones. */
+const MOST_KEPT = 4_000_000
+let kept = 0
+
+/** The oldest go first: a note is written from top to bottom each time, so what is kept is the ends of the last ones. */
+function keep(key: string, result: Checked): void {
+  kept += key.length - (checked.delete(key) ? key.length : 0)
+  checked.set(key, result)
+  for (const oldest of checked.keys()) {
+    if (kept <= MOST_KEPT) return
+    checked.delete(oldest)
+    kept -= oldest.length
+  }
+}
+
+/** As `reads`, asked once for the same text, while the note has the same of the files it links to. */
+function readsAsBefore(markdown: string, delta: Delta, { oneLine, isNoteFile }: InlineOptions): boolean {
+  const key = JSON.stringify([markdown, delta, oneLine === true])
+  const known = checked.get(key)
+  if (known?.files.every(([address, isFile]) => (isNoteFile?.(address) ?? false) === isFile)) return known.found
+  const files: Checked["files"] = []
+  const asking = (address: string): boolean => {
+    const isFile = isNoteFile?.(address) ?? false
+    files.push([address, isFile])
+    return isFile
+  }
+  const found = reads(markdown, delta, { oneLine, isNoteFile: asking })
+  keep(key, { found, files })
+  return found
+}
+
 /** Text of these alone needs no checking. */
 const SIMPLE = /^\p{L}[\p{L}\p{M}\p{N} ,;'"?!()]*[\p{L}\p{M}\p{N}.?!]?$/u
 
@@ -142,7 +184,8 @@ export function writeInline(delta: Delta, options: InlineOptions = {}): string {
   const inCode = codeOnOneLine(delta)
   const first = attempt(inCode, light, options)
   // In a table the pipes are the row's, so a cell is checked without them.
-  const check = (markdown: string): boolean => reads(options.table ? markdown.replace(/\\\|/g, "|") : markdown, delta, options)
+  const check = (markdown: string): boolean =>
+    readsAsBefore(options.table ? markdown.replace(/\\\|/g, "|") : markdown, delta, options)
   if (check(first)) return first
   const second = attempt(inCode, heavy, options)
   return check(second) ? second : attempt([{ insert: text }], heavy, options)

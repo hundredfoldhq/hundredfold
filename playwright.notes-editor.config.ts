@@ -13,7 +13,7 @@ const browserName = (process.env.HUNDREDFOLD_VERIFY_BROWSER ?? 'chromium') as 'c
 
 export default defineConfig({
   testDir: './e2e/notes-editor',
-  testMatch: ['notes-editor.spec.ts', 'markdown.spec.ts', 'phone.spec.ts', 'composition.spec.ts', 'mends.spec.ts'],
+  testMatch: ['notes-editor.spec.ts', 'markdown.spec.ts', 'phone.spec.ts', 'composition.spec.ts', 'mends.spec.ts', 'actions.spec.ts'],
   fullyParallel: false,
   workers: 1,
   retries: 0,

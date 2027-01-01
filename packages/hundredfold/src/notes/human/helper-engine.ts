@@ -8,6 +8,7 @@ import { NoteDoc, type Log } from "./helper-note.js"
 import type { Answer, Kind, Results, ToHelper } from "./helper-protocol.js"
 import { undoRecords } from "./helper-undo.js"
 import { WORKS, type Works } from "./helper-works.js"
+import { searchText, type SearchText } from "./live-words.js"
 import type { AfterUpdate } from "./live-types.js"
 import { restoreState } from "./restore.js"
 import { dropEmptyMarks } from "./tidy.js"
@@ -183,11 +184,20 @@ export class Engine {
   }
 }
 
+/** Nothing where they cannot be read: the version is put back all the same, and the note is left marked as behind. */
+function wordsOf(doc: Y.Doc): SearchText | undefined {
+  try {
+    return searchText(doc)
+  } catch {
+    return undefined
+  }
+}
+
 function clean({ state, parts }: Of<"clean">): Results["clean"] {
   const doc = new Y.Doc()
   for (const part of partsOf(state, parts)) Y.applyUpdate(doc, part)
   dropEmptyMarks(doc)
-  return { state: compress(Y.encodeStateAsUpdate(doc)) }
+  return { state: compress(Y.encodeStateAsUpdate(doc)), words: wordsOf(doc) }
 }
 
 /** A recorder of one write by code, told of the copies it says it made. */

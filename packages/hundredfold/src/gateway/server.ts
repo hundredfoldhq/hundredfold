@@ -125,7 +125,7 @@ import { ensureFilesDir, cleanupOldUploads } from "./files.js";
 import { setDictationConfig } from "../voice/dictation.js";
 import { noticeFileTexts } from "../notes/human/notice.js";
 import { tellNoteChanged } from "../notes/human/events.js";
-import { purgeExpiredNotes } from "../notes/human/purge.js";
+import { dropUnfinishedCopies, purgeExpiredNotes } from "../notes/human/purge.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
@@ -1037,6 +1037,8 @@ export async function startGateway(
       logger.warn(`Could not clear out people's notes: ${String(error)}`);
     }
   };
+  // Nothing can be asked of the gateway yet, so no copy of a note is being made now.
+  dropUnfinishedCopies(initDb(), HUNDREDFOLD_HOME);
   sweepNotes();
   const noteSweepTimer = setInterval(sweepNotes, 60 * 60 * 1000);
   noteSweepTimer.unref();
