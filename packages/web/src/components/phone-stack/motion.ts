@@ -34,6 +34,14 @@ export function paint({ top, under }: Layers, progress: number, ms: number): voi
   scrim.style.opacity = String(1 - progress)
 }
 
+/** How far across a layer is drawn right now, part way through a transition too; null where it cannot be read. */
+export function progressOf(layer: HTMLElement): number | null {
+  const matrix = /^matrix(3d)?\(([^)]*)\)/.exec(window.getComputedStyle(layer).transform)
+  if (!matrix || !layer.offsetWidth) return null
+  const across = Number(matrix[2]!.split(',')[matrix[1] ? 12 : 4])
+  return across / layer.offsetWidth
+}
+
 /** Hands a layer back: a transform left on it would hold its fixed elements in. */
 export function clearLayer(layer: HTMLElement): void {
   layer.style.transition = ''

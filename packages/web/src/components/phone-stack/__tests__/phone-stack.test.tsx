@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createBrowserRouter, Link, Route, RouterProvider, Routes, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { phoneBackDriver } from '../back-driver'
+import * as motion from '../motion'
 import { PhoneStack } from '../phone-stack'
 import { usePhoneScreen } from '../screen-router'
 
@@ -436,6 +437,73 @@ describe('who slides, and who owns the edge', () => {
     await act(async () => { window.dispatchEvent(new PointerEvent('pointerup', { clientX: 5 + window.innerWidth / 2, clientY: 300 })) })
     await onTop('chat a')
     expect(transforms()).toEqual([])
+    expect(idx()).toBe(1)
+  })
+})
+
+// What Android 14 was measured to deliver (specs/025-phone-screens/design.md, "Android").
+describe('what the system\'s Back delivers', () => {
+  const driver = () => phoneBackDriver()!
+  /** Where each paint put the top screen, and over how long. */
+  const painting = () => {
+    const spy = vi.spyOn(motion, 'paint')
+    return () => spy.mock.calls.map(([, progress, ms]) => [progress, ms])
+  }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('takes a button press, a start and a commit with no progress, as a plain back with the full slide', async () => {
+    await twoDeep()
+    const painted = painting()
+    await act(async () => {
+      expect(driver().start('left')).toBe(true)
+      expect(driver().commit()).toBe(true)
+    })
+    await onTop('chat a')
+    await waitFor(() => expect(painted()).toContainEqual([1, 350]))
+    expect(painted()).toContainEqual([0, 0])
+    expect(idx()).toBe(1)
+  })
+
+  it('finishes from wherever a lagging fraction left the screen, however little that is', async () => {
+    await twoDeep()
+    const painted = painting()
+    await act(async () => { driver().start('right') })
+    await act(async () => { driver().progress(0.1, 5) })
+    await act(async () => { driver().commit() })
+    await onTop('chat a')
+    await waitFor(() => expect(painted().some(([progress, ms]) => progress === 1 && ms! > 0)).toBe(true))
+    const slide = painted().findIndex(([progress, ms]) => progress === 1 && ms! > 0)
+    expect(painted()[slide - 1]).toEqual([0.1, 0])
+    expect(idx()).toBe(1)
+  })
+
+  it('plays a POP that lands in the slide back from where the screen is, and goes back once', async () => {
+    await twoDeep()
+    const top = layer('cron/job')
+    await act(async () => { driver().start('left') })
+    await act(async () => { driver().progress(0.6, Number.NaN) })
+    // The activity gave up on its commit: it cancels with no finger lifted, then steps the history itself.
+    await act(async () => { driver().cancel() })
+    // Part way through the slide, as a browser would report it.
+    Object.defineProperty(top, 'offsetWidth', { value: 400 })
+    const computed = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+      element === top ? ({ transform: 'matrix(1, 0, 0, 1, 120, 0)' } as CSSStyleDeclaration) : computed(element, pseudo))
+    const painted = painting()
+    const landed = new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }))
+    await act(async () => { window.history.back(); await landed })
+    await onTop('chat a')
+    await waitFor(() => expect(painted()).toContainEqual([1, 350]))
+    expect(painted()[painted().findIndex(([progress]) => progress === 1) - 1]).toEqual([0.3, 0])
+    await settled()
+    expect(idx()).toBe(1)
+    expect(layers()).toHaveLength(2)
+  })
+
+  it('takes a commit that no start came before', async () => {
+    await twoDeep()
+    await act(async () => { expect(driver().commit()).toBe(true) })
+    await onTop('chat a')
     expect(idx()).toBe(1)
   })
 })

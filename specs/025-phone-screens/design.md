@@ -143,6 +143,13 @@ both platforms.
 - A back during a push finishes the push first. Nothing queues.
 - Reduced motion: no slide. The swipe still decides.
 - No view transitions at phone width. They freeze the page to a picture, which is what a slide cannot have.
+- A POP that lands while a cancelled swipe is still sliding back carries the screen on from where it is drawn.
+
+Android's Back drives the same stage. It offers the four calls of `__HUNDREDFOLD_BACK__` (below) as `phoneBackDriver()`
+(`components/phone-stack/back-driver.ts`), which the global delegates to; it is null where no stack is mounted. A `commit`
+with no progress before it is a press of a button and plays the whole slide. After progress it finishes from where the screen
+is, whatever that is, with none of the page gesture's thresholds. A `commit` while a back is still landing answers true and
+does nothing.
 
 **A back, however it was asked for.** The screen stays where the finger left it, history steps, and when the router lands on the
 entry below the rest of the slide plays. The uncovered screen takes touches from then, not once it has stopped. If the router
@@ -178,8 +185,6 @@ window.__HUNDREDFOLD_BACK__ = {
 `commit` answers in this order: an open sheet, menu or dialog closes; else the stack goes back by `stepsBack`; else false, and
 the activity does what it does today. From the left edge the screen follows `x`. From the right, where the finger and the screen
 move apart, it follows `fraction`. With no such object on the page (the pairing screen) the activity does as today.
-The stage offers the same four calls as `phoneBackDriver()` (`components/phone-stack/back-driver.ts`), which the global
-delegates to; it is null where no stack is mounted. A `commit` while a back is still landing answers true and does nothing.
 The manifest turns the callback on for the versions that ask for it.
 
 ## Opening from outside

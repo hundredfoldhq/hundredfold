@@ -6,7 +6,7 @@ import type { createBrowserRouter, Location, To } from 'react-router-dom'
 import { createPath } from 'react-router-dom'
 import type { PhoneBackDriver } from './back-driver'
 import { browserOwnsEdge } from './edge-owner'
-import { clearLayer, paint, settleMs, SLIDE_MS, type Layers } from './motion'
+import { clearLayer, paint, progressOf, settleMs, SLIDE_MS, type Layers } from './motion'
 import { closeOverlay, openOverlays } from './overlays'
 import { restoreStack, saveStack, seedHistory, type RouterHistoryState } from './record'
 import { beneath, locationOf, markGone, reduce, screenLocation, settle, SHEET_PATH, stepsBack, viewOf, type Screen, type Stack, type StackEvent } from './stack'
@@ -39,7 +39,8 @@ type Source = 'page' | 'system'
 interface Drag {
   source: Source
   edge: 'left' | 'right'
-  velocity: number
+  /** Null until it has moved: a press of Android's Back is a start and a commit with nothing between. */
+  velocity: number | null
   at: number
 }
 
@@ -73,6 +74,8 @@ export class StageController implements PhoneBackDriver {
   private drag: Drag | null = null
   /** The speed a swipe was let go at, for what is left of its slide. */
   private velocity: number | null = null
+  /** The slide under way is the screen coming back over the one it had begun to uncover. */
+  private returning = false
   private pending: Slide | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   /** The browser has already slid this POP itself. */
@@ -165,7 +168,7 @@ export class StageController implements PhoneBackDriver {
 
   private popped(previous: Stack, stack: Stack, animatedByBrowser: boolean): void {
     const asked = this.phase === 'asked'
-    const from = asked ? this.progressed : 0
+    const from = this.drawn()
     const velocity = asked ? this.velocity : null
     this.finish()
     const old = previous.at(-1)!
@@ -173,6 +176,14 @@ export class StageController implements PhoneBackDriver {
     const slide = leaving !== null && this.slides(animatedByBrowser, asked)
     this.set({ stack, navigationType: 'POP', leaving: slide ? leaving : null, reveal: slide })
     if (slide) this.slideFrom(from, 1, velocity === null ? SLIDE_MS : settleMs(1 - from, velocity, window.innerWidth))
+  }
+
+  /** Where the top screen is on the way out, for a POP to carry it on from there. */
+  private drawn(): number {
+    if (this.phase === 'drag' || this.phase === 'asked') return this.progressed
+    // Android gives up on a commit the page was slow to take: it cancels, then steps the history itself.
+    const top = this.returning ? this.pair().top : null
+    return (top && progressOf(top)) ?? 0
   }
 
   /** The same screen on top, or another in its place: nothing slides. */
@@ -214,6 +225,7 @@ export class StageController implements PhoneBackDriver {
     clearTimeout(this.timer)
     if (!from || this.reducedMotion) return this.finish()
     this.slideFrom(from, 0, settleMs(from, velocity, window.innerWidth))
+    this.returning = true
   }
 
   /* ---- The gesture, from the page or from the system -------------------- */
@@ -234,7 +246,7 @@ export class StageController implements PhoneBackDriver {
     if (this.phase === 'slide') this.finish()
     this.phase = 'drag'
     this.progressed = 0
-    this.drag = { source, edge, velocity: 0, at: performance.now() }
+    this.drag = { source, edge, velocity: null, at: performance.now() }
     this.set({ reveal: true })
     this.repaint()
     return true
@@ -266,7 +278,7 @@ export class StageController implements PhoneBackDriver {
   }
 
   cancel = (): void => {
-    if (this.drag?.source === 'system') this.release('system', 'cancel', this.drag.velocity)
+    if (this.drag?.source === 'system') this.release('system', 'cancel', this.drag.velocity ?? 0)
   }
 
   commit = (): boolean => {
@@ -276,7 +288,9 @@ export class StageController implements PhoneBackDriver {
       closeOverlay(overlay)
       return true
     }
-    return this.back(this.phase === 'drag' ? this.drag!.velocity : null)
+    // The system has decided: no distance or speed is asked of the gesture, and its progress, which lags the
+    // finger, need not have got anywhere.
+    return this.back(this.drag?.velocity ?? null)
   }
 
   /* ---- The layers ------------------------------------------------------ */
@@ -329,6 +343,7 @@ export class StageController implements PhoneBackDriver {
     this.phase = 'rest'
     this.progressed = 0
     this.velocity = null
+    this.returning = false
     this.drag = null
     this.pending = null
     for (const layer of this.layers.values()) clearLayer(layer)
