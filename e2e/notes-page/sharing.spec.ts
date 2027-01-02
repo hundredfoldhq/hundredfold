@@ -11,6 +11,11 @@ const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
 const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Share this note' })
 const line = (page: Page) => tabOf(page).locator('[data-note-readers]')
+const history = (page: Page) => tabOf(page).getByRole('complementary', { name: 'History' })
+async function openHistory(page: Page): Promise<void> {
+  await tabOf(page).getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'History' }).click()
+}
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return
   await page.waitForTimeout(400)
@@ -51,6 +56,10 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await first.keyboard.type('Stalls along the green.')
   await expect(tabOf(first).locator('[data-note-saving]')).toHaveText('Saved')
   const address = new URL(first.url()).pathname
+  // There is a history to keep from whoever is given the note.
+  await openHistory(first)
+  await expect(history(first).locator('[data-change]')).not.toHaveCount(0)
+  await history(first).getByRole('button', { name: 'Close history' }).click()
   await rowan.goto('/', { waitUntil: 'networkidle' })
 
   await tabOf(first).getByRole('button', { name: 'Share', exact: true }).click()
@@ -77,6 +86,13 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await expect(tabOf(rowan)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await expect(line(rowan)).toContainText('You can read it')
   await expect(tabOf(rowan).getByRole('button', { name: 'Share', exact: true })).toHaveCount(0)
+  // Nothing of it from before the share is listed, and nothing says there was any: only the note as it was then.
+  await openHistory(rowan)
+  await expect(history(rowan).getByRole('button', { name: /^View the note at/ })).toHaveCount(1)
+  await expect(history(rowan).locator('[data-change]')).toHaveCount(0)
+  await expect(history(rowan)).not.toContainText(/before|since|shared|Ivy|Operator/i)
+  await shot(rowan, 'history-of-somebody-given-it')
+  await history(rowan).getByRole('button', { name: 'Close history' }).click()
 
   await pick(first, 'Person', 'Wren Cole')
   await dialog(first).getByRole('button', { name: 'Share' }).click()
@@ -163,6 +179,7 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await expect(tabOf(small)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await expect(tabOf(small).getByRole('button', { name: 'Share', exact: true })).toHaveCount(0)
   await tabOf(small).getByRole('button', { name: 'More', exact: true }).tap()
+  await expect(small.getByRole('menuitem').filter({ hasText: /Share|canvas|History/ })).toHaveText(['Share…', 'Show as canvas', 'History'])
   await shot(small, 'phone-menu')
   await small.getByRole('menuitem', { name: 'Share…' }).tap()
   await expect(dialog(small).getByRole('button', { name: 'Wren Cole: Can edit' })).toBeVisible()
