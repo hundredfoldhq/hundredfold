@@ -120,7 +120,7 @@ test('Escape comes out with the block selected, Enter goes back to where the foc
   await expect(block).toHaveCount(0)
   await page.keyboard.press('Control+z')
   await expect(field).toBeVisible()
-  expect(kept(gateway, id)).toMatchObject({ 'prop:app': 'seed-box' })
+  await expect.poll(() => kept(gateway, id)).toMatchObject({ 'prop:app': 'seed-box' })
   await context.close()
 })
 

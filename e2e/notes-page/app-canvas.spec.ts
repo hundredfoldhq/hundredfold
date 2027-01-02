@@ -588,9 +588,8 @@ test('an edge of an app in a card goes as far as the pointer, whatever the zoom'
   const corner = await box(block.locator('[data-edge="corner"]'))
   await drag(page, { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, { x: 30, y: 40 })
   await expect.poll(async () => Math.round((await box(room)).height - was.height)).toBe(40)
-  const now = kept(gateway, inPage)!
-  expect(Math.abs(Number(now['prop:width']) - (400 + 30 / zoom))).toBeLessThan(2)
-  expect(Math.abs(Number(now['prop:height']) - (300 + 40 / zoom))).toBeLessThan(2)
+  await expect.poll(() => Math.abs(Number(kept(gateway, inPage)!['prop:width']) - (400 + 30 / zoom))).toBeLessThan(2)
+  await expect.poll(() => Math.abs(Number(kept(gateway, inPage)!['prop:height']) - (300 + 40 / zoom))).toBeLessThan(2)
   await context.close()
 })
 
