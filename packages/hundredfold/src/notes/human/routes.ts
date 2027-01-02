@@ -5,7 +5,7 @@
  * whatever else is wrong with what they sent.
  */
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { listAuthSessions } from "../../gateway/auth.js"
+import { hasAuthSessionWithoutUser } from "../../gateway/auth.js"
 import { badRequest, json, matchRoute, notFound } from "../../gateway/route-helpers.js"
 import { logger } from "../../shared/logger.js"
 import { departmentScope } from "../../work-items/department-scope.js"
@@ -182,7 +182,7 @@ async function firstDraw(ask: NoteAsk): Promise<{ markdown: string | null; apps:
 /** Who gets into the app signed in to no account, as `Audience` is told. */
 function unsignedIn({ signInRequired, home }: NoteGateway): Unsigned {
   if (!signInRequired) return "anyone"
-  return listAuthSessions(home).some((device) => device.userId === undefined) ? "paired" : undefined
+  return hasAuthSessionWithoutUser(home) ? "paired" : undefined
 }
 
 async function read(ask: NoteAsk): Promise<void> {
@@ -193,7 +193,7 @@ async function read(ask: NoteAsk): Promise<void> {
   json(ask.res, {
     note: listed(ask, ask.noteId, held),
     ...text,
-    audience: audienceOf(db, ask.slots(), ask.noteId, operatorName, unsignedIn(ask.gateway)),
+    audience: audienceOf(db, ask.slots(), ask.noteId, operatorName, () => unsignedIn(ask.gateway)),
     appStarts: appStartsOf(ask),
     // Whoever may edit may stop an agent here, so is told which are stopped.
     ...(held === "read" ? {} : { stopped: stopsOf(db, ask.noteId, operatorName) }),

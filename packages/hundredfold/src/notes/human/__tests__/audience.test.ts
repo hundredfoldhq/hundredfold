@@ -59,7 +59,7 @@ const slotsOf = (id: string): string[] => slots.personSlots(w.h.db, id)
 const person = (held: readonly string[], noteId: string) => access.noteAccess(w.h.db, { kind: "person", slots: held }, noteId)
 const ofChat = (employee: string, slot: string | undefined, noteId: string) =>
   access.noteAccess(w.h.db, { kind: "session", sessionId: chat(employee, slot), employee: null }, noteId)
-const told = (asker: readonly string[], noteId: string): Audience => access.audienceOf(w.h.db, asker, noteId, NAME, undefined)!
+const told = (asker: readonly string[], noteId: string): Audience => access.audienceOf(w.h.db, asker, noteId, NAME, () => undefined)!
 const names = (said: Audience): string[] => [...said.owner ? [said.owner.name] : [], ...said.operators ?? []]
 
 /** Holds the answer given to one reader to what `noteAccess` says of everybody. */
@@ -126,7 +126,7 @@ function everyKind(): void {
   for (const opts of kinds()) {
     const noteId = world.makeNote(w.h, opts)
     if (opts.deleted) {
-      expect(access.audienceOf(w.h.db, slotsOf(w.op.id), noteId, NAME, undefined), JSON.stringify(opts)).toBeUndefined()
+      expect(access.audienceOf(w.h.db, slotsOf(w.op.id), noteId, NAME, () => undefined), JSON.stringify(opts)).toBeUndefined()
       expect(ofChat("alice", undefined, noteId)).toBe("none")
       continue
     }
@@ -228,6 +228,35 @@ describe("who can open a note", () => {
     })
   })
 
+  it("says no account is a reader signed in to none, of somebody else's note shared with the operator", async () => {
+    await beforeConfirming(async (get) => {
+      const said = await get(await owners.pairBrowser(w.h), world.makeNote(w.h, { owner: w.moSlot, read: [OPERATOR] }))
+      expect(said.owner?.you).toBeUndefined()
+      expect(said.people.find((one) => one.name === accounts[0]!.name)).toEqual({ name: accounts[0]!.name, role: "read" })
+      expect(said.people.filter((one) => one.you)).toEqual([{ name: expect.any(String), role: "read", you: true }])
+    })
+  })
+
+  it("tells nobody of a paired browser who has no owner's hand on the note", async () => {
+    await beforeConfirming(async (get) => {
+      await owners.pairBrowser(w.h)
+      expect((await get(w.mo.cookie, world.makeNote(w.h, { read: [w.moSlot] }))).noAccount).toBeUndefined()
+    })
+  })
+
+  it("only reads the store of sessions when a note is read", async () => {
+    await beforeConfirming(async (get) => {
+      await owners.pairBrowser(w.h)
+      const file = path.join(w.h.home, "auth-devices.json")
+      const stored = JSON.parse(fs.readFileSync(file, "utf-8")) as { devices: Array<Record<string, unknown>> }
+      // An old automated browser, which listing the sessions would remove.
+      stored.devices.push({ ...stored.devices.at(-1), id: "old-automation", userAgent: "HeadlessChrome", lastSeenAt: "2020-01-01T00:00:00.000Z" })
+      fs.writeFileSync(file, JSON.stringify(stored))
+      expect((await get(w.op.cookie)).noAccount).toBe("edit")
+      expect(fs.readFileSync(file, "utf-8")).toBe(JSON.stringify(stored))
+    })
+  })
+
   it("says that sign-in is off, where it is, to everybody it tells of others", async () => {
     await beforeConfirming(async (get) => {
       const was = { ...w.h.gateway }
@@ -240,6 +269,13 @@ describe("who can open a note", () => {
         Object.assign(w.h.gateway, was)
       }
     })
+  })
+
+  it("says nothing of a paired browser once the operator's account is confirmed", async () => {
+    await owners.pairBrowser(w.h)
+    const reply = await w.h.request("GET", `/api/human-notes/${world.makeNote(w.h)}`, { cookie: w.op.cookie, headers: { "sec-fetch-site": "same-origin" } })
+    expect(reply.body.audience).toMatchObject({ owner: { you: true } })
+    expect(reply.body.audience.noAccount).toBeUndefined()
   })
 
   it("comes with the note to whoever may read it, by the route", async () => {

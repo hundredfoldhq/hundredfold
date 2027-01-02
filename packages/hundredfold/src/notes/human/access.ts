@@ -629,10 +629,11 @@ function toUnsigned(db: DatabaseType, note: Note, openers: Openers, nameOf: Name
 }
 
 /** Whose note it is and which people can open it, as the reader is to be told. */
-function who(db: DatabaseType, asker: readonly string[], note: Note, nameOf: NameOf, unsigned: Unsigned) {
+function who(db: DatabaseType, asker: readonly string[], note: Note, nameOf: NameOf, askUnsigned: () => Unsigned) {
   const openers = openersOf(db, asker, note);
   const told = { ...owning(asker, note, openers, nameOf), people: peopleOpening(openers, nameOf) };
   if (!beside(db)) return told;
+  const unsigned = askUnsigned();
   if (!asker.some((slot) => memberIdOf(slot) !== undefined)) {
     // With sign-in off the reader is one of anyone who reaches the app, and is told so.
     return { ...toUnsigned(db, note, openers, nameOf), ...(unsigned === "anyone" ? noAccountTold(db, note, unsigned) : {}) };
@@ -644,9 +645,9 @@ function who(db: DatabaseType, asker: readonly string[], note: Note, nameOf: Nam
 /**
  * Who can open a note and what its agents may do (FR-035). It asks the rules `noteAccess` is made of, about everybody, and
  * has none of its own. `asker` is somebody who may read the note: they are told who else may, and of no other person,
- * department or note. `unsigned`: who can get into the app signed in to no account.
+ * department or note. `unsigned` says who can get into the app signed in to no account, and is asked only where it is told.
  */
-export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string, unsigned: Unsigned): Audience | undefined {
+export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string, unsigned: () => Unsigned): Audience | undefined {
   const note = noteOf(db, noteId);
   if (!note || note.deleted || note.purged) return undefined;
   const nameOf: NameOf = (userId) => (userId === undefined ? undefined : getUserById(db, userId)?.displayName) ?? operatorName;
