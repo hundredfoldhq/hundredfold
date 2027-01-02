@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { assertCollaborator, assertVisibleTodo, assertWritableTodo, boardOfTodo, NotMemberEditableError, NotVisibleError, RoleRefusedError, ROLE_REFUSAL, todoAccess } from "../../accounts/member-access.js";
 import { getGrant } from "../../accounts/board-members.js";
-import { keyDigest, parseCreate, parsePatch, scopedKey, type CreateInput, type Parsed, type PatchInput } from "../../accounts/member-input.js";
+import { keyDigest, parseCreate, parsePatch, readKey, scopedKey, type CreateInput, type Parsed, type PatchInput } from "../../accounts/member-input.js";
 import { memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, memberWorkItem, readFilterAsViewer } from "../../accounts/member-serialise.js";
 import { personalBoardFor } from "../../calendar/privacy/boards.js";
 import { memberProjectFields } from "../../accounts/member-projects.js";
@@ -17,7 +17,7 @@ import { ownerTimeZone } from "../../calendar/store.js";
 import { initDb } from "../../shared/db.js";
 import { writeAutoStartRow } from "../../work-items/auto-start.js";
 import { assignWorkItem } from "../../work-items/assignment.js";
-import { WorkItemCreateIdempotencyConflictError, createWorkItemIdempotent } from "../../work-items/create-idempotency.js";
+import { WorkItemCreateIdempotencyConflictError, createWorkItemIdempotent, priorIdempotentCreate } from "../../work-items/create-idempotency.js";
 import { holdLiveSignalsUntilCommit } from "../../work-items/live-events.js";
 import { isTodoId } from "../../work-items/id.js";
 import { memberSourceRef } from "../../work-items/member-identity.js";
@@ -215,6 +215,13 @@ function boardMayBeWrittenOn(held: HeldContext, department: string | undefined, 
   return { board };
 }
 
+/**
+ * A retry key as this chat's own, for one kind of write: a retry comes from the chat that made the call. Another chat's
+ * equal key, its member's own, and one this chat used for another kind of write are all different keys.
+ */
+const chatKey = (held: HeldContext, kind: "create" | "edit" | "delegate", key: string): string =>
+  scopedKey(actorOfHeld(held), `held-${held.session.id}-${kind}:${key}`);
+
 const CREATE_FIELDS = new Set(["title", "body", "department", "parentId", "priority", "idempotencyKey"]);
 
 interface CreateRequest { input: CreateInput; parent: WorkItem | undefined; board: string }
@@ -244,7 +251,7 @@ function createRequest(held: HeldContext, body: Record<string, unknown>): Create
 
 /** The row a create writes: the session that wrote it is in the reference, which the label of its author is read from (held/annotation.ts). */
 function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWorkItemInput {
-  const unique = input.key ? keyDigest(input.key) : Math.random().toString(36).slice(2, 10);
+  const unique = input.key ? `create-${keyDigest(input.key)}` : Math.random().toString(36).slice(2, 10);
   const filed = writeProjectOf(held.req);
   return {
     ...(filed ? { projectId: filed.projectId } : {}),
@@ -256,13 +263,26 @@ function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWo
   };
 }
 
+/**
+ * A keyed create, at most once. A receipt was once kept under the member's key alone, with the chat named only in the
+ * Todo's reference, so a create retried from then is answered by it. It is asked only where such a Todo stands: the
+ * member's own creates are still kept that way.
+ */
+function createOnce(held: HeldContext, row: CreateWorkItemInput, key: string) {
+  const extras = { autoStart: false };
+  const earlier = memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(key)}`);
+  const made = getWorkItemBySourceRef("connector", earlier)
+    && priorIdempotentCreate({ ...row, sourceRef: earlier }, scopedKey(actorOfHeld(held), key), extras);
+  return made ? { item: made, replayed: true } : createWorkItemIdempotent(row, chatKey(held, "create", key), extras);
+}
+
 /** The write itself: the grant and the tree read again in its own transaction, and an auto-start row so the board walk can never take it up. */
 function storeCreate(held: HeldContext, db: DatabaseType, request: CreateRequest) {
   const { input, parent, board } = request;
   const actor = actorOfHeld(held);
   if (parent) assertWritableTodo(db, held.userId, parent.id); else assertCollaborator(db, held.userId, board);
   const row = createRow(held, request);
-  const result = input.key ? createWorkItemIdempotent(row, scopedKey(actor, input.key), { autoStart: false }) : { item: createWorkItem(row), replayed: false };
+  const result = input.key ? createOnce(held, row, input.key) : { item: createWorkItem(row), replayed: false };
   if (result.replayed) assertVisibleTodo(db, held.userId, result.item);
   else {
     writeAutoStartRow(db, result.item.id, false, result.item.createdAt);
@@ -330,7 +350,9 @@ function editRequest(held: HeldContext, body: Record<string, unknown>): EditRequ
   const times = editTimes(held, body);
   if (!times) return undefined;
   const edits = ["title", "body", "priority"].some((name) => Object.hasOwn(rest, name));
-  const input: Parsed<PatchInput> = edits ? parsePatch(rest) : { ok: true, value: { fields: {}, editsContent: false, labels: undefined, key: typeof rest.idempotencyKey === "string" ? rest.idempotencyKey : undefined } };
+  const key = readKey(rest);
+  const timesAlone: Parsed<PatchInput> = key.ok ? { ok: true, value: { fields: {}, editsContent: false, labels: undefined, key: key.value } } : key;
+  const input = edits ? parsePatch(rest) : timesAlone;
   if (!input.ok) return void json(held.res, { error: input.error, code: "todo_invalid_patch" }, 400);
   if (!input.value.editsContent && Object.keys(times).length === 0) return void json(held.res, { error: "Todo edit request must contain at least one editable field.", code: "todo_invalid_patch" }, 400);
   return { input: input.value, times, expectedVersion };
@@ -355,7 +377,7 @@ export async function editTodo(held: HeldContext): Promise<void> {
       const zone = ownerTimeZone(db, held.person, held.context.getConfig());
       return updateWorkItemConditional(found.item.id, { ...input.fields, ...times }, {
         expectedVersion, actor, sessionId: held.session.id, dateZone: () => zone,
-        ...(input.key ? { idempotencyKey: scopedKey(actor, input.key) } : {}),
+        ...(input.key ? { idempotencyKey: chatKey(held, "edit", input.key) } : {}),
       });
     }).immediate());
     if (!updated) return notFound(held.res);
@@ -553,19 +575,21 @@ export { NOT_ON_THE_LIST };
 // ---- delegating ----------------------------------------------------------------------------------------
 
 interface DelegateRequest {
-  task: string; employee: string; title: unknown; workItemId: unknown; key: unknown;
+  task: string; employee: string; title: unknown; workItemId: unknown; key: string | undefined;
   /** A delegation sent again after its start failed, which goes on with the Todo it made: that Todo's body is the task. */
   resumed?: true;
 }
 
 /** What a delegation asks for, judged; undefined (answered) for any other. */
 function delegateRequest(held: HeldContext, body: Record<string, unknown>): DelegateRequest | undefined {
-  const { task, employee, title, workItemId, idempotencyKey } = body;
+  const { task, employee, title, workItemId } = body;
   if (typeof task !== "string" || !task.trim() || task.length > 64 * 1024) return void badRequest(held.res, "task is required and must be a non-empty string");
   if (typeof employee !== "string" || !isOwnEmployeeOf(held.db, employee, held.person)) {
     return void json(held.res, { error: "Work is delegated to the member's own agents only: name one", code: "personal_employee" }, 403);
   }
-  return { task, employee, title, workItemId, key: idempotencyKey };
+  const key = readKey(body);
+  if (!key.ok) return void badRequest(held.res, key.error);
+  return { task, employee, title, workItemId, key: key.value };
 }
 
 /** The Todo a delegation names, on the personal board and readable by its person; undefined (answered) when it is not. */
@@ -576,17 +600,24 @@ function namedTodo(held: HeldContext, workItemId: unknown): WorkItem | undefined
   return item;
 }
 
-/** A new Todo on the personal board for the delegated work, in the member's name, never auto-started. */
-function newDelegatedTodo(held: HeldContext, request: DelegateRequest, personal: string, db: DatabaseType): WorkItem {
-  const { task, title } = request;
-  const actor = actorOfHeld(held);
-  const unique = typeof request.key === "string" && request.key.trim() ? keyDigest(request.key) : Math.random().toString(36).slice(2, 10);
-  assertCollaborator(db, held.userId, personal);
-  const made = createWorkItem({
+/** The row of a delegation's new Todo. It is what the request asked for, so its retry key answers that request and no other. */
+function delegatedRow(held: HeldContext, { task, title, key }: DelegateRequest, personal: string): CreateWorkItemInput {
+  const unique = key ? `delegation-${keyDigest(key)}` : Math.random().toString(36).slice(2, 10);
+  return {
     title: (typeof title === "string" && title.trim() ? title : task.split("\n")[0]!).trim().slice(0, 200), body: task,
     department: personal, createdOnBoard: personal, source: "connector",
-    sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`), createdBy: actor,
-  });
+    sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`), createdBy: actorOfHeld(held),
+  };
+}
+
+/** A new Todo on the personal board for the delegated work, in the member's name, never auto-started. */
+function newDelegatedTodo(held: HeldContext, request: DelegateRequest, personal: string, db: DatabaseType): WorkItem {
+  const actor = actorOfHeld(held);
+  assertCollaborator(db, held.userId, personal);
+  const row = delegatedRow(held, request, personal);
+  const made = request.key
+    ? createWorkItemIdempotent(row, chatKey(held, "delegate", request.key), { delegatee: request.employee }).item
+    : createWorkItem(row);
   writeAutoStartRow(db, made.id, false, made.createdAt);
   writeTodoPerson(db, made.id, actor, actor, made.createdAt);
   return made;
@@ -616,10 +647,11 @@ function delegatedAt(held: HeldContext, request: DelegateRequest, personal: stri
   return unrunnable ? void json(held.res, unrunnable.body, unrunnable.status) : { item };
 }
 
-/** The Todo an earlier delegation with this key made, if one did. */
-function delegatedBefore(held: HeldContext, { workItemId, key }: DelegateRequest): WorkItem | undefined {
-  if (workItemId !== undefined || typeof key !== "string" || !key.trim()) return undefined;
-  return getWorkItemBySourceRef("connector", memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(key)}`)) ?? undefined;
+/** The Todo an earlier delegation with this key made, if one did; a key that delegation used for another request raises. */
+function delegatedBefore(held: HeldContext, request: DelegateRequest, personal: string): WorkItem | undefined {
+  const { workItemId, key, employee } = request;
+  if (workItemId !== undefined || !key) return undefined;
+  return priorIdempotentCreate(delegatedRow(held, request, personal), chatKey(held, "delegate", key), { delegatee: employee });
 }
 
 /** A delegation sent again with the key of one that was started is answered as the first was: the Todo it made and the session it started, and nothing more. */
@@ -631,8 +663,8 @@ function answerReplay(held: HeldContext, prior: WorkItem): void {
 }
 
 /** The delegation to carry out, which for one whose start failed is a delegation of the Todo it already made; undefined (answered) for a replay. */
-function stillToMake(held: HeldContext, request: DelegateRequest): DelegateRequest | undefined {
-  const prior = delegatedBefore(held, request);
+function stillToMake(held: HeldContext, request: DelegateRequest, personal: string): DelegateRequest | undefined {
+  const prior = delegatedBefore(held, request, personal);
   if (!prior) return request;
   if (!startOwed(prior, request.employee)) return void answerReplay(held, prior);
   return { ...request, workItemId: prior.id, resumed: true };
@@ -654,15 +686,15 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
   if (!asked) return;
   const personal = personalBoardFor(held.db, held.person);
   if (personal === undefined) return json(held.res, { error: "its person has no personal board" }, 403);
-  const request = stillToMake(held, asked);
-  if (!request) return;
-  const judged = delegatedAt(held, request, personal);
-  if (!judged) return;
-  const { item } = judged;
-  const { employee } = request;
   const db = initDb();
   const actor = actorOfHeld(held);
   try {
+    const request = stillToMake(held, asked, personal);
+    if (!request) return;
+    const judged = delegatedAt(held, request, personal);
+    if (!judged) return;
+    const { item } = judged;
+    const { employee } = request;
     const target = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       if (item) assertWritableTodo(db, held.userId, item.id);
       const base = item ?? newDelegatedTodo(held, request, personal, db);

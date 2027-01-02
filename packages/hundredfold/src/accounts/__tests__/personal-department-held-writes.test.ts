@@ -477,6 +477,131 @@ describe("a held session's retry key sent again with another request", () => {
   });
 });
 
+describe("whose a held session's retry key is: one chat's, for one kind of request", () => {
+  const count = (title: string): number => h.db.prepare("SELECT COUNT(*) FROM work_items WHERE title = ?").pluck().get(title) as number;
+  const create = (chat: string, title: string, idempotencyKey: string) => as(chat, "POST", "/api/work-items", { title, idempotencyKey });
+  const delegate = (chat: string, body: Record<string, unknown>) => as(chat, "POST", "/api/delegations", { employee: SCRIBE, ...body });
+
+  it("makes each chat its own Todo for the same key and request, and replays each to its own chat", async () => {
+    const [one, two] = [heldSession(cleo, PLANNER), heldSession(cleo, PLANNER)];
+    const first = await create(one, "Asked by both chats", "both-chats");
+    const second = await create(two, "Asked by both chats", "both-chats");
+    expect([first.status, second.status], second.text).toEqual([201, 201]);
+    expect(second.body.workItem.id).not.toBe(first.body.workItem.id);
+    for (const [chat, made] of [[one, first], [two, second]] as const) {
+      const again = await create(chat, "Asked by both chats", "both-chats");
+      expect([again.status, again.body.replayed, again.body.workItem.id], again.text).toEqual([200, true, made.body.workItem.id]);
+    }
+    expect(count("Asked by both chats")).toBe(2);
+  });
+
+  it("shares no key with its member's own create", async () => {
+    const own = await h.as(cleo, "POST", `/api/member/boards/${cleoBoard}/todos`, { title: "Hers by hand", idempotencyKey: "hand-and-agent" });
+    expect(own.status, own.text).toBe(201);
+    const held = await create(heldSession(cleo, PLANNER), "Hers by agent", "hand-and-agent");
+    expect(held.status, held.text).toBe(201);
+  });
+
+  it("answers a create retried from when keys were the member's, by what its member may read now, and writes nothing", async () => {
+    const chat = heldSession(cleo, PLANNER);
+    const actor = `user:${cleo.userId}`;
+    const { createWorkItemIdempotent } = await import("../../work-items/create-idempotency.js");
+    const { keyDigest, scopedKey } = await import("../member-input.js");
+    const { memberSourceRef } = await import("../../work-items/member-identity.js");
+    // As a held create stored it then.
+    const { item } = createWorkItemIdempotent({
+      title: "Made before", body: null, department: cleoBoard, createdOnBoard: cleoBoard, source: "connector",
+      sourceRef: memberSourceRef(cleo.userId, `held-${chat}-${keyDigest("made-before")}`), parentId: null, createdBy: actor,
+    }, scopedKey(actor, "made-before"), { autoStart: false });
+    h.db.prepare("INSERT INTO work_item_auto_start (work_item_id, auto_start, updated_at) VALUES (?, 1, ?)").run(item.id, item.createdAt);
+    const autoStart = () => h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(item.id);
+
+    const again = await create(chat, "Made before", "made-before");
+    expect([again.status, again.body.replayed, again.body.workItem?.id], again.text).toEqual([200, true, item.id]);
+    const other = await create(chat, "Asked differently", "made-before");
+    expect([other.status, other.body.code], other.text).toEqual([409, "todo_create_idempotency_conflict"]);
+    h.db.prepare("UPDATE work_items SET department = 'elsewhere', status = 'done', body = 'Written since' WHERE id = ?").run(item.id);
+    const gone = await create(chat, "Made before", "made-before");
+    expect(gone.status, gone.text).toBe(404);
+    expect(gone.text).not.toContain("Written since");
+    expect([autoStart(), count("Made before"), count("Asked differently")]).toEqual([1, 1, 0]);
+  });
+
+  it("keeps each chat's edit keys apart", async () => {
+    const [one, two] = [heldSession(cleo, PLANNER), heldSession(cleo, PLANNER)];
+    const rename = async (chat: string, title: string) => {
+      const made = (await create(chat, `${title}, before`, title)).body.workItem.id as string;
+      return as(chat, "PATCH", `/api/work-items/${made}`, { title, expectedVersion: store.getWorkItem(made)!.version, idempotencyKey: "rename" });
+    };
+    expect((await rename(one, "Renamed by one")).status).toBe(200);
+    const other = await rename(two, "Renamed by two");
+    expect([other.status, other.body.replayed], other.text).toEqual([200, false]);
+  });
+
+  it("starts a delegation whose key the chat already used for a create", async () => {
+    const chat = heldSession(cleo, PLANNER);
+    const made = await create(chat, "Noted first", "create-then-delegate");
+    expect(made.status, made.text).toBe(201);
+    const sent = await delegate(chat, { task: "Then worked", idempotencyKey: "create-then-delegate" });
+    expect([sent.status, sent.body.replayed, typeof sent.body.sessionId], sent.text).toEqual([201, undefined, "string"]);
+    expect(sent.body.workItemId).not.toBe(made.body.workItem.id);
+    const again = await create(chat, "Noted first", "create-then-delegate");
+    expect([again.status, again.body.workItem.id], again.text).toEqual([200, made.body.workItem.id]);
+  });
+
+  it.each([
+    ["task", { task: "Another task", title: "Same title" }],
+    ["title", { task: "The task", title: "Another title" }],
+    ["employee", { task: "The task", title: "Same title", employee: "cleos-third" }],
+  ])("refuses a delegation sent again with its key and another %s, and starts nothing", async (name, changed) => {
+    const chat = heldSession(cleo, PLANNER);
+    const asked = { task: "The task", title: "Same title", idempotencyKey: `delegate-another-${name}` };
+    const first = await delegate(chat, asked);
+    expect(first.status, first.text).toBe(201);
+    const count = () => [h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get(), h.db.prepare("SELECT COUNT(*) FROM work_items").pluck().get()];
+    const before = count();
+    const other = await delegate(chat, { ...asked, ...changed });
+    expect([other.status, other.body], other.text).toEqual([409, { error: expect.any(String), code: "todo_create_idempotency_conflict" }]);
+    expect(count()).toEqual(before);
+  });
+
+  it("replays a delegation whose Todo has since been renamed", async () => {
+    const chat = heldSession(cleo, PLANNER);
+    const asked = { task: "Renamed after", idempotencyKey: "delegate-then-rename" };
+    const first = await delegate(chat, asked);
+    expect(first.status, first.text).toBe(201);
+    h.db.prepare("UPDATE work_items SET title = 'Something else', body = 'Rewritten' WHERE id = ?").run(first.body.workItemId);
+    const again = await delegate(chat, asked);
+    expect([again.status, again.body.replayed, again.body.workItemId], again.text).toEqual([200, true, first.body.workItemId]);
+  });
+
+  it("goes on with the Todo of a delegation whose start failed, for the same request only", async () => {
+    const chat = heldSession(cleo, PLANNER);
+    const asked = { task: "Fails to start once", idempotencyKey: "delegate-failed-start" };
+    const starts = vi.spyOn(await import("../../gateway/member-start.js"), "startPuttingInProgress")
+      .mockReturnValueOnce({ ok: false, status: 503, body: { error: "not now" } } as never);
+    expect((await delegate(chat, asked)).status).toBe(503);
+    starts.mockRestore();
+    const other = await delegate(chat, { ...asked, task: "Something else" });
+    expect([other.status, other.body.code], other.text).toEqual([409, "todo_create_idempotency_conflict"]);
+    const again = await delegate(chat, asked);
+    expect([again.status, typeof again.body.sessionId], again.text).toEqual([201, "string"]);
+    expect(count("Fails to start once")).toBe(1);
+  });
+
+  it.each([7, "", "   "])("refuses the key %j on an edit of times alone and on a delegation", async (idempotencyKey) => {
+    const chat = heldSession(cleo, PLANNER);
+    const made = (await as(chat, "POST", "/api/work-items", { title: "Dated" })).body.workItem.id as string;
+    const version = store.getWorkItem(made)!.version;
+    const edit = await as(chat, "PATCH", `/api/work-items/${made}`, { dueAt: "2031-05-05", expectedVersion: version, idempotencyKey });
+    expect([edit.status, edit.body.error], edit.text).toEqual([400, expect.stringContaining("idempotencyKey")]);
+    expect(store.getWorkItem(made)!.version).toBe(version);
+    const sent = await delegate(chat, { task: "Badly keyed", idempotencyKey });
+    expect([sent.status, sent.body.error], sent.text).toEqual([400, expect.stringContaining("idempotencyKey")]);
+    expect(count("Badly keyed")).toBe(0);
+  });
+});
+
 describe("dates an edit carries", () => {
   const VALUES: Array<[string, string | undefined, boolean]> = [
     ["2026-12-20T10:00:00+05:00", "2026-12-20T05:00:00.000Z", false],
