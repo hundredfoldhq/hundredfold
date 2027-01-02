@@ -23,7 +23,7 @@ function sayOutcome({ outcome, message }: SaveReport, file: GatewayFileRef): voi
 const saveKey = (file: GatewayFileRef) => `save:${file.url}`
 
 /** The button is busy until the save ends, and what was said about the last one is taken back as the next begins. */
-function useSave() {
+export function useSave() {
   const [saving, setSaving] = useState(false)
   const save = (file: GatewayFileRef) => {
     setSaving(true)

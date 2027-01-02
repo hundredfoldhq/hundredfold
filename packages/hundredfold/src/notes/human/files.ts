@@ -175,6 +175,12 @@ export function openNoteFile(db: Database, home: string, noteId: string, source:
   return { source, ...row, path: file }
 }
 
+/** Every file of this note whose bytes are all there, in the note now or not. */
+export function wholeNoteFiles(db: Database, home: string, noteId: string): StoredFile[] {
+  const sources = db.prepare("SELECT sha256 FROM human_note_files WHERE note_id = ? ORDER BY sha256").pluck().all(noteId) as string[]
+  return sources.flatMap((key) => openNoteFile(db, home, noteId, sourceOfHash(Buffer.from(key, "hex"))) ?? [])
+}
+
 export interface FileCopy {
   from: string
   to: string

@@ -1,0 +1,267 @@
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { createHash } from "node:crypto"
+import { inflateRawSync } from "node:zlib"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import * as Y from "yjs"
+import type { AccessWorld, NoteOpts } from "./access-world.js"
+
+/**
+ * T053 (specs/025-notes-canvas, FR-012, FR-032, SC-008): a note as a download, asked of a real gateway with its own port
+ * and a temporary home, and unpacked here.
+ */
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-note-export-"))
+
+let w: AccessWorld
+let world: typeof import("./access-world.js")
+let files: typeof import("../files.js")
+let helper: typeof import("./in-process.js")
+let blocks: typeof import("./live-world.js")
+let markdown: typeof import("../markdown/index.js")
+let note: typeof import("../markdown/note.js")
+let identity: typeof import("../../../mcp/identity.js")
+
+let reader: string
+let editor: string
+let stranger: string
+
+beforeAll(async () => {
+  world = await import("./access-world.js")
+  w = await world.startAccessWorld()
+  files = await import("../files.js")
+  helper = await import("./in-process.js")
+  blocks = await import("./live-world.js")
+  markdown = await import("../markdown/index.js")
+  note = await import("../markdown/note.js")
+  identity = await import("../../../mcp/identity.js")
+  // The gateway's helper, run here rather than as a process of its own.
+  w.h.context.humanNotes = helper.testNotes(w.h.db)
+  editor = w.mo.cookie
+  reader = (await w.h.join("rae@example.test", "viewer")).cookie
+  stranger = (await w.h.join("sid@example.test", "viewer")).cookie
+}, 120_000)
+
+afterAll(async () => {
+  await w?.h.context.humanNotes?.close()
+  await w?.h.close()
+})
+
+const slotOf = (email: string): string => `user:${w.h.db.prepare("SELECT id FROM users WHERE email = ?").pluck().get(email) as string}`
+const sharedNote = (opts: NoteOpts = {}): string =>
+  world.makeNote(w.h, { edit: [w.moSlot], read: [slotOf("rae@example.test")], ...opts })
+
+const png = (tail: string): Buffer => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tail)])
+const keep = (noteId: string, bytes: Buffer, name: string): string =>
+  files.storeNoteFile(w.h.db, w.h.home, { noteId, bytes, name, person: "@operator" })!.source
+
+/** Writes a note's document as the app and agents leave one, and stores it. */
+async function store(noteId: string, work: (doc: Y.Doc) => void): Promise<void> {
+  const held = w.h.context.humanNotes!.open(noteId)
+  const written = await held.write({ person: "@operator" }, helper.writing((doc) => {
+    work(doc)
+    return { result: undefined }
+  }), () => true)
+  await held.recordFiles({ person: "@operator" })
+  held.release()
+  expect(written).toHaveProperty("seq")
+}
+
+const write = (doc: Y.Doc, title: string, text: string): void =>
+  markdown.writeNote(doc, { title, markdown: text }, { fileAddress: (source) => source })
+
+/** A picture or file block, on the page, in a card or straight on the canvas. */
+function put(doc: Y.Doc, id: string, flavour: "image" | "attachment", parent: string, props: Record<string, unknown>): void {
+  blocks.addBlock(doc, id, `affine:${flavour}`, parent, props)
+}
+
+const pageCard = (doc: Y.Doc): string => note.idOf(note.pageNotes(doc)[0]!)
+
+const ask = (cookie: string | undefined, noteId: string, headers: Record<string, string> = {}): Promise<Response> =>
+  fetch(`${w.h.baseUrl}/api/human-notes/${noteId}/export`, { headers: { ...(cookie ? { cookie } : {}), ...headers } })
+
+/** The entries of a zip, by name, as its directory lists them. */
+function unzipped(zip: Buffer): Map<string, Buffer> {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]))
+  expect(end).toBeGreaterThanOrEqual(0)
+  const entries = new Map<string, Buffer>()
+  let at = zip.readUInt32LE(end + 16)
+  for (let left = zip.readUInt16LE(end + 10); left > 0; left--) {
+    const [method, packed, nameLength, extra, comment, local] = [zip.readUInt16LE(at + 10), zip.readUInt32LE(at + 20),
+      zip.readUInt16LE(at + 28), zip.readUInt16LE(at + 30), zip.readUInt16LE(at + 32), zip.readUInt32LE(at + 42)]
+    const name = zip.toString("utf-8", at + 46, at + 46 + nameLength)
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)
+    const held = zip.subarray(start, start + packed)
+    entries.set(name, method === 8 ? inflateRawSync(held) : Buffer.from(held))
+    at += 46 + nameLength + extra + comment
+  }
+  return entries
+}
+
+async function exported(cookie: string, noteId: string): Promise<{ text: string; entries: Map<string, Buffer>; reply: Response }> {
+  const reply = await ask(cookie, noteId)
+  expect(reply.status).toBe(200)
+  const entries = unzipped(Buffer.from(await reply.arrayBuffer()))
+  const [name] = [...entries.keys()].filter((one) => one.endsWith(".md"))
+  return { text: entries.get(name!)!.toString("utf-8"), entries, reply }
+}
+
+/** Where every picture and link of the text that stays inside the zip points. */
+const inside = (text: string): string[] => [...text.matchAll(/\]\(<?((?:pictures|files)\/[^)>]*)>?\)/g)].map((found) => found[1]!)
+
+describe("the zip of a note", () => {
+  const onPage = png("on-page"), inCard = png("in-card"), onCanvas = png("on-canvas"), report = Buffer.from("%PDF-1.4 report")
+  const huge = png("x".repeat(3 * 1024 * 1024)), gone = png("gone"), removed = png("removed")
+  let noteId: string
+  let out: Awaited<ReturnType<typeof exported>>
+
+  beforeAll(async () => {
+    noteId = sharedNote()
+    const s = {
+      onPage: keep(noteId, onPage, "Team photo.png"), inCard: keep(noteId, inCard, "team photo.PNG"),
+      onCanvas: keep(noteId, onCanvas, "../../etc/passwd"), report: keep(noteId, report, "Q3 report (final).pdf"),
+      huge: keep(noteId, huge, "con.png"), gone: keep(noteId, gone, "lost.png"), removed: keep(noteId, removed, "earlier-draft.png"),
+    }
+    await store(noteId, (doc) => {
+      write(doc, "Launch: plan / week 1?", [
+        "Pears are ordered.", "", "![from away](https://example.test/far.png)", "",
+        "```canvas", "card a1: Apricots on the side", "arrow page -> a1: then", "```",
+      ].join("\n"))
+      const page = pageCard(doc)
+      const card = note.idOf(note.cardNotes(doc)[0]!)
+      put(doc, "p1", "image", page, { "prop:sourceId": s.onPage, "prop:caption": "Everyone at the orchard" })
+      put(doc, "p2", "image", card, { "prop:sourceId": s.inCard, "prop:caption": "Crates" })
+      const surface = note.surfaceOf(doc)!.get("sys:id") as string
+      put(doc, "p4", "image", surface, { "prop:sourceId": s.onCanvas, "prop:caption": "Loose on the canvas" })
+      put(doc, "f1", "attachment", page, { "prop:sourceId": s.report, "prop:name": "Q3 report" })
+      put(doc, "p5", "image", page, { "prop:sourceId": s.huge, "prop:caption": "Big one" })
+      put(doc, "p6", "image", page, { "prop:sourceId": s.gone, "prop:caption": "The plum tree" })
+      const linking = new Y.Text()
+      linking.insert(0, "See the figures", { link: `/api/human-notes/${noteId}/files/${encodeURIComponent(s.report)}#file` })
+      blocks.addBlock(doc, "l1", "affine:paragraph", page, { "prop:type": "text", "prop:text": linking })
+    })
+    fs.rmSync(path.join(w.h.home, "human-notes", noteId, createHash("sha256").update(gone).digest("hex")))
+    out = await exported(editor, noteId)
+  }, 60_000)
+
+  it("is sent as a download that nothing keeps, under the note's title made plain", () => {
+    expect(out.reply.headers.get("content-type")).toBe("application/zip")
+    expect(out.reply.headers.get("cache-control")).toBe("no-store")
+    expect(out.reply.headers.get("content-disposition")).toContain(`filename="Launch- plan - week 1-.zip"`)
+    expect([...out.entries.keys()]).toContain("Launch- plan - week 1-.md")
+  })
+
+  it("holds the pictures and files the note has now, byte for byte, and no others", () => {
+    const held = [...out.entries].filter(([name]) => !name.endsWith(".md"))
+    expect(held.map(([name]) => name).sort()).toEqual([
+      "files/Q3-report-final.pdf", "pictures/Team-photo.png", "pictures/_con.png", "pictures/etc-passwd.png",
+      "pictures/team-photo-2.PNG",
+    ])
+    const bytes = new Map(held)
+    for (const [name, was] of [["pictures/Team-photo.png", onPage], ["pictures/team-photo-2.PNG", inCard],
+      ["pictures/etc-passwd.png", onCanvas], ["pictures/_con.png", huge], ["files/Q3-report-final.pdf", report]] as const) {
+      expect(bytes.get(name)!.equals(was), name).toBe(true)
+    }
+    expect(out.text).not.toContain("earlier-draft")
+    for (const name of out.entries.keys()) expect(name).not.toMatch(/(^|\/)\.\.?(\/|$)|^\/|\\/)
+  })
+
+  it("links each from the text, with links that work once it is unpacked", () => {
+    const linked = inside(out.text)
+    for (const path of linked) expect([...out.entries.keys()], path).toContain(path)
+    for (const name of out.entries.keys()) if (!name.endsWith(".md")) expect(linked, name).toContain(name)
+    expect(out.text).toContain("![Everyone at the orchard](pictures/Team-photo.png)")
+    expect(out.text).toContain("[Q3 report](files/Q3-report-final.pdf)")
+    expect(out.text).toContain("[See the figures](files/Q3-report-final.pdf)")
+    expect(out.text).toContain("![from away](https://example.test/far.png)")
+    expect(out.text).not.toContain("/api/human-notes/")
+  })
+
+  it("has every word of the page and of the canvas, and names the picture that is gone", () => {
+    for (const words of ["# Launch: plan / week 1?", "Pears are ordered.", "See the figures", "Apricots on the side",
+      "then", "Loose on the canvas", "Crates", "Missing picture: The plum tree"]) {
+      expect(out.text).toContain(words)
+    }
+  })
+
+  it("is the same for whoever may only read it", async () => {
+    const theirs = await exported(reader, noteId)
+    expect(theirs.text).toBe(out.text)
+    expect([...theirs.entries.keys()]).toEqual([...out.entries.keys()])
+  })
+
+  it("does not change the note", async () => {
+    const stored = (): unknown => w.h.db.prepare("SELECT updated_at, updated_by FROM human_notes WHERE id = ?").get(noteId)
+    const before = stored()
+    await exported(editor, noteId)
+    expect(stored()).toEqual(before)
+  })
+})
+
+describe("who may not have it", () => {
+  const missing = "n999999999999999"
+  const answer = async (reply: Response): Promise<unknown> =>
+    [reply.status, await reply.text(), reply.headers.get("content-type"), reply.headers.get("content-disposition")]
+
+  const written = async (opts: NoteOpts = {}): Promise<string> => {
+    const noteId = sharedNote(opts)
+    await store(noteId, (doc) => write(doc, "Quinces", "Nine jars."))
+    return noteId
+  }
+
+  const chat = async (): Promise<Record<string, string>> => {
+    const { createSession } = await import("../../../sessions/registry.js")
+    const id = createSession({ engine: "claude", source: "web", sourceRef: "web:export", employee: "alice", people: ["@operator"], noteBehind: ["@operator"] } as never).id
+    return {
+      authorization: "Bearer unused", [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+    }
+  }
+
+  it("answers everybody else as it answers for a note that is not there, to the byte", async () => {
+    const noteId = await written({ open: true })
+    const { GATEWAY_TOKEN } = await import("../../../accounts/__tests__/accounts-harness.js")
+    const askers: Array<[string, string | undefined, Record<string, string>]> = [
+      ["another owner", w.eve.cookie, {}],
+      ["a member the note is not shared with", stranger, {}],
+      ["the gateway's own token", undefined, { authorization: `Bearer ${GATEWAY_TOKEN}` }],
+      ["the owner's browser with the gateway's token", w.op.cookie, { authorization: `Bearer ${GATEWAY_TOKEN}` }],
+      ["the operator's own chat", undefined, { ...(await chat()), authorization: `Bearer ${GATEWAY_TOKEN}` }],
+      ["the owner's browser saying it is a chat", w.op.cookie, { [identity.CALLER_SESSION_HEADER]: "x" }],
+      ["a page of another origin with the owner's cookie", w.op.cookie, { "sec-fetch-site": "same-site" }],
+      ["nobody signed in", undefined, {}],
+    ]
+    for (const [who, cookie, headers] of askers) {
+      const real = await ask(cookie, noteId, headers)
+      expect(real.status, who).toBeGreaterThanOrEqual(400)
+      expect(await answer(real), who).toEqual(await answer(await ask(cookie, missing, headers)))
+    }
+  })
+
+  it("is gone with the share", async () => {
+    const noteId = await written()
+    expect((await ask(reader, noteId)).status).toBe(200)
+    w.h.db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(noteId, slotOf("rae@example.test"))
+    expect(await answer(await ask(reader, noteId))).toEqual(await answer(await ask(reader, missing)))
+  })
+
+  it("tells a deleted note's owner to restore it, and anybody else nothing", async () => {
+    const noteId = await written({ deleted: true })
+    expect(await answer(await ask(reader, noteId))).toEqual(await answer(await ask(reader, missing)))
+    const owner = await ask(w.op.cookie, noteId)
+    expect(owner.status).toBe(409)
+    expect(await owner.json()).toEqual({ error: "This note is deleted. Restore it first." })
+  })
+
+  it("is not there while Notes is off", async () => {
+    const noteId = await written()
+    const config = w.h.context.config as { gateway: { notesEnabled?: boolean } }
+    config.gateway.notesEnabled = false
+    try {
+      expect((await ask(editor, noteId)).status).toBe(404)
+    } finally {
+      delete config.gateway.notesEnabled
+    }
+  })
+})

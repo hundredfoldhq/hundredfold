@@ -11,6 +11,7 @@ import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { raiseNotice } from "@/lib/notices"
 import { PageMenuItems, usePageMenuMark } from "../page-menu"
 import { HUMAN_NOTES_KEY } from "../people"
+import { ExportItem } from "./export-item"
 import { stopWords } from "./marks"
 import { deleteNote, letAgentBack, moveNote, setNoteAccess, type OpenedNote } from "./api"
 import { EveryReader, noteReadersLine } from "./readers-line"
@@ -136,6 +137,7 @@ export function NoteMore({ data, canvas, onCanvas }: MoreProps) {
               <Play aria-hidden />{stopWords(employee, name).letBack}
             </DropdownMenuItem>
           ))}
+          <ExportItem note={note} />
           {note.role === "owner" && <OwnerItems note={note} change={change} onMove={() => setMoving(true)} />}
         </DropdownMenuContent>
       </DropdownMenu>

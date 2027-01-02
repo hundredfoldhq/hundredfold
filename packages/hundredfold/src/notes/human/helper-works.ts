@@ -10,6 +10,7 @@ import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
 import { blocksOf, cardNotes, childrenOf, flavourOf, hasBlocksNotShown, idOf, pageNotes, rootOf, surfaceOf, type YBlock } from "./markdown/note.js"
+import { exportNote, type Exported, type ExportFile } from "./markdown/export.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
 import { APP_HEIGHT, ensureRoot } from "./markdown/build.js"
 import { readNote, type NoteRead } from "./markdown/read.js"
@@ -169,6 +170,10 @@ export const WORKS: Works = {
       return { state: Y.encodeStateAsUpdate(afresh), files: fileSources(afresh) }
     },
     markdown: (doc, noteId) => drawnNote(doc, noteId as string),
+    export: (doc, data) => {
+      const { noteId, files } = data as { noteId: string; files: ExportFile[] }
+      return exportNote(doc, titleIn(doc), files, filesOf(noteId))
+    },
     agentRead: (doc, noteId) => agentRead(doc, noteId as string),
   },
   writes: {
@@ -207,6 +212,8 @@ export interface NoteContent {
 export const copyOfNote = (): NamedRead<NoteContent> => ({ name: "copy" })
 /** The note as Markdown, as it is first drawn. */
 export const markdownOfNote = (noteId: string): NamedRead<DrawnNote> => ({ name: "markdown", data: noteId })
+/** The note as the Markdown of its export, given the files its folder holds whole. */
+export const exportOfNote = (noteId: string, files: ExportFile[]): NamedRead<Exported> => ({ name: "export", data: { noteId, files } })
 export const agentReadOfNote = (noteId: string): NamedRead<AgentRead> => ({ name: "agentRead", data: noteId })
 export const agentSaveOfNote = (save: AgentSave): NamedWrite<AgentWrote> => ({ name: "agentSave", data: save })
 export const agentStartOfNote = (noteId: string, title: string, markdown: string): NamedWrite<AgentStarted> =>
