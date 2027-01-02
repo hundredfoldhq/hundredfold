@@ -354,7 +354,7 @@ interface PaneTabProps {
   onRename?: (title: string) => void
   /** A pinned tab with an unpinned one after it carries the divider. */
   dividerAfter: boolean
-  /** The last app tab, which a divider sets apart from the rest (plan D9). */
+  /** The last app tab, which a divider sets apart from the tabs after it (plan D9). */
   appLast: boolean
   onKeyDown: (event: KeyboardEvent) => void
 }
@@ -533,7 +533,7 @@ function StripTabs(props: PaneTabStripProps & { tabStop: number; dropSlot: numbe
           onDuplicate={onDuplicate ? () => onDuplicate(tab.id) : undefined}
           onRename={onRename ? (title) => onRename(tab.id, title) : undefined}
           dividerAfter={endsPinnedRun(tabs, index)}
-          appLast={isAppTabId(tab.id) && !isAppTabId(tabs[index + 1]?.id ?? '')}
+          appLast={isAppTabId(tab.id) && index < tabs.length - 1 && !isAppTabId(tabs[index + 1].id)}
           onKeyDown={(event) => onKeyDown(event, index)}
         />
       )

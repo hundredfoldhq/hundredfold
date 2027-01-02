@@ -201,7 +201,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 - **FR-022**: App tabs (every rail destination except chats and consoles) MUST be singletons: opening
   one that is open focuses it where it is. An app tab keeps its own inner location (Settings
   section, cron job, skill, note path) as tab state.
-- **FR-023**: App tabs MUST sit at the front of their strip as icon tabs that show their name when
+- **FR-023**: App tabs MUST sit at the front of their strip's unpinned tabs (pinned tabs always lead) as icon tabs that show their name when
   active or hovered, and MUST be closeable.
 - **FR-024**: The rail, the section sidebars, links and the command palette MUST only open or focus
   tabs. Changing section MUST NOT add, remove, reorder or resize any tab or pane.
@@ -325,7 +325,7 @@ its key row, the in-app file view, touch targets of at least 44px.
   `main` (plan D16). Neither is rebuilt here.
 - **A9**: Members (invited people with board access) keep their own three routes and get the
   restyle only; the tab shell is the operator's (plan D17).
-- **A5**: App tabs are not pinnable (they are already ordered first); they are closeable.
+- **A5**: App tabs are not pinnable (they are already ordered ahead of the other unpinned tabs); they are closeable.
 - **A6**: The phone tab bar keeps Notes in its third slot until the calendar exists; the handover
   puts Calendar there only alongside spec 013.
 - **A7**: The palette (⌘K) stays an overlay: it is a transient action, not a screen.

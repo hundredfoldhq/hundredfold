@@ -75,9 +75,9 @@ describe('groupStripTabs: a strip\'s tabs with each Todo\'s members kept togethe
     ])
   })
 
-  it('keeps app tabs first, then pinned tabs, then the rest, whatever order they were given in', () => {
+  it('keeps pinned tabs first, then app tabs, then the rest, whatever order they were given in', () => {
     const entries = groupStripTabs(['s1', 'app:cron', 's2', 's4'], ['s4'], todoOf)
-    expect(entries.map((entry) => (entry.type === 'tab' ? entry.id : entry.todoId))).toEqual(['app:cron', 's4', 'PLT-214'])
+    expect(entries.map((entry) => (entry.type === 'tab' ? entry.id : entry.todoId))).toEqual(['s4', 'app:cron', 'PLT-214'])
   })
 
   it('groups two Todos separately, each at its own first member', () => {
