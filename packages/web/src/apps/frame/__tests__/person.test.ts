@@ -283,6 +283,16 @@ describe('the keyboard going from one app to another', () => {
     expect(grabbing).not.toHaveBeenCalled()
   })
 
+  it('is given back by way of this window', () => {
+    const [ours, theirs] = [vi.spyOn(window, 'focus').mockImplementation(() => {}), vi.spyOn(frame, 'blur')]
+    goes('left', false)
+    expect(document.activeElement).toBe(frame)
+    const order = [ours, theirs, refocus].map((each) => each.mock.invocationCallOrder[0])
+    expect(order).toEqual([...order].sort((a, b) => a! - b!))
+    expect(ours).toHaveBeenCalledTimes(1)
+    ours.mockRestore()
+  })
+
   it('stays with the other after a press in it, or Tab', () => {
     second.press()
     goes()

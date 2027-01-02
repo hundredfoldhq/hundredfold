@@ -140,8 +140,11 @@ function letGoOutHere(frame: HTMLIFrameElement, pressedHere: () => void): () => 
 }
 
 function handBack(frame: HTMLIFrameElement, left: HTMLElement | null): void {
-  // Still the active element in WebKit, when another frame has the keyboard: it would not be given it again.
-  if (left && document.activeElement === left) left.blur()
+  // Still the active element in WebKit, when another frame has the keyboard: it is given it again only once this window has had it.
+  if (left && document.activeElement === left) {
+    window.focus()
+    left.blur()
+  }
   if (left?.isConnected) {
     const app = arrivals.get(left)
     if (app) app.giveBack()
