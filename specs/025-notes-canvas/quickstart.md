@@ -8,7 +8,8 @@ Use a throwaway instance with its own home and port. Never the instance you work
    note by a word in it.
 3. **Together** (SC-002, SC-003). Open it in two browsers. Type in one while an agent runs `read_note` and `update_note` on
    the same paragraph. Both browsers end the same, with everyone's words. Undo the agent's change.
-   `scripts/verify-notes-page.sh together.spec.ts` drives this. To time an agent's saves, on a quiet machine:
+   `scripts/verify-notes-page.sh together.spec.ts` drives this, except that its agent adds a line of its own while both
+   type. To time an agent's saves, on a quiet machine:
    `HUNDREDFOLD_VERIFY_MEASURE=1 scripts/verify-notes-page.sh together.spec.ts -g SC-002`. It says the load it ran under.
 4. **Canvas**. Have an agent add two cards and an arrow. They appear. Go back: the page reads as before, and ends with a row
    that names the cards.

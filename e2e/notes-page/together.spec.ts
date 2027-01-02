@@ -195,7 +195,7 @@ const seenBy = (page: Page) => page.evaluate(() => (window as unknown as { seenR
 
 const load = () => os.loadavg().map((one) => one.toFixed(1)).join(' ')
 
-/** The agent saves a numbered line at a time. How long each took to be in each browser, from when it was asked for. */
+/** The agent saves a numbered line at a time. How long each took to be in both browsers, from when it was asked for. */
 async function timed({ first, second, agent }: Together, note: string, from: number, count: number): Promise<number[]> {
   const pages = [first, second]
   for (const page of pages) await watch(page, from)
@@ -208,7 +208,8 @@ async function timed({ first, second, agent }: Together, note: string, from: num
     expect(saved.refused, saved.text).toBe(false)
     for (const page of pages) await expect.poll(async () => (await seenBy(page)).length, { timeout: 30_000, intervals: [20] }).toBeGreaterThan(round)
   }
-  return (await Promise.all(pages.map(seenBy))).flatMap((seen) => asked.map((at, index) => seen[index]! - at))
+  const [one, other] = await Promise.all(pages.map(seenBy))
+  return asked.map((at, index) => Math.max(one![index]!, other![index]!) - at)
 }
 
 // Measured, not part of the journeys: it means something only on a quiet machine. Alone, from the repository's root:
@@ -229,7 +230,7 @@ test('SC-002: an agent’s save is in both open browsers within 500 ms, 95 times
 
   took.sort((a, b) => a - b)
   const within = (share: number) => took[Math.ceil(took.length * share) - 1]!
-  const said = `SC-002: ${notes * each} saves seen in 2 browsers: median ${within(0.5)} ms, 95th in 100 ${within(0.95)} ms, slowest ${within(1)} ms. Load average before ${before}, after ${load()}, on ${os.cpus().length} processors.`
+  const said = `SC-002: ${notes * each} saves, each timed until both browsers had it: median ${within(0.5)} ms, 95th in 100 ${within(0.95)} ms, slowest ${within(1)} ms. Load average before ${before}, after ${load()}, on ${os.cpus().length} processors.`
   console.log(said)
   test.info().annotations.push({ type: 'SC-002', description: said })
   expect(within(0.95), said).toBeLessThanOrEqual(500)
