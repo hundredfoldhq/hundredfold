@@ -17,6 +17,7 @@ import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
 import { Bound } from '@blocksuite/affine/global/gfx'
 import { effect } from '@preact/signals-core'
 import { CANVAS_INKS, type CanvasColour } from './canvas-inks'
+import { holdsThePage } from './clip'
 
 export type ShapeKind = 'rect' | 'ellipse' | 'diamond'
 export type CanvasTool = 'select' | 'hand' | 'card' | 'shape' | 'arrow' | 'pen' | 'eraser' | 'frame'
@@ -196,23 +197,42 @@ export function arrowsGoWithTheirEnds(std: BlockStdScope): () => void {
   }
 }
 
-const onPageToo = (block: object): boolean => (block as Placed).props?.displayMode !== NoteDisplayMode.EdgelessOnly
+/** What is chosen, with everything in the frames that are, and in the frames in those. */
+function chosenAndWithin(std: BlockStdScope): Set<string> {
+  const chosen = std.get(GfxControllerIdentifier).selection.selectedElements as Array<{ id: string; descendantElements?: { id: string }[] }>
+  return new Set(chosen.flatMap((thing) => [thing.id, ...(thing.descendantElements ?? []).map((one) => one.id)]))
+}
 
 /**
  * A card the page shows holds what is written in the note, so the canvas cannot remove it: not by a key, the eraser, a
- * menu or a frame's removal. A cut leaves it out, so that pasting gives back what was there. A card made here is for the canvas alone, a copy of that one too, which would otherwise
- * say everything twice on the page. Installed after `arrowsGoWithTheirEnds`, so that a card which stays keeps its arrows.
+ * menu, a cut or a frame's removal. The arrows on a card that stays, stay too (what a cut copies is in `clip.ts`). A
+ * card made here is for the canvas alone, a copy of that one as well, which would otherwise say everything twice on the
+ * page. Installed after `arrowsGoWithTheirEnds`, so that it is asked first.
  */
 export function theNotesCardStays(std: BlockStdScope): () => void {
   const { store } = std
   const { deleteBlock } = store
   const history = store.history.undoManager
+  const surface = store.getModelsByFlavour('affine:surface')[0] as SurfaceBlockModel | undefined
+  const deleteElement = surface?.deleteElement
+  // The editor gathers a card's arrows to remove with it before it asks for the card. Those of a card that stays are kept.
+  const spared = new Set<string>()
+  if (surface) surface.deleteElement = (id) => { if (!spared.has(id)) deleteElement!.call(surface, id) }
+  const spare = (card: string) => {
+    const going = chosenAndWithin(std)
+    for (const arrow of surface?.getConnectors(card) ?? []) {
+      // Not one that was chosen itself, or whose other end goes.
+      if (![arrow.id, arrow.source.id, arrow.target.id].some((id) => id && id !== card && going.has(id))) spared.add(arrow.id)
+    }
+    queueMicrotask(() => spared.clear())
+  }
   store.deleteBlock = (model, options) => {
     const block = typeof model === 'string' ? store.getModelById(model) : model
-    if (block?.flavour === 'affine:note' && onPageToo(block)) {
+    if (block && holdsThePage(block)) {
       // The eraser fades what it is about to take.
       const drawn = std.view.getBlock(block.id)
       if (drawn) drawn.style.opacity = '1'
+      spare(block.id)
       return
     }
     deleteBlock.call(store, model, options)
@@ -222,21 +242,13 @@ export function theNotesCardStays(std: BlockStdScope): () => void {
     // Once what is making it is done with it.
     queueMicrotask(() => {
       const card = store.getModelById(event.id)
-      if (card && onPageToo(card)) store.updateBlock(card, { displayMode: NoteDisplayMode.EdgelessOnly })
+      if (card && holdsThePage(card)) store.updateBlock(card, { displayMode: NoteDisplayMode.EdgelessOnly })
     })
   })
-  // Ahead of the editor, which copies what is selected and then removes it.
-  const cutting = () => {
-    const gfx = std.get(GfxControllerIdentifier)
-    const chosen = gfx.selection.selectedElements
-    const goes = chosen.filter((thing) => !('flavour' in thing && thing.flavour === 'affine:note' && onPageToo(thing)))
-    if (std.event.active && !gfx.selection.editing && goes.length < chosen.length) gfx.selection.set({ elements: goes.map((thing) => thing.id), editing: false })
-  }
-  document.addEventListener('cut', cutting, { capture: true })
   return () => {
-    document.removeEventListener('cut', cutting, { capture: true })
     made.unsubscribe()
     store.deleteBlock = deleteBlock
+    if (surface) surface.deleteElement = deleteElement!
   }
 }
 
