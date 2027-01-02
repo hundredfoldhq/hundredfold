@@ -75,6 +75,8 @@ export interface CaptureEvents {
   onPartial(id: string, text: string): void;
   onFinal(utterance: FinishedUtterance): void;
   onFailed(id: string): void;
+  /** The utterance was dropped: it will have neither a final nor a failure. */
+  onDiscard?(id: string): void;
   onTooLong(id: string): void;
 }
 
@@ -628,5 +630,6 @@ export class UtteranceCapture {
 
   private discard(open: Open): void {
     this.settle(open);
+    this.options.events.onDiscard?.(open.id);
   }
 }

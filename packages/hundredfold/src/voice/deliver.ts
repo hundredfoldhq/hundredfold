@@ -21,7 +21,7 @@ import { getSession, updateSession } from "../sessions/registry.js";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import { initDb } from "../shared/db.js";
 import { chatStandingRefusal } from "../gateway/own-delivery.js";
-import { registerSteeredDelivery } from "../sessions/steered-deliveries.js";
+import { registerSteeredDelivery, steerInFlight } from "../sessions/steered-deliveries.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { isCompactCommand } from "../shared/skill-commands.js";
 import { isInterruptibleEngine, isSteerableEngine, type Engine, type Session } from "../shared/types.js";
@@ -37,10 +37,26 @@ export function turnRunningFor(session: Pick<Session, "status">, engine: Engine,
   return "isTurnRunning" in engine ? (engine as { isTurnRunning(id: string): boolean }).isTurnRunning(sessionId) : engine.isAlive(sessionId);
 }
 
-/** Steering needs an engine that can take the input now, and nothing compacting. */
+/**
+ * Whether something said earlier still waits for a turn of its own: queued because the running turn could not take it
+ * then, or handed to it and given back. One still being handed over is ahead of anything handed over after it.
+ */
+function earlierSpeechWaiting(session: Session): boolean {
+  const rows = initDb().prepare(
+    "SELECT q.id FROM queue_items q JOIN messages m ON m.id = q.message_id"
+    + " WHERE q.session_key = ? AND q.status = 'pending' AND q.session_id = ? AND json_extract(m.meta, '$.voice') IS NOT NULL",
+  ).all(session.sessionKey || session.sourceRef || session.id, session.id) as Array<{ id: string }>;
+  return rows.some((row) => steerInFlight(row.id) === undefined);
+}
+
+/**
+ * Steering needs an engine that can take the input now, and nothing compacting. Nor may it take the words ahead of
+ * earlier ones still waiting.
+ */
 function steerMode(session: Session, engine: Engine, delivery: VoiceDelivery): VoiceDeliveryMode {
   const compacting = compactionInFlight(session.id) || isCompactCommand(delivery.text);
-  return isSteerableEngine(engine) && !compacting && engine.canSteer(session.id) ? "steer" : "queue";
+  const able = isSteerableEngine(engine) && !compacting && engine.canSteer(session.id);
+  return able && !earlierSpeechWaiting(session) ? "steer" : "queue";
 }
 
 /**
