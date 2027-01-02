@@ -83,7 +83,8 @@ have a note of your own.
   they described, can't be allowed, and **Why?** says which.
 - A chat that had already started stays kept out.
 
-Before your first note, the app says that the company's agents can read and edit it.
+Before the first note you make while you have none, the app says that the company's agents can read and edit it. If an
+agent made your first one, the line under the note's title says who can read and edit it, and what can go wrong.
 
 ## Dictate a note
 
