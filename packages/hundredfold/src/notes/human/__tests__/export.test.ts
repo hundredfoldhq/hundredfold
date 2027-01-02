@@ -81,8 +81,8 @@ const pageCard = (doc: Y.Doc): string => note.idOf(note.pageNotes(doc)[0]!)
 const ask = (cookie: string | undefined, noteId: string, headers: Record<string, string> = {}): Promise<Response> =>
   fetch(`${w.h.baseUrl}/api/human-notes/${noteId}/export`, { headers: { ...(cookie ? { cookie } : {}), ...headers } })
 
-/** The entries of a zip, by name, as its directory lists them. */
-function unzipped(zip: Buffer): Map<string, Buffer> {
+/** The entries of a zip, by name, as its directory lists them, and into `packed` how each is held. */
+function unzipped(zip: Buffer, packing = new Map<string, number>()): Map<string, Buffer> {
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]))
   expect(end).toBeGreaterThanOrEqual(0)
   const entries = new Map<string, Buffer>()
@@ -94,6 +94,7 @@ function unzipped(zip: Buffer): Map<string, Buffer> {
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)
     const held = zip.subarray(start, start + packed)
     entries.set(name, method === 8 ? inflateRawSync(held) : Buffer.from(held))
+    packing.set(name, method)
     at += 46 + nameLength + extra + comment
   }
   return entries
@@ -165,6 +166,12 @@ describe("the zip of a note", () => {
     }
     expect(out.text).not.toContain("earlier-draft")
     for (const name of out.entries.keys()) expect(name).not.toMatch(/(^|\/)\.\.?(\/|$)|^\/|\\/)
+  })
+
+  it("puts pictures in as they are", async () => {
+    const packing = new Map<string, number>()
+    unzipped(Buffer.from(await (await ask(editor, noteId)).arrayBuffer()), packing)
+    for (const [name, method] of packing) expect(method, name).toBe(name.startsWith("files/") ? 8 : 0)
   })
 
   it("links each from the text, with links that work once it is unpacked", () => {
@@ -248,7 +255,9 @@ describe("who may not have it", () => {
 
   it("tells a deleted note's owner to restore it, and anybody else nothing", async () => {
     const noteId = await written({ deleted: true })
-    expect(await answer(await ask(reader, noteId))).toEqual(await answer(await ask(reader, missing)))
+    for (const cookie of [reader, editor, stranger, w.eve.cookie]) {
+      expect(await answer(await ask(cookie, noteId))).toEqual(await answer(await ask(cookie, missing)))
+    }
     const owner = await ask(w.op.cookie, noteId)
     expect(owner.status).toBe(409)
     expect(await owner.json()).toEqual({ error: "This note is deleted. Restore it first." })

@@ -14,8 +14,8 @@ import { plainName } from "./markdown/export-names.js"
 import { isDeleted, storedTitle } from "./note-rows.js"
 import { access, holding, refused, whileDeleted, writer, type NoteAsk } from "./route-ask.js"
 
-/** Quick over what is compressed already, as a picture is, and most of what words shrink by. */
-const LEVEL = { compressionLevel: 1 }
+/** A picture is compressed already, so goes in as it is. An attached file may be anything, and is packed quickly. */
+const packing = (path: string): { compressionLevel: number } => ({ compressionLevel: path.startsWith("pictures/") ? 0 : 1 })
 
 interface Download {
   /** The name of the download and of its Markdown file, with no extension. */
@@ -37,7 +37,7 @@ function send(res: ServerResponse, { name, markdown, files }: Download): void {
   // Kept as it is: words are small, and a reader that cannot unpack still finds them.
   zip.addBuffer(Buffer.from(markdown, "utf-8"), `${name}.md`, { compressionLevel: 0 })
   for (const { file, path } of files) {
-    zip.addReadStreamLazy(path, LEVEL, (done) => {
+    zip.addReadStreamLazy(path, packing(path), (done) => {
       open = createReadStream(file)
       open.on("error", failed)
       done(null, open)
