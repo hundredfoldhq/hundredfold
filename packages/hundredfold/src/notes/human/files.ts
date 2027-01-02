@@ -189,6 +189,18 @@ export function addNoteFile(db: Database, home: string, noteId: string, { source
   return true
 }
 
+/** Every file of this note whose bytes are all there, in the note now or not. */
+export function wholeNoteFiles(db: Database, home: string, noteId: string): StoredFile[] {
+  const sources = db.prepare("SELECT sha256 FROM human_note_files WHERE note_id = ? ORDER BY sha256").pluck().all(noteId) as string[]
+  return sources.flatMap((key) => openNoteFile(db, home, noteId, sourceOfHash(Buffer.from(key, "hex"))) ?? [])
+}
+
+/** The name each file of this note was stored under, whether or not its bytes are still there. */
+export function noteFileNames(db: Database, noteId: string): Record<string, string> {
+  const rows = db.prepare("SELECT sha256, name FROM human_note_files WHERE note_id = ?").all(noteId) as Array<{ sha256: string; name: string }>
+  return Object.fromEntries(rows.map(({ sha256, name }) => [sourceOfHash(Buffer.from(sha256, "hex")), name]))
+}
+
 export interface FileCopy {
   from: string
   to: string

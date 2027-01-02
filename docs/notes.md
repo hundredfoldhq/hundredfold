@@ -63,6 +63,12 @@ takes its place unless you have typed in it or pinned it.
 different: a block of HTML, for one, is kept as code. **Copy** makes a note of your own from it and opens it. The file
 stays as it is, and the two are separate from then on. Instructions the gateway reads into chats have no such button.
 
+## Export a note
+
+**Export**, in a note's **More** menu, saves a zip: one Markdown file with the note's text, canvas words included, and
+the note's pictures and attached files beside it, linked so that they open once the zip is unpacked. Anybody who can read
+the note can export it. The history is not in it.
+
 ## Who can read a note of your own
 
 The line under a note's title says who can read it and who can edit it, agents included. Press it to see everybody and what

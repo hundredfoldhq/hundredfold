@@ -32,6 +32,7 @@ import { NoteOffers } from "./offers"
 import { useInternetPictures } from "./pictures"
 import { NotePeople } from "./presence"
 import { NoteReaders } from "./readers-line"
+import { ShareDialog } from "./share-dialog"
 import type { LinkEnd } from "@/lib/notes-live/link"
 import { AFRESH, type NoteSession, type SessionView } from "./session"
 import { holdNote } from "./sessions"
@@ -189,9 +190,11 @@ interface BarProps {
   onHistory(): void
   /** Said here on the canvas, where the page's own is not drawn. */
   title: string
+  /** For the owner, who alone shares a note. */
+  onShare?: () => void
 }
 
-function Bar({ data, link, editor, status, canvas, onCanvas, onHistory, title }: BarProps) {
+function Bar({ data, link, editor, status, canvas, onCanvas, onHistory, title, onShare }: BarProps) {
   return (
     // Above the fade the phone's shell lays over the top of a pane.
     <div className="relative z-10 flex min-h-11 items-center gap-2 px-3">
@@ -203,11 +206,12 @@ function Bar({ data, link, editor, status, canvas, onCanvas, onHistory, title }:
       <NotePeople people={link.people} you={link.you} />
       {/* The canvas has its own, in its bar, and on a phone nothing to undo. */}
       <NoteUndoRedo editor={canvas ? null : editor} />
-      {/* Share goes after this once it has its dialog. */}
       <Button variant="ghost" size="icon-lg" aria-label={canvas ? "Show as page" : "Show as canvas"} aria-pressed={canvas} className="shrink-0 text-[var(--text-tertiary)]" onClick={onCanvas}>
         {canvas ? <FileText size={18} aria-hidden /> : <Shapes size={18} aria-hidden />}
       </Button>
-      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} onHistory={onHistory} />}
+      {/* On a phone it is in More, the note's one menu there. */}
+      {onShare && !isPhone() && <Button variant="ghost" size="sm" className="shrink-0 text-[var(--text-secondary)]" onClick={onShare}>Share</Button>}
+      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} onHistory={onHistory} onShare={isPhone() ? onShare : undefined} />}
     </div>
   )
 }
@@ -440,6 +444,18 @@ function Body(props: BodyProps) {
   )
 }
 
+/** The share dialog, and what opens it: nothing for anybody but the owner. */
+function useShare(id: string, view: SessionView, data: OpenedNote | undefined) {
+  const [open, setOpen] = useState(false)
+  const owner = data?.note.role === "owner"
+  return {
+    onShare: owner ? () => setOpen(true) : undefined,
+    dialog: owner && open
+      ? <ShareDialog noteId={id} doc={view.doc} drawnApps={data?.apps?.length ?? 0} waiting={!view.link.synced && !view.link.end} onClose={() => setOpen(false)} />
+      : null,
+  }
+}
+
 /** What the note's words give up to its history: everything while a version is in their place, or where it covers them,
  *  where they keep the upper part while there are lines to show in it. */
 function underHistory({ open, viewing, marked }: HistoryShown): string {
@@ -481,10 +497,12 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const status = waiting.active && !state.ready ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)
   const history = useHistoryShown()
   const { row, showFound } = useUncovered(history.makeWay, setCanvas)
+  const share = useShare(id, view, data)
   useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: showFound, controls: state.editor?.canvas })
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn && !history.viewing ? state.editor : null} status={status} canvas={canvas} onCanvas={onCanvas} onHistory={history.show} title={title} />
+      <Bar data={data} link={view.link} editor={state.drawn && !history.viewing ? state.editor : null} status={status} canvas={canvas} onCanvas={onCanvas} onHistory={history.show} title={title} onShare={share.onShare} />
+      {share.dialog}
       <Messages id={id} session={session} view={view} failed={state.failed} closedToAgents={data?.note.closedToAgents === true} />
       {/* Measured only while the history is up: the editor is left as it is the rest of the time. */}
       <div ref={row} className={`relative flex min-h-0 flex-1 ${history.open ? "@container/row" : ""}`}>

@@ -14,6 +14,7 @@ remote connector.
 | `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app on the page, `{ width, height }`, in the order of their `app` blocks in the text and without those on the canvas, so that its box is drawn at its size (plan.md, P12). `appStarts` is what the caller alone pressed Start for, `{ app, path }`. `audience` is who can open the note (below). The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
+| `GET /api/human-notes/:id/people` | owner, person | `{ people, others }`: who has the note, `[{ id, name, role }]`, and who it could be given to, `[{ id, name }]`, each with `hint` and `alike` where Sharing says. See Sharing |
 | `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
 | `PUT /api/human-notes/:id/access` | owner, person | `{ locked?, openToCompany?, departments? }`. The last two only for an instance owner |
 | `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit; a person | cut at the caller's `since`. See History |
@@ -24,7 +25,7 @@ remote connector.
 | `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
 | `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now, and neither does how often a note is copied, or how much |
-| `GET .../export` | who may read | a zip: Markdown, and the pictures in the note now |
+| `GET .../export` | who may read; a person | a zip: Markdown, and the pictures and files in the note now. A deleted note is answered 409. See Export |
 | `GET /api/instruction-authors` | operator, person | jobs and hooks whose author is unrecorded or somebody else, with their names, prompts and each text's fingerprint |
 | `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
 | `POST /api/instruction-authors/:kind/:ref/own` | operator, person | `{ fingerprint }`: take one on. 409 with the text as it is now if it has changed. 409 for a Todo that somebody else is known to have written on |
@@ -57,11 +58,25 @@ token, is answered 404. A board member is answered 403, as on every route that i
 somebody new sees history from then on. Changing a role keeps that point; taking access back and giving it again does not.
 Taking it back waits for nothing, and a share that is still waiting for the note is then not given. Such a share, and one
 whose note was deleted or whose account was disabled while it waited, is answered 409, saying it was not shared. An account that is not
-there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
+there, or is not offered to the owner, is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
 with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
 
 A note is shared whole, with the ids and paths of the custom apps in it. Somebody who may use no apps is shown no name, and
 their page is still sent the ids, as they are in the document. That is accepted.
+
+Who the owner is offered, `others` in the list and the only accounts the `PUT` gives a note to, is one rule. An instance
+owner is offered every active account. A member is offered the accounts on the boards they are on, whoever shares a note
+with them now, and the operator, which until the operator's account is confirmed is every instance owner. Never a disabled
+account, the note's owner, or, in the list, anybody who has the note already. What somebody who has it may do can always
+be changed, and it can always be taken back, whoever they are.
+
+Where two names in the list, among those who have the note and those offered, look the same (compared without capitals,
+outer spaces, unseen characters, or the difference between one kind or number of spaces and another, or between the ways a
+letter can be stored), each of them is sent with a `hint`, and no other name is. It holds only what the owner can see already: an
+instance owner is told the email; a member the boards both are on ("on ops"), never one the member is not on, and
+otherwise that it is an owner of this workspace or shares a note with them. Where a member's would be the same for two,
+both are sent `alike: true`: the screen shows them and does not let them be picked, and the `PUT` answers 409. What
+somebody who has the note may do can still be changed, and it can still be taken back.
 
 ## History
 
@@ -118,6 +133,19 @@ For a person at the app who may read agent notes: the operator's gateway, and no
 - Refused, both routes: 404 for an unknown path and a file not offered, alike; 413 with the reason where the note would
   pass what a note may hold, or is longer than three of an agent's saves, and nothing is cut; 429, 422 and 503 as
   elsewhere. The helper's time counts against the presser as their other work does.
+
+## Export
+
+A zip holding one Markdown file, named for the note, the note's pictures under `pictures/` and its attached files under
+`files/`. The Markdown is the note's title and then what an agent reads of it, canvas block included, with each address
+of one of the note's files replaced by its place in the zip. An attached file is written as a link. A file whose bytes are
+not on disk is named (`Missing picture: ...`), by its caption or else the name it was stored under, and a link to it keeps
+its words and says `(missing file)`. Where the canvas holds anything, or a block has no form in text, a line under the title
+says so, in the words history uses. A picture on the internet keeps its address. A picture or file in a card,
+or straight on the canvas, is linked once more under "Pictures and files on the canvas", since no link works inside the
+canvas block. Names are plain, safe on Windows and macOS, and never a path. Nothing of the history is in it, and no file
+the note does not hold now, and one added while the export waits its turn is in it. The zip is made as it is sent, one
+file open at a time. Who may read is asked for as long as it is being sent, and it is cut off where that ends.
 
 ## Who can open a note
 

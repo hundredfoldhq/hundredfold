@@ -41,6 +41,8 @@ const CHECKED: Array<[string, RouteEntry]> = [
     /api/human-notes/:/changes /api/human-notes/:/copy`),
   ...list("checked", "an earlier version of a note as text, for who may read that much of it", `
     /api/human-notes/:/versions/:`),
+  ...list("checked", "a note as a download, its words and pictures, for who may read it", `
+    /api/human-notes/:/export`),
   ...list("checked", "the shared file store: a file is read by whoever may read a chat that holds it", `
     /api/files /api/files/: /api/files/:/meta /api/files/read`),
   ...list("checked", "a board member's own chats", `
@@ -79,6 +81,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/human-notes/:/stops/:`),
   ...list("nothing", "a note's versions, taking a change back, restoring and dismissing: ids and times, and no word of it", `
     /api/human-notes/:/versions /api/human-notes/:/changes/:/undo /api/human-notes/:/versions/:/restore /api/human-notes/:/unplaced/:`),
+  ...list("nothing", "who a note is shared with and could be, by name, for its owner alone", `
+    /api/human-notes/:/people`),
   ...list("nothing", "names, counts and settings of the instance", `
     /api/status /api/features /api/config /api/onboarding /api/engines /api/engine-limits /api/engine-limits/boost
     /api/engine-limits/dated-resets /api/engine-limits/dated-resets/: /api/engine-limits/dated-resets/auto-use
