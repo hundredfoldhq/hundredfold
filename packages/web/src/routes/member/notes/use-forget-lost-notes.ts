@@ -28,6 +28,14 @@ const openNotes = (layout: SplitLayout): OpenTab[] => groupsOf(layout).flatMap((
 const isGone = async (id: string): Promise<boolean> =>
   openNote(id).then(() => false, (error: unknown) => error instanceof ApiError && error.status === 404)
 
+/** Its tab goes, and what the browser kept of it. Not told where its page has already said that it is lost. */
+function forget({ tabId, id }: OpenTab, vanish: Workspace["vanish"], { tell }: { tell: boolean }): void {
+  vanish(tabId)
+  closedTabs.forget(tabId)
+  forgetSeen(id)
+  if (tell) raiseNotice(LOST)
+}
+
 /**
  * A note the reader has lost leaves their tabs, and nothing of it stays in the browser (FR-032), whether it was taken back
  * while they looked or while they were away. Lost is one they had, in a tab kept from before or in their list, that the
@@ -62,18 +70,14 @@ export function useForgetLostNotes({ split, vanish, hydrated }: Workspace) {
     for (const note of notes) had.current.set(note.id, { listed: true, own: note.role === "owner" })
     const listed = new Set(notes.map((note) => note.id))
 
-    /** `atOnce` is false where its page has already said that it is lost. */
-    const close = ({ tabId, id }: OpenTab, atOnce: boolean) => {
-      leaving.current.delete(id)
+    const close = (tab: OpenTab, atOnce: boolean) => {
+      leaving.current.delete(tab.id)
       // Given back while its words were waiting.
-      if (now.current.notes?.some((note) => note.id === id)) return
-      const was = had.current.get(id)
-      had.current.delete(id)
-      now.current.vanish(tabId)
-      closedTabs.forget(tabId)
-      forgetSeen(id)
+      if (now.current.notes?.some((note) => note.id === tab.id)) return
+      const was = had.current.get(tab.id)
+      had.current.delete(tab.id)
       // Somebody who was away is told nothing: it is simply not there. Nor is whoever deleted their own.
-      if (atOnce && was?.listed && !was.own) raiseNotice(LOST)
+      forget(tab, now.current.vanish, { tell: atOnce && !!was?.listed && !was.own })
     }
 
     for (const tab of open) {
