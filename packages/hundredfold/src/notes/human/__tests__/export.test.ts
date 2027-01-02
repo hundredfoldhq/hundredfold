@@ -204,6 +204,17 @@ describe("the zip of a note", () => {
     await exported(editor, noteId)
     expect(stored()).toEqual(before)
   })
+
+  it("is cut off, not ended, when a picture cannot be read to its end", async () => {
+    const shut = sharedNote(), bytes = png("unreadable")
+    const source = keep(shut, bytes, "shut.png")
+    await store(shut, (doc) => {
+      write(doc, "Shut", "Words.")
+      put(doc, "p1", "image", pageCard(doc), { "prop:sourceId": source, "prop:caption": "Shut" })
+    })
+    fs.chmodSync(path.join(w.h.home, "human-notes", shut, createHash("sha256").update(bytes).digest("hex")), 0)
+    await expect(ask(editor, shut).then((reply) => reply.arrayBuffer())).rejects.toThrow()
+  })
 })
 
 describe("who may not have it", () => {

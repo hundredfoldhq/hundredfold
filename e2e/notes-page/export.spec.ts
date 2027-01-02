@@ -1,7 +1,9 @@
 // A person's note as a download on a real gateway: Export in More, on a desktop and on a phone, and what the zip holds
 // once it is unpacked. Every word is made up.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { intoNotes, open, PHONE, sidebar } from '../notes-tabs/notes-app'
@@ -51,8 +53,11 @@ async function writeOrchard(page: Page): Promise<string> {
   await tabOf(page).locator('affine-page-root affine-paragraph').last().click()
   await page.keyboard.type('Pick the pears before Friday.')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('/image')
+  // Listened for well before the press: asked for just ahead of it, the picker is sometimes open before anything is listening.
   const chosen = page.waitForEvent('filechooser')
+  await page.keyboard.type('/image')
+  // Enter takes whatever the menu has at that moment, so not before it has narrowed to the one.
+  await expect(page.locator('affine-slash-menu icon-button')).toHaveCount(1)
   await page.keyboard.press('Enter')
   await (await chosen).setFiles({ name: 'Pear tree.png', mimeType: 'image/png', buffer: PICTURE })
   await expect(tabOf(page).locator('affine-image img')).toBeVisible({ timeout: 30_000 })
@@ -67,6 +72,7 @@ async function exports(page: Page, shot: string): Promise<void> {
   await tabOf(page).getByRole('button', { name: 'More' }).click()
   const item = page.getByRole('menuitem', { name: 'Export' })
   await expect(item).toBeVisible()
+  expect((await page.getByRole('menuitem').allTextContents()).slice(-3)).toEqual(['Move to folder…', 'Export', 'Delete'])
   // The menu fades in.
   await page.waitForTimeout(500)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${shot}.png` })
@@ -84,6 +90,49 @@ async function exports(page: Page, shot: string): Promise<void> {
   expect(unpacked(zip, 'pictures/Pear-tree.png').equals(PICTURE)).toBe(true)
   expect(readFileSync(zip).length).toBeGreaterThan(0)
 }
+
+test('an export that is refused or breaks off says so in the page, and saves nothing', async ({ browser }) => {
+  const desktop = await open(browser, { person: true })
+  await desktop.context.addInitScript(() => { delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker })
+  await desktop.page.reload({ waitUntil: 'networkidle' })
+  const { page } = desktop
+  const id = await writeOrchard(page)
+  const saved: string[] = []
+  page.on('download', (download) => saved.push(download.suggestedFilename()))
+  const item = page.getByRole('menuitem', { name: 'Export' })
+  const more = () => tabOf(page).getByRole('button', { name: 'More' }).click()
+  const answered = () => page.waitForResponse((reply) => reply.url().endsWith(`/${id}/export`))
+  const said = page.getByText("Couldn't save this file")
+
+  // The gateway starts the zip and then cannot read the picture, so the transfer stops part way.
+  const stored = path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'human-notes', id, createHash('sha256').update(PICTURE).digest('hex'))
+  const { mode } = statSync(stored)
+  chmodSync(stored, 0)
+  try {
+    await more()
+    const reply = answered()
+    await item.click()
+    expect((await reply).status()).toBe(200)
+    await expect(said).toBeVisible()
+    await page.waitForTimeout(500)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/export-broke-off.png` })
+  } finally {
+    chmodSync(stored, mode)
+  }
+
+  // Refused. The page takes Export away as soon as it hears a note is gone, so the gateway's answer is stood in for.
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await expect(said).toBeHidden()
+  await page.route(`**/${id}/export`, (route) => route.fulfill({ status: 503, json: { error: 'Busy' } }))
+  await more()
+  const refusal = answered()
+  await item.click()
+  expect((await refusal).status()).toBe(503)
+  await expect(said).toBeVisible()
+  expect(saved).toEqual([])
+  await desktop.context.close()
+})
 
 for (const theme of ['light', 'dark']) {
   test(`a note is exported with its picture, on a desktop and on a phone: ${theme}`, async ({ browser }) => {

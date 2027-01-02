@@ -93,6 +93,7 @@ function OwnerItems({ note, change, onMove }: { note: OpenedNote["note"]; change
       <DropdownMenuItem className="min-h-11" onClick={() => onMove()}>
         <Folder aria-hidden />Move to folder…
       </DropdownMenuItem>
+      <ExportItem note={note} />
       <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => change.mutate({ run: () => deleteNote(note.id), failed: "The note was not deleted. Try again." })}>
         <Trash2 aria-hidden />Delete
       </DropdownMenuItem>
@@ -137,7 +138,7 @@ export function NoteMore({ data, canvas, onCanvas }: MoreProps) {
               <Play aria-hidden />{stopWords(employee, name).letBack}
             </DropdownMenuItem>
           ))}
-          <ExportItem note={note} />
+          {note.role !== "owner" && <ExportItem note={note} />}
           {note.role === "owner" && <OwnerItems note={note} change={change} onMove={() => setMoving(true)} />}
         </DropdownMenuContent>
       </DropdownMenu>
