@@ -20,7 +20,7 @@ import { personalSenderRefusal } from "../calendar/privacy/personal-employees.js
 import { Visibility } from "../calendar/privacy/readable.js";
 import { mayNameSession } from "./private-session-gate.js";
 import { behindOfComment, readerOfComment, starterOfComment } from "./starter.js";
-import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
+import { authorIsOperator, deliverSessionTag, reachesRunningTurn, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
 import type { ApiContext } from "./api.js";
@@ -188,8 +188,8 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     deliveryKind: "todo-mention",
     message: mentionPrompt(item, comment),
     displayMessage: `🏷️ ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
-    // The operator's mention reaches a turn already running; nobody else's does.
-    ...(writtenByOperator(comment) ? { reachRunningTurn: true as const } : {}),
+    // The operator's mention reaches a turn already running; nobody else's does, an app page's included.
+    ...(reachesRunningTurn(comment) ? { reachRunningTurn: true as const } : {}),
   };
   if (!employee) return wakeRootOnTodo(context, input);
   const barred = wakeRefusal(item.id, employee.name, input.by);

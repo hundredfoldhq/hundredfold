@@ -55,6 +55,8 @@ export interface AddCommentInput {
   /** The signed-in account whose request wrote the comment, from the request's verified identity. Kept apart from
    *  the comment itself (`comment-meta.ts`); a session it wakes is attributed to it. */
   userId?: string;
+  /** An app's page wrote it with the operator's sign-in (`comment-meta.ts`). */
+  fromAppPage?: boolean;
   /** The surface the write was issued from, when the request declared one. */
   origin?: WriteOrigin;
   /** Whose doing it tells of, when a service writes it: the person whose Google account a change came from. */

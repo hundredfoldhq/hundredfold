@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { wireHeader } from "../../shared/wire-names.js";
 import { loadMentionHarness, mentionTestHome } from "./todo-mentions-harness.js";
 
 // Which comments ask a mention to reach a running turn: the flag on the durable
@@ -61,6 +62,22 @@ describe("the flag on a mention's delivery", () => {
     await h.comment(item.id, "@worker via the connector", { as: connector.id });
 
     expect((await payloadsTo(worker.id, "todo-mention"))[0].reachRunningTurn).toBe(true);
+  });
+
+  // A running turn may be the operator's own, and what is handed to it is read with the operator's authority.
+  it("is not set for an app's page, whose mention and tag are still delivered", async () => {
+    const item = h.store.createWorkItem({ title: "flagged app page" });
+    const worker = h.executing(item.id);
+    const fromPage = (body: string) => h.call("POST", `/api/work-items/${item.id}/comments`, { body, fromAppPage: false }, { [wireHeader("caller-kind")]: "page" });
+
+    expect((await fromPage("@worker from an app's page")).status).toBe(201);
+    expect((await fromPage(`~${worker.id.slice(0, 8)} from an app's page`)).status).toBe(201);
+
+    for (const kind of ["todo-mention", "todo-session-tag"]) {
+      const delivered = await payloadsTo(worker.id, kind);
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]).not.toHaveProperty("reachRunningTurn");
+    }
   });
 
   it("is not set on a reply, which waits its turn", async () => {

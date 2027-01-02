@@ -76,7 +76,10 @@ export interface SpawnSessionInput {
    * authority, but the chat it starts is agent-started: nobody typed its first message.
    */
   agentStarted?: boolean;
-  /** An app's page asked for this start with the operator's sign-in: the chat it starts keeps its name, like any app chat. */
+  /**
+   * An app's page asked for this start with the operator's sign-in. The operator typed none of it, so its first turn is
+   * not theirs ({@link typedByOperator}), and the chat keeps its name, like any app chat.
+   */
   fromAppPage?: boolean;
   /** Usage-limit mode for the new session (shared/session-fallback-config.ts); default: inherited from the parent. */
   fallbackMode?: unknown;
@@ -307,22 +310,27 @@ function startFirstTurn(
   const { engine: enginePrompt } = resolveMessageAudiences(input.prompt, speechDerived);
 
   // The row records what the turn runs on, so a replay after a restart still has it.
-  const dispatch = firstTurnDispatch(attachmentPaths, { speechDerived, typed: input.operatorCaller === true });
+  const dispatch = firstTurnDispatch(attachmentPaths, { speechDerived, typed: typedByOperator(input) });
   const queueItemId = enqueueQueueItem(session.id, queueSessionKey, input.prompt, { dispatch });
   context.emit("queue:updated", { sessionId: session.id, sessionKey: queueSessionKey });
 
   dispatchWebSessionRun(session, enginePrompt, engine, context, {
     queueItemId,
     attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
-    operatorTurn: input.operatorCaller === true,
+    operatorTurn: typedByOperator(input),
   });
   nameFromFirstMessage(context, session, input);
   return { ok: true, session, dispatched: true };
 }
 
+/** Whether the first message is the operator's own words, which is what gives its turn their authority (`Session.attemptOperatorTurn`). */
+function typedByOperator(input: SpawnSessionInput): boolean {
+  return input.operatorCaller === true && !input.fromAppPage;
+}
+
 /** The operator's own start of a chat of their own: no agent, app, parent session or other door made it for them. */
 function startedByHand(input: SpawnSessionInput): boolean {
-  return input.operatorCaller === true && !input.agentStarted && !input.fromAppPage && !input.parentSessionId && !input.provenance;
+  return typedByOperator(input) && !input.agentStarted && !input.parentSessionId && !input.provenance;
 }
 
 /**
@@ -348,8 +356,9 @@ function recordFirstMessage(session: Session, input: FirstMessageInput): void {
   rehomeAttachmentsToSession(input.attachments, session.id);
   const newSessionMedia = fileIdsToMedia(input.attachments);
   insertMessage(session.id, "user", input.prompt, newSessionMedia.length > 0 ? newSessionMedia : undefined);
-  // The operator's own start, a hook or a calendar run (it has a provenance and no caller), or a session's brief.
-  recordMessageEvent(session.id, incomingKindOf("user", undefined, input.operatorCaller ? "operator" : input.provenance ? "system" : "agent"));
+  // The operator's own start, an app, a hook or a calendar run (an app's page, or a provenance and no caller), or a session's brief.
+  const origin = typedByOperator(input) ? "operator" : input.fromAppPage || input.provenance ? "system" : "agent";
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, origin));
 }
 
 export async function spawnSession(
