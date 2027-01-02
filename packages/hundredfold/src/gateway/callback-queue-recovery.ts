@@ -3,7 +3,6 @@ import type { Session } from "../shared/types.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
 import { logger } from "../shared/logger.js";
 import { maybeRevertEngineOverride } from "../sessions/manager.js";
-import { runtimeSessionSource } from "../sessions/context.js";
 import {
   type QueueItem, coalescePendingParentCompletionQueueItems, listAllPendingQueueItems, getSession,
   cancelQueueItem, listReleasableParentCompletionQueuesForSource,
@@ -88,13 +87,8 @@ function settleWithoutEngine(item: QueueItem, session: Session, isCallback: bool
   updateSession(session.id, { status: "error", lastActivity: new Date().toISOString(), lastError: diagnostic });
 }
 
-/** Ordinary non-web queue ownership is connector-specific; an app's side session has no connector, and its turns are the
- *  gateway's as a web session's are. Two replays are the gateway's whatever the source: an accepted
- *  callback, whose internal turn is already committed, and a turn restarted after a sign-in, whose record is the gateway's. */
-function replayableHere(session: Session, isCallback: boolean, restarted: LoginStop | undefined): boolean {
-  return isCallback || restarted !== undefined || session.source === "app" || runtimeSessionSource(session.source) === "web";
-}
-
+/** Every queue row is a turn the gateway accepted to run itself, whatever the chat's source: a scheduled job's and a
+ *  connector's chats take web messages and notices too, and a connector's own inbound messages queue without a row. */
 export function resumePendingQueueItem(item: QueueItem, context: ApiContext): boolean {
   let session = replayableSession(item.sessionId);
   if (!session) {
@@ -103,7 +97,6 @@ export function resumePendingQueueItem(item: QueueItem, context: ApiContext): bo
   }
   const callbackDelivery = getSessionDeliveryByQueueItemId(item.id);
   const restarted = restartedTurn(item.id);
-  if (!replayableHere(session, Boolean(callbackDelivery), restarted)) return false;
   if (callbackDelivery && shouldHoldParentCompletionQueueDispatch(item.id)) {
     context.sessionManager.getQueue().holdForCallbackDrain(item.sessionKey, item.id);
   }

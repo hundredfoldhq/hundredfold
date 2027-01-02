@@ -37,11 +37,10 @@ import { resumePendingQueueItem } from "./callback-queue-recovery.js";
  * only when the target's state has changed. An orchestrator with several
  * messages parked behind one child's long turn is woken once, if at all.
  *
- * Scope: only a session this gateway runs itself can be dispatched again. A
- * row that is unowned and cannot be (a connector-owned session, as at boot
- * replay) stays pending, and its sender is told so rather than promised a run.
- * A row the re-dispatch had to drop (stopped or deleted target, engine
- * unavailable) is reported as dropped, not as waiting.
+ * A row is dispatched again whatever the target's source, as at boot replay.
+ * One the re-dispatch had to drop (stopped or deleted target, engine
+ * unavailable) is reported as dropped, not as waiting; one still pending that
+ * nothing holds is reported as unowned rather than promised a run.
  */
 
 /** How long an accepted message may sit before the watch acts on it. */

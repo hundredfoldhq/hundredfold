@@ -1,0 +1,195 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Connector, CronJob, Engine, EngineResult, EngineRunOpts, HundredfoldConfig, IncomingMessage, Session } from "../../shared/types.js";
+
+/**
+ * A web message waiting behind a turn when the gateway restarts, in a chat that did not start on the web: a scheduled
+ * job's run, or a connector's. Runs through the real runner, connector route, message route, shutdown sweep and boot
+ * sweeps. Only the engine, the connector and the loopback HTTP call are stand-ins.
+ */
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-restart-queued-web-"));
+process.env.HUNDREDFOLD_HOME = home;
+// The restart wake reads the instance's config file.
+fs.writeFileSync(path.join(home, "config.yaml"), "gateway: {}\nengines:\n  default: claude\n  claude:\n    model: opus\n");
+
+vi.mock("../../sessions/engine-run-mcp.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/engine-run-mcp.js")>()),
+  resolveEngineRunMcp: () => ({}),
+}));
+vi.mock("../../sessions/availability-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/availability-registry.js")>()),
+  engineInstalledWhereRun: () => true,
+}));
+vi.mock("../../shared/models.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shared/models.js")>()),
+  engineAvailable: () => true,
+  refreshClaudeModels: async () => false,
+}));
+vi.mock("../../sessions/callback-connection.js", () => ({
+  internalGatewayConnection: () => ({ baseUrl: "http://gateway.invalid", token: "test-token" }),
+  internalGatewayHeaders: () => ({ "content-type": "application/json", authorization: "Bearer test-token" }),
+}));
+
+const db = await import("../../shared/db.js");
+const registry = await import("../../sessions/registry.js");
+const { SessionManager } = await import("../../sessions/manager.js");
+const restart = await import("../../sessions/restart-resume.js");
+const { recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
+const { runCronJob } = await import("../../cron/runner.js");
+const { handleApiRequest } = await import("../api.js");
+const { resumePendingWebQueueItems } = await import("../callback-queue-recovery.js");
+db.initDb();
+
+const config = {
+  gateway: {}, sessions: {}, mcp: {}, connectors: {}, portal: {},
+  engines: { default: "claude", claude: { model: "opus" }, codex: { bin: "/nonexistent/codex" } },
+} as unknown as HundredfoldConfig;
+const GATEWAY = { bootId: "boot0001", gatewayVersion: "0.0.0" };
+
+/** Runs that answer; any other run stays going until the gateway goes. */
+let hang = false;
+let prompts: string[] = [];
+/** The runs still going, each ended as a stopping gateway's kill ends it. */
+let running: Array<() => void> = [];
+const engine: Engine = {
+  name: "claude",
+  run: async (opts: EngineRunOpts): Promise<EngineResult> => {
+    prompts.push(opts.prompt);
+    if (hang) return new Promise((resolve) => running.push(() => resolve({ sessionId: "", result: "", error: "Interrupted: gateway shutting down" })));
+    return { sessionId: `native-${opts.sessionId}`, result: `answer to ${opts.prompt.split("\n").at(-1)}`, cost: 0.01 };
+  },
+};
+const engines = new Map([["claude", engine]]);
+
+let sent: string[] = [];
+const connector = {
+  name: "standin",
+  getCapabilities: () => ({ threading: false, messageEdits: false, reactions: false, attachments: false }),
+  reconstructTarget: () => ({ channel: "ops-room" }),
+  replyMessage: async (_target: unknown, text: string) => { sent.push(text); },
+  addReaction: async () => {},
+  removeReaction: async () => {},
+} as unknown as Connector;
+const connectors = new Map([["standin", connector]]);
+
+type ApiContext = import("../api.js").ApiContext;
+let context: ApiContext;
+/** A gateway process: a fresh session manager, and so a fresh queue, over the same database. */
+function gateway(): ApiContext {
+  const sessionManager = new SessionManager(config, engines, "boot");
+  sessionManager.setConnectorProvider(() => connectors);
+  return { config, getConfig: () => config, connectors, startTime: Date.now(), emit: () => {}, gatewayAuthToken: "test-token", sessionManager } as unknown as ApiContext;
+}
+
+/** A request to the live process's real route. */
+async function request(url: string, init: { method: string; headers: Record<string, string>; body: string }): Promise<Response> {
+  const req = Readable.from([Buffer.from(init.body)]) as unknown as HttpRequest;
+  Object.assign(req, { method: init.method, url: new URL(url).pathname, headers: { host: "localhost", ...init.headers }, socket: { remoteAddress: "127.0.0.1" } });
+  let status = 200;
+  const res = { writeHead(code: number) { status = code; return this; }, setHeader() { return this; }, end() { return this; } } as unknown as ServerResponse;
+  await handleApiRequest(req, res, context);
+  return new Response(null, { status });
+}
+
+/** A person writes in the chat from the web. */
+async function writeFromWeb(session: Session, text: string): Promise<void> {
+  const res = await request(`http://gateway.invalid/api/sessions/${session.id}/message`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer test-token" }, body: JSON.stringify({ message: text }),
+  });
+  expect(res.status).toBe(200);
+}
+
+/** A chat of each kind, its first turn still running. */
+const chats = {
+  async cron(): Promise<Session> {
+    const job = { id: "nightly", name: "Nightly", enabled: true, schedule: "0 3 * * *", prompt: "Report.", todo: false, delivery: { connector: "standin", channel: "ops-room" } } as CronJob;
+    const fireIso = "2030-01-01T03:00:00.000Z";
+    void runCronJob(job, context.sessionManager, config, connectors, { fireIso });
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    return registry.getSessionBySessionKey(`cron:nightly:${fireIso}`)!;
+  },
+  async connector(): Promise<Session> {
+    const message = {
+      connector: "standin", source: "slack", sessionKey: "standin:ops-room", replyContext: { channel: "ops-room" },
+      channel: "ops-room", user: "someone", userId: "someone", text: "Check the build.", attachments: [], raw: null,
+    } as unknown as IncomingMessage;
+    void context.sessionManager.route(message, connector, {});
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    return registry.getSessionBySessionKey("standin:ops-room")!;
+  },
+};
+
+const openRows = () => db.initDb().prepare("SELECT status FROM queue_items WHERE status IN ('pending', 'running')").all();
+
+/** End the gateway and start the next one, in the order its boot runs these steps. A clean stop ends the engines, whose
+ *  runs still return to the old process; a kill leaves it no chance to do or write anything. */
+async function restartGateway(how: "stop" | "kill"): Promise<void> {
+  if (how === "stop") {
+    restart.interruptRunningSessionsForShutdown(GATEWAY, {});
+    for (const end of running.splice(0)) end();
+    // The old process starts the queued message as the killed run returns, and exits with that turn unfinished.
+    await vi.waitFor(() => expect(running).toHaveLength(1));
+  }
+  running = [];
+  hang = false;
+  context = gateway();
+  restart.recordSessionsRunningAtBoot(GATEWAY);
+  registry.recoverStaleSessions();
+  registry.recoverStaleQueueItems();
+  restart.acknowledgeRestartRequesters(GATEWAY);
+  resumePendingWebQueueItems(context);
+  await recoverSessionDeliveryStateOnStartup();
+  restart.resumeRestartInterruptedSessions(GATEWAY);
+}
+
+const answered = (session: Session) => vi.waitFor(() => {
+  expect(registry.getSession(session.id)?.status).toBe("idle");
+  expect(openRows()).toEqual([]);
+});
+
+beforeEach(() => {
+  db.initDb().exec("DELETE FROM queue_items; DELETE FROM messages; DELETE FROM sessions; DELETE FROM meta; DELETE FROM callback_deliveries;");
+  vi.stubGlobal("fetch", vi.fn(request));
+  hang = true;
+  prompts = [];
+  sent = [];
+  running = [];
+  context = gateway();
+});
+
+describe.each(["stop", "kill"] as const)("a web message queued when the gateway restarts (%s)", (how) => {
+  it("runs once in a scheduled job's chat, and nothing goes to the job's channel", async () => {
+    const session = await chats.cron();
+    await writeFromWeb(session, "And the tests?");
+    await restartGateway(how);
+    await answered(session);
+    expect(prompts.at(-1)).toContain("And the tests?");
+    expect(registry.getMessages(session.id).filter((message) => message.role === "assistant").map((message) => message.content))
+      .toEqual(["answer to And the tests?"]);
+
+    await writeFromWeb(session, "Thanks.");
+    await answered(session);
+    expect(sent).toEqual([]);
+  });
+
+  it("runs once in a connector's chat, and is answered there", async () => {
+    const session = await chats.connector();
+    await writeFromWeb(session, "And the tests?");
+    await restartGateway(how);
+    await answered(session);
+    expect(registry.getMessages(session.id).filter((message) => message.role === "assistant").map((message) => message.content))
+      .toEqual(["answer to And the tests?"]);
+    expect(sent).toEqual(["answer to And the tests?"]);
+
+    // A later restart finds nothing left to run.
+    const runs = prompts.length;
+    await restartGateway("kill");
+    await answered(session);
+    expect(prompts).toHaveLength(runs);
+  });
+});

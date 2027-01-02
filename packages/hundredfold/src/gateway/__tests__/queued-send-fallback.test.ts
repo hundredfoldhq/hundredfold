@@ -139,8 +139,8 @@ describe("a queued send across an account move", () => {
 });
 
 describe("an accepted message that has not run", () => {
-  it("is dispatched again when nothing owns it, and delivered", async () => {
-    const { calls, queue, context, target, caller } = setup({ limit: false });
+  it.each(["web", "telegram"])("is dispatched again when nothing owns it, and delivered (a %s session)", async (source) => {
+    const { calls, queue, context, target, caller } = setup({ limit: false, source });
     // The process that accepted it lost the dispatch: the row is durable, the slot is not.
     const lost = { ...context, sessionManager: { ...context.sessionManager, getQueue: () => acceptWithoutExecuting() } } as unknown as ApiContext;
     const sent = await post(lost, target.id, { message: "plan A" }, toolHeaders(caller.id));
@@ -558,8 +558,8 @@ describe("an accepted message that has not run", () => {
     expect(judgeTargetTurn(target, "k", contextWith(terminalWait(61)), now, now)).toEqual({ kind: "silent", silentMinutes: 61 });
   });
   /** Lose the dispatch of one agent message to `target`, then sweep long after it was sent. */
-  async function sweepLost(opts: { stop?: boolean; noEngine?: boolean; source?: string }) {
-    const { calls, context, target, caller } = setup({ limit: false, source: opts.source });
+  async function sweepLost(opts: { stop?: boolean; noEngine?: boolean }) {
+    const { calls, context, target, caller } = setup({ limit: false });
     const lost = { ...context, sessionManager: { ...context.sessionManager, getQueue: () => acceptWithoutExecuting() } } as unknown as ApiContext;
     const sent = await post(lost, target.id, { message: "plan A" }, toolHeaders(caller.id));
     expect(sent.body.status).toBe("queued");
@@ -592,26 +592,18 @@ describe("an accepted message that has not run", () => {
     expect(notice).not.toContain("still queued");
   }, 20000);
 
-  it("reports a second message left unowned on the same target, not only the first", async () => {
-    const { calls, context, target, caller } = setup({ limit: false, source: "telegram" });
+  it("reports a second message dropped on the same target, not only the first", async () => {
+    const { calls, context, target, caller } = setup({ limit: false });
     const lost = { ...context, sessionManager: { ...context.sessionManager, getQueue: () => acceptWithoutExecuting() } } as unknown as ApiContext;
+    const noEngine = { ...context, sessionManager: { ...context.sessionManager, getEngine: () => undefined } } as unknown as ApiContext;
     const first = await post(lost, target.id, { message: "plan A" }, toolHeaders(caller.id));
     await withRouteBackedFetch(context, {}, async () => {
-      expect(sweepLateralSends(context, { now: Date.now() + 6 * 60_000 }).reported).toEqual([first.body.queueItemId]);
+      expect(sweepLateralSends(noEngine, { now: Date.now() + 6 * 60_000 }).reported).toEqual([first.body.queueItemId]);
       const second = await post(lost, target.id, { message: "plan B" }, toolHeaders(caller.id));
-      expect(sweepLateralSends(context, { now: Date.now() + 60 * 60_000 }).reported).toEqual([first.body.queueItemId, second.body.queueItemId]);
-      expect(sweepLateralSends(context, { now: Date.now() + 61 * 60_000 }).reported).toEqual([]);
+      expect(sweepLateralSends(noEngine, { now: Date.now() + 60 * 60_000 }).reported).toEqual([second.body.queueItemId]);
+      expect(sweepLateralSends(noEngine, { now: Date.now() + 61 * 60_000 }).reported).toEqual([]);
       await eventually(() => expect(undeliveredTurns(calls)).toHaveLength(2));
       expect(undeliveredTurns(calls)[1].text).toContain(second.body.queueItemId);
     });
-  }, 20000);
-
-  it("does not promise a run for a message to a connector-owned session nothing here can dispatch", async () => {
-    const { calls, result, notice, id, target } = await sweepLost({ source: "telegram" });
-    expect(result).toEqual({ rearmed: [], reported: [id] });
-    expect(statuses(target.id)).toEqual(["pending"]);
-    expect(delivered(calls, "plan A")).toHaveLength(0);
-    expect(notice).toContain("will not run by itself");
-    expect(notice).not.toContain("still queued");
   }, 20000);
 });
