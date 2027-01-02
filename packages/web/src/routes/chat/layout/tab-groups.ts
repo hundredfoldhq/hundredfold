@@ -2,6 +2,7 @@ import { isTodoId } from '@/lib/todo-id'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 import { parseTodoBoardTabId, parseTodoTabId, todoTabId } from './core-tab-ids'
 import { isViewTabId } from './view-tab'
+import { pinnedFirst } from './pinned-order'
 import { isChatTabId } from './tab-kind'
 import { focusedGroup, groupOfSession, type SplitLayout } from './split-layout'
 import { withTabState } from './route-tab'
@@ -63,21 +64,20 @@ export type StripEntry =
   | { type: 'group'; todoId: string; head: string | null; members: string[] }
 
 /**
- * A strip's tabs as the strip draws them. App tabs come first and pinned tabs next (as the layout already
+ * A strip's tabs as the strip draws them. Pinned tabs come first and app tabs next (as the layout already
  * orders them: pinned-order.ts), and neither joins a group. Of the rest, every Todo with two or more tabs
  * here becomes one run, at the place of its first tab, headed by the Todo tab when that is one of them. A
  * Todo with a single tab here makes no group: that tab is drawn as any other.
  */
 export function groupStripTabs(tabs: readonly string[], pinned: readonly string[], todoOf: (tabId: string) => string | null): StripEntry[] {
-  const apps = tabs.filter(isAppTabId)
-  const pinnedTabs = tabs.filter((id) => !isAppTabId(id) && pinned.includes(id))
-  const rest = tabs.filter((id) => !isAppTabId(id) && !pinned.includes(id))
+  const ordered = pinnedFirst([...tabs], pinned)
+  const rest = ordered.filter((id) => !isAppTabId(id) && !pinned.includes(id))
   const todoById = new Map(rest.map((id) => [id, todoOf(id)]))
   const runOf = (id: string) => {
     const todoId = todoById.get(id) ?? null
     return todoId && rest.filter((other) => todoById.get(other) === todoId).length >= 2 ? todoId : null
   }
-  const entries: StripEntry[] = [...apps, ...pinnedTabs].map((id) => ({ type: 'tab', id }))
+  const entries: StripEntry[] = ordered.filter((id) => !rest.includes(id)).map((id) => ({ type: 'tab', id }))
   const placed = new Set<string>()
   for (const id of rest) {
     const todoId = runOf(id)

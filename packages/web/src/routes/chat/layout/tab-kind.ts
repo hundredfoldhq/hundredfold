@@ -27,9 +27,9 @@ export * from './core-tab-ids'
  *   Todo; it keeps its own depth and filters (routes/todos/board/sub-board-tab-state.ts);
  * - a board of its own (`board:`): any board in a tab, one per board, departments and projects. It keeps the rest of
  *   its filters (routes/todos/board/board-tab-state.ts);
- * - a custom app's full view (`apps:<id>`): drawn as an app page is, in the same first place in its group;
+ * - a custom app's full view (`apps:<id>`): drawn and ordered as an app page is;
  * - an app page (`app:`): a rail destination such as Settings or Cron (components/shell/tabs/app-tabs.ts), one
- *   tab per page, drawn as a document is and first in its group;
+ *   tab per page, drawn as a document is and first among its group's unpinned tabs;
  * - unknown: an id whose prefix no kind owns, or that its owner cannot read. Nothing draws it, and a
  *   restored layout drops it rather than open it as a chat.
  */

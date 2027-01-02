@@ -78,7 +78,7 @@ interface TabKindDef<Ref, State = unknown> {
 
 Rules:
 - A tab id appears in at most one group across the tree (as v1).
-- An app tab is ordered before every non-app tab in its group.
+- A group's pinned tabs come first; an app tab is ordered before every other unpinned tab in its group.
 - Every tab anchors the layout: it empties only when its last tab closes (plan D6). Document
   tabs opened from a chat still belong to it and close with it; anchoring decides only when the
   layout empties.
