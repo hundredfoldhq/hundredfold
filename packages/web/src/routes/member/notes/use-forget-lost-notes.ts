@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { ApiError } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
 import { closedTabs } from "@/routes/chat/layout"
 import { groupsOf, type SplitLayout } from "@/routes/chat/layout/split-layout"
@@ -25,8 +25,51 @@ const openNotes = (layout: SplitLayout): OpenTab[] => groupsOf(layout).flatMap((
   return ref?.kind === "human" ? [{ tabId, id: ref.id }] : []
 })
 
-const isGone = async (id: string): Promise<boolean> =>
-  openNote(id).then(() => false, (error: unknown) => error instanceof ApiError && error.status === 404)
+const notThere = (error: unknown): boolean => error instanceof ApiError && error.status === 404
+
+/** Whether the note is still theirs to open, and `unknown` where that could not be asked. */
+async function standing(id: string): Promise<"here" | "gone" | "unknown"> {
+  try {
+    await openNote(id)
+    return "here"
+  } catch (error) {
+    if (!notThere(error)) return "unknown"
+  }
+  // With Notes switched off every note is answered for as one that is not there, and so is the list: nothing is lost then.
+  try {
+    await api.listHumanNotes()
+    return "gone"
+  } catch (error) {
+    return notThere(error) ? "here" : "unknown"
+  }
+}
+
+/** How long before a note that could not be asked about is asked about again, doubling up to the longest. */
+const AGAIN_MS = 2_000
+const AGAIN_LONGEST_MS = 60_000
+
+/** A tab being asked about or waiting on its words, and what stops that. `gone` once the gateway has said so. */
+interface Leaving { tab: OpenTab; gone: boolean; stop: () => void }
+
+/** Asks about a note until it can be told, then waits for its words before `close`. */
+function depart(tab: OpenTab, leaving: Map<string, Leaving>, close: (atOnce: boolean) => void, again = AGAIN_MS): void {
+  let wanted = true
+  const one: Leaving = { tab, gone: false, stop: () => { wanted = false } }
+  leaving.set(tab.id, one)
+  void standing(tab.id).then((found) => {
+    if (!wanted) return
+    if (found === "here") return void leaving.delete(tab.id)
+    if (found === "unknown") {
+      const timer = setTimeout(() => depart(tab, leaving, close, Math.min(again * 2, AGAIN_LONGEST_MS)), again)
+      one.stop = () => clearTimeout(timer)
+      return
+    }
+    one.gone = true
+    let atOnce = true
+    one.stop = onceNoWordsHeld(tab.id, () => close(atOnce))
+    atOnce = false
+  })
+}
 
 /** Its tab goes, and what the browser kept of it. Not told where its page has already said that it is lost. */
 function forget({ tabId, id }: OpenTab, vanish: Workspace["vanish"], { tell }: { tell: boolean }): void {
@@ -34,6 +77,17 @@ function forget({ tabId, id }: OpenTab, vanish: Workspace["vanish"], { tell }: {
   closedTabs.forget(tabId)
   forgetSeen(id)
   if (tell) raiseNotice(LOST)
+}
+
+/** Those closed by hand in the meantime: there is nothing more to wait for, and of one found gone nothing is kept. */
+function closedByHand(open: readonly OpenTab[], leaving: Map<string, Leaving>, vanish: Workspace["vanish"]): void {
+  const shown = new Set(open.map((tab) => tab.id))
+  for (const [id, one] of leaving) {
+    if (shown.has(id)) continue
+    one.stop()
+    leaving.delete(id)
+    if (one.gone) forget(one.tab, vanish, { tell: false })
+  }
 }
 
 /**
@@ -48,15 +102,19 @@ export function useForgetLostNotes({ split, vanish, hydrated }: Workspace) {
   const { data: notes } = useHumanNotes()
   const had = useRef(new Map<string, Had>())
   const restored = useRef(false)
-  /** Asked about, or waiting on the words held. */
-  const leaving = useRef(new Set<string>())
-  const waits = useRef<Array<() => void>>([])
+  const leaving = useRef(new Map<string, Leaving>())
   const { layout } = split
   // The latest, for an answer that comes back after the layout or the list has moved on.
   const now = useRef({ vanish, notes })
   now.current = { vanish, notes }
 
-  useEffect(() => () => waits.current.forEach((stop) => stop()), [])
+  useEffect(() => {
+    const waiting = leaving.current
+    return () => {
+      waiting.forEach((one) => one.stop())
+      waiting.clear()
+    }
+  }, [])
 
   useEffect(() => {
     if (!hydrated) return
@@ -66,6 +124,7 @@ export function useForgetLostNotes({ split, vanish, hydrated }: Workspace) {
       restored.current = true
       for (const { id } of open) had.current.set(id, { listed: false, own: false })
     }
+    closedByHand(open, leaving.current, now.current.vanish)
     if (!notes) return
     for (const note of notes) had.current.set(note.id, { listed: true, own: note.role === "owner" })
     const listed = new Set(notes.map((note) => note.id))
@@ -82,13 +141,7 @@ export function useForgetLostNotes({ split, vanish, hydrated }: Workspace) {
 
     for (const tab of open) {
       if (listed.has(tab.id) || !had.current.has(tab.id) || leaving.current.has(tab.id)) continue
-      leaving.current.add(tab.id)
-      void isGone(tab.id).then((gone) => {
-        if (!gone) return void leaving.current.delete(tab.id)
-        let atOnce = true
-        waits.current.push(onceNoWordsHeld(tab.id, () => close(tab, atOnce)))
-        atOnce = false
-      })
+      depart(tab, leaving.current, (atOnce) => close(tab, atOnce))
     }
   }, [hydrated, layout, notes])
 }

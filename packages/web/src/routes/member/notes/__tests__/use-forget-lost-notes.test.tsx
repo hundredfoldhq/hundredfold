@@ -7,17 +7,22 @@ import { useForgetLostNotes } from "../use-forget-lost-notes"
 
 const listed = vi.hoisted(() => ({ notes: undefined as Array<{ id: string }> | undefined }))
 const openNote = vi.hoisted(() => vi.fn())
+const listHumanNotes = vi.hoisted(() => vi.fn())
 const forgetSeen = vi.hoisted(() => vi.fn())
 const raiseNotice = vi.hoisted(() => vi.fn())
 /** The words a note still holds, and what is called once it holds none. */
 const words = vi.hoisted(() => new Map<string, () => void>())
 const holding = vi.hoisted(() => new Set<string>())
 vi.mock("@/lib/notices", () => ({ raiseNotice }))
+vi.mock("@/lib/api", async (original) => {
+  const actual = await original<typeof import("@/lib/api")>()
+  return { ...actual, api: { ...actual.api, listHumanNotes } }
+})
 vi.mock("@/routes/notes/human/sessions", () => ({
   onceNoWordsHeld: (id: string, then: () => void) => {
     if (holding.has(id)) words.set(id, then)
     else then()
-    return () => {}
+    return () => void words.delete(id)
   },
 }))
 vi.mock("@/routes/notes/people", () => ({ useHumanNotes: () => ({ data: listed.notes }) }))
@@ -40,6 +45,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve))
 beforeEach(() => {
   listed.notes = undefined
   openNote.mockReset().mockImplementation(gone)
+  listHumanNotes.mockReset().mockResolvedValue({ notes: [] })
   vanish.mockReset()
   forgetSeen.mockReset()
   raiseNotice.mockReset()
@@ -138,5 +144,76 @@ describe("useForgetLostNotes", () => {
     view.rerender({ hydrated: true, ids: ["lost"] })
     await settled()
     expect(vanish.mock.calls).toEqual([[tab("lost")]])
+  })
+
+  it("asks again where the gateway could not say, and forgets once it says the note is not there", async () => {
+    vi.useFakeTimers()
+    try {
+      listed.notes = []
+      openNote.mockReset().mockRejectedValueOnce(new ApiError(502, "bad gateway")).mockRejectedValueOnce(new Error("offline")).mockImplementation(gone)
+      renderHook(() => useForgetLostNotes(workspace(["lost"])))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(openNote).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(openNote).toHaveBeenCalledTimes(2)
+      expect(vanish).not.toHaveBeenCalled()
+      // The second wait is twice the first.
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(vanish.mock.calls).toEqual([[tab("lost")]])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("stops asking when the screen goes, and when the tab is closed by hand", async () => {
+    vi.useFakeTimers()
+    try {
+      listed.notes = []
+      openNote.mockReset().mockRejectedValue(new Error("offline"))
+      const screen = renderHook(() => useForgetLostNotes(workspace(["lost"])))
+      await vi.advanceTimersByTimeAsync(10)
+      screen.unmount()
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(openNote).toHaveBeenCalledTimes(1)
+      const view = renderHook(({ ids }) => useForgetLostNotes(workspace(ids)), { initialProps: { ids: ["lost"] } })
+      await vi.advanceTimersByTimeAsync(10)
+      view.rerender({ ids: [] })
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(openNote).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("loses nothing where Notes is switched off, which answers for the list as for every note", async () => {
+    listed.notes = []
+    listHumanNotes.mockRejectedValue(new ApiError(404, "not there"))
+    renderHook(() => useForgetLostNotes(workspace(["own", "shared"])))
+    await settled()
+    expect(openNote).toHaveBeenCalledTimes(2)
+    expect(vanish).not.toHaveBeenCalled()
+    expect(forgetSeen).not.toHaveBeenCalled()
+    expect(raiseNotice).not.toHaveBeenCalled()
+  })
+
+  it("keeps nothing of a note whose tab is closed by hand while its words wait, and forgets it when it is lost again", async () => {
+    holding.add("typed")
+    listed.notes = [{ id: "typed" }]
+    const view = renderHook(({ ids }) => useForgetLostNotes(workspace(ids)), { initialProps: { ids: ["typed"] } })
+    listed.notes = []
+    view.rerender({ ids: ["typed"] })
+    await settled()
+    view.rerender({ ids: [] })
+    expect(forgetSeen.mock.calls).toEqual([["typed"]])
+    expect(words.has("typed")).toBe(false)
+
+    holding.clear()
+    listed.notes = [{ id: "typed" }]
+    view.rerender({ ids: ["typed"] })
+    listed.notes = []
+    view.rerender({ ids: ["typed"] })
+    await settled()
+    expect(forgetSeen.mock.calls).toEqual([["typed"], ["typed"]])
+    expect(raiseNotice).toHaveBeenCalledTimes(1)
   })
 })

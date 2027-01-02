@@ -31,7 +31,10 @@ const NO_CLIENT = new QueryClient()
 /** The reader's own notes and those shared with them. A strip drawn without a query client asks for none. */
 export function useHumanNotes(enabled = true) {
   const provided = useContext(QueryClientContext)
-  return useQuery({ queryKey: HUMAN_NOTES_KEY, queryFn: fetchHumanNotes, enabled: enabled && provided !== undefined }, provided ?? NO_CLIENT)
+  // Asked again each time a screen comes to show them: one shared or taken back while no screen did would otherwise wait.
+  return useQuery(
+    { queryKey: HUMAN_NOTES_KEY, queryFn: fetchHumanNotes, enabled: enabled && provided !== undefined, refetchOnMount: "always" },
+    provided ?? NO_CLIENT)
 }
 
 /** What the gateway takes of a search. */
