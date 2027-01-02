@@ -108,8 +108,7 @@ const linksWithWords: ExtensionType = {
 }
 
 /** Puts a link to a note where the caret is, or in place of what is selected, and the caret after it. */
-export async function putNoteLink(editor: InlineEditor, address: string): Promise<void> {
-  const range = editor.getInlineRange()
+export async function putNoteLink(editor: InlineEditor, address: string, range = editor.getInlineRange()): Promise<void> {
   if (!range) return
   editor.insertText(range, ' ', { link: address })
   await editor.waitForUpdate()
@@ -265,14 +264,20 @@ export function pastedNote(std: BlockStdScope, data: DataTransfer | null): Paste
   return std.getOptional(NoteLinksIdentifier)?.pasted(data.getData('text/plain').trim()) ?? undefined
 }
 
+/** The caret in this text: as the editor has recorded it, or as the browser has it where a new line is not recorded yet. */
+function caretIn(editor: InlineEditor) {
+  const selection = window.getSelection()
+  return editor.getInlineRange() ?? (selection?.rangeCount ? editor.toInlineRange(selection.getRangeAt(0)) : null)
+}
+
 /** Pasted into words, the address is a link: to the words selected, or else one of its own. False where no text takes it. */
 export function pasteNoteIntoText(std: BlockStdScope, { address, words }: PastedLink): boolean {
   const editor = textForPaste(std)
-  const range = editor?.getInlineRange()
+  const range = editor && caretIn(editor)
   if (!editor || !range) return false
   std.store.captureSync()
   if (range.length > 0) editor.formatText(range, { link: address })
-  else if (words === undefined) void putNoteLink(editor, address)
+  else if (words === undefined) void putNoteLink(editor, address, range)
   else {
     editor.insertText(range, words, { link: address })
     editor.setInlineRange({ index: range.index + words.length, length: 0 })
