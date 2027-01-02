@@ -274,6 +274,38 @@ describe("sharing a note", () => {
     expect((await ask(w.op.cookie, "PUT", at(theirs, `/people/${ids.op}`), { role: "read" })).status).toBe(409)
   })
 
+  it("tells the owner alone who has it and who else could, by name and nothing more", async () => {
+    const id = await make(w.mo.cookie)
+    const asked = (cookie: string | undefined, note = id) => ask(cookie, "GET", at(note, "/people"))
+    const named = (list: Array<{ id: string }>) => list.map((one) => one.id).sort()
+    const before = await asked(w.mo.cookie)
+    expect(before.status, before.text).toBe(200)
+    expect(before.body.people).toEqual([])
+    expect(named(before.body.others)).toEqual([ids.eve, ids.op].sort())
+    for (const one of before.body.others) expect(Object.keys(one).sort()).toEqual(["id", "name"])
+
+    await share(w.mo.cookie, id, ids.eve, "read")
+    const after = (await asked(w.mo.cookie)).body
+    expect(after.people).toEqual([{ id: ids.eve, name: expect.any(String), role: "read" }])
+    expect(named(after.others)).toEqual([ids.op])
+
+    // Whoever it is shared with is not the owner, and is told neither list.
+    const reader = await asked(w.eve.cookie)
+    expect(reader.status).toBe(403)
+    expect(Object.keys(reader.body)).toEqual(["error"])
+    await share(w.mo.cookie, id, ids.eve, "edit")
+    expect((await asked(w.eve.cookie)).status).toBe(403)
+
+    // The operator owns the operator's notes by their account too, and an account that is disabled is not offered.
+    const theirs = await make(w.op.cookie)
+    disable(ids.eve)
+    try {
+      expect(named((await asked(w.op.cookie, theirs)).body.others)).toEqual([ids.mo])
+    } finally {
+      enable(ids.eve)
+    }
+  })
+
   it("waits for a note to be put right that cannot be opened, and takes access back from it at once", async () => {
     const id = await make(w.op.cookie)
     await share(w.op.cookie, id, ids.eve, "read")
@@ -1067,7 +1099,7 @@ describe("where access is asked", () => {
   it("is the same answer for every route of a note somebody may not read as for no note at all", async () => {
     const id = await make(w.op.cookie)
     const routes: Array<[string, string]> = [
-      ["PUT", `/people/${ids.eve}`], ["DELETE", `/people/${ids.eve}`], ["GET", "/changes"], ["GET", "/versions"],
+      ["GET", "/people"], ["PUT", `/people/${ids.eve}`], ["DELETE", `/people/${ids.eve}`], ["GET", "/changes"], ["GET", "/versions"],
       ["POST", "/changes/x/undo"], ["POST", "/versions/x/restore"], ["POST", "/copy"], ["DELETE", "/unplaced/x"],
     ]
     for (const [method, rest] of routes) {

@@ -48,6 +48,14 @@ export const setNoteAccess = (id: string, change: { locked?: boolean; openToComp
 export const moveNote = (id: string, folder: string) => patch<unknown>(route(id), { folder })
 export const deleteNote = (id: string) => del<unknown>(route(id))
 export const keepAppStart = (id: string, { app, path }: AppStart) => put<unknown>(`${route(id)}/app-starts`, { app, path })
+export type ShareRole = "read" | "edit"
+export interface Sharee { id: string; name: string }
+/** Who the note is shared with, and who else has an account. Told to its owner alone. */
+export interface Sharing { people: Array<Sharee & { role: ShareRole }>; others: Sharee[] }
+
+export const noteSharing = (id: string) => get<Sharing>(`${route(id)}/people`, { cache: "no-store" })
+export const shareNote = (id: string, person: string, role: ShareRole) => put<unknown>(`${route(id)}/people/${encodeURIComponent(person)}`, { role })
+export const unshareNote = (id: string, person: string) => del<unknown>(`${route(id)}/people/${encodeURIComponent(person)}`)
 export const restoreNote = (id: string) => api.restoreHumanNote(id)
 export const dismissUnplaced = (id: string, item: string) => del<unknown>(`${route(id)}/unplaced/${encodeURIComponent(item)}`)
 

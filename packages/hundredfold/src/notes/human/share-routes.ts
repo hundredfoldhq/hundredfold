@@ -4,7 +4,7 @@
  * from when its history is theirs. Taking it away waits for nothing.
  */
 import type { Database } from "better-sqlite3"
-import { getUserById } from "../../accounts/users.js"
+import { getUserById, listUsers } from "../../accounts/users.js"
 import { badRequest, json, notFound } from "../../gateway/route-helpers.js"
 import { personSlots } from "../../calendar/privacy/readable.js"
 import { memberIdentity } from "../../work-items/member-identity.js"
@@ -84,6 +84,21 @@ function answerShared(ask: NoteAsk): void {
   const { db, operatorName } = ask.gateway
   const people = held === "owner" ? { people: peopleOf(db, ask.noteId, operatorName) } : {}
   json(ask.res, { note: listed(ask, ask.noteId, held), ...people })
+}
+
+/**
+ * Who has the note, and who else has an account to give it to, for the owner's share dialog. Asked by the same rule as
+ * sharing itself, and told by name alone.
+ */
+export function sharing(ask: NoteAsk): void {
+  if (refusedAction(ask, "share")) return
+  const { db, operatorName } = ask.gateway
+  const people = peopleOf(db, ask.noteId, operatorName)
+  const have = new Set(people.map((one) => one.id))
+  const others = listUsers(db)
+    .filter((user) => user.status === "active" && !have.has(user.id) && !ownsIt(ask, user.id))
+    .map((user) => ({ id: user.id, name: user.displayName }))
+  json(ask.res, { people, others })
 }
 
 const roleFrom = (value: unknown): ShareRole | null => (value === "read" || value === "edit" ? value : null)

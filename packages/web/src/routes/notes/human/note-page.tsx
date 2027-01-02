@@ -30,6 +30,7 @@ import { NoteOffers } from "./offers"
 import { useInternetPictures } from "./pictures"
 import { NotePeople } from "./presence"
 import { NoteReaders } from "./readers-line"
+import { ShareDialog } from "./share-dialog"
 import type { LinkEnd } from "@/lib/notes-live/link"
 import { AFRESH, type NoteSession, type SessionView } from "./session"
 import { holdNote } from "./sessions"
@@ -186,9 +187,11 @@ interface BarProps {
   onCanvas(): void
   /** Said here on the canvas, where the page's own is not drawn. */
   title: string
+  /** For the owner, who alone shares a note. */
+  onShare?: () => void
 }
 
-function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) {
+function Bar({ data, link, editor, status, canvas, onCanvas, title, onShare }: BarProps) {
   return (
     // Above the fade the phone's shell lays over the top of a pane.
     <div className="relative z-10 flex min-h-11 items-center gap-2 px-3">
@@ -200,11 +203,12 @@ function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) 
       <NotePeople people={link.people} you={link.you} />
       {/* The canvas has its own, in its bar, and on a phone nothing to undo. */}
       <NoteUndoRedo editor={canvas ? null : editor} />
-      {/* Share goes after this once it has its dialog. */}
       <Button variant="ghost" size="icon-lg" aria-label={canvas ? "Show as page" : "Show as canvas"} aria-pressed={canvas} className="shrink-0 text-[var(--text-tertiary)]" onClick={onCanvas}>
         {canvas ? <FileText size={18} aria-hidden /> : <Shapes size={18} aria-hidden />}
       </Button>
-      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} />}
+      {/* On a phone it is in More, the note's one menu there. */}
+      {onShare && !isPhone() && <Button variant="ghost" size="sm" className="shrink-0 text-[var(--text-secondary)]" onClick={onShare}>Share</Button>}
+      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} onShare={isPhone() ? onShare : undefined} />}
     </div>
   )
 }
@@ -428,6 +432,18 @@ function Body(props: BodyProps) {
   )
 }
 
+/** The share dialog, and what opens it: nothing for anybody but the owner. */
+function useShare(id: string, view: SessionView, data: OpenedNote | undefined) {
+  const [open, setOpen] = useState(false)
+  const owner = data?.note.role === "owner"
+  return {
+    onShare: owner ? () => setOpen(true) : undefined,
+    dialog: owner && open
+      ? <ShareDialog noteId={id} doc={view.doc} drawnApps={data?.apps?.length ?? 0} waiting={!view.link.synced && !view.link.end} onClose={() => setOpen(false)} />
+      : null,
+  }
+}
+
 function Note({ id, tabId, session, view, data }: NoteProps) {
   const host = useContext(TabHostContext)
   const state = useEditor(session, view)
@@ -439,9 +455,11 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const onCanvas = useCallback(() => setCanvas((was) => !was), [])
   const title = useDocTitle(view.doc) || data?.note.title || "Untitled"
   const gettingReady = waiting.active && !state.ready
+  const share = useShare(id, view, data)
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={onCanvas} title={title} />
+      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={onCanvas} title={title} onShare={share.onShare} />
+      {share.dialog}
       <Messages id={id} session={session} view={view} failed={state.failed} closedToAgents={data?.note.closedToAgents === true} />
       {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
