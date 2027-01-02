@@ -650,9 +650,15 @@ function setMarks(
     if (list) list.push({ at, marks })
     else texts.set(seq as Y.Text, [{ at, marks }])
   })
-  for (const [text, found] of texts) {
-    for (const pass of inPasses(stretchesOf(markRuns(found)))) formatTexts(text, pass)
-  }
+  for (const [text, found] of texts) writeMarks(context, text, inPasses(stretchesOf(markRuns(found))))
+}
+
+/** Each pass goes along the text again, which is counted first: writing as it goes, about twice what looking does. */
+function writeMarks(context: UndoContext, text: Y.Text, passes: Formatting[][]): void {
+  let items = 0
+  for (let item = text._start; item; item = item.right) items++
+  context.count(2 * passes.length * items)
+  for (const pass of passes) formatTexts(text, pass)
 }
 
 /**

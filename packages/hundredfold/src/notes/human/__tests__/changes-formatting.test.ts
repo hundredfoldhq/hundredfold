@@ -187,6 +187,26 @@ describe("taking back a change to formatted text", () => {
     expect(places()).toBeLessThanOrEqual(before)
   })
 
+  it("counts each time it goes along a text to write formatting back", () => {
+    const over = 20
+    const costs = [200, 400].map((before) => {
+      const doc = noteWith("a".repeat(before + 2 * over))
+      const text = textOf(doc, "p0")
+      doc.transact(() => {
+        for (let i = 0; i < before; i += 2) text.format(i, 1, { bold: true })
+      })
+      const record = recorded(doc, () => {
+        for (let i = 0; i < over; i++) text.format(before + i, 2 * (over - i), { [`m${i}`]: true })
+      })
+      const later = recorded(doc, () => text.insert(text.length, "x"))
+      const start = spent()
+      undoChange(doc, record, [later], {})
+      return spent() - start
+    })
+    // The text is longer by 200 characters, each a piece of it, and is gone along once for each mark over another.
+    expect(costs[1] - costs[0]).toBeGreaterThanOrEqual(over * 200)
+  })
+
   it("leaves what somebody else has made of the formatting since, and says so", () => {
     const doc = noteWith("one two three")
     const text = textOf(doc, "p0")
