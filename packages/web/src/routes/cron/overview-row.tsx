@@ -24,9 +24,11 @@ export function SaveError({ error }: { error: Error | null }) {
 }
 
 /** An Overview row for one of the job's yes-or-no settings, saying why when a save fails. */
-export function SwitchRow({ label, text, testId, checked, onChange, error }: {
+export function SwitchRow({ label, text, note, testId, checked, onChange, error }: {
   label: string
   text: string
+  /** A second, quieter line under the text. */
+  note?: string
   testId: string
   checked: boolean
   onChange: (value: boolean) => void
@@ -35,7 +37,10 @@ export function SwitchRow({ label, text, testId, checked, onChange, error }: {
   return (
     <OverviewRow label={label}>
       <ToggleSwitch checked={checked} onChange={onChange} label={text} />
-      <span data-testid={testId}>{text}</span>
+      <span className="flex min-w-0 flex-col">
+        <span data-testid={testId}>{text}</span>
+        {note && <span className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{note}</span>}
+      </span>
       <SaveError error={error} />
     </OverviewRow>
   )

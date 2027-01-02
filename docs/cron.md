@@ -91,7 +91,10 @@ With `runEveryMissed` also on, each missed time gets its own run, oldest first, 
 - The next run starts when the one before it ends. After a run that failed, it starts within a minute, for the next time: the
   failed one is not tried again.
 - The age limit still applies, so a long backlog of slow runs can lose its oldest times.
-- A long backlog is many runs, each with its own chat, Todo and reply. To drop what is left, turn the job off.
+- There is no limit on the number of runs other than the age limit. A job that runs every minute can queue 1,440 for each day
+  missed, each with its own chat, Todo and reply.
+- To drop what is left, turn the job off or change its schedule. Turning only `runEveryMissed` off makes up what is left with one
+  run, for the newest.
 
 ## Todos for each run
 

@@ -181,6 +181,7 @@ describe("what a job does with missed times", () => {
     renderDetail()
     fireEvent.click(await screen.findByRole("switch", { name: EVERY }))
     await waitFor(() => expect(checked(EVERY)).toBe(true))
+    expect(screen.getByText(/can queue 1,440 for each day missed/)).toBeDefined()
     expect(updateCronJob).toHaveBeenCalledWith("chore", { runEveryMissed: true })
   })
 

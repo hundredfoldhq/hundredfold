@@ -6,6 +6,7 @@ import type { CronJobWire } from "./shared"
 
 const DEFAULT_MAX_AGE_DAYS = 31
 const AGE_LABEL = "Skip missed times older than this many days"
+const BACKLOG_NOTE = "A long gap means many runs: a job that runs every minute can queue 1,440 for each day missed."
 
 /** How old a missed time may be and still be run. Saved on leaving the field or pressing Enter; emptied, it is the default. */
 function MaxAgeRow({ id, saved, onSaved }: { id: string; saved: number | undefined; onSaved: () => (() => void) }) {
@@ -63,6 +64,7 @@ export function MissedRunRows({ id, job, onSaved }: { id: string; job: CronJobWi
             label=""
             text="Run every missed time, one at a time"
             testId="cron-run-every-missed-text"
+            note={job.runEveryMissed === true ? BACKLOG_NOTE : undefined}
             checked={job.runEveryMissed === true}
             onChange={(value) => runEvery.mutate(value, { onSuccess: onSaved() })}
             error={runEvery.error}

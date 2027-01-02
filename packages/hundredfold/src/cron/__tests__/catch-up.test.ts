@@ -678,6 +678,27 @@ describe("catch-up — every missed time, one at a time", () => {
     expect(optsOf(1)).toMatchObject({ fireIso: first, catchUp: { scheduledFor: "2027-05-01T09:00:00.000Z" } });
   });
 
+  it("drops the rest when the job is rescheduled", async () => {
+    run.mockImplementation(held);
+    downForFour();
+    change([{ ...every, schedule: "0 10 * * *" }]);
+    await finish();
+    vi.advanceTimersByTime(60_000);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes up what is left with one run when only the option is switched off", async () => {
+    run.mockImplementation(held);
+    downForFour();
+    change([daily]);
+    vi.advanceTimersByTime(60_000);
+    expect(optsOf(1).catchUp).toEqual({ scheduledFor: "2027-05-04T09:00:00.000Z", missed: 3 });
+    await finish();
+    await finish();
+    vi.advanceTimersByTime(60_000);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it("drops the rest when the job is switched off", async () => {
     run.mockImplementation(held);
     downForFour();
