@@ -73,6 +73,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/decisions/:/withdraw /api/sessions/:/compact /api/sessions/:/detach /api/sessions/:/reattach
     /api/sessions/:/queue/:/send-now /api/sessions/:/queue/send-now /api/scheduled-messages/:/send /api/callback-deliveries/:/requeue
     /api/terminals /api/terminals/hosts`),
+  ...list("nothing", "what a copy of an agents' note would look like, made of that file alone and of no person's note", `
+    /api/human-notes/preview`),
   ...list("nothing", "a press on Start for a custom app in a note, which answers with nothing", `
     /api/human-notes/:/app-starts`),
   ...list("nothing", "stopping an agent in a note, which answers with the agents stopped there and no word of it", `
@@ -221,7 +223,7 @@ export const NOT_REACHED: Readonly<Record<string, string>> = Object.fromEntries(
     /api/connectors/:/send /api/hooks/:/enabled /api/member/employees/: /api/member/projects/:
     /api/member/projects/:/archive /api/member/projects/:/unarchive /api/member/todos/:/attachments/:
     /api/people/:/employee-chats/:/stop /api/people/:/employee-chats/stop /api/people/:/reset-link /api/people/invites/:
-    /api/human-notes/:/changes/:/undo /api/human-notes/:/versions/:/restore /api/human-notes/:/unplaced/:
+    /api/human-notes/:/changes/:/undo /api/human-notes/:/versions/:/restore /api/human-notes/:/unplaced/: /api/human-notes/preview
     /api/personal-employees/: /api/projects/: /api/projects/:/archive /api/projects/:/unarchive /api/sprints/:
     /api/sprints/:/start /api/work-items/:/attachments/:`),
   ...because("starting a shell would be its one answer, so no write is sent to it", "/api/terminals"),

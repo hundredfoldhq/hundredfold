@@ -6,6 +6,7 @@
  * what it was doing if it ends. Every note the gateway speaks of has been given to it with `load` first.
  */
 import type { Left, Span } from "./change-types.js"
+import type { ComposeResult, CopyRequest } from "./helper-compose.js"
 import type { DrawnVersion } from "./helper-works.js"
 import type { SearchText } from "./live-words.js"
 import type { Author, Refusal, Unplaced, Watched } from "./live-types.js"
@@ -65,6 +66,8 @@ export type ToHelper = { note: string } & (
   | { kind: "sync"; stateVector?: Uint8Array }
   /** A kept version with the marks that mark nothing taken out, to be stored. Needs no note loaded. */
   | { kind: "clean"; state: Uint8Array; parts?: number[] }
+  /** The note an agents' note would make, to be looked at or stored. Needs no note loaded, and changes none. */
+  | { kind: "compose"; request: CopyRequest }
   /** A kept version drawn as text, to be looked at. Needs no note loaded, and changes none. */
   | { kind: "draw"; state: Uint8Array; parts?: number[] }
   | {
@@ -172,6 +175,7 @@ export interface Results {
    */
   undo: (Seen & { made: Uint8Array[]; history: Kept[]; found?: Span[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
   restore: (Seen & { made: Uint8Array[]; history?: Kept; found?: Span[] }) | { refused: Refusal }
+  compose: ComposeResult
   /** `unreadable`: it cannot be drawn. */
   draw: DrawnVersion | { unreadable: true }
   tidy: Seen & { made: Uint8Array[] }

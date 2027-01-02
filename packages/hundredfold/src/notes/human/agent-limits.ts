@@ -162,10 +162,10 @@ function countRow(size: Size, line: string, width: number | undefined, counted =
 /** Where the canvas block's reader ends a line too. */
 const LINE_END = /\r\n?|\n/
 
-/** Whether `text` holds more that is not in `had`, line for line, than one save may add. */
-export function addsTooMuch(text: string, had = ""): boolean {
+/** Whether `text` holds more that is not in `had`, line for line, than `saves` saves may add between them. */
+export function addsTooMuch(text: string, had = "", saves = 1): boolean {
   // Asked first, before any line is looked at: what is not in `had` is at least what `text` has over it.
-  if (Buffer.byteLength(text) - Buffer.byteLength(had) > ADDED_BYTES + 1) return true
+  if (Buffer.byteLength(text) - Buffer.byteLength(had) > saves * ADDED_BYTES + 1) return true
   const before = had.split(LINE_END)
   const known = new Map<string, number>()
   for (const line of before) known.set(line, (known.get(line) ?? 0) + 1)
@@ -180,7 +180,7 @@ export function addsTooMuch(text: string, had = ""): boolean {
   // A column added to a table fills every row of it, those that are as they were as well.
   const cells = Math.max(size.cells, tables.area - tablesIn(before).area)
   const share = size.lines / ADDED_LINES + cells / ADDED_CELLS + size.canvas / ADDED_CANVAS + size.marks / ADDED_MARKS
-  return share > 1 || size.bytes > ADDED_BYTES
+  return share > saves || size.bytes > saves * ADDED_BYTES
 }
 
 export function isLong(text: string): boolean {

@@ -18,6 +18,11 @@ export interface NoteGateway extends NoteFileGateway {
   emit: GatewayEmit
   /** What the operator is called, where a note says who it is from. */
   operatorName: string
+  /**
+   * Given by the router whose people may read agents' notes, which a board member's is not: the files the gateway reads
+   * into chats itself, as configured, which are not offered to be copied.
+   */
+  agentNotes?: { alwaysInclude: unknown }
 }
 
 export interface Ask {

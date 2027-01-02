@@ -100,6 +100,10 @@ describe("what a note reads back", () => {
     expect(read(note("## Plan")).markdown).toBe("## Plan")
   })
 
+  it("reads a table's first row back as its header", () => {
+    expect(read(note("| Room | Work |\n|---|---|\n| Hall | Paint |")).markdown).toBe("| Room | Work |\n| --- | --- |\n| Hall | Paint |")
+  })
+
   it("reads an empty note as nothing, and gives it a line to type on", () => {
     const doc = note("")
     expect(read(doc).markdown).toBe("")

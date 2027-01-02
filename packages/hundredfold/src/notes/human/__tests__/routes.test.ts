@@ -190,7 +190,6 @@ describe("making and reading a note", () => {
     [{ folder: "a//b" }],
     [{ folder: "../up" }],
     [{ folder: "a\\b" }],
-    [{ fromNote: "knowledge/plan.md" }],
     [["a list"]],
   ])("refuses to make one of %j", async (body) => {
     const before = w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get()

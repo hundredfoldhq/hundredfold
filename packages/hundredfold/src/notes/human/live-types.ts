@@ -7,6 +7,8 @@
  * that answers with something of the note, or changes it, is given `may`, which asks `access.ts` again and is asked
  * after the helper has answered, right before anything is handed on or written.
  */
+import type { CopyRequest } from "./helper-compose.js"
+import type { Composing } from "./live-compose.js"
 import type * as Y from "yjs"
 import type { Span, ChangeRecord, Left } from "./change-types.js"
 import type { DrawnVersion, NamedRead, NamedWrite } from "./helper-works.js"
@@ -28,6 +30,8 @@ export type WriteKind = "edit" | "made"
  * One gateway has one of these. Nothing is loaded and nothing runs until a note is opened.
  */
 export interface LiveNotes {
+  /** The note an agents' note would make, built in the helper and stored nowhere. It counts against `by`. */
+  compose(by: Author, request: CopyRequest): ReturnType<Composing>
   /**
    * The note's one live document, loaded when something is first asked of it. It stays loaded until everybody who opened
    * it has released it and a quiet minute has passed. Throws for a note with no row and for a purged one.

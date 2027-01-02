@@ -42,6 +42,21 @@ const route = (id: string) => `/api/human-notes/${encodeURIComponent(id)}`
 /** `no-store`: the browser's own cache is storage too. */
 export const openNote = (id: string) => get<OpenedNote>(route(id), { cache: "no-store" })
 export const makeNote = (folder: string) => post<{ note: HumanNote }>("/api/human-notes", folder ? { folder } : {})
+/** What a copy of an agents' note would be (contracts/gateway.md, "Copy of an agent note"). */
+export interface CopyPreview {
+  title: string
+  folder: string
+  /** Stands for what was seen, and is sent back as it is. */
+  revision: string
+  markdown: string
+  apps?: OpenedNote["apps"]
+  /** The addresses in `markdown` of the pictures the copy will hold. */
+  pictures: string[]
+  /** What will look different, in words. */
+  differences: string[]
+}
+export const previewCopy = (fromNote: string) => post<CopyPreview>("/api/human-notes/preview", { fromNote })
+export const copyAgentNote = (fromNote: string, revision: string) => post<{ note: HumanNote }>("/api/human-notes", { fromNote, revision })
 /** A new note of the asker's own, with this one's content and files. */
 export const copyNote = (id: string) => post<{ note: HumanNote }>(`${route(id)}/copy`)
 export const setNoteAccess = (id: string, change: { locked?: boolean; openToCompany?: boolean }) => put<unknown>(`${route(id)}/access`, change)

@@ -175,6 +175,36 @@ export function openNoteFile(db: Database, home: string, noteId: string, source:
   return { source, ...row, path: file }
 }
 
+/** `writeBytes` for a file new to its note, without holding up the gateway while the disk takes it. */
+async function writeAside(file: string, bytes: Buffer): Promise<void> {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+  // One that is there already holds the same bytes, named as it is for them.
+  const handle = await fs.promises.open(file, "wx", 0o600).catch((error: unknown) => {
+    if (codeOf(error) !== "EEXIST") throw error
+  })
+  if (!handle) return
+  try {
+    await handle.writeFile(bytes)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+/** Gives a new note a file from elsewhere on this machine, listed as in it. False if those are not the bytes named. */
+export async function addNoteFile(db: Database, home: string, noteId: string, { source, name, bytes }: { source: string; name: string; bytes: Buffer }): Promise<boolean> {
+  const hash = createHash("sha256").update(bytes).digest()
+  if (sourceOfHash(hash) !== source) return false
+  const key = hash.toString("hex")
+  db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)")
+      .run(noteId, key, name, kindOf(bytes), bytes.length)
+    db.prepare("INSERT OR IGNORE INTO human_note_sources (note_id, sha256, present) VALUES (?, ?, 1)").run(noteId, key)
+  }).immediate()
+  await writeAside(pathOf(home, noteId, key), bytes)
+  return true
+}
+
 /** Every file of this note whose bytes are all there, in the note now or not. */
 export function wholeNoteFiles(db: Database, home: string, noteId: string): StoredFile[] {
   const sources = db.prepare("SELECT sha256 FROM human_note_files WHERE note_id = ? ORDER BY sha256").pluck().all(noteId) as string[]

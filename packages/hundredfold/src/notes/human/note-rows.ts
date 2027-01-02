@@ -41,15 +41,17 @@ export interface NewNote {
   folder: string
   /** Open to the company's agents, where it is not to be as the owner's new notes are. */
   open?: boolean
+  /** The agents\' note it was made from, by its path. */
+  madeFrom?: string
 }
 
 /** The operator's new notes are open to the company's agents, and everybody else's closed (FR-034). */
-export function addNote(db: Database, { owner, title, folder, open = owner === OPERATOR_ASSIGNEE }: NewNote): string {
+export function addNote(db: Database, { owner, title, folder, open = owner === OPERATOR_ASSIGNEE, madeFrom }: NewNote): string {
   const id = randomBytes(12).toString("base64url")
   const at = new Date().toISOString()
-  db.prepare(`INSERT INTO human_notes (id, owner, title, folder, open_to_company, locked, created_at, updated_at, updated_by)
-    VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`)
-    .run(id, owner, title, folder, Number(open), at, at, owner)
+  db.prepare(`INSERT INTO human_notes (id, owner, title, folder, open_to_company, locked, made_from, created_at, updated_at, updated_by)
+    VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`)
+    .run(id, owner, title, folder, Number(open), madeFrom ?? null, at, at, owner)
   return id
 }
 

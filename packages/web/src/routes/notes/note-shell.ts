@@ -60,7 +60,10 @@ export function useIsDark(): boolean {
 export function useAcceptSavedNote() {
   const queryClient = useQueryClient()
   return useCallback((note: NoteDocument) => {
-    queryClient.setQueryData(queryKeys.notes.document(note.path), { note })
+    // A save does not say whether the file may be copied, which the reading did.
+    queryClient.setQueryData<{ note: NoteDocument }>(queryKeys.notes.document(note.path), (read) => ({
+      note: read?.note.copy ? { ...note, copy: true } : note,
+    }))
     queryClient.setQueriesData<{ notes: NoteSummary[]; folders: unknown[] }>(
       { queryKey: queryKeys.notes.all },
       (existing) => existing

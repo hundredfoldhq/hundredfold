@@ -19,9 +19,13 @@ interface Node {
   children?: Node[]
 }
 
-/** `own`: the note's own pictures stay, as an earlier version shows them: it has no editor coming to draw them. */
-function withoutPictures({ own }: { own?: boolean } = {}) {
-  const stays = (node: Node) => own && node.type === "image" && node.url?.startsWith("/api/human-notes/")
+/**
+ * `own`: the note's own pictures stay, as an earlier version shows them: it has no editor coming to draw them. A list is
+ * the addresses that stay, for a note that is not made yet.
+ */
+function withoutPictures({ own }: { own?: boolean | readonly string[] } = {}) {
+  const kept = (url: string) => (typeof own === "object" ? own.includes(url) : own === true && url.startsWith("/api/human-notes/"))
+  const stays = (node: Node) => node.type === "image" && node.url !== undefined && kept(node.url)
   const replace = (node: Node): void => {
     node.children?.forEach((child, index) => {
       if ((child.type === "image" || child.type === "imageReference") && !stays(child)) node.children![index] = { type: "text", value: child.alt || "Picture" }
@@ -49,7 +53,7 @@ function withApps() {
 }
 
 const PLUGINS = [remarkGfm, withoutPictures, withApps]
-const WITH_OWN_PICTURES: Options["remarkPlugins"] = [remarkGfm, [withoutPictures, { own: true }], withApps]
+const keeping = (own: true | readonly string[]): Options["remarkPlugins"] => [remarkGfm, [withoutPictures, { own }], withApps]
 
 /** The editor's column (see the title above it), and the room its blocks leave beside their text. */
 export const NOTE_COLUMN = "mx-auto w-full max-w-[720px] px-6"
@@ -86,18 +90,20 @@ const COMPONENTS: Components = {
   input: ({ checked }) => <TickBox checked={checked} />,
   blockquote: ({ children }) => <blockquote className="m-0 mb-2 border-l-2 border-[var(--separator)] pb-1 pl-4 pt-3">{children}</blockquote>,
   pre: ({ children }) => <pre className="mb-2 overflow-x-auto rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] p-4 font-mono text-[length:var(--text-footnote)]">{children}</pre>,
-  table: ({ children }) => <table className="mb-2 w-full border-collapse [&_td]:border [&_td]:border-[var(--separator)] [&_td]:px-2 [&_th]:border [&_th]:border-[var(--separator)] [&_th]:px-2 [&_th]:text-left">{children}</table>,
+  // The note draws a table's first row as it does the others, so this does too.
+  table: ({ children }) => <table className="mb-2 w-full border-collapse [&_td]:border [&_td]:border-[var(--separator)] [&_td]:px-2 [&_th]:border [&_th]:border-[var(--separator)] [&_th]:px-2 [&_th]:text-left [&_th]:font-normal">{children}</table>,
   a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener" className="text-[var(--accent)] underline">{children}</a>,
 }
 
 /** Kept from render to render: reading a long note's Markdown again takes long enough to hold the editor back. */
-export const NoteWords = memo(function NoteWords({ markdown, pictures, apps }: { markdown: string | null | undefined; pictures?: boolean; apps?: OpenedNote["apps"] }) {
+export const NoteWords = memo(function NoteWords({ markdown, pictures, apps }: { markdown: string | null | undefined; pictures?: true | readonly string[]; apps?: OpenedNote["apps"] }) {
+  const plugins = useMemo(() => (pictures ? keeping(pictures) : PLUGINS), [pictures])
   const components = useMemo<Components>(() => ({ ...COMPONENTS, div: ({ node }) => <AppBox line={String(node?.properties.dataApp)} size={apps?.[Number(node?.properties.dataAt)]} /> }), [apps])
   if (markdown === null) return <p className="m-0 pl-[9px] pt-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">The words will show when the editor is ready.</p>
   markdown ??= ""
   return (
     <div className="break-words pl-[9px] pt-2 text-[14px] leading-[22px] text-[var(--text-primary)]">
-      <ReactMarkdown remarkPlugins={pictures ? WITH_OWN_PICTURES : PLUGINS} components={components}>{markdown}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={plugins} components={components}>{markdown}</ReactMarkdown>
     </div>
   )
 })

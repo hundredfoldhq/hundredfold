@@ -9,8 +9,8 @@ remote connector.
 | Route | Who | What |
 | --- | --- | --- |
 | `GET /api/human-notes` | person | own notes, and those shared with them |
-| `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
-| `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
+| `POST /api/human-notes` | person | make one: `{ title?, folder? }`, or a copy of an agent note, `{ fromNote, revision }`. See Copy of an agent note |
+| `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: the note as the copy would be, and what will look different (FR-013) |
 | `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app on the page, `{ width, height }`, in the order of their `app` blocks in the text and without those on the canvas, so that its box is drawn at its size (plan.md, P12). `appStarts` is what the caller alone pressed Start for, `{ app, path }`. `audience` is who can open the note (below). The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
@@ -106,6 +106,34 @@ somebody who has the note may do can still be changed, and it can still be taken
 The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
 not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
 original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts, unless its document had been stored, which makes it whole. Copies have no limit. A deleted note is answered 409.
+
+## Copy of an agent note
+
+For a person at the app who may read agent notes: the operator's gateway, and not the board members' router, which has no
+`preview` and answers `fromNote` 404. `fromNote` is the path `list_notes` and `GET /api/notes` give, `knowledge/….md`.
+
+- `GET /api/notes/read` adds `note.copy: true` where this reader may copy the file. An agent is answered as before, to the
+  byte.
+- `preview` answers `{ title, folder, revision, markdown, apps, pictures, differences }`. `markdown` and `apps` are the first draw's,
+  of the note as it would be made: built in the helper and stored nowhere. A picture the copy will hold is at
+  the address it has now, and `pictures` lists those. `folder` is where it will go. `differences` is
+  plain sentences from a fixed list, each once, `[]` where nothing will look different; none quotes the note. `revision`
+  stands for what was seen, the file and which pictures are taken in, and is sent back as it is.
+- `POST /api/human-notes` with `fromNote` and that `revision` answers 201 `{ note }`. A `title` or `folder` beside them is
+  400. Where the file, or which pictures may be taken, is no longer what was seen: 409 `{ error, refused: "changed" }` and
+  nothing is made.
+- The copy is the presser's, shared with nobody, unlocked, opened to no department, and open to the company's agents as a
+  new note of theirs is. Its folder is the file's where the presser has a note of their own in a folder of that name, and
+  the top otherwise. The file is only read. The note keeps the path it was made from and tells nobody it.
+- Not offered (FR-015): each department's `INSTRUCTIONS.md` and what `context.alwaysInclude` names, by the file itself
+  and not its name. `docs/` holds no agent note.
+- A picture at a stored file's address (`/api/files/<id>`) becomes the note's own where the company's agents and the
+  presser could each open that file as it is, asked at the preview and again at the press: 200 files and 500 MB at most.
+  One that is not taken, and every other address, stays as it is in `create_note` (agent-notes.md): a picture on the internet loads when clicked, and
+  a path stays its characters. Nothing is fetched.
+- Refused, both routes: 404 for an unknown path and a file not offered, alike; 413 with the reason where the note would
+  pass what a note may hold, or is longer than three of an agent's saves, and nothing is cut; 429, 422 and 503 as
+  elsewhere. The helper's time counts against the presser as their other work does.
 
 ## Export
 

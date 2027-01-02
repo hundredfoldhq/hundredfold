@@ -2,6 +2,7 @@
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import { append } from "./change-values.js"
+import { composeNote } from "./helper-compose.js"
 import { forwardLate } from "./forward.js"
 import { partsOf } from "./record-codec.js"
 import { compress, NoteHistory, uncompress, Watched } from "./helper-history.js"
@@ -23,7 +24,7 @@ export interface EngineOptions {
 }
 
 type Of<K extends Kind> = ToHelper & { kind: K }
-type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean" | "draw">]: (held: Held, message: Of<K>) => Results[K] }
+type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean" | "draw" | "compose">]: (held: Held, message: Of<K>) => Results[K] }
 
 interface Held {
   doc: NoteDoc
@@ -63,6 +64,7 @@ export class Engine {
     }
     if (message.kind === "clean") return clean(message)
     if (message.kind === "draw") return draw(message)
+    if (message.kind === "compose") return composeNote(message.note, message.request, this.log)
     const held = this.notes.get(message.note)
     if (!held) throw new Error(`Note ${message.note} has not been loaded`)
     const handle = this.handlers[message.kind] as (held: Held, message: ToHelper) => Results[Kind]

@@ -57,6 +57,12 @@ to the canvas, or type `/` in the text and pick it by its name.
 On a phone, Notes is the same list, filling the screen. A note opens in the row of tabs at the top; the next one you open
 takes its place unless you have typed in it or pinned it.
 
+## Copy an agents' note into your own
+
+**Copy to my notes**, at the top of an agents' note, shows what your copy will look like and says anything that will look
+different: a block of HTML, for one, is kept as code. **Copy** makes a note of your own from it and opens it. The file
+stays as it is, and the two are separate from then on. Instructions the gateway reads into chats have no such button.
+
 ## Export a note
 
 **Export**, in a note's **More** menu, saves a zip: one Markdown file with the note's text, canvas words included, and
