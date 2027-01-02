@@ -367,6 +367,14 @@ describe("who may not have it", () => {
     }
   })
 
+  it("is had by a board member through the members' own router, for a note shared with them and no other", async () => {
+    // Theirs is closed to whatever it does not list, and says so: so this is the router that answers them.
+    expect((await fetch(`${w.h.baseUrl}/api/notes`, { headers: { cookie: reader } })).status).toBe(403)
+    const shared = await written(), other = await written({ edit: [], read: [] })
+    expect((await ask(reader, shared)).status).toBe(200)
+    expect(await answer(await ask(reader, other))).toEqual(await answer(await ask(reader, missing)))
+  })
+
   it("is gone with the share", async () => {
     const noteId = await written()
     expect((await ask(reader, noteId)).status).toBe(200)
