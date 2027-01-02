@@ -132,4 +132,8 @@ is only for an engine that reports `foregroundWork() === null`.
 If `soft_then_turn`'s soft interrupt returns `ended: false`, the hub re-runs the decision
 with `soft` treated as false (so steer or queue, with the holding line).
 
+A message that would be steered is queued instead while something said earlier still waits for a turn of its own
+(queued because the turn could not take it then, or handed over and given back), so the engine never reads the
+later words first.
+
 Invariant: no output calls `kill` while long work is running. No soft interrupt aborts running foreground work.

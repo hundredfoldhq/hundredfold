@@ -6,7 +6,7 @@
  */
 import type { Behind } from "../calendar/privacy/session-people.js";
 import type { VoiceServerFrame } from "../shared/gateway-events.js";
-import { isSoftInterruptibleEngine, isSteerableEngine, type BackgroundedWork, type Engine } from "../shared/types.js";
+import { isSoftInterruptibleEngine, isSteerableEngine, type BackgroundedWork, type Engine, type JsonObject } from "../shared/types.js";
 import type { BargeInState } from "./barge-in.js";
 import { decideBargeIn, foregroundWorkOf, type BargeInDecision, type BargeInInput } from "./barge-in-policy.js";
 import type { ForegroundWork } from "../shared/types.js";
@@ -134,6 +134,28 @@ export class Dispatcher {
     return true;
   }
 
+  /**
+   * Words transcribed before the call ended that were still waiting their turn. An open decision takes them as it would
+   * have; otherwise they are queued, which never cuts anything, with no envelope: no one is left to speak a reply to.
+   */
+  async queueAfterCall(input: Pick<DispatchInput, "utterance" | "words"> & { afterRestart: boolean }): Promise<void> {
+    const { deps, sessionId, operator, behind, decisions } = this.options;
+    try {
+      if (decisions?.hear(input.words)) return;
+      await deps.deliver({
+        sessionId, text: input.words, envelope: "", mode: "queue", operator, behind: behind?.(), meta: this.metaOf(input.utterance),
+        ...(input.afterRestart ? { afterRestart: true } : {}),
+      });
+    } catch (error) {
+      deps.log.warn(`voice: could not deliver a message to ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+      this.trace.warn("dispatch_failed", { utterance: input.utterance.id, error: errorField(error) });
+    }
+  }
+
+  private metaOf(utterance: FinishedUtterance): JsonObject {
+    return { voice: { utteranceId: utterance.id, sttProvider: this.options.sttProvider, audioMs: utterance.audioMs } };
+  }
+
   // ── deciding ───────────────────────────────────────────────────────────────
 
   private async plan(): Promise<Plan> {
@@ -194,7 +216,7 @@ export class Dispatcher {
     try {
       const result = await deps.deliver({
         sessionId, text: input.words, envelope, mode: delivery.mode, operator: this.options.operator, behind: this.options.behind?.(),
-        meta: { voice: { utteranceId: input.utterance.id, sttProvider: this.options.sttProvider, audioMs: input.utterance.audioMs } },
+        meta: this.metaOf(input.utterance),
       });
       this.trace.info("dispatch_delivered", { utterance: input.utterance.id, message: result.messageId, deliver_ms: deps.clock.now() - deliveredAt });
     } catch (error) {
@@ -221,8 +243,11 @@ export class Dispatcher {
   /** The mode, notes and spoken extras for the decision; a soft interrupt happens here. */
   private async prepare(plan: Plan, cutOff: string | null): Promise<Delivery> {
     const notes = cutOff === null ? [] : [interruptedNote(cutOff)];
-    if (plan.decision.kind === "soft_then_turn") return this.soft(plan, notes);
-    return deliveryFor(plan.decision.kind, notes);
+    const delivery = plan.decision.kind === "soft_then_turn" ? await this.soft(plan, notes) : deliveryFor(plan.decision.kind, notes);
+    // Words said earlier still wait for a turn of their own: these wait behind them, and the running turn's answer is
+    // to neither.
+    if (delivery.mode !== "steer" || !this.options.deps.speechWaiting?.(this.options.sessionId)) return delivery;
+    return { ...delivery, mode: "queue", suppress: true };
   }
 
   /**

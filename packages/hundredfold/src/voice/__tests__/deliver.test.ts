@@ -229,6 +229,89 @@ describe("a running turn is cut only when nothing long runs in it", () => {
   });
 });
 
+describe("a later spoken message never overtakes an earlier one into the running turn", () => {
+  /** A turn holds the session's lane, as a real queue does, until it is released. */
+  async function busyLane(canSteerNow: () => boolean) {
+    const { SessionQueue } = await import("../../sessions/queue.js");
+    const queue = new SessionQueue();
+    engine = stubEngine({ steerable: true });
+    engine.canSteer = canSteerNow;
+    const session = newSession("running");
+    engine.turnRunning = true;
+    let release!: () => void;
+    const turn = queue.enqueue(session.sessionKey || session.sourceRef, () => new Promise<void>((resolve) => { release = resolve; }));
+    const busy = { ...context, sessionManager: { ...context.sessionManager, getQueue: () => queue } } as typeof context;
+    const say = (text: string) => deliver.deliverVoiceMessage(busy, { sessionId: session.id, text, envelope: "", meta, mode: "steer", operator: true });
+    const finish = async () => { engine.turnRunning = false; release(); await turn; };
+    return { session, say, finish };
+  }
+
+  it("waits behind one that is queued because the turn could not take it then", async () => {
+    let ready = false;
+    const { say, finish } = await busyLane(() => ready);
+    await say("first");
+    ready = true;
+    await say("second");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(engine.steered).toEqual([]);
+
+    await finish();
+    await engineRan(2);
+    expect(engine.runs.map((run) => run.prompt)).toEqual(["first", "second"]);
+  });
+
+  it("waits behind one the running turn handed back", async () => {
+    const { say, finish } = await busyLane(() => true);
+    const taken: string[] = [];
+    engine.steer = async (_id: string, prompt: string) => {
+      if (prompt === "first") return "withdrawn";
+      taken.push(prompt);
+      return "steered";
+    };
+    await say("first");
+    await new Promise((r) => setTimeout(r, 50));
+    await say("second");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(taken).toEqual([]);
+
+    await finish();
+    await engineRan(2);
+    expect(engine.runs.map((run) => run.prompt)).toEqual(["first", "second"]);
+  });
+
+  it("still joins the turn behind one the turn is taking in", async () => {
+    const { say, finish } = await busyLane(() => true);
+    await say("first");
+    await say("second");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(engine.steered).toEqual(["first", "second"]);
+    await finish();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(engine.runs).toEqual([]);
+  });
+
+  it("is not held back by a typed message waiting its turn", async () => {
+    const { session, say, finish } = await busyLane(() => true);
+    queueItems.enqueueQueueItem(session.id, session.sessionKey || session.sourceRef, "typed");
+    await say("spoken");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(engine.steered).toEqual(["spoken"]);
+    await finish();
+  });
+});
+
+describe("a message accepted for after a restart", () => {
+  it("is stored with its queue row, and no turn starts for it", async () => {
+    const session = newSession();
+    registry.updateSession(session.id, { status: "interrupted" });
+    await deliver.deliverVoiceMessage(context, { sessionId: session.id, text: "keep this", envelope: "", meta, mode: "queue", operator: true, afterRestart: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(engine.runs).toEqual([]);
+    expect(registry.getSession(session.id)?.status).toBe("interrupted");
+    expect(queueItems.listPendingQueueItemIdsForSession(session.id)).toHaveLength(1);
+  });
+});
+
 describe("a send-now folds parked messages without dropping the voice envelope", () => {
   it("the merged row keeps the first spoken row's envelope, and no envelope appears from nowhere", () => {
     const session = newSession();
