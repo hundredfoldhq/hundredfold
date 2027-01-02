@@ -11,7 +11,7 @@ vi.mock("@/lib/search-api", async (importOriginal) => {
 })
 
 import { noteGone } from "@/lib/kept-answer"
-import { useGlobalSearch } from "../use-global-search"
+import { GLOBAL_SEARCH_KEY, useGlobalSearch } from "../use-global-search"
 import { searchResponse } from "./fixtures"
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -95,5 +95,17 @@ describe("useGlobalSearch", () => {
     rerender({ q: "heron" })
     await settle()
     expect(ids()).toBeUndefined()
+  })
+
+  it("caches no answer once another is asked for", async () => {
+    const client = new QueryClient()
+    const own = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const hook = renderHook(({ q }: { q: string }) => useGlobalSearch({ query: q, literal: false }), { initialProps: { q: "marzipan" }, wrapper: own })
+    const cached = () => client.getQueryCache().findAll({ queryKey: GLOBAL_SEARCH_KEY }).map((query) => query.queryKey[1])
+    await waitFor(() => expect(hook.result.current.data).toBeDefined())
+
+    hook.rerender({ q: "zebra" })
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    await waitFor(() => expect(cached()).toEqual(["zebra"]))
   })
 })
