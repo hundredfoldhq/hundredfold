@@ -4554,8 +4554,16 @@ const AUTHORIZATION_SCHEME = /^(?:bearer|basic|token|digest|api-?key|key|bot|jwt
 /** The response or signature of a scheme that gives its credential as one of several parameters, on the header's line. */
 const SIGNED_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:[ \t]{0,8}\\{0,16}:[ \t]{0,8}|=)(?:Digest|AWS4-HMAC-SHA256)[ \t](?:(?!\\[nr])[^\r\n]){0,600}?\b(?:response|signature)=\\{0,7}"?([0-9a-f]{16,})/gi;
 
-/** A word of a header's value, as `[from, to)`. */
-function authorizationWord(text: string, at: number): { word: string; from: number; to: number } | undefined {
+const SCHEME_WORD = /^[a-z][\w.-]{0,40}$/i;
+
+/** A word of a header's value: where it starts, and where what was read of it ends. */
+interface AuthorizationWord {
+  word: string;
+  from: number;
+  to: number;
+}
+
+function authorizationWord(text: string, at: number): AuthorizationWord | undefined {
   AUTHORIZATION_WORD.lastIndex = at;
   const found = AUTHORIZATION_WORD.exec(text);
   if (!found) return undefined;
@@ -4571,10 +4579,25 @@ function authorizationWord(text: string, at: number): { word: string; from: numb
  * Whether a word reads as a credential, where prose and code name the header too: long enough, with letters and digits,
  * and no date, address or call.
  */
-function looksLikeCredential(text: string, { word, to }: { word: string; to: number }, shortest: number): boolean {
+function looksLikeCredential(text: string, { word, to }: AuthorizationWord, shortest: number): boolean {
   if (word.length < shortest || !/\d/.test(word) || !/[a-z]/i.test(word)) return false;
   if (/^\d{4}-\d\d-\d\d/.test(word) || word.includes("://")) return false;
   return !/^[({[]/.test(text.charAt(to)) || text.startsWith(REDACTED_MARK, to);
+}
+
+/** The word after `first`, on the same line. */
+function wordAfter(text: string, { to }: AuthorizationWord): AuthorizationWord | undefined {
+  AUTHORIZATION_GAP.lastIndex = to;
+  return AUTHORIZATION_GAP.test(text) ? authorizationWord(text, AUTHORIZATION_GAP.lastIndex) : undefined;
+}
+
+/** What a header's first word and the next give away: the next after a scheme, and the first where it is no scheme. */
+function credentialWords(text: string, first: AuthorizationWord): AuthorizationWord[] {
+  const known = AUTHORIZATION_SCHEME.test(first.word);
+  const second = known || SCHEME_WORD.test(first.word) ? wordAfter(text, first) : undefined;
+  const found = second && looksLikeCredential(text, second, known ? 8 : 12) ? [second] : [];
+  if (!known && looksLikeCredential(text, first, 12)) found.push(first);
+  return found;
 }
 
 /**
@@ -4591,13 +4614,7 @@ function otherAuthorizationSpans(text: string): Span[] {
     const first = authorizationWord(text, m.index + m[0].length);
     if (!first) continue;
     read = first.to;
-    const known = AUTHORIZATION_SCHEME.test(first.word);
-    AUTHORIZATION_GAP.lastIndex = first.to;
-    const second = AUTHORIZATION_GAP.test(text) ? authorizationWord(text, AUTHORIZATION_GAP.lastIndex) : undefined;
-    if (second && (known || /^[a-z][\w.-]{0,40}$/i.test(first.word)) && looksLikeCredential(text, second, known ? 8 : 12)) {
-      spans.push([second.from, second.from + second.word.length]);
-    }
-    if (!known && looksLikeCredential(text, first, 12)) spans.push([first.from, first.from + first.word.length]);
+    append(spans, credentialWords(text, first).map(({ word, from }): Span => [from, from + word.length]));
   }
   for (const m of text.matchAll(SIGNED_AUTHORIZATION)) {
     const to = m.index + m[0].length;
