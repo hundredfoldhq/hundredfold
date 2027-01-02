@@ -1449,7 +1449,7 @@ export async function startGateway(
   const restartNotices = acknowledgeRestartRequesters(restartRecordGateway);
   if (restartNotices > 0) logger.info(`Persisted gateway restart notice in ${restartNotices} requesting session(s)`);
 
-  // Replay any pending web queue items (e.g. gateway restart mid-run) only after
+  // Replay any pending queue items (e.g. gateway restart mid-run) only after
   // the hundredfold MCP attach gate is armed. Recovered Codex first turns need the same
   // resolved builtin-hundredfold server as normal web/connector turns so their rollout
   // is written under the per-session CODEX_HOME that later resumes will use.

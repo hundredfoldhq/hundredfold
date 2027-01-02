@@ -63,7 +63,7 @@ describe('gateway boot ordering', () => {
     expect(serverSource.indexOf('clearAllPartialMessages()', sweep + 1)).toBe(-1);
   });
 
-  it('arms the hundredfold MCP attach gate before replaying pending web queue items', () => {
+  it('arms the hundredfold MCP attach gate before replaying pending queue items', () => {
     const listen = callIndex('server.listen(port, host)');
     const arm = callIndex('await armHundredfoldAttachGate(currentConfig.mcp');
     const replay = serverSource.indexOf('resumePendingWebQueueItems(apiContext)', arm);
