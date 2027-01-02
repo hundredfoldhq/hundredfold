@@ -366,7 +366,7 @@ export function restartResumeMessage(gatewayVersion: string, reason: RestartResu
 /** The wake-up as this session gets it. */
 function resumeMessageFor(session: Session, gatewayVersion: string, reason?: RestartResumeReason): string {
   const message = restartResumeMessage(gatewayVersion, reason);
-  return owesCronAnswer(session.id) && session.transportMeta?.deliveryChannel ? `${message}\n\n${CRON_ANSWER_NOTE}` : message;
+  return owesCronAnswer(session.id) ? `${message}\n\n${CRON_ANSWER_NOTE}` : message;
 }
 
 /** The attempt token an interrupted-turn nudge is keyed on, minted on the attempt if it has none. */

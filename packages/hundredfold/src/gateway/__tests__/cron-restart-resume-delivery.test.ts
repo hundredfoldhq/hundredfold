@@ -39,6 +39,8 @@ const registry = await import("../../sessions/registry.js");
 const { SessionManager } = await import("../../sessions/manager.js");
 const restart = await import("../../sessions/restart-resume.js");
 const { CRON_ANSWER_NOTE, recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
+const { createWorkItem } = await import("../../work-items/store.js");
+const { recordNewDelegateSession } = await import("../../work-items/employee-session-delegation.js");
 const { ensureSessionCapability } = await import("../../mcp/identity.js");
 const { __resetCallbackRetrySweepForTest, deliverClaimedSessionDelivery, recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
 const { runCronJob } = await import("../../cron/runner.js");
@@ -157,17 +159,16 @@ async function reply(session: Session, text: string): Promise<void> {
 }
 
 /** A gateway-held message for the job's chat, as a sub-task's report or a Todo reply reaches it. */
-async function deliver(session: Session, deliveryKind: string): Promise<void> {
+async function deliver(session: Session, deliveryKind: string, payload: { reachRunningTurn?: true } = {}): Promise<void> {
   const { delivery } = registry.claimSessionDelivery({
     targetSessionId: session.id, sourceKind: "session", sourceId: `source-${deliveryKind}`, sourceAttempt: "attempt-1",
-    sourceOutcome: "idle", sourceVersion: 1, deliveryKind, payload: { message: deliveryKind, displayMessage: deliveryKind },
+    sourceOutcome: "idle", sourceVersion: 1, deliveryKind, payload: { message: deliveryKind, displayMessage: deliveryKind, ...payload },
   });
   await deliverClaimedSessionDelivery(delivery.id);
 }
 
 /** A sub-task of the run tells the job's chat its result itself, with `send_to_session`. */
-async function sendFromSubTask(session: Session, text: string): Promise<void> {
-  const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:sub-task", parentSessionId: session.id });
+async function sendFromSubTask(session: Session, text: string, child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:sub-task", parentSessionId: session.id })): Promise<void> {
   const res = await loopback(`http://gateway.invalid/api/sessions/${session.id}/message`, {
     method: "POST", body: JSON.stringify({ message: text }),
     headers: {
@@ -176,6 +177,30 @@ async function sendFromSubTask(session: Session, text: string): Promise<void> {
     },
   });
   expect(res.status).toBe(200);
+}
+
+/** A session an earlier run of the job started, and this run delegated to again: it reports here, though its own parent is the earlier chat. */
+function redelegated(session: Session): Session {
+  const earlier = registry.createSession({ engine: "claude", source: "cron", sourceRef: "cron:nightly:earlier" });
+  const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:reused", parentSessionId: earlier.id, employee: "worker" });
+  const todo = createWorkItem({ title: "Reused" });
+  db.initDb().prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(todo.id, child.id);
+  recordNewDelegateSession(todo.id, "worker", child.id, session.id);
+  return registry.getSession(child.id)!;
+}
+
+/** The sub-task has a completion of its own to read, and its completion waits in the chat's queue until it has. */
+async function heldCompletion(session: Session): Promise<void> {
+  const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:sub-task", sessionKey: "web:sub-task", parentSessionId: session.id });
+  registry.updateSession(child.id, { attemptToken: "sub-task-attempt", attemptOutcome: "succeeded", status: "idle" });
+  const before = prompts.length;
+  await deliver(child, "parent-completion");
+  await ran(before + 1);
+  const { delivery } = registry.claimSessionDelivery({
+    targetSessionId: session.id, sourceKind: "session", sourceId: child.id, sourceAttempt: "sub-task-attempt",
+    sourceOutcome: "succeeded", sourceVersion: 1, deliveryKind: "parent-completion", payload: { message: "sub-task done", displayMessage: "sub-task done" },
+  });
+  await deliverClaimedSessionDelivery(delivery.id);
 }
 
 /** A sub-task of the run whose reply was held back while it waited on work of its own: the next boot relays it. */
@@ -360,13 +385,16 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     await sendFromSubTask(session, "sub-task result");
     await ran(6);
     await idle(session);
-    expect(sent).toEqual([]);
-    wake();
+    await sendFromSubTask(session, "another result", redelegated(session));
     await ran(7);
     await idle(session);
+    expect(sent).toEqual([]);
+    wake();
+    await ran(8);
+    await idle(session);
     // A notice's turn may have said it all already, in the chat.
-    expect(prompts[6]).toContain(CRON_ANSWER_NOTE);
-    expect(sent).toEqual([{ channel: "ops-room", text: "answer 7" }]);
+    expect(prompts[7]).toContain(CRON_ANSWER_NOTE);
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 8" }]);
   });
 
   it("is posted by the wake when a notice ahead of it fails", async () => {
@@ -426,6 +454,65 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
 });
 
 describe("what a restart does not post to the job's channel", () => {
+  it("anything for a job without a delivery, whose chat a queued notice brings back without a wake", async () => {
+    next = ["hang"];
+    const { session } = await fire(null);
+    await deliver(session, "heartbeat");
+    await restartGateway("kill");
+    await ran(2);
+    await idle(session);
+    await settle();
+    expect(prompts).toHaveLength(2);
+    expect(sent).toEqual([]);
+  });
+
+  it("the wake's answer once an operator's Todo mention was handed to a notice's turn", async () => {
+    const steering = { steer: async () => "steered", canSteer: () => true, isTurnRunning: () => true, isAlive: () => true, kill: () => {}, killAll: () => {} };
+    Object.assign(engine, steering);
+    try {
+      next = ["hang", "answer", "slow"];
+      const { session } = await fire();
+      requester();
+      const wake = holdStaggeredWakes();
+      await restartGateway();
+      await ran(2);
+      await deliver(session, "heartbeat");
+      await ran(3);
+      await deliver(session, "todo-mention", { reachRunningTurn: true });
+      finishSlow();
+      await idle(session);
+      wake();
+      await ran(4);
+      await idle(session);
+      // Read by the running turn, not run as a turn of its own.
+      expect(prompts[3]).toContain("[Gateway] Restart complete");
+      expect(sent).toEqual([]);
+    } finally {
+      for (const key of Object.keys(steering)) delete (engine as unknown as Record<string, unknown>)[key];
+    }
+  });
+
+  it("a run given up by one restart, when a later one finds a report held in its chat", async () => {
+    next = ["hang"];
+    const { session } = await fire();
+    requester();
+    holdStaggeredWakes();
+    await restartGateway("kill");
+    await ran(2);
+    vi.restoreAllMocks();
+    // The wake never fired, and this boot has no mark left to plan one from.
+    await restartGateway("kill");
+    next = ["hang", "hang"];
+    await heldCompletion(session);
+    await restartGateway("kill");
+    await ran(4);
+    await restartGateway("kill");
+    await vi.waitFor(() => expect(prompts.some((prompt) => prompt.includes("sub-task done"))).toBe(true));
+    await idle(session);
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
   it("a later message in the job's chat", async () => {
     next = ["hang"];
     const { session } = await fire();
@@ -533,11 +620,23 @@ describe("what a restart does not post to the job's channel", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
     await restartGateway("kill");
     await settle();
-    db.initDb().exec("UPDATE callback_deliveries SET status = 'dead_letter', dead_lettered_at = '2030-01-01T00:00:00.000Z'");
+    // One failed attempt so far: skip the waits between the others.
+    const { id } = db.initDb().prepare("SELECT id FROM callback_deliveries").get() as { id: string };
+    while (registry.getSessionDelivery(id)?.status === "pending") {
+      db.initDb().prepare("UPDATE callback_deliveries SET next_attempt_at = last_attempt_at WHERE id = ?").run(id);
+      await deliverClaimedSessionDelivery(id);
+    }
+    expect(registry.getSessionDelivery(id)?.status).toBe("dead_letter");
     vi.stubGlobal("fetch", vi.fn(loopback));
+    next = ["hang"];
     await deliver(session, "heartbeat");
     await ran(2);
+    // Nor does a later restart that cuts off that notice wake the chat to answer.
+    await restartGateway("kill");
+    await ran(3);
     await idle(session);
+    await settle();
+    expect(prompts).toHaveLength(3);
     expect(sent).toEqual([]);
   });
 
@@ -559,16 +658,8 @@ describe("what a restart does not post to the job's channel", () => {
   it("an answer for a delivered run whose chat was killed with a report held in its queue", async () => {
     const { session, done } = await fire();
     await done;
-    const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:sub-task", sessionKey: "web:sub-task", parentSessionId: session.id });
-    registry.updateSession(child.id, { attemptToken: "sub-task-attempt", attemptOutcome: "succeeded", status: "idle" });
     next = ["hang", "hang"];
-    await deliver(child, "parent-completion");
-    await ran(2);
-    const { delivery } = registry.claimSessionDelivery({
-      targetSessionId: session.id, sourceKind: "session", sourceId: child.id, sourceAttempt: "sub-task-attempt",
-      sourceOutcome: "succeeded", sourceVersion: 1, deliveryKind: "parent-completion", payload: { message: "sub-task done", displayMessage: "sub-task done" },
-    });
-    await deliverClaimedSessionDelivery(delivery.id);
+    await heldCompletion(session);
     await restartGateway("kill");
     await ran(3);
     expect(registry.getSession(session.id)?.status).toBe("running");

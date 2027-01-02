@@ -28,6 +28,8 @@ import type { SessionDeliveryPayload } from "../shared/types.js";
 import { releaseChildWatchIfSettled } from "../heartbeats/child-watch.js";
 import { isHeartbeatTurn, isNoChangeReply } from "../heartbeats/turn-origin.js";
 import { isSettledSessionReplyToChildReport } from "./settled-session-reply.js";
+import { endCronAnswer } from "./cron-fire.js";
+import { RESTART_RESUME_DELIVERY_KIND } from "./restart-resume-window.js";
 import { isSpentDispatcher } from "../gateway/work-item-authority.js";
 
 export const CALLBACK_DELIVERY_RETRY_DELAYS_MS = [1_000, 5_000, 30_000] as const;
@@ -650,6 +652,8 @@ export async function deliverClaimedSessionDelivery(deliveryId: string): Promise
       logger.warn(`[callbacks] Delivery ${attempt.id} failed; retry ${attempt.attemptCount + 1} scheduled: ${diagnostic}`);
       return "scheduled";
     }
+    // No later wake answers for the job either.
+    if (attempt.deliveryKind === RESTART_RESUME_DELIVERY_KIND) endCronAnswer(attempt.targetSessionId);
     logger.error(`[callbacks] Delivery ${attempt.id} exhausted after ${attempt.attemptCount} attempts: ${diagnostic}`);
     return "scheduled";
   }

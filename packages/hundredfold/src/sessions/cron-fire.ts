@@ -2,6 +2,7 @@ import { getSession, getSessionDeliveryByQueueItemId, RESTART_ACK_META_KEY, REST
 import { RESTART_RESUME_DELIVERY_KIND } from "./restart-resume-window.js";
 import { getQueueItem } from "./queue-item-registry.js";
 import { parseMetaColumn } from "./message-row.js";
+import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import { initDb } from "../shared/db.js";
 import type { JsonObject, Session } from "../shared/types.js";
 
@@ -9,8 +10,8 @@ import type { JsonObject, Session } from "../shared/types.js";
  * A scheduled job's run that a gateway restart cuts off, and the wake that finishes it.
  *
  * Only the run's answer goes where the job delivers; anything else said in the job's chat stays there. The turn carrying
- * the run stamps its attempt, and its receipt takes the stamp off again. A restart records a stamped attempt it cut off.
- * While that is the chat's latest attempt the job is owed an answer, and only the restart's resume wake gives it.
+ * the run stamps its attempt, and its receipt takes the stamp off again. A restart turns the stamp of an attempt it cut
+ * off into a debt: while that is the chat's latest attempt the job is owed an answer, and only the resume wake gives it.
  *
  * Every turn mints a new attempt, so a turn on someone else's words ends the debt by itself. A turn on a notice of the
  * gateway's own takes it over unpaid: what it answers may be no more than an acknowledgement.
@@ -43,8 +44,9 @@ export const CRON_ANSWER_NOTE =
   "This chat is a scheduled job's run, and your reply to this message is what gets posted to the job's delivery channel. " +
   "Make it the complete answer, even if you already gave it in this chat.";
 
-/** Record that the session's current attempt is carrying the job's run. */
+/** Record that the session's current attempt is carrying the run of a job that delivers somewhere. Any other chat owes nobody. */
 export function markCronFireAttempt(session: Session): Session {
+  if (!session.transportMeta?.deliveryConnector || !session.transportMeta.deliveryChannel) return session;
   const transportMeta = { ...(session.transportMeta as JsonObject | null), [ATTEMPT_META_KEY]: session.attemptToken ?? null };
   return updateSession(session.id, { transportMeta }) ?? session;
 }
@@ -64,7 +66,7 @@ export function withoutCronFireAttempt(current: Session, fields: UpdateSessionFi
  */
 export function recordCutOffCronFires(): void {
   initDb().prepare(
-    `UPDATE sessions SET transport_meta = json_set(transport_meta, '$.${CUT_OFF_META_KEY}', attempt_token)
+    `UPDATE sessions SET transport_meta = json_remove(json_set(transport_meta, '$.${CUT_OFF_META_KEY}', attempt_token), '$.${ATTEMPT_META_KEY}')
       WHERE source = 'cron' AND attempt_outcome = 'interrupted'
         AND json_extract(transport_meta, '$.${ATTEMPT_META_KEY}') = attempt_token
         AND (json_type(transport_meta, '$.${RESTART_RESUME_META_KEY}') = 'text' OR json_type(transport_meta, '$.${RESTART_ACK_META_KEY}') = 'text')`,
@@ -77,14 +79,26 @@ export function owesCronAnswer(sessionId: string): boolean {
   return Boolean(session?.attemptToken) && session?.transportMeta?.[CUT_OFF_META_KEY] === session?.attemptToken;
 }
 
-/** Whether a queue row holds a notice of the gateway's own, or what a sub-task of the chat sent it: the run's own work coming back. */
+/** The job is not owed an answer any more. */
+export function endCronAnswer(sessionId: string): void {
+  initDb().prepare(`UPDATE sessions SET transport_meta = json_remove(transport_meta, '$.${CUT_OFF_META_KEY}') WHERE id = ? AND json_type(transport_meta, '$.${CUT_OFF_META_KEY}') IS NOT NULL`).run(sessionId);
+}
+
+/** A queued message is handed to the turn running ahead of it: someone else's words end the debt there, as they do in a turn of their own. */
+export function endCronAnswerForSteered(queueItemId: string): void {
+  const sessionId = getQueueItem(queueItemId)?.sessionId;
+  if (sessionId && owesCronAnswer(sessionId) && !isNotice(sessionId, queueItemId)) endCronAnswer(sessionId);
+}
+
+/** Whether a queue row holds a notice of the gateway's own, or what a sub-task that reports to the chat sent it: the run's own work coming back. */
 function isNotice(sessionId: string, queueItemId: string): boolean {
   const kind = getSessionDeliveryByQueueItemId(queueItemId)?.deliveryKind;
   if (kind !== undefined) return NOTICE_KINDS.has(kind);
   const messageId = getQueueItem(queueItemId)?.messageId;
   const row = messageId ? initDb().prepare("SELECT meta FROM messages WHERE id = ?").get(messageId) as { meta: unknown } | undefined : undefined;
   const meta = parseMetaColumn(row?.meta);
-  return meta?.kind === "agent-relay" && typeof meta.fromSessionId === "string" && getSession(meta.fromSessionId)?.parentSessionId === sessionId;
+  const sender = meta?.kind === "agent-relay" && typeof meta.fromSessionId === "string" ? getSession(meta.fromSessionId) : undefined;
+  return sender !== undefined && reportingParentSessionId(sender) === sessionId;
 }
 
 /** What the turn about to start is to an answer the chat owes: the wake that gives it, or a notice that leaves it owed. Ask before its attempt begins. */
@@ -114,8 +128,7 @@ export function dropUnplannedCronAnswers(planned: ReadonlySet<string>): void {
     `SELECT 1 FROM callback_deliveries d LEFT JOIN queue_items q ON q.id = d.queue_item_id
       WHERE d.target_session_id = ? AND d.delivery_kind = ? AND (d.status = 'pending' OR q.status = 'pending') LIMIT 1`,
   );
-  const drop = database.prepare(`UPDATE sessions SET transport_meta = json_remove(transport_meta, '$.${CUT_OFF_META_KEY}') WHERE id = ?`);
   for (const id of recorded.all() as string[]) {
-    if (!planned.has(id) && !wakeWaiting.get(id, RESTART_RESUME_DELIVERY_KIND)) drop.run(id);
+    if (!planned.has(id) && !wakeWaiting.get(id, RESTART_RESUME_DELIVERY_KIND)) endCronAnswer(id);
   }
 }
