@@ -272,6 +272,8 @@ test('it is moved by its bar or its middle and resized by its corners, never too
   await expect.poll(() => xywh(gateway, id).slice(2)).toEqual([240, 160])
   await expect(block.locator('[data-note-app-bar]')).toContainText('Seed box')
   const small = await box(block)
+  // The history takes two changes as one where there is no time between them.
+  await page.waitForTimeout(700)
   await drag(page, { x: small.x + small.width, y: small.y + small.height }, { x: 80, y: 20 })
   await expect.poll(() => xywh(gateway, id)[2]!).toBeCloseTo(240 + 80 / zoom, 0)
   // Each way by itself.
@@ -284,7 +286,7 @@ test('it is moved by its bar or its middle and resized by its corners, never too
   await context.close()
 })
 
-test('its menu gives it a size and takes it away, each one step to undo, and the arrow keys move it', async ({ browser }) => {
+test('its menu gives it a size and takes it away, and the arrow keys move it, each one step to undo', async ({ browser }) => {
   const { context, page, gateway, ids, block, field } = await canvas(browser, { apps: [{ id: 'seed-box', hasPanel: true }], source: BOTH })
   const more = block.getByRole('button', { name: 'More for Seed box' })
   await more.click()
@@ -302,6 +304,8 @@ test('its menu gives it a size and takes it away, each one step to undo, and the
   }
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x + 1, y, ...size])
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x, y, ...size])
   await more.click()
   await page.getByRole('menuitem', { name: 'Remove from the note' }).click()
   await expect.poll(() => appsOnCanvas(gateway)).toEqual([])
