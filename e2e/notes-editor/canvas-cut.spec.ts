@@ -84,7 +84,8 @@ async function rubOut(page: Page, ids: string[] | 'all') {
   // Across the middle of each thing it is meant to take.
   const over = await page.evaluate((chosen) => {
     const { gfx } = document.querySelector('affine-edgeless-root') as Root
-    const things = gfx.gfxElements.filter((one: any) => chosen === 'all' || chosen.includes(one.id))
+    // In the order asked for, which is the order the stroke comes to them.
+    const things = chosen === 'all' ? gfx.gfxElements : chosen.map((id) => gfx.gfxElements.find((one: any) => one.id === id))
     const left = document.querySelector('.affine-edgeless-viewport')!.getBoundingClientRect()
     return things.map((one: any) => {
       const [x, y, w, h] = JSON.parse(one.xywh)
@@ -218,3 +219,21 @@ test('an arrow out of a frame stays with the card, and a copy’s arrow is joine
   await page.waitForTimeout(500)
   expect(await joins(page)).toEqual([['both', 'shape'], ['edgeless', 'shape']])
 })
+
+for (const first of ['card', 'arrow'] as const) {
+  test(`one eraser stroke, the ${first} first, across the card and its arrow takes the arrow and leaves the card whole`, async ({ page }) => {
+    await page.goto('/dev/notes-editor.html?empty=1&mode=canvas')
+    await expect(page.locator('affine-edgeless-note')).toBeVisible()
+    const made = await build(page, 'joined')
+    await page.evaluate(() => (document.querySelector('affine-edgeless-root') as Root).gfx.fitToScreen({ smooth: false, padding: [80, 80, 80, 80] }))
+    await settled(page)
+    const before = await stored(page)
+    const arrow = await page.evaluate(() => (document.querySelector('editor-host') as Editor).std.store.getModelsByFlavour('affine:surface')[0].elementModels.find((one: any) => one.type === 'connector').id as string)
+    await rubOut(page, first === 'card' ? [made.card, arrow] : [arrow, made.card])
+    await page.waitForTimeout(500)
+    expect(await counted(page)).toEqual(['affine:note', 'shape'])
+    expect(await page.locator('affine-edgeless-note').evaluate((card) => getComputedStyle(card).opacity)).toBe('1')
+    await sound(page, 'after the stroke')
+    await undone(page, before, 'the stroke')
+  })
+}
