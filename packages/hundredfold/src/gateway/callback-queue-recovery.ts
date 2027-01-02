@@ -7,10 +7,12 @@ import {
   type QueueItem, coalescePendingParentCompletionQueueItems, listAllPendingQueueItems, getSession,
   cancelQueueItem, listReleasableParentCompletionQueuesForSource,
   getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession, listPendingQueueItemIdsForSession,
+  markRunningQueueItemsCompletedForSession,
 } from "../sessions/registry.js";
 import { runtimeSessionSource } from "../sessions/context.js";
 import { SESSION_RESET_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
+import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
@@ -96,22 +98,32 @@ function isWebOrApp(session: Session): boolean {
   return session.source === "app" || runtimeSessionSource(session.source) === "web";
 }
 
+/** `/new` moves a chat it keeps to an `archived:` lane. What waited before it still names the old lane; what was written
+ *  after it does not. A reset from the web keeps the lane, and its mark goes with the next message. */
+function discardedByReset(item: QueueItem, session: Session): boolean {
+  if (session.lastError === SESSION_RESET_INTERRUPTION_REASON) return true;
+  return session.sessionKey?.startsWith("archived:") === true && item.sessionKey !== session.sessionKey;
+}
+
 /** Why a row of a scheduled job's or a connector's chat is too late to run, else null. Its answer may be posted to a
- *  channel, so what a reset discarded, or what has waited more than a day, stays unrun. An accepted callback and a
- *  sign-in restart are the gateway's own record, and run however long they waited. */
+ *  channel, so what a reset discarded, or what has waited more than a day, stays unrun. So does the brief of a turn the
+ *  gateway drives for itself, which is the row nobody wrote a message for: the restart closed that run, and the next
+ *  one starts afresh. An accepted callback and a sign-in restart are the gateway's own record, and run however long
+ *  they waited. */
 function tooLateToRun(item: QueueItem, session: Session, isCallback: boolean, restarted: LoginStop | undefined): string | null {
   if (isWebOrApp(session) || isCallback || restarted !== undefined) return null;
-  // `/new` moves a chat it keeps to an `archived:` lane. What waited before it still names the old lane; what was written after it does not.
-  const leftByNew = session.sessionKey?.startsWith("archived:") && item.sessionKey !== session.sessionKey;
-  if (leftByNew || session.lastError === SESSION_RESET_INTERRUPTION_REASON) return "its chat was reset";
+  if (isConfinedTurn(session) && !item.messageId) return "the restart closed its run";
+  if (discardedByReset(item, session)) return "its chat was reset";
   return Date.now() - Date.parse(item.createdAt) > LATE_REPLAY_LIMIT_MS ? "it waited more than a day" : null;
 }
 
-/** A reset drops what waits in the live queue. In a scheduled job's or a connector's chat the rows are cancelled with
- *  it, so that no later restart runs them. The messages stay in the transcript. */
-export function cancelQueuedRowsOnReset(session: Session): void {
+/** A reset ends the running turn and drops what waits in the live queue. In a scheduled job's or a connector's chat
+ *  their rows are closed with them, so that no later restart runs them: the running one too, which a gateway killed
+ *  before the ended run returns would put back to waiting. The messages stay in the transcript. */
+export function closeQueueRowsOnReset(session: Session): void {
   if (isWebOrApp(session)) return;
   for (const itemId of listPendingQueueItemIdsForSession(session.id)) cancelQueueItem(itemId);
+  markRunningQueueItemsCompletedForSession(session.id);
 }
 
 /** Every queue row is a turn the gateway accepted to run itself, whatever the chat's source: a scheduled job's and a

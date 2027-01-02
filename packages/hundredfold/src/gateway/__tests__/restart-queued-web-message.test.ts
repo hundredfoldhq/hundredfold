@@ -44,6 +44,8 @@ const { recoverSessionDeliveryStateOnStartup } = await import("../../sessions/ca
 const { runCronJob } = await import("../../cron/runner.js");
 const { createWorkItem } = await import("../../work-items/store.js");
 const { handleApiRequest } = await import("../api.js");
+const { spawnSession } = await import("../spawn-session.js");
+const { spawnInput } = await import("../../calendar/runs/session.js");
 const { resumePendingWebQueueItems } = await import("../callback-queue-recovery.js");
 db.initDb();
 
@@ -225,6 +227,9 @@ const abandoned = {
   "was dropped by /new on a chat linked to a Todo": startNewOnLinkedChat,
 };
 
+/** Long enough for a replay or a wake to have reached the engine. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
 describe("a queued message in a connector's chat that is too late to run", () => {
   it.each(Object.entries(abandoned))("is not run at boot when it %s", async (_why, abandon) => {
     const session = await chats.connector();
@@ -232,8 +237,7 @@ describe("a queued message in a connector's chat that is too late to run", () =>
     await abandon(session);
     await restartGateway("kill");
     await vi.waitFor(() => expect(openRows()).toEqual([]));
-    // Long enough for a replay or a wake to have reached the engine.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await settle();
     expect(prompts.filter((prompt) => prompt.includes("Deploy it."))).toEqual([]);
     expect(sent.filter((text) => text.includes("Deploy it."))).toEqual([]);
   });
@@ -256,5 +260,39 @@ describe.each(["stop", "kill"] as const)("web messages in a connector's chat tha
       .toEqual([...(how === "kill" ? ["answer to And the tests?"] : []), "answer to And the docs?"]);
     // A new conversation is handed the transcript, which names it: only a prompt that ends with it runs it.
     expect(prompts.filter((prompt) => prompt.endsWith("Deploy it."))).toEqual([]);
+  });
+});
+
+describe("a web turn running in a connector's chat when it is reset", () => {
+  it("is not run again when the gateway is killed before the ended run returns", async () => {
+    const session = await chats.connector();
+    for (const end of running.splice(0)) end();
+    await writeFromWeb(session, "Deploy it.");
+    await vi.waitFor(() => expect(running).toHaveLength(1));
+    await request(`http://gateway.invalid/api/sessions/${session.id}/reset`, { method: "POST", headers: { authorization: "Bearer test-token" }, body: "" });
+    // The next message takes the reset's mark off the chat.
+    await writeFromWeb(session, "And the tests?");
+
+    await restartGateway("kill");
+    await answered(session);
+    expect(prompts.filter((prompt) => prompt.endsWith("Deploy it."))).toHaveLength(1);
+    expect(prompts.filter((prompt) => prompt.endsWith("And the tests?"))).toHaveLength(1);
+    expect(sent.at(-1)).toBe("answer to And the tests?");
+  });
+});
+
+describe("a calendar run the gateway was killed in", () => {
+  it("is not run again, and a web message queued in its chat is", async () => {
+    const input = spawnInput({ runId: "run_1", owner: "@operator", trigger: "manual", rules: "" }, { engine: "claude", model: "opus" } as Parameters<typeof spawnInput>[1], () => {});
+    const run = await spawnSession(context, { ...input, prompt: "Plan the week." });
+    if (!run.ok) throw new Error(run.error);
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    await writeFromWeb(run.session, "Why so early?");
+
+    await restartGateway("kill");
+    await answered(run.session);
+    await settle();
+    expect(prompts.filter((prompt) => prompt.endsWith("Plan the week."))).toHaveLength(1);
+    expect(prompts.filter((prompt) => prompt.endsWith("Why so early?"))).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 export { resumePendingWebQueueItems } from "./callback-queue-recovery.js";
-import { cancelQueuedRowsOnReset } from "./callback-queue-recovery.js";
+import { closeQueueRowsOnReset } from "./callback-queue-recovery.js";
 import { isHeldEngine } from "../sessions/held/flags.js";
 import { retryFailedChecks } from "../sessions/held/version-gate.js";
 import { awaitHandover, handoverBegun, hookIsFromCurrentProcess, toolsServed } from "../sessions/held/handover.js";
@@ -2633,7 +2633,7 @@ export async function handleApiRequest(
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
       killSessionEngines(context, session, SESSION_RESET_INTERRUPTION_REASON);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
-      cancelQueuedRowsOnReset(session);
+      closeQueueRowsOnReset(session);
       // Read after the kill, which may have marked the row (an app's side session is settled by it).
       const meta = { ...(getSession(params.id)?.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
