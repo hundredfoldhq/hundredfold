@@ -84,6 +84,7 @@ export function start(port: MessagePort): void {
   registerHostNavigator((to) => link.send({ type: 'navigate', path: to }))
   registerHostNotificationSink((notice) => link.send({ type: 'notify', notice }))
   joinDashboard(link, page, () => keys)
+  const refocus = followFocus()
   let stored: ReturnType<typeof giveStorage> | undefined
 
   const handlers: { [Type in ToFrame['type']]: (message: Extract<ToFrame, { type: Type }>) => void } = {
@@ -98,7 +99,7 @@ export function start(port: MessagePort): void {
       void run(link, message)
     },
     path: (message) => setPath(message.path),
-    refocus: followFocus(),
+    refocus: ({ since }) => refocus(since),
     look: (message) => applyLook(message.look),
     state: (message) => publishHostState(message.state),
     storage: (message) => stored?.(message.change),
