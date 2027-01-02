@@ -253,7 +253,10 @@ interface Scenario {
 }
 
 const NOT_A_TODO = "writes a calendar row or a chat, never an event of a Todo";
+const A_NOTE = "writes a person's note (notes/human/__tests__/agent-held.test.ts), never an event of a Todo";
 const SCENARIOS: Record<string, Scenario> = {
+  "POST /api/notes": { why: A_NOTE },
+  "PUT /api/notes": { why: A_NOTE },
   "POST /api/work-items": {
     held: async (session) => {
       const top = await as(session, "POST", "/api/work-items", { title: "A Todo", department: "ops" });

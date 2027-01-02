@@ -48,10 +48,12 @@ export interface Marked {
 
 /** The chat an agent made the change from, for whoever may open it. */
 function Chat({ id }: { id: string }) {
-  const chat = useQuery({ queryKey: ["sessions", id, "name"], queryFn: () => api.getSession(id, { messages: false }), retry: false })
+  // A board member is only ever named a chat of their own, which has an address of its own in their app.
+  const member = useMember() !== null
+  const chat = useQuery({ queryKey: ["sessions", id, "name"], queryFn: () => api.getSession(id, { messages: false }), retry: false, enabled: !member })
   const title = (chat.data as { title?: string | null } | undefined)?.title
   return (
-    <Link to={sessionPath(id)} className="max-w-full truncate py-1.5 text-[var(--accent)] underline">
+    <Link to={member ? `/employees/${encodeURIComponent(id)}` : sessionPath(id)} className="max-w-full truncate py-1.5 text-[var(--accent)] underline">
       {title ? `From the chat “${title}”` : "From this chat"}
     </Link>
   )

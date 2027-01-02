@@ -59,6 +59,15 @@ import { snapLayout, splitRightLayout, type SnapId, type SplitRoom } from './lay
 import { closedTabs } from './closed-tabs'
 import { api, ApiError } from '@/lib/api'
 
+/** Where a layout is kept. */
+export type LayoutStore = Pick<Storage, 'getItem' | 'setItem'>
+
+/** The browser's own storage, which is where the chat page's layout is. */
+const BROWSER_STORE: LayoutStore = {
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem: (key, value) => window.localStorage.setItem(key, value),
+}
+
 /** The most panes this window shows (grid-layout.ts capForViewport), with the chat list's width taken out. */
 export function viewportCap(): number {
   if (typeof window === 'undefined') return 4
@@ -238,6 +247,7 @@ function useHydrateOnSessionList(
   sessions: Array<{ id?: unknown }> | undefined,
   refs: { loadedOnRef: { current: string | null }; hydratedRef: { current: boolean }; deadRef: { current: ReadonlySet<string> } },
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
+  store: LayoutStore,
 ) {
   const { loadedOnRef, hydratedRef, deadRef } = refs
   const knownChatsRef = useRef(new Map<string, 'exists' | 'gone'>())
@@ -247,8 +257,8 @@ function useHydrateOnSessionList(
     const listed = new Set(sessions.map((session) => String(session.id ?? '')).filter(Boolean))
     if (loadedOnRef.current) listed.add(loadedOnRef.current)
     const hydrate = (liveIds: ReadonlySet<string>) => {
-      deadRef.current = deletedWhileClosed(window.localStorage, liveIds)
-      let restored = hydrateSplitLayout(window.localStorage, liveIds, viewportCap())
+      deadRef.current = deletedWhileClosed(store, liveIds)
+      let restored = hydrateSplitLayout(store, liveIds, viewportCap())
       if (committedId && !deadRef.current.has(committedId)) {
         restored = groupsOf(restored).length === 0
           ? createPreviewLayout(committedId)
@@ -258,15 +268,15 @@ function useHydrateOnSessionList(
       setLayout(restored)
     }
     // Nothing off the list to look up: hydrate in this commit, as before.
-    if (offListChats(window.localStorage, listed).length === 0) {
+    if (offListChats(store, listed).length === 0) {
       hydrate(listed)
       return
     }
-    void withOffListChats(window.localStorage, listed, undefined, knownChatsRef.current).then((liveIds) => {
+    void withOffListChats(store, listed, undefined, knownChatsRef.current).then((liveIds) => {
       if (!cancelled && !hydratedRef.current) hydrate(liveIds)
     })
     return () => { cancelled = true }
-  }, [committedId, deadRef, hydratedRef, loadedOnRef, sessions, setLayout])
+  }, [committedId, deadRef, hydratedRef, loadedOnRef, sessions, setLayout, store])
 }
 
 /** Hydrates once the session list is known, then lets the URL drive the focused pane, exactly
@@ -277,6 +287,7 @@ function useLayoutSync(
   sessions: Array<{ id?: unknown }> | undefined,
   layout: SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
+  store: LayoutStore,
 ) {
   const hydratedRef = useRef(false)
   // The open-chats list (use-chat-tabs) restores before the session list loads and can put a chat
@@ -286,7 +297,7 @@ function useLayoutSync(
   // so an old one the operator reloaded on is missing from it without being deleted.
   const deadRef = useRef(NO_IDS)
   const loadedOnRef = useRef(committedId)
-  useHydrateOnSessionList(committedId, sessions, { loadedOnRef, hydratedRef, deadRef }, setLayout)
+  useHydrateOnSessionList(committedId, sessions, { loadedOnRef, hydratedRef, deadRef }, setLayout, store)
 
   const adoptRouteChat = useFollowCommitted(committedId, hydratedRef, deadRef, setLayout)
 
@@ -300,9 +311,9 @@ function useLayoutSync(
   const state = useMemo(() => workingSetFromLayout(shown), [shown])
   useEffect(() => {
     if (!hydratedRef.current || typeof window === 'undefined') return
-    persistSplitLayout(window.localStorage, layout)
-    persistWorkingSet(window.localStorage, workingSetFromLayout(layout))
-  }, [layout])
+    persistSplitLayout(store, layout)
+    persistWorkingSet(store, workingSetFromLayout(layout))
+  }, [layout, store])
   return { shown, state, project, hydrated: hydratedRef.current, adoptRouteChat, releaseCommitted }
 }
 
@@ -540,11 +551,13 @@ export function useSplitWorkingSet(
   sessions: Array<{ id?: unknown }> | undefined,
   /** The URL's selection while the pane is held on the chat before it (selection-commit.ts). */
   heldId: string | null = null,
+  /** Where the layout is kept, for a workspace that keeps its own; the same object on every render. */
+  store: LayoutStore = BROWSER_STORE,
 ) {
   const [layout, setLayout] = useState<SplitLayout>(() => (
     committedId ? createPreviewLayout(committedId) : emptySplitLayout()
   ))
-  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, heldId, sessions, layout, setLayout)
+  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, heldId, sessions, layout, setLayout, store)
   const { release, remove, vanish } = useCloseControls(committedId, shown, releaseCommitted, setLayout)
   const split = useSplitControls(shown, setLayout, project, release)
 

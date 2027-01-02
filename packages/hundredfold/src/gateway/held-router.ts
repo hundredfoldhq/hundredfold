@@ -18,6 +18,7 @@ import { armPrivateNotice } from "./private-notice.js";
 import { heldCalendar } from "./held/calendar.js";
 import * as chats from "./held/chats.js";
 import { HAND_ON, type HeldContext } from "./held/context.js";
+import * as notes from "./held/notes.js";
 import * as todos from "./held/todos.js";
 
 /**
@@ -81,6 +82,10 @@ export const HELD_ROUTES: readonly HeldRoute[] = [
   row("list_sessions", "GET", "/api/sessions/:id/children", chats.listChats),
   row("list_sessions", "GET", "/api/sessions", chats.listChats),
   row("stop_session", "POST", "/api/sessions/:id/stop", chats.stopChat),
+  row("list_notes", "GET", "/api/notes", notes.listNotes),
+  row("read_note", "GET", "/api/notes/read", notes.readNote),
+  row("create_note", "POST", "/api/notes", notes.createNote),
+  row("update_note", "PUT", "/api/notes", notes.updateNote),
   ...CALENDAR_PATHS.map(([method, pattern]) => row("calendar", method, pattern, heldCalendar)),
   // A scheduler run on a member's calendar has these two tools and no others.
   row("calendar_run_context", "POST", "/api/calendar/run-turn/context", heldCalendar),

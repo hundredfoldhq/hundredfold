@@ -270,6 +270,8 @@ export function useQueryInvalidation() {
             qc.setQueriesData<HumanNote[]>({ queryKey: HUMAN_SEARCH_KEY }, without)
             noteGone(p.id)
           }
+          // A first read still out may have been answered before this change, and would be kept as fresh: it is asked again.
+          void qc.cancelQueries({ queryKey: HUMAN_NOTES_KEY, predicate: (query) => query.state.data === undefined })
           void qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
           // A search that is showing can name it, and may now find other words in it.
           if (p?.action === 'gone') qc.setQueriesData<GlobalSearchWire>({ queryKey: GLOBAL_SEARCH_KEY }, (found) => withoutNote(found, p.id))

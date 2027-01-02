@@ -201,6 +201,7 @@ const EXPECTED_TOOLS = [
   "held_check", "list_work_items", "search_work_items", "get_work_item", "get_work_item_tree", "list_work_item_comments", "list_work_item_attachments",
   "create_work_item", "edit_work_item", "update_work_item", "comment_work_item", "assign_work_item", "dispatch_work_item", "delegate_task",
   "spawn_session", "send_to_session", "read_session", "list_sessions", "stop_session", "calendar",
+  "list_notes", "read_note", "create_note", "update_note",
 ];
 const EXPECTED_CALENDAR_OPS = ["read", "set_todo", "busy", "time_off", "override", "work_block", "skip", "run", "replan_from_now"];
 const EXPECTED_ROUTES = [
@@ -210,6 +211,7 @@ const EXPECTED_ROUTES = [
   "comment_work_item POST /api/work-items/:id/comments", "assign_work_item POST /api/work-items/:id/assign", "dispatch_work_item POST /api/work-items/:id/dispatch",
   "delegate_task POST /api/delegations", "spawn_session POST /api/sessions", "send_to_session POST /api/sessions/:id/message", "read_session GET /api/sessions/:id",
   "list_sessions GET /api/sessions/:id/children", "list_sessions GET /api/sessions", "stop_session POST /api/sessions/:id/stop",
+  "list_notes GET /api/notes", "read_note GET /api/notes/read", "create_note POST /api/notes", "update_note PUT /api/notes",
   "calendar GET /api/calendar", "calendar GET /api/work-items/:id/schedule", "calendar PATCH /api/work-items/:id/schedule",
   "calendar POST /api/calendar/busy", "calendar PATCH /api/calendar/busy/:id", "calendar DELETE /api/calendar/busy/:id", "calendar POST /api/calendar/time-off",
   "calendar PUT /api/calendar/overrides/:date", "calendar DELETE /api/calendar/overrides/:date", "calendar POST /api/calendar/day-load/:date/defer",
