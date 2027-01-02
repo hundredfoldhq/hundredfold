@@ -5,6 +5,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, type Browser, type Page } from '@playwright/test'
 import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
+import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
+import { noteTools } from './agent-tools'
 
 const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
 const home = () => process.env.HUNDREDFOLD_VERIFY_HOME!
@@ -52,4 +54,66 @@ export async function invited(browser: Browser, asOwner: Page, displayName: stri
   const accepted = await page.request.post('/api/auth/invites/accept', { data: { token: link.split('#')[1], displayName, password } })
   expect(accepted.status(), await accepted.text()).toBe(200)
   return page
+}
+
+export const SECOND = 'Ivy Marsh'
+export const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
+export const saving = (page: Page) => tabOf(page).locator('[data-note-saving]')
+
+export async function ready(page: Page) {
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+}
+
+export interface Together {
+  first: Page
+  second: Page
+  /** The note, as an agent's tools name it. */
+  note: string
+  agent: ReturnType<typeof noteTools>
+  errors: string[]
+  done(): Promise<void>
+}
+
+/** Makes a note of the first person's with these lines, opens it in the second browser too, and names it as tools do. */
+export async function fresh(first: Page, second: Page, title: string, typed: string[]): Promise<string> {
+  await first.goto('/notes', { waitUntil: 'networkidle' })
+  await intoNotes(first)
+  await newOwnNote(first)
+  await ready(first)
+  await tabOf(first).getByRole('textbox', { name: 'Title' }).click()
+  await first.keyboard.type(title)
+  for (const line of typed) {
+    await first.keyboard.press('Enter')
+    await first.keyboard.type(line)
+  }
+  await expect(saving(first)).toHaveText('Saved')
+  const address = new URL(first.url()).pathname
+  await second.goto(address, { waitUntil: 'networkidle' })
+  await ready(second)
+  return `people/${address.split('/').at(-1)}.md`
+}
+
+/** A note of the first person's, open in both browsers, and an agent ready to write to it. */
+export async function together(browser: Browser, title: string, typed: string[]): Promise<Together> {
+  const errors: string[] = []
+  const first = await owner(browser)
+  first.on('pageerror', (error) => errors.push(error.message))
+  await first.goto('/', { waitUntil: 'networkidle' })
+  const listed = (await (await first.request.get('/api/sessions')).json()) as { sessions?: Array<{ id: string }> } | Array<{ id: string }>
+  const chat = (Array.isArray(listed) ? listed : listed.sessions!)[0]!.id
+  const second = await invited(browser, first, SECOND)
+  second.on('pageerror', (error) => errors.push(error.message))
+  await second.goto('/', { waitUntil: 'networkidle' })
+  const note = await fresh(first, second, title, typed)
+
+  const agent = noteTools(chat)
+  await agent.start()
+  return {
+    first, second, agent, errors, note,
+    done: async () => {
+      agent.stop()
+      await second.context().close()
+      await first.context().close()
+    },
+  }
 }
