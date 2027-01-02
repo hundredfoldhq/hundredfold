@@ -54,12 +54,35 @@ describe("the bracket of a terminal code at the end of an assigned value", () =>
   });
 });
 
+describe("terminal codes alone, or with no bracket, in an assigned value", () => {
+  const codes = [`${ESC}7`, `${ESC}=`, "\u000f", `${ESC}]0;t${BEL}`, `${ESC}(B`, `${ESC}[3C`];
+
+  it.each(codes)("keeps the JSON that ends after %j", (code) => {
+    const out = redactText(JSON.stringify({ out: `export API_TOKEN=${code}\n`, exit: 0 }));
+    expect(JSON.parse(out)).toEqual({ out: "export API_TOKEN=[REDACTED]\n", exit: 0 });
+  });
+
+  it.each(codes)("keeps the line after a value that ends in %j", (code) => {
+    const out = redactText(JSON.stringify({ out: `export API_TOKEN=${VALUE}${code}\nkept line`, exit: 0 }));
+    expect(JSON.parse(out)).toEqual({ out: "export API_TOKEN=[REDACTED]\nkept line", exit: 0 });
+  });
+
+  it.each(codes)("still hides a value on the line after %j alone", (code) => {
+    const out = redactText(JSON.stringify({ out: `export API_TOKEN=${code}\n${VALUE}`, exit: 0 }));
+    expect(out).not.toContain(VALUE);
+    expect(JSON.parse(out)).toHaveProperty("exit", 0);
+  });
+});
+
 describe("a terminal sequence that only a wider reading takes", () => {
   it.each([
     ["a written `\\e` with one character", `\\e7password\\e8: ${VALUE}`],
     ["a cursor move for a space", `mysql --password${ESC}[1C${VALUE}`],
     ["a cursor move among colour codes", `mysql --password${ESC}[0m${ESC}[1C${ESC}[1m${VALUE}`],
     ["a written cursor move", `mysql --password\\e[1C${VALUE}`],
+    ["a cursor move written with a capital E", `mysql --password\\E[1C${VALUE}`],
+    ["a cursor move written with a capital hex digit", `mysql --password\\x1B[1C${VALUE}`],
+    ["a cursor move written by a code with a capital", `mysql --password\\u001B[1C${VALUE}`],
     ["a title with a quote", `${ESC}]0;say "hi"${BEL}password: ${VALUE}`],
     ["a link address with a backslash", `pass${ESC}]8;;file://h.test/a\\b${BEL}word${ESC}]8;;${BEL}: ${VALUE}`],
     ["a link address with a letter that JSON can write by its code", `pass${ESC}]8;;file://h.test/a\u00e9${BEL}word${ESC}]8;;${BEL}: ${VALUE}`],

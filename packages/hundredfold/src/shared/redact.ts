@@ -3918,8 +3918,11 @@ const WIDE_CODES = new RegExp(
   `(?:${ANY_ESCAPE}(?:${RAW_STRING}|${WRITTEN_STRING}|${STRING_BODY}|${CONTROL_BODY}|${CHARSET_BODY}|${SHORT_BODY})|${SHIFT})+`,
   "gi",
 );
-/** The code that moves the cursor forward, which stands where a space would. */
-const CURSOR_FORWARD = new RegExp(String.raw`${ANY_ESCAPE}\[[0-9]{0,8}C`);
+/**
+ * The code that moves the cursor forward, which stands where a space would. Its `C` is a capital, as `c` is another
+ * code; the escape before it is written in either case. Only its last backslash is matched, so a long run is read once.
+ */
+const CURSOR_FORWARD = /(?:\x1b|\\(?:[uU]001[bB]|[xX]1[bB]|033|[eE]))\[[0-9]{0,8}C/;
 /** A run of sequences that `COLOUR_OR_ERASE_CODES` takes all of. */
 const ONLY_COLOUR_OR_ERASE = new RegExp(`^(?:${COLOUR_CODE}|${ERASE_CODE})+$`, "i");
 
@@ -4458,9 +4461,9 @@ function endsInAssignedValue(line: string): boolean {
   const named = ASSIGNS_IN_WORD.exec(word);
   if (!named && !ASSIGNS_BEFORE_WORD.test(line.slice(Math.max(0, at - 96), at))) return false;
   const value = named ? word.slice(named.index + named[0].length) : word;
-  // The `[` or `(` of a terminal code, as in `ESC(B`, opens nothing. A value of codes alone is still to come.
-  const bare = value.replace(TERMINAL_CODES, "");
-  return bare !== "" && !GOES_ON.test(value) && !opensBracket(bare);
+  if (value === "" || GOES_ON.test(value)) return false;
+  // The `[` or `(` of a terminal code, as in `ESC(B`, opens nothing.
+  return !opensBracket(value) || !opensBracket(value.replace(TERMINAL_CODES, ""));
 }
 
 /** An assignment that starts a string: `"NAME=value"`. In a list, the string is then an argument. */
