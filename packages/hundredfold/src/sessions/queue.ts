@@ -1,6 +1,7 @@
 import { getQueueItem, markQueueItemRunning, markQueueItemCompleted } from "./registry.js";
 import { logger } from "../shared/logger.js";
 import { WaitingRows, type WaitingRow } from "./queue-waiting-rows.js";
+import { clearStoredLanePause, storeLanePause } from "./queue-pause-store.js";
 
 export class SessionQueue {
   private queues = new Map<string, Promise<void>>();
@@ -10,8 +11,9 @@ export class SessionQueue {
   private pending = new Map<string, number>();
   /** Track which session keys have been cancelled - queued tasks are skipped. */
   private cancelled = new Set<string>();
-  /** Track which session keys are paused - queued tasks wait until resumed. */
-  private paused = new Set<string>();
+  /** Track which session keys are paused - queued tasks wait until resumed.
+   *  Stored too, so a lane is still paused in the next gateway process. */
+  private paused: Set<string>;
   /** Internal causal hold: a callback row owns the head, but waits for its
    * source session's completion backlog to reach a drain boundary. */
   private callbackDrainHeld = new Map<string, Set<string>>();
@@ -23,6 +25,11 @@ export class SessionQueue {
   private waitingRows = new WaitingRows((row) => this.inFlightItems.delete(row.id));
   /** Tasks waiting per key that have no durable row (connector turns). The row count alone cannot see them; they leave when they start. */
   private rowlessWaiting = new Map<string, number>();
+
+  /** `pausedLanes` are those an earlier gateway process left paused (`storedPausedLanes`). */
+  constructor(pausedLanes: Iterable<string> = []) {
+    this.paused = new Set(pausedLanes);
+  }
 
   /**
    * Check if a session is currently running.
@@ -62,13 +69,15 @@ export class SessionQueue {
   /**
    * Add a session key to the cancelled set and remove it from pending.
    * Any queued tasks for this key will be skipped when they next execute.
+   * With `chatDeleted`, the lane's pause goes too: nobody could lift it any more.
    */
-  clearQueue(sessionKey: string): void {
+  clearQueue(sessionKey: string, { chatDeleted = false }: { chatDeleted?: boolean } = {}): void {
     this.cancelled.add(sessionKey);
     this.pending.delete(sessionKey);
     this.rowlessWaiting.delete(sessionKey);
     this.callbackDrainHeld.delete(sessionKey);
-    this.wakePauseWaiters(sessionKey);
+    if (chatDeleted) this.resumeQueue(sessionKey);
+    else this.wakePauseWaiters(sessionKey);
   }
 
   /**
@@ -80,10 +89,12 @@ export class SessionQueue {
   }
 
   pauseQueue(sessionKey: string): void {
+    storeLanePause(sessionKey);
     this.paused.add(sessionKey);
   }
 
   resumeQueue(sessionKey: string): void {
+    clearStoredLanePause(sessionKey);
     this.paused.delete(sessionKey);
     this.wakePauseWaiters(sessionKey);
   }

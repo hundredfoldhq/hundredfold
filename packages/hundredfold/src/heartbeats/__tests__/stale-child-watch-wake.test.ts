@@ -65,7 +65,7 @@ const engine = {
 const engines = new Map<string, Engine>([["claude", engine]]);
 
 const noQueue = {
-  enqueue: async () => {}, clearCancelled: () => {}, clearQueue: () => {}, pauseQueue: () => {}, resumeQueue: () => {},
+  enqueue: async () => {}, clearCancelled: () => {}, clearQueue: () => {}, pauseQueue: () => {}, resumeQueue: () => {}, isPaused: () => false,
   holdForCallbackDrain: () => {}, releaseCallbackDrain: () => {}, hasInFlightItem: () => false, getPendingCount: () => 0,
   getRowlessWaitingCount: () => 0, getTransportState: (_key: string, status: string) => status,
 };

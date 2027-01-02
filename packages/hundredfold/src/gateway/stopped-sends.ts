@@ -11,9 +11,13 @@ import type { QueueItem } from "../sessions/queue-item-registry.js";
 import { relayedWords } from "./session-comm-guards.js";
 
 /**
- * The agent-to-agent messages a stop dropped. A stop keeps nothing parked, so whoever sent one is told:
- * the session that asked for the stop in its own answer, any other by a notice.
+ * The agent-to-agent messages dropped unrun: by a stop, by a reset, or for being too late to run. Nothing
+ * keeps them parked, so whoever sent one is told: a session that asked for a stop in its own answer, any
+ * other sender by a notice.
  */
+
+/** What dropped the messages, when it was not a stop. */
+export type DropCause = "reset" | "new-chat" | "late";
 
 /** A dropped message, as given back to the one who wrote it. */
 export interface DroppedSend {
@@ -21,7 +25,7 @@ export interface DroppedSend {
   message: string;
 }
 
-/** What a stop dropped of other sessions' messages, and how their senders hear of it. */
+/** What was dropped of other sessions' messages, and how their senders hear of it. */
 export interface DroppedSends {
   /** Those the session that asked for the stop sent itself: they go in the answer to it. */
   own: DroppedSend[];
@@ -29,9 +33,10 @@ export interface DroppedSends {
   folded: number;
   /**
    * Tell every other sender. `successorId` is the session that took the stopped one's place, if one did;
-   * `ownToo` sends the asking session a notice as well, when its answer cannot carry `own`. Never throws.
+   * `ownToo` sends the asking session a notice as well, when its answer cannot carry `own`; `cause` names
+   * what dropped them when no stop did. Never throws.
    */
-  tell(opts?: { successorId?: string; ownToo?: boolean }): void;
+  tell(opts?: { successorId?: string; ownToo?: boolean; cause?: DropCause }): void;
 }
 
 const PREVIEW_CHARS = 200;
@@ -75,30 +80,54 @@ function bySender(withdrawn: QueueItem[]): Map<string, DroppedSend[]> {
   return senders;
 }
 
-/** What happened to the session, and what a sender who still needs its message read can do. */
-function outcomeOf(targetSessionId: string, successorId: string | undefined): { when: string; next: string } {
-  if (!successorId) return { when: "when that session was stopped", next: "Send again if still needed, once the session has been started again." };
+/** Why the messages were dropped, and what a sender who still needs its message read can do. */
+interface Outcome {
+  when: string;
+  next: string;
+  /** Ends the notice's one-line form. */
+  short: string;
+}
+
+interface Drop {
+  successorId?: string;
+  cause?: DropCause;
+}
+
+function outcomeOf(targetSessionId: string, { successorId, cause }: Drop): Outcome {
+  if (cause === "reset") return { when: "when that session was reset", next: "Send again if still needed.", short: "by a reset" };
+  if (cause === "new-chat") {
+    return {
+      when: "when its chat was started over with /new",
+      next: `If still needed, send to the chat's new session, not to ${targetSessionId}.`,
+      short: "by /new",
+    };
+  }
+  if (cause === "late") return { when: "for having waited more than a day", next: "Send again if still needed.", short: "as too late" };
+  if (!successorId) {
+    return { when: "when that session was stopped", next: "Send again if still needed, once the session has been started again.", short: "by a stop" };
+  }
   return {
     when: `when session ${successorId} took its place`,
     next: `If still needed, send to session ${successorId}. Do not send to ${targetSessionId} again: its work has moved, and starting it would run the work twice.`,
+    short: "by a stop",
   };
 }
 
-function droppedPayload(targetSessionId: string, sends: DroppedSend[], successorId: string | undefined): SessionDeliveryPayload {
-  const { when, next } = outcomeOf(targetSessionId, successorId);
+function droppedPayload(targetSessionId: string, sends: DroppedSend[], drop: Drop): SessionDeliveryPayload {
+  const { when, next, short } = outcomeOf(targetSessionId, drop);
   const one = sends.length === 1;
   const ids = sends.map((send) => send.id);
   const listed = sends.map((send) => `- ${send.id}: ${preview(send.message)}`).join("\n");
   return {
     message: `${one ? "A message" : `${sends.length} messages`} you sent to session ${targetSessionId} ${one ? "was" : "were"} dropped unrun `
       + `${when}, and will not be delivered:\n${listed}\n${next}`,
-    displayMessage: `${one ? "A message" : `${sends.length} messages`} to ${targetSessionId.slice(0, 8)} dropped by a stop`,
+    displayMessage: `${one ? "A message" : `${sends.length} messages`} to ${targetSessionId.slice(0, 8)} dropped ${short}`,
     // Nothing named as waiting: the notice stays news however late it runs (lateral-notice-staleness.ts).
     meta: { kind: LATERAL_STALL_DELIVERY_KIND, targetSessionId, queueItemIds: ids, waitingQueueItemIds: [], state: "dropped" },
   };
 }
 
-function tellSender(senderId: string, targetSessionId: string, sends: DroppedSend[], successorId: string | undefined): void {
+function tellSender(senderId: string, targetSessionId: string, sends: DroppedSend[], drop: Drop): void {
   const sender = getSession(senderId);
   // A sender stopped on purpose would refuse the notice.
   if (!sender || isStoppedByUser(sender)) return;
@@ -110,7 +139,7 @@ function tellSender(senderId: string, targetSessionId: string, sends: DroppedSen
     sourceOutcome: "stalled",
     sourceVersion: 1,
     deliveryKind: LATERAL_STALL_DELIVERY_KIND,
-    payload: droppedPayload(targetSessionId, sends, successorId),
+    payload: droppedPayload(targetSessionId, sends, drop),
   });
   if (!claimed) return;
   deliverClaimedSessionDelivery(delivery.id).catch((error) => {
@@ -118,13 +147,13 @@ function tellSender(senderId: string, targetSessionId: string, sends: DroppedSen
   });
 }
 
-/** The messages in the rows a stop of `targetSessionId` withdrew. `stoppedBy` is the session that asked for it, if one did. Never fails the stop. */
+/** The messages in the rows withdrawn from `targetSessionId`. `stoppedBy` is the session that asked for a stop, if one did. Never fails the caller. */
 export function droppedSendsOf(targetSessionId: string, withdrawn: QueueItem[], stoppedBy?: string): DroppedSends {
   const guarded = <T>(work: () => T): T | undefined => {
     try {
       return work();
     } catch (error) {
-      logger.warn(`Could not report the messages a stop of ${targetSessionId} dropped: ${error instanceof Error ? error.message : String(error)}`);
+      logger.warn(`Could not report the messages dropped from ${targetSessionId}: ${error instanceof Error ? error.message : String(error)}`);
       return undefined;
     }
   };
@@ -133,9 +162,9 @@ export function droppedSendsOf(targetSessionId: string, withdrawn: QueueItem[], 
   return {
     own: (stoppedBy ? senders.get(stoppedBy) : undefined) ?? [],
     folded: [...senders.values()].flat().filter((send) => !rows.has(send.id)).length,
-    tell: ({ successorId, ownToo = false } = {}) => {
+    tell: ({ successorId, ownToo = false, cause } = {}) => {
       for (const [senderId, sends] of senders) {
-        if (ownToo || senderId !== stoppedBy) guarded(() => tellSender(senderId, targetSessionId, sends, successorId));
+        if (ownToo || senderId !== stoppedBy) guarded(() => tellSender(senderId, targetSessionId, sends, { successorId, cause }));
       }
     },
   };

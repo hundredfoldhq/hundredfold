@@ -52,6 +52,7 @@ const queueStub = {
   clearQueue: () => {},
   pauseQueue: () => {},
   resumeQueue: () => {},
+  isPaused: () => false,
   holdForCallbackDrain: () => {},
   releaseCallbackDrain: () => {},
   hasInFlightItem: () => false,

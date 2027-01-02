@@ -48,6 +48,8 @@ const { handleApiRequest } = await import("../api.js");
 const { spawnSession } = await import("../spawn-session.js");
 const { spawnInput } = await import("../../calendar/runs/session.js");
 const { resumePendingWebQueueItems } = await import("../callback-queue-recovery.js");
+const { sweepLateralSends } = await import("../lateral-send-watch.js");
+const { ensureSessionCapability, CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER, TOOL_CALL_HEADER, TOOL_CALL_HEADER_VALUE } = await import("../../mcp/identity.js");
 db.initDb();
 
 const config = {
@@ -136,12 +138,12 @@ const openRows = () => db.initDb().prepare("SELECT status FROM queue_items WHERE
 
 /** End the gateway and start the next one, in the order its boot runs these steps. A clean stop ends the engines, whose
  *  runs still return to the old process; a kill leaves it no chance to do or write anything. */
-async function restartGateway(how: "stop" | "kill"): Promise<void> {
+async function restartGateway(how: "stop" | "kill", { queuedStarts = true } = {}): Promise<void> {
   if (how === "stop") {
     restart.interruptRunningSessionsForShutdown(GATEWAY, {});
     for (const end of running.splice(0)) end();
     // The old process starts the queued message as the killed run returns, and exits with that turn unfinished.
-    await vi.waitFor(() => expect(running).toHaveLength(1));
+    if (queuedStarts) await vi.waitFor(() => expect(running).toHaveLength(1));
   }
   running = [];
   hang = false;
@@ -370,5 +372,165 @@ describe.each(Object.keys(ownChats) as Array<keyof typeof ownChats>)("a %s chat 
     await settle();
     expect(runsOf("Deploy it.")).toBe(0);
     expect(runsOf("And the tests?")).toBe(1);
+  });
+});
+
+const AUTH = { authorization: "Bearer test-token" };
+const post = (session: Session, path: string) => request(`http://gateway.invalid/api/sessions/${session.id}/${path}`, { method: "POST", headers: AUTH, body: "" });
+const lane = (session: Session) => context.sessionManager.getQueue().isPaused(session.sessionKey);
+const promptsEnding = (text: string) => prompts.filter((prompt) => prompt.endsWith(text));
+const webSession = (name: string) => registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${name}`, sessionKey: `web:${name}` });
+
+/** A chat of each kind with nothing running, its runs answering from here on. */
+const idle = {
+  async web(): Promise<Session> {
+    hang = false;
+    return webSession("chat");
+  },
+  async connector(): Promise<Session> {
+    hang = false;
+    const session = await chats.connector();
+    await answered(session);
+    return session;
+  },
+};
+
+describe.each(["stop", "kill"] as const)("a paused chat when the gateway restarts (%s)", (how) => {
+  it.each(["web", "connector"] as const)("stays paused in a %s chat, and runs what waits once, in order, when resumed", async (kind) => {
+    const session = await idle[kind]();
+    await post(session, "queue/pause");
+    await writeFromWeb(session, "And the tests?");
+    await writeFromWeb(session, "And the docs?");
+    // However long a pause lasts, it drops nothing.
+    db.initDb().prepare("UPDATE queue_items SET created_at = ? WHERE status = 'pending'").run(new Date(Date.now() - 2 * DAY_MS).toISOString());
+    sent = [];
+
+    await restartGateway(how, { queuedStarts: false });
+    await restartGateway(how, { queuedStarts: false });
+    await settle();
+    expect(lane(session)).toBe(true);
+    expect([...promptsEnding("And the tests?"), ...promptsEnding("And the docs?")]).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(openRows()).toEqual([{ status: "pending" }, { status: "pending" }]);
+    expect(registry.getSession(session.id)?.status).not.toBe("running");
+
+    await post(session, "queue/resume");
+    await answered(session);
+    expect(promptsEnding("And the tests?")).toHaveLength(1);
+    expect(promptsEnding("And the docs?")).toHaveLength(1);
+    expect(registry.getMessages(session.id).filter((message) => message.role === "assistant").map((message) => message.content).slice(-2))
+      .toEqual(["answer to And the tests?", "answer to And the docs?"]);
+
+    await restartGateway("kill");
+    await answered(session);
+    expect(lane(session)).toBe(false);
+    expect(promptsEnding("And the tests?")).toHaveLength(1);
+  });
+});
+
+describe("a turn the gateway is killed in, in a paused chat", () => {
+  it("waits for the resume too, and then runs ahead of what queued behind it", async () => {
+    const session = webSession("chat");
+    await writeFromWeb(session, "Deploy it.");
+    await vi.waitFor(() => expect(running).toHaveLength(1));
+    await post(session, "queue/pause");
+    await writeFromWeb(session, "And the tests?");
+
+    await restartGateway("kill");
+    await settle();
+    expect(promptsEnding("Deploy it.")).toHaveLength(1);
+    expect(promptsEnding("And the tests?")).toEqual([]);
+
+    await post(session, "queue/resume");
+    await answered(session);
+    expect(promptsEnding("Deploy it.")).toHaveLength(2);
+    expect(promptsEnding("And the tests?")).toHaveLength(1);
+    expect(registry.getMessages(session.id).filter((message) => message.role === "assistant").map((message) => message.content))
+      .toEqual(["answer to Deploy it.", "answer to And the tests?"]);
+  });
+});
+
+describe("the pause of a deleted chat", () => {
+  it("ends with it", async () => {
+    const session = await idle.web();
+    await post(session, "queue/pause");
+    await request(`http://gateway.invalid/api/sessions/${session.id}`, { method: "DELETE", headers: AUTH, body: "" });
+    expect(lane(session)).toBe(false);
+    context = gateway();
+    expect(lane(session)).toBe(false);
+  });
+});
+
+/** Another session sends `text` to the chat, as `send_to_session` does. */
+async function sendFromAgent(sender: Session, target: Session, text: string): Promise<void> {
+  const res = await request(`http://gateway.invalid/api/sessions/${target.id}/message`, {
+    method: "POST",
+    headers: {
+      ...AUTH, "content-type": "application/json", [TOOL_CALL_HEADER]: TOOL_CALL_HEADER_VALUE,
+      [CALLER_SESSION_HEADER]: sender.id, [CALLER_SESSION_CAPABILITY_HEADER]: ensureSessionCapability(sender.id),
+    },
+    body: JSON.stringify({ message: text }),
+  });
+  expect(res.status).toBe(200);
+}
+
+/** The full text of each notice the session was given. */
+const noticesTo = (session: Session) => (db.initDb().prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND message_id IS NOT NULL")
+  .pluck().all(session.id) as string[]).map((payload) => (JSON.parse(payload) as { message: string }).message);
+const overADayOld = () => db.initDb().prepare("UPDATE queue_items SET created_at = ? WHERE status = 'pending'").run(new Date(Date.now() - DAY_MS - 60_000).toISOString());
+
+/** Each way a message waiting behind a connector chat's turn is dropped, and what its sender reads of why. */
+const dropped = {
+  "a reset from the web": { why: "when that session was reset", drop: async (chat: Session) => { await post(chat, "reset"); } },
+  "/new in its channel": {
+    why: "when its chat was started over with /new",
+    drop: async () => { await context.sessionManager.route(connectorMessage("/new"), connector, {}); },
+  },
+  "/new on a chat linked to a Todo": { why: "when its chat was started over with /new", drop: startNewOnLinkedChat },
+  "a restart after more than a day": {
+    why: "for having waited more than a day",
+    drop: async () => { overADayOld(); await restartGateway("kill"); },
+  },
+  "the undelivered-message watch, after more than a day": {
+    why: "for having waited more than a day",
+    drop: async () => {
+      overADayOld();
+      // A fresh queue holds no dispatch for the row, so the watch dispatches it again.
+      context = gateway();
+      sweepLateralSends(context, { now: Date.now() + 10 * 60_000 });
+    },
+  },
+};
+
+describe.each(Object.entries(dropped))("a queued message dropped by %s", (_by, { why, drop }) => {
+  it("is reported once to the session that sent it, and a person's message to nobody", async () => {
+    const chat = await chats.connector();
+    const sender = webSession("sender");
+    await sendFromAgent(sender, chat, "Deploy it.");
+    await sendFromAgent(sender, chat, "Then tag it.");
+    await writeFromWeb(chat, "And the tests?");
+    hang = false;
+
+    await drop(chat);
+    await vi.waitFor(() => expect(noticesTo(sender)).toHaveLength(1));
+    await restartGateway("kill");
+    await settle();
+    expect(noticesTo(sender)).toHaveLength(1);
+    const notice = noticesTo(sender)[0];
+    expect(notice).toContain(why);
+    expect(notice).toContain("Deploy it.");
+    expect(notice).toContain("Then tag it.");
+    expect(notice).not.toContain("And the tests?");
+    expect(promptsEnding("Deploy it.")).toEqual([]);
+  });
+});
+
+describe("a queued message a person wrote, dropped by a reset", () => {
+  it("sends no notice", async () => {
+    const chat = await chats.connector();
+    await writeFromWeb(chat, "Deploy it.");
+    await post(chat, "reset");
+    await settle();
+    expect(db.initDb().prepare("SELECT COUNT(*) FROM callback_deliveries").pluck().get()).toBe(0);
   });
 });

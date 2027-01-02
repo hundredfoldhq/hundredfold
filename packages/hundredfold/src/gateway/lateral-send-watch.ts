@@ -10,7 +10,7 @@ import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { parseLateralSendKey } from "../sessions/queued-send-supersede.js";
 import { steerInFlight } from "../sessions/steered-deliveries.js";
 import type { ApiContext } from "./api.js";
-import { resumePendingQueueItem } from "./callback-queue-recovery.js";
+import { LateDrops, resumePendingQueueItem } from "./callback-queue-recovery.js";
 
 /**
  * Watching an agent-to-agent message that was accepted but has not run.
@@ -274,10 +274,10 @@ export interface LateralSweepResult {
 }
 
 /** Re-dispatch a row nothing owns. True when it was dispatched again. */
-function redispatch(send: PendingSend, context: ApiContext): boolean {
+function redispatch(send: PendingSend, context: ApiContext, drops: LateDrops): boolean {
   if (context.sessionManager.getQueue().hasInFlightItem(send.id)) return false;
   const item = getQueueItem(send.id);
-  return item?.status === "pending" && resumePendingQueueItem(item, context);
+  return item?.status === "pending" && resumePendingQueueItem(item, context, drops);
 }
 
 /** What the row is now, after the re-dispatch had its chance: the notice says that, not what the row was. */
@@ -335,15 +335,18 @@ export function sweepLateralSends(context: ApiContext, opts: { now?: number; aft
   const now = opts.now ?? Date.now();
   const result: LateralSweepResult = { rearmed: [], reported: [] };
   const groups = new Map<string, SenderTargetGroup>();
+  const drops = new LateDrops();
   for (const send of stalledSends(now, opts.afterMs ?? LATERAL_STALL_AFTER_MS)) {
-    if (redispatch(send, context)) {
+    if (redispatch(send, context, drops)) {
       logger.warn(`[lateral-watch] Message ${send.id} to session ${send.sessionId} was pending with no dispatch; dispatched again`);
       result.rearmed.push(send.id);
       continue;
     }
-    const rowState = stalledState(send, context);
+    // One dropped as too late has its own notice, which says why.
+    const rowState = drops.has(send.id) ? undefined : stalledState(send, context);
     if (rowState) addToGroup(groups, send, rowState);
   }
+  drops.tell();
   for (const group of groups.values()) result.reported.push(...settleGroup(group, context, now));
   return result;
 }
