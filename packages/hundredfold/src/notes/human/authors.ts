@@ -70,7 +70,8 @@ export function writersQuoting(...quoted: ReadonlyArray<readonly string[]>): Tex
   return named(quoted.flat());
 }
 
-const fingerprintOf = (text: TextParts): string =>
+/** Of the words alone, so that what somebody was shown can be told from what is there now. */
+export const fingerprintOf = (text: TextParts): string =>
   createHash("sha256").update(JSON.stringify(text.map((part) => part ?? ""))).digest("hex");
 
 const newestFingerprint = (db: DatabaseType, { kind, ref }: TextRef): string | undefined =>
@@ -108,6 +109,20 @@ export interface TextWriter {
 export function writersOfText(db: DatabaseType, ref: TextRef, text: TextParts): TextWriter[] {
   const rows = db.prepare("SELECT person, until FROM text_authors WHERE kind = ? AND ref = ? ORDER BY id").all(ref.kind, ref.ref) as TextWriter[];
   return newestFingerprint(db, ref) === fingerprintOf(text) ? rows : [...rows, { person: UNRECORDED, until: null }];
+}
+
+/**
+ * Take a text on (FR-031): every writer there is stops counting for chats from now on, and `person` wrote these words. A
+ * writer `writersOfText` only makes up, for words with no record or not the ones recorded, is written down first, so that a
+ * chat from before still counts somebody unknown. Whether it may be taken on is `take-on.ts`'s to say.
+ */
+export function takeText(db: DatabaseType, ref: TextRef, text: TextParts, person: string): void {
+  db.transaction(() => {
+    const is = fingerprintOf(text);
+    if (newestFingerprint(db, ref) !== is) addRow(db, ref, UNRECORDED, is);
+    db.prepare("UPDATE text_authors SET until = ? WHERE kind = ? AND ref = ? AND until IS NULL").run(new Date().toISOString(), ref.kind, ref.ref);
+    addRow(db, ref, person, is);
+  })();
 }
 
 /** Who counts for a text now: what a Todo the gateway makes from it takes over. */
@@ -223,6 +238,16 @@ function hookWrite(db: DatabaseType, ref: TextRef, text: TextParts, old: OldHook
   const unchanged = sources.some((source) => fingerprintOf(source.text) === fingerprintOf(text));
   const all = [...carried, ...(unchanged ? [] : writers)];
   return { ref, before: null, after: text, writers: all.length > 0 ? all : writers };
+}
+
+/** Each hook that runs and starts an agent, with the words its writers are recorded for. One may have no prompt of its own. */
+export function runningHooks(hooks: unknown): Array<{ name: string; prompt: string | null; kinds: TextKind[]; text: TextParts }> {
+  const words = hookWords(hooks);
+  // One name runs once, and `words` holds that entry's words for it.
+  return runnableHooks({ hooks: hookList(hooks) }).filter(({ hook }) => hook.action.spawn).map(({ hook }) => {
+    const { name, prompt } = hookEntry(hook);
+    return { name: name!, prompt, ...words.get(name!)! };
+  });
 }
 
 /** The `hooks` block as it was and as a route just wrote it. */

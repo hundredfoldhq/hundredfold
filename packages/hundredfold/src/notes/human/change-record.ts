@@ -1,7 +1,7 @@
 /** Builds a change record, one transaction at a time. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Added, ChangeRecord, Copy, GoneText, Mark, Move, Place, Removed, Run, Snap, Span, Step, UnitId } from "./change-types.js"
+import type { Added, ChangeRecord, Copy, GoneText, Mark, Move, Place, Removed, Run, Snap, Span, Step, Twins, UnitId } from "./change-types.js"
 import { addCopy, addSpan, append, filtered, unitKey, unitsIn, without } from "./change-values.js"
 import { BeforeWatch } from "./change-before.js"
 import { marksOf, readTransaction, removedTexts, type Gone, type Reading } from "./change-diff.js"
@@ -322,6 +322,7 @@ export interface Completion {
   moved?: Copy[][]
   same?: Copy[]
   forwarded?: Span[]
+  twins?: Twins[]
 }
 
 /** What a transaction's caller says of it. */
@@ -429,6 +430,7 @@ export class ChangeRecorder {
   private readonly moved: Copy[][] = []
   private readonly same: Copy[] = []
   private readonly forwarded: Span[] = []
+  private readonly twins: Twins[] = []
   private readonly saw: Saw = new WeakMap()
   private size = 0
   /** Why there is no record of this change, if there is none. */
@@ -469,7 +471,7 @@ export class ChangeRecorder {
   private giveUp(why: string): never {
     this.lost = why
     this.watch.stop()
-    for (const list of [this.steps, this.copies, this.replaced, this.relinks, this.gone, this.carried, this.moved, this.same, this.forwarded, this.removed, this.added]) {
+    for (const list of [this.steps, this.copies, this.replaced, this.relinks, this.gone, this.carried, this.moved, this.same, this.forwarded, this.twins, this.removed, this.added]) {
       list.length = 0
     }
     for (const held of [this.paired, this.sources, this.trails, this.atRemoval, this.lists, this.returnedBlocks]) {
@@ -517,7 +519,7 @@ export class ChangeRecorder {
    * Adds what was found out about the change since. It leaves `stated` as it was: these are not copies the change's own
    * code said it made. A record with nothing but this is kept like any other.
    */
-  complete({ copies = [], gone = [], moved = [], same = [], forwarded = [] }: Completion): void {
+  complete({ copies = [], gone = [], moved = [], same = [], forwarded = [], twins = [] }: Completion): void {
     if (this.lost) return
     if (this.closed) throw new Error("This change is closed")
     append(this.carried, copies)
@@ -525,6 +527,7 @@ export class ChangeRecorder {
     append(this.moved, moved)
     append(this.same, same)
     append(this.forwarded, forwarded)
+    append(this.twins, twins)
   }
 
   /** The change as it stands, which may still be being made. Empty for one that was not recorded. */
@@ -559,6 +562,7 @@ export class ChangeRecorder {
     if (this.moved.length) record.moved = this.moved
     if (this.same.length) record.same = this.same
     if (this.forwarded.length) record.forwarded = this.forwarded
+    if (this.twins.length) record.twins = this.twins
     if (this.stated) record.stated = true
   }
 

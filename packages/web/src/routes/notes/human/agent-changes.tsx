@@ -3,6 +3,7 @@
 import { useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type * as Y from "yjs"
+import type { CanvasControls } from "@/lib/notes-editor/canvas"
 import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
@@ -25,6 +26,9 @@ export interface AgentChangesProps {
   canEdit: boolean
   /** The agents stopped in this note. */
   stopped: readonly string[]
+  /** On the canvas the notices are at the top, clear of its bar. */
+  onCanvas?: boolean
+  canvas?: CanvasControls
 }
 
 function useAgentLook() {
@@ -138,7 +142,7 @@ function Restore({ id, version, onRestore }: RestoreProps) {
 
 function Box({ label, emoji, onClose, children }: { label: string; emoji: string; onClose?: () => void; children: ReactNode }) {
   return (
-    <section aria-label={label} data-note-agent-notice className="flex w-full max-w-md items-start gap-2 rounded-[var(--radius-md)] border border-[var(--separator)] bg-[var(--bg)] py-2 pl-3 pr-1 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
+    <section aria-label={label} data-note-agent-notice className="pointer-events-auto flex w-full max-w-xl items-start gap-2 rounded-[var(--radius-md)] border border-[var(--separator)] bg-[var(--bg)] py-2 pl-3 pr-1 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
       <span aria-hidden className="flex h-8 shrink-0 items-center text-[length:var(--text-body)]">{emoji}</span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">{children}</div>
       {onClose && (
@@ -159,15 +163,19 @@ interface NoticeProps {
   canEdit: boolean
   stopped: boolean
   look: ReturnType<typeof useAgentLook>
+  /** The canvas the note is shown as, once it is drawn. */
+  canvas: CanvasControls | undefined
 }
 
 /** Brings the next changed line to the middle of the screen, and marks the lines again. */
-function useShow({ id, state }: NoticeProps) {
+function useShow({ id, state, canvas }: NoticeProps) {
   const next = useRef(0)
   return ({ changes, touched }: WaitingChanges) => {
     state.mark(changes.map((change) => change.id))
     const line = touched.lines[next.current++ % touched.lines.length]!
-    blockElement(id, line)?.scrollIntoView({ block: "center", behavior: "smooth" })
+    // A canvas does not scroll: its view is moved.
+    if (canvas) canvas.show(line)
+    else blockElement(id, line)?.scrollIntoView({ block: "center", behavior: "smooth" })
   }
 }
 
@@ -264,7 +272,7 @@ function Notice(props: NoticeProps) {
   )
 }
 
-export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: AgentChangesProps) {
+export function AgentChanges({ id, doc, account, ready, canEdit, stopped, onCanvas, canvas }: AgentChangesProps) {
   const state = useAgentChanges(id, doc, account, ready)
   const look = useAgentLook()
   const undo = useUndo(id, state)
@@ -277,10 +285,11 @@ export function AgentChanges({ id, doc, account, ready, canEdit, stopped }: Agen
       {/* There before there is anything to say: a screen reader does not read out a region that arrives with its words. */}
       <p data-note-agent-said aria-live="polite" className="sr-only">{spoken}</p>
       <style>{markStyles(id, state.order, state.agents.map((one) => ({ ids: one.marked, emoji: look.emoji(one.agent) })))}</style>
-      {/* A row of its own under the words, never over them: what is typed at the end of a note stays in sight. */}
-      <div data-note-agent-notices className="flex max-h-[40%] shrink-0 flex-col items-center gap-2 overflow-y-auto p-3 empty:hidden">
+      {/* Under the words, never over them: what is typed at the end of a note stays in sight. The canvas scrolls nowhere,
+          so there they lie over its top. */}
+      <div data-note-agent-notices className={`${onCanvas ? "pointer-events-none absolute inset-x-0 top-0 z-20" : "shrink-0"} flex max-h-[40%] flex-col items-center gap-2 overflow-y-auto p-3 empty:hidden`}>
         {shown.map((agent) => (
-          <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canEdit={canEdit} stopped={stopped.includes(stopKey(agent))} look={look} />
+          <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canvas={canvas} canEdit={canEdit} stopped={stopped.includes(stopKey(agent))} look={look} />
         ))}
       </div>
     </>

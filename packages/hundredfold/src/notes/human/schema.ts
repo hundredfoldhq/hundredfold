@@ -146,7 +146,8 @@ CREATE TABLE IF NOT EXISTS human_note_changes (
   shown      INTEGER NOT NULL CHECK (shown IN (0, 1)),
   undone_by  TEXT,
   version_id TEXT,
-  undoes     TEXT
+  undoes     TEXT,
+  effect     INTEGER NOT NULL DEFAULT 0
 )`;
 
 /**

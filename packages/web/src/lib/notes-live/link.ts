@@ -58,8 +58,13 @@ export interface LinkOptions {
    * still composing.
    */
   onEnding?(): void
-  /** The same, as the gateway hands them back. */
-  onUnplaced?(items: NoteUnplaced[]): void
+  /**
+   * The same, as the gateway hands them back. `whole`: these are all it holds for the person, said on connecting, and
+   * what it handed over before and is not among them is offered no more.
+   */
+  onUnplaced?(items: NoteUnplaced[], whole?: true): void
+  /** Words it handed back that are in the note after all: what is left of each, and "" for none. */
+  onPlaced?(items: { id: string; text: string }[]): void
 }
 
 export interface NoteLink {
@@ -107,6 +112,8 @@ class Link implements NoteLink {
   private written: (() => void) | undefined
   /** The gateway's step 1 has been read on this connection. */
   private greeted = false
+  /** What the gateway holds for the person, gathered until its step 1 says the list is over. */
+  private holds: NoteUnplaced[] | undefined
   private heardAt = 0
   private document: number | undefined
   private why: LinkEnd | undefined
@@ -176,6 +183,7 @@ class Link implements NoteLink {
     this.socket = socket
     this.ready = false
     this.greeted = false
+    this.holds = undefined
     this.heardAt = this.openedAt = Date.now()
     this.outbox.reconnected()
     this.words.gateway.has()
@@ -188,6 +196,10 @@ class Link implements NoteLink {
     const socket = this.socket
     this.socket = undefined
     this.ready = false
+    // The connection ended before the list was over: what came of it is shown, and replaces nothing.
+    const held = this.holds
+    this.holds = undefined
+    if (held?.length) this.options.onUnplaced?.(held)
     clearTimeout(this.silenceTimer)
     this.silenceTimer = undefined
     socket?.close()
@@ -268,6 +280,8 @@ class Link implements NoteLink {
 
   /** The gateway's step 1: what is kept goes first, each as it was, then what else the gateway lacks. */
   private gatewayHas(stateVector: Uint8Array): void {
+    if (this.holds) this.options.onUnplaced?.(this.holds, true)
+    this.holds = undefined
     this.greeted = true
     clearTimeout(this.silenceTimer)
     this.silenceTimer = undefined
@@ -294,14 +308,27 @@ class Link implements NoteLink {
     else if (notice.type === 'saved') this.saved(notice.upTo)
     else if (notice.type === 'access') this.access(notice.edit)
     else if (notice.type === 'here') this.update({ people: notice.people })
-    else if (notice.type === 'unplaced') this.options.onUnplaced?.(notice.items)
+    else if (notice.type === 'unplaced') this.unplaced(notice.items)
+    else if (notice.type === 'placed') this.placed(notice.items)
     else if (notice.type === 'refused') this.why = notice.why
+  }
+
+  private unplaced(items: NoteUnplaced[]): void {
+    if (this.holds) this.holds.push(...items)
+    else this.options.onUnplaced?.(items)
+  }
+
+  private placed(items: { id: string; text: string }[]): void {
+    const left = new Map(items.map(({ id, text }) => [id, text]))
+    this.holds = this.holds?.map((one) => ({ ...one, text: left.get(one.id) ?? one.text })).filter((one) => one.text)
+    this.options.onPlaced?.(items)
   }
 
   private hello({ version, document, you, edit }: Extract<NoteNotice, { type: 'hello' }>): void {
     if (version !== NOTE_PROTOCOL_VERSION) return this.end('new-app')
     if (this.document !== undefined && this.document !== document) return this.end('replaced')
     this.document = document
+    this.holds = []
     this.socket!.send(this.syncFrame((to) => syncProtocol.writeSyncStep1(to, this.options.doc)))
     if (!edit && this.state.edit !== false) this.finishWriting()
     this.update({ you, edit })

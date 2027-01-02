@@ -23,7 +23,7 @@ import { HistoryNote } from "./live-history.js"
 import { countedAs, type Note, type Shared } from "./live-note.js"
 import { noteExists } from "./live-store.js"
 import type {
-  Applied, Arrival, Author, ChangeEntry, Listener, LiveNote, LiveNotes, Refusal, Returned, Undid, NotUndone, VersionEntry, WriteKind,
+  Applied, Arrival, Author, ChangeEntry, Listener, LiveNote, LiveNotes, Refusal, Returned, Undid, NotUndone, VersionEntry, SeenVersion, WriteKind,
 } from "./live-types.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 
@@ -109,6 +109,9 @@ class Hold implements LiveNote {
   changes = (may: () => boolean, since: string): ChangeEntry[] | undefined => this.note.changes(may, since)
 
   versions = (may: () => boolean, since: string): VersionEntry[] | undefined => this.note.versions(may, since)
+
+  look = (versionId: string, by: Author, may: () => boolean, since: string): Promise<SeenVersion | undefined> =>
+    this.note.look(versionId, by, may, since)
 
   unplaced = (by: Author, may: () => boolean, since: string): Returned[] | undefined => this.note.unplaced(by, may, since)
 
