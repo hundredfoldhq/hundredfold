@@ -117,7 +117,7 @@ function Entries({ open }: { open: { kind: JobOrHookKind; ref: string } | null }
   const quiet = (words: string) => <p className="mt-6 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{words}</p>
   if (data === null) return quiet("This list is not available.")
   if (!held.from) return quiet(isError ? "The list could not be loaded." : isPending || isFetching ? "Loading…" : "This list is not available.")
-  if (held.list.length === 0) return quiet("Every job and hook can use your notes.")
+  if (held.list.length === 0) return quiet("No job or hook needs your permission.")
   return (
     <>
       <p className="mt-2 text-pretty text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
