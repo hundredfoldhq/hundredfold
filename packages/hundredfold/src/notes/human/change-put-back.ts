@@ -14,15 +14,14 @@ import type { Stated } from "./change-record.js"
 import {
   addCopy,
   build,
-  formatTexts,
+  formatAs,
   insertTexts,
   linkStretches,
   live,
-  markOn,
   snapshot,
+  UNMARKED,
   unitKey,
   units,
-  type Formatting,
   type Sequence,
 } from "./change-values.js"
 import {
@@ -211,7 +210,7 @@ const wantedOf = (runs: PriorRun[]): Wanted[] =>
   runs.flatMap(([client, clock, items, attributes]) =>
     Array.from({ length: typeof items === "number" ? items : items.length }, (_, i) => ({
       id: [client, clock + i] as UnitId,
-      attributes: attributes ?? {},
+      attributes: attributes ?? UNMARKED,
       value: typeof items === "number" ? undefined : items[i],
     })),
   )
@@ -262,32 +261,12 @@ function putIn(seq: Sequence, want: Wanted[], kept: Map<number, number>, to: Wri
   for (const i of missing) addCopy(to.stated.copies, want[i].id, [fresh[i].client, fresh[i].clock])
 }
 
-/** The formatting keys on which `now` differs from `want`, with what they are to be. */
-function formatting(want: Attributes, now: Attributes): Attributes {
-  const keys = new Set([...Object.keys(want), ...Object.keys(now)])
-  const changed = [...keys].filter((key) => !isDeepStrictEqual(markOn(want, key), markOn(now, key)))
-  return Object.fromEntries(changed.map((key) => [key, markOn(want, key)]))
-}
-
-/** Formats what stayed as it was formatted, neighbours that need the same together. */
-function reformat(text: Y.Text, want: Wanted[]): void {
-  const changes = [...units(text, live)].map((unit, i) => formatting(want[i].attributes, unit.attributes))
-  const stretches: Formatting[] = []
-  for (let i = 0; i < changes.length; ) {
-    let end = i + 1
-    while (end < changes.length && isDeepStrictEqual(changes[end], changes[i])) end++
-    if (Object.keys(changes[i]).length) stretches.push({ at: i, length: end - i, attributes: changes[i] })
-    i = end
-  }
-  formatTexts(text, stretches)
-}
-
 function putUnits(seq: Sequence, runs: PriorRun[], to: Writing): void {
   const want = wantedOf(runs)
   const { kept, length } = stillThere(seq, want, to.follow)
   takeOut(seq, length, new Set(kept.values()))
   putIn(seq, want, kept, to)
-  if (seq instanceof Y.Text) reformat(seq, want)
+  if (seq instanceof Y.Text) formatAs(seq, want)
 }
 
 /** Whether `prior` can be written into what is there, without putting anything new in its place. */

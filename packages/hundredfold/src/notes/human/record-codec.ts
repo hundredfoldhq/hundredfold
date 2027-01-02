@@ -95,7 +95,7 @@ const drawn = ({ path, before }: ValueChange): boolean =>
  * `record` with only what says who typed which ids, what was taken out, which elements were drawn, where copies went and
  * in what order gone texts stood. It is a record, read as one, whose taken text is all one letter.
  */
-export function traceOf({ steps, copies, replaced, gone, carried, moved, same, forwarded, stated }: ChangeRecord): ChangeRecord {
+export function traceOf({ steps, copies, replaced, gone, carried, moved, same, forwarded, twins, stated }: ChangeRecord): ChangeRecord {
   const taken: Span[] = []
   for (const step of steps) takenBy(step, taken)
   const trace: Step = {
@@ -114,6 +114,7 @@ export function traceOf({ steps, copies, replaced, gone, carried, moved, same, f
   return {
     version: 1, steps: [trace], copies, replaced, returned: { ids: [], was: [] },
     ...(gone && { gone }), ...(carried && { carried }), ...(moved && { moved }), ...(same && { same }), ...(forwarded && { forwarded }),
+    ...(twins && { twins }),
     ...(stated && { stated }),
   }
 }
