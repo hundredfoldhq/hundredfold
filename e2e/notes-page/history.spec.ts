@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { intoNotes, sidebar, newOwnNote } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
-import { serveApps } from './app-notes'
+import { hold, serveApps } from './app-notes'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const DESKTOP = { width: 1440, height: 900 }
@@ -352,6 +352,67 @@ test('an app in an earlier version is a still box with its name', async ({ brows
   await expect(box.locator('button, a')).toHaveCount(0)
   await expect(version(page).locator('iframe')).toHaveCount(0)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-version-app.png` })
+  await first.context.close()
+})
+
+test('an app put on the canvas, moved and taken off again reads as the canvas, and no line', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser)
+  const page = first.page
+  await serveApps(page)
+  // The apps there are were asked for as the page loaded.
+  await page.reload({ waitUntil: 'networkidle' })
+  const note = await newNote(page, 'Seed list', 'Sow the beans.')
+  const tools = tabOf(page).getByRole('toolbar', { name: 'Canvas tools' })
+  const app = tabOf(page).locator('note-app-on-canvas')
+  /** What was done so far is over, and an hour old, so that what is done next has a row of its own. */
+  const anHourOn = async () => {
+    await page.reload({ waitUntil: 'networkidle' })
+    await ready(page)
+    const db = registry()
+    const open = db.prepare('SELECT count(*) AS n FROM human_note_changes WHERE note_id = ? AND ended_at IS NULL')
+    await expect.poll(() => (open.get(note) as { n: number }).n).toBe(0)
+    const put = db.prepare('UPDATE human_note_changes SET started_at = ?, ended_at = ? WHERE id = ?')
+    const back = (at: string) => new Date(Date.parse(at) - 60 * 60_000).toISOString()
+    for (const one of db.prepare('SELECT id, started_at, ended_at FROM human_note_changes WHERE note_id = ?').all(note) as Array<{ id: string; started_at: string; ended_at: string }>) {
+      put.run(back(one.started_at), back(one.ended_at), one.id)
+    }
+    db.close()
+    await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+    await expect(tools).toBeVisible()
+  }
+  /** The newest row of the history, which is then closed again. */
+  const reads = async (said: string) => {
+    await saved(page)
+    await openHistory(page)
+    await expect(panel(page).locator('[data-change]').first()).toContainText(said)
+    await expect(panel(page).locator('[data-change]').first()).not.toContainText('line')
+    await panel(page).getByRole('button', { name: 'Close history' }).click()
+  }
+
+  await anHourOn()
+  const item = page.getByRole('navigation').getByRole('button', { name: 'Seed box' }).or(page.getByRole('navigation').getByRole('link', { name: 'Seed box' })).first()
+  await hold(page, item, { x: 900, y: 450 })
+  await page.mouse.up()
+  await expect(app).toHaveCount(1)
+  await reads('You changed the canvas')
+
+  const put = (await app.boundingBox())!
+  const bar = (await app.locator('[data-note-app-bar]').boundingBox())!
+  // Dragged by its bar: a press that lets go first would go into it.
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(bar.x + bar.width / 2 - 150, bar.y + 90, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await app.boundingBox())!.x).toBeLessThan(put.x - 60)
+  await reads('You changed the canvas')
+
+  await anHourOn()
+  const there = (await app.locator('[data-note-app-bar]').boundingBox())!
+  await page.mouse.click(there.x + there.width / 2, there.y + there.height / 2)
+  await page.keyboard.press('Delete')
+  await expect(app).toHaveCount(0)
+  await reads('You changed the canvas')
   await first.context.close()
 })
 
