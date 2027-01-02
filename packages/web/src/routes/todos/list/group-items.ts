@@ -1,4 +1,5 @@
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
+import { OPEN_COLUMN_ORDER } from "../board/status-scope"
 
 export interface TodoListColumnInput {
   items: WorkItemCompactWire[]
@@ -24,17 +25,24 @@ export interface TodoListGroup {
   collapsed?: boolean
 }
 
-const OPEN_GROUPS: Array<{
+type OpenGroupDefinition = {
   key: Exclude<TodoListGroupKey, "recovering" | "closed">
   label: string
   status: WorkItemStatusWire
   omitWhenEmpty?: boolean
-}> = [
+}
+
+const OPEN_GROUP_DEFINITIONS: readonly OpenGroupDefinition[] = [
   { key: "executing", label: "In progress", status: "executing" },
   { key: "in-review", label: "In review", status: "in_review" },
   { key: "backlog", label: "To do", status: "backlog" },
   { key: "blocked", label: "Blocked", status: "blocked", omitWhenEmpty: true },
 ]
+
+/** Open groups in the kanban's column order, so the list and the board cannot drift apart. */
+const OPEN_GROUPS: readonly OpenGroupDefinition[] = OPEN_COLUMN_ORDER.flatMap((status) =>
+  OPEN_GROUP_DEFINITIONS.filter((definition) => definition.status === status),
+)
 
 function recoveringGroups(items: WorkItemCompactWire[]): TodoListGroup[] {
   if (items.length === 0) return []
