@@ -2561,7 +2561,7 @@ export async function handleApiRequest(
       logger.info(`Killing engine process for deleted session ${params.id}`);
       killSessionEngines(context, session, "Interrupted: session deleted");
       endSessionAllowance(session);
-      context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
+      context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id, { chatDeleted: true });
 
       const deleted = deleteSession(params.id);
       if (!deleted) return notFound(res);
@@ -2754,7 +2754,7 @@ export async function handleApiRequest(
       for (const session of deletable) {
         killSessionEngines(context, session, "Interrupted: session deleted");
         endSessionAllowance(session);
-        context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
+        context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id, { chatDeleted: true });
       }
 
       const deletableIds = deletable.map((session) => session.id);

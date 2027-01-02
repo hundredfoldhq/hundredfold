@@ -6,15 +6,16 @@ import { maybeRevertEngineOverride } from "../sessions/manager.js";
 import {
   type QueueItem, coalescePendingParentCompletionQueueItems, listAllPendingQueueItems, getSession,
   cancelQueueItem, listReleasableParentCompletionQueuesForSource,
-  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession, listPendingQueueItemIdsForSession,
-  markRunningQueueItemsCompletedForSession,
+  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession,
 } from "../sessions/registry.js";
 import { runtimeSessionSource } from "../sessions/context.js";
 import { SESSION_RESET_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
-import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
+import { closeQueueRows, withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
+import { laneResumedAt } from "../sessions/queue-pause-store.js";
+import { droppedSendsOf, type DropCause } from "./stopped-sends.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
 import { restartedTurn, type LoginStop } from "../sessions/login-stops.js";
@@ -39,9 +40,11 @@ export function resumePendingWebQueueItems(context: ApiContext): void {
   if (pending.length === 0) return;
 
   let resumed = 0;
+  const drops = new LateDrops();
   for (const item of pending) {
-    if (resumePendingQueueItem(item, context)) resumed++;
+    if (resumePendingQueueItem(item, context, drops)) resumed++;
   }
+  drops.tell();
 
   if (resumed > 0) {
     logger.info(`Re-dispatched ${resumed} pending queue item(s) after gateway restart`);
@@ -105,30 +108,87 @@ function discardedByReset(item: QueueItem, session: Session): boolean {
   return session.sessionKey?.startsWith("archived:") === true && item.sessionKey !== session.sessionKey;
 }
 
+/** Why a replayed row is not run: `run-closed` is the gateway's own brief, the rest a message somebody sent. */
+type TooLate = "run-closed" | DropCause;
+
+const TOO_LATE_LOG: Record<TooLate, string> = {
+  "run-closed": "the restart closed its run",
+  reset: "its chat was reset",
+  "new-chat": "its chat was reset",
+  late: "it waited more than a day",
+};
+
 /** Why a row of a scheduled job's or a connector's chat is too late to run, else null. Its answer may be posted to a
  *  channel, so what a reset discarded, or what has waited more than a day, stays unrun. So does the brief of a turn the
  *  gateway drives for itself, which is the row nobody wrote a message for: the restart closed that run, and the next
- *  one starts afresh. An accepted callback and a sign-in restart are the gateway's own record, and run however long
- *  they waited. */
-function tooLateToRun(item: QueueItem, session: Session, isCallback: boolean, restarted: LoginStop | undefined): string | null {
-  if (isWebOrApp(session) || isCallback || restarted !== undefined) return null;
-  if (isConfinedTurn(session) && !item.messageId) return "the restart closed its run";
-  if (discardedByReset(item, session)) return "its chat was reset";
-  return Date.now() - Date.parse(item.createdAt) > LATE_REPLAY_LIMIT_MS ? "it waited more than a day" : null;
+ *  one starts afresh. An accepted callback and a sign-in restart are the gateway's own record, and run however long they
+ *  waited. `waitingSince` is when the row could first have run, null while its lane is paused: age alone drops nothing
+ *  from a paused lane. */
+function tooLateToRun(item: QueueItem, session: Session, waitingSince: number | null, ownRecord: boolean): TooLate | null {
+  if (isWebOrApp(session) || ownRecord) return null;
+  if (isConfinedTurn(session) && !item.messageId) return "run-closed";
+  if (discardedByReset(item, session)) return session.sessionKey?.startsWith("archived:") ? "new-chat" : "reset";
+  return waitingSince !== null && Date.now() - waitingSince > LATE_REPLAY_LIMIT_MS ? "late" : null;
+}
+
+/** A row that a pause held has only been able to run since the resume. */
+function waitingSinceOf(item: QueueItem, context: ApiContext): number | null {
+  if (context.sessionManager.getQueue().isPaused(item.sessionKey)) return null;
+  return Math.max(Date.parse(item.createdAt), laneResumedAt(item.sessionKey));
+}
+
+/** The rows one replay pass dropped as too late, gathered so that each sender is told once for all of them. */
+export class LateDrops {
+  private readonly groups = new Map<string, { sessionId: string; cause: DropCause; items: QueueItem[] }>();
+  private readonly ids = new Set<string>();
+
+  add(item: QueueItem, cause: DropCause): void {
+    const key = `${item.sessionId} ${cause}`;
+    const group = this.groups.get(key) ?? { sessionId: item.sessionId, cause, items: [] };
+    group.items.push(item);
+    this.groups.set(key, group);
+    this.ids.add(item.id);
+  }
+
+  has(itemId: string): boolean {
+    return this.ids.has(itemId);
+  }
+
+  tell(): void {
+    for (const { sessionId, cause, items } of this.groups.values()) droppedSendsOf(sessionId, items).tell({ cause });
+  }
+}
+
+/** Drop a row that went stale while the gateway was down. True when it was one. */
+function dropStaleRow(item: QueueItem, session: Session, context: ApiContext, drops: LateDrops, ownRecord: boolean): boolean {
+  const late = tooLateToRun(item, session, waitingSinceOf(item, context), ownRecord);
+  const stale = late ? TOO_LATE_LOG[late] : staleQueuedWake(item.id, session, context);
+  if (!stale) return false;
+  if (cancelQueueItem(item.id) && late && late !== "run-closed") drops.add(item, late);
+  logger.info(`Dropped stale queued turn ${item.id} for session ${session.id} on replay: ${stale}`);
+  return true;
 }
 
 /** A reset ends the running turn and drops what waits in the live queue. Their rows are closed with them, so that
  *  nothing runs them later: not a restart, which would put the running one back to waiting if the gateway was killed
  *  before the ended run returned, and not the next message, which lets the lane run again. An accepted callback's row
- *  is closed like any other. The messages stay in the transcript. */
+ *  is closed like any other. The messages stay in the transcript, and whoever sent one that waited is told. */
 export function closeQueueRowsOnReset(session: Session): void {
-  for (const itemId of listPendingQueueItemIdsForSession(session.id)) cancelQueueItem(itemId);
-  markRunningQueueItemsCompletedForSession(session.id);
+  droppedSendsOf(session.id, closeQueueRows(session.id)).tell({ cause: "reset" });
+}
+
+/** `drops` gathers what a pass over many rows finds too late, for it to tell of once; a caller with one row gives
+ *  none, and its sender is told at once. */
+export function resumePendingQueueItem(item: QueueItem, context: ApiContext, drops?: LateDrops): boolean {
+  const pass = drops ?? new LateDrops();
+  const dispatched = replayRow(item, context, pass);
+  if (!drops) pass.tell();
+  return dispatched;
 }
 
 /** Every queue row is a turn the gateway accepted to run itself, whatever the chat's source: a scheduled job's and a
  *  connector's chats take web messages and notices too, and a connector's own inbound messages queue without a row. */
-export function resumePendingQueueItem(item: QueueItem, context: ApiContext): boolean {
+function replayRow(item: QueueItem, context: ApiContext, drops: LateDrops): boolean {
   let session = replayableSession(item.sessionId);
   if (!session) {
     dropUnreplayableRow(item, context);
@@ -141,15 +201,9 @@ export function resumePendingQueueItem(item: QueueItem, context: ApiContext): bo
   }
   // Hot-reload calls this too: a row waiting its turn here is owned, not orphaned.
   if (context.sessionManager.getQueue().hasInFlightItem(item.id)) return false;
-  // A row that went stale while the gateway was down is dropped here, before
-  // the session is marked running for a turn that will not happen. A row the
-  // live queue already owns is judged when its turn starts instead.
-  const stale = tooLateToRun(item, session, Boolean(callbackDelivery), restarted) ?? staleQueuedWake(item.id, session, context);
-  if (stale) {
-    cancelQueueItem(item.id);
-    logger.info(`Dropped stale queued turn ${item.id} for session ${session.id} on replay: ${stale}`);
-    return false;
-  }
+  // Before the session is marked running for a turn that will not happen. A row
+  // the live queue already owns is judged when its turn starts instead.
+  if (dropStaleRow(item, session, context, drops, Boolean(callbackDelivery) || restarted !== undefined)) return false;
   session = maybeRevertEngineOverride(session, undefined, context.getConfig());
 
   const engine = context.sessionManager.getEngine(session.engine);
@@ -158,8 +212,11 @@ export function resumePendingQueueItem(item: QueueItem, context: ApiContext): bo
     return false;
   }
 
-  // Ensure the session is in a runnable state
-  updateSession(session.id, { status: "running", lastActivity: new Date().toISOString(), lastError: null });
+  // Ensure the session is in a runnable state. A paused lane only parks the row: the
+  // session is not running until a resume lets its turn start.
+  if (!context.sessionManager.getQueue().isPaused(item.sessionKey)) {
+    updateSession(session.id, { status: "running", lastActivity: new Date().toISOString(), lastError: null });
+  }
 
   dispatchWebSessionRun(session, item.prompt, engine, context, replayOptions(item, restarted));
   return true;

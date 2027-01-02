@@ -20,7 +20,7 @@ function runningWithParkedMessages() {
 function watchTurnStarts() {
   const enqueue = vi.fn(async () => {});
   const queue = {
-    enqueue, clearCancelled: () => {}, clearQueue: () => {}, pauseQueue: () => {}, resumeQueue: () => {},
+    enqueue, clearCancelled: () => {}, clearQueue: () => {}, pauseQueue: () => {}, resumeQueue: () => {}, isPaused: () => false,
     holdForCallbackDrain: () => {}, releaseCallbackDrain: () => {}, hasInFlightItem: () => false,
     getPendingCount: () => 0, getRowlessWaitingCount: () => 0, getTransportState: (_key: string, status: string) => status,
   };

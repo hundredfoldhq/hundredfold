@@ -29,6 +29,9 @@ import {
   beginSessionAttempt,
 } from "./registry.js";
 import { SessionQueue } from "./queue.js";
+import { closeQueueRows } from "./queue-stop.js";
+import { storedPausedLanes } from "./queue-pause-store.js";
+import { droppedSendsOf } from "../gateway/stopped-sends.js";
 import { enqueueRowlessTurn } from "./compaction-in-flight.js";
 import { logger } from "../shared/logger.js";
 import { AUTO_COMPACT_BUDGET_HOLD_KEY } from "../shared/auto-compact-config.js";
@@ -111,7 +114,7 @@ export class SessionManager {
   private config: HundredfoldConfig;
   private engines: Map<string, Engine>;
   private gatewayBootId: string;
-  private queue = new SessionQueue();
+  private queue = new SessionQueue(storedPausedLanes());
   private connectorProvider: () => Map<string, Connector> = () => new Map();
   private gatewayEmit: GatewayEmit | undefined;
 
@@ -432,6 +435,8 @@ export class SessionManager {
         }
       }
       this.queue.clearQueue(session.sessionKey || session.sourceRef || session.id);
+      // `/new` is this chat's reset: what waited is closed with it, and its senders are told, before the rows go.
+      droppedSendsOf(session.id, closeQueueRows(session.id)).tell({ cause: "new-chat" });
       ptySnapshotStore.deleteSync(session.id);
       // A session detached from a Todo is kept like a linked one: its detachment is the link of record.
       if (session.workItemId || hasTodoDetachmentRow(session.id)) {
