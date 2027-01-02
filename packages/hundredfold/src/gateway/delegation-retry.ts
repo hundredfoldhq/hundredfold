@@ -50,7 +50,7 @@ export function executorStanding(todoId: string): { sessionId: string | null; st
 
 /** The answer to a retry whose Todo its caller may no longer read: nothing of the Todo or its session. */
 export function refuseUnreadableReplay(res: ServerResponse): void {
-  json(res, { error: "the Todo of this idempotencyKey's delegation is no longer one you can read, so nothing was started" }, 409);
+  json(res, { error: "the Todo of this idempotencyKey's delegation is no longer one you can read, so this request started nothing" }, 409);
 }
 
 /**
