@@ -347,6 +347,11 @@ export interface ChangeEntry {
   endedAt: string | null
   kind: "edit" | "undo" | "restore" | "made"
   blocks: string[]
+  /**
+   * Those of `blocks` that are no line of the note's, as each was when the change was made: the canvas, a card, what
+   * stands straight on the canvas, an empty line that came or went with a card. Absent for a change recorded before.
+   */
+  things?: string[]
   /** The undo that has taken this change back, null while the change is in effect, as after that undo is itself undone. */
   undoneBy: string | null
   /** False where no record of it could be made, or this gateway cannot read the one there is. */

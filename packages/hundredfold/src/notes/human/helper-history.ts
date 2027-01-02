@@ -5,6 +5,8 @@
 import { deflateRawSync } from "node:zlib"
 import * as Y from "yjs"
 import { ChangeRecorder, type Stated } from "./change-record.js"
+import { toldApart } from "./change-things.js"
+import type { Blocks } from "./change-tree.js"
 import type { ChangeRecord } from "./change-types.js"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Log, Recorder, Recording } from "./helper-note.js"
@@ -18,10 +20,11 @@ export function uncompress(kept: Uint8Array, lengths?: readonly number[]): Uint8
   return parts.length === 1 ? parts[0] : Y.mergeUpdates(parts)
 }
 
-export function keptOf(record: ChangeRecord): Kept {
+export function keptOf(record: ChangeRecord, note: Blocks, blocks = blocksIn(record)): Kept {
   const { data, size } = pack(record)
   return {
-    record: data, trace: pack(traceOf(record)).data, size, blocks: blocksIn(record), shown: hasSteps(record), effect: effectOf(record),
+    record: data, trace: pack(traceOf(record)).data, size, blocks, shown: hasSteps(record), effect: effectOf(record),
+    ...toldApart(record, blocks, note),
   }
 }
 
@@ -33,11 +36,11 @@ const says = ({ steps, copies, gone, carried, moved, same }: ChangeRecord): bool
  * The record of one update, without what it altered as it was, which only the record of the whole change holds. Its blocks
  * are read before that is taken off.
  */
-function small(record: ChangeRecord): Kept | undefined {
+function small(record: ChangeRecord, note: Blocks): Kept | undefined {
   if (!says(record)) return undefined
   const blocks = blocksIn(record)
   delete record.before
-  return { ...keptOf(record), blocks }
+  return keptOf(record, note, blocks)
 }
 
 /**
@@ -160,7 +163,8 @@ export class NoteHistory {
   private readonly open = new Map<string, Open>()
   private past?: Recorded[]
 
-  constructor(private readonly traces: Traced[], private readonly log: Log) {}
+  /** `note` is the note's blocks as they now are, asked each time: its document can be replaced. */
+  constructor(private readonly traces: Traced[], private readonly log: Log, private readonly note: () => Blocks) {}
 
   /** What late words read of the changes that are over. A trace this gateway cannot read is left out. */
   private over(): Recorded[] {
@@ -209,10 +213,10 @@ export class NoteHistory {
     const held = this.open.get(id) === of.of
     if (!of.failed) {
       try {
-        const history = small(of.close())
+        const history = small(of.close(), this.note())
         if (history) this.open.set(id, of.of)
         else if (!held) this.stop(of.of.recorder)
-        return { history, plain: of.plain && (small(of.plain) ?? null) }
+        return { history, plain: of.plain && (small(of.plain, this.note()) ?? null) }
       } catch (error) {
         this.log(`An update could not be recorded: ${String(error)}`)
       }
@@ -245,7 +249,7 @@ export class NoteHistory {
   /** A change code made, whole as it is written. */
   made(record: ChangeRecord, by: Author | undefined, restores?: true): Kept | undefined {
     if (!says(record)) return undefined
-    const kept = keptOf(record)
+    const kept = keptOf(record, this.note())
     this.remember(kept, by, restores)
     return kept
   }
