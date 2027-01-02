@@ -49,6 +49,7 @@ export default function NotesSidebar() {
     <aside aria-label="Notes" data-notes-sidebar="" className="flex h-full min-w-0 flex-col">
       <SidebarTop onOverview={() => { void navigate("/notes") }} onNew={newNote.offered ? newNote.make : undefined} />
       <CreateError error={newNote.error} className="px-4 pb-2" />
+      {newNote.warning}
       <NoteShelves folder={folder} />
     </aside>
   )

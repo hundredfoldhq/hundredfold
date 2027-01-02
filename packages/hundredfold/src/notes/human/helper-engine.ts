@@ -7,7 +7,7 @@ import { compress, NoteHistory, uncompress, Watched } from "./helper-history.js"
 import { NoteDoc, type Log } from "./helper-note.js"
 import type { Answer, Kind, Results, ToHelper } from "./helper-protocol.js"
 import { undoRecords } from "./helper-undo.js"
-import { WORKS, type Works } from "./helper-works.js"
+import { drawnVersion, WORKS, type Works } from "./helper-works.js"
 import { searchText, type SearchText } from "./live-words.js"
 import type { AfterUpdate } from "./live-types.js"
 import { restoreState } from "./restore.js"
@@ -22,7 +22,7 @@ export interface EngineOptions {
 }
 
 type Of<K extends Kind> = ToHelper & { kind: K }
-type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean">]: (held: Held, message: Of<K>) => Results[K] }
+type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean" | "draw">]: (held: Held, message: Of<K>) => Results[K] }
 
 interface Held {
   doc: NoteDoc
@@ -61,6 +61,7 @@ export class Engine {
       return {}
     }
     if (message.kind === "clean") return clean(message)
+    if (message.kind === "draw") return draw(message)
     const held = this.notes.get(message.note)
     if (!held) throw new Error(`Note ${message.note} has not been loaded`)
     const handle = this.handlers[message.kind] as (held: Held, message: ToHelper) => Results[Kind]
@@ -201,6 +202,17 @@ function clean({ state, parts }: Of<"clean">): Results["clean"] {
   for (const part of partsOf(state, parts)) Y.applyUpdate(doc, part)
   dropEmptyMarks(doc)
   return { state: compress(Y.encodeStateAsUpdate(doc)), words: wordsOf(doc) }
+}
+
+/** Caught here: a version that cannot be drawn says nothing against the note, which may be loaded. */
+function draw({ note, state, parts }: Of<"draw">): Results["draw"] {
+  try {
+    const doc = new Y.Doc()
+    for (const part of partsOf(state, parts)) Y.applyUpdate(doc, part)
+    return drawnVersion(doc, note)
+  } catch {
+    return { unreadable: true }
+  }
 }
 
 /** A recorder of one write by code, told of the copies it says it made. */

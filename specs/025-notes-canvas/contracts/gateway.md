@@ -18,6 +18,7 @@ remote connector.
 | `PUT /api/human-notes/:id/access` | owner, person | `{ locked?, openToCompany?, departments? }`. The last two only for an instance owner |
 | `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit; a person | cut at the caller's `since`. See History |
 | `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit; a person | cut at the caller's `since`. See History |
+| `GET .../versions/:versionId` | who may read; a person | one version as text, cut at the caller's `since`. See History |
 | `POST .../copy` | who may read; a person | a note of the caller's own with what this one holds now, its files, and nothing of its history. See Copy |
 | `PUT .../app-starts` | who may read and may use custom apps; a person | `{ app, path }`: keeps the caller's own press on Start, answered 204. 400 for an app or path that is not plain, and for `/`, which needs no press. Nothing in the note changes |
 | `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
@@ -34,6 +35,22 @@ real Notes setting.
 **Refused to every agent**, whatever it can read: every route marked "person". A test sends each of them as every kind of
 chat.
 
+## Taking on
+
+All three are for the operator at their own app. Anybody else, and any request with a chat's identity or the gateway's
+token, is answered 404. A board member is answered 403, as on every route that is not a member's.
+
+- The list answers `{ items }`, each `{ kind, ref, name, prompt, fingerprint, stops, unrecorded, writers }`. `kind` is
+  `cron`, `board_hook` or `calendar_hook`, and a hook that is both is listed once: taking it on covers both. `writers` are
+  the names of anybody else known to have written it, and `stops` says whether that keeps its agents out today. `prompt` is
+  `null` for a job or hook with none of its own, whose agent starts on the standard opening line. It is listed and taken on
+  like any other, for its name and no prompt.
+- A Todo answers `{ state }`, and for `unrecorded` also `{ texts, fingerprint }`, each text `{ kind, name?, text }` with
+  `kind` `todo`, `comment` or `project`.
+- Taking one on answers `{ taken: true }`, also where there was nothing left to take. The 409 carries `{ error, item }` or
+  `{ error, todo }`, as the two above.
+- The account that asked is recorded, and `@operator` only where the request has none.
+
 ## Sharing
 
 `userId` is an account's id, and `people` is `[{ id, name, role }]`. Access is given only through the note's `cut`, so
@@ -49,8 +66,17 @@ their page is still sent the ids, as they are in the document. That is accepted.
 ## History
 
 - `changes`: `{ changes }`, oldest first, each `{ id, by, agent, sessionId?, startedAt, endedAt, kind, blocks, undoneBy,
-  undoable, version }`. `by` is a name. `sessionId` is the agent's chat, given only to somebody who may open it.
+  undoable, version }`. `by` is a name, and `you: true` is added where it is the reader's own change; it is
+  left off a change made as the operator while more than one account stands for the operator. `sessionId` is
+  the agent's chat, given only to somebody who may open it. `removedOnly: true` is added to an edit all it did was take
+  away: words, lines, blocks, shapes, a table's rows. One that also put in, set or moved anything does not have it.
 - `versions`: `{ versions: [{ id, at }] }`.
+- One version: `{ id, at, title, markdown, apps, canvas, omitted }`, sent `no-store`, with nothing of the note changed.
+  `markdown` and `apps` are as the first draw's. `canvas`: something is on its canvas, whose words are in `markdown` and
+  whose layout is not. `omitted`: it holds a block the text cannot show as it is. It is drawn in the helper, under the
+  limits of its other work and counted to who asked. One that cannot be drawn is answered
+  `{ id, at, markdown: null, problem }`, where `problem` is `unreadable`, `busy` or `spent`, and may still be restored.
+  One that is not there, one from before the caller's point and a note they may not read are answered alike.
 - Undo and restore answer `{ changeId, left, exact }`. A change or version from before the caller's point is answered as
   one that does not exist. A deleted note is answered 409.
 - An undo that cannot be done is answered 409 `{ error, refused, version }`, where `refused` is `large` or `unrecorded`
@@ -72,12 +98,20 @@ disabled or removed account, and no person, department or note beyond that.
 { owner: { name, you? } | null,          // null where the account it was no longer opens it
   people: [{ name, role: "edit" | "read", you? }],
   operators?: [name],                    // other instance owners, before the operator's account is confirmed (FR-033)
+  accounts?: [name],                     // the owner accounts, to a reader signed in to none, until that confirmation
+  noAccount?: "edit" | "read",           // what a browser signed in to no account has, where one gets in, until then
+  signInOff?: true,                      // with `noAccount`: sign-in is off, so that is anyone at the computer it runs on
   agents: "edit" | "read" | "theirs",
   departments?: { count, names? } }
 ```
 
 - Before the operator's account is confirmed, several instance owners own the operator's note. Each is named once, by
   their account: `owner` is the reader, or else the oldest of those accounts without `you`, and `operators` the others.
+- Until that confirmation, and once an owner account exists, the line never says a note is the reader's alone where it
+  may not be. A reader signed in to no account is never said to be one: of the operator's note, `owner` is the reader and
+  `accounts` names the owner accounts. An owner account, or the note's owner, is told in `noAccount` that a browser
+  paired without an account can open it too, where there is one and the note is open to it. With sign-in off the line
+  says so, to them and to a reader signed in to no account: anyone at the computer the gateway runs on can open it.
 - A deleted note comes with no `audience`: no agent reads it, and its page offers only to restore it.
 - `agents` is what the company's agents have: `edit`, or `read` for a locked note. `theirs` means they have nothing of
   their own, and only an agent working for one of the people who can open the note has anything: that person's right,
@@ -110,6 +144,10 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 - **Words with no place**: told in `unplaced` before the `saved` that covers the update they came in. The page offers
   nothing of a saved update by itself, so that no word is offered twice. The exception is a caption or a name, which
   `unplaced` does not carry: the page offers one the note does not hold when its `saved` arrives.
+- **Words that found a place**: some or all of an `unplaced` item can turn out to be in the note, as where its typist's
+  own split was on its way, or an undo brings it back. Their open pages are told in `placed`, by the item's id, what is
+  still unplaced of it, and "" where that is nothing. The `unplaced` items sent on connecting are all that the gateway
+  holds for the person: a page drops the others it was handed, and keeps those it made itself.
 - **Who is here**: no awareness goes over. The gateway knows who is connected, and sends the whole list when the page opens
   and at each change. An agent's save shows there with the agent's name and the blocks it touched, for 6 seconds. The marks
   in the note come from the change itself.

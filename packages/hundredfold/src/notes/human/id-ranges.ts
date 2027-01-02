@@ -90,6 +90,14 @@ export class IdRanges {
     return found
   }
 
+  /** How many of the `length` ids from `id` on are held, or not, as `id` is. */
+  alike([client, clock]: UnitId, length: number): number {
+    const list = this.of(client)
+    const next = list[this.from(list, clock)]
+    if (!next) return length
+    return Math.min(length, next[0] > clock ? next[0] - clock : next[1] - clock)
+  }
+
   has(id: UnitId): boolean {
     return this.within(id, 1).length > 0
   }

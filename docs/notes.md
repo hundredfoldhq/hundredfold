@@ -49,6 +49,9 @@ Press **Notes** in the menu again, or the button at the top of the menu, to fold
 or narrower; the width is remembered, and is the same one the chat list uses. When the sidebar is folded or shows something
 else, the button at the top left of the note brings the list back.
 
+To put one of your [custom apps](apps.md#put-an-app-in-a-note) in a note of your own, drag its icon from the sidebar into the text, or
+type `/` and pick it by its name.
+
 On a phone, Notes is the same list, filling the screen. A note opens in the row of tabs at the top; the next one you open
 takes its place unless you have typed in it or pinned it.
 
@@ -56,6 +59,10 @@ takes its place unless you have typed in it or pinned it.
 
 The line under a note's title says who can read it and who can edit it, agents included. Press it to see everybody and what
 each may do. A note closed to the company's agents is still reached by agents working for the people who can open it.
+
+Once there is an owner account, and until the operator's account is confirmed, the line names the owner accounts, and says
+where a browser paired without an account can open the note too. With sign-in off, it says that anyone at the computer
+Hundredfold runs on can.
 
 **Lock against agents' changes**, in the note's **More** menu, leaves agents able to read the note and not to change it.
 People can still edit it.
@@ -67,7 +74,27 @@ What none of this stops:
   app. A remote connector's own app can still hold somebody's words more than an hour after its chat last read the note,
   when the chat no longer passes the note's restrictions on.
 - Its own instructions, skills and agent notes can too, and other instance owners can edit those.
-- A [custom app](apps.md) that is turned on can do whatever the person using it can, and can follow every chat they can open.
+- A [custom app](apps.md) that is turned on can do whatever the person using it can. It can follow every chat they can open as it
+  is written, and that includes a chat that has just read one of your notes.
+
+Sharing a note shows which custom apps are in it.
+
+## Jobs, hooks and Todos that can't use your notes
+
+This is for the operator. An agent working from words that somebody else wrote can't use your notes. Once your account is
+confirmed, words that nobody is recorded as having written count as somebody else's. Nothing below is shown until you
+have a note of your own.
+
+- **Jobs and hooks.** Notes says how many are kept out, and a job's page and a hook's row say so too. **Review** shows each
+  with its whole prompt. **Let its agents use my notes** covers only the text shown: if it changes later, you have to allow
+  it again.
+- **Todos.** A Todo that is not finished says so in its properties, under **Dispatch**. Where its writer was only not
+  recorded, **Review** shows what is not recorded and lets you allow it. A Todo somebody else wrote on, or whose project
+  they described, can't be allowed, and **Why?** says which.
+- A chat that had already started stays kept out.
+
+Before the first note you make while you have none, the app says that the company's agents can read and edit it. If an
+agent made your first one, the line under the note's title says who can read and edit it, and what can go wrong.
 
 ## Dictate a note
 

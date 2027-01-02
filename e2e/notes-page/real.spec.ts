@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, newOwnNote, open, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 
 /** Who each `here` notice on the page's live connections named as an agent. */
@@ -51,13 +51,48 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${THEME}-${page.viewportSize()!.width}.png` })
 }
 
+test('before their first note a person is told who can read it, once', async ({ browser }) => {
+  const first = await open(browser, { person: true })
+  const page = first.page
+  /** How many notes of their own they have. With `clear`, they are deleted for good, as if none had been made. */
+  const ownNotes = (clear = false) => page.evaluate(async (clear) => {
+    const own = ((await (await fetch('/api/human-notes')).json()).notes as Array<{ id: string; role: string }>).filter((one) => one.role === 'owner')
+    if (!clear) return own.length
+    for (const note of own) {
+      await fetch(`/api/human-notes/${note.id}`, { method: 'DELETE' })
+      await fetch(`/api/human-notes/${note.id}?forever=1`, { method: 'DELETE' })
+    }
+    return 0
+  }, clear)
+  await ownNotes(true)
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  const asked = page.getByRole('dialog', { name: 'The company’s agents can read and edit your notes' })
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await expect(asked).toBeVisible()
+  await asked.getByRole('button', { name: 'Cancel' }).click()
+  await expect(asked).toBeHidden()
+  expect(await ownNotes()).toBe(0)
+  await newOwnNote(page)
+  await ready(page)
+  expect(await ownNotes()).toBe(1)
+  // Not asked again.
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await expect.poll(() => ownNotes()).toBe(2)
+  await expect(asked).toBeHidden()
+  await ownNotes(true)
+  expect(first.errors).toEqual([])
+  await first.context.close()
+})
+
 test('a note is made, written, reopened, written from two windows and kept through a restart', async ({ browser }) => {
   test.setTimeout(240_000)
   const first = await open(browser, { person: true })
   const page = first.page
   const agents = watchAgents(page)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   const title = tabOf(page).getByRole('textbox', { name: 'Title' })
   await title.click()

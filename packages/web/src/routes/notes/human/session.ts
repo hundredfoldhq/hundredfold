@@ -7,13 +7,14 @@ import { gatewayTransport } from "@/lib/gateway-transport"
 import { linkNote, type LinkEnd, type LinkOptions, type LinkSocket, type LinkState, type NoteLink } from "@/lib/notes-live/link"
 import { dismissUnplaced } from "./api"
 import { noteFiles, type NoteFiles } from "./files"
+import { shownOffers } from "./offers"
 
 /** Words the person typed that are not in the note, offered until they put them away. */
 export interface Offer {
   key: string
   words: string
   /** Set for one the gateway holds, which has to be told: each part it handed over, and where it was typed. */
-  held?: { items: string[]; block: string | null; /** Handed over a letter at a time. */ letters: boolean }
+  held?: { items: { id: string; text: string }[]; block: string | null; /** Handed over a letter at a time. */ letters: boolean }
 }
 
 export interface SessionView {
@@ -49,6 +50,10 @@ const app: SessionWorld = {
   dismiss: dismissUnplaced,
 }
 
+/** By the first part the gateway handed over, so that an offer made anew of it is not taken for another on the screen. */
+const keysOf = (offers: readonly Offer[]): Map<string, string> =>
+  new Map(offers.flatMap((offer) => offer.held ? [[offer.held.items[0]!.id, offer.key] as const] : []))
+
 export class NoteSession {
   readonly files: NoteFiles
   private view!: SessionView
@@ -74,7 +79,7 @@ export class NoteSession {
 
   /** Something here would be lost with the page. */
   get unsaved(): boolean {
-    return this.view.link.unsaved || this.view.offers.length > 0 || this.files.waiting > 0
+    return this.view.link.unsaved || shownOffers(this.view.offers).length > 0 || this.files.waiting > 0
   }
 
   /** Over for this document, and worth another try when somebody looks at the note again. */
@@ -112,7 +117,8 @@ export class NoteSession {
         this.stateIs(state)
       },
       onAdrift: (words) => this.add(words.map((one) => ({ words: one }))),
-      onUnplaced: (items) => this.addFromGateway(items),
+      onUnplaced: (items, whole) => this.addFromGateway(items, whole),
+      onPlaced: (items) => this.takePlaced(items),
       onEnding: () => this.finish(),
     }
     if (shown) this.view = { doc, link: { status: "connecting", synced: false, edit: undefined, unsaved: false, people: [] }, ...keep }
@@ -164,17 +170,36 @@ export class NoteSession {
     if (offers.length) this.show({ offers: [...this.view.offers, ...offers] })
   }
 
-  /** A word typed key by key comes back a letter at a time, so letters typed in one block are offered as one. */
-  private addFromGateway(items: NoteUnplaced[]): void {
-    const offers = [...this.view.offers]
-    const known = new Set(offers.flatMap((offer) => offer.held?.items ?? []))
-    for (const { id, block, text } of items.filter((item) => !known.has(item.id))) {
-      const letters = [...text].length === 1
-      const last = offers.at(-1)
-      if (letters && last?.held?.letters && last.held.block === block) {
-        offers[offers.length - 1] = { ...last, words: last.words + text, held: { block, letters, items: [...last.held.items, id] } }
-      } else offers.push({ key: `offer-${++this.offered}`, words: text, held: { block, letters, items: [id] } })
-    }
+  /**
+   * A word typed key by key comes back a letter at a time, so letters typed in one block are offered as one. A `whole`
+   * list takes the place of what the gateway handed over before; the page's own offers stay.
+   */
+  private addFromGateway(items: NoteUnplaced[], whole?: true): void {
+    const before = this.view.offers
+    const offers = whole ? before.filter((offer) => !offer.held) : [...before]
+    const known = new Set(offers.flatMap((offer) => offer.held?.items.map((item) => item.id) ?? []))
+    const keys = keysOf(before)
+    for (const item of items.filter((one) => !known.has(one.id))) this.handOver(offers, item, keys.get(item.id))
+    if (offers.length || before.length) this.show({ offers })
+  }
+
+  private handOver(offers: Offer[], { id, block, text }: NoteUnplaced, key?: string): void {
+    const letters = [...text].length === 1
+    const last = offers.at(-1)
+    if (letters && last?.held?.letters && last.held.block === block) {
+      offers[offers.length - 1] = { ...last, words: last.words + text, held: { block, letters, items: [...last.held.items, { id, text }] } }
+    } else offers.push({ key: key ?? `offer-${++this.offered}`, words: text, held: { block, letters, items: [{ id, text }] } })
+  }
+
+  /** Words handed back that are in the note after all: what is left of each is offered, and nothing where none is. */
+  private takePlaced(items: { id: string; text: string }[]): void {
+    const left = new Map(items.map(({ id, text }) => [id, text]))
+    const offers = this.view.offers.flatMap((offer) => {
+      if (!offer.held?.items.some((item) => left.has(item.id))) return [offer]
+      const kept = offer.held.items.map((item) => ({ ...item, text: left.get(item.id) ?? item.text })).filter((item) => item.text)
+      const words = kept.map((item) => item.text).join("")
+      return words.trim() ? [{ ...offer, words, held: { ...offer.held, items: kept } }] : []
+    })
     this.show({ offers })
   }
 
@@ -184,7 +209,7 @@ export class NoteSession {
   dismiss(key: string): void {
     const offer = this.view.offers.find((one) => one.key === key)
     // If the gateway cannot be told it offers the words again, which loses nothing.
-    for (const item of offer?.held?.items ?? []) void this.world.dismiss(this.noteId, item).catch(() => {})
+    for (const { id } of offer?.held?.items ?? []) void this.world.dismiss(this.noteId, id).catch(() => {})
     this.show({ offers: this.view.offers.filter((one) => one !== offer) })
   }
 

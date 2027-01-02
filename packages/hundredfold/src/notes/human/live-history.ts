@@ -12,7 +12,7 @@ import { allowed, countedAs, nameOf, Note } from "./live-note.js"
 import { storeWords } from "./live-store.js"
 import type { Span } from "./change-types.js"
 import type { Kept, Results } from "./helper-protocol.js"
-import type { Author, ChangeEntry, Refusal, Returned, Undid, NotUndone, VersionEntry } from "./live-types.js"
+import type { Author, ChangeEntry, Refusal, Returned, SeenVersion, Undid, NotUndone, VersionEntry } from "./live-types.js"
 import { isUnrecorded, UNRECORDED } from "./record-codec.js"
 
 /** What an undo may bring the helper, unpacked. */
@@ -47,6 +47,16 @@ export class HistoryNote extends Note {
     if (!allowed(may)) return undefined
     this.flush()
     return listVersions(this.shared.db, this.id, since)
+  }
+
+  async look(versionId: string, by: Author, may: () => boolean, since: string): Promise<SeenVersion | undefined> {
+    const listed = this.versions(may, since)?.find((one) => one.id === versionId)
+    const stored = listed && versionState(this.shared.db, this.id, versionId, since)
+    if (!stored) return undefined
+    const drawn = await this.drawn({ id: versionId, ...stored }, countedAs(by))
+    // Access may have gone, or the note, while it was drawn.
+    if (this.gone || !allowed(may)) return undefined
+    return "problem" in drawn ? { ...listed, markdown: null, problem: drawn.problem } : { ...drawn, ...listed }
   }
 
   unplaced(by: Author, may: () => boolean, since: string): Returned[] | undefined {
@@ -194,6 +204,7 @@ export class HistoryNote extends Note {
     if (!retracted.length) return
     this.accept([], undefined, undefined, { retracted })
     this.flush()
+    this.tellPlaced(retracted)
   }
 
   /* ── Restoring a version ────────────────────────────────────────────────── */

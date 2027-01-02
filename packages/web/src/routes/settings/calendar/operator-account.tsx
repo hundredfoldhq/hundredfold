@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { refreshKeptOut } from "@/routes/notes/take-on/api"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { setOperatorAccount, type OperatorAccountWire } from "@/lib/calendar-api"
@@ -208,6 +209,8 @@ export function OperatorAccountSection({ asked }: { asked: boolean }) {
     qc.setQueryData(OPERATOR_ACCOUNT_KEY, next)
     setClosing(null)
     void qc.invalidateQueries({ queryKey: ["work-items"] })
+    // The gateway's own word of this comes only while the calendar is on.
+    refreshKeptOut(qc)
   }
   return (
     <Section title="Which account is the operator?">
