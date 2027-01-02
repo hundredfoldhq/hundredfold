@@ -24,21 +24,18 @@ export function hiddenTreeSignal(hidden: readonly Session[], readSessions: Set<s
   return signal
 }
 
-// Session keys the gateway gives sessions it starts on its own: a Todo
-// dispatch, a delegation. These are recorded with source "web" like a typed
-// chat, so the source alone cannot tell them apart.
-const DISPATCHED_SOURCE_REF = /^(todo-dispatcher|delegation):/
+// A person opens these by writing or speaking to an agent, though not with New
+// chat: a message on a connector, or the retired assistant's stored `talk` rows.
+const PERSON_STARTED_SOURCES = new Set(["slack", "telegram", "whatsapp", "discord", "talk"])
 
-/** A top-level session the operator did not start by typing into it: a system
- *  employee's run, a gateway-dispatched session, or any source the Focused
- *  filter already treats as automated. Tree view only; Focused is unchanged. */
+/** A top-level session nobody started by typing or speaking into it: a system
+ *  employee's run, or a start the gateway, an app or a script made. */
 export function isDispatchedRoot(
   s: Pick<Session, "source" | "sourceRef" | "employee" | "parentSessionId">,
   employeeData: Map<string, Employee>,
 ): boolean {
-  if (!isFocusedSession(s)) return true
-  if (s.employee && employeeData.get(s.employee)?.system) return true
-  return DISPATCHED_SOURCE_REF.test(String(s.sourceRef ?? ""))
+  if (!PERSON_STARTED_SOURCES.has(s.source ?? "") && !isFocusedSession(s)) return true
+  return !!s.employee && !!employeeData.get(s.employee)?.system
 }
 
 export function titleCase(slug: string | null | undefined): string {

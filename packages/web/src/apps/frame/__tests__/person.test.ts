@@ -8,6 +8,7 @@ let person: ReturnType<typeof watchPerson>
 let grabbing: ReturnType<typeof vi.fn<() => void>>
 let refocus: ReturnType<typeof vi.fn<() => void>>
 let ask: ReturnType<typeof vi.fn<() => void>>
+const say = vi.fn<(whose: string) => void>()
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
@@ -17,7 +18,9 @@ beforeEach(() => {
   grabbing = vi.fn<() => void>()
   refocus = vi.fn<() => void>()
   ask = vi.fn<() => void>()
+  say.mockClear()
   person = watchPerson(frame, { grabbing, refocus, ask })
+  person.hears(say)
   composer.focus()
 })
 
@@ -293,6 +296,42 @@ describe('the keyboard going from one app to another', () => {
     ours.mockRestore()
   })
 
+  it('is given to an app that the document still names, by way of this window', () => {
+    second.press()
+    goes('left', false)
+    expect(second.holds()).toBe(true)
+    expect(document.activeElement).toBe(frame)
+    const [ours, theirs] = [vi.spyOn(window, 'focus').mockImplementation(() => {}), vi.spyOn(frame, 'blur')]
+    frame.focus()
+    expect(ours).toHaveBeenCalledTimes(1)
+    expect(theirs).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(frame)
+    person.came()
+    frame.focus()
+    expect(ours).toHaveBeenCalledTimes(1)
+    ours.mockRestore()
+  })
+
+  it('goes straight to the app it is given to, whenever the one before says that it has lost it', () => {
+    const ours = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    other.focus()
+    vi.runAllTimers()
+    second.came()
+    vi.runAllTimers()
+    person.left()
+    vi.runAllTimers()
+    expect(ours).not.toHaveBeenCalled()
+    expect(second.holds()).toBe(true)
+    for (let times = 0; times < 3; times += 1) {
+      second.left()
+      person.came()
+      vi.runAllTimers()
+    }
+    expect(second.holds()).toBe(true)
+    expect(grabbing).toHaveBeenCalledTimes(1)
+    ours.mockRestore()
+  })
+
   it('stays with the other after a press in it, or Tab', () => {
     second.press()
     goes()
@@ -395,6 +434,93 @@ describe('the keyboard going from one app to another', () => {
     person.left()
     vi.runAllTimers()
     expect(person.holds()).toBe(true)
+  })
+})
+
+describe('what a frame is told of whose the keyboard is', () => {
+  const last = (of = say) => of.mock.lastCall?.[0]
+  const tab = (on: Element) => on.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+
+  it('is that the person is elsewhere while they are in a field of the dashboard', () => {
+    expect(last()).toBe('elsewhere')
+    const button = document.body.appendChild(document.createElement('button'))
+    button.focus()
+    expect(last()).toBe('here')
+    composer.focus()
+    expect(last()).toBe('elsewhere')
+    composer.blur()
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    vi.runAllTimers()
+    expect(last()).toBe('here')
+  })
+
+  it('is so still when the frame takes the focus, and no longer once the person gives it', () => {
+    takeFocus()
+    expect(last()).toBe('elsewhere')
+    pressIn()
+    expect(last()).toBe('here')
+    composer.focus()
+    frame.focus()
+    expect(last()).toBe('here')
+  })
+
+  it('is so no longer once the field is gone', () => {
+    composer.remove()
+    person.hears(say)
+    expect(last()).toBe('here')
+  })
+
+  it('is said before the keys that follow Tab, and again if it went somewhere else', () => {
+    tab(composer)
+    expect(last()).toBe('here')
+    vi.advanceTimersByTime(300)
+    expect(last()).toBe('elsewhere')
+  })
+
+  it('is that they are elsewhere still after a Tab that was used for something else', () => {
+    composer.addEventListener('keydown', (event) => event.preventDefault())
+    tab(composer)
+    vi.advanceTimersByTime(1)
+    expect(last()).toBe('elsewhere')
+  })
+
+  it('is so for an app that opens while they are in a field', () => {
+    person.dispose()
+    resetPerson()
+    composer.blur()
+    composer.focus()
+    const opened = watchPerson(document.body.appendChild(document.createElement('iframe')), { grabbing, refocus, ask })
+    opened.hears(say)
+    expect(last()).toBe('elsewhere')
+    opened.dispose()
+  })
+
+  it('is said to a page that starts', () => {
+    say.mockClear()
+    person.hears(say)
+    expect(say.mock.calls).toEqual([['elsewhere']])
+  })
+
+  it('is that they are elsewhere while they use another app, until Tab or its end', () => {
+    const sayOther = vi.fn<(whose: string) => void>()
+    const other = document.body.appendChild(document.createElement('iframe'))
+    for (const each of [frame, other]) each.setAttribute('data-app-frame', '')
+    const second = watchPerson(other, { grabbing, refocus, ask })
+    second.hears(sayOther)
+    pressIn()
+    expect([last(), last(sayOther)]).toEqual(['here', 'elsewhere'])
+    person.tabbed()
+    expect([last(), last(sayOther)]).toEqual(['here', 'here'])
+    vi.runAllTimers()
+    expect(last(sayOther)).toBe('elsewhere')
+    composer.focus()
+    sayOther.mockClear()
+    person.tabbed()
+    expect(last(sayOther)).toBeUndefined()
+    pressIn()
+    person.dispose()
+    expect(last(sayOther)).toBe('here')
+    second.dispose()
   })
 })
 

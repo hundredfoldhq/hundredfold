@@ -260,29 +260,34 @@ describe('summarizeOlder', () => {
 })
 
 describe('isFocusedSession', () => {
-  it('includes top-level web / slack conversations, and stored talk rows', () => {
-    expect(isFocusedSession({ source: 'web' })).toBe(true)
-    expect(isFocusedSession({ source: 'slack' })).toBe(true)
-    expect(isFocusedSession({ source: 'talk' })).toBe(true)
-    // a direct web chat the operator started with an employee (parentless)
-    expect(isFocusedSession({ source: 'web', sourceRef: 'web:123', parentSessionId: null })).toBe(true)
+  const newChat = { source: 'web', sourceRef: 'web:1700000000000' }
+
+  it('includes a top-level chat started with New chat', () => {
+    expect(isFocusedSession(newChat)).toBe(true)
+    expect(isFocusedSession({ ...newChat, parentSessionId: null, transportMeta: null })).toBe(true)
   })
 
   it('hides delegated / spawned CHILD sessions (parentSessionId set)', () => {
-    expect(isFocusedSession({ source: 'web', parentSessionId: 'abc123' })).toBe(false)
+    expect(isFocusedSession({ ...newChat, parentSessionId: 'abc123' })).toBe(false)
     // whitespace-only parent id is treated as empty (still focused)
-    expect(isFocusedSession({ source: 'web', parentSessionId: '   ' })).toBe(true)
+    expect(isFocusedSession({ ...newChat, parentSessionId: '   ' })).toBe(true)
   })
 
-  it('hides cron-triggered run sessions (by source or sourceRef marker)', () => {
-    expect(isFocusedSession({ source: 'cron' })).toBe(false)
-    expect(isFocusedSession({ source: 'web', sourceRef: 'cron:daily-report' })).toBe(false)
+  it('hides the sessions the gateway starts itself, though it records them as web', () => {
+    for (const sourceRef of ['todo-dispatcher:ABC-1:7b0c6f7e', 'delegation:ABC-2:7b0c6f7e', 'todo:ABC-3:writer:7b0c6f7e', 'cron:daily-report']) {
+      expect(isFocusedSession({ source: 'web', sourceRef })).toBe(false)
+    }
+    expect(isFocusedSession({ source: 'web' })).toBe(false)
   })
 
-  it('hides unknown / internal sources (allowlist)', () => {
-    expect(isFocusedSession({ source: 'discord' })).toBe(false)
-    expect(isFocusedSession({ source: 'whatsapp' })).toBe(false)
-    expect(isFocusedSession({ source: 'agent' })).toBe(false)
+  it('hides a start an app or a script made that reads like a New chat', () => {
+    expect(isFocusedSession({ ...newChat, transportMeta: { automatedStart: true } })).toBe(false)
+  })
+
+  it('hides every other source', () => {
+    for (const source of ['slack', 'talk', 'cron', 'discord', 'whatsapp', 'hook', 'app', 'agent']) {
+      expect(isFocusedSession({ source, sourceRef: 'web:1700000000000' })).toBe(false)
+    }
     expect(isFocusedSession({})).toBe(false)
   })
 })

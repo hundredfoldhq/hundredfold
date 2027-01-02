@@ -48,7 +48,7 @@ const qc = () => {
   client.setQueryData(["departments"], [{ slug: "side-project", displayName: "Side Quests" }, { slug: "ops", displayName: null }])
   return client
 }
-const session = (extra: Record<string, unknown> = {}) => ({ id: "s-1", title: "Fix the build", employee: "side-dev", source: "web", lastActivity: new Date().toISOString(), ...extra })
+const session = (extra: Record<string, unknown> = {}) => ({ id: "s-1", title: "Fix the build", employee: "side-dev", source: "web", sourceRef: "web:1700000000000", lastActivity: new Date().toISOString(), ...extra })
 
 function renderSidebar(variant: "desktop" | "mobile" = "desktop") {
   return render(

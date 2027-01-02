@@ -610,6 +610,35 @@ describe("dates an edit carries", () => {
     expect(cleared.status, cleared.text).toBe(200);
     expect(store.getWorkItem(made)!.dueAt).toBeNull();
   });
+
+  it("answers a start after the due date with a 400 that says so, and writes nothing", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const made = (await as(planner, "POST", "/api/work-items", { title: "Dated backwards" })).body.workItem.id as string;
+    const before = store.getWorkItem(made)!;
+    const held = await as(planner, "PATCH", `/api/work-items/${made}`, { startAt: "2031-01-10", dueAt: "2031-01-01", expectedVersion: before.version });
+    expect([held.status, held.body], held.text).toEqual([400, { error: expect.stringMatching(/^startAt \(.+\) must not be after dueAt \(.+\)$/), code: "todo_invalid_patch" }]);
+    expect(store.getWorkItem(made)).toEqual(before);
+  });
+});
+
+describe("a held session's create on an archived board", () => {
+  it("answers the 409 the member's route answers, by board and by parent, and makes nothing", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const parent = (await as(planner, "POST", "/api/work-items", { title: "Filed before the archive", department: "ops" })).body.workItem.id as string;
+    const archived = await h.operator("POST", "/api/departments/ops/archive", { confirm: true });
+    expect(archived.status, archived.text).toBe(200);
+    try {
+      const own = await h.as(cleo, "POST", "/api/member/boards/ops/todos", { title: "Too late" });
+      expect([own.status, own.body.code], own.text).toEqual([409, "todo_department_archived"]);
+      for (const place of [{ department: "ops" }, { parentId: parent }]) {
+        const held = await as(planner, "POST", "/api/work-items", { title: "Too late", ...place });
+        expect([held.status, held.body], held.text).toEqual([409, own.body]);
+      }
+      expect(h.db.prepare("SELECT COUNT(*) FROM work_items WHERE title = 'Too late'").pluck().get()).toBe(0);
+    } finally {
+      await h.operator("POST", "/api/departments/ops/unarchive", {});
+    }
+  });
 });
 
 describe("who a reader is told wrote it", () => {

@@ -182,3 +182,42 @@ describe('deleteSession: where the route goes once the open session is deleted',
     expect(values.selectSession).toHaveBeenCalledWith('c', { replace: true, navigateMobile: false })
   })
 })
+
+describe('where a removed chat leaves the reader', () => {
+  function archiveFrom(sessionRows: Record<string, unknown>[], order: string[], readerOnlyIds?: string[]) {
+    const values = {
+      selectedIdRef: { current: 'open' },
+      pendingNavRef: { current: undefined as string | null | undefined },
+      sidebarOrderRef: { current: { sessionIds: order, employeeNames: [], employeeSessionMap: {}, readerOnlyIds } },
+      sessionRows,
+      tabs: { closeTabBySessionId: vi.fn() },
+      navigate: vi.fn(),
+      selectSession: vi.fn(),
+      removePane: vi.fn(),
+      setMenuOpen: vi.fn(),
+    }
+    const client = new QueryClient()
+    const { result } = renderHook(() => useSessionLifecycleActions(values), {
+      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    })
+    result.current.closeArchivedSession('open')
+    return values
+  }
+
+  it('passes over the next row when only the reader may open it', () => {
+    const rows = [{ id: 'open', source: 'web' }, { id: 'thread', source: 'slack' }, { id: 'app-run', source: 'app' }, { id: 'chat', source: 'web' }]
+    const values = archiveFrom(rows, ['open', 'thread', 'app-run', 'chat'])
+    expect(values.selectSession).toHaveBeenCalledWith('chat', { replace: true, navigateMobile: false })
+  })
+
+  it('goes to the composer when no other chat may be opened, by order or by recency', () => {
+    const values = archiveFrom([{ id: 'open', source: 'web' }, { id: 'thread', source: 'slack' }], ['open', 'thread'])
+    expect(values.selectSession).not.toHaveBeenCalled()
+    expect(values.navigate).toHaveBeenCalledWith('/', { replace: true })
+  })
+
+  it('passes over a listed row the page has no session for, when the list says only the reader opens it', () => {
+    const values = archiveFrom([{ id: 'open', source: 'web' }, { id: 'chat', source: 'web' }], ['open', 'old-pinned-thread', 'chat'], ['old-pinned-thread'])
+    expect(values.selectSession).toHaveBeenCalledWith('chat', { replace: true, navigateMobile: false })
+  })
+})

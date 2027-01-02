@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isFocusedSession } from '../chat-route-helpers'
-import { newestVisibleSessionId } from '../session-sources'
+import { newestVisibleSessionId, opensByItself } from '../session-sources'
 import { isDirectSession, isVisibleSource, pickDeleteFallbackId, pickNeighborSessionId, resolveRowIdentity, shouldFloatPinned } from '../chat-sidebar'
 
 describe('chat sidebar grouping helpers', () => {
@@ -205,5 +205,12 @@ describe('pickDeleteFallbackId (the ONE post-delete fallback decision)', () => {
     expect(pickDeleteFallbackId(['only'], ['only'], 'only')).toBeNull()
     expect(pickDeleteFallbackId([], [], 'gone')).toBeNull()
     expect(pickDeleteFallbackId([], ['gone'], 'gone')).toBeNull()
+  })
+})
+
+describe('which chats the page may open on its own', () => {
+  it('leaves connector, hook and app sessions to the reader, though the list shows them', () => {
+    for (const source of ['web', 'talk', 'cron']) expect(opensByItself({ source })).toBe(true)
+    for (const source of ['slack', 'telegram', 'hook', 'calendar', 'app']) expect(opensByItself({ source })).toBe(false)
   })
 })

@@ -108,11 +108,12 @@ The two buttons on the right edge of a chat open its panels. On a phone, press t
 
 ## Find and tidy your chats
 
-The three buttons at the top left of the chat list choose what it shows:
+The switch at the top left of the chat list chooses what it shows:
 
-- **Focused:** only chats you started.
-- **All:** also the chats started by agents, cron jobs and other automation.
-- **Tree:** every chat, nested under the one that started it.
+- **Mine:** only the chats you started with **New chat**.
+- **All:** every chat, including those started by agents, Slack and other connectors, hooks, the calendar and scheduled runs.
+  The list holds the newest scheduled runs; **Scheduled runs** at the end of it opens them all.
+- **Tree:** the same chats as **All**, each nested under the one that started it.
 
 Right-click a chat, or press its menu button, for the rest:
 
