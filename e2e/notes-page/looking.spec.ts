@@ -105,6 +105,12 @@ async function onlyLooks(page: Page, sent: number[], what: string, look: () => P
   expect(await history(page), `history after ${what}`).toEqual(before)
 }
 
+/** From here on, what is changed on this screen is one step to undo, with no pause ending it. */
+const oneStep = (page: Page) => page.evaluate(() => {
+  const host = document.querySelector('[data-note-tab] editor-host')
+  ;(host as unknown as { std: { store: { history: { undoManager: { captureTimeout: number } } } } }).std.store.history.undoManager.captureTimeout = 600_000
+})
+
 const otherLetters = '.human-note affine-paragraph { font-family: serif !important; font-size: 21px !important; line-height: 2 !important }'
 
 test('opening and looking at a canvas writes nothing', async ({ browser }) => {
@@ -215,6 +221,9 @@ test('the height is saved with what the person does to the card', async ({ brows
   await page.mouse.dblclick(here.x + here.width - 2, here.y + here.height / 2)
   await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.isContentEditable)).toBe(true)
   await page.keyboard.press('End')
+  // The new line and its words are to be one step, however long this machine takes between them: a pause
+  // starts another step, and what is left of an unfinished one keeps its height, rightly.
+  await oneStep(page)
   await page.keyboard.press('Enter')
   await page.keyboard.type('Bring in the quinces.')
   await page.keyboard.press('Escape')
@@ -355,5 +364,108 @@ test('what resizes a card after the typing in it is not saved as the typist’s'
     await page.addStyleTag({ content: otherLetters })
     await expect.poll(async () => (await card(page)).drawn).toBeGreaterThan(short + 40)
   })
+  await context.close()
+})
+
+/**
+ * Holds back the frame after each change made on this screen, as a slow machine does, so that what is measured
+ * in it is written long after the change. Zero lets go.
+ */
+const slow = (page: Page, ms: number) => page.evaluate((ms) => {
+  const held = window as unknown as { slow?: number }
+  const first = held.slow === undefined
+  held.slow = ms
+  if (!first) return
+  const host = document.querySelector('[data-note-tab] editor-host')
+  const { store } = (host as unknown as { std: { store: { spaceDoc: { on(name: 'afterTransaction', run: (change: { local: boolean }) => void): void } } } }).std
+  store.spaceDoc.on('afterTransaction', (change) => {
+    if (!change.local || !held.slow) return
+    requestAnimationFrame(() => {
+      const until = performance.now() + held.slow!
+      while (performance.now() < until) { /* the frame waits */ }
+    })
+  })
+}, ms)
+
+test('one Undo takes back a change and the height it gave a card, however late that is written', async ({ browser, browserName }) => {
+  test.setTimeout(240_000)
+  const { page, context } = await written(browser)
+  await asCanvas(page)
+  await fits(page)
+  const cards = tabOf(page).locator('affine-edgeless-note')
+  const button = (name: 'Undo' | 'Redo') => bar(page).getByRole('button', { name })
+  const words = (text: string) => tabOf(page).getByText(text).count()
+
+  /** Makes a change with frames held back, then holds one Undo and one Redo to taking the whole of it. */
+  async function oneEach(what: string, change: () => Promise<unknown>, there: () => Promise<boolean>, saved: 'taller' | 'as it was' = 'taller') {
+    // Longer than a step lasts, so that the change is a step of its own.
+    await page.waitForTimeout(1000)
+    const before = await card(page)
+    await slow(page, 800)
+    await change()
+    if (saved === 'taller') await expect.poll(async () => (await card(page)).stored, what).toBeGreaterThan(before.stored)
+    await page.waitForTimeout(1500)
+    await slow(page, 0)
+    const after = await card(page)
+    expect(await there(), what).toBe(true)
+    await button('Undo').click()
+    await expect.poll(there, `one Undo after ${what}`).toBe(false)
+    await expect.poll(async () => (await card(page)).stored, `one Undo after ${what}`).toBe(before.stored)
+    await button('Redo').click()
+    await expect.poll(there, `one Redo after ${what}`).toBe(true)
+    await expect.poll(async () => (await card(page)).stored, `one Redo after ${what}`).toBe(after.stored)
+  }
+
+  // Saved as tall as it is drawn here, to start from.
+  await edit(page, 'Pick the pears hard.')
+  await page.keyboard.type(' Then rest.')
+  await page.waitForTimeout(1000)
+
+  const paragraphs = tabOf(page).locator('affine-edgeless-note affine-paragraph')
+  let lines = await paragraphs.count()
+  await oneEach('Enter', () => page.keyboard.press('Enter'), async () => (await paragraphs.count()) > lines)
+
+  // Headless WebKit on Linux pastes nothing from the keyboard.
+  if (browserName !== 'webkit') {
+    // The buttons took the keyboard: the card is left and opened again.
+    await page.keyboard.press('Escape')
+    await page.mouse.click(1300, 780)
+    await page.waitForTimeout(1000)
+    await edit(page, 'Pick the pears hard. Then rest.')
+    // A few lines, copied from the card itself.
+    for (let line = 0; line < 3; line++) await page.keyboard.press('Shift+ArrowUp')
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('End')
+    const many = await paragraphs.count()
+    await oneEach('a paste', () => page.keyboard.press('ControlOrMeta+v'), async () => (await paragraphs.count()) > many)
+  }
+
+  await page.keyboard.press('Escape')
+  await page.mouse.click(1300, 780)
+
+  // Dragged narrower by its side, which makes its words take more lines. The drag writes the card's box itself,
+  // and the height the words then need waits for the next keystroke, so nothing of it is written late.
+  const box = (await cards.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(tabOf(page).locator('edgeless-selected-rect .handle').first()).toBeVisible()
+  const width = async () => Math.round((await cards.boundingBox())!.width)
+  const wide = await width()
+  await oneEach('a drag of its side', () => drag(page, [box.x + box.width - 1, box.y + box.height / 2], [box.x + box.width / 3, box.y + box.height / 2]), async () => (await width()) < wide - 40, 'as it was')
+  await page.mouse.click(1300, 780)
+
+  // A card made, typed in at once.
+  await page.waitForTimeout(1000)
+  await slow(page, 800)
+  await page.mouse.dblclick(520, 680)
+  await expect(cards).toHaveCount(2)
+  await page.waitForTimeout(2000)
+  await slow(page, 0)
+  await page.keyboard.press('Escape')
+  await page.mouse.click(1300, 780)
+  await button('Undo').click()
+  await expect(cards, 'one Undo after a card made').toHaveCount(1)
+  await button('Redo').click()
+  await expect(cards, 'one Redo after a card made').toHaveCount(2)
   await context.close()
 })
