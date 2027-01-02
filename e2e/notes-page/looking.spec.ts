@@ -394,7 +394,6 @@ test('one Undo takes back a change and the height it gave a card, however late t
   await fits(page)
   const cards = tabOf(page).locator('affine-edgeless-note')
   const button = (name: 'Undo' | 'Redo') => bar(page).getByRole('button', { name })
-  const words = (text: string) => tabOf(page).getByText(text).count()
 
   /** Makes a change with frames held back, then holds one Undo and one Redo to taking the whole of it. */
   async function oneEach(what: string, change: () => Promise<unknown>, there: () => Promise<boolean>, saved: 'taller' | 'as it was' = 'taller') {
@@ -427,16 +426,19 @@ test('one Undo takes back a change and the height it gave a card, however late t
 
   // Headless WebKit on Linux pastes nothing from the keyboard.
   if (browserName !== 'webkit') {
+    // A few lines on the clipboard, copied from a plain box, where a copy is done as soon as it is pressed.
+    await page.evaluate(() => {
+      const box = document.body.appendChild(document.createElement('textarea'))
+      box.value = 'Lift the leeks.\nStore the squash.\nDry the beans.'
+      box.select()
+    })
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.evaluate(() => document.body.lastElementChild!.remove())
     // The buttons took the keyboard: the card is left and opened again.
     await page.keyboard.press('Escape')
     await page.mouse.click(1300, 780)
     await page.waitForTimeout(1000)
     await edit(page, 'Pick the pears hard. Then rest.')
-    // A few lines, copied from the card itself.
-    for (let line = 0; line < 3; line++) await page.keyboard.press('Shift+ArrowUp')
-    await page.keyboard.press('ControlOrMeta+c')
-    await page.keyboard.press('ArrowRight')
-    await page.keyboard.press('End')
     const many = await paragraphs.count()
     await oneEach('a paste', () => page.keyboard.press('ControlOrMeta+v'), async () => (await paragraphs.count()) > many)
   }
