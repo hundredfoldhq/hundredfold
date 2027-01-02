@@ -124,14 +124,14 @@ describe("a session on the board", () => {
 });
 
 describe("a create sent again", () => {
-  it("names no project of a private board its sender is not on, though the Todo has since been put in one", async () => {
+  it("says nothing of a Todo since put in a project of a private board its sender is not on", async () => {
     const send = () => call("POST", "/api/work-items", { title: "rsvp", department: "vault", idempotencyKey: "rsvp-1" }, outsider);
     const made = await send();
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     const { id, version } = made.body.workItem;
     expect((await call("PATCH", `/api/work-items/${id}`, { department: secret.ref, expectedVersion: version })).status).toBe(200);
     const again = await send();
-    expect([again.status, again.body.replayed, again.body.workItem.project]).toEqual([200, true, null]);
+    expect([again.status, leaks(again.body), JSON.stringify(again.body).includes(id)], JSON.stringify(again.body)).toEqual([409, false, false]);
   });
 });
 

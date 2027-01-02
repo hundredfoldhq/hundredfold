@@ -55,7 +55,7 @@ export function refuseUnreadableReplay(res: ServerResponse): void {
 
 /** The same for a keyed Todo create sent again. */
 export function refuseUnreadableCreateReplay(res: ServerResponse): void {
-  json(res, { error: "the Todo of this idempotencyKey's create is no longer one you can read, so this request created nothing" }, 409);
+  json(res, { error: "a Todo was already created with this idempotencyKey and you cannot read it, so this request created nothing" }, 409);
 }
 
 /**
