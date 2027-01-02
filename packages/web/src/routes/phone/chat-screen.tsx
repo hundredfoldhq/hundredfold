@@ -24,7 +24,6 @@ import { queryKeys } from '@/lib/query-keys'
 import { closeShortcutOverlay, isShortcutOverlayOpen } from '@/lib/shortcut-overlay-store'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { ChatClearanceStyle } from '@/routes/chat/chat-clearance-style'
-import { ChatErrorBoundary } from '@/routes/chat/chat-error-boundary'
 import { ChatHeaderMenu } from '@/routes/chat/chat-header-menu'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from '@/routes/chat/header-title'
 import { adjacentSessionId } from '@/routes/chat/session-navigation'
@@ -36,6 +35,7 @@ import { viewModeControls } from '@/routes/chat/view-mode-controls'
 import { useSettings } from '@/routes/settings-provider'
 import { usePhoneApp } from './phone-context'
 import { PhoneNavBar } from './phone-nav-bar'
+import { ScreenBoundary } from './screen-boundary'
 import { usePhoneLifecycle } from './use-phone-lifecycle'
 
 export interface ChatScreenProps {
@@ -274,19 +274,21 @@ function Chat(chat: ChatScreenProps) {
         menu={<HeaderMenu {...{ sessionId, paneState, controls, lifecycle, duplicate, duplicatePending, open, setOpen }} />}
       />
       <div className="relative flex flex-1 flex-col overflow-hidden">
-        <Pane
-          chat={chat}
-          identity={identity}
-          paneState={paneState}
-          // A covered chat is not the active pane: it takes no focus.
-          isActive={screen.top}
-          onSessionCreated={adopt}
-          pendingUserMessage={pending}
-          onNewChatEmployeeChange={setPicked}
-          initialScrollTop={opened?.top}
-          initialAnchor={opened?.anchor}
-          sessionActions={sessionActions}
-        />
+        <ScreenBoundary noun="chat">
+          <Pane
+            chat={chat}
+            identity={identity}
+            paneState={paneState}
+            // A covered chat is not the active pane: it takes no focus.
+            isActive={screen.top}
+            onSessionCreated={adopt}
+            pendingUserMessage={pending}
+            onNewChatEmployeeChange={setPicked}
+            initialScrollTop={opened?.top}
+            initialAnchor={opened?.anchor}
+            sessionActions={sessionActions}
+          />
+        </ScreenBoundary>
       </div>
       {screen.top ? <ChatCommands sessionId={sessionId} onDelete={lifecycle.deleteSession} closeMenu={() => setOpen(false)} /> : null}
       <ChatClearanceStyle />
@@ -298,9 +300,9 @@ export function ChatScreen(props: ChatScreenProps) {
   // A chat that crashes says so in its own screen: the frame around the stack is already there.
   return (
     <InTab>
-      <ChatErrorBoundary>
+      <ScreenBoundary noun="chat" head={<PhoneNavBar title={null} compose={false} />}>
         <Chat {...props} />
-      </ChatErrorBoundary>
+      </ScreenBoundary>
     </InTab>
   )
 }

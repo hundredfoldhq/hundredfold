@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { GatewayEvent } from '@hundredfold/gateway-events'
 import type { SidebarOrder } from '@/components/chat/chat-sidebar'
+import { preloadCommonViews } from '@/components/chat/doc-view'
 import { PageLayout } from '@/components/page-layout'
 import { phoneBackDriver, phoneStage } from '@/components/phone-stack/back-driver'
 import { PhoneStack } from '@/components/phone-stack/phone-stack'
 import { screenTitle } from '@/components/phone-stack/screen-title'
 import type { Screen } from '@/components/phone-stack/stack'
+import { useIdlePreload } from '@/components/ui/lazy-overlay'
 import { useGateway } from '@/hooks/use-gateway'
 import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
 import { useNavigationFeatures } from '@/hooks/use-navigation-features'
@@ -51,6 +53,7 @@ function AppEffects() {
   const navigate = useNavigate()
   useAndroidBack()
   useSessionEvents()
+  useIdlePreload(preloadCommonViews)
   useRegisterCommands({
     'new-chat': { run: () => void navigate('/', { state: { screen: newChatTabId({ serial: 0, employee: null }) } }) },
   })

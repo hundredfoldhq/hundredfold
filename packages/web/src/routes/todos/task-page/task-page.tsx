@@ -16,6 +16,7 @@ import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
 import { useIsDark } from "@/hooks/use-is-dark"
 import { usePhoneScreen } from "@/components/phone-stack/phone-screen"
+import { UnderScreenHead } from "@/components/phone-stack/screen-pending"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
@@ -64,7 +65,8 @@ import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { panePadding, RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
 import { onComposerFocusRequest, wantsComposerFocus } from "./composer-focus"
 import { keepSection, keptSection } from "./kept-section"
-import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
+import { SessionsPending, TaskEmpty } from "./task-page-fallbacks"
+import { TaskPageSkeleton } from "./todo-skeleton"
 import { Button } from "@/components/ui/button"
 import { raiseNotice } from "@/lib/notices"
 
@@ -317,14 +319,14 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   if (!id) {
     return (
       <TaskFrame embedded={embedded}>
-        <TaskEmpty message="That's not a Todo ID." onBack={backToTodos} />
+        <UnderScreenHead><TaskEmpty message="That's not a Todo ID." onBack={backToTodos} /></UnderScreenHead>
       </TaskFrame>
     )
   }
   if (detailQuery.isSuccess && detailQuery.data === null) {
     return (
       <TaskFrame embedded={embedded}>
-        <TaskEmpty message={member ? NOT_SHARED : `${id} doesn't exist (anymore).`} onBack={member ? () => navigate("/") : backToTodos} backLabel={member ? "Your boards" : undefined} />
+        <UnderScreenHead><TaskEmpty message={member ? NOT_SHARED : `${id} doesn't exist (anymore).`} onBack={member ? () => navigate("/") : backToTodos} backLabel={member ? "Your boards" : undefined} /></UnderScreenHead>
       </TaskFrame>
     )
   }
@@ -333,17 +335,19 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   if (detailQuery.isError) {
     return (
       <TaskFrame embedded={embedded}>
-        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="task-load-error">
-          <h1 className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
-            Couldn&rsquo;t load {id}.
-          </h1>
-          <p className="max-w-[340px] text-[14px] leading-[1.5] text-[var(--text-tertiary)]">
-            {operatorSafeTodoError(detailQuery.error, "The gateway didn't answer. It may be restarting.")}
-          </p>
-          <Button variant="secondary" data-testid="task-load-retry" onClick={() => void detailQuery.refetch()} className="rounded-full">
-            Retry
-          </Button>
-        </div>
+        <UnderScreenHead>
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="task-load-error">
+            <h1 className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
+              Couldn&rsquo;t load {id}.
+            </h1>
+            <p className="max-w-[340px] text-[14px] leading-[1.5] text-[var(--text-tertiary)]">
+              {operatorSafeTodoError(detailQuery.error, "The gateway didn't answer. It may be restarting.")}
+            </p>
+            <Button variant="secondary" data-testid="task-load-retry" onClick={() => void detailQuery.refetch()} className="rounded-full">
+              Retry
+            </Button>
+          </div>
+        </UnderScreenHead>
       </TaskFrame>
     )
   }

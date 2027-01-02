@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Plus, Repeat } from "@/components/ui/icon"
+import { ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Plus, Repeat } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -10,6 +10,7 @@ import { gatewayTransport } from "@/lib/gateway-transport"
 import { todoPath } from "@/lib/todo-id"
 import { copyText as platformCopyText } from "@/platform"
 import { KeepToggle } from "../board/keep-control"
+import { CrumbBack, PHONE_CRUMB_ROW } from "./crumb-back"
 import type { OpenTodoFromClick } from "./task-frame"
 
 /* Todos v2 slice 6 — the task page's breadcrumb bar (design-doc §7.1, mock
@@ -81,21 +82,12 @@ export function CrumbBar({
       data-testid="task-crumb-bar"
       className={
         mobile
-          ? "flex min-h-[52px] items-center gap-2 px-3.5 pb-2 pt-[calc(10px+var(--safe-top,0px))]"
+          ? PHONE_CRUMB_ROW
           : `mx-auto flex min-h-[56px] w-full max-w-[1080px] items-center gap-2 pb-2 pt-3.5 ${sidePadding}`
       }
     >
       {mobile ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="task-crumb-back"
-          onClick={onBack}
-          className="-ml-2 min-h-11 flex-none gap-0.5 px-2 text-[15px] text-[var(--accent)]"
-        >
-          <ChevronLeft size={20} aria-hidden />
-          {mobileBackLabel}
-        </Button>
+        <CrumbBack label={mobileBackLabel} onBack={onBack} />
       ) : (
         <div className="-ml-2 flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden whitespace-nowrap pl-2">
           {/* Text sits on the 96px spine; the wash bleeds -8px (polish law 5). The segments mix

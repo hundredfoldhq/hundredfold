@@ -67,8 +67,9 @@ vi.mock('@/components/chat/chat-sidebar', () => ({
 }))
 // Every document but the Notes page, which is drawn as it is, is reduced to what kind it is.
 vi.mock('@/components/chat/doc-view', async (importOriginal) => {
-  const { DocView } = await importOriginal<typeof import('@/components/chat/doc-view')>()
-  return { DocView: (props: Parameters<typeof DocView>[0]) => ('tabId' in props.doc && props.doc.tabId === 'app:notes' ? <DocView {...props} /> : <div data-testid="doc">{props.doc.kind}</div>) }
+  const actual = await importOriginal<typeof import('@/components/chat/doc-view')>()
+  const { DocView } = actual
+  return { ...actual, DocView: (props: Parameters<typeof DocView>[0]) => ('tabId' in props.doc && props.doc.tabId === 'app:notes' ? <DocView {...props} /> : <div data-testid="doc">{props.doc.kind}</div>) }
 })
 vi.mock('@/routes/notes/use-notes', () => {
   const note = { path: 'plan.md', folder: null, title: 'Plan', body: '', updatedAt: '2027-01-01T00:00:00Z' }

@@ -141,6 +141,11 @@ location and not the window's.
   (`docs/design/hero-theme/CALENDAR-LOOK.md`), so it draws the back control in its own header when it was pushed, and so do a
   Todo (its crumb bar) and a page's pushed view. A page's own link up to its list is not drawn where the header has a back.
   The bottom screen's lists (chats, consoles) name themselves; pushed, their header is the back control alone.
+- A pushed screen never slides in blank. From its first frame it has a working back control and a loading state, whether
+  its view's chunk or data is still on the way or did not come. A view that heads itself has its back control stood in
+  where it will draw it, so nothing moves when it lands, and its states with no header of their own keep that stand-in.
+  The Todo and board chunks are fetched once the app is idle (`preloadable`: `lazy()` alone would still hold its
+  fallback for 300ms).
 - `usePhoneScreen()` gives `{ top, depth, back, backLabel, gone }`. `depth` is how many screens are under this one, and
   `gone` marks its subject deleted. Every back control calls `back`. None calls `navigate(-1)` or names a parent's address.
 - Covered: `visibility: hidden` and `inert`, never `display: none`, which loses scroll offsets. A covered chat is not the active

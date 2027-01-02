@@ -3,7 +3,7 @@ import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
-import { usePhoneScreen } from '@/components/phone-stack/phone-screen'
+import { ScreenStandInContext, usePhoneScreen } from '@/components/phone-stack/phone-screen'
 import { InTab } from '@/components/shell/in-tab'
 import { parseAppTabId, pushedViewParams } from '@/components/shell/tabs/app-tabs'
 import { tabTitle } from '@/components/shell/tabs/registry'
@@ -15,6 +15,7 @@ import { ChatHeaderMenu } from '@/routes/chat/chat-header-menu'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
 import { useBoardTabNames } from '@/routes/todos/board/board-tab-name'
 import { OVER_BOTTOM_BAR, PhoneNavBar, UNDER_NAV_BAR } from './phone-nav-bar'
+import { standInFor } from './screen-stand-in'
 
 export interface DocScreenProps {
   doc: DocTabRef
@@ -78,6 +79,7 @@ export function DocScreen({ doc, tabId, state, search }: DocScreenProps) {
   const states = useMemo(() => (state ? { [tabId]: state } : {}), [tabId, state])
   const named = useBoardTabNames([tabId])
   const title = named({ id: tabId, title: tabTitle(tabId, state) }).title
+  const standIn = standInFor(doc, own, screen)
   return (
     <div data-shell="sheet" className="relative flex h-full min-h-0 flex-col">
       {own ? null : <PhoneNavBar title={title} menu={<DocMenu />} />}
@@ -90,7 +92,9 @@ export function DocScreen({ doc, tabId, state, search }: DocScreenProps) {
           <FileLinkSessionContext.Provider value={doc.kind === 'file' ? doc.file.sessionId : null}>
             <TabStateContext.Provider value={states}>
               <InTab>
-                <DocView doc={doc} />
+                <ScreenStandInContext.Provider value={standIn}>
+                  <DocView doc={doc} />
+                </ScreenStandInContext.Provider>
               </InTab>
             </TabStateContext.Provider>
           </FileLinkSessionContext.Provider>
