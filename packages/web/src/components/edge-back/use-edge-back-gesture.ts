@@ -128,6 +128,22 @@ export interface EdgeBackHandlers {
   onRelease: (outcome: "commit" | "cancel", velocity: number) => void
 }
 
+/** The listeners that last only as long as one drag, until the returned teardown is called. */
+function listenToDrag(
+  move: (event: PointerEvent) => void,
+  release: (event: PointerEvent) => void,
+  cancel: (event: PointerEvent) => void,
+): () => void {
+  window.addEventListener("pointermove", move, { passive: false })
+  window.addEventListener("pointerup", release)
+  window.addEventListener("pointercancel", cancel)
+  return () => {
+    window.removeEventListener("pointermove", move)
+    window.removeEventListener("pointerup", release)
+    window.removeEventListener("pointercancel", cancel)
+  }
+}
+
 /**
  * Watches the window for a back drag until the returned teardown is called. The
  * move and release listeners are attached only for as long as a gesture lasts:
@@ -175,14 +191,7 @@ function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
     if (event.target instanceof HTMLIFrameElement) return
     if (!reduce({ kind: "down", x: event.clientX, y: event.clientY, at: event.timeStamp }).origin) return
     pointer = event.pointerId
-    window.addEventListener("pointermove", onMove, { passive: false })
-    window.addEventListener("pointerup", onRelease)
-    window.addEventListener("pointercancel", onCancel)
-    detach = () => {
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onRelease)
-      window.removeEventListener("pointercancel", onCancel)
-    }
+    detach = listenToDrag(onMove, onRelease, onCancel)
   }
 
   window.addEventListener("pointerdown", onDown)
