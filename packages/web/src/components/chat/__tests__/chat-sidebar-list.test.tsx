@@ -7,14 +7,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // Behavior of the refactored chat list (title-first rows):
 //  • Pinned folds behind "N more pinned" past PINNED_VISIBLE
-//  • Scheduled is one link-row to /cron, never per-session rows
-//  • automated/delegated sessions never flood the recency buckets — All mode
-//    reveals them as per-employee Team groups instead
+//  • "Mine" holds only New chats; "All" and "Tree" hold every session
+//  • the link-row to /cron stays as the way to every scheduled run
 
 const sidebarData = vi.hoisted(() => ({
   sessions: [] as Record<string, unknown>[],
   counts: {} as Record<string, number>,
   pins: new Set<string>(),
+  searchResults: undefined as Record<string, unknown>[] | undefined,
   archiveSpy: vi.fn(async (_id: string) => ({})),
   bulkDeleteSpy: vi.fn(async (_ids: string[]) => ({ status: 'deleted', count: 0 })),
   removedSpy: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock('@/hooks/use-sessions', () => ({
   useSessions: () => ({ data: sidebarData.sessions, isLoading: false }),
   usePinnedSessions: () => ({ data: [] }),
   useSessionCounts: () => ({ data: { counts: sidebarData.counts, perGroup: 8 } }),
-  useSessionSearch: () => ({ data: undefined }),
+  useSessionSearch: () => ({ data: sidebarData.searchResults }),
   useUpdateSession: () => ({ mutate: vi.fn() }),
   useDeleteSession: () => ({ mutateAsync: vi.fn() }),
   useStopSession: () => ({ mutate: vi.fn() }),
@@ -87,7 +87,7 @@ const minutesAgo = (m: number) => new Date(PINNED_NOW.getTime() - m * 60_000).to
 const daysAgo = (d: number) => new Date(PINNED_NOW.getTime() - d * 86_400_000).toISOString()
 
 function webSession(id: string, title: string, extra: Record<string, unknown> = {}) {
-  return { id, title, source: 'web', lastActivity: NOW, ...extra }
+  return { id, title, source: 'web', sourceRef: 'web:1700000000000', lastActivity: NOW, ...extra }
 }
 
 function renderSidebar(variant: 'desktop' | 'mobile' = 'desktop') {
@@ -105,6 +105,7 @@ beforeEach(() => {
   sidebarData.sessions = []
   sidebarData.counts = {}
   sidebarData.pins = new Set()
+  sidebarData.searchResults = undefined
   sidebarData.archiveSpy.mockClear()
   sidebarData.bulkDeleteSpy.mockClear()
   sidebarData.removedSpy.mockClear()
@@ -186,7 +187,7 @@ describe('pinned section cap', () => {
 })
 
 describe('scheduled link-row', () => {
-  it('renders cron sessions as one link to /cron, not as list rows', () => {
+  it('shows a cron session as a recency row in All, beside the link to /cron', () => {
     sidebarData.sessions = [
       webSession('chat-1', 'My own chat'),
       { id: 'cron-1', title: 'Nightly digest', source: 'cron', sourceRef: 'cron:digest', lastActivity: NOW },
@@ -194,9 +195,16 @@ describe('scheduled link-row', () => {
     sidebarData.counts = { __cron__: 1345 }
 
     renderSidebar()
-    expect(screen.queryByText('Nightly digest')).toBeNull()
+    expect(screen.getByText('Nightly digest')).toBeTruthy()
+    expect(screen.getByText('Today').nextElementSibling?.textContent).toBe('2')
     const link = screen.getByRole('link', { name: /Scheduled runs · 1,345/ })
     expect(link.getAttribute('href')).toBe('/cron')
+    // A scheduled run is not a member of the Team directory.
+    expect(screen.getByText('Team').nextElementSibling?.textContent).toBe('1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mine: your chats' }))
+    expect(screen.queryByText('Nightly digest')).toBeNull()
+    expect(screen.getByRole('link', { name: /Scheduled runs · 1,345/ })).toBeTruthy()
   })
 
   it('still floats a pinned cron session into Pinned', () => {
@@ -208,6 +216,76 @@ describe('scheduled link-row', () => {
     renderSidebar()
     expect(screen.getByText('Nightly digest')).toBeTruthy()
     expect(screen.getByText('Pinned')).toBeTruthy()
+  })
+})
+
+describe('the three views', () => {
+  const SESSIONS = [
+    webSession('own', 'My own chat'),
+    webSession('child', 'Spawned child', { employee: 'builder', parentSessionId: 'own' }),
+    webSession('dispatch', 'Dispatch run', { employee: 'todo-dispatcher', sourceRef: 'todo-dispatcher:ABC-1:7b0c6f7e' }),
+    webSession('mention', 'Woken by a comment', { employee: 'builder', sourceRef: 'todo:ABC-1:builder:7b0c6f7e' }),
+    webSession('scripted', 'Started by a script', { transportMeta: { automatedStart: true } }),
+    { id: 'slack', title: 'Tagged in Slack', source: 'slack', sourceRef: 'slack:C1:1.1', lastActivity: NOW },
+    { id: 'hook', title: 'Board hook run', source: 'hook', sourceRef: 'hook:1', lastActivity: NOW },
+    { id: 'cron', title: 'Nightly digest', source: 'cron', sourceRef: 'cron:digest', lastActivity: NOW },
+    { id: 'from-cron', title: 'Spawned by cron', source: 'web', sourceRef: 'delegation:ABC-2:7b0c', parentSessionId: 'cron', lastActivity: NOW },
+  ]
+  const titles = SESSIONS.map((s) => s.title)
+  const rowIds = () => new Set([...document.querySelectorAll('[data-chat-session-row]')].map((el) => el.getAttribute('data-chat-session-row')))
+  const view = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+  it('Mine lists only the chats started with New chat', () => {
+    sidebarData.sessions = SESSIONS
+    renderSidebar()
+    view('Mine: your chats')
+    for (const title of titles) expect(!!screen.queryByText(title)).toBe(title === 'My own chat')
+  })
+
+  it('All lists every session as a recency row, and Tree lists the same ones nested', () => {
+    sidebarData.sessions = SESSIONS
+    renderSidebar()
+    view('All sessions')
+    expect(screen.getByText('Today').nextElementSibling?.textContent).toBe(String(SESSIONS.length))
+    expect(rowIds()).toEqual(new Set(SESSIONS.map((s) => s.id)))
+
+    view('Tree view')
+    expect(screen.getByText('Today').nextElementSibling?.textContent).toBe(String(SESSIONS.length))
+    expect(rowIds()).toEqual(new Set(SESSIONS.map((s) => s.id)))
+    const depth = (id: string) => document.querySelector(`[data-chat-session-row="${id}"]`)?.closest<HTMLElement>('[data-tree-depth]')?.dataset.treeDepth
+    expect(depth('child')).toBe('1')
+    expect(depth('cron')).toBe('0')
+    expect(depth('from-cron')).toBe('1')
+  })
+
+  it('searches every source, whichever view is open', () => {
+    sidebarData.sessions = SESSIONS
+    renderSidebar()
+    view('Mine: your chats')
+    sidebarData.searchResults = SESSIONS.filter((s) => s.source !== 'web')
+    fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), { target: { value: 'run' } })
+    expect(rowIds()).toEqual(new Set(['slack', 'hook', 'cron']))
+  })
+
+  it('reports the rows only the reader opens, so a removed chat is not replaced by one', () => {
+    sidebarData.sessions = SESSIONS
+    const onOrderComputed = vi.fn()
+    render(withQueryClient(<MemoryRouter><ChatSidebar selectedId={null} onSelect={vi.fn()} onNewChat={vi.fn()} onOrderComputed={onOrderComputed} /></MemoryRouter>))
+    expect(new Set(onOrderComputed.mock.lastCall?.[0].readerOnlyIds)).toEqual(new Set(['slack', 'hook']))
+  })
+
+  it('names and explains each view button', () => {
+    renderSidebar()
+    for (const [name, text, tip] of [
+      ['Mine: your chats', 'Mine', /New chat/],
+      ['All sessions', 'All', /scheduled/],
+      ['Tree view', 'Tree', /nested/],
+    ] as const) {
+      const button = screen.getByRole('button', { name })
+      expect(button.textContent).toBe(text)
+      expect(button.title).toMatch(tip)
+    }
   })
 })
 
@@ -230,7 +308,7 @@ describe('automated sessions and the Team directory', () => {
     expect(screen.getByText('Hundredfold Dev')).toBeTruthy()
   })
 
-  it('hides delegated children and the Team directory in Focused mode', () => {
+  it('hides delegated children and the Team directory in Mine', () => {
     localStorage.setItem('hundredfold-sidebar-focus-mode', 'focused')
     sidebarData.sessions = [OWN, CHILD]
 
@@ -249,7 +327,7 @@ describe('automated sessions and the Team directory', () => {
     expect(screen.getByText('Nightly digest run')).toBeTruthy()
   })
 
-  it('keeps workflow runs out of Focused mode, like every automated session', () => {
+  it('keeps workflow runs out of Mine, like every automated session', () => {
     localStorage.setItem('hundredfold-sidebar-focus-mode', 'focused')
     sidebarData.sessions = [OWN, WF_RUN]
 
@@ -557,18 +635,18 @@ describe('Tree view', () => {
     return button.closest('[data-tree-depth]') as HTMLElement
   }
 
-  it('offers Tree beside Focused and All, and remembers it across a reload', () => {
+  it('offers Tree beside Mine and All, and remembers it across a reload', () => {
     sidebarData.sessions = [COO, DEV]
     const { unmount } = renderSidebar()
-    const tree = screen.getByRole('button', { name: 'Tree' })
-    expect(screen.getByRole('button', { name: 'Focused' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'All' })).toBeTruthy()
+    const tree = screen.getByRole('button', { name: 'Tree view' })
+    expect(screen.getByRole('button', { name: 'Mine: your chats' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'All sessions' })).toBeTruthy()
     fireEvent.click(tree)
     expect(localStorage.getItem('hundredfold-sidebar-focus-mode')).toBe('tree')
     unmount()
 
     renderSidebar()
-    expect(screen.getByRole('button', { name: 'Tree' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Tree view' }).getAttribute('aria-pressed')).toBe('true')
     expect(treeRow('dev').dataset.treeDepth).toBe('1')
   })
 
@@ -784,6 +862,9 @@ describe('Tree view: which roots were started automatically', () => {
     expect(isDispatchedRoot({ source: 'workflow', sourceRef: 'workflow:x' }, new Map())).toBe(true)
     expect(isDispatchedRoot({ source: 'web', employee: 'builder', sourceRef: 'web:1700000000001' }, new Map())).toBe(false)
     expect(isDispatchedRoot({ source: 'talk', sourceRef: undefined }, new Map())).toBe(false)
+    // A message on a connector is a person's doing, so it is not called automatic.
+    for (const source of ['slack', 'telegram', 'whatsapp', 'discord']) expect(isDispatchedRoot({ source, sourceRef: `${source}:1` }, new Map())).toBe(false)
+    expect(isDispatchedRoot({ source: 'hook', sourceRef: 'hook:1' }, new Map())).toBe(true)
   })
 })
 

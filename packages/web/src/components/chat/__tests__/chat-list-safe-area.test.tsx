@@ -73,7 +73,7 @@ it.each(['mobile', 'desktop'] as const)(
 it('keeps the controls that were unreachable inside the padded band', () => {
   const band = renderSidebar('mobile')
 
-  for (const label of ['New chat', 'Focused', 'All', 'Search chats']) {
+  for (const label of ['New chat', 'Mine: your chats', 'All sessions', 'Search chats']) {
     expect(band.contains(screen.getByLabelText(label, { selector: 'button' }))).toBe(true)
   }
 })

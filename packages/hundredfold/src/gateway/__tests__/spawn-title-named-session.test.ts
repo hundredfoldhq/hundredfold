@@ -106,3 +106,18 @@ describe("POST /api/sessions and the title model", () => {
     expect(startTitleGeneration).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("POST /api/sessions and the chat list's record of an automated start", () => {
+  const marked = (id: string) => reg.getSession(id)?.transportMeta?.automatedStart === true;
+
+  it("marks a start by a named session or an app's page, which otherwise reads like a New chat", async () => {
+    expect(marked(await start({ ...OPERATOR, [NAMED_SESSION_HEADER]: session().id }))).toBe(true);
+    expect(marked(await start({ ...OPERATOR, [wireHeader("caller-kind")]: "page" }))).toBe(true);
+  });
+
+  it("leaves the operator's own start unmarked", async () => {
+    const id = await start(OPERATOR);
+    expect(marked(id)).toBe(false);
+    expect(reg.getSession(id)?.sourceRef).toMatch(/^web:\d+$/);
+  });
+});

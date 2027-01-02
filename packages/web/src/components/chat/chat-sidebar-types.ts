@@ -4,6 +4,8 @@ export interface SidebarOrder {
   sessionIds: string[]
   employeeNames: string[]
   employeeSessionMap: Record<string, string[]>
+  /** Sessions only the reader opens (opensByItself): the page must not move to one of them on its own. */
+  readerOnlyIds?: string[]
 }
 
 export interface ChatSidebarProps {
