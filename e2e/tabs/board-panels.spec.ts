@@ -116,7 +116,7 @@ test('View as board on a Todo page opens the sub-board as a tab', async ({ brows
   await context.close()
 })
 
-test('View as board on the phone (390x844) opens a todo-board tab, never a dialog', async ({ browser }) => {
+test('View as board on the phone (390x844) pushes the board as a screen, never a dialog', async ({ browser }) => {
   const PHONE = { width: 390, height: 844 }
   const context = await browser.newContext({
     viewport: PHONE, screen: PHONE, isMobile: true, hasTouch: true,
@@ -137,8 +137,7 @@ test('View as board on the phone (390x844) opens a todo-board tab, never a dialo
   await expect(view).toBeVisible()
   await expect(view.locator('[data-board-card]', { hasText: 'Phone child one' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  const tabs = await page.evaluate((key) => JSON.stringify(JSON.parse(localStorage.getItem(key) ?? 'null')), LAYOUT_KEY)
-  expect(tabs).toContain(`todo-board:${id}`)
-  await page.screenshot({ path: artifactPath('16-sub-board-tab-phone-390.png') })
+  expect(new URL(page.url()).search).toBe('?view=board')
+  await page.screenshot({ path: artifactPath('16-sub-board-screen-phone-390.png') })
   await context.close()
 })

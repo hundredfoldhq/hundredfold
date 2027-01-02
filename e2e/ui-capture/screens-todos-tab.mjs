@@ -1,12 +1,10 @@
 // The Todos tab in the chat layout: beside a chat in a split, in a tab bar with pinned tabs and its pin
-// menu, and on a phone (the tab switcher with the Todos entry, and the Todos screen itself). The `board`
-// and `board-phone` screens are the board reached by its address, which now opens the same tab. They sit
+// menu, and the Todos screen on a phone. The `board`
+// and `board-phone` screens are the board reached by its address, which now opens the same view. They sit
 // in their own file so screens.mjs stays small; it spreads them into SCREENS.
 import { openChatMenu } from './chat-menu.mjs'
 const PLAN_READY = 'Add a step for the changelog'
 const BOARD_READY = 'Draft the release checklist'
-const NARROW = { width: 390, height: 844 }
-const WIDE = { width: 1440, height: 900 }
 
 async function openBeside(page) {
   await openChatMenu(page)
@@ -102,46 +100,12 @@ export const TODOS_TAB_SCREENS = [
     },
   },
   {
-    // The phone's tab switcher with the Todos entry beside two chats, a chat in front.
-    name: 'todos-tab-phone-switcher',
-    viewports: ['narrow'],
-    title: 'Phone tab switcher with the Todos entry',
-    url: () => '/',
-    ready: 'Delegation flow',
-    prepare: async (page) => {
-      await phoneWithTodos(page)
-      await page.locator('[data-mobile-session-tab]').first().click()
-      await page.getByRole('textbox').first().waitFor({ timeout: 10_000 })
-      await page.waitForTimeout(500)
-    },
-  },
-  {
-    // The Todos tab on a phone: the board under a header titled Todos, the switcher above it.
+    // Todos on a phone: the bottom screen, the board under a header titled Todos.
     name: 'todos-tab-phone',
     viewports: ['narrow'],
-    title: 'Todos tab, phone',
+    title: 'Todos, phone',
     url: () => '/',
     ready: 'Delegation flow',
     prepare: phoneWithTodos,
-  },
-  {
-    // Pinned tabs lead the phone's switcher. They are pinned from the desktop's tab bar, which the phone has none of.
-    name: 'todos-tab-phone-pinned',
-    viewports: ['narrow'],
-    title: 'Phone tab switcher, pinned tabs first',
-    url: (f) => `/?session=${f.chatSession}`,
-    ready: PLAN_READY,
-    prepare: async (page) => {
-      await page.setViewportSize(WIDE)
-      await page.waitForTimeout(500)
-      await threeTabs(page)
-      const strip = page.getByTestId('pane-tab-strip')
-      await pinTab(page, strip.locator('[data-pane-tab-id="todos:"]'))
-      await page.setViewportSize(NARROW)
-      await page.waitForTimeout(600)
-      await page.getByRole('button', { name: /back|chats/i }).first().click()
-      await openFromList(page, 'Delegation flow')
-      await page.waitForTimeout(400)
-    },
   },
 ]
