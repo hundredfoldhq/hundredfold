@@ -296,8 +296,9 @@ is sent. If the mark cannot be written, nothing is handed over; a request that i
 leaves no mark. A route that stores a session's words for another goes through `handOver`; what the gateway delivers by
 itself (a child's reply, a notice) is marked in the write that claims the delivery.
 
-A sub-task is on its root's board, whatever department it names. What a parent is told of a child is therefore on the
-parent's own board and goes under that board's mark; under an open parent the child is open too.
+A sub-task is on its root's board, whatever department it names, so a child under its parent goes under the parent's
+board's mark, and under an open parent it is open too. A child moved to another private board before its parent is told
+that it settled is left out of what the parent is told.
 
 A status move's note and the reason of a block are a session's words like any other. A chat a board hook starts on the
 move, and a parent's owner told that a child settled, take the marks of the session that wrote them. A move keeps the

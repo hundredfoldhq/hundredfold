@@ -353,4 +353,43 @@ describe("the board a settled child's words are on", () => {
     expect(marksOf(started)).toEqual([w.vault]);
     expect((await (await outsider()).send("GET", `/api/sessions/${started}`)).status).toBe(404);
   });
+
+  /** A child handed in under an open parent, then moved under a private Todo and retitled before the parent is told. */
+  async function movedAway(status: "executing" | "blocked", ownerChat: boolean) {
+    const made = await handedIn("alice", "ops", "ops", ownerChat);
+    const sibling = todo(`the sibling that stays, ${status}`, { parentId: made.parent, assignee: "insider" });
+    await move(op(), sibling, "in_review");
+    if (status === "blocked") w.h.db.prepare("UPDATE work_items SET status = 'blocked' WHERE id = ?").run(made.parent);
+    const secret = (await ok(op(), "POST", "/api/work-items", { title: "private root", department: w.vault })).workItem.id as string;
+    await ok(op(), "PUT", `/api/work-items/${made.child}/parent`, { parentId: secret, confirm: true });
+    await ok(op(), "PATCH", `/api/work-items/${made.child}`, { title: "written on the vault", expectedVersion: store.getWorkItem(made.child)!.version });
+    return { ...made, sibling };
+  }
+
+  it("is where the child is when the parent is told: a child moved to a private board is left out of the wake", async () => {
+    const { parent, child, sibling, owner } = await movedAway("executing", true);
+    await flush(parent);
+    expect(told(owner!)).toContain(sibling);
+    expect(told(owner!)).not.toContain(child);
+    expect(told(owner!)).not.toContain("written on the vault");
+  });
+
+  it("is where the child is when the parent is told: and out of the comment left on a blocked parent", async () => {
+    const { parent, child, sibling } = await movedAway("blocked", false);
+    await flush(parent);
+    const left = (w.h.db.prepare("SELECT body FROM work_item_comments WHERE work_item_id = ?").pluck().all(parent) as string[]).join("\n");
+    expect(left).toContain(sibling);
+    expect(left).not.toContain(child);
+    expect(left).not.toContain("written on the vault");
+  });
+
+  it("is where the child is when the parent is told: and out of the brief a restarted parent is given", async () => {
+    const { parent, child, sibling } = await movedAway("executing", false);
+    await flush(parent);
+    const started = w.h.db.prepare("SELECT id FROM sessions WHERE work_item_id = ?").pluck().get(parent) as string;
+    const brief = registry.getMessages(started).map((message) => message.content).join("\n");
+    expect(brief).toContain(sibling);
+    expect(brief).not.toContain(child);
+    expect(brief).not.toContain("written on the vault");
+  });
 });
