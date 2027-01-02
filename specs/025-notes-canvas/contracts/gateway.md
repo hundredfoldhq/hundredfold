@@ -70,8 +70,9 @@ with them now, and the operator, which until the operator's account is confirmed
 account, the note's owner, or, in the list, anybody who has the note already. What somebody who has it may do can always
 be changed, and it can always be taken back, whoever they are.
 
-Where two names in the list, among those who have the note and those offered, are the same (compared without capitals and
-outer spaces), each of them is sent with a `hint`, and no other name is. It holds only what the owner can see already: an
+Where two names in the list, among those who have the note and those offered, look the same (compared without capitals,
+outer spaces, unseen characters, or the difference between one kind or number of spaces and another, or between the ways a
+letter can be stored), each of them is sent with a `hint`, and no other name is. It holds only what the owner can see already: an
 instance owner is told the email; a member the boards both are on ("on ops"), never one the member is not on, and
 otherwise that it is an owner of this workspace or shares a note with them. Where a member's would be the same for two,
 both are sent `alike: true`: the screen shows them and does not let them be picked, and the `PUT` answers 409. What

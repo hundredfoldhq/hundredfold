@@ -65,7 +65,9 @@ export interface Apart {
   alike?: true
 }
 
-const compared = (name: string): string => name.trim().toLocaleLowerCase()
+/** A name as it looks: how a letter is stored, which spaces and how many, and what is not seen do not make it another. */
+const compared = (name: string): string =>
+  name.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/g, " ").trim().toLocaleLowerCase()
 
 /** What is said under each name that is not the only one of it, by account. Nothing for a name that is. */
 export function toldApart(db: Database, owner: string, named: ReadonlyArray<{ id: string; name: string }>): ReadonlyMap<string, Apart> {

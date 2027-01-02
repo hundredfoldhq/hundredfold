@@ -101,6 +101,14 @@ describe("two changes out at once", () => {
     expect(mocks.raiseNotice).not.toHaveBeenCalled()
   })
 
+  it("does not speak of sharing where taking it back is answered as not there", async () => {
+    draw()
+    await screen.findByRole("button", { name: "Ben: Can read" })
+    mocks.unshareNote.mockRejectedValueOnce(new ApiError(404, "There is no such person"))
+    await onRow("Ben: Can read", "Remove")
+    await waitFor(() => expect(said()).toEqual(["Ben: There is no such person"]))
+  })
+
   it("says it as a notice once the dialog is closed", async () => {
     const drawn = draw()
     await screen.findByRole("button", { name: "Ben: Can read" })
@@ -132,6 +140,20 @@ describe("a choice half made", () => {
     await waitFor(() => expect(combobox("Person").textContent).toContain("Choose a person"))
     expect(combobox("What they may do").textContent).toContain("Can edit")
     await waitFor(() => expect(document.activeElement).toBe(combobox("Person")))
+  })
+  it("is left, with its right, where another's share is made while it was being chosen", async () => {
+    draw()
+    await screen.findByRole("button", { name: "Ben: Can read" })
+    const share = heldShare()
+    await pick("Person", "Ana")
+    await userEvent.click(add())
+    await pick("Person", "Cal")
+    await pick("What they may do", "Can read")
+    share().make()
+    await screen.findByRole("button", { name: "Ana: Can edit" })
+    await waitFor(() => expect(add().textContent).toBe("Share"))
+    expect(combobox("Person").textContent).toContain("Cal")
+    expect(combobox("What they may do").textContent).toContain("Can read")
   })
 })
 

@@ -459,6 +459,20 @@ describe("sharing a note", () => {
     expect(after.others.find((other: { id: string }) => other.id === two.userId)).toMatchObject({ hint: "sam.two@example.test" })
   })
 
+  it("counts two names as one where they look the same, however they were typed", async () => {
+    // Two kinds of space, two spaces, something unseen, and one letter stored as one character or two.
+    const pairs = [
+      ["Noa Space", "Noa  Space"], ["Ira Gap", "Ira\u00a0Gap"], ["Uma Unseen", "Uma Un\u200bseen"], ["Ren\u00e9e", "Rene\u0301e"],
+    ] as const
+    const accounts: string[] = []
+    for (const [at, pair] of pairs.entries()) {
+      for (const [of, name] of pair.entries()) accounts.push((await w.h.join(`look${at}${of}@example.test`, "collaborator", "design", name)).userId)
+    }
+    const id = await make(w.op.cookie)
+    const sent = (await listOf(w.op.cookie, id)).body.others as Array<{ id: string; hint?: string }>
+    expect(accounts.filter((userId) => !sent.find((one) => one.id === userId)?.hint)).toEqual([])
+  })
+
   it("tells a member apart only by what they can see already, and offers neither where that is the same", async () => {
     const join = (email: string, board: string, name: string) => w.h.join(email, "collaborator", board, name)
     // Rae is on ops and design. Sealed is a board Rae is not on.

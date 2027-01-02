@@ -37,9 +37,9 @@ interface Change { person: string; name: string; role: ShareRole | null; added?:
 const why = (error: Error): string => (error instanceof ApiError && error.status < 500 ? error.message : FAILED)
 
 /** Why the change asked about one person was not made, naming them. */
-const notMade = (error: Error, name: string): string =>
+const notMade = (error: Error, { name, added }: Change): string =>
   // Somebody who is not offered is answered as somebody who is not there, which reads oddly under a name just picked.
-  error instanceof ApiError && error.status === 404 ? `This note can't be shared with ${name}.` : `${name}: ${why(error)}`
+  added && error instanceof ApiError && error.status === 404 ? `This note can't be shared with ${name}.` : `${name}: ${why(error)}`
 
 /** Whether the note holds custom apps, on the page or the canvas. */
 const holdsApps = (doc: Y.Doc): boolean =>
@@ -75,9 +75,9 @@ function useChanges(noteId: string) {
       failed(person)
       if (added) setAdding((out) => out + 1)
     },
-    onError: (error, { person, name }) => {
-      if (here.current) failed(person, notMade(error, name))
-      else raiseNotice({ key: `note-share:${person}`, level: "error", title: notMade(error, name) })
+    onError: (error, one) => {
+      if (here.current) failed(one.person, notMade(error, one))
+      else raiseNotice({ key: `note-share:${one.person}`, level: "error", title: notMade(error, one) })
     },
     // Whether or not it was made: a refusal can mean that what is shown is no longer so.
     onSettled: async (_data, _error, { added }) => {
@@ -124,11 +124,18 @@ function Add({ others, ask, adding, waiting }: { others: Sharing["others"]; ask:
   const [person, setPerson] = useState("")
   const [role, setRole] = useState<ShareRole>("edit")
   const picker = useRef<HTMLButtonElement>(null)
+  // Who is picked as of now, for an answer that comes after somebody else has been.
+  const picked = useRef(person)
+  const choose = (next: string) => {
+    picked.current = next
+    setPerson(next)
+  }
   const chosen = others.find((one) => one.id === person)
   const add = async () => {
     if (!chosen || !(await ask({ person: chosen.id, name: chosen.name, role, added: true }))) return
     // What was chosen is cleared by its own share alone, and the next one starts where this one did.
-    setPerson("")
+    if (picked.current !== chosen.id) return
+    choose("")
     setRole("edit")
     picker.current?.focus()
   }
@@ -136,7 +143,7 @@ function Add({ others, ask, adding, waiting }: { others: Sharing["others"]; ask:
     <div className="flex flex-wrap items-center gap-2">
       {/* On a line of its own where the dialog is narrow, so that a name has room. */}
       <div className="basis-full sm:min-w-40 sm:flex-1 sm:basis-0">
-        <Select value={chosen?.id ?? ""} onValueChange={setPerson}>
+        <Select value={chosen?.id ?? ""} onValueChange={choose}>
           {/* The focus starts here and not on the button that closes: focusing it opens nothing. */}
           <SelectTrigger ref={picker} autoFocus aria-label="Person" className="min-h-11"><SelectValue placeholder="Choose a person" /></SelectTrigger>
           <SelectContent>
