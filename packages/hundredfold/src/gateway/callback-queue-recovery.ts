@@ -6,7 +6,7 @@ import { maybeRevertEngineOverride } from "../sessions/manager.js";
 import {
   type QueueItem, coalescePendingParentCompletionQueueItems, listAllPendingQueueItems, getSession,
   cancelQueueItem, listReleasableParentCompletionQueuesForSource,
-  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession, withdrawAllPendingQueueItems,
+  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession, listPendingQueueItemIdsForSession,
 } from "../sessions/registry.js";
 import { runtimeSessionSource } from "../sessions/context.js";
 import { SESSION_RESET_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -105,12 +105,11 @@ function tooLateToRun(item: QueueItem, session: Session, isCallback: boolean, re
   return Date.now() - Date.parse(item.createdAt) > LATE_REPLAY_LIMIT_MS ? "it waited more than a day" : null;
 }
 
-/** A reset drops the messages waiting in the live queue. In a scheduled job's or a connector's chat their rows go too,
- *  bubbles and all, so that no later restart runs them. */
-export function withdrawQueuedMessagesOnReset(context: ApiContext, session: Session): void {
+/** A reset drops what waits in the live queue. In a scheduled job's or a connector's chat the rows are cancelled with
+ *  it, so that no later restart runs them. The messages stay in the transcript. */
+export function cancelQueuedRowsOnReset(session: Session): void {
   if (isWebOrApp(session)) return;
-  const withdrawn = withdrawAllPendingQueueItems(session.sessionKey || session.sourceRef || session.id);
-  announceRemovedMessages(context, session, withdrawn.flatMap((item) => item.messageId ? [item.messageId] : []), { depth: 0 });
+  for (const itemId of listPendingQueueItemIdsForSession(session.id)) cancelQueueItem(itemId);
 }
 
 /** Every queue row is a turn the gateway accepted to run itself, whatever the chat's source: a scheduled job's and a

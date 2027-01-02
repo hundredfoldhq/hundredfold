@@ -210,6 +210,7 @@ const abandoned = {
     const res = await request(`http://gateway.invalid/api/sessions/${session.id}/reset`, { method: "POST", headers: { authorization: "Bearer test-token" }, body: "" });
     expect(res.status).toBe(200);
     expect(openRows()).toEqual([]);
+    expect(registry.getMessages(session.id).map((message) => message.content)).toContain("Deploy it.");
   },
   "was left by a reset that kept its row": async (session: Session) => {
     registry.updateSession(session.id, { status: "interrupted", lastError: "Interrupted: session reset" });
