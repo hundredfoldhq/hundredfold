@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react"
 import { AppResultIcon } from "./app-result"
+import { NOTE_ICONS } from "@/routes/notes/note-icon"
 import { FIELD_LABEL, metaFor, statusTint } from "./kind-meta"
 import { MatchSnippet } from "./match-snippet"
 import type { SearchRow } from "./rows"
@@ -30,6 +31,7 @@ function sublineOf(row: SearchRow, status: string | undefined): ReactNode[] {
   if (row.kind === "todo") {
     parts.push(<span key="id" className="font-[family-name:var(--font-code)] text-[11px] tracking-normal">{row.result.id}</span>)
   } else if (preview.subtitle) {
+    if (row.result.look === "markdown") parts.push(<span key="agents">Agents’ note</span>)
     parts.push(<span key="subtitle">{preview.subtitle}</span>)
   }
   if (shown) {
@@ -52,9 +54,11 @@ export interface ResultListProps {
   selectedStatus?: string
 }
 
-function KindIcon({ kind }: { kind: Exclude<SearchRow["kind"], "app"> }) {
-  const { Icon } = metaFor(kind)
-  return <Icon size={13} aria-hidden="true" />
+/** A note has the icon it has in the sidebar and on its tab (FR-044). */
+function RowIcon({ row }: { row: Exclude<SearchRow, { kind: "app" }> }) {
+  const look = row.kind === "recent" ? row.recent.look : row.result.look
+  const Icon = look ? NOTE_ICONS[look] : metaFor(row.kind).Icon
+  return <Icon size={13} aria-hidden="true" data-note-icon={look} />
 }
 
 function Row({ row, selected, status, onSelect, onActivate }: {
@@ -74,7 +78,7 @@ function Row({ row, selected, status, onSelect, onActivate }: {
       className={`flex min-h-[42px] cursor-default items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-2 ${selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]"}`}
     >
       <span className={`grid size-6 flex-none place-items-center rounded-[var(--radius-sm)] ${selected ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>
-        {row.kind === "app" ? <AppResultIcon appId={row.appId} /> : <KindIcon kind={row.kind} />}
+        {row.kind === "app" ? <AppResultIcon appId={row.appId} /> : <RowIcon row={row} />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14.5px] tracking-[-0.005em] text-[var(--text-primary)]">{titleOf(row)}</span>

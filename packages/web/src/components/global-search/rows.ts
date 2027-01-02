@@ -54,5 +54,8 @@ export function rowTarget(row: SearchRow): RecentItem {
   if (row.kind === "app") return { id: `app-${row.appId}-${row.hit.id}`, label: row.hit.title, href: appResultHref(row.appId, row.hit.path), type: "app" }
   return row.kind === "recent"
     ? { ...row.recent, href: recentHref(row.recent) }
-    : { id: `${row.kind}-${row.result.id}`, label: row.result.title, href: resultHref(row.kind, row.result.id, row.result.url), type: row.kind }
+    : {
+      id: `${row.kind}-${row.result.id}`, label: row.result.title, href: resultHref(row.kind, row.result.id, row.result.url), type: row.kind,
+      ...(row.result.look ? { look: row.result.look } : {}),
+    }
 }

@@ -26,6 +26,13 @@ describe("MatchSnippet", () => {
     expect(container.querySelector("mark")?.textContent).toBe("<script>alert(1)</script>")
   })
 
+  it("leaves no room at the side of a mark that is inside a word", () => {
+    const { container } = render(<MatchSnippet snippet="<mark>marzip</mark>an, <mark>oat</mark> and un<mark>ripe</mark>" />)
+
+    const rooms = [...container.querySelectorAll("mark")].map(node => [node.classList.contains("pl-0.5"), node.classList.contains("pr-0.5")])
+    expect(rooms).toEqual([[true, false], [true, true], [false, true]])
+  })
+
   it("handles a snippet with no marks at all", () => {
     const { container } = render(<MatchSnippet snippet="plain text" />)
 

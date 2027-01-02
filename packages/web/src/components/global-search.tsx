@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { Search } from "@/components/ui/icon"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useSettings } from "@/routes/settings-provider"
+import { findInNote } from "@/lib/find-in-note"
 import type { QueryFacetWire, SearchKind } from "@/lib/search-api"
 import { CommandList } from "./global-search/command-list"
 import { CommandHint, CommandPane } from "./global-search/command-pane"
@@ -13,7 +14,7 @@ import { PreviewPane } from "./global-search/preview-pane"
 import { QuickCreateTodo } from "./global-search/quick-create-todo"
 import { ReadBackLine } from "./global-search/read-back-line"
 import { ResultList } from "./global-search/result-list"
-import { loadRecent, saveRecent, type RecentItem } from "./global-search/recents"
+import { loadRecent, personNoteOf, saveRecent, type RecentItem } from "./global-search/recents"
 import { appRows, recentRows, resultRows, rowTarget, type SearchRow } from "./global-search/rows"
 import { useCommandMode } from "./global-search/use-command"
 import { useFollowSelection } from "./global-search/use-follow-selection"
@@ -246,11 +247,17 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   // to what had it before, a frame after it is gone, and when that is a chat pane's composer the focus selects the
   // pane and puts that chat back in the URL: a navigation made before the focus lands is the one that gets undone
   // (always in Firefox). Navigating after it, the pane is already the one the route names and its focus is a no-op.
+  const words = search.data?.parsed.freeText ?? ""
   const activate = useCallback((target: SearchRow) => {
     const recent = rowTarget(target)
     saveRecent(recent)
-    afterClose(() => afterFocusReturn(() => openSearchResult(recent.href, { openTodosTab, navigate: goTo }), returnFocusExpected.current))
-  }, [afterClose, goTo, openTodosTab])
+    // A person's note opens where the words are, which are handed to its page and kept nowhere.
+    const note = target.kind === "note" ? personNoteOf(recent.href) : undefined
+    afterClose(() => afterFocusReturn(() => {
+      openSearchResult(recent.href, { openTodosTab, navigate: goTo })
+      if (note) findInNote(note, words)
+    }, returnFocusExpected.current))
+  }, [afterClose, goTo, openTodosTab, words])
 
   const runCommandRow = useCallback((target: CommandRow) => {
     recordCommandUse(target.id)

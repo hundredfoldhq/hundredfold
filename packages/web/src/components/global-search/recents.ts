@@ -6,6 +6,8 @@ export interface RecentItem {
   label: string
   href: string
   type: string
+  /** A note's icon. */
+  look?: "page" | "canvas" | "markdown"
 }
 
 const PERSON_NOTE = /^\/notes\/people\/([^/?#]+)/
@@ -14,7 +16,7 @@ const PERSON_NOTE = /^\/notes\/people\/([^/?#]+)/
 export const personNoteOf = (href: string): string | undefined => PERSON_NOTE.exec(href)?.[1]
 
 /** What the browser may keep of a recent: of a person's note its address and no title (FR-032). */
-const kept = (item: RecentItem): RecentItem => (personNoteOf(item.href) ? { ...item, label: "" } : item)
+const kept = (item: RecentItem): RecentItem => (personNoteOf(item.href) ? { ...item, label: "", look: undefined } : item)
 
 /** At most `MAX_RECENT`, however many a longer-lived store happens to hold —
  *  the cap belongs to the list, not only to the last thing that wrote it. */

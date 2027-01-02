@@ -784,7 +784,10 @@ export const api = {
   startWorkspace: (id: string) => post<WorkspaceInfo>(`/api/instances/${encodeURIComponent(id)}/start`),
   listNotes: (query?: string) => {
     const params = new URLSearchParams()
-    if (query?.trim()) params.set("q", query.trim())
+    if (query?.trim()) {
+      params.set("q", query.trim())
+      params.set("found", "1")
+    }
     const suffix = params.toString()
     return get<NotesListResponse>(`/api/notes${suffix ? `?${suffix}` : ""}`)
   },
@@ -795,6 +798,8 @@ export const api = {
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
   listHumanNotes: () => get<{ notes: HumanNote[] }>("/api/human-notes"),
+  searchHumanNotes: (query: string) =>
+    get<{ notes: Array<HumanNote & { found?: { snippet: string } }> }>(`/api/human-notes?${new URLSearchParams({ q: query })}`),
   restoreHumanNote: (id: string) => post<unknown>(`/api/human-notes/${encodeURIComponent(id)}/restore`),
   getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; memoryEnabled: boolean; workGrantsEnabled?: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
