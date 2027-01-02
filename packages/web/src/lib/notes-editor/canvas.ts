@@ -135,6 +135,16 @@ function lookAt(thing: { xywh: string; flavour?: string }, view: { width: number
   return [x + Math.min(width / 2, view.width / zoom / 2 - 32), y + Math.min(height / 2, view.height / zoom / 2 - 96)]
 }
 
+/**
+ * No smaller than it was, and larger where the view is wide enough to show the thing larger, up to the size it was
+ * written at: a phone's first view of a canvas is too small to read a card in. A frame keeps the zoom there is.
+ */
+function readableZoom(thing: { xywh: string; flavour?: string }, view: { width: number; zoom: number }): number {
+  const [, , width] = JSON.parse(thing.xywh) as [number, number, number, number]
+  const fits = thing.flavour === 'affine:frame' ? 0 : (view.width - 32) / width
+  return Math.min(1, Math.max(view.zoom, fits))
+}
+
 /** A card far from the view is not drawn, so the view goes to the card first and then to the line in it. */
 function showOnCanvas(std: BlockStdScope, block: string): void {
   const gfx = std.get(GfxControllerIdentifier)
@@ -142,7 +152,7 @@ function showOnCanvas(std: BlockStdScope, block: string): void {
   const card = cardOf(std, block)
   const thing = (card ?? gfx.getElementById(block)) as { xywh?: string; flavour?: string } | null
   if (!thing?.xywh) return
-  const zoom = Math.min(1, view.zoom)
+  const zoom = readableZoom(thing as { xywh: string }, view)
   const [middle, down] = lookAt(thing as { xywh: string }, view, zoom)
   view.setViewport(zoom, [middle, down], false)
   if (!card) return

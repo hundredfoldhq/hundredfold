@@ -2,7 +2,7 @@
 // the command palette and by an agent; a result opening at its line, on the page or on the canvas; and no title kept by the
 // browser. Every word is made up.
 import { expect, test, type Page } from '@playwright/test'
-import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, open, PHONE, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
@@ -87,9 +87,8 @@ const shapeInView = (page: Page) => page.evaluate(() => {
   return x >= shown.x && y >= shown.y && x + w <= shown.x + shown.w && y + h <= shown.y + shown.h
 })
 
-test('a word on a canvas card is found from all three places, and a result opens where the words are', async ({ browser }) => {
-  test.setTimeout(240_000)
-  const { page, chat, context, errors } = await open(browser, { person: true })
+/** A note of the person's with a line far down its page and a card on its canvas alone, written by an agent. */
+async function regatta(page: Page, chat: string) {
   const id: string = (await send(page, 'POST', '/api/human-notes', { title: TITLE })).note.id
   const path = `people/${id}.md`
 
@@ -103,6 +102,13 @@ test('a word on a canvas card is found from all three places, and a result opens
     append: `Meet at the jetty.\n\n${filler}\n\nPack the thermos flask.\n\n\`\`\`canvas\ncard a1: Borrow the marzipan buoys\n\`\`\``,
   })
   expect(saved.refused, saved.text).toBe(false)
+  return { id, path, agent }
+}
+
+test('a word on a canvas card is found from all three places, and a result opens where the words are', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const { page, chat, context, errors } = await open(browser, { person: true })
+  const { id, path, agent } = await regatta(page, chat)
 
   // The Notes search box.
   await intoNotes(page)
@@ -176,6 +182,43 @@ test('a word on a canvas card is found from all three places, and a result opens
   await expect(page.getByRole('option', { name: new RegExp(TITLE) })).toHaveCount(0)
   expect(await stored(page)).not.toContain(TITLE)
 
+  expect(errors).toEqual([])
+  await context.close()
+})
+
+test('on a phone, Search… over a note finds it, and a result opens where the words are', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const { page, chat, context, errors } = await open(browser, { viewport: PHONE, person: true })
+  const { id, agent } = await regatta(page, chat)
+  agent.stop()
+  await page.goto(`/notes/people/${id}`, { waitUntil: 'networkidle' })
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+
+  /** From the one menu over the note, the result of these words. */
+  const pick = async (words: string) => {
+    await tabOf(page).getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'Search…' }).click()
+    await field(page).fill(words)
+    const result = page.getByTestId(`search-row-note:${id}`)
+    await expect(result).toBeVisible({ timeout: 30_000 })
+    // On a phone the words round the match are under the list.
+    await expect(page.locator('mark').filter({ visible: true }).first()).toHaveText(words, { timeout: 30_000 })
+    await shot(page, 'search-palette')
+    await result.click()
+  }
+
+  await pick('thermos')
+  await opensAt(page, 'Pack the thermos flask.')
+  await shot(page, 'search-opened')
+  // The canvas, which a phone only looks at.
+  await pick('marzipan')
+  await expect(tabOf(page).locator('[data-note-found]')).toContainText('Borrow the marzipan buoys', { timeout: 30_000 })
+  await expect(tabOf(page).locator('[data-note-found]')).toBeInViewport()
+  // Large enough to read, which the first view of this canvas is not: the card takes most of the width.
+  await expect.poll(async () => (await tabOf(page).locator('[data-note-found]').boundingBox())?.width ?? 0).toBeGreaterThan(PHONE.width * 0.7)
+  await shot(page, 'search-opened-canvas')
+
+  expect(await stored(page)).not.toContain(TITLE)
   expect(errors).toEqual([])
   await context.close()
 })
