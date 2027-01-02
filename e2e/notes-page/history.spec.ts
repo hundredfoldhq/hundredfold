@@ -148,7 +148,7 @@ async function writtenWhileAway(left: Page, chat: string, note: string, errors: 
 }
 
 async function openHistory(page: Page) {
-  await tabOf(page).getByRole('button', { name: 'More', exact: true }).click()
+  await tabOf(page).locator('[data-note-more]').click()
   await page.getByRole('menuitem', { name: 'History' }).click()
   await expect(panel(page).locator('[data-change], [data-version]').first().or(panel(page).getByText('No changes to show.'))).toBeVisible()
   await expect(page.getByRole('menu')).toHaveCount(0)
@@ -339,6 +339,64 @@ test('an app in an earlier version is a still box with its name', async ({ brows
   await expect(box.locator('button, a')).toHaveCount(0)
   await expect(version(page).locator('iframe')).toHaveCount(0)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-version-app.png` })
+  await first.context.close()
+})
+
+test('on the canvas the history stands beside it, goes to a card, and a version closes back onto it', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser)
+  employ(first.chat)
+  const note = await newNote(first.page, 'Garden plan', 'Beds along the south wall.')
+  const page = await writtenWhileAway(first.page, first.chat, note, first.errors)
+  const tools = tabOf(page).getByRole('toolbar', { name: 'Canvas tools' })
+  const canvas = tabOf(page).locator('affine-edgeless-root')
+  const written = canvas.locator('[data-block-id]').filter({ hasText: 'Seeds to order.' }).last()
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(tools).toBeVisible()
+  await page.mouse.dblclick(1150, 420)
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.isContentEditable)).toBe(true)
+  await page.keyboard.type('Seeds to order.')
+  // Out of the card's words, and then out of the card.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await saved(page)
+
+  await openHistory(page)
+  await expect(tools).toBeVisible()
+  // The card is taken out of sight, and opening its row goes to it.
+  await page.mouse.move(600, 600)
+  await page.mouse.wheel(0, 3000)
+  await expect(written).not.toBeInViewport()
+  const own = change(page, /You changed 1 line/).first()
+  await toggle(own).click()
+  await expect(written).toBeInViewport()
+  await expect.poll(() => written.evaluate((element) => getComputedStyle(element, '::before').content)).toBe('""')
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-canvas-wide.png` })
+
+  await versions(page).first().click()
+  await expect(version(page)).toContainText('Beds along the south wall.')
+  await expect(canvas).toBeHidden()
+  await version(page).getByRole('button', { name: 'Back' }).click()
+  await expect(version(page)).toHaveCount(0)
+  await expect(tools).toBeVisible()
+  await expect(written).toBeInViewport()
+
+  await panel(page).getByRole('button', { name: 'Close history' }).click()
+  // A window made as narrow as a phone opens the note again, as its page.
+  await page.setViewportSize(PHONE)
+  await page.reload({ waitUntil: 'networkidle' })
+  await ready(page)
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(canvas).toBeVisible()
+  await openHistory(page)
+  await expect(canvas).toBeHidden()
+  await toggle(change(page, /You changed 1 line/).first()).click()
+  await expect(written).toBeInViewport()
+  await expect.poll(async () => {
+    const [shown, list] = [await written.boundingBox(), await panel(page).boundingBox()]
+    return shown!.y + shown!.height <= list!.y
+  }).toBe(true)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-canvas-phone.png` })
   await first.context.close()
 })
 

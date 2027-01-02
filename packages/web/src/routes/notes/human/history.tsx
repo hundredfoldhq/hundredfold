@@ -138,12 +138,14 @@ function Marks({ id, doc, marked, panel, canvas }: { id: string; doc: Y.Doc; mar
   useEffect(() => {
     if (!marked || shown.current === marked.opening) return
     panel.current?.querySelector("[data-open]")?.scrollIntoView?.({ block: "nearest" })
-    const frame = requestAnimationFrame(() => {
+    const go = () => {
       shown.current = marked.opening
       // A canvas does not scroll: its view is moved.
       if (canvas) canvas.show(marked.lines[0]!)
       else blockElement(id, marked.lines[0]!)?.scrollIntoView?.({ block: "center", behavior: "smooth" })
-    })
+    }
+    // A frame on: a canvas that has just been given less room learns its size only once it is laid out.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(go) })
     return () => cancelAnimationFrame(frame)
   }, [id, marked, panel, canvas])
   if (!marked) return null
