@@ -7,8 +7,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.webkit.WebView
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +26,8 @@ class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private val handler = Handler(Looper.getMainLooper())
   private var shownTheme: PageTheme? = null
+  private var backCallback: OnBackPressedCallback? = null
+  private var inBackGesture = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Transparent bars: the strips behind them are painted to match the page (see PageTheme),
@@ -42,23 +46,105 @@ class MainActivity : TauriActivity() {
     keepContentClearOfSystemBars()
     // Native voice mode: Rust drives audio through this bridge (see src/android.rs).
     voiceBridge = VoiceBridge(this).also { VoiceNative.nativeRegister(it) }
-    // TauriActivity turns off the wrapper's own Back handling, so handle it here: step
-    // back through the page's history, and at the root move the task to the background
-    // instead of finishing the activity (which aborts the process; see BackAction).
-    // This also keeps a running voice session alive, since the process survives.
-    onBackPressedDispatcher.addCallback(
-      this,
-      object : OnBackPressedCallback(true) {
-        override fun handleOnBackPressed() {
-          val page = webView
-          when (backAction(page?.canGoBack() == true)) {
-            BackAction.PAGE_BACK -> page?.goBack()
-            BackAction.MOVE_TO_BACKGROUND -> moveTaskToBack(true)
-          }
-        }
-      },
-    )
+    // TauriActivity turns off the wrapper's own Back handling, so handle it here.
+    backCallback = backCallback().also { onBackPressedDispatcher.addCallback(this, it) }
   }
+
+  /**
+   * Tauri's app plugin has a Back callback of its own, added after ours and enabled while the web view can
+   * go back: it would take the gesture and step the history without the page ever being asked. The one added
+   * last wins, so put ours back on top whenever that one is enabled. Not during a gesture, which is already
+   * ours and which removing the callback would cancel.
+   */
+  override fun onWebViewHistoryChanged(webView: WebView) {
+    super.onWebViewHistoryChanged(webView)
+    val callback = backCallback ?: return
+    if (inBackGesture || !webView.canGoBack()) return
+    callback.remove()
+    onBackPressedDispatcher.addCallback(this, callback)
+  }
+
+  /**
+   * The page is shown a Back gesture as it happens and is asked first (see BackRelay). What it does not
+   * take steps back through its history, and at the root moves the task to the background instead of
+   * finishing the activity (which aborts the process; see BackAction). This also keeps a running voice
+   * session alive, since the process survives.
+   *
+   * The system reports the gesture's start, progress and cancel from Android 14 with the manifest's
+   * `enableOnBackInvokedCallback`; before that only the Back itself arrives.
+   */
+  private fun backCallback(): OnBackPressedCallback {
+    val relay = BackRelay(backHost)
+    return object : OnBackPressedCallback(true) {
+      override fun handleOnBackStarted(backEvent: BackEventCompat) {
+        Log.i(BACK_TAG, "started ${describe(backEvent)}")
+        inBackGesture = true
+        relay.started(backEdge(backEvent.swipeEdge))
+      }
+
+      override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+        if (Log.isLoggable(BACK_TAG, Log.DEBUG)) Log.d(BACK_TAG, "progressed ${describe(backEvent)}")
+        relay.progressed(backEvent.progress, cssXOf(backEvent))
+      }
+
+      override fun handleOnBackCancelled() {
+        Log.i(BACK_TAG, "cancelled")
+        inBackGesture = false
+        relay.cancelled()
+      }
+
+      override fun handleOnBackPressed() {
+        Log.i(BACK_TAG, "pressed")
+        inBackGesture = false
+        relay.committed()
+      }
+    }
+  }
+
+  private fun describe(event: BackEventCompat) =
+    "edge=${event.swipeEdge} x=${event.touchX} y=${event.touchY} progress=${event.progress}"
+
+  private fun cssXOf(event: BackEventCompat): Float {
+    val origin = IntArray(2)
+    webView?.getLocationInWindow(origin)
+    val density = resources.displayMetrics.density
+    return cssX(event.touchX, event.touchY, origin[0], density, backEdge(event.swipeEdge))
+  }
+
+  private val backHost =
+    object : BackHost {
+      override fun evaluate(script: String, answer: (String?) -> Unit) {
+        val page = webView
+        if (page == null) answer(null) else page.evaluateJavascript(script) { answer(it) }
+      }
+
+      override fun nextFrame(task: Runnable) {
+        window.decorView.postOnAnimation(task)
+      }
+
+      override fun later(millis: Long, task: Runnable) {
+        handler.postDelayed(task, millis)
+      }
+
+      override fun forget(task: Runnable) {
+        window.decorView.removeCallbacks(task)
+        handler.removeCallbacks(task)
+      }
+
+      override fun now() = System.currentTimeMillis()
+
+      override fun fallBack() {
+        val page = webView
+        when (backAction(page?.canGoBack() == true)) {
+          BackAction.PAGE_BACK -> page?.goBack()
+          BackAction.MOVE_TO_BACKGROUND -> moveTaskToBack(true)
+        }
+      }
+
+      override fun log(line: String) {
+        Log.i(BACK_TAG, line)
+      }
+    }
 
   override fun onNewIntent(intent: Intent) {
     // The plugin that reads links loads after the activity exists, and reads the activity's intent then. A link that
@@ -135,5 +221,6 @@ class MainActivity : TauriActivity() {
 
   private companion object {
     const val THEME_WATCH_MS = 1000L
+    const val BACK_TAG = "HundredfoldBack"
   }
 }
