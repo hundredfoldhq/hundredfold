@@ -17,13 +17,49 @@ type MapSnap = Extract<Snap, { kind: "map" }>
 type SequenceSnap = Extract<Snap, { kind: "text" | "list" }>
 type Wanted = ReturnType<typeof unitsIn>
 
+export class TooMuchToRestore extends Error {
+  override name = "TooMuchToRestore"
+}
+
+/** What putting a version back may come to, as `tooMuch` counts it. Past it a version is not begun on. */
+export const MOST_RESTORED = { marks: 8_000_000, anew: 15 }
+
+/** The marks on each stretch of `value`, and of all that is in it, added up, each stretch weighed. */
+function marksOn(value: unknown, weigh: (item: Y.Item) => number): number {
+  if (value instanceof Y.Map) return [...value.values()].reduce((sum: number, one) => sum + marksOn(one, weigh), 0)
+  if (!(value instanceof Y.Text || value instanceof Y.Array)) return 0
+  const on = new Set<string>()
+  let total = 0
+  for (let item = value._start; item; item = item.right) {
+    if (item.deleted) continue
+    const { content } = item
+    if (content instanceof Y.ContentFormat) {
+      if (content.value === null) on.delete(content.key)
+      else on.add(content.key)
+    } else if (on.size) total += on.size * weigh(item)
+    if (content instanceof Y.ContentType) total += marksOn(content.type, weigh)
+  }
+  return total
+}
+
+/** Whether `doc` still has what `item` begins with. */
+const stands = (doc: Y.Doc, { id }: Y.Item): boolean =>
+  id.clock < Y.getState(doc.store, id.client) && !(Y.getItem(doc.store, id) as Y.Item).deleted
+
+function tooMuch(doc: Y.Doc, version: Y.Doc): boolean {
+  const { marks, anew } = MOST_RESTORED
+  const inNote = marksOn(doc.getMap("blocks"), () => 1)
+  return inNote + marksOn(version.getMap("blocks"), (item) => (stands(doc, item) ? 1 : anew)) > marks
+}
+
 /**
  * Writes into `doc`, inside the caller's transaction, what `state` holds, and answers with the copies that made. Both are
- * documents of the same note.
+ * documents of the same note. Throws `TooMuchToRestore`, having written nothing, where that is too much to finish.
  */
 export function restoreState(doc: Y.Doc, state: Uint8Array): Stated {
   const version = new Y.Doc()
   applyUpdate(version, state)
+  if (tooMuch(doc, version)) throw new TooMuchToRestore()
   const copies: Copy[] = []
   intoMap(doc.getMap("blocks"), snapshot(version.getMap("blocks"), live) as MapSnap, copies)
   return { copies, replaced: [] }
