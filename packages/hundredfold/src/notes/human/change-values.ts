@@ -208,13 +208,36 @@ function entriesOf(map: Y.Map<unknown>, visible: Visible, skip?: string): [strin
   return out
 }
 
+/** No marks. One object, so that what is worked out for a formatting is worked out once for all that has none. */
+export const UNMARKED: Attributes = Object.freeze({})
+
+/**
+ * The marks on which `now` differs from `want`, with what `want` has of each: worked out once for all the characters that
+ * share both.
+ */
+export function differences(): (want: Attributes, now: Attributes) => Attributes {
+  const known = new WeakMap<Attributes, WeakMap<Attributes, Attributes>>()
+  return (want, now) => {
+    let against = known.get(want)
+    if (!against) known.set(want, (against = new WeakMap()))
+    let found = against.get(now)
+    if (!found) {
+      const keys = [...new Set([...Object.keys(want), ...Object.keys(now)])]
+      spend(keys.length)
+      const apart = keys.filter((key) => !isDeepStrictEqual(markOn(want, key), markOn(now, key)))
+      against.set(now, (found = Object.fromEntries(apart.map((key) => [key, markOn(want, key)]))))
+    }
+    return found
+  }
+}
+
 export function unitsIn(snap: Snap): { id: UnitId; value: string | Snap; attributes: Attributes }[] {
   if (snap.kind !== "text" && snap.kind !== "list") return []
   return snap.runs.flatMap(([client, clock, items, attributes]) =>
     Array.from({ length: items.length }, (_, i) => ({
       id: [client, clock + i] as UnitId,
       value: items[i],
-      attributes: attributes ?? {},
+      attributes: attributes ?? UNMARKED,
     })),
   )
 }

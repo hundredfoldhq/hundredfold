@@ -8,6 +8,7 @@ import {
 } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 import { tooLarge, UNDO_ITEMS } from "./change-cost.js"
+import { spend } from "./change-work.js"
 import { addedThings, finishingOf, thingFinder, type Added, type Finishing } from "./change-hanging.js"
 
 export interface Found {
@@ -16,6 +17,9 @@ export interface Found {
   value: unknown
   attributes: Record<string, unknown>
 }
+
+/** Told of one unit that was looked for, where it stands. */
+type Take = (id: UnitId, seq: Sequence, index: number, value: unknown, force: InForce) => void
 
 const idOfKey = (key: string): UnitId => key.split(":").map(Number) as UnitId
 
@@ -240,8 +244,11 @@ export class UndoContext {
     return item instanceof Y.Item && attached(this.blocks, item.parent as Y.AbstractType<unknown>) ? item : null
   }
 
-  /** Where the units that can still be seen are now, by the id asked for. */
-  locate(ids: UnitId[]): Map<string, Found> {
+  /**
+   * Goes to each of `ids` that can still be seen, each text once. `force` is the formatting there, to be asked before the
+   * next is gone to.
+   */
+  visit(ids: UnitId[], take: Take): void {
     const wanted = new Map<Sequence, Wanted>()
     for (const id of ids) {
       const item = this.item(id)
@@ -252,9 +259,21 @@ export class UndoContext {
       const offsets = items.get(item) ?? new Set<number>()
       items.set(item, offsets.add(id[1] - item.id.clock))
     }
+    for (const [seq, items] of wanted) this.count(along(seq, items, take))
+  }
+
+  /** What is looked at while the record is taken back. */
+  count(items: number): void {
+    spend(items)
+    if ((this.items += items) > UNDO_ITEMS) tooLarge()
+  }
+
+  /** Where the units that can still be seen are now, by the id asked for. */
+  locate(ids: UnitId[]): Map<string, Found> {
     const found = new Map<string, Found>()
-    for (const [seq, items] of wanted) this.items += collect(seq, items, found)
-    if (this.items > UNDO_ITEMS) tooLarge()
+    this.visit(ids, (id, seq, index, value, force) => {
+      found.set(unitKey(id), { seq, index, value, attributes: force.attributes })
+    })
     return found
   }
 
@@ -379,7 +398,7 @@ type Wanted = Map<Y.Item, Set<number>>
  * Goes along the items of `seq`, not its units: this is asked again for each piece that is put back, and a long text
  * has far more units than items. As little as can be is made for each item passed. Answers with how many it passed.
  */
-function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): number {
+function along(seq: Sequence, wanted: Wanted, take: Take): number {
   const force = new InForce()
   let index = 0
   let left = wanted.size
@@ -395,10 +414,7 @@ function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): numb
     if (offsets) {
       const value = stretchOf(item)
       const { client, clock } = item.id
-      const { attributes } = force
-      for (const at of offsets) {
-        found.set(unitKey([client, clock + at]), { seq, index: index + at, value: value[at], attributes })
-      }
+      for (const at of offsets) take([client, clock + at], seq, index + at, value[at], force)
       if (!--left) break
     }
     index += item.length
