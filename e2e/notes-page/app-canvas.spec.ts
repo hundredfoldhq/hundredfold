@@ -100,6 +100,7 @@ test('the first press selects an app and the next one uses it, and what is typed
   const before = doc()
   await pressIn(page, block)
   await expect(handles(page).first()).toBeVisible()
+  await expect(block.locator('affine-block-selection')).toBeHidden()
   await notInUse(room)
   await page.waitForTimeout(350)
   await pressIn(page, block)
@@ -559,7 +560,11 @@ for (const which of ['the canvas', 'the page\'s card'] as const) {
     await expect(block).toContainText('Seed box')
     await expect(note.locator('iframe[data-app-frame]')).toHaveCount(0)
     await expect(block.getByRole('button')).toHaveText(['Open'])
-    await block.getByRole('button', { name: 'Open' }).tap()
+    // All of the box below the name opens it, and not the word alone.
+    const open = block.getByRole('button', { name: 'Open' })
+    const [all, room] = [await box(open), await box(block)]
+    expect(all.width).toBeGreaterThan(room.width * 0.95)
+    await page.touchscreen.tap(all.x + all.width * 0.9, all.y + all.height * 0.8)
     await expect(page).toHaveURL(/\/apps\/seed-box/)
     await context.close()
   })

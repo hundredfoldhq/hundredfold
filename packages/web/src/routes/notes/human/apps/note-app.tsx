@@ -156,7 +156,7 @@ export function NoteApp({ starts, ...shown }: ShownApp & { starts: AppStarts }) 
     if (why || !row) return <WhyNot why={why ?? { says: "" }} onStart={() => {}} />
     if (appsBlockedHere()) return <NotHere address={address} />
     // All of the box: on a phone a canvas is often shown small.
-    if (view.lookedAt) return <Button variant="ghost" className="h-auto min-h-0 flex-1 rounded-none text-[var(--accent)]" onClick={open}>Open</Button>
+    if (view.lookedAt) return <Button variant="ghost" className="h-auto min-h-0 w-full flex-1 justify-center rounded-none text-[var(--accent)]" onClick={open}>Open</Button>
     return <Running {...shown} starts={starts} place={place} row={row} inUse={view.inUse} name={name} visit={visit} />
   }
   return (

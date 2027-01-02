@@ -118,7 +118,7 @@
 }
 
 .human-note note-app-on-canvas affine-block-selection {
-  display: none;
+  display: none !important;
 }
 
 /* On the canvas the wheel and the first press are the canvas's. */
