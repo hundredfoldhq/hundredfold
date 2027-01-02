@@ -1821,6 +1821,14 @@ describe("an Authorization header of another scheme, or none", () => {
   });
 
   it.each([
+    ["a signature", "Authorization: Hawk mac=", "A"],
+    ["a signature of escaped slashes", "Authorization: Hawk mac=", "\\/"],
+    ["a value of escaped slashes", "Authorization: a1", "\\/"],
+  ])("reads %s of many megabytes", { timeout: LONG_INPUT_TIMEOUT_MS }, (_label, header, unit) => {
+    expect(() => redactText(header + unit.repeat(8_000_000 / unit.length))).not.toThrow();
+  });
+
+  it.each([
     "Authorization:",
     "Authorization=",
     "Authorization: a ",

@@ -4548,13 +4548,13 @@ function redactMarked(text: string): string {
 /** An `Authorization` header up to what follows its `:` or `=`, also where a header of another scheme, or none, stands. */
 const ANY_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:(?:\\{0,16}[ \t]|\\{1,16}t){0,8}\\{0,16}:(?:\\{0,16}[ \t]|\\{1,16}t){0,8}|=)/gi;
 /** A word of such a header's value: a scheme, or a credential, also quoted or named as `token=`. */
-const AUTHORIZATION_WORD = /(?:(?:token|key|api_?key|credential)=)?(?:\\{0,7}["'])?([\w+/~-][\w.~+/=:|%!@#^*$-]*(?:\\{1,16}\/[\w.~+/=:|%!@#^*$-]*)*)/iy;
+const AUTHORIZATION_WORD = /(?:(?:token|key|api_?key|credential)=)?(?:\\{0,7}["'])?([\w+/~-][\w.~+/=:|%!@#^*$-]*(?:\\{1,16}\/[\w.~+/=:|%!@#^*$-]*){0,4096})/iy;
 const AUTHORIZATION_GAP = /(?:\\{0,16}[ \t]|\\{1,16}t){1,8}/y;
 const AUTHORIZATION_SCHEME = /^(?:bearer|basic|token|digest|api-?key|key|bot|jwt|oauth2?|sso|splunk|hawk|negotiate|ntlm|signature|sharedaccesssignature|sharedkey|aws4-hmac-sha256|hmac-sha\d+)$/i;
 /** A header of a scheme that gives its credential as one of several parameters. */
 const SIGNED_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:[ \t]{0,8}\\{0,16}:[ \t]{0,8}|=)(?:Digest|AWS4-HMAC-SHA256|Hawk|Signature|OAuth|SharedAccessSignature)[ \t]/gi;
-/** The parameter that signs such a request. */
-const SIGNATURE_PARAMETER = /\b(?:response|signature|oauth_signature|mac|sig)=(?:\\{0,7}")?((?:[\w+/=%.~-]|\\{1,16}\/){16,})/gi;
+/** The parameter that signs such a request. Repeated as one group per character, a long value overflows the stack. */
+const SIGNATURE_PARAMETER = /\b(?:response|signature|oauth_signature|mac|sig)=(?:\\{0,7}")?([\w+/=%.~-]*(?:\\{1,16}\/[\w+/=%.~-]*){0,4096})/gi;
 const HEADER_LINE_END = /[\r\n]|\\[nr]/g;
 
 const SCHEME_WORD = /^[a-z][\w.-]{0,40}$/i;
@@ -4631,6 +4631,8 @@ function signatureSpans(text: string): Span[] {
     HEADER_LINE_END.lastIndex = from;
     read = HEADER_LINE_END.exec(text)?.index ?? text.length;
     for (const found of text.slice(from, read).matchAll(SIGNATURE_PARAMETER)) {
+      // A shorter value is a placeholder or a name, and no signature.
+      if (found[1].length < 16) continue;
       const to = from + found.index + found[0].length;
       spans.push([to - found[1].length, to]);
     }
