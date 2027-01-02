@@ -52,9 +52,9 @@ export function registerLiveSessionQueue(queue: LiveSessionQueue | undefined): v
  *   retries by itself;
  * - a queue row for the session, `pending` or `running`, that the live queue
  *   holds and whose lane is not paused. A row alone is not a promise: a reset
- *   leaves its rows pending in the database after the queue dropped them, a
- *   connector session's rows are not replayed at boot, and a paused lane waits
- *   for a person. Those are real stops and must still block the Todo.
+ *   can leave rows pending in the database after the queue dropped them, a lost
+ *   dispatch leaves one nothing is running, and a paused lane waits for a
+ *   person. Those are real stops and must still block the Todo.
  *
  * A session the operator stopped is never owed: nothing but a deliberate start
  * will run it again.

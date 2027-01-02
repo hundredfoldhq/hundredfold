@@ -42,6 +42,7 @@ const restart = await import("../../sessions/restart-resume.js");
 const { recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
 const { recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
 const { runCronJob } = await import("../../cron/runner.js");
+const { createWorkItem } = await import("../../work-items/store.js");
 const { handleApiRequest } = await import("../api.js");
 const { resumePendingWebQueueItems } = await import("../callback-queue-recovery.js");
 db.initDb();
@@ -105,6 +106,13 @@ async function writeFromWeb(session: Session, text: string): Promise<void> {
   expect(res.status).toBe(200);
 }
 
+function connectorMessage(text: string): IncomingMessage {
+  return {
+    connector: "standin", source: "slack", sessionKey: "standin:ops-room", replyContext: { channel: "ops-room" },
+    channel: "ops-room", user: "someone", userId: "someone", text, attachments: [], raw: null,
+  } as unknown as IncomingMessage;
+}
+
 /** A chat of each kind, its first turn still running. */
 const chats = {
   async cron(): Promise<Session> {
@@ -115,11 +123,7 @@ const chats = {
     return registry.getSessionBySessionKey(`cron:nightly:${fireIso}`)!;
   },
   async connector(): Promise<Session> {
-    const message = {
-      connector: "standin", source: "slack", sessionKey: "standin:ops-room", replyContext: { channel: "ops-room" },
-      channel: "ops-room", user: "someone", userId: "someone", text: "Check the build.", attachments: [], raw: null,
-    } as unknown as IncomingMessage;
-    void context.sessionManager.route(message, connector, {});
+    void context.sessionManager.route(connectorMessage("Check the build."), connector, {});
     await vi.waitFor(() => expect(prompts).toHaveLength(1));
     return registry.getSessionBySessionKey("standin:ops-room")!;
   },
@@ -193,5 +197,40 @@ describe.each(["stop", "kill"] as const)("a web message queued when the gateway 
     await restartGateway("kill");
     await answered(session);
     expect(prompts).toHaveLength(runs);
+  });
+});
+
+const DAY_MS = 24 * 60 * 60_000;
+/** What leaves a queued message behind that nobody expects to run any more, and what the channel hears of it. */
+const abandoned = {
+  "has waited more than a day": async () => {
+    db.initDb().prepare("UPDATE queue_items SET created_at = ?").run(new Date(Date.now() - DAY_MS - 60_000).toISOString());
+  },
+  "was dropped by a reset from the web": async (session: Session) => {
+    const res = await request(`http://gateway.invalid/api/sessions/${session.id}/reset`, { method: "POST", headers: { authorization: "Bearer test-token" }, body: "" });
+    expect(res.status).toBe(200);
+    expect(openRows()).toEqual([]);
+  },
+  "was left by a reset that kept its row": async (session: Session) => {
+    registry.updateSession(session.id, { status: "interrupted", lastError: "Interrupted: session reset" });
+  },
+  "was dropped by /new on a chat linked to a Todo": async (session: Session) => {
+    db.initDb().prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(createWorkItem({ title: "Build" }).id, session.id);
+    await context.sessionManager.route(connectorMessage("/new"), connector, {});
+    expect(registry.getSession(session.id)?.sessionKey).toBe(`archived:${session.id}`);
+  },
+};
+
+describe("a queued message in a connector's chat that is too late to run", () => {
+  it.each(Object.entries(abandoned))("is not run at boot when it %s", async (_why, abandon) => {
+    const session = await chats.connector();
+    await writeFromWeb(session, "Deploy it.");
+    await abandon(session);
+    await restartGateway("kill");
+    await vi.waitFor(() => expect(openRows()).toEqual([]));
+    // Long enough for a replay or a wake to have reached the engine.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(prompts.filter((prompt) => prompt.includes("Deploy it."))).toEqual([]);
+    expect(sent.filter((text) => text.includes("Deploy it."))).toEqual([]);
   });
 });

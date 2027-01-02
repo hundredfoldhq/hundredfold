@@ -6,8 +6,10 @@ import { maybeRevertEngineOverride } from "../sessions/manager.js";
 import {
   type QueueItem, coalescePendingParentCompletionQueueItems, listAllPendingQueueItems, getSession,
   cancelQueueItem, listReleasableParentCompletionQueuesForSource,
-  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession,
+  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession, withdrawAllPendingQueueItems,
 } from "../sessions/registry.js";
+import { runtimeSessionSource } from "../sessions/context.js";
+import { SESSION_RESET_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
@@ -40,7 +42,7 @@ export function resumePendingWebQueueItems(context: ApiContext): void {
   }
 
   if (resumed > 0) {
-    logger.info(`Re-dispatched ${resumed} pending web queue item(s) after gateway restart`);
+    logger.info(`Re-dispatched ${resumed} pending queue item(s) after gateway restart`);
   }
 }
 
@@ -87,6 +89,30 @@ function settleWithoutEngine(item: QueueItem, session: Session, isCallback: bool
   updateSession(session.id, { status: "error", lastActivity: new Date().toISOString(), lastError: diagnostic });
 }
 
+/** How long a message may have waited and still run in a chat other than a web or app one. */
+const LATE_REPLAY_LIMIT_MS = 24 * 60 * 60_000;
+
+function isWebOrApp(session: Session): boolean {
+  return session.source === "app" || runtimeSessionSource(session.source) === "web";
+}
+
+/** Why a row of a scheduled job's or a connector's chat is too late to run, else null. Its answer may be posted to a
+ *  channel, so what a reset discarded, or what has waited more than a day, stays unrun. An accepted callback and a
+ *  sign-in restart are the gateway's own record, and run however long they waited. */
+function tooLateToRun(item: QueueItem, session: Session, isCallback: boolean, restarted: LoginStop | undefined): string | null {
+  if (isWebOrApp(session) || isCallback || restarted !== undefined) return null;
+  if (session.sessionKey?.startsWith("archived:") || session.lastError === SESSION_RESET_INTERRUPTION_REASON) return "its chat was reset";
+  return Date.now() - Date.parse(item.createdAt) > LATE_REPLAY_LIMIT_MS ? "it waited more than a day" : null;
+}
+
+/** A reset drops the messages waiting in the live queue. In a scheduled job's or a connector's chat their rows go too,
+ *  bubbles and all, so that no later restart runs them. */
+export function withdrawQueuedMessagesOnReset(context: ApiContext, session: Session): void {
+  if (isWebOrApp(session)) return;
+  const withdrawn = withdrawAllPendingQueueItems(session.sessionKey || session.sourceRef || session.id);
+  announceRemovedMessages(context, session, withdrawn.flatMap((item) => item.messageId ? [item.messageId] : []), { depth: 0 });
+}
+
 /** Every queue row is a turn the gateway accepted to run itself, whatever the chat's source: a scheduled job's and a
  *  connector's chats take web messages and notices too, and a connector's own inbound messages queue without a row. */
 export function resumePendingQueueItem(item: QueueItem, context: ApiContext): boolean {
@@ -102,13 +128,13 @@ export function resumePendingQueueItem(item: QueueItem, context: ApiContext): bo
   }
   // Hot-reload calls this too: a row waiting its turn here is owned, not orphaned.
   if (context.sessionManager.getQueue().hasInFlightItem(item.id)) return false;
-  // A child-watch wake that went stale while the gateway was down is dropped
-  // here, before the session is marked running for a turn that will not happen.
-  // A row the live queue already owns is judged when its turn starts instead.
-  const staleWake = staleQueuedWake(item.id, session, context);
-  if (staleWake) {
+  // A row that went stale while the gateway was down is dropped here, before
+  // the session is marked running for a turn that will not happen. A row the
+  // live queue already owns is judged when its turn starts instead.
+  const stale = tooLateToRun(item, session, Boolean(callbackDelivery), restarted) ?? staleQueuedWake(item.id, session, context);
+  if (stale) {
     cancelQueueItem(item.id);
-    logger.info(`Dropped stale wake ${item.id} for session ${session.id} on replay: ${staleWake}`);
+    logger.info(`Dropped stale queued turn ${item.id} for session ${session.id} on replay: ${stale}`);
     return false;
   }
   session = maybeRevertEngineOverride(session, undefined, context.getConfig());
