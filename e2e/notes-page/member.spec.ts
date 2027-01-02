@@ -349,8 +349,16 @@ test('a member has their own notes and those shared with them, and nothing else'
   })
   await expect(member.getByText(LOST)).toHaveCount(0)
 
-  // And while the page is open with no connection: once it is back.
+  // And shared while they are on another of their screens: it is listed when they come back by the link, with no reload.
+  await member.getByRole('link', { name: 'Your boards' }).click()
+  await expect(member).toHaveURL(/\/$/)
   await share(operator, 'Wren Cole', 'Can read')
+  await member.getByRole('link', { name: 'Notes', exact: true }).click()
+  await within('shared while on another screen, then back to Notes', Date.now(), {
+    list: async () => await row(member, 'Village fair').count() === 1,
+  })
+
+  // And while the page is open with no connection: once it is back.
   await row(member, 'Village fair').click()
   await ready(member)
   await tab(member, note).dblclick()
