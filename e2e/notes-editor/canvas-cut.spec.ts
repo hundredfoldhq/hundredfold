@@ -237,3 +237,36 @@ for (const first of ['card', 'arrow'] as const) {
     await undone(page, before, 'the stroke')
   })
 }
+
+test('a field in the bar over a selection keeps its keys, and nothing on the canvas changes', async ({ page, context, browserName }) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/dev/notes-editor.html?empty=1&mode=canvas')
+  await expect(page.locator('affine-edgeless-note')).toBeVisible()
+  await build(page, 'alone')
+  await page.evaluate(() => (document.querySelector('affine-edgeless-root') as Root).gfx.fitToScreen({ smooth: false, padding: [80, 80, 80, 80] }))
+  await settled(page)
+  const shape = await page.evaluate(() => {
+    const { gfx } = document.querySelector('affine-edgeless-root') as Root
+    const [x, y, w, h] = JSON.parse(gfx.surface.elementModels[0].xywh)
+    const [atX, atY] = gfx.viewport.toViewCoord(x + w / 2, y + h / 2)
+    const left = document.querySelector('.affine-edgeless-viewport')!.getBoundingClientRect()
+    return { x: atX + left.x, y: atY + left.y, id: gfx.surface.elementModels[0].id as string }
+  })
+  await page.mouse.dblclick(shape.x, shape.y)
+  await page.waitForTimeout(500)
+  await page.keyboard.type('Beds')
+  await page.mouse.click(8, 500)
+  await choose(page, [shape.id])
+  await page.locator('editor-toolbar').filter({ visible: true }).locator('affine-size-dropdown-menu').click()
+  const field = page.locator('affine-size-dropdown-menu input')
+  await field.click()
+  await field.fill('12')
+  await settled(page)
+  const before = await stored(page)
+  for (const key of ['ArrowLeft', 'Shift+ArrowRight', 'e', 'n', 'ControlOrMeta+a', 'ControlOrMeta+c', 'ControlOrMeta+x', 'ControlOrMeta+z', 'Backspace', 'Delete', 'Escape']) {
+    await page.keyboard.press(key)
+    await page.waitForTimeout(150)
+    expect(await stored(page), key).toEqual(before)
+    expect(await page.evaluate(() => (document.querySelector('affine-edgeless-root') as Root).gfx.tool.currentToolName$.peek() as string), key).toBe('default')
+  }
+})
