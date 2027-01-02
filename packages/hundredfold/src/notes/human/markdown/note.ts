@@ -161,6 +161,14 @@ const readers: Record<string, Reader> = {
 /** A block of a kind a note does not have keeps what words it holds, and is otherwise left alone. */
 const unknown: Reader = (block, base) => (textOf(block) ? { ...base, kind: "paragraph", type: "text", text: text(block) } : null)
 
+/** Whether anything under `holder` is a block the text does not show as it is: its words at the most, or nothing. */
+export const hasBlocksNotShown = (doc: Y.Doc, holder: YBlock, files: FileAddresses): boolean =>
+  childrenOf(doc, holder).some((block) => {
+    const flavour = flavourOf(block)
+    const shown = Object.hasOwn(readers, flavour) && readers[flavour]!(block, { id: idOf(block), children: [] }, files)
+    return !shown || hasBlocksNotShown(doc, block, files)
+  })
+
 export function readBlocks(doc: Y.Doc, holder: YBlock, files: FileAddresses): Block[] {
   return childrenOf(doc, holder).flatMap((block) => {
     const base = { id: idOf(block), children: readBlocks(doc, block, files) }

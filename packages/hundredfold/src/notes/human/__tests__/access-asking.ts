@@ -73,6 +73,8 @@ function fillers(world: World, route: string, everyChat: boolean, reading = fals
       : before === "files" && route.startsWith("/api/sessions/") ? ["read", "raw", "probe"]
       : before === "files" && route.startsWith("/api/human-notes/") ? [ids.noteFile]
       : before === "human-notes" ? [ids.note]
+      // Only read here: a restore of it would change the world, and is asked of a version that is not there.
+      : before === "versions" && route === "/api/human-notes/:/versions/:" ? ["ver_1"]
       // The one a chat attached, and the one it was given.
       : before === "files" ? [ids.file, ids.givenFile]
       : before === "runs" && route.startsWith("/api/calendar/") ? ["run_1", "run_3"]

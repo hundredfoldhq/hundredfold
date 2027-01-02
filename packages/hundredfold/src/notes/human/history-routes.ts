@@ -9,7 +9,8 @@ import { canReadSession } from "../../calendar/privacy/session-access.js"
 import { ownChatOf } from "../../accounts/member-chat-access.js"
 import { getSession } from "../../sessions/registry.js"
 import { memberIdOf } from "../../work-items/member-identity.js"
-import { historyFrom } from "./access.js"
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
+import { historyFrom, operatorShared } from "./access.js"
 import type { ChangeEntry, NotUndone, Refusal, Undid } from "./live-types.js"
 import { isDeleted, nameOfWriter } from "./note-rows.js"
 import { access, holding, mayEdit, mayNotWrite, refused, writer, type NoteAsk } from "./route-ask.js"
@@ -37,12 +38,14 @@ function chatsOpenTo({ gateway: { db }, slots }: NoteAsk): (sessionId: string) =
   return (id) => member !== undefined && ownChatOf(db, member, id) !== undefined
 }
 
-/** A change as a page is told of it: who by name, and the chat only to somebody who may open it. */
+/** A change as a page is told of it: who by name and whether that is the reader, and the chat only to somebody who may open it. */
 function shown(ask: NoteAsk): (entry: ChangeEntry) => object {
   const { db, operatorName } = ask.gateway
   const opens = chatsOpenTo(ask)
+  const shared = operatorShared(db)
+  const own = (by: string): boolean => ask.slots().includes(by) && !(shared && by === OPERATOR_ASSIGNEE)
   return ({ by, sessionId, ...entry }) => {
-    if (sessionId === null) return { ...entry, by: nameOfWriter(db, by, operatorName), agent: false }
+    if (sessionId === null) return { ...entry, by: nameOfWriter(db, by, operatorName), agent: false, ...(own(by) ? { you: true } : {}) }
     const name = by === "unrecorded" ? "An agent" : by
     return { ...entry, by: name, agent: true, ...(opens(sessionId) ? { sessionId } : {}) }
   }
@@ -62,6 +65,16 @@ export async function versions(ask: NoteAsk): Promise<void> {
   const list = await holding(ask, async (note) => note.versions(still(ask, from, mayRead(ask)), from))
   if (!list) return notFound(ask.res)
   json(ask.res, { versions: list })
+}
+
+export async function version(ask: NoteAsk, versionId: string): Promise<void> {
+  const from = since(ask)
+  if (from === undefined) return notFound(ask.res)
+  const seen = await holding(ask, (note) => note.look(versionId, { person: writer(ask) }, still(ask, from, mayRead(ask)), from))
+  if (!seen) return notFound(ask.res)
+  // It holds the note's words, which no cache keeps (FR-032).
+  ask.res.setHeader("Cache-Control", "no-store")
+  json(ask.res, seen)
 }
 
 const WHY_NOT: Record<NotUndone["refused"], string> = {
