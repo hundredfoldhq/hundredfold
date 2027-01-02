@@ -24,6 +24,7 @@ import { useNoteApps } from "./apps/use-note-apps"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteHistory, useHistoryShown, type HistoryShown } from "./history"
+import { useAskedWords } from "./use-asked-words"
 import { NoteMessages, savingLine } from "./messages"
 import { CanvasRow } from "./canvas-row"
 import { NoteMore } from "./more"
@@ -466,6 +467,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const title = useShownTitle(view.doc, data)
   const status = waiting.active && !state.ready ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)
   const history = useHistoryShown()
+  useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: setCanvas, controls: state.editor?.canvas })
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
       <Bar data={data} link={view.link} editor={state.drawn && !history.viewing ? state.editor : null} status={status} canvas={canvas} onCanvas={onCanvas} onHistory={history.show} title={title} />

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   listNotes: vi.fn(),
   createNote: vi.fn(),
   listHumanNotes: vi.fn(),
+  searchHumanNotes: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
   makeNote: vi.fn(),
 }))
@@ -25,6 +26,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listNotes: mocks.listNotes,
       createNote: mocks.createNote,
       listHumanNotes: mocks.listHumanNotes,
+      searchHumanNotes: mocks.searchHumanNotes,
     },
   }
 })
@@ -58,6 +60,7 @@ import { ApiError } from "@/lib/api"
 import { NotePage } from "../page"
 import NotesSidebar from "../notes-sidebar"
 import { chooseNotes } from "../shelf-state"
+import { takeAsked } from "@/lib/find-in-note"
 import type { HumanNote } from "../types"
 import { PANE_TAB_DND_MIME } from "@/routes/chat/layout/pane-tab-dnd"
 import { InTab } from "@/components/shell/in-tab"
@@ -169,6 +172,11 @@ beforeEach(() => {
   mocks.member = null
   mocks.listHumanNotes.mockReset().mockResolvedValue({ notes: people })
   mocks.listNotes.mockReset().mockResolvedValue({ notes: summaries, folders })
+  // The gateway looks through the whole of each note: here the title and the first line stand for it.
+  mocks.searchHumanNotes.mockReset().mockImplementation(async (query: string) => ({
+    notes: people.filter((note) => `${note.title} ${note.preview}`.toLowerCase().includes(query.toLowerCase()))
+      .map((note) => ({ ...note, found: { snippet: `<mark>${query}</mark> in ${note.title}` } })),
+  }))
   mocks.createNote.mockReset().mockResolvedValue({
     note: {
       path: "knowledge/product/new-note.md",
@@ -377,19 +385,63 @@ describe("the filter", () => {
     const search = (words: string) => fireEvent.change(within_().getByRole("searchbox"), { target: { value: words } })
     expect(within_().getByRole("searchbox", { name: "Search all notes" })).toBeTruthy()
     search("re")
-    await within_().findByRole("link", { name: /Interview notes/ })
-    expect(titles(sidebar())).toEqual(["Release plan", "Reading list", "Interview notes"])
+    await waitFor(() => expect(titles(sidebar())).toEqual(["Release plan", "Reading list", "Interview notes"]))
 
     choose("Shared")
     expect(within_().getByRole("searchbox", { name: "Search shared notes" })).toBeTruthy()
     search("budget")
-    expect(titles(sidebar())).toEqual(["Launch budget"])
+    await waitFor(() => expect(titles(sidebar())).toEqual(["Launch budget"]))
     choose("Mine")
     expect(await within_().findByText("No notes match this search.")).toBeTruthy()
     choose("Agents")
     expect(within_().getByRole("searchbox", { name: "Search agents’ notes" })).toBeTruthy()
     await within_().findByRole("link", { name: /Interview notes/ })
     expect(mocks.listNotes).toHaveBeenCalledWith("budget")
+  })
+})
+
+describe("what a search finds", () => {
+  const search = (words: string) => fireEvent.change(within_().getByRole("searchbox"), { target: { value: words } })
+
+  it("shows the words found, and hands them to the page of a note that is pressed", async () => {
+    renderPage()
+    await listed()
+
+    search("budget")
+    const row = await within_().findByRole("link", { name: /Launch budget/ })
+    expect(row.querySelector("[data-note-snippet] mark")!.textContent).toBe("budget")
+    // A click for another window or tab leaves the words with nobody.
+    for (const held of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      fireEvent.click(row, held)
+      expect(takeAsked("h4")).toBeUndefined()
+    }
+    fireEvent.click(row)
+
+    expect(takeAsked("h4")).toBe("budget")
+    expect(localStorage.length === 0 || !JSON.stringify(localStorage).includes("budget")).toBe(true)
+  })
+
+  it("shows the words found in an agents' note too", async () => {
+    mocks.listNotes.mockImplementation(async (query?: string) => (query
+      ? { notes: [{ ...summaries[1], found: { snippet: "one <mark>week</mark> each" } }], folders: [] }
+      : { notes: summaries, folders }))
+    renderPage()
+    await listed()
+
+    choose("Agents")
+    search("week")
+
+    await waitFor(() => expect(sidebar().querySelector("[data-note-snippet]")?.textContent).toBe("one week each"))
+  })
+
+  it("puts an agents' note with a word in its title first", async () => {
+    renderPage()
+    await listed()
+
+    choose("Agents")
+    search("interview")
+
+    await waitFor(() => expect(titles(sidebar())).toEqual(["Interview notes", "Product principles"]))
   })
 })
 
