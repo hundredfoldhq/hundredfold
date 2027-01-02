@@ -21,6 +21,8 @@ import {
   pruneSessions,
   replaceSession,
   setSplitSizes,
+  showBeside,
+  showTab,
   splitGroup,
   workingSetFromLayout,
   type LayoutNode,
@@ -288,6 +290,31 @@ describe('tabs', () => {
     layout = placeTab(layout, left, 'c', 0)
 
     expect(findGroup(layout, left)?.tabs).toEqual(['c', 'a'])
+  })
+})
+
+describe('showing a tab beside the pane in front', () => {
+  const [page, other] = ['file:page', 'file:other']
+
+  it('gives a pane of its own to one that is not open, and to one among the front pane’s tabs', () => {
+    const opened = showBeside(createSplitLayout(['a'], 'a'), page)
+    expect(groupsOf(opened).map((group) => group.tabs)).toEqual([['a'], [page]])
+
+    let together = materializeLayout(createSplitLayout(['a'], 'a'), 1)
+    together = placeTab(together, groupId(together, 'a'), other)
+    together = placeTab(together, groupId(together, 'a'), page)
+    const moved = showBeside(showTab(together, other), page)
+    expect(groupsOf(moved).map((group) => group.tabs)).toEqual([['a', other], [page]])
+  })
+
+  it('shows one already in another pane where it is', () => {
+    let layout = showBeside(createSplitLayout(['a'], 'a'), page)
+    layout = focusSession(layout, 'a')
+
+    const shown = showBeside(layout, page)
+
+    expect(groupsOf(shown).map((group) => group.tabs)).toEqual([['a'], [page]])
+    expect(shown.focusedGroupId).toBe(groupId(shown, page))
   })
 })
 

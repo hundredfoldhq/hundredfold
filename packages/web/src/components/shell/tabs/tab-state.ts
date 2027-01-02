@@ -17,7 +17,7 @@ export interface TabHost {
   show?: (tabId: string) => void
   /** Keeps a preview tab: what is drawn in it was worked in. */
   keep?: (tabId: string) => void
-  /** Opens a tab in a pane beside the one in front. One already open is shown where it is. */
+  /** Shows a tab in a pane beside the one in front. */
   beside?: (tabId: string) => void
 }
 

@@ -27,6 +27,7 @@ import {
   openDocTab,
   openNewChatTab,
   openStandaloneTab,
+  showBeside,
   reopenChatTab,
   openInFocusedGroup,
   keepTab,
@@ -459,8 +460,8 @@ function useTabOpeners(
   const openRoute = useCallback((tab: RouteTab) => {
     setLayout((current) => openRouteTab(project(current), tab))
   }, [project, setLayout])
-  /** A tab in a pane of its own beside the one in front, or shown where it already is. */
-  const openBeside = useCallback((tabId: string) => setLayout((current) => openStandaloneTab(project(current), tabId)), [project, setLayout])
+  /** A tab shown beside the pane in front. */
+  const openBeside = useCallback((tabId: string) => setLayout((current) => showBeside(project(current), tabId)), [project, setLayout])
   /** A tab's inner state set where it is, focusing nothing: a page behind another settling its own address. */
   const setTabState = useCallback((tabId: string, state: unknown) => {
     setLayout((current) => withTabState(project(current), tabId, state))
