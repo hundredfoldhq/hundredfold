@@ -1,8 +1,8 @@
 diff --git a/src/components/edgeless-note-mask.ts b/src/components/edgeless-note-mask.ts
-index dd2a72212ec59133dacccf50d70a32c15d798efa..aab8c7f164de5bdb145efe2a88959ef3b647cf5c 100644
+index dd2a72212ec59133dacccf50d70a32c15d798efa..e4734d1bca4fe5bb1ad085af7d0474fb408f6249 100644
 --- a/src/components/edgeless-note-mask.ts
 +++ b/src/components/edgeless-note-mask.ts
-@@ -13,30 +13,54 @@ export class EdgelessNoteMask extends SignalWatcher(
+@@ -13,30 +13,70 @@ export class EdgelessNoteMask extends SignalWatcher(
  ) {
    protected override firstUpdated() {
      const maskDOM = this.renderRoot!.querySelector('.affine-note-mask');
@@ -21,20 +21,36 @@ index dd2a72212ec59133dacccf50d70a32c15d798efa..aab8c7f164de5bdb145efe2a88959ef3
 -          bound.h = height;
 +    const { store } = this.model;
 +    // The card is measured whenever it is drawn, and the height is kept in this
-+    // copy. It is saved only after the reader's own typing in the card.
-+    let typed = false;
++    // copy. It is saved only with a keystroke of the reader's in this card, when
++    // that keystroke is what changed the height.
++    let keystrokes = 0;
++    let typing = false;
 +    let measured = 0;
-+    const changed = (transaction: { local: boolean }) => {
-+      if (this.editing && transaction.local) typed = true;
++    const changed = (transaction: { local: boolean; origin: unknown }) => {
++      // Never in answer to what arrives, or to an undo or a redo.
++      if (!transaction.local || transaction.origin === store.history.undoManager) {
++        typing = false;
++        return;
++      }
++      if (!this.editing || transaction.origin !== store.spaceDoc.clientID) return;
++      typing = true;
++      const keystroke = ++keystrokes;
++      // The card is measured in the frame that draws the change. After the next
++      // one, whatever resizes it is something else.
++      requestAnimationFrame(() =>
++        requestAnimationFrame(() => {
++          if (keystroke === keystrokes) typing = false;
++        })
++      );
 +    };
-+    const size = () => {
++    const size = (save: boolean) => {
 +      const { collapse, scale = 1 } = this.model.props.edgeless;
 +      if (collapse || !measured) return;
 +      const bound = Bound.deserialize(this.model.xywh);
 +      const height = measured * scale;
 +      if (almostEqual(bound.h, height)) return;
 +      bound.h = height;
-+      if (typed && !store.readonly) {
++      if (save && !store.readonly) {
 +        // In the store's own transaction, so that undo takes it back with the
 +        // typing that caused it.
 +        store.transact(() => {
@@ -45,23 +61,23 @@ index dd2a72212ec59133dacccf50d70a32c15d798efa..aab8c7f164de5bdb145efe2a88959ef3
 +        });
 +      } else {
 +        this.model.hold('xywh', bound.serialize());
-       }
++      }
 +    };
 +    const observer = new ResizeObserver(entries => {
 +      for (const entry of entries) {
 +        // The mask of a card being typed in reaches further than the card.
 +        const padding = this.editing ? 2 * ACTIVE_NOTE_EXTRA_PADDING : 0;
 +        measured = entry.contentRect.height - padding;
-+        size();
-+      }
-+      if (!this.editing) typed = false;
++        size(typing);
+       }
      });
  
 +    store.spaceDoc.on('afterTransaction', changed);
      observer.observe(maskDOM!);
-+    // A card moved or sized from elsewhere keeps the height it has here.
++    // A card moved or sized from elsewhere keeps the height it has here, and
++    // nothing is written back.
 +    const updated = this.model.propsUpdated.subscribe(({ key }) => {
-+      if (key === 'xywh') size();
++      if (key === 'xywh') size(false);
 +    });
  
      this._disposables.add(() => {

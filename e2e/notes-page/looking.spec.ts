@@ -262,3 +262,95 @@ test('a card made or dragged goes as one marked update, height and all', async (
   await fits(page)
   await context.close()
 })
+
+/** Opens the card at the end of a line of it, ready for keys. */
+async function edit(page: Page, line: string) {
+  const here = (await tabOf(page).getByText(line).boundingBox())!
+  await page.mouse.dblclick(here.x + here.width - 2, here.y + here.height / 2)
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.isContentEditable)).toBe(true)
+  await page.keyboard.press('End')
+}
+
+const added = async (page: Page) => (await tabOf(page).getByText('Bring in the quinces.').count()) > 0
+
+test('undo and redo while still in the card each do one thing', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const { page, context } = await written(browser)
+  await asCanvas(page)
+  await fits(page)
+  await edit(page, 'Pick the pears hard.')
+  await page.waitForTimeout(1000)
+  const before = (await card(page)).stored
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Bring in the quinces.')
+  await page.waitForTimeout(1000)
+  const typed = (await card(page)).stored
+  expect(typed).toBeGreaterThan(before)
+  for (const round of [1, 2]) {
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => added(page), `undo ${round}`).toBe(false)
+    await expect.poll(async () => (await card(page)).stored, `undo ${round}`).toBe(before)
+    await page.waitForTimeout(700)
+    await page.keyboard.press('ControlOrMeta+Shift+Z')
+    await expect.poll(() => added(page), `redo ${round}`).toBe(true)
+    await expect.poll(async () => (await card(page)).stored, `redo ${round}`).toBe(typed)
+    await page.waitForTimeout(700)
+  }
+  await context.close()
+})
+
+test('two people with different letters add to one card, and then nothing more is sent', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const { page, context, sent } = await written(browser)
+  const other = await context.newPage()
+  const sentOther = sentBy(other)
+  await other.goto(page.url(), { waitUntil: 'networkidle' })
+  await ready(other)
+  await other.addStyleTag({ content: otherLetters })
+  await asCanvas(page)
+  await asCanvas(other)
+  await fits(page)
+  await fits(other)
+  await edit(page, 'Pick the pears hard.')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Bring in the quinces.')
+  await edit(other, 'Thin the plums in June.')
+  await other.keyboard.press('Enter')
+  await other.keyboard.type('Then the damsons.')
+  await page.waitForTimeout(3000)
+  sent.length = 0
+  sentOther.length = 0
+  await page.waitForTimeout(4000)
+  expect([sent, sentOther]).toEqual([[], []])
+  await context.close()
+})
+
+test('what resizes a card after the typing in it is not saved as the typist’s', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const { page, context, sent } = await written(browser)
+  const other = await context.newPage()
+  await other.goto(page.url(), { waitUntil: 'networkidle' })
+  await ready(other)
+  await asCanvas(page)
+  await asCanvas(other)
+  await fits(page)
+  await edit(page, 'Pick the pears hard.')
+  // A key that changes no height leaves nothing open.
+  await page.keyboard.type(' Soon.')
+  await page.waitForTimeout(1500)
+  // Their line goes into the history as theirs, and this page, which only shows it, sends nothing.
+  sent.length = 0
+  await edit(other, 'Thin the plums in June.')
+  await other.keyboard.press('Enter')
+  await other.keyboard.type('Then the damsons.')
+  await expect(tabOf(page).getByText('Then the damsons.')).toBeVisible()
+  await fits(page)
+  await page.waitForTimeout(2000)
+  expect(sent, 'sent on another’s line').toEqual([])
+  await onlyLooks(page, sent, 'letters arriving late', async () => {
+    const short = (await card(page)).drawn
+    await page.addStyleTag({ content: otherLetters })
+    await expect.poll(async () => (await card(page)).drawn).toBeGreaterThan(short + 40)
+  })
+  await context.close()
+})

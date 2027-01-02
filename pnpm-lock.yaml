@@ -12,7 +12,7 @@ patchedDependencies:
     hash: 7197e4f5101ad6e1cf96de70d0f28351835ff094f9c5420d1a84ccd36f1ac057
     path: patches/@blocksuite__affine-block-bookmark@0.22.4.patch
   '@blocksuite/affine-block-note@0.22.4':
-    hash: a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9
+    hash: b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c
     path: patches/@blocksuite__affine-block-note@0.22.4.patch
   '@blocksuite/affine-block-paragraph@0.22.4':
     hash: a9aff5fcdbb06621e62cff8927aafef5f0f268861875d133da2d3f358283b26a
@@ -8350,7 +8350,7 @@ snapshots:
 
   '@blocksuite/affine-block-image@0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-ext-loader': 0.22.4
@@ -8380,7 +8380,7 @@ snapshots:
 
   '@blocksuite/affine-block-latex@0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-ext-loader': 0.22.4
       '@blocksuite/affine-inline-latex': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
@@ -8439,7 +8439,7 @@ snapshots:
       - react
       - supports-color
 
-  '@blocksuite/affine-block-note@0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
+  '@blocksuite/affine-block-note@0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
       '@blocksuite/affine-block-embed': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
@@ -8510,7 +8510,7 @@ snapshots:
       '@blocksuite/affine-block-embed': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-frame': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-image': 0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-paragraph': 0.22.4(patch_hash=a9aff5fcdbb06621e62cff8927aafef5f0f268861875d133da2d3f358283b26a)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
@@ -8846,7 +8846,7 @@ snapshots:
 
   '@blocksuite/affine-fragment-outline@0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-ext-loader': 0.22.4
       '@blocksuite/affine-fragment-doc-title': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
@@ -9486,7 +9486,7 @@ snapshots:
       '@blocksuite/affine-block-callout': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-embed': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-list': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-paragraph': 0.22.4(patch_hash=a9aff5fcdbb06621e62cff8927aafef5f0f268861875d133da2d3f358283b26a)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
@@ -9516,7 +9516,7 @@ snapshots:
 
   '@blocksuite/affine-widget-edgeless-auto-connect@0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-ext-loader': 0.22.4
@@ -9538,7 +9538,7 @@ snapshots:
 
   '@blocksuite/affine-widget-edgeless-dragging-area@0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-ext-loader': 0.22.4
@@ -9563,7 +9563,7 @@ snapshots:
   '@blocksuite/affine-widget-edgeless-selected-rect@0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
       '@blocksuite/affine-block-frame': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-ext-loader': 0.22.4
@@ -9665,7 +9665,7 @@ snapshots:
       '@blocksuite/affine-block-image': 0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-latex': 0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-list': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-paragraph': 0.22.4(patch_hash=a9aff5fcdbb06621e62cff8927aafef5f0f268861875d133da2d3f358283b26a)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface-ref': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
@@ -9748,7 +9748,7 @@ snapshots:
 
   '@blocksuite/affine-widget-note-slicer@0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)':
     dependencies:
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-components': 0.22.4(patch_hash=ee7e76effb8f538424b66aa6948e479698d7e3548ded47c8dee86d14e4518547)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-ext-loader': 0.22.4
@@ -9939,7 +9939,7 @@ snapshots:
       '@blocksuite/affine-block-image': 0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-latex': 0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-list': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
-      '@blocksuite/affine-block-note': 0.22.4(patch_hash=a2e099e9d603ef393de9211f694ee316ff97efa6fba984e8e8ab1ece5cc13ab9)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-block-note': 0.22.4(patch_hash=b6ce925251163429dd33d0e4bae28485cefa5955a528963ed6a5ff7d8a32e18c)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-paragraph': 0.22.4(patch_hash=a9aff5fcdbb06621e62cff8927aafef5f0f268861875d133da2d3f358283b26a)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-block-root': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/affine-block-surface': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
