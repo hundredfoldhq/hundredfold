@@ -1,6 +1,7 @@
 /** A custom app on the canvas of a note: selecting it and using it, who ends its use, moving it about, and the ways on to the canvas. */
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from '../../packages/web/node_modules/lz-string'
+import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
 import { appsOnCanvas, box, carry, drawShape, hold, kept, order, putApp, putAppOnCanvas, putCard, serveApps, setProp, takeOut } from './app-notes'
 import { ID, open, standIn, type Gateway, type Sample } from './notes-page'
 
@@ -313,6 +314,13 @@ test('its menu gives it a size and takes it away, and the arrow keys move it, ea
   await expect.poll(() => appsOnCanvas(gateway)).toEqual([])
   await page.keyboard.press('Control+z')
   await expect.poll(() => appsOnCanvas(gateway)).toEqual(ids)
+  // A key pressed before the menu has closed is the canvas's already, and what it did can be undone.
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Small' }).click()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => xywh(gateway, ids[0]!)[0]).toBe(x + 1)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => xywh(gateway, ids[0]!)[0]).toBe(x)
   await context.close()
 })
 
@@ -548,6 +556,57 @@ test('somebody who can only read the note uses the app, and cannot move or chang
   const at = await box(app.block)
   await drag(page, { x: at.x + 60, y: at.y + 10 }, { x: 60, y: 60 })
   await page.waitForTimeout(200)
+  expect(doc()).toBe(before)
+  await context.close()
+})
+
+test('an app is a canvas\'s, so the sidebar and the tab show the canvas\'s icon while one is on it', async ({ browser }) => {
+  test.setTimeout(120_000)
+  // A note of the gateway's own, as it is the gateway that says what the lists show.
+  const { context, page, errors } = await openApp(browser, { person: true })
+  await serveApps(page)
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  const note = page.locator('[data-note-tab]').filter({ visible: true })
+  await expect(note).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await note.getByRole('textbox', { name: 'Title' }).click()
+  await page.keyboard.type('Seed shelf')
+  const id = new URL(page.url()).pathname.split('/').at(-1)!
+  const icons = [page.locator(`[data-note-row="people/${id}"] [data-note-icon]`), page.getByRole('tab', { name: 'Seed shelf' }).locator('[data-note-icon]')]
+  const shown = async (look: 'page' | 'canvas') => { for (const icon of icons) await expect(icon).toHaveAttribute('data-note-icon', look, { timeout: 15_000 }) }
+  await shown('page')
+  await note.getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(note.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
+  const room = await box(note.locator('[data-note-body]'))
+  await hold(page, inRail(page), { x: room.x + room.width * 0.6, y: room.y + 120 })
+  await page.mouse.up()
+  const block = note.locator('note-app-on-canvas')
+  await expect(block.locator('iframe[data-app-frame]')).toBeVisible()
+  await shown('canvas')
+  await page.reload({ waitUntil: 'networkidle' })
+  await shown('canvas')
+  await expect(note).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await note.getByRole('button', { name: 'Show as canvas' }).click()
+  await block.getByRole('button', { name: /^More/ }).click()
+  await page.getByRole('menuitem', { name: 'Remove from the note' }).click()
+  await expect(block).toHaveCount(0)
+  await shown('page')
+  expect(errors.filter((error) => !error.includes('sandboxed') && !/^\S*\/api\/\S+ due to access control checks\.$/.test(error))).toEqual([])
+  await context.close()
+})
+
+test('what is selected in an app in use stays selected, and is typed over', async ({ browser, browserName }) => {
+  const { context, page, doc, ...app } = await canvas(browser)
+  await use(page, app)
+  await type(page, app.field, 'early leeks', browserName)
+  const before = doc()
+  const at = await box(app.field)
+  await drag(page, { x: at.x + at.width - 4, y: at.y + at.height / 2 }, { x: -at.width, y: 0 })
+  await expect.poll(() => app.field.evaluate((field: HTMLInputElement) => field.selectionEnd! - field.selectionStart!)).toBe('early leeks'.length)
+  await inUse(app.room)
+  await page.keyboard.type('kale')
+  await expect(app.field).toHaveValue('kale')
   expect(doc()).toBe(before)
   await context.close()
 })

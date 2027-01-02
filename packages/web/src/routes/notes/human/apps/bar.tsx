@@ -47,6 +47,8 @@ function More({ row, name, part, onKeep, onCanvas, actions }: AppBarProps & { ac
   const choose = (act: () => void) => () => {
     chose.current = true
     act()
+    // At once, and not when the menu has closed: a key pressed meanwhile is the note's.
+    actions.leave()
   }
   /** The menu gives the focus back to its button, where the note would not hear the keys that undo what was chosen. */
   const focused = () => {
