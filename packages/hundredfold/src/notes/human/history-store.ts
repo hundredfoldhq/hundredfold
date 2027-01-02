@@ -299,6 +299,10 @@ export function addVersion(
   return added ? id : undefined
 }
 
+export function dropVersion(db: Database, noteId: string, versionId: string): void {
+  db.prepare("DELETE FROM human_note_versions WHERE id = ? AND note_id = ?").run(versionId, noteId)
+}
+
 export function listVersions(db: Database, noteId: string, since: string): VersionEntry[] {
   return db.prepare("SELECT id, at FROM human_note_versions WHERE note_id = ? AND at >= ? ORDER BY at, rowid")
     .all(noteId, since) as VersionEntry[]

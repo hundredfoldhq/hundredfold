@@ -1772,15 +1772,17 @@ describe("a version that is not put back", () => {
   }
 
   /** Asked for three times over, then written in by whoever asked and by somebody else. */
-  async function triedThrice(refused: "large" | "oversize", prepare: () => void): Promise<void> {
+  async function triedThrice(refused: "large" | "oversize", apart: number, prepare: () => void): Promise<void> {
     const { note, version } = await withVersion()
     const had = await words(note)
+    const versions = note.versions(yes, FROM_THE_START)
     prepare()
     for (let press = 0; press < 3; press++) {
       expect(await note.restore(version, PERSON, yes, FROM_THE_START)).toEqual({ refused })
       expect(await words(note)).toBe(had)
-      await pass(1_000)
+      await pass(apart)
     }
+    expect(note.versions(yes, FROM_THE_START)).toEqual(versions)
     for (const by of [PERSON, OTHER]) {
       expect(await note.write(by, writing((doc) => ({ result: type("x")(doc) })), yes)).not.toHaveProperty("refused")
     }
@@ -1788,12 +1790,30 @@ describe("a version that is not put back", () => {
   }
 
   it("is refused with nothing changed where it is too much, and counted against nobody", async () => {
-    await triedThrice("oversize", () => void (MOST_RESTORED.marks = -1))
+    await triedThrice("oversize", 1_000, () => void (MOST_RESTORED.marks = -1))
     // Nothing was ended to find it out.
     expect(helpers).toHaveLength(1)
   })
 
   it("counts against nobody, and closes nothing, where it comes to nothing", async () => {
-    await triedThrice("large", () => void (faults.dies = (message) => (message.kind === "restore" ? { how: "cpu" } : undefined)))
+    await triedThrice("large", MINUTE + 1_000, () => {
+      faults.dies = (message) => (message.kind === "restore" ? { how: "cpu" } : undefined)
+    })
+  })
+
+  it("holds somebody who asks over and over to what one person may have, and nobody else", async () => {
+    const { note, version } = await withVersion()
+    let reached = 0
+    faults.dies = (message) => {
+      if (message.kind !== "restore") return undefined
+      reached++
+      return { how: "cpu" }
+    }
+    for (let press = 0; press < 30; press++) {
+      await note.restore(version, PERSON, yes, FROM_THE_START)
+      await pass(20_000)
+    }
+    expect(reached).toBeLessThanOrEqual(6)
+    expect(await note.write(OTHER, writing((doc) => ({ result: type("x")(doc) })), yes)).not.toHaveProperty("refused")
   })
 })

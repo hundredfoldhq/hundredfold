@@ -223,10 +223,18 @@ export class HistoryNote extends Note {
 
   private async restoreNow(version: VersionState, by: Author, may: () => boolean): Promise<Undid | Refused> {
     const person = countedAs(by)
+    const was = { ...this.version }
     const earlier = this.flush() ? await this.keepVersion(person, true) : undefined
     if (!earlier) return { refused: "busy" }
-    const result = await this.send<"restore">({ kind: "restore", by, ...version, watch: this.reported.watched(), words: true }, person)
-    if ("refused" in result) return result
+    const message = { kind: "restore" as const, by, ...version, watch: this.reported.watched(), words: true }
+    const result = await this.send<"restore">(message, person).catch((error: unknown) => {
+      this.unkeep(earlier, was)
+      throw error
+    })
+    if ("refused" in result) {
+      this.unkeep(earlier, was)
+      return result
+    }
     if (!allowed(may)) this.deny(person)
     const { id, writes } = made(by, "restore", result.history ? [result.history] : [])
     for (const write of writes) if (write.lost) write.version = earlier

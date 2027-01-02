@@ -11,7 +11,7 @@ import type { DrawnVersion, NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
 import { fileKey } from "./file-sources.js"
 import { filesNow } from "./files.js"
-import { addVersion, endChange, endStale, newId, reportsOf, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
+import { addVersion, dropVersion, endChange, endStale, newId, reportsOf, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
 import { GUARD, type Guard } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
 import type { Applied, Arrival, Author, Listener, Refusal, Unplaced, WriteKind } from "./live-types.js"
@@ -390,17 +390,22 @@ export class Note {
 
   private blame(kind: Sent | "load", person: string | undefined, attempt: number): void {
     this.reloadBy = person
-    // Asking for a version back is an ordinary thing to do: what comes of it counts against nobody, and closes nothing.
-    const verdict = kind === "restore" ? "counted" : this.shared.guard.died(person, this.id, kind === "load", false, CHANGES.has(kind))
+    // Asking for a version back is an ordinary thing to do: there is no strike for it, and it closes nothing.
+    if (kind !== "restore") this.strike(kind, person)
+    else if (this.shared.guard.unstruck(person, this.id)) this.bar(person!)
+    const why = refusalAfter(kind, person !== undefined, attempt)
+    if (why) throw new Refused(why)
+  }
+
+  /** What a helper that ended counts for, against whoever asked and against the note. */
+  private strike(kind: Sent | "load", person: string | undefined): void {
+    const verdict = this.shared.guard.died(person, this.id, kind === "load", false, CHANGES.has(kind))
     this.spent(person, { ms: GUARD.restartMs, heap: 0 })
     if (kind === "repair") this.repairsFailed++
     if (person !== undefined && this.shared.guard.isBarred(person)) this.bar(person)
-    if (verdict === "closed") {
-      this.shut()
-      throw new Refused("closed")
-    }
-    const why = refusalAfter(kind, person !== undefined, attempt)
-    if (why) throw new Refused(why)
+    if (verdict !== "closed") return
+    this.shut()
+    throw new Refused("closed")
   }
 
   /**
@@ -920,6 +925,12 @@ export class Note {
     const id = addVersion(this.shared.db, this.id, { at: at.toISOString(), state, files: keys })
     if (id) this.version = { at: at.getTime(), changed: false }
     return id
+  }
+
+  /** Lets go of a version kept for something that did not come off: the note is as it was, and so are its versions. */
+  protected unkeep(version: string, was: Note["version"]): void {
+    dropVersion(this.shared.db, this.id, version)
+    this.version = { at: was.at, changed: was.changed || this.version.changed }
   }
 
   /** Before a change: the end of the last sitting is kept, if that is not too soon after the version before it. */
