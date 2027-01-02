@@ -89,6 +89,16 @@ function Why() {
   )
 }
 
+/** The one line, with what can be pressed to hear why: `onReview` where there is something to do about it. */
+function Line({ state, onReview }: { state: "somebody_else" | "unrecorded"; onReview: () => void }) {
+  return (
+    <p data-kept-out-todo={state} className="m-0 py-1.5 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+      {KEPT}{" "}
+      {state === "unrecorded" ? <button type="button" onClick={onReview} className={press}>Review</button> : <Why />}
+    </p>
+  )
+}
+
 /** Whether the review is open. It ends with what it was of: none waits to open again over words nobody asked to see. */
 function useReviewing(of: boolean) {
   const [reviewing, setReviewing] = useState(false)
@@ -114,10 +124,7 @@ export function TodoNotesLine({ todoId, status, heading: above }: LineProps) {
   return (
     <>
       {above}
-      <p data-kept-out-todo={data.state} className="m-0 py-1.5 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-        {KEPT}{" "}
-        {held ? <button type="button" onClick={() => setReviewing(true)} className={press}>Review</button> : <Why />}
-      </p>
+      <Line state={data.state} onReview={() => setReviewing(true)} />
       {reviewing && held && <Review todoId={todoId} held={held} replace={replace} reread={reread} onClose={() => setReviewing(false)} />}
     </>
   )
