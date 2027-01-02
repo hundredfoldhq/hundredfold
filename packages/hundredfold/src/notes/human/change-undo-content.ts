@@ -578,21 +578,64 @@ interface Marked {
   marks: NetMark[]
 }
 
-/** Neighbours that are to have the same are formatted together. */
-function together(found: Marked[]): Formatting[] {
-  const out: (Formatting & { name: string })[] = []
-  for (const { at, marks } of found.sort((a, b) => a.at - b.at)) {
-    const name = JSON.stringify(marks.map(({ key, before }) => [key, before]))
-    const last = out.at(-1)
-    if (last && last.at + last.length === at && last.name === name) last.length++
-    else out.push({ at, length: 1, name, attributes: Object.fromEntries(marks.map(({ key, before }) => [key, before])) })
-  }
-  return out
+/** The characters from `at` up to `end`, which are to have `key` as `value`. */
+interface MarkRun {
+  at: number
+  end: number
+  key: string
+  value: unknown
 }
 
 /**
- * Sets each character's marks back to how they began, those that `goes` answers for. Each text is gone along once and
- * written to once, and only the marks in question are read: this costs what the change formatted, not what else is.
+ * Each mark over as many neighbours as are to have the same of it, whatever else they are to have: cut where another
+ * mark begins or ends, it would be written once more there.
+ */
+function markRuns(found: Marked[]): MarkRun[] {
+  const runs: MarkRun[] = []
+  const latest = new Map<string, MarkRun>()
+  for (const { at, marks } of found.sort((a, b) => a.at - b.at)) {
+    for (const [key, value] of new Map(marks.map(({ key, before }) => [key, before]))) {
+      const name = JSON.stringify([key, value])
+      const last = latest.get(name)
+      if (last?.end === at) {
+        last.end++
+        continue
+      }
+      const run = { at, end: at + 1, key, value }
+      latest.set(name, run)
+      runs.push(run)
+    }
+  }
+  return runs
+}
+
+/** Marks that stand over the same characters are put on them together. In the order of where they begin. */
+function stretchesOf(runs: MarkRun[]): Formatting[] {
+  const same = new Map<string, { at: number; length: number; marks: [string, unknown][] }>()
+  for (const { at, end, key, value } of runs) {
+    const held = same.get(`${at}:${end}`)
+    if (held) held.marks.push([key, value])
+    else same.set(`${at}:${end}`, { at, length: end - at, marks: [[key, value]] })
+  }
+  return [...same.values()]
+    .sort((a, b) => a.at - b.at)
+    .map(({ at, length, marks }) => ({ at, length, attributes: Object.fromEntries(marks) }))
+}
+
+/** `stretches`, which are in the order of where they begin, in sets of which none holds two that overlap. */
+function inPasses(stretches: Formatting[]): Formatting[][] {
+  const passes: Formatting[][] = []
+  for (const stretch of stretches) {
+    const free = passes.find((pass) => pass.at(-1)!.at + pass.at(-1)!.length <= stretch.at)
+    if (free) free.push(stretch)
+    else passes.push([stretch])
+  }
+  return passes
+}
+
+/**
+ * Sets each character's marks back to how they began, those that `goes` answers for. Each text is gone along once, and
+ * only the marks in question are read: this costs what the change formatted, not what else is.
  */
 function setMarks(
   context: UndoContext, wanted: ByCharacter, goes: (mark: NetMark, now: unknown, seq: Sequence) => boolean,
@@ -607,7 +650,9 @@ function setMarks(
     if (list) list.push({ at, marks })
     else texts.set(seq as Y.Text, [{ at, marks }])
   })
-  for (const [text, found] of texts) formatTexts(text, together(found))
+  for (const [text, found] of texts) {
+    for (const pass of inPasses(stretchesOf(markRuns(found)))) formatTexts(text, pass)
+  }
 }
 
 /**

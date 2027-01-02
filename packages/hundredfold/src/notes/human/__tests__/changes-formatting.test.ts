@@ -165,6 +165,39 @@ describe("taking back a change to formatted text", () => {
     expect(formattingOf(other).slice(0, had.length)).toEqual(had)
   })
 
+  it("leaves no more places where formatting changes than there were, marks lying over one another", () => {
+    const doc = noteWith("a".repeat(30))
+    const text = textOf(doc, "p0")
+    const places = (): number => {
+      let found = 0
+      for (let item = textOf(doc, "p0")._start; item; item = item.right) {
+        if (!item.deleted && item.content instanceof Y.ContentFormat) found++
+      }
+      return found
+    }
+    text.format(0, 30, { bold: true })
+    const record = recorded(doc, () => {
+      for (let i = 0; i < 30; i++) text.format(i, 30 - i, { [`m${i}`]: true })
+      text.format(0, 20, { italic: true })
+    })
+    const later = recorded(doc, () => text.insert(text.length, "x"))
+    const before = places()
+    undoChange(doc, record, [later], {})
+    expect(formattingOf(doc).slice(0, 30)).toEqual(Array.from({ length: 30 }, () => ["a", { bold: true }]))
+    expect(places()).toBeLessThanOrEqual(before)
+  })
+
+  it("leaves what somebody else has made of the formatting since, and says so", () => {
+    const doc = noteWith("one two three")
+    const text = textOf(doc, "p0")
+    const link = (page: string) => ({ link: { href: `https://example.com/${page}` } })
+    const record = recorded(doc, () => text.format(0, 7, link("first")))
+    const later = recorded(doc, () => text.format(4, 3, link("second")))
+    const { left } = undoChange(doc, record, [later], {})
+    expect(text.toDelta()).toEqual([{ insert: "one " }, { insert: "two", attributes: link("second") }, { insert: " three" }])
+    expect(left).toEqual([{ block: "p0", what: "setting" }])
+  })
+
   it("puts a version back working a formatting out once for all that shares it", () => {
     const doc = noteWith("a".repeat(5_000))
     const plain = Y.encodeStateAsUpdate(doc)
