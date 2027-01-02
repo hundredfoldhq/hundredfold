@@ -85,6 +85,8 @@ export interface PhoneWorkspaceArgs {
   /** The layout emptied: the page leaves for its empty state. */
   leaveRoute: () => void
   showPane: () => void
+  /** Closes the "Open beside" picker, which the one pane draws in place of the tab in front though it is no tab. */
+  releasePicker: () => void
   sessions: ReadonlyArray<TabSession> | undefined
   subscribe: (listener: GatewayEventListener) => () => void
 }
@@ -106,14 +108,18 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
   latest.current = args
 
   const select = useCallback((tabId: string) => {
-    const { workingSet: ws, selectChat, showPane } = latest.current
+    const { workingSet: ws, selectChat, showPane, releasePicker } = latest.current
+    releasePicker()
     if (isChatTabId(tabId)) selectChat(tabId)
     // Any other kind is shown, and the address follows it (use-route-tabs.ts): its own path, or its chat's.
     else ws.split.show(tabId)
     showPane()
   }, [])
 
-  const close = useCallback((tabId: string) => closePhoneTab(latest.current, tabId), [])
+  const close = useCallback((tabId: string) => {
+    latest.current.releasePicker()
+    closePhoneTab(latest.current, tabId)
+  }, [])
   const dropChat = useCallback((sessionId: string) => latest.current.workingSet.vanish(sessionId), [])
 
   const strip = usePhoneStrip({
