@@ -159,7 +159,7 @@ export type Applied =
  * - `closed`: the note cannot be opened within the helper's limits. Its saved words can still be read by search, and an
  *   earlier version restored.
  */
-export type Refusal = "id" | "large" | "worn" | "unreadable" | "gone" | "busy" | "denied" | "spent" | "closed"
+export type Refusal = "id" | "large" | "oversize" | "worn" | "unreadable" | "gone" | "busy" | "denied" | "spent" | "closed"
 
 export interface Placed {
   id: string

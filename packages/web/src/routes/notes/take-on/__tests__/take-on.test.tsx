@@ -7,10 +7,11 @@ import type { JobOrHook } from "../api"
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   authFetch: vi.fn(),
+  listHumanNotes: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
 }))
 
-vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), get: mocks.get }))
+vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), get: mocks.get, api: { ...(await importOriginal<typeof import("@/lib/api")>()).api, listHumanNotes: mocks.listHumanNotes } }))
 vi.mock("@/lib/auth", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth")>(), authFetch: mocks.authFetch }))
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
 
@@ -35,6 +36,7 @@ beforeEach(() => {
   items = [job("a"), hook]
   mocks.get.mockReset().mockImplementation(async () => ({ items }))
   mocks.authFetch.mockReset()
+  mocks.listHumanNotes.mockReset().mockResolvedValue({ notes: [{ id: "n1", role: "owner" }] })
   const now = Date.now.bind(Date)
   vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
 })
@@ -67,6 +69,8 @@ const read = (ref: string) => within(entry(ref)).getByRole<HTMLInputElement>("ch
 /** Time passes, so that the words on the page have settled. */
 let skipped = 0
 const settle = () => { skipped += 1000 }
+/** Long enough for a press that was counted to have sent its request. */
+const sending = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 20) }))
 const sent = () => mocks.authFetch.mock.calls.map(([url, init]) => [url, init.body])
 
 describe("the list", () => {
@@ -107,7 +111,21 @@ describe("the list", () => {
     draw(<TakeOnPage open={null} />)
     await screen.findByText("Job a")
     fireEvent.click(button("a"))
+    await sending()
     expect(mocks.authFetch).not.toHaveBeenCalled()
+  })
+
+  it("shows nothing it held from before it opened", async () => {
+    const client = appClient()
+    client.setQueryData(["instruction-authors"], [job("a", { prompt: "An old prompt", fingerprint: "print-0" })])
+    let arrive!: () => void
+    mocks.get.mockImplementation(() => new Promise((resolve) => { arrive = () => resolve({ items }) }))
+    draw(<TakeOnPage open={null} />, client)
+    await screen.findByText("Loading…")
+    expect(screen.queryByText("An old prompt")).toBeNull()
+    await act(async () => { arrive() })
+    await screen.findByText("Job a")
+    expect(screen.queryByText(/This changed/)).toBeNull()
   })
 
   it("leaves the button off after a fresh read brought new words, until they are said to be read", async () => {
@@ -124,6 +142,7 @@ describe("the list", () => {
     fireEvent.click(button("a"))
     fireEvent.click(read("a"))
     fireEvent.click(button("told"))
+    await sending()
     expect([read("a").checked, button("a").disabled, mocks.authFetch.mock.calls.length]).toEqual([false, true, 0])
     settle()
     fireEvent.click(read("a"))
@@ -237,6 +256,22 @@ describe("the row in Notes", () => {
     await act(async () => {})
     expect(mocks.get).not.toHaveBeenCalled()
     expect(row()).toBeNull()
+  })
+})
+
+describe("before the operator has a note of their own", () => {
+  it.each([
+    ["none at all", []],
+    ["only one shared with them", [{ id: "n2", role: "editor" }]],
+    ["only a deleted one", [{ id: "n1", role: "owner", deletedAt: "2027-01-01T00:00:00Z" }]],
+  ])("says nothing outside the list with %s, which is still there by its address", async (_which, notes) => {
+    mocks.listHumanNotes.mockResolvedValue({ notes })
+    draw(<><KeptOutRow /><KeptOutMenu /><KeptOutLine refId="a" /><KeptOutLine refId="told" hook /><TakeOnPage open={null} /></>)
+    await screen.findByText("Job a")
+    await waitFor(() => expect(mocks.listHumanNotes).toHaveBeenCalled())
+    await act(async () => {})
+    expect(document.querySelector("[data-kept-out], [data-kept-out-line]")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Notes menu" })).toBeNull()
   })
 })
 

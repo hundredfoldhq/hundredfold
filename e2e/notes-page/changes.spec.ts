@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type Page } from '@playwright/test'
-import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, newOwnNote, open } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
@@ -85,7 +85,7 @@ test('lines below the screen keep their marks until they have been looked at', a
   const page = first.page
   employ(first.chat)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Long list')
@@ -122,7 +122,7 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   // The theme is read as the app starts.
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Launch list')
@@ -221,6 +221,15 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await shot(page, 'changes-refused')
   await page.unroute('**/api/human-notes/*/changes/*/undo')
 
+  // A version that is not to be put back is said to be so, in the gateway's words, and can still be asked for.
+  await page.route('**/api/human-notes/*/versions/*/restore', (request) =>
+    request.fulfill({ status: 422, json: { code: 'version_too_large', error: 'This version is too large to put back.' } }))
+  await notice(page).getByRole('button', { name: 'Restore the version from before it…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click()
+  await expect(page.getByText('This version is too large to put back.').first()).toBeVisible()
+  await shot(page, 'changes-restore-too-large')
+  await page.unroute('**/api/human-notes/*/versions/*/restore')
+
   // The confirmation says what goes and from when, with Cancel under the keyboard. The restore can be taken back.
   const before = await words(page).locator('v-line').allTextContents()
   await notice(page).getByRole('button', { name: 'Restore the version from before it…' }).click()
@@ -310,7 +319,7 @@ test('an editor who is not the owner stops agents without a name, and no named o
   employ(first.chat)
   const other = anotherChat(first.chat)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Shared list')
@@ -373,7 +382,7 @@ test('what is typed at the end of a long note stays above the notices', async ({
   const page = first.page
   employ(first.chat)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Long hand')
@@ -434,7 +443,7 @@ test('on the canvas the notice is at the top, and Show goes to the card however 
   employ(first.chat)
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Stall plan')

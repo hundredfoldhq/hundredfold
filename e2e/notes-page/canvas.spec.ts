@@ -1,6 +1,6 @@
 // The canvas of a note, on a real gateway. Every word is made up.
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { drag as dragTab, intoNotes, open, pane, sidebar } from '../notes-tabs/notes-app'
+import { drag as dragTab, intoNotes, newOwnNote, open, pane, sidebar } from '../notes-tabs/notes-app'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
@@ -26,7 +26,7 @@ for (const theme of ['dark', 'light']) {
     await first.context.addInitScript((name) => localStorage.setItem('hundredfold-theme', name), theme)
     await page.reload({ waitUntil: 'networkidle' })
     await intoNotes(page)
-    await sidebar(page).getByRole('button', { name: 'New note' }).click()
+    await newOwnNote(page)
     await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
     await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
     await page.keyboard.type('Garden plan')
@@ -107,7 +107,8 @@ async function entries(page: Page, theme: string) {
   await expect(line).toContainText('can read and edit this')
   await shot(page, `more-canvas-${theme}`)
   await line.click()
-  await expect(page.getByRole('dialog', { name: 'Who can read and edit this note' })).toContainText('What this does not stop')
+  await expect(page.getByRole('dialog', { name: 'Who can read and edit this note' })).toContainText('What can go wrong')
+  await shot(page, `readers-canvas-${theme}`)
   await page.keyboard.press('Escape')
   await more.click()
   await page.getByRole('menuitem', { name: 'Show as page' }).click()
@@ -215,7 +216,7 @@ test('deleting a frame takes the arrows joined to what was in it, and undo and r
   const page = first.page
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
   await expect(bar(page)).toBeVisible()
@@ -294,7 +295,7 @@ test('each action on the canvas goes as one marked update, and undo of it on the
   const sent = sentBy(page)
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   // With words in it, the note's own card is what the canvas opens on, so that places on the screen stay put.
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
@@ -438,7 +439,7 @@ test('the keys the bar names pick their tools, and the highlighter has none', as
   const page = first.page
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
   await expect(bar(page)).toBeVisible()
@@ -483,7 +484,7 @@ test('a canvas opens with what is on it in view, wherever that is', async ({ bro
   const first = await open(browser, { person: true })
   const page = first.page
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Far field')
@@ -518,7 +519,7 @@ test('a canvas opens with what is on it in view, wherever that is', async ({ bro
 /** A new note with one line on its page. */
 async function written(page: Page, title: string, line: string) {
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type(title)

@@ -1,6 +1,7 @@
 /** What the notes helper does with each message. It holds the documents, and nothing else: no database, no secret. */
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
+import { append } from "./change-values.js"
 import { forwardLate } from "./forward.js"
 import { partsOf } from "./record-codec.js"
 import { compress, NoteHistory, uncompress, Watched } from "./helper-history.js"
@@ -10,7 +11,7 @@ import { undoRecords } from "./helper-undo.js"
 import { drawnVersion, WORKS, type Works } from "./helper-works.js"
 import { searchText, type SearchText } from "./live-words.js"
 import type { AfterUpdate } from "./live-types.js"
-import { restoreState } from "./restore.js"
+import { restoreState, TooMuchToRestore } from "./restore.js"
 import { dropEmptyMarks } from "./tidy.js"
 
 export interface EngineOptions {
@@ -164,10 +165,16 @@ export class Engine {
 
   private restore({ doc, history }: Held, { by, state, parts, watch, words }: Of<"restore">): Results["restore"] {
     const { recorder, stated } = recorded()
-    // Never refused for size: it puts back what the note held.
-    const { admitted } = doc.commit({ unbounded: true, partOf: { late: { recorder }, copied: [] } }, (copy) => {
-      stated.copies.push(...restoreState(copy, uncompress(state, parts)).copies)
-    })
+    // Never refused for the size it leaves the note at: it puts back what the note held.
+    let admitted
+    try {
+      ({ admitted } = doc.commit({ unbounded: true, partOf: { late: { recorder }, copied: [] } }, (copy) => {
+        append(stated.copies, restoreState(copy, uncompress(state, parts)).copies)
+      }))
+    } catch (error) {
+      if (error instanceof TooMuchToRestore) return { refused: "oversize" }
+      throw error
+    }
     if (!("made" in admitted)) return { refused: "refused" in admitted ? admitted.refused : "unreadable" }
     const kept = history.written(recorder, by, true)
     return { made: admitted.made, history: kept, ...doc.found(() => history.all(), watch), ...doc.seen(words) }

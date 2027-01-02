@@ -8,6 +8,7 @@ import { gatewayTransport } from "@/lib/gateway-transport"
 import { raiseNotice } from "@/lib/notices"
 import { copyText } from "@/platform"
 import { noteHref } from "./note-address"
+import { PageMenuItems, usePageMenuMark } from "./page-menu"
 import { fileName, folderOfFile, formatChanged } from "./shelf-list"
 
 /** The menu has closed by the time it is done, so what happened is said, as a board's Copy link says it. */
@@ -30,14 +31,16 @@ export function NoteWhere({ path }: { path: string }) {
 }
 
 export function NoteMore({ path }: { path: string }) {
+  const mark = usePageMenuMark()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="More" className="shrink-0 text-[var(--text-tertiary)]">
+        <Button variant="ghost" size="icon" aria-label="More" className="shrink-0 text-[var(--text-tertiary)]" {...mark}>
           <MoreHorizontal size={18} aria-hidden />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <PageMenuItems />
         <DropdownMenuItem className="min-h-11" onClick={() => copy(gatewayTransport().httpUrl(noteHref({ kind: "agent", path })), "link")}>
           <Link2 aria-hidden />Copy link
         </DropdownMenuItem>

@@ -6,8 +6,12 @@ import { beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { ChangeRecorder, findBreaks, undoChange, type ChangeRecord } from "../changes.js"
 import { live, plain, snapshot } from "../change-values.js"
-import { restoreState } from "../restore.js"
+import { Engine } from "../helper-engine.js"
+import { compress } from "../helper-history.js"
+import type { ToHelper } from "../helper-protocol.js"
+import { MOST_RESTORED, restoreState, TooMuchToRestore } from "../restore.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
+import { addParagraph, writeStart } from "./live-world.js"
 import { KINDS, makeOp, random, seedOps, type Random } from "./note-random.js"
 import { closeWorld, openWorld, read, receive, run, type World } from "./note-world.js"
 
@@ -152,4 +156,44 @@ describe("writing a version back into a note", () => {
     undoChange(doc, undone.record, [], {})
     expect(content(doc)).toEqual(then)
   })
+})
+
+it("holds the note and the version to a limit, and writes nothing past it", () => {
+  const doc = new Y.Doc()
+  writeStart(doc)
+  doc.transact(() => addParagraph(doc, "p", "one two"))
+  textOf(doc, "p").format(0, 7, { bold: true })
+  const version = Y.encodeStateAsUpdate(doc)
+  const most = MOST_RESTORED.marks
+  MOST_RESTORED.marks = 5
+  try {
+    textOf(doc, "p").format(0, 7, { italic: true })
+    doc.transact(() => restoreState(doc, version))
+    expect(textOf(doc, "p").toDelta()).toEqual([{ insert: "one two", attributes: { bold: true } }])
+    textOf(doc, "p").delete(0, 7)
+    const had = Y.encodeStateAsUpdate(doc)
+    expect(() => doc.transact(() => restoreState(doc, version))).toThrow(TooMuchToRestore)
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(had)
+  } finally {
+    MOST_RESTORED.marks = most
+  }
+})
+
+it("puts back a large version through the helper", { timeout: 120_000 }, () => {
+  const doc = new Y.Doc()
+  writeStart(doc)
+  doc.transact(() => addParagraph(doc, "p", ""))
+  // Typed from the end backwards, so that every character is stated as a copy of its own.
+  doc.transact(() => {
+    for (let i = 0; i < 160_000; i++) textOf(doc, "p").insert(0, "a")
+    textOf(doc, "p").format(0, 160_000, { bold: true })
+  })
+  const version = compress(Y.encodeStateAsUpdate(doc))
+  textOf(doc, "p").delete(0, 160_000)
+  const engine = new Engine(() => {})
+  const ask = (id: number, message: object) =>
+    engine.answer(id, { note: "n", traces: [], change: "c", words: false, ...message } as unknown as ToHelper)
+  ask(1, { kind: "load", parts: [Y.encodeStateAsUpdate(doc)] })
+  const answer = ask(2, { kind: "restore", by: { person: "user:1" }, state: version })
+  expect(answer).toMatchObject({ result: { made: expect.any(Array) } })
 })
