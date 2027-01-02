@@ -112,7 +112,7 @@ function Who({ sharing: { people, others }, change, waiting }: { sharing: Sharin
     <>
       {others.length > 0 && <Add key={others.length} others={others} change={change} waiting={waiting} />}
       {others.length === 0 && people.length === 0 && (
-        <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">There is nobody to add yet.</p>
+        <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">There is nobody here to share with yet.</p>
       )}
       {people.length > 0 && (
         <ul aria-label="Shared with" className="m-0 flex list-none flex-col p-0">

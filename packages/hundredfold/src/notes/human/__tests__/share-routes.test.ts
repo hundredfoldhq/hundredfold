@@ -256,7 +256,7 @@ describe("sharing a note", () => {
   it("is the owner's alone, with a role, to somebody else who has an account", async () => {
     const id = await make(w.mo.cookie)
     const to = (cookie: string, userId: string, body: unknown) => ask(cookie, "PUT", at(id, `/people/${userId}`), body)
-    for (const body of [{}, { role: "owner" }, { role: 1 }]) expect((await to(w.mo.cookie, ids.eve, body)).status).toBe(400)
+    for (const body of [{}, { role: "owner" }, { role: 1 }]) expect((await to(w.mo.cookie, ids.op, body)).status).toBe(400)
     expect((await to(w.mo.cookie, "usr_nobody", { role: "read" })).status).toBe(404)
     expect((await to(w.mo.cookie, "@operator", { role: "read" })).status).toBe(404)
     expect((await to(w.mo.cookie, ids.mo, { role: "read" })).status).toBe(409)
@@ -274,35 +274,86 @@ describe("sharing a note", () => {
     expect((await ask(w.op.cookie, "PUT", at(theirs, `/people/${ids.op}`), { role: "read" })).status).toBe(409)
   })
 
+  const named = (list: Array<{ id: string }>) => list.map((one) => one.id).sort()
+  const listOf = (cookie: string | undefined, id: string) => ask(cookie, "GET", at(id, "/people"))
+  const offered = async (cookie: string, id: string) => named((await listOf(cookie, id)).body.others)
+  const give = (cookie: string, id: string, userId: string, role = "read") => ask(cookie, "PUT", at(id, `/people/${userId}`), { role })
+
   it("tells the owner alone who has it and who else could, by name and nothing more", async () => {
-    const id = await make(w.mo.cookie)
-    const asked = (cookie: string | undefined, note = id) => ask(cookie, "GET", at(note, "/people"))
-    const named = (list: Array<{ id: string }>) => list.map((one) => one.id).sort()
-    const before = await asked(w.mo.cookie)
+    const id = await make(w.op.cookie)
+    const before = await listOf(w.op.cookie, id)
     expect(before.status, before.text).toBe(200)
     expect(before.body.people).toEqual([])
-    expect(named(before.body.others)).toEqual([ids.eve, ids.op].sort())
+    // An instance owner picks from every account but their own, by their account too.
+    expect(named(before.body.others)).toEqual([ids.eve, ids.mo].sort())
     for (const one of before.body.others) expect(Object.keys(one).sort()).toEqual(["id", "name"])
 
-    await share(w.mo.cookie, id, ids.eve, "read")
-    const after = (await asked(w.mo.cookie)).body
+    await share(w.op.cookie, id, ids.eve, "read")
+    const after = (await listOf(w.op.cookie, id)).body
     expect(after.people).toEqual([{ id: ids.eve, name: expect.any(String), role: "read" }])
-    expect(named(after.others)).toEqual([ids.op])
+    expect(named(after.others)).toEqual([ids.mo])
 
     // Whoever it is shared with is not the owner, and is told neither list.
-    const reader = await asked(w.eve.cookie)
+    const reader = await listOf(w.eve.cookie, id)
     expect(reader.status).toBe(403)
     expect(Object.keys(reader.body)).toEqual(["error"])
-    await share(w.mo.cookie, id, ids.eve, "edit")
-    expect((await asked(w.eve.cookie)).status).toBe(403)
+    await share(w.op.cookie, id, ids.eve, "edit")
+    expect((await listOf(w.eve.cookie, id)).status).toBe(403)
 
-    // The operator owns the operator's notes by their account too, and an account that is disabled is not offered.
-    const theirs = await make(w.op.cookie)
+    // An account that is disabled is not offered, and what somebody who has the note may do still changes.
     disable(ids.eve)
+    disable(ids.mo)
     try {
-      expect(named((await asked(w.op.cookie, theirs)).body.others)).toEqual([ids.mo])
+      expect(await offered(w.op.cookie, id)).toEqual([])
+      expect((await share(w.op.cookie, id, ids.eve, "read")).body.people).toMatchObject([{ id: ids.eve, role: "read" }])
+      await unshare(w.op.cookie, id, ids.eve)
     } finally {
       enable(ids.eve)
+      enable(ids.mo)
+    }
+  })
+
+  it("offers a member the people they already see and the operator, and shows no way to any other account", async () => {
+    // Nia is on a private board that Mo is not on, with Kit.
+    const nia = await w.h.join("nia@example.test", "collaborator", "design", "Nia Sample")
+    const kit = await w.h.join("kit@example.test", "collaborator", "design", "Kit Sample")
+    w.h.db.prepare("INSERT INTO board_privacy (department, private, changed_by, changed_at) VALUES ('design', 1, '@operator', ?)")
+      .run(new Date().toISOString())
+    const mine = await make(w.mo.cookie)
+    const theirs = await make(nia.cookie)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    expect(await offered(nia.cookie, theirs)).toEqual([kit.userId, ids.op].sort())
+
+    // Somebody not offered is answered exactly as somebody who is not there.
+    for (const [cookie, id, userId] of [[w.mo.cookie, mine, nia.userId], [w.mo.cookie, mine, ids.eve], [nia.cookie, theirs, w.mo.userId]] as const) {
+      const [real, none] = [await give(cookie, id, userId), await give(cookie, id, "usr_nobody")]
+      expect(real).toMatchObject({ status: 404, text: none.text })
+    }
+    expect(rowsOf("human_note_people", mine)).toEqual([])
+    expect((await give(nia.cookie, theirs, kit.userId)).status).toBe(200)
+
+    // Somebody who shares a note with a member is offered to them, for as long as they do.
+    const evens = await make(w.eve.cookie)
+    await share(w.eve.cookie, evens, ids.mo, "read")
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+    await share(w.mo.cookie, mine, ids.eve, "read")
+    await unshare(w.eve.cookie, evens, ids.mo)
+    // Whoever has the note keeps being somebody whose right can change and be taken back.
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    expect((await share(w.mo.cookie, mine, ids.eve, "edit")).body.people).toMatchObject([{ id: ids.eve, role: "edit" }])
+    await unshare(w.mo.cookie, mine, ids.eve)
+    expect((await give(w.mo.cookie, mine, ids.eve)).status).toBe(404)
+  })
+
+  it("offers a member every instance owner until the operator's account is confirmed", async () => {
+    const mine = await make(w.mo.cookie)
+    const confirmed = w.h.db.prepare("SELECT confirmed_at FROM calendar_operator_account WHERE id = 1").pluck().get()
+    const confirm = w.h.db.prepare("UPDATE calendar_operator_account SET confirmed_at = ? WHERE id = 1")
+    confirm.run(null)
+    try {
+      expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+    } finally {
+      confirm.run(confirmed)
     }
   })
 

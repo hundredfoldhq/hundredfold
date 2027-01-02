@@ -3,8 +3,6 @@
  * the right to read or edit it, changes that, and takes it back. Access is given only through the note's `cut`, which says
  * from when its history is theirs. Taking it away waits for nothing.
  */
-import type { Database } from "better-sqlite3"
-import { getUserById, listUsers } from "../../accounts/users.js"
 import { badRequest, json, notFound } from "../../gateway/route-helpers.js"
 import { personSlots } from "../../calendar/privacy/readable.js"
 import { memberIdentity } from "../../work-items/member-identity.js"
@@ -15,6 +13,7 @@ import { addPerson, isDeleted, peopleOf, removePerson, setRole, type ShareRole }
 import {
   access, fields, holding, listed, refused, refusedAction, whileDeleted, writer, type NoteAsk,
 } from "./route-ask.js"
+import { mayBeGivenBy } from "./share-who.js"
 
 /**
  * The shares asked for and not yet made. Whatever is asked of the same person afterwards takes this away, so that access
@@ -24,20 +23,26 @@ const pending = new Map<string, symbol>()
 
 const keyOf = ({ noteId }: NoteAsk, person: string): string => `${noteId} ${person}`
 
-/** The slot of an account somebody can be given a note, or undefined. */
-const accountSlot = (db: Database, userId: string): string | undefined =>
-  getUserById(db, userId)?.status === "active" ? memberIdentity(userId) : undefined
+const ownerOf = ({ gateway: { db }, noteId }: NoteAsk): string | null =>
+  db.prepare("SELECT owner FROM human_notes WHERE id = ?").pluck().get(noteId) as string | null
 
-const ownsIt = ({ gateway: { db }, noteId }: NoteAsk, userId: string): boolean => {
-  const owner = db.prepare("SELECT owner FROM human_notes WHERE id = ?").pluck().get(noteId) as string | null
-  return owner !== null && personSlots(db, userId).includes(owner)
+const ownsIt = (ask: NoteAsk, userId: string): boolean => {
+  const owner = ownerOf(ask)
+  return owner !== null && personSlots(ask.gateway.db, userId).includes(owner)
 }
+
+/** The accounts the note's owner may pick from now (share-who.ts). */
+function pickable(ask: NoteAsk): ReturnType<typeof mayBeGivenBy> {
+  const owner = ownerOf(ask)
+  return owner === null ? [] : mayBeGivenBy(ask.gateway.db, owner)
+}
+
+const mayPick = (ask: NoteAsk, userId: string): boolean => pickable(ask).some((user) => user.id === userId)
 
 /** What was true when it was asked for, asked again as the access is given. */
 const stillToGive = (ask: NoteAsk, userId: string): boolean => {
   const { gateway, req, noteId } = ask
-  return mayActOnNote(gateway.db, { ...gateway, req }, noteId, "share") && !isDeleted(gateway.db, noteId)
-    && accountSlot(gateway.db, userId) !== undefined && !ownsIt(ask, userId)
+  return mayActOnNote(gateway.db, { ...gateway, req }, noteId, "share") && !isDeleted(gateway.db, noteId) && mayPick(ask, userId)
 }
 
 const hasIt = ({ gateway: { db }, noteId }: NoteAsk, person: string): boolean =>
@@ -95,9 +100,7 @@ export function sharing(ask: NoteAsk): void {
   const { db, operatorName } = ask.gateway
   const people = peopleOf(db, ask.noteId, operatorName)
   const have = new Set(people.map((one) => one.id))
-  const others = listUsers(db)
-    .filter((user) => user.status === "active" && !have.has(user.id) && !ownsIt(ask, user.id))
-    .map((user) => ({ id: user.id, name: user.displayName }))
+  const others = pickable(ask).filter((user) => !have.has(user.id)).map((user) => ({ id: user.id, name: user.displayName }))
   json(ask.res, { people, others })
 }
 
@@ -108,8 +111,11 @@ function mayNotShare(ask: NoteAsk, userId: string): boolean {
   if (access(ask) === "none") notFound(ask.res)
   else if (refusedAction(ask, "share")) return true
   else if (isDeleted(ask.gateway.db, ask.noteId)) whileDeleted(ask.res)
-  else if (!accountSlot(ask.gateway.db, userId)) json(ask.res, { error: "There is no such person" }, 404)
+  // What somebody who has it already may do with it can always be changed.
+  else if (hasIt(ask, memberIdentity(userId))) return false
   else if (ownsIt(ask, userId)) json(ask.res, { error: "This is the note's owner, who has it already" }, 409)
+  // An account the owner is not offered is answered exactly as one that is not there.
+  else if (!mayPick(ask, userId)) json(ask.res, { error: "There is no such person" }, 404)
   else return false
   return true
 }
