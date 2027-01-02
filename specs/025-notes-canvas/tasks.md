@@ -327,7 +327,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 - [x] T051 [P] History: changes and versions, restoring one.
 - [ ] T052 [P] An agent note into a human note: preview, nothing dropped silently, the original untouched; files the gateway
       reads and `docs/` not offered.
-- [x] T053 [P] Export with pictures; the whole test set exports with all of its text (SC-008).
+- [ ] T053 [P] Export with pictures; the whole test set exports with all of its text (SC-008).
 - [ ] T054 Links between notes that follow a rename, and "Private note" for a reader who cannot open one.
 
 ## Stage 7: other people (US7)
