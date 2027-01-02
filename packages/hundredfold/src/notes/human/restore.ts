@@ -9,7 +9,7 @@ import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { Copy, Snap } from "./change-types.js"
 import {
-  addCopy, build, differences, formatTexts, insertText, linkCopies, live, snapshot, unitKey, units, unitsIn, type Formatting, type Sequence,
+  addCopy, build, formatAs, insertText, linkCopies, live, snapshot, unitKey, units, unitsIn, type Sequence,
 } from "./change-values.js"
 import { applyUpdate } from "./live-apply.js"
 
@@ -112,25 +112,11 @@ function follow(seq: Sequence, want: Wanted, kept: ReadonlySet<number>, copies: 
   })
 }
 
-/** Formats every unit as it was, neighbours that need the same together. */
-function reformat(text: Y.Text, want: Wanted): void {
-  const apart = differences()
-  const changes = [...units(text, live)].map((unit, i) => apart(want[i].attributes, unit.attributes))
-  const stretches: Formatting[] = []
-  for (let from = 0; from < changes.length;) {
-    let to = from + 1
-    while (to < changes.length && isDeepStrictEqual(changes[to], changes[from])) to++
-    if (Object.keys(changes[from]).length) stretches.push({ at: from, length: to - from, attributes: changes[from] })
-    from = to
-  }
-  formatTexts(text, stretches)
-}
-
 function intoSequence(seq: Sequence, snap: SequenceSnap, copies: Copy[]): void {
   const want = unitsIn(snap)
   const { places, kept, length } = stillThere(seq, want)
   takeOut(seq, length, places)
   putIn(seq, want, kept)
   follow(seq, want, kept, copies)
-  if (seq instanceof Y.Text) reformat(seq, want)
+  if (seq instanceof Y.Text) formatAs(seq, want)
 }

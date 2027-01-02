@@ -2,7 +2,7 @@
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { spent } from "../change-work.js"
-import { InForce } from "../change-values.js"
+import { InForce, MOST_FORMATTING } from "../change-values.js"
 import { ChangeRecorder, NotRecorded, undoChange, type ChangeRecord } from "../changes.js"
 import { pack, unpack } from "../record-codec.js"
 import { restoreState } from "../restore.js"
@@ -165,26 +165,53 @@ describe("taking back a change to formatted text", () => {
     expect(formattingOf(other).slice(0, had.length)).toEqual(had)
   })
 
-  it("leaves no more places where formatting changes than there were, marks lying over one another", () => {
-    const doc = noteWith("a".repeat(30))
-    const text = textOf(doc, "p0")
-    const places = (): number => {
-      let found = 0
-      for (let item = textOf(doc, "p0")._start; item; item = item.right) {
-        if (!item.deleted && item.content instanceof Y.ContentFormat) found++
+  it.each(["undo by the rules", "exact undo", "restore"])(
+    "leaves no more places where formatting changes than there were, marks lying over one another: %s",
+    (way) => {
+      const doc = noteWith("a".repeat(30))
+      const text = textOf(doc, "p0")
+      const places = (): number => {
+        let found = 0
+        for (let item = textOf(doc, "p0")._start; item; item = item.right) {
+          if (!item.deleted && item.content instanceof Y.ContentFormat) found++
+        }
+        return found
       }
-      return found
-    }
-    text.format(0, 30, { bold: true })
+      text.format(0, 30, { bold: true })
+      const version = Y.encodeStateAsUpdate(doc)
+      const record = recorded(doc, () => {
+        for (let i = 0; i < 30; i++) text.format(i, 30 - i, { [`m${i}`]: true })
+        text.format(0, 20, { italic: true })
+      })
+      const later = way === "undo by the rules" ? [recorded(doc, () => text.insert(text.length, "x"))] : []
+      const before = places()
+      if (way === "restore") doc.transact(() => restoreState(doc, version))
+      else expect(undoChange(doc, record, later, {}).exact).toBe(way === "exact undo")
+      expect(formattingOf(doc).slice(0, 30)).toEqual(Array.from({ length: 30 }, () => ["a", { bold: true }]))
+      expect(places()).toBeLessThanOrEqual(before)
+    },
+  )
+
+  it.each(["exact undo", "restore"])("gives the same formatting where it writes only once: %s", (way) => {
+    const doc = noteWith("one two three four")
+    const text = textOf(doc, "p0")
+    text.format(0, 7, { bold: true })
+    text.format(4, 9, { link: { href: "https://example.com/" } })
+    const had = formattingOf(doc)
+    const version = Y.encodeStateAsUpdate(doc)
     const record = recorded(doc, () => {
-      for (let i = 0; i < 30; i++) text.format(i, 30 - i, { [`m${i}`]: true })
-      text.format(0, 20, { italic: true })
+      text.format(2, 10, { bold: null, italic: true })
+      text.format(0, 6, { link: { href: "https://example.com/other" } })
     })
-    const later = recorded(doc, () => text.insert(text.length, "x"))
-    const before = places()
-    undoChange(doc, record, [later], {})
-    expect(formattingOf(doc).slice(0, 30)).toEqual(Array.from({ length: 30 }, () => ["a", { bold: true }]))
-    expect(places()).toBeLessThanOrEqual(before)
+    const most = MOST_FORMATTING.itemsPast
+    MOST_FORMATTING.itemsPast = 0
+    try {
+      if (way === "restore") doc.transact(() => restoreState(doc, version))
+      else expect(undoChange(doc, record, [], {}).exact).toBe(true)
+    } finally {
+      MOST_FORMATTING.itemsPast = most
+    }
+    expect(formattingOf(doc)).toEqual(had)
   })
 
   it("counts each time it goes along a text to write formatting back", () => {
