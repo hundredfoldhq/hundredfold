@@ -285,9 +285,14 @@ function oneStep(event: KeyboardEvent): number {
   return event.key === 'ArrowRight' ? 1 : 0
 }
 
-/** The selection's place in a line of text: the end that stays and the end that moves. */
+/**
+ * The selection's place in one line of text: the end that stays and the end that moves. Read from the browser as it is
+ * now, since a key held down is ahead of what the editor has recorded.
+ */
 function endsOf(editor: InlineEditor, selection: Selection): readonly [number, number] | undefined {
-  const range = editor.getInlineRange()
+  const { anchorNode, focusNode } = selection
+  if (!editor.rootElement?.contains(anchorNode) || !editor.rootElement.contains(focusNode)) return
+  const range = editor.toInlineRange(selection.getRangeAt(0))
   if (!range) return
   const end = range.index + range.length
   return backwards(selection) ? [end, range.index] : [range.index, end]
