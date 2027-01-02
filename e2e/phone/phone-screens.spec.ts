@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { artifactPath } from '../chat-grid-drop/chat-grid-drop.context'
 import { gatewayToken, seededSessionIds } from '../chat-grid-drop/chat-grid-drop.helpers'
 
@@ -80,6 +80,15 @@ async function swipe(page: Page, share: number, during?: () => Promise<void>) {
   await cdp?.detach()
 }
 
+/** Scrolls a transcript as a reader does: the wheel says a hand is on it, which mobile WebKit cannot be made to turn. */
+async function scrollAsReader(thread: Locator, top: number) {
+  await thread.evaluate((node, to) => {
+    node.dispatchEvent(new WheelEvent('wheel', { deltaY: to - node.scrollTop, bubbles: true }))
+    node.scrollTop = to
+  }, top)
+  await expect.poll(() => thread.evaluate((node) => node.scrollTop)).toBe(top)
+}
+
 const transformOfFront = (page: Page) => front(page).evaluate((layer) => (layer as HTMLElement).style.transform)
 
 test('a push, a swipe that follows the finger, one let go early, and a list and a chat left at their scroll', async ({ browser }) => {
@@ -111,10 +120,8 @@ test('a push, a swipe that follows the finger, one let go early, and a list and 
   const thread = front(page).locator('.chat-messages-scroll')
   await expect(thread).toContainText('round 8')
   // Up to the top and part of the way back: a place that is neither end.
-  await page.mouse.wheel(0, -6_000)
-  await expect.poll(() => thread.evaluate((node) => node.scrollTop)).toBe(0)
-  await page.mouse.wheel(0, 900)
-  await expect.poll(() => thread.evaluate((node) => node.scrollTop)).toBe(900)
+  await scrollAsReader(thread, 0)
+  await scrollAsReader(thread, 900)
   expect(await thread.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(200)
   const threadAt = 900
 
@@ -130,7 +137,8 @@ test('a push, a swipe that follows the finger, one let go early, and a list and 
   await swipe(page, 0.85, async () => { await page.screenshot({ path: artifactPath('phone-02-mid-swipe.png') }) })
   await expect.poll(() => depth(page)).toBe(0)
   await settled(page)
-  expect(await list.evaluate((node) => node.scrollTop)).toBe(listAt)
+  // Within a pixel: WebKit rounds a kept offset to the device's.
+  expect(Math.abs(await list.evaluate((node) => node.scrollTop) - listAt)).toBeLessThanOrEqual(1)
 
   await chatRow(page, /of a long message/).click()
   await settled(page)
@@ -209,21 +217,20 @@ test('a new chat keeps its composer through the first message', async ({ browser
 })
 
 test('a link opened cold has the screens it would have been reached through under it', async ({ browser }) => {
-  const { context, page, chats: [chat] } = await openPhone(browser)
-  const created = await page.request.post('/api/work-items', { data: { title: 'Opened cold' } })
+  const first = await openPhone(browser)
+  const [chat] = first.chats
+  const created = await first.page.request.post('/api/work-items', { data: { title: 'Opened cold' } })
   const todo = String((await created.json() as { id?: string; workItem?: { id: string } }).workItem?.id)
+  await first.context.close()
   for (const [path, under] of [[`/?session=${chat}`, ['/']], [`/todos/${todo}`, ['/todos']], ['/settings/appearance', ['/settings', '/']]] as const) {
-    const cold = await context.newPage()
-    await cold.goto(path)
-    await expect(front(cold)).toBeVisible()
-    await expect.poll(() => depth(cold)).toBe(under.length)
+    const { context, page } = await openPhone(browser, path)
+    await expect.poll(() => depth(page)).toBe(under.length)
     for (const parent of under) {
-      await cold.goBack()
-      await expect.poll(() => address(cold)).toBe(parent)
+      await page.goBack()
+      await expect.poll(() => address(page)).toBe(parent)
     }
-    await cold.close()
+    await context.close()
   }
-  await context.close()
 })
 
 test('Android Back closes a sheet, then goes back a screen, then leaves it to the app', async ({ browser }) => {
