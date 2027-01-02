@@ -7,9 +7,9 @@
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
-import type { Attributes, Copy, Snap } from "./change-types.js"
+import type { Copy, Snap } from "./change-types.js"
 import {
-  addCopy, build, formatTexts, insertText, linkCopies, live, markOn, snapshot, unitKey, units, unitsIn, type Formatting, type Sequence,
+  addCopy, build, differences, formatTexts, insertText, linkCopies, live, snapshot, unitKey, units, unitsIn, type Formatting, type Sequence,
 } from "./change-values.js"
 import { applyUpdate } from "./live-apply.js"
 
@@ -112,16 +112,10 @@ function follow(seq: Sequence, want: Wanted, kept: ReadonlySet<number>, copies: 
   })
 }
 
-/** The formatting keys on which `now` differs from `want`, with what they are to be. */
-function formatting(want: Attributes, now: Attributes): Attributes {
-  const keys = new Set([...Object.keys(want), ...Object.keys(now)])
-  const changed = [...keys].filter((key) => !isDeepStrictEqual(markOn(want, key), markOn(now, key)))
-  return Object.fromEntries(changed.map((key) => [key, markOn(want, key)]))
-}
-
 /** Formats every unit as it was, neighbours that need the same together. */
 function reformat(text: Y.Text, want: Wanted): void {
-  const changes = [...units(text, live)].map((unit, i) => formatting(want[i].attributes, unit.attributes))
+  const apart = differences()
+  const changes = [...units(text, live)].map((unit, i) => apart(want[i].attributes, unit.attributes))
   const stretches: Formatting[] = []
   for (let from = 0; from < changes.length;) {
     let to = from + 1
