@@ -640,15 +640,35 @@ describe("what is offered of words erased from a copy their eraser had not seen"
 
 /** The gateway writes Ann's late letter into the list, and takes that copy out again when her own move of it arrives. */
 describe("a letter that stood twice and of which the gateway took one copy out", () => {
-  async function onceTwice(): Promise<Two & { cam: Page }> {
+  async function onceTwice(words = "X"): Promise<Two & { cam: Page }> {
     const two = await open()
     await two.ben.send(two.note, turn("two", "list"))
-    await two.ann.send(two.note, type("two", 3, "X"))
-    expect(await said(two.note)).toEqual(["one: one ", "list: twoX"])
-    await two.ann.send(two.note, drag("two", 3, 1, "one", 4))
-    expect(await said(two.note)).toEqual(["one: one X", "list: two"])
+    await two.ann.send(two.note, type("two", 3, words))
+    expect(await said(two.note)).toEqual(["one: one ", `list: two${words}`])
+    await two.ann.send(two.note, drag("two", 3, words.length, "one", 4))
+    expect(await said(two.note)).toEqual([`one: one ${words}`, "list: two"])
     return { ...two, cam: await Page.open(two.note, CAM) }
   }
+
+  /** More in one update than one step places, beside what else it does. */
+  const muchMore = (edit: Edit): Edit => (doc) => doc.transact(() => {
+    edit(doc)
+    type("list", 0, "z".repeat(150_000))(doc)
+  })
+
+  it("is offered once, and whole, where what erases the other is past what one step places", { timeout: 60_000 }, async () => {
+    const { note, cam } = await onceTwice("word")
+    await cam.send(note, muchMore((doc) => textOf(doc, "one").delete(4, 4)))
+    expect([offered(note, ANN), offered(note, CAM)]).toEqual([["word"], []])
+    note.release()
+  })
+
+  it("is not offered where an action past that moves the other", { timeout: 60_000 }, async () => {
+    const { note, cam } = await onceTwice("word")
+    await cam.send(note, muchMore(split("one", 4, "new")))
+    expect(offered(note, ANN)).toEqual([])
+    note.release()
+  })
 
   afterEach(() => void vi.useRealTimers())
 

@@ -208,13 +208,26 @@ function takeAll(letters: Map<string, number>, wanted: string): boolean {
 interface Brought {
   stretches: string[]
   letters: Map<string, number>
+  /** Which stretches say what, without the spaces at their ends. */
+  whole: Map<string, number[]>
+}
+
+function toUse(stretches: string[]): Brought {
+  const whole = new Map<string, number[]>()
+  stretches.forEach((stretch, at) => {
+    const words = stretch.trim()
+    const same = whole.get(words)
+    if (same) same.push(at)
+    else whole.set(words, [at])
+  })
+  return { stretches, letters: counted(stretches), whole }
 }
 
 /** Whether a stretch is this word and no more. If one is, it is used up. */
-function movedWhole(word: Unit[], { stretches, letters }: Brought): boolean {
+function movedWhole(word: Unit[], { stretches, letters, whole }: Brought): boolean {
   const wanted = said(word).trim()
-  const at = wanted ? stretches.findIndex((stretch) => stretch.trim() === wanted) : -1
-  if (at < 0) return false
+  const at = wanted ? whole.get(wanted)?.pop() : undefined
+  if (at === undefined) return false
   stretches[at] = ""
   takeAll(letters, wanted)
   return true
@@ -238,20 +251,51 @@ function withoutMoved(word: Unit[], { stretches, letters }: Brought): Unit[] {
 const USED = "\u0000"
 
 /**
- * Whether the word was moved in among others: a stretch holds it and is made only of what the update takes out. Words
+ * Whether the word was moved in among others: a stretch that is made only of what the update takes out holds it, or, where
+ * something was typed into the middle of it since, one such ends with its start and another starts with the rest. Words
  * typed anew that happen to have its letters are not.
  */
-function movedAmong(word: Unit[], { stretches }: Brought, taken: () => Map<string, number>): boolean {
+function movedAmong(word: Unit[], { stretches }: Brought, fromTaken: (at: number) => boolean): boolean {
   const wanted = said(word).trim()
-  const at = stretches.findIndex((stretch) => {
-    if (!wanted || !stretch.includes(wanted)) return false
-    const out = taken()
-    return [...counted([stretch.replaceAll(USED, "")])].every(([char, count]) => (out.get(char) ?? 0) >= count)
-  })
-  if (at < 0) return false
-  stretches[at] = stretches[at].replace(wanted, USED)
-  return true
+  if (!wanted) return false
+  const find = (holds: (stretch: string) => boolean, but = -1): number =>
+    stretches.findIndex((stretch, at) => at !== but && holds(stretch) && fromTaken(at))
+  const within = find((stretch) => stretch.includes(wanted))
+  if (within >= 0) {
+    stretches[within] = stretches[within].replace(wanted, USED)
+    return true
+  }
+  for (let cut = 1; cut < wanted.length; cut++) {
+    const first = find((stretch) => stretch.endsWith(wanted.slice(0, cut)))
+    const second = first < 0 ? -1 : find((stretch) => stretch.startsWith(wanted.slice(cut)), first)
+    if (second < 0) continue
+    stretches[first] = stretches[first].slice(0, -cut) + USED
+    stretches[second] = USED + stretches[second].slice(wanted.length - cut)
+    return true
+  }
+  return false
 }
+
+/** Whether a stretch, by its place, is made only of what the update takes out. Each is gone through once. */
+function madeOf(stretches: string[], taken: () => Map<string, number>): (at: number) => boolean {
+  let out: Map<string, number> | undefined
+  const known = new Map<number, boolean>()
+  return (at) => {
+    let made = known.get(at)
+    if (made === undefined) {
+      out ??= taken()
+      made = [...counted([stretches[at].replaceAll(USED, "")])].every(([char, count]) => (out!.get(char) ?? 0) >= count)
+      known.set(at, made)
+    }
+    return made
+  }
+}
+
+/**
+ * How many letters offered times characters brought are still compared one with another. Past it, which only a very large update is,
+ * nothing is taken for moved but a word brought as it stood: more is then offered, and never less.
+ */
+const COMPARED = 20_000_000
 
 /**
  * Without what the update brings as well, once each: nothing ties those to these, and they may be the same. Beside what
@@ -262,18 +306,20 @@ function movedAmong(word: Unit[], { stretches }: Brought, taken: () => Map<strin
 function notBrought(given: Erasing, units: Unit[], last: Unit[], taken: () => Map<string, number>): Unit[] {
   if (!units.length) return units
   const stretches = broughtBy(given)
-  const brought: Brought = { stretches, letters: counted(stretches) }
-  let out: Map<string, number> | undefined
+  const brought = toUse(stretches)
+  const fromTaken = madeOf(stretches, taken)
   const lastOnes = new Set(last.map(({ id }) => unitKey(id)))
+  const words = wordsAmong(units)
+  const few = units.length * stretches.reduce((sum, { length }) => sum + length, 0) <= COMPARED
   // Whole words first: one may not use up the letters of another that was moved as it stood.
-  return wordsAmong(units)
+  return words
     .filter((word) => !movedWhole(word, brought))
-    .map((word) => ({ word, left: withoutMoved(word, brought) }))
+    .map((word) => ({ word, left: few ? withoutMoved(word, brought) : word }))
     .flatMap(({ word, left }) => {
       // A space is nothing to offer beside a word that was moved.
       if (left.length < word.length && !said(left).trim()) return []
       const gone = word.some(({ id }) => lastOnes.has(unitKey(id)))
-        ? movedAmong(left, brought, () => (out ??= taken()))
+        ? few && movedAmong(left, brought, fromTaken)
         : takeAll(brought.letters, said(left))
       return gone ? [] : left
     })

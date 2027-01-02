@@ -80,6 +80,23 @@ describe("what is offered of an erasure", () => {
     expect(offered({ told: [...typed(1, "wash"), ...typed(2, "was")], brought: ["was"] })).toBe("wash")
   })
 
+  it("finds a word moved with something typed into its middle, and not one typed anew from its letters", () => {
+    const [one, beside, other] = [typed(1, "de"), typed(2, "f"), typed(3, "de")]
+    const last = { named: [...one, ...beside], copies: [[one[0]!, other[0]!], [one[1]!, other[1]!]] }
+    expect(offered({ ...last, brought: ["d", "X", "ef"] })).toBe("")
+    expect(offered({ ...last, brought: ["ed"] })).toBe("de")
+    expect(offered({ ...last, brought: ["d", "X", "eQ"] })).toBe("de")
+  })
+
+  it("offers more and never less where there is too much to compare", () => {
+    const [one, beside, other] = [typed(1, "X"), typed(2, "a"), typed(3, "X")]
+    // Many words, each of which the long stretch accounts for.
+    const many = Array.from({ length: 300 }, (_, i) => typed(100 + i, "z")[0]!)
+    const moved = { named: [...one, ...beside], told: many, copies: [[one[0]!, other[0]!]] }
+    expect(offered({ ...moved, brought: ["aX", "z".repeat(1_000)] })).toBe("")
+    expect(offered({ ...moved, brought: ["aX", "z".repeat(100_000)] })).toBe("X")
+  })
+
   it("asks nothing of the records where nothing is taken out, as with an ordinary key", () => {
     const asked = vi.fn()
     expect(offered({ brought: ["x"], asked })).toBe("")
