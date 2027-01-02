@@ -204,3 +204,80 @@ describe("a terminal code in or around a secret's name", () => {
     }
   }, 60_000);
 });
+
+const BEL = "\u0007";
+/** Other sequences than colour codes and the erase-line one, which stand around a word in a terminal's output. */
+const SEQUENCES: [string, string][] = [
+  // What `tput sgr0` writes, for `xterm` and for `screen`.
+  [`${ESC}[1m`, `${ESC}(B${ESC}[m`],
+  [`${ESC}[1m`, `${ESC}[m\u000f`],
+  ["\\u001b[1m", "\\u001b(B\\u001b[m"],
+  ["\\e[1m", "\\e[m\\017"],
+  // Colours written with `:`.
+  [`${ESC}[38:5:196m`, `${ESC}[0m`],
+  ["\\033[38:5:196m", "\\033[0m"],
+  // A hyperlink, ended by BEL or by `ESC\`.
+  [`${ESC}]8;;https://h.test/a?b=1${BEL}`, `${ESC}]8;;${BEL}`],
+  [`${ESC}]8;;https://h.test${ESC}\\`, `${ESC}]8;;${ESC}\\`],
+  ["\\u001b]8;;https://h.test\\u0007", "\\u001b]8;;\\u0007"],
+  ["\\e]8;;https://h.test\\a", "\\e]8;;\\a"],
+  ["\\033]8;;https://h.test\\033\\\\", "\\033]8;;\\033\\\\"],
+  // Other ways to move the cursor, or to keep its place.
+  [`${ESC}7${ESC}[?25l`, `${ESC}[2 q${ESC}8`],
+];
+
+describe("another terminal sequence in or around a secret's name", () => {
+  it.each(SEQUENCES)("leaves the value hidden, with %j and %j", (on, off) => {
+    for (const text of named(on, off)) expectHidden(text);
+  }, 60_000);
+
+  it("keeps the lines after it, as they are or as a string writes them", () => {
+    for (const [on, off] of SEQUENCES) {
+      const text = `pass${on}word${off}: ${VALUE}\nkept line one\nkept line two`;
+      for (const encoded of encodings(text)) {
+        const out = redactText(encoded);
+        expect(out, encoded).not.toContain(VALUE);
+        expect(out, encoded).toContain("kept line one");
+        expect(out, encoded).toContain("kept line two");
+      }
+    }
+  }, 30_000);
+
+  it("changes nothing where no secret is named", () => {
+    for (const [on, off] of SEQUENCES) {
+      for (const text of [`the ${on}word${off} list: kept`, `pass${on}age${off}: kept`, `${on}keyboard${off}=kept`]) {
+        for (const encoded of encodings(text)) expect(redactText(encoded), encoded).toBe(encoded);
+      }
+    }
+  });
+
+  // A hyperlink that nothing ends takes none of what follows it.
+  it("reads on where a sequence is not ended", () => {
+    const text = `${ESC}]8;;https://h.test\npassword: ${VALUE}\nkept line`;
+    for (const encoded of encodings(text)) {
+      const out = redactText(encoded);
+      expect(out, encoded).not.toContain(VALUE);
+      expect(out, encoded).toContain("kept line");
+    }
+  });
+
+  it("is read once on a long line", () => {
+    const units = [
+      `pass${ESC}(Bword: a; `,
+      `${ESC}]8;;https://h.test `,
+      `\\u001b]8;;https:\\/\\/h.test `,
+      `\\u001b]\\/\\/\\/`,
+      `${ESC}]${BEL}`,
+      `${ESC}\\`,
+      "\\\\\\\\u001b",
+      `pwd=${ESC}(B\\n`,
+    ];
+    for (const unit of units) {
+      for (const text of [unit.repeat(Math.ceil(200_000 / unit.length)), `${unit}${"\\".repeat(200_000)}`]) {
+        const started = performance.now();
+        redactLargeText(text);
+        expect(performance.now() - started, unit).toBeLessThan(5_000);
+      }
+    }
+  }, 120_000);
+});

@@ -88,15 +88,16 @@ const COOKIE_LINE_END = /[\r\n]|(?<!\\)\\+[nr]/g;
  * string again once it is serialised, and a mark amid the line may take a name that they go by.
  */
 function partedCookieTails(value: string, next: RegExp, found: readonly Span[]): Span[] {
-  const codeless = withoutCodes(value, COLOUR_OR_ERASE_CODES, () => "");
-  if (codeless.codes.length === 0) return [];
+  const readings = [COLOUR_OR_ERASE_CODES, TERMINAL_CODES].map((pattern) => withoutCodes(value, pattern, () => ""));
+  const parted = readings.flatMap((codeless) => (codeless.codes.length === 0 ? [] : placesWithCodes(codeless, namedCookiesIn(codeless.view, next))));
+  if (parted.length === 0) return [];
   const known = [...found].sort((a, b) => a[0] - b[0]);
   const tails: Span[] = [];
   let i = 0;
   /** Where the furthest of `known` that starts by the place in hand ends. */
   let reach = 0;
   let end = 0;
-  for (const [a, b] of placesWithCodes(codeless, namedCookiesIn(codeless.view, next)).sort((x, y) => x[0] - y[0])) {
+  for (const [a, b] of parted.sort((x, y) => x[0] - y[0])) {
     if (a < end) continue;
     while (i < known.length && known[i][0] <= a) reach = Math.max(reach, known[i++][1]);
     if (b <= reach) continue;
@@ -3837,6 +3838,31 @@ function ownPartSpans(view: string, uncut: string, codes: readonly { at: number 
 /** A colour code, or the one that erases the rest of a line, which `grep --color` writes after each of its own. */
 const COLOUR_OR_ERASE_CODES = new RegExp(`(?:${COLOUR_CODE}|${ERASE_CODE})+`, "gi");
 
+/**
+ * What starts a terminal's sequence: the escape itself, or as a string writes it, from the first backslash of its run.
+ * A run right behind another escape starts one too: the backslash that ends a string sequence stands before it there.
+ */
+const ESCAPE_NAMED = String.raw`(?:u001b|x1b|033)`;
+const ESCAPE_LETTERS = String.raw`(?:u001b|x1b|033|e)`;
+const BEHIND_ESCAPE = String.raw`(?<=(?:\x1b|\\${ESCAPE_LETTERS})\\{1,16})`;
+const WRITTEN_ESCAPE = String.raw`(?:(?<!\\)|${BEHIND_ESCAPE})\\+`;
+const ANY_ESCAPE = String.raw`(?:\x1b|${WRITTEN_ESCAPE}${ESCAPE_LETTERS})`;
+/** A control sequence: colours in any form, as `38:5:196m`, erasing, moving the cursor. */
+const CONTROL_SEQUENCE = String.raw`${ANY_ESCAPE}\[[0-?]{0,64}(?:(?<=\d) |[!$])?[@a-z\x60~]`;
+/** A character set's choice, as `tput sgr0` writes it: `ESC(B`. */
+const CHARSET_SEQUENCE = String.raw`${ANY_ESCAPE}[()*+%#][0-9a-z<=>@]`;
+/** An escape and one character. Not behind a written `\e`, which a path can hold before any letter. */
+const SHORT_SEQUENCE = String.raw`(?:\x1b|${WRITTEN_ESCAPE}${ESCAPE_NAMED})[78=>cdehm]`;
+/** `ESC\`, which ends a string for the terminal. A string writes it with twice the backslashes of the escape. */
+const STRING_END = String.raw`\x1b\\|(?<!\\)(?:\\${ESCAPE_LETTERS}\\{2}|\\{2}${ESCAPE_LETTERS}\\{4}|\\{4}${ESCAPE_LETTERS}\\{8})`;
+/** A string for the terminal, as a hyperlink's address or a window's title: `ESC]`, what it holds, a BEL or `ESC\`. */
+const STRING_SEQUENCE = String.raw`${ANY_ESCAPE}\][^\x00-\x1f"\\]*(?:\\+(?:/|u00[2-7][0-9a-f])[^\x00-\x1f"\\]*)*(?:\x07|\\+(?:u0007|x07|007|a)|${STRING_END})`;
+/** The shift that `tput sgr0` writes after its colour code for some terminals, as `screen`. */
+const SHIFT = String.raw`(?:[\x0e\x0f]|${WRITTEN_ESCAPE}(?:u000[ef]|x0[ef]|01[67]))`;
+const TERMINAL_CODES = new RegExp(`(?:${STRING_SEQUENCE}|${CONTROL_SEQUENCE}|${CHARSET_SEQUENCE}|${SHORT_SEQUENCE}|${SHIFT})+`, "gi");
+/** A run of sequences that `COLOUR_OR_ERASE_CODES` takes all of. */
+const ONLY_COLOUR_OR_ERASE = new RegExp(`^(?:${COLOUR_CODE}|${ERASE_CODE})+$`, "i");
+
 /** A text with its colour codes left out: where it goes on after each, and how much has been dropped up to there. */
 interface Codeless {
   view: string;
@@ -4087,18 +4113,16 @@ function withinTheirLines(view: string, spans: readonly Span[]): Span[] {
 }
 
 /**
- * What is told apart in `text` read with its codes left out entirely, the erase-line ones too, as a code can part a
- * name: `pass`, a code, `word`. A reading besides the others, which only adds places to hide: the rules take an
- * erase-line code for a part of the value it stands in, and a code within a word for a space.
+ * What is told apart in `text` read with its codes left out entirely, as one can part a name: `pass`, a code, `word`.
+ * `differs` says of each whether it makes this a view that no other reading has.
  */
-function codelessSpans(text: string): Span[] {
-  // Without an erase code or a code within a word, this view is the one that `colouredSpans` reads.
-  let differs = false;
-  const codeless = withoutCodes(text, COLOUR_OR_ERASE_CODES, (code, at) => {
-    differs ||= /k/i.test(code) || isWithinWord(text, code, at);
+function spansWithout(text: string, pattern: RegExp, differs: (code: string, at: number) => boolean): Span[] {
+  let read = false;
+  const codeless = withoutCodes(text, pattern, (code, at) => {
+    read ||= differs(code, at);
     return "";
   });
-  if (!differs) return [];
+  if (!read) return [];
   const { view, codes } = codeless;
   const spans = cookieSpans(view);
   append(spans, cookieFieldSpans(view));
@@ -4106,6 +4130,19 @@ function codelessSpans(text: string): Span[] {
   append(spans, cookieItemSpans(view));
   append(spans, withinTheirLines(view, plainSpans(view, codes.map(({ at }) => at))));
   return placesWithCodes(codeless, spans);
+}
+
+/**
+ * The readings with codes left out, besides the others, which only add places to hide: the rules take an erase-line
+ * code, or any other of a terminal's sequences, for a part of the value it stands in, and a colour code within a word
+ * for a space. Colour and erase-line codes are left out first, by themselves: the wider pattern can take a character
+ * that a name needs, where what stands before it only looks like the start of a sequence.
+ */
+function codelessSpans(text: string): Span[] {
+  // Without an erase code or a code within a word, this view is the one that `colouredSpans` reads.
+  const spans = spansWithout(text, COLOUR_OR_ERASE_CODES, (code, at) => /k/i.test(code) || isWithinWord(text, code, at));
+  append(spans, spansWithout(text, TERMINAL_CODES, (code) => !ONLY_COLOUR_OR_ERASE.test(code)));
+  return spans;
 }
 
 /**
