@@ -245,6 +245,8 @@ async function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchA
     showsMemberEmployees: visibility.reader.kind === "person",
   });
   if (!outcome.ok) return badRequest(res, outcome.error);
+  // A person's note in the answer brings its title and words, which a browser keeps nothing of (FR-032).
+  if (outcome.value.results.some((one) => one.url.startsWith("/notes/people/"))) res.setHeader("Cache-Control", "no-store");
   // As the app routes (research R10): nobody unidentified reads an app. A search narrowed to one kind has no apps.
   const runtime = appRuntime();
   const asks = runtime && !params.value.scope && visibility.reader.kind !== "nobody";
