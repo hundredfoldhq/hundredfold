@@ -39,6 +39,7 @@ const db = await import("../../shared/db.js");
 const registry = await import("../../sessions/registry.js");
 const { SessionManager } = await import("../../sessions/manager.js");
 const restart = await import("../../sessions/restart-resume.js");
+const { recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
 const { recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
 const { runCronJob } = await import("../../cron/runner.js");
 const { handleApiRequest } = await import("../api.js");
@@ -140,6 +141,7 @@ async function restartGateway(how: "stop" | "kill"): Promise<void> {
   context = gateway();
   restart.recordSessionsRunningAtBoot(GATEWAY);
   registry.recoverStaleSessions();
+  recordCutOffCronFires();
   registry.recoverStaleQueueItems();
   restart.acknowledgeRestartRequesters(GATEWAY);
   resumePendingWebQueueItems(context);
