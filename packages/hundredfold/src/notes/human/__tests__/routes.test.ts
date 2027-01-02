@@ -133,7 +133,7 @@ describe("making and reading a note", () => {
   it("shows a note shared with somebody as theirs to read or edit, under its owner's name", async () => {
     const id = await make(w.op.cookie, { title: "Budget" })
     share(id, w.moSlot, "read")
-    expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "viewer", owner: { id: "@operator", name: "Operator" } })
+    expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "viewer", owner: { id: "@operator", name: "olive" } })
     const drawn = await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)
     expect(drawn.status).toBe(200)
     // Only whoever may edit is told of stopped agents, and only the owner of departments.

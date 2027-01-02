@@ -15,9 +15,10 @@ import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js"
 import { sessionScopeDepartment } from "../../sessions/session-scope.js";
 import { wireHeader, wireHeaderAliases } from "../../shared/wire-names.js";
 import { departmentScope, scopeDepartmentOfItem } from "../../work-items/department-scope.js";
-import { memberIdOf } from "../../work-items/member-identity.js";
+import { memberIdentity, memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { peopleBehindChat, peopleBehindTodo } from "./chat-people.js";
+import { nameOfWriter } from "./note-rows.js";
 
 /**
  * Who may reach a human note (specs/025-notes-canvas: FR-009, FR-030 to FR-036, plan.md P7). This module is the one judge:
@@ -650,7 +651,7 @@ function who(db: DatabaseType, asker: readonly string[], note: Note, nameOf: Nam
 export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string, unsigned: () => Unsigned): Audience | undefined {
   const note = noteOf(db, noteId);
   if (!note || note.deleted || note.purged) return undefined;
-  const nameOf: NameOf = (userId) => (userId === undefined ? undefined : getUserById(db, userId)?.displayName) ?? operatorName;
+  const nameOf: NameOf = (userId) => nameOfWriter(db, userId === undefined ? OPERATOR_ASSIGNEE : memberIdentity(userId), operatorName);
   return { ...who(db, asker, note, nameOf, unsigned), ...agentsOf(db, asker, note) };
 }
 

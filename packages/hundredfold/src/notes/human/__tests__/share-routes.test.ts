@@ -598,7 +598,7 @@ describe("a note's changes and versions", () => {
 
     const owners = await changesOf(w.op.cookie, id)
     // Made by the operator's account, then written as the slot, then by the agent.
-    expect(owners.map((change) => [change.by, change.agent])).toEqual([["olive", false], ["Operator", false], ["alice", true]])
+    expect(owners.map((change) => [change.by, change.agent])).toEqual([["olive", false], ["olive", false], ["alice", true]])
     expect(owners.map((change) => change.sessionId)).toEqual([undefined, undefined, chat])
     // Told by the account, not by the name: nobody else's is ever the reader's.
     expect(owners.map((change) => change.you)).toEqual([true, true, undefined])
@@ -608,7 +608,7 @@ describe("a note's changes and versions", () => {
     await write(id, types("by mo. "), { person: w.moSlot })
     expect((await changesOf(w.mo.cookie, id)).at(-1)!.you).toBe(true)
     expect((await changesOf(w.op.cookie, id)).at(-1)!.you).toBeUndefined()
-    expect(theirs.map((change) => change.by)).toEqual(["Operator", "alice"])
+    expect(theirs.map((change) => change.by)).toEqual(["olive", "alice"])
     expect(theirs.map((change) => "sessionId" in change)).toEqual([false, false])
     // With no account confirmed as the operator's, several owners stand for the operator, and what was done as the
     // operator is no one of theirs. The first account's own still is.
