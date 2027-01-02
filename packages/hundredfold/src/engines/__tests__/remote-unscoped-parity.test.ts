@@ -36,6 +36,8 @@ const {
   prepareRemoteSession, clearRemoteStagingCache,
 } = await import("../remote-stage.js");
 
+const { RELAY_REVISION } = await import("../../shared/host-assets.js");
+
 const sha256 = (text: string): string => crypto.createHash("sha256").update(text).digest("hex");
 
 /** Hashes computed on origin/main 5587f6cb and re-pinned once for the codename rename, which changed every name
@@ -48,7 +50,8 @@ const sha256 = (text: string): string => crypto.createHash("sha256").update(text
  *  re-pinned when the farm stopped linking copies of the session database. `prepareCommands` is taken with the folder of
  *  the node binary replaced, so it is the same wherever node is installed. `factsScript` and `sshSpawnArgv` were re-pinned
  *  when the launch line began to be handed whole to a POSIX shell, for a host whose login shell is not one: the facts probe
- *  looks for `bash`, and the command is that line quoted as one word. */
+ *  looks for `bash`, and the command is that line quoted as one word. `farmScript` is taken without the relay's
+ *  revision, which changes with the relay and is held to it by host-assets.test.ts. */
 const MAIN = {
   farmScript: "7c69b88a64efc3cacef282ed0ecebfa4d51ed8f31e16bc5ee385b18dac7ceb22",
   factsScript: "17ef52c0125368a87b1788754a304ebebba4fea4410e436b50506f9befb0b152",
@@ -104,7 +107,7 @@ let actual: Record<keyof typeof MAIN, string>;
 
 beforeAll(async () => {
   actual = {
-    farmScript: sha256(FARM_SCRIPT),
+    farmScript: sha256(FARM_SCRIPT.replace(` relay: ${RELAY_REVISION}`, "")),
     factsScript: sha256(FACTS_SCRIPT),
     killScript: sha256(REMOTE_KILL_SCRIPT),
     trustSeedCommand: sha256(buildTrustSeedCommand(FIXED_FACTS, "/srv/root/work", "/p")),
