@@ -193,6 +193,37 @@ describe("what a change is", () => {
     expect(edits(note).at(-1)!.removedOnly).toBeUndefined()
   })
 
+  it("does not say so of an edit that typed before it took out, or part of which could not be recorded", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("hello world"))
+    await pass(6 * MINUTE)
+    await say(note, page, type("more"))
+    await pass(250)
+    await say(note, page, erase(0, 2))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBeUndefined()
+    await pass(6 * MINUTE)
+    await say(note, page, erase(0, 2))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBe(true)
+    // What the second part did is not known.
+    brokenRecorder()
+    await say(note, page, erase(0, 2))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBeUndefined()
+  })
+
+  it("says it of no undo, even one that only takes out", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, (doc) => addParagraph(doc, "second", "another line"))
+    await pass(6 * MINUTE)
+    await undone(note, edits(note).at(-1)!.id)
+    await pass(250)
+    const undo = note.changes(yes, FROM_THE_START)!.find((change) => change.kind === "undo")
+    expect(undo).toBeDefined()
+    expect(undo!.removedOnly).toBeUndefined()
+  })
+
   it("says of an edit that all it did was take out, and of no other", async () => {
     const { id, note, page } = await fresh()
     const shape = () => new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,1,1]"]])
@@ -223,6 +254,22 @@ describe("what a change is", () => {
       [false, (doc) => doc.transact(() => {
         textOf(doc, "first").delete(0, 2)
         textOf(doc, "first").insert(0, "and typed")
+      })],
+      // Taking out beside something that puts in nothing new to read: a box ticked, words made bold, a block moved.
+      [false, (doc) => void addBlock(doc, "box", "affine:list", "note", { "prop:checked": false })],
+      [false, (doc) => doc.transact(() => {
+        textOf(doc, "first").delete(0, 1)
+        blocks(doc).get("box")!.set("prop:checked", true)
+      })],
+      [false, (doc) => doc.transact(() => {
+        textOf(doc, "first").delete(0, 1)
+        textOf(doc, "first").format(0, 3, { italic: true })
+      })],
+      [false, (doc) => doc.transact(() => {
+        textOf(doc, "first").delete(0, 1)
+        const under = children(doc, "note")
+        under.delete(under.toArray().indexOf("box"), 1)
+        under.insert(0, ["box"])
       })],
     ]
     for (const [, one] of edit) {
@@ -821,6 +868,15 @@ describe("looking at a version", () => {
     faults.dies = (message) => (message.kind === "load" && loads++ === 0 ? { how: "crash" } : undefined)
     await note.stateVector(PERSON)
     expect(await note.stateVector(PERSON)).toHaveProperty("stateVector")
+  })
+
+  it("counts the restart against whoever looked, who is turned away once their time is spent", async () => {
+    const { note, version } = await kept()
+    faults.dies = (message) => (message.kind === "draw" ? { how: "killed" } : undefined)
+    for (let i = 0; i <= GUARD.budgetMs / GUARD.restartMs; i++) {
+      expect(await look(note, version)).toMatchObject({ markdown: null, problem: "busy" })
+    }
+    expect(await look(note, version)).toMatchObject({ markdown: null, problem: "spent" })
   })
 
   it("says busy, and draws it the next time, where the helper was killed or ran out of patience", async () => {
