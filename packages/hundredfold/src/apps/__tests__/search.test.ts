@@ -104,17 +104,14 @@ describe("searching apps", () => {
 
   it("never ends the worker or counts against the app, however often its search is too slow", { timeout: 20_000 }, async () => {
     const failures: unknown[] = [];
-    // A cold start on a busy machine can outlast a short deadline, and a deadline that passes counts against the app, so
-    // the deadline here leaves room for the worker to load. The searches below are cut off by their budgets, not by it.
-    const CALL_MS = 3_000;
-    const h = harness({ callTimeoutMs: CALL_MS });
+    const h = harness({ callTimeoutMs: 500 });
     h.put("slow", { "app.ts": SLOW });
     await h.runtime.start();
     await h.call("slow", "seen");
     await untilAsked(h);
     for (let i = 0; i < 8; i++) failures.push(...(await searchApps(h.runtime, "x", 20)));
     // Longer than a call is allowed: a search has no deadline that ends the worker.
-    await new Promise((resolve) => setTimeout(resolve, CALL_MS + 200));
+    await new Promise((resolve) => setTimeout(resolve, 700));
     expect(failures).toEqual([]);
     expect(h.runtime.searchable()).toEqual([{ id: "slow", name: "Slow" }]);
     const seen = await h.call("slow", "seen");
