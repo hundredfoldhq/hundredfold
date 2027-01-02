@@ -1,10 +1,10 @@
 /** What one undo knows as it goes: where things are now, and what it has put back under new ids. */
 import * as Y from "yjs"
-import type { Attributes, ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
+import type { ChangeRecord, Copy, Left, Path, Snap, UnitId, ValueChange } from "./change-types.js"
 import type { Copied } from "./changes.js"
 import { doublesOf, type Doubles, type Stretch } from "./change-family.js"
 import {
-  addCopy, append, eachSpan, formatted, idsIn, spanIds, stretchOf, unitKey, type Sequence,
+  addCopy, append, eachSpan, idsIn, InForce, spanIds, stretchOf, unitKey, type Sequence,
 } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 import { tooLarge, UNDO_ITEMS } from "./change-cost.js"
@@ -380,7 +380,7 @@ type Wanted = Map<Y.Item, Set<number>>
  * has far more units than items. As little as can be is made for each item passed. Answers with how many it passed.
  */
 function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): number {
-  let attributes: Attributes = {}
+  const force = new InForce()
   let index = 0
   let left = wanted.size
   let passed = 0
@@ -388,13 +388,14 @@ function collect(seq: Sequence, wanted: Wanted, found: Map<string, Found>): numb
     passed++
     if (item.deleted) continue
     if (!item.countable) {
-      if (item.content instanceof Y.ContentFormat) attributes = formatted(attributes, item.content)
+      if (item.content instanceof Y.ContentFormat) force.apply(item.content)
       continue
     }
     const offsets = wanted.get(item)
     if (offsets) {
       const value = stretchOf(item)
       const { client, clock } = item.id
+      const { attributes } = force
       for (const at of offsets) {
         found.set(unitKey([client, clock + at]), { seq, index: index + at, value: value[at], attributes })
       }
