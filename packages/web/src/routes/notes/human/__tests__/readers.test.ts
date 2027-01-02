@@ -72,8 +72,8 @@ describe("the line under a note's title, row by row (screens.md, \"A human note\
 
   it("says that sign-in is off, where it is", () => {
     expect(line({ noAccount: "edit", signInOff: true }))
-      .toBe("You and the company’s agents can read and edit this. Sign-in is off, so anyone who reaches this app can open it too")
-    expect(everyReader({ ...OWN, noAccount: "edit", signInOff: true }, false)[1]).toEqual({ who: "Anyone who reaches this app", may: "Can read and edit" })
+      .toBe("You and the company’s agents can read and edit this. Sign-in is off, so anyone at the computer this runs on can open it too")
+    expect(everyReader({ ...OWN, noAccount: "edit", signInOff: true }, false)[1]).toEqual({ who: "Anyone at the computer this runs on", may: "Can read and edit" })
   })
 
   it("before that confirmation, to a reader who is none of the owners, names each once", () => {

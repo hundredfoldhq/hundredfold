@@ -16,7 +16,7 @@ export interface Audience {
   accounts?: string[]
   /** What a browser signed in to no account has of the note, where one gets in: told until that confirmation. */
   noAccount?: "edit" | "read"
-  /** With `noAccount`: sign-in is off, so such a browser is anyone's who reaches the app. */
+  /** With `noAccount`: sign-in is off, so such a browser is anyone's at the computer the gateway runs on. */
   signInOff?: true
   /** `theirs`: only agents working for one of the people who can open it, each with that person's right. */
   agents: "edit" | "read" | "theirs"
