@@ -48,13 +48,18 @@ export function executorStanding(todoId: string): { sessionId: string | null; st
   return { sessionId: sessionId ?? null, status: (sessionId ? getSession(sessionId)?.status : undefined) ?? null };
 }
 
+/** The answer to a retry whose Todo its caller may no longer read: nothing of the Todo or its session. */
+export function refuseUnreadableReplay(res: ServerResponse): void {
+  json(res, { error: "the Todo of this idempotencyKey's delegation is no longer one you can read, so this request started nothing" }, 409);
+}
+
 /**
  * Answers a retry that is to start nothing, and gives true. A Todo its caller may no longer read says nothing of itself;
  * one whose start is no longer owed is answered with what stands.
  */
 export function answeredSpentRetry(res: ServerResponse, prior: WorkItem, employee: string | null, readable: boolean): boolean {
   if (!readable) {
-    json(res, { error: "the Todo this idempotencyKey made is no longer one you can read, so nothing was started" }, 409);
+    refuseUnreadableReplay(res);
     return true;
   }
   if (startOwed(prior, employee)) return false;

@@ -163,4 +163,20 @@ describe("the same Todo started by another of the member's agents", () => {
     expect(reply.status, reply.text).toBe(201);
     expect([await statusOf(id), holder(id), sessionsFor(colleague)]).toEqual(["executing", colleague, 1]);
   });
+
+  it("says nothing of a Todo its person may no longer read when a keyed delegation is sent again", async () => {
+    const body = { task: "A keyed errand that moves away", employee: colleague, idempotencyKey: "held-moved" };
+    const first = await held("POST", "/api/delegations", body);
+    expect(first.status, first.text).toBe(201);
+    const { workItemId: id, sessionId } = first.body;
+    const readable = await held("POST", "/api/delegations", body);
+    expect([readable.status, readable.body.sessionId, readable.body.replayed], readable.text).toEqual([200, sessionId, true]);
+    h.db.prepare("UPDATE work_items SET department = ?, title = 'Renamed out of sight' WHERE id = ?").run(s.opBoard, id);
+    expect((await held("GET", `/api/work-items/${id}`, undefined)).status).toBe(404);
+    const before = [todos(), sessionsFor(colleague)];
+    const again = await held("POST", "/api/delegations", body);
+    expect(again.status, again.text).toBe(409);
+    for (const told of [id, sessionId, "Renamed out of sight"]) expect(again.text).not.toContain(told);
+    expect([todos(), sessionsFor(colleague)]).toEqual(before);
+  });
 });

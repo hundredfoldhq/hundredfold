@@ -360,6 +360,28 @@ describe("a keyed delegation sent again once its Todo left the caller's departme
     expect(JSON.stringify(again.body)).not.toContain(id);
     expect(executeSessions(id)).toHaveLength(0);
   });
+
+  it("says nothing of one that did start, whether it named the Todo or not", async () => {
+    const lead = registry.createSession({ engine: "claude", source: "web", sourceRef: "lead:started", connector: "web", employee: "lab-lead", prompt: "x" });
+    const db = (await import("../../shared/db.js")).initDb();
+    const named = workItems.createWorkItem({ title: "Named errand", source: "human", status: "backlog", assignee: "lab-lead", department: "lab" });
+    for (const body of [
+      { employee: "lab-dev", task: "Started errand that moves away", idempotencyKey: "started-moved" },
+      { employee: "lab-dev", task: BRIEF, workItemId: named.id, idempotencyKey: "named-moved" },
+    ]) {
+      const first = await call("/api/delegations", body, lead.id);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const { workItemId: id, sessionId } = first.body;
+      db.prepare("UPDATE work_items SET department = 'platform', title = 'Renamed elsewhere' WHERE id = ?").run(id);
+      // The key alone: a replay that names the Todo is refused by the gate, as any Todo outside the department is.
+      const again = await call("/api/delegations", { ...body, workItemId: undefined }, lead.id);
+
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect(JSON.stringify(again.body)).not.toContain("Renamed elsewhere");
+      expect(JSON.stringify(again.body)).not.toContain(sessionId);
+      expect(executeSessions(id).map((session) => session.id)).toEqual([sessionId]);
+    }
+  });
 });
 
 describe("a keyed delegation sent again once its delegate may no longer hold the Todo", () => {

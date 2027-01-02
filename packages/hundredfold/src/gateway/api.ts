@@ -451,7 +451,7 @@ import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
 import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
-import { answeredSpentRetry, keyedDelegationRef, keyedDelegationTodo } from "./delegation-retry.js";
+import { answeredSpentRetry, keyedDelegationRef, keyedDelegationTodo, refuseUnreadableReplay } from "./delegation-retry.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
@@ -4161,6 +4161,11 @@ export async function handleApiRequest(
       if (!notify.ok) return badRequest(res, notify.error);
       const notifyRefused = notify.notifyParent === false ? notifyParentRefusal(delegationCaller, parentSessionId) : undefined;
       if (notifyRefused) return json(res, { error: notifyRefused }, 403);
+      // A replay and an owed retry both answer from what was stored: whether the caller may still read its Todo is asked first.
+      const mayRead = (todoId: string): boolean => {
+        const scoped = resolveScopedCaller(delegationCaller);
+        return requestVisibility(req, context).canReadTodo(todoId) && (!scoped || todoInDepartment(todoId, scoped.department));
+      };
       // A completed first call is the durable idempotency receipt. Resolve it
       // before re-validating the remaining mutable request context: the caller-
       // chosen key owns the result, and an ordinary retry returns the original
@@ -4172,6 +4177,7 @@ export async function handleApiRequest(
           if (!replay.workItemId) {
             return json(res, { error: "delegation idempotency receipt exists without a linked Todo", sessionId: replay.id }, 409);
           }
+          if (!mayRead(replay.workItemId)) return refuseUnreadableReplay(res);
           // The stored state, never the replayed request's flag.
           const replayed = delegationReplayBody(replay, !spawned);
           return json(res, parentSessionId && activeDetachment(parentSessionId, replay.id) ? { ...replayed, notifyParent: false } : replayed);
@@ -4203,11 +4209,7 @@ export async function handleApiRequest(
       // A keyed delegation of a new Todo sent again after its start failed goes on with the Todo it made, and only while that
       // start is still owed. It is then judged as a delegation of that Todo is.
       const resumed = keyedDelegationTodo(callerRef, idempotencyDigest, body.workItemId);
-      if (resumed) {
-        const scoped = resolveScopedCaller(delegationCaller);
-        const readable = requestVisibility(req, context).canReadTodo(resumed.id) && (!scoped || todoInDepartment(resumed.id, scoped.department));
-        if (answeredSpentRetry(res, resumed, employeeName ?? null, readable)) return;
-      }
+      if (resumed && answeredSpentRetry(res, resumed, employeeName ?? null, mayRead(resumed.id))) return;
       const namedWorkItemId = typeof body.workItemId === "string" && body.workItemId.trim() ? body.workItemId.trim() : undefined;
       const requestedWorkItemId = resumed?.id ?? namedWorkItemId;
       const fallbackParam = parseFallbackModeParam(body.fallbackMode);

@@ -40,7 +40,7 @@ import { parseMentions } from "../../work-items/mentions.js";
 import { memberStartRefusal, ownEmployeeRefusal, startPuttingInProgress } from "../member-start.js";
 import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
-import { executorStanding, startOwed } from "../delegation-retry.js";
+import { executorStanding, refuseUnreadableReplay, startOwed } from "../delegation-retry.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { actorOfHeld, behindOf, starterOf, type HeldContext } from "./context.js";
 
@@ -617,6 +617,7 @@ function delegatedBefore(held: HeldContext, { workItemId, key }: DelegateRequest
 
 /** A delegation sent again with the key of one that was started is answered as the first was: the Todo it made and the session it started, and nothing more. */
 function answerReplay(held: HeldContext, prior: WorkItem): void {
+  if (!todoAccess(held.db, held.userId, prior)) return refuseUnreadableReplay(held.res);
   // The Todo was made by this delegation and started at once: the session it started is the first that worked it.
   const { sessionId, status } = executorStanding(prior.id);
   json(held.res, { workItemId: prior.id, sessionId, employee: prior.assignee, status, title: prior.title, replayed: true }, 200);
