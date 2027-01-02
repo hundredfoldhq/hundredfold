@@ -265,6 +265,48 @@ describe("a keyed delegation of a new Todo sent again once the Todo has moved", 
     expect(kept()).toEqual(before);
   });
 
+  const retitle = (id: string, title: string) => w.h.db.prepare("UPDATE work_items SET title = ? WHERE id = ?").run(title, id);
+  type Make = (agent: Caller, key: string) => Promise<Record<string, unknown>>;
+  const onTodo = async (agent: Caller, key: string) => ({ task: key, employee: "alice", workItemId: await todo("ops", key, agent) });
+  const STARTED: Array<{ how: string; make: Make }> = [
+    { how: "of a new Todo", make: async (_agent, key) => ({ task: key, employee: "alice", idempotencyKey: key }) },
+    { how: "of a named Todo", make: async (agent, key) => ({ ...await onTodo(agent, key), idempotencyKey: key }) },
+    {
+      how: "landed in a chat already on the Todo",
+      make: async (agent, key) => {
+        const body = await onTodo(agent, key);
+        await ok(agent, "POST", "/api/delegations", body);
+        return { ...body, idempotencyKey: key };
+      },
+    },
+  ];
+
+  it.each(STARTED)("says nothing of a started one its caller may no longer read: $how", async ({ how, make }) => {
+    const { caller } = await markedAgent("insider");
+    const body = await make(caller, `started then moved ${how}`);
+    const { workItemId: id, sessionId } = await ok(caller, "POST", "/api/delegations", body);
+    move(id, w.s.opBoard);
+    retitle(id, "Renamed out of sight");
+    expect((await caller.send("GET", `/api/work-items/${id}`)).status).toBe(404);
+    const before = kept();
+    // A replay that names the Todo is refused as any request naming it is. The key alone has to be judged too.
+    const { workItemId: named, ...keyAlone } = body;
+    if (named) expect((await caller.send("POST", "/api/delegations", body)).status).toBe(404);
+    const again = await caller.send("POST", "/api/delegations", keyAlone);
+    expect(again.status, again.text).toBe(409);
+    for (const told of [id, sessionId, "Renamed out of sight"]) expect(again.text).not.toContain(told);
+    expect(kept()).toEqual(before);
+  });
+
+  it("still answers a started one with what stands for a caller who may read the Todo", async () => {
+    const body = { task: "moved where its caller reads", employee: "alice", idempotencyKey: "still-read" };
+    const { workItemId: id, sessionId } = await ok(op(), "POST", "/api/delegations", body);
+    move(id, w.s.opBoard);
+    retitle(id, "Renamed in sight");
+    const again = await op().send("POST", "/api/delegations", body);
+    expect([again.status, again.body.sessionId, again.body.title, again.body.replayed], again.text).toEqual([200, sessionId, "Renamed in sight", true]);
+  });
+
   it("starts nothing for a bare engine once the Todo was given to a person", async () => {
     const send = () => op().send("POST", "/api/delegations", { task: "a person took it", engine: "claude", idempotencyKey: "taken-by-hand" });
     w.h.db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
