@@ -6,6 +6,7 @@ import { useAppDirectory } from "@/apps/directory"
 import type { AppRow } from "@/apps/types"
 import type { NoteApps } from "@/lib/notes-editor"
 import { NoteApp, type ShownApp } from "./note-app"
+import { useAppStarts, type AppStart } from "./starts"
 
 let shown = 0
 
@@ -27,12 +28,13 @@ function useIcons(rows: readonly AppRow[]) {
   return { drawn, iconOf: (id: string) => held.current.get(id)?.firstElementChild ?? null }
 }
 
-export function useNoteApps(): { apps: NoteApps; drawn: ReactNode } {
+export function useNoteApps(note: string, kept: readonly AppStart[] | undefined): { apps: NoteApps; drawn: ReactNode } {
   const [places, setPlaces] = useState<readonly (ShownApp & { key: number })[]>([])
   const rows = useAppDirectory().filter(canBePut)
   const icons = useIcons(rows)
   const now = useRef({ rows, iconOf: icons.iconOf })
   now.current = { rows, iconOf: icons.iconOf }
+  const starts = useAppStarts(note, kept)
   const apps = useMemo<NoteApps>(() => ({
     list: () => now.current.rows.map(({ id, name, hasPage }) => ({ name: name || id, place: { app: id, path: "/", part: hasPage ? "page" : "panel" }, icon: now.current.iconOf(id) })),
     show(element, view, actions) {
@@ -42,5 +44,5 @@ export function useNoteApps(): { apps: NoteApps; drawn: ReactNode } {
       return () => setPlaces((all) => all.filter((one) => one !== place))
     },
   }), [])
-  return { apps, drawn: <>{places.map(({ key, ...place }) => createPortal(<NoteApp {...place} />, place.element, String(key)))}{icons.drawn}</> }
+  return { apps, drawn: <>{places.map(({ key, ...place }) => createPortal(<NoteApp {...place} starts={starts} />, place.element, String(key)))}{icons.drawn}</> }
 }

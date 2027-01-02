@@ -69,7 +69,7 @@ import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
 import { addCopy, addSpan, append, spanIds, unitKey } from "./change-values.js"
-import { giveMarks, marksSeen } from "./forward-marks.js"
+import { giveMarks, marksSeen, type Given } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
 import { movedIn } from "./forward-moves.js"
 import { leftOfTwo, pairsIn, toOffer, unitAt, within, type Erasing } from "./forward-offers.js"
@@ -206,10 +206,28 @@ function say<T>(said: Said<T>, [client, clock]: UnitId, length: number, value: T
   else said.set(client, [{ clock, length, value }])
 }
 
+/** Where in `list`, which is in the order of the ids, the first range that starts past `clock` stands. */
+function past<T>(list: { clock: number; length: number; value: T }[], clock: number): number {
+  let low = 0
+  for (let high = list.length; low < high; ) {
+    const middle = (low + high) >> 1
+    if (list[middle].clock <= clock) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
 /** `left`: how many ids from `id` on the same range says it of. */
 function saidOf<T>(said: Said<T>, [client, clock]: UnitId): { value: T; offset: number; left: number } | undefined {
-  const range = said.get(client)?.find((one) => clock >= one.clock && clock < one.clock + one.length)
-  return range && { value: range.value, offset: clock - range.clock, left: range.clock + range.length - clock }
+  const list = said.get(client) ?? []
+  const range = list[past(list, clock) - 1]
+  if (!range || clock >= range.clock + range.length) return undefined
+  return { value: range.value, offset: clock - range.clock, left: range.clock + range.length - clock }
+}
+
+/** Puts each client's ranges in the order of their ids, which is how they are looked up: a long past has very many. */
+function inIdOrder(said: Said<unknown>): void {
+  for (const list of said.values()) list.sort((a, b) => a.clock - b.clock)
 }
 
 interface Authorship {
@@ -226,8 +244,11 @@ interface Authorship {
 const nothingRecorded = (): Authorship => ({ puts: new Map(), from: new Map(), forwarded: new IdRanges(), copies: 0, drawn: new Map() })
 
 /** How many ids from `id` on it is before `said` says something of one. */
-const unsaid = (said: Said<unknown>, [client, clock]: UnitId): number =>
-  (said.get(client) ?? []).reduce((least, one) => (one.clock > clock ? Math.min(least, one.clock - clock) : least), Infinity)
+const unsaid = (said: Said<unknown>, [client, clock]: UnitId): number => {
+  const list = said.get(client) ?? []
+  const next = list[past(list, clock)]
+  return next ? next.clock - clock : Infinity
+}
 
 /** The canvas elements one record added: entries of the surface's `prop:elements` map. */
 function drawnIn({ steps }: ChangeRecord): string[] {
@@ -250,6 +271,8 @@ function authorship(records: readonly Recorded[]): Authorship {
       found.copies++
     }
   }
+  inIdOrder(found.puts)
+  inIdOrder(found.from)
   return found
 }
 
@@ -492,7 +515,7 @@ function around(tr: Y.Transaction, text: Y.Text, id: UnitId | undefined, side: S
  * Puts one run beside the neighbour its spot names, and takes the originals out of the text they are in, if they can
  * still be seen. By neighbour, not by index: an index cannot say on which side of an erased character.
  */
-function writeRun(tr: Y.Transaction, planned: Planned, made: Made): void {
+function writeRun(tr: Y.Transaction, planned: Planned, made: Made, marked: Map<Y.Text, Given[]>): void {
   const { units, spot, stands } = planned
   const item = Y.getItem(tr.doc.store, Y.createID(planned.text[0], planned.text[1])) as Y.Item
   const text = (item.content as Y.ContentType).type as Y.Text
@@ -506,7 +529,10 @@ function writeRun(tr: Y.Transaction, planned: Planned, made: Made): void {
   if (text._searchMarker) text._searchMarker.length = 0
   stands.forEach((stand, i) => made.set(unitKey(stand), [tr.doc.clientID, clock + i]))
   for (const unit of units) takeOut(tr, unit.id)
-  if (planned.marks) giveMarks(text, copy, planned.marks)
+  if (!planned.marks) return
+  const given = marked.get(text) ?? []
+  marked.set(text, given)
+  given.push({ clock, length: copy.length, marks: planned.marks })
 }
 
 /**
@@ -684,29 +710,43 @@ const goneFrom = (places: Places, ids: UnitId[], goes: (id: UnitId) => boolean):
     // What an embed is compared by is nothing to offer anybody.
     .filter(({ char }) => char?.length === 1)
 
+/** Whether a run is a mark, which is nobody's words. */
+const isMark = ({ units }: Planned): boolean => !!units[0].format
+
+/** The run whose writer a group is written as: its first of words, if it has any. */
+const leading = (group: Planned[]): Planned => group.find((planned) => !isMark(planned)) ?? group[0]
+
 /**
  * One write for each stretch of one writer's runs that are alike in being the sender's own, in the order planned: a
- * later one may stand beside an earlier.
+ * later one may stand beside an earlier. A mark goes with the words beside it: nothing says who set it, and a write
+ * for each mark and each stretch between two copies the whole note over and over.
  */
 function byWriter(writes: Planned[]): Planned[][] {
-  const groups: Planned[][] = []
+  const groups: { runs: Planned[]; lead?: Planned }[] = []
   for (const planned of writes) {
     const group = groups.at(-1)
-    const [first] = group ?? []
-    if (first && first.own === planned.own && isDeepStrictEqual(first.by, planned.by)) group!.push(planned)
-    else groups.push([planned])
+    const lead = isMark(planned) ? undefined : planned
+    const joins = group && (!lead || !group.lead ||
+      (group.lead.own === lead.own && isDeepStrictEqual(group.lead.by, lead.by)))
+    if (joins) {
+      group.runs.push(planned)
+      group.lead ??= lead
+    } else groups.push({ runs: [planned], lead })
   }
-  return groups
+  return groups.map(({ runs }) => runs)
 }
 
 function forwardingWrite(group: Planned[], made: Made): (copy: Y.Doc) => Stated {
   return (copy) => {
     const copies: Copy[] = []
     copy.transact((tr) => {
+      // Marks go on once all the words are in.
+      const marked = new Map<Y.Text, Given[]>()
       for (const planned of group) {
-        writeRun(tr, planned, made)
+        writeRun(tr, planned, made, marked)
         planned.units.forEach((unit, i) => addCopy(copies, unit.id, made.get(unitKey(planned.stands[i]))!))
       }
+      for (const [text, given] of marked) giveMarks(text, tr.doc.clientID, given)
     })
     return { copies, replaced: [] }
   }
@@ -821,8 +861,8 @@ function spareMarks({ places, moved }: Plan, units: Map<string, Unit>): Set<stri
   return spare
 }
 
-function planAll(plan: Plan, units: Unit[]): void {
-  for (const run of runsIn(units)) {
+function planAll(plan: Plan, runs: Unit[][]): void {
+  for (const run of runs) {
     try {
       planRun(plan, run)
     } catch {
@@ -836,7 +876,7 @@ function planAll(plan: Plan, units: Unit[]): void {
 /** The words of a writer's runs, to be reported to their typists if the write of them does not get in. */
 function wordsOf(group: Planned[], authors: Authors): Unplaced[] {
   const into: Unplaced[] = []
-  report(into, authors, group.flatMap(({ units }) => units), null)
+  report(into, authors, group.filter((planned) => !isMark(planned)).flatMap(({ units }) => units), null)
   return into.filter(({ text }) => text).map(({ units: _units, ...said }) => said)
 }
 
@@ -865,6 +905,15 @@ function leavingIfRead(...given: Parameters<typeof leaving>): Leaving {
   }
 }
 
+/** `leftOfTwo`, or no pairs where a record cannot be read: that costs an offer later, and nothing of this update. */
+function pairsIfRead(...given: Parameters<typeof leftOfTwo>): Copy[] {
+  try {
+    return leftOfTwo(...given)
+  } catch {
+    return []
+  }
+}
+
 /**
  * What the action moved (`movedIn`), which from now on is known to be the same. Nothing where a record cannot be read or there
  * is more to look up than one update may: a moved word is then taken for a new one.
@@ -888,9 +937,63 @@ function putTogether(
   }
 }
 
+/**
+ * How much one update may bring that needs a place: characters, embeds and marks, the runs that what was typed makes,
+ * and the writes placing them takes. Past any of these, nothing is moved: the step would hold everybody up, or end the
+ * helper. What is limited is counted, so that the same update is answered alike on every machine.
+ */
+const LATE_UNITS = 100_000
+const LATE_RUNS = 30_000
+const LATE_WRITES = 100
+
+/**
+ * The plan for an update of which nothing is moved: late words stay where they are, and what the update erased is taken
+ * out of the copies all the same. What was found to be moved, or to be the same, still says what the note has.
+ */
+function unplanned(plan: Plan, { doc, oneAction }: Arrived, records: () => readonly Recorded[]): Plan {
+  // Planning leaves its marks on the places it was done with: these have none.
+  const places = new Places(doc, records)
+  places.writtenOnly = !oneAction
+  try {
+    places.link([...plan.moved, ...plan.same])
+  } catch {
+    // Records that cannot be read cost what they would say the note has, never the report.
+  }
+  return { ...plan, places, writes: [] }
+}
+
+/** What of the typed units is to be placed, in runs and in order: nothing where it is more than one step places. */
+function toPlace(places: Places, takenOut: Unit[], typed: Map<string, Unit>): Unit[][] | undefined {
+  if (takenOut.length + typed.size > LATE_UNITS) return undefined
+  const runs = runsIn(inOrder(places, typed))
+  return runs.length > LATE_RUNS ? undefined : runs
+}
+
+/** What is to be written and reported for what arrived. The limits are asked before anything is paired or planned. */
+function decide(
+  plan: Plan, arrived: Arrived, units: Map<string, Unit>, deletes: Deletes, records: () => readonly Recorded[],
+): Plan {
+  const { places } = plan
+  const { update, added, taken, watch, oneAction } = arrived
+  const takenOut = taken.late as Unit[]
+  let runs = toPlace(places, takenOut, units)
+  // An ordinary key takes nothing out and brings no block, and looks nothing up.
+  if (mayMove({ oneAction, added, deletes, taken })) {
+    // Past a limit too, or what was moved would pass for erased. Of what came late nothing is paired then.
+    plan.moved = putTogether(plan, runs ? units : new Map(), { update, added, deletes, taken, watch }, records)
+    // What was paired says more of where things stand, and so of their order.
+    if (runs && plan.moved.length) runs = runsIn(inOrder(places, units))
+  }
+  if (!runs) return unplanned(plan, arrived, records)
+  plan.spare = spareMarks(plan, units)
+  // What the update took out unseen is in the order it stood in.
+  planAll(plan, [...runsIn(takenOut), ...runs])
+  return byWriter(plan.writes).length > LATE_WRITES ? unplanned(plan, arrived, records) : plan
+}
+
 /** The step the live document runs after a page's update that changed something, or names something deleted. */
 export function forwardLate(arrived: Arrived): Aftermath | undefined {
-  const { doc, update, sent, added, taken, by, watch, oneAction, returning, records } = arrived
+  const { doc, update, sent, added, taken, by, oneAction, returning, records } = arrived
   const recorded = once(records)
   const places = new Places(doc, recorded)
   const deletes = deletesIn(update)
@@ -903,37 +1006,33 @@ export function forwardLate(arrived: Arrived): Aftermath | undefined {
     places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by, added), writes: [], unplaced: [], gone: [], moved: [], same: [],
     spare: new Set(),
   }
-  // An ordinary key takes nothing out and brings no block, and looks nothing up.
-  if (mayMove({ oneAction, added, deletes, taken })) plan.moved = putTogether(plan, units, { update, added, deletes, taken, watch }, recorded)
-  plan.spare = spareMarks(plan, units)
-  // What the update took out unseen is in the order it stood in.
-  planAll(plan, [...(taken.late as Unit[]), ...inOrder(places, units)])
-  const goes = leavingIfRead(plan, { deletes, added, sent, oneAction, returning, taken })
-  report(plan.unplaced, plan.authors, goes.offered, null)
-  accountFor(plan, [...(taken.late as Unit[]), ...units.values()], goes)
-  append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
+  const done = decide(plan, arrived, units, deletes, recorded)
+  const goes = leavingIfRead(done, { deletes, added, sent, oneAction, returning, taken })
+  report(done.unplaced, done.authors, goes.offered, null)
+  accountFor(done, [...(taken.late as Unit[]), ...units.values()], goes)
+  append(done.unplaced, stranded(doc, { added, taken }, done.authors))
   // Last, so that what it looks up leaves the rest its share.
-  const pairs = leftOfTwo(places, { deletes, added, sent, oneAction, returning, taken }, [...goes.again, ...goes.erased])
+  const pairs = pairsIfRead(done.places, { deletes, added, sent, oneAction, returning, taken }, [...goes.again, ...goes.erased])
 
   const made: Made = new Map()
-  const writes: Aftermath["writes"] = byWriter(plan.writes).map((group) => {
-    const [{ by, own }] = group
-    return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group, plan.authors), ...(own && { own }) }
+  const writes: Aftermath["writes"] = byWriter(done.writes).map((group) => {
+    const { by, own } = leading(group)
+    return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group, done.authors), ...(own && { own }) }
   })
   if (goes.again.length || goes.erased.length) {
     const onceWritten: Unplaced[] = []
-    report(onceWritten, plan.authors, goes.onceOut, null)
-    writes.push({ by, write: erasingWrite(places, goes, made, pairs), own: true, ...(onceWritten.length && { then: onceWritten }) })
+    report(onceWritten, done.authors, goes.onceOut, null)
+    writes.push({ by, write: erasingWrite(done.places, goes, made, pairs), own: true, ...(onceWritten.length && { then: onceWritten }) })
   }
-  if (![writes, plan.unplaced, plan.gone, plan.moved, plan.same, pairs].some((list) => list.length)) return undefined
+  if (![writes, done.unplaced, done.gone, done.moved, done.same, pairs].some((list) => list.length)) return undefined
   return {
     writes,
-    unplaced: plan.unplaced,
+    unplaced: done.unplaced,
     complete: (note) => ({
-      copies: carried(note, plan.writes, made, taken.unseen), gone: plan.gone, moved: plan.moved.length ? [plan.moved] : [], same: plan.same,
+      copies: carried(note, done.writes, made, taken.unseen), gone: done.gone, moved: done.moved.length ? [done.moved] : [], same: done.same,
       forwarded: forwardedIn(note, made),
       ...(pairs.length && { twins: [{ at: Date.now(), pairs: pairsIn(pairs, (id) => real(made, id)) }] }),
     }),
-    found: (watch) => foundIn(places, watch, made),
+    found: (watch) => foundIn(done.places, watch, made),
   }
 }
