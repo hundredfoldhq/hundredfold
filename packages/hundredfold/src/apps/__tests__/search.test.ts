@@ -52,6 +52,21 @@ async function warm(h: Harness): Promise<void> {
   await searchApps(h.runtime, "warm-up", 1_000);
 }
 
+/**
+ * A search's budget also covers reading the app's files before it is asked, and a busy machine can outlast a short
+ * budget there. So a search cut off that early proves nothing: ask with a budget below a call's deadline, which ends
+ * nothing, until one search has reached the app; only then test what the short budgets do.
+ */
+async function untilAsked(h: Harness): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    // A call that misses the deadline on a cold start is tolerated; five in a row still mark the app unstable.
+    const seen = await h.call("slow", "seen").catch(() => null);
+    if (seen?.started > 0) return;
+    if (attempt === 50) throw new Error("the slow app was never asked a search");
+    await searchApps(h.runtime, "x", 200);
+  }
+}
+
 const byApp = async (h: Harness, query: string, budgetMs?: number) => Object.fromEntries((await searchApps(h.runtime, query, budgetMs)).map((group) => [group.appId, group]));
 
 describe("searching apps", () => {
@@ -93,7 +108,8 @@ describe("searching apps", () => {
     const failures: unknown[] = [];
     const h = harness({ callTimeoutMs: 500 });
     h.put("slow", { "app.ts": SLOW });
-    await warm(h);
+    await h.runtime.start();
+    await untilAsked(h);
     for (let i = 0; i < 8; i++) failures.push(...(await searchApps(h.runtime, "x", 20)));
     // Longer than a call is allowed: a search has no deadline that ends the worker.
     await new Promise((resolve) => setTimeout(resolve, 700));

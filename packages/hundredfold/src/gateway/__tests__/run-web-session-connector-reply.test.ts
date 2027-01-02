@@ -15,8 +15,9 @@ function makeConnector(name: string) {
 /** Build the minimal slice of a Session the helper reads. */
 function makeSession(
   overrides: Partial<Pick<Session, "source" | "connector" | "replyContext">> & { id?: string } = {},
-): Pick<Session, "source" | "connector" | "replyContext"> & { id?: string } {
+): Pick<Session, "id" | "source" | "connector" | "replyContext"> {
   return {
+    id: "s",
     source: "slack",
     connector: "slack",
     replyContext: { channel: "C123", ts: "1700000000.0001" },

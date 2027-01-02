@@ -1,14 +1,14 @@
 /** The operator's routes: status, adopting a bank and reindexing (contracts/memory-api.md, "Operator"). */
 import { json } from "../gateway/route-helpers.js";
 import { memoryOn } from "../shared/memory-config.js";
-import { personStores } from "./access.js";
+import { isPrivateStore, personStores } from "./access.js";
 import { MAX_BATCH } from "./adopt.js";
-import { badRequest, notAllowed } from "./refusals.js";
+import { badRequest, forbidden, notAllowed } from "./refusals.js";
 import { serverKey } from "./reindex.js";
 import type { MemoryCall } from "./request.js";
 import { memoryStatus } from "./runtime.js";
 import { namedByPerson, optionalStore } from "./store-routes.js";
-import { namespaceOf } from "./stores.js";
+import { storesInUse } from "./stores.js";
 
 /** A whole batch of entries at their longest, every character escaped. */
 export const ADOPT_BODY_BYTES = MAX_BATCH * 32 * 1024 + 64 * 1024;
@@ -22,9 +22,9 @@ function operator(call: MemoryCall, only: string): string | undefined {
 }
 
 export function status(call: MemoryCall): void {
-  operator(call, "Memory status is for the operator.");
+  const userId = operator(call, "Memory status is for the operator.");
   const { config } = call.presenting;
-  const { state, error, pendingJobs, oldestPendingAt } = memoryStatus();
+  const { state, error, pendingJobs, oldestPendingAt } = memoryStatus(personStores(call.db, userId));
   json(call.res, {
     enabled: memoryOn(config),
     backend: { type: config.memory?.backend?.type ?? "mem0", state, error },
@@ -52,6 +52,8 @@ export function adopt(call: MemoryCall): void {
   if (name === undefined) throw badRequest("store is required");
   const namespace = namespaceIn(input);
   const store = namedByPerson(call, userId, name);
+  // A private store never takes a bank: its namespace and entry ids would be words somebody chose, and so guessable.
+  if (isPrivateStore(call.db, store)) throw forbidden("store_not_available", "That store is not available to you.", { unnamed: true });
   const server = serverKey(call.presenting.config.memory!.backend!.url!);
   json(call.res, call.service.adopt({ store, namespace, server, entries, dryRun: dryRun === true, by: call.access.by }));
 }
@@ -59,10 +61,16 @@ export function adopt(call: MemoryCall): void {
 export function reindex(call: MemoryCall): void {
   const userId = operator(call, "Reindexing memory is for the operator.");
   const name = optionalStore(call.input);
-  // Every store means every store in use that the operator may read: a closed one is left out without a word.
-  const stores = name === undefined
-    ? personStores(call.db, userId).filter((store) => namespaceOf(call.db, store) !== null)
-    : [namedByPerson(call, userId, name)];
-  const queued = stores.reduce((sum, store) => sum + call.service.reindex(store), 0);
-  json(call.res, { stores: stores.length, queued });
+  // Every store is every store in use, those the operator may not read included: a server that lost its data lost theirs
+  // too. The answer counts only what they may read, so that it says nothing of the rest.
+  const readable = new Set(personStores(call.db, userId));
+  const stores = name === undefined ? storesInUse(call.db) : [namedByPerson(call, userId, name)];
+  const counts = { stores: 0, queued: 0 };
+  for (const store of stores) {
+    const queued = call.service.reindex(store);
+    if (!readable.has(store)) continue;
+    counts.stores += 1;
+    counts.queued += queued;
+  }
+  json(call.res, counts);
 }

@@ -71,6 +71,11 @@ describe('app tabs (T501, plan D9)', () => {
     expect(tab('app:cron').hasAttribute('data-app-last')).toBe(false)
     expect(cellOf(tab('app:settings')).getAttribute('data-app-last')).toBe('true')
   })
+
+  it('draws no divider after an app tab that ends the strip', () => {
+    const { tab } = strip([{ id: 'a', title: 'Alpha', employee: 'op', pinned: true, closable: false }, { id: 'app:settings', kind: 'app', title: 'Settings' }], 'app:settings')
+    expect(cellOf(tab('app:settings')).hasAttribute('data-app-last')).toBe(false)
+  })
 })
 
 describe('Todo runs (T502)', () => {

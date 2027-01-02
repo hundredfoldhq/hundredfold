@@ -35,6 +35,7 @@ import { frontChat } from './front-chat'
 import { TODOS_TAB_TITLE, isNewChatTabId, parseNewChatTabId } from './layout/tab-kind'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
+import { openBesideAction } from './use-grid-picker-pane'
 import { usePaneSessionActions } from './use-pane-session-actions'
 import { useCopyFeedback, type CopyTarget } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
@@ -58,6 +59,7 @@ import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-
 import { desktopTabCommands } from './desktop-tab-shortcuts'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, usePageTodoBoardTabOpener, useTodoTabOpener, useBoardTabs } from './use-layout-tab-openers'
 import { useTodosTabPage } from './use-todos-tab-page'
+import { useLeavingChatRoute } from './use-leaving-chat-route'
 import { useChatTabs, type ChatTab } from '@/hooks/use-chat-tabs'
 import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
 import { runCommand, useRegisterCommands } from '@/lib/commands'
@@ -147,7 +149,8 @@ function ChatPage() {
     // A window left on the empty workspace stays there on a reload: the newest chat is not opened over it.
     || loadsEmptyWorkspace(location.search, typeof window === 'undefined' ? null : window.localStorage, typeof window === 'undefined' ? 0 : window.innerWidth))
   // A link to the Todos or calendar tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
-  if (!selectedId && (hasTodosOpenIntent(location.search) || hasCalendarOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
+  // Nor in front of a page's own address reached before the page had settled on a chat (Todos tapped while the list loads).
+  if (!selectedId && (!onChatRoute || hasTodosOpenIntent(location.search) || hasCalendarOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
   // Employee to preselect for a brand-new chat (contacting a session-less
   // employee from the sidebar, or via an ?employee= deep-link). Null = none.
   const [pendingEmployee, setPendingEmployee] = useState<string | null>(null)
@@ -578,6 +581,7 @@ function ChatPage() {
   }, [handleSelect, workingSet.split])
 
   // The list can be read before the page mounts, and then reports in the same flush as the tabs are restored, or before.
+  const leavingChatRoute = useLeavingChatRoute()
   const earlyListRef = useRef<{ id: string; source?: string }[] | null>(null)
   const handleSessionsLoaded = useCallback(
     (sessions: { id: string; source?: string }[]) => {
@@ -586,6 +590,8 @@ function ChatPage() {
       // that navigation is in flight and `selectedId` is still the stale null, but the pick is theirs and
       // the auto-select must not replace it (nor re-mark the tapped chat as one nobody asked for).
       if (typeof pendingNavRef.current === 'string') return
+      // The same for a tap that leaves for another address (the bottom bar's Todos): this pick's replace would cancel it.
+      if (leavingChatRoute()) return
       if (!selectedId && !newChatIntentRef.current && sessions.length > 0) {
         // Background auto-select: the chat the restored tabs have active, else the most-recent session. The tab is
         // asked here because a list read early reports ahead of the tab→URL reconciler, which stands down for a pick
@@ -597,7 +603,7 @@ function ChatPage() {
         if (chat) handleSelect(chat, { navigateMobile: false, replace: true })
       }
     },
-    [chatTabs.activeTab, chatTabs.hydrated, selectedId, handleSelect]
+    [chatTabs.activeTab, chatTabs.hydrated, leavingChatRoute, selectedId, handleSelect]
   )
   useEffect(() => {
     const early = earlyListRef.current
@@ -1080,7 +1086,7 @@ function ChatPage() {
       onShareDebugLog={shareDebugLog}
       onClearDebugLog={clearDebugLog}
       onDeleteSession={handleDeleteSession}
-      onOpenChatBeside={gridPicker.open}
+      onOpenChatBeside={openBesideAction(gridPicker, viewport.mobile, frontIsDoc)}
     />
   )
   // The conversation title — slim inline (desktop) / centered nav bar (mobile).

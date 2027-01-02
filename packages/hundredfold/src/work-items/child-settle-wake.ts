@@ -1,4 +1,5 @@
 import { inheritMarks } from "../calendar/privacy/marks.js";
+import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
 import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
@@ -170,6 +171,17 @@ function withoutDetachedRows(db: DatabaseType, parent: WorkItem, owner: string, 
   return live;
 }
 
+/**
+ * The rows whose child is still on the parent's board, or on an open one; the rest are closed and told to nobody
+ * (FR-073). A child can move to a private board between settling and the flush, and its title is read at the flush.
+ */
+function withoutHiddenRows(db: DatabaseType, parent: WorkItem, rows: ChildSettleRow[]): ChildSettleRow[] {
+  const held = boardsOfTodos(db, [parent.id]);
+  const hidden = rows.filter((row) => boardsOfTodos(db, [row.childId]).some((board) => !held.includes(board)));
+  markChildSettles(db, ids(hidden), "recorded");
+  return rows.filter((row) => !hidden.includes(row));
+}
+
 /** One parent's rows decided and marked, inside one transaction. */
 function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: string) => boolean): FlushAfterCommit {
   const rows = pendingChildSettles(parentId, db);
@@ -185,7 +197,7 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
   const told = rows.filter((row) => !own.includes(row));
   if (told.length === 0) return { kind: "none" };
   const target = parentOwnerSession(parent, owner);
-  const live = withoutDetachedRows(db, parent, owner, target, told);
+  const live = withoutHiddenRows(db, parent, withoutDetachedRows(db, parent, owner, target, told));
   if (live.length === 0) return target ? { kind: "release", target } : { kind: "none" };
   if (!target) return withoutOwnerSession(db, parent, live);
   const deduped = live.filter((row) => reportsToTarget(row, target));

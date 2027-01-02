@@ -145,8 +145,8 @@ No violations; Complexity Tracking is empty.
   and `/more` stays the phone's More sheet.
 - **D8 Layout v2.** Same key, `version: 2`, plus `tabState` keyed by tab id; every v1 field keeps
   its meaning. v1 payloads are upgraded (`tabState: {}`); unknown kinds (D5) are dropped; app tabs
-  are ordered first in a group.
-- **D9 App tabs.** Singletons, closeable, not pinnable, first in their strip, drawn as an icon with
+  are ordered ahead of a group's other unpinned tabs.
+- **D9 App tabs.** Singletons, closeable, not pinnable, first in their strip after the pinned tabs, drawn as an icon with
   the name shown when active or hovered. A new one opens in the focused pane.
 - **D10 Section state.** The rail selects a section: Chats or Consoles, the two items with a sidebar
   of their own. The section decides which sidebar shows (chat list or consoles list) and which of the

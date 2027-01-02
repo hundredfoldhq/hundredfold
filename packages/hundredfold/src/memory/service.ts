@@ -37,6 +37,8 @@ export interface WriteInput {
   by: Actor;
   /** The rule that chose the store, for Activity. */
   rule?: string;
+  /** A write into a private store by a session that may not read it, or does not carry its mark (FR-014). */
+  deposit?: boolean;
 }
 
 /** A change to one entry, by id. */
@@ -138,10 +140,11 @@ function write(context: Context, input: WriteInput): MemoryEntry {
   db.prepare(
     `INSERT INTO memory_entries (id, store, text, kind, writer_kind, writer, session_id, todo_id, deposited, created_at,
        updated_at, version, strength_base, strength_at, recall_count, index_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, 1, ?, 0, 'pending')`,
-  ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null, at, at, at);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 0, 'pending')`,
+  ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null,
+    input.deposit ? 1 : 0, at, at, at);
   queuePut(db, id, now);
-  log(context, { action: "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
+  log(context, { action: input.deposit ? "deposit" : "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
   context.changed.push(["created", id, input.store]);
   return read(context, input.stores, id);
 }

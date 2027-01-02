@@ -331,8 +331,8 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       // takes none, and the gateway reads null on one as absent.
       const sprint = optionalSprintRef(args);
       if (sprint !== undefined) body.sprint = sprint;
-      // Repeating the same key returns the Todo the first call made,
-      // so a retried cron or connector fire cannot mint a duplicate.
+      // Repeating the same key makes no second Todo, so a retried cron or connector fire cannot mint a
+      // duplicate. It returns the first call's Todo to a caller who may still read it.
       const idempotencyKey = optionalString(args, "idempotencyKey");
       if (idempotencyKey !== undefined) body.idempotencyKey = idempotencyKey;
       const { status, body: resp } = await gatewayRequest(ctx, "POST", "/api/work-items", body);

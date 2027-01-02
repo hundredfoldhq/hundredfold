@@ -27,7 +27,7 @@ describe("writing", () => {
       id: expect.stringMatching(/^mem_[0-9a-f]{12}$/), store: support, kind: "fact", version: 1, strength: 1, recallCount: 0,
       writer: { kind: "employee", id: "support-agent" }, sessionId: "session-1", todoId: null, indexed: false, pinned: false,
     });
-    expect(h.namespace(support)).toMatch(/^hundredfold:[0-9a-f]{8}:board:support$/);
+    expect(h.namespace(support)).toMatch(/^hundredfold:[0-9a-f]{32}:board:support$/);
     expect(h.jobs()).toMatchObject([{ entry_id: entry.id, op: "put", ref: null, namespace: null }]);
     expect(h.activity(entry.id)).toMatchObject([{ action: "write", store: support, rule: "todo", actor: "support-agent", session_id: "session-1" }]);
   });

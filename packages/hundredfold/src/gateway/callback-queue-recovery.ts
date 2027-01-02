@@ -117,11 +117,11 @@ function tooLateToRun(item: QueueItem, session: Session, isCallback: boolean, re
   return Date.now() - Date.parse(item.createdAt) > LATE_REPLAY_LIMIT_MS ? "it waited more than a day" : null;
 }
 
-/** A reset ends the running turn and drops what waits in the live queue. In a scheduled job's or a connector's chat
- *  their rows are closed with them, so that no later restart runs them: the running one too, which a gateway killed
- *  before the ended run returns would put back to waiting. The messages stay in the transcript. */
+/** A reset ends the running turn and drops what waits in the live queue. Their rows are closed with them, so that
+ *  nothing runs them later: not a restart, which would put the running one back to waiting if the gateway was killed
+ *  before the ended run returned, and not the next message, which lets the lane run again. An accepted callback's row
+ *  is closed like any other. The messages stay in the transcript. */
 export function closeQueueRowsOnReset(session: Session): void {
-  if (isWebOrApp(session)) return;
   for (const itemId of listPendingQueueItemIdsForSession(session.id)) cancelQueueItem(itemId);
   markRunningQueueItemsCompletedForSession(session.id);
 }

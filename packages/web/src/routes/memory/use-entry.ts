@@ -1,8 +1,8 @@
 /* One entry with its history and what the viewer may do to it. */
 import { useQuery } from "@tanstack/react-query"
 import { memoryApi } from "@/lib/memory-api"
-import { refused } from "@/lib/memory-refresh"
-import { owedRead, settleFailedEdit } from "./edit-draft"
+import { recorded, refused } from "@/lib/memory-refresh"
+import { owedRead, placeEdit, settleFailedEdit } from "./edit-draft"
 import { entryKey } from "./entry-actions"
 import { FRESH, useStanding } from "./use-memory"
 
@@ -12,6 +12,7 @@ async function readEntry(viewer: string, id: string) {
   const owed = owedRead(viewer, id)
   const detail = await memoryApi.entry(id)
   if (owed && owedRead(viewer, id) === owed) settleFailedEdit(viewer, id, detail.entry)
+  placeEdit(viewer, id, detail.entry)
   return detail
 }
 
@@ -29,6 +30,8 @@ export function useEntry(viewer: string, id: string, leaving: boolean) {
   return {
     data: gone ? undefined : read.data,
     gone,
+    /** The gateway said so by a rule of memory's: a plain 404 is also what memory that is off answers. */
+    ruledOut: gone && recorded(error),
     failed: !gone && !read.data && error !== null,
     retrying: read.isFetching,
     retry: () => void read.refetch(),

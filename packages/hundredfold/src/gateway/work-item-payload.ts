@@ -83,8 +83,8 @@ export function writtenWorkItem(item: WorkItem) {
 }
 
 /**
- * What a create sent again answers with. No gate has looked at the Todo, which may since have gone where its sender may
- * not read, so its project is named only to one who may read it now.
+ * What a create sent again answers with, to a sender the route has found may read the Todo. Being given one Todo is not
+ * being told its board's projects, so the project is named only to one who may be told it.
  */
 export function replayedWorkItem(item: WorkItem, tell: MayTell) {
   const written = writtenWorkItem(item);

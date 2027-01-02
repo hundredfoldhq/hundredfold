@@ -141,19 +141,47 @@ describe("the Memory section", () => {
   it("is one line, and so is the notice, for a session that has none because it works on a dedicated department's Todo", async () => {
     const { memoryNotice, memorySection } = await import("../instructions.js");
     const scope = {
-      writeStore: null, rule: "unavailable", noMemory: "dedicated", because: "", recall: [], mayName: [], todoId: null, refusalStore: null,
+      writeStore: null, rule: "unavailable", noMemory: "dedicated", because: "", recall: [], mayName: [], privates: [], marked: false,
+      writeHidden: false, todoId: null, refusalStore: null,
     } as const;
     const why = "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.";
-    const none = { ...scope, recall: [], mayName: [] };
+    const none = { scope: { ...scope, recall: [], mayName: [], privates: [], received: [] }, name: (store: string) => store };
     expect(memorySection(none, true)).toBe(`## Memory\n${why}`);
-    expect(memoryNotice(none, { attached: true })).toBe(`[Memory changed] ${why}`);
+    expect(memoryNotice(none, { introduce: { attached: true } })).toBe(`[Memory changed] ${why}`);
   });
 
-  it("is one line for a session that has no memory because of a private board", async () => {
-    const { session } = await w.working("support-agent", "vault");
+  it("names no private store to a chat that is no member, and gives the same words whichever it is", async () => {
+    const { memoryNotice, memorySection, toldMemory } = await import("../instructions.js");
+    const told = (department: string) => {
+      const session = w.session("support-agent");
+      privacy.markSession(w.h.db, session.id, department);
+      const rules = toldMemory(w.h.context.getConfig(), session.id)!;
+      return [memorySection(rules, true), memoryNotice(rules, { newlyMarked: true }), section(build(session.id))];
+    };
     privacy.makePrivate(w.h.db, "vault");
+    privacy.makePrivate(w.h.db, "platform");
     try {
-      expect(section(build(session.id))).toBe("## Memory\nMemory is not available to this session yet, because it works with a private board.");
+      const vault = told("vault");
+      expect(told("platform")).toEqual(vault);
+      expect(vault[0]).toContain("- Your writes go to a private store you cannot read; you are told only that they were stored.\n- You recall from Support and Company. No other store is available to you.\n- This session can save memory nowhere else.");
+      expect(vault.join(" ")).not.toMatch(/vault|platform/i);
+    } finally {
+      privacy.clearPrivacy(w.h.db);
+    }
+  });
+
+  it("says a chat marked with two boards, neither of which may take the other's, has nowhere to write", async () => {
+    const { memoryNotice, toldMemory } = await import("../instructions.js");
+    const session = w.session("support-agent");
+    // Each department's agent is on its own board and not on the other's.
+    privacy.makePrivate(w.h.db, "vault");
+    privacy.makePrivate(w.h.db, "platform");
+    privacy.markSession(w.h.db, session.id, "vault");
+    privacy.markSession(w.h.db, session.id, "platform");
+    try {
+      const nowhere = "This session carries private content, so it has nowhere to write.";
+      expect(section(build(session.id))).toContain(`- ${nowhere}\n- You recall from`);
+      expect(memoryNotice(toldMemory(w.h.context.getConfig(), session.id)!, { newlyMarked: true })).toBe(`[Memory changed] ${nowhere} You recall from Support and Company.`);
     } finally {
       privacy.clearPrivacy(w.h.db);
     }
@@ -186,11 +214,11 @@ describe("the notice that introduces memory to a conversation", () => {
   it("gives a session with the tools the HTTP way too, on one line, for a process started without the memory tool", async () => {
     const instructions = await import("../instructions.js");
     const { session } = await w.working("support-agent", "platform");
-    const scope = instructions.toldScope(w.h.context.getConfig(), session.id)!;
+    const scope = instructions.toldMemory(w.h.context.getConfig(), session.id)!;
     const changed = instructions.memoryNotice(scope);
     expect(changed).not.toContain("gateway");
-    expect(instructions.memoryNotice(scope, { attached: true }))
+    expect(instructions.memoryNotice(scope, { introduce: { attached: true } }))
       .toBe(`${changed} Long-term memory is kept by the gateway; use the \`memory\` tool or, if your tools don't include it, ${HTTP}`);
-    expect(instructions.memoryNotice(scope, { attached: false })).toBe(`${changed} Long-term memory is kept by the gateway: ${HTTP}`);
+    expect(instructions.memoryNotice(scope, { introduce: { attached: false } })).toBe(`${changed} Long-term memory is kept by the gateway: ${HTTP}`);
   });
 });

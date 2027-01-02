@@ -69,12 +69,12 @@ describe("a scoped session", () => {
       .toEqual([["Ship", null]]);
   });
 
-  it("is told no other department's project by a create it sends again", async () => {
+  it("is told nothing of a Todo moved to another department by a create it sends again", async () => {
     const send = () => dev("POST", "/api/work-items", { title: "handover", department: "side-project", idempotencyKey: "handover-1" });
     const id = (await send()).body.workItem.id as string;
     expect((await call("POST", `/api/work-items/${id}/department`, { department: "engineering:secret-rewrite" })).status).toBe(200);
     const again = await send();
-    expect([again.status, again.body.replayed, again.body.workItem.project]).toEqual([200, true, null]);
+    expect([again.status, JSON.stringify(again.body).includes("secret-rewrite")], JSON.stringify(again.body)).toEqual([409, false]);
   });
 });
 
