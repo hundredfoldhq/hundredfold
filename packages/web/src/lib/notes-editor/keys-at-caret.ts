@@ -2,6 +2,7 @@
  * A key acts where the caret is. Only inside this note's words: not while composing, on the canvas only in words being
  * written, and never for a field or an app that stands in the note.
  */
+import { IS_MAC } from '@blocksuite/affine/global/env'
 import { DocModeProvider } from '@blocksuite/affine/shared/services'
 import { LifeCycleWatcher, TextSelection, type BlockStdScope } from '@blocksuite/affine/std'
 import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
@@ -10,6 +11,10 @@ import { INLINE_ROOT_ATTR, type InlineRootElement } from '@blocksuite/affine/std
 /** The keys that move the caret, and those that are pressed only to change another. */
 const MOVES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'])
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta'])
+/** A Mac moves the caret with Control and these too. */
+const MAC_MOVES = new Set(['a', 'b', 'e', 'f', 'n', 'p'])
+
+const movesCaret = ({ key, ctrlKey }: KeyboardEvent): boolean => MOVES.has(key) || (IS_MAC && ctrlKey && MAC_MOVES.has(key.toLowerCase()))
 
 const source = (event: Event) => event.composedPath()[0]
 
@@ -36,13 +41,24 @@ function caretFor(std: BlockStdScope, event: Event): Range | undefined {
   return lines.some((line) => line && (at.contains(line) || line.contains(at))) ? range : undefined
 }
 
+/** Has the editor read the browser's selection itself: it keeps which way one was made, and what is highlighted. */
+const read = (): boolean => document.dispatchEvent(new Event('selectionchange'))
+
+function backwards(range: Range): boolean {
+  const selected = document.getSelection()!
+  return !range.collapsed && selected.focusNode === range.startContainer && selected.focusOffset === range.startOffset
+}
+
 /** Within one line, which says for itself where its caret is. */
 function followInLine(line: InlineRootElement, range: Range): void {
   const editor = line.inlineEditor
   const caret = editor?.toInlineRange(range)
   if (!caret) return
   const known = editor!.getInlineRange()
-  if (caret.index !== known?.index || caret.length !== known.length) editor!.setInlineRange(caret)
+  if (caret.index === known?.index && caret.length === known.length) return
+  // Setting a selection would make it run forwards.
+  if (backwards(range)) read()
+  else editor!.setInlineRange(caret)
 }
 
 /** Puts the editor's selection where the browser's is, if it is not there. */
@@ -51,13 +67,10 @@ function follow(std: BlockStdScope, range: Range): void {
   if (line && line === lineOf(range.endContainer)) return followInLine(line, range)
   const across = std.range.rangeToTextSelection(range)
   const known = std.selection.find(TextSelection)
-  if (across) {
-    if (!known?.equals(across)) std.selection.setGroup('note', [across])
-    return
-  }
-  // The browser's is in no place the editor can name, and it must not go on with another. It reads this one itself, and
-  // so leaves what is highlighted as it is.
-  if (known) document.dispatchEvent(new Event('selectionchange'))
+  if (across ? known?.equals(across) : !known) return
+  // Where the browser's is in no place the editor can name, it must not go on with another.
+  if (!across || backwards(range)) read()
+  else std.selection.setGroup('note', [across])
 }
 
 /** Brings the editor's selection to the caret the event is for, if there is one. */
@@ -68,9 +81,9 @@ function act(std: BlockStdScope, event: Event): boolean {
 }
 
 /**
- * A press that began in the words is answered as it is let go, or where that is outside them, ahead of the next key. A
- * key that moves the caret is the browser's to answer, and what comes after it, or after words composed, starts from
- * where that left the caret.
+ * A press that began in the words is answered as it is let go, and looked at again ahead of the next key, since letting
+ * go is not always the last a press has to say. A key that moves the caret leaves it to the key after, as words composed
+ * do.
  */
 export class KeysAtCaret extends LifeCycleWatcher {
   static override readonly key = 'note-keys-at-caret'
@@ -83,19 +96,19 @@ export class KeysAtCaret extends LifeCycleWatcher {
   private pressing = false
   private stop: (() => void) | undefined
 
-  private readonly answer = (event: Event) => {
-    if (act(this.std, event)) this.moved = this.composed = false
+  private readonly released = (event: Event) => {
+    act(this.std, event)
   }
 
   private readonly due = (event: Event) => {
-    if (this.moved || this.composed) this.answer(event)
+    if ((this.moved || this.composed) && act(this.std, event)) this.moved = this.composed = false
   }
 
   private readonly pressedKey = (event: Event) => {
     const { isComposing, keyCode, key } = event as KeyboardEvent
     if (isComposing || keyCode === 229 || MODIFIERS.has(key)) return
-    // Setting a selection would turn round one that such a key is widening.
-    if (!MOVES.has(key)) this.due(event)
+    // A key that moves the caret goes on from where the last one left it, and needs nothing set.
+    if (!movesCaret(event as KeyboardEvent)) this.due(event)
     else if (caretFor(this.std, event)) this.moved = true
   }
 
@@ -131,10 +144,10 @@ export class KeysAtCaret extends LifeCycleWatcher {
     // All of it is heard ahead of everything else, but for the answer to a press, which comes after.
     const ahead = { keydown: this.pressedKey, beforeinput: this.input, compositionend: this.composedWords, mousedown: this.pressed, mouseup: this.letGo }
     for (const [type, heard] of Object.entries(ahead)) window.addEventListener(type, heard, { capture: true })
-    window.addEventListener('mouseup', this.answer)
+    window.addEventListener('mouseup', this.released)
     this.stop = () => {
       for (const [type, heard] of Object.entries(ahead)) window.removeEventListener(type, heard, { capture: true })
-      window.removeEventListener('mouseup', this.answer)
+      window.removeEventListener('mouseup', this.released)
       selected.unsubscribe()
     }
   }

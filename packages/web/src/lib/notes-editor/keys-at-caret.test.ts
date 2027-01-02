@@ -91,6 +91,22 @@ describe('a key acts where the caret is', () => {
     expect(read).toHaveBeenCalled()
   })
 
+  it('leaves a selection made backwards for the editor to read, which keeps which way it runs', () => {
+    document.getSelection()!.setBaseAndExtent(line.firstChild!, 7, line.firstChild!, 4)
+    release()
+    expect(read).toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('looks again at the next key after a press is let go', () => {
+    caretAt(2)
+    press()
+    release()
+    caretAt(9)
+    key('Enter')
+    expect(held).toEqual({ index: 9, length: 0 })
+  })
+
   it('after a key that moved the caret, and after words composed', () => {
     caretAt(7)
     key('ArrowLeft')
