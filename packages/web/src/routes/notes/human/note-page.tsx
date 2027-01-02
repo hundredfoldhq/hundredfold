@@ -23,6 +23,7 @@ import { useAppDrop } from "./apps/use-app-drop"
 import { useNoteApps } from "./apps/use-note-apps"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
+import { COVERS_UNDER, NoteHistory, useHistoryShown, type HistoryShown } from "./history"
 import { useAskedWords } from "./use-asked-words"
 import { NoteMessages, savingLine } from "./messages"
 import { CanvasRow } from "./canvas-row"
@@ -185,11 +186,12 @@ interface BarProps {
   status: string
   canvas: boolean
   onCanvas(): void
+  onHistory(): void
   /** Said here on the canvas, where the page's own is not drawn. */
   title: string
 }
 
-function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) {
+function Bar({ data, link, editor, status, canvas, onCanvas, onHistory, title }: BarProps) {
   return (
     // Above the fade the phone's shell lays over the top of a pane.
     <div className="relative z-10 flex min-h-11 items-center gap-2 px-3">
@@ -205,7 +207,7 @@ function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) 
       <Button variant="ghost" size="icon-lg" aria-label={canvas ? "Show as page" : "Show as canvas"} aria-pressed={canvas} className="shrink-0 text-[var(--text-tertiary)]" onClick={onCanvas}>
         {canvas ? <FileText size={18} aria-hidden /> : <Shapes size={18} aria-hidden />}
       </Button>
-      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} />}
+      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} onHistory={onHistory} />}
     </div>
   )
 }
@@ -235,7 +237,7 @@ function useEditor(session: NoteSession, view: SessionView) {
   // Drawn now, and not merely standing: what may be typed into.
   const ready = editor && standing === editor && !closed ? editor : null
   return {
-    editor, setEditor, setDrawnDoc, setStanding, failed, setFailed, drawn, live, closed, ready,
+    editor, standing, setEditor, setDrawnDoc, setStanding, failed, setFailed, drawn, live, closed, ready,
     /** The one to write with, where something may be written. */
     write: drawn && !readOnlyIn(view) ? editor : null,
   }
@@ -358,10 +360,19 @@ function Around({ field, header, footer, drawn, doc, onCanvas }: AroundProps) {
 }
 
 /** What agents changed, marked once the editor has drawn the note. */
-function Agents({ session, view, data, state, canvas }: BodyProps) {
+function Agents({ session, view, data, state, canvas, quiet }: BodyProps & { quiet: boolean }) {
   const stopped = (data?.stopped ?? []).map((one) => one.employee)
-  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} onCanvas={canvas} canvas={canvas ? state.editor?.canvas : undefined} />
+  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} quiet={quiet} onCanvas={canvas} canvas={shownCanvas(state, canvas)} />
 }
+
+/**
+ * What an open row of the history goes by. The canvas's controls work as soon as its editor stands. A page's editor puts
+ * the reader back where they were once it has drawn, so nothing is gone to before that.
+ */
+const marksBy = (state: BodyProps["state"], canvas: boolean) => (canvas || state.standing === state.editor ? state.editor : undefined)
+
+/** The canvas the note is shown as, once it is drawn. */
+const shownCanvas = (state: BodyProps["state"], canvas: boolean) => (canvas ? state.editor?.canvas : undefined)
 
 /** The canvas's bar, once there is a canvas to work. */
 function Tools({ view, state, canvas }: BodyProps) {
@@ -429,6 +440,34 @@ function Body(props: BodyProps) {
   )
 }
 
+/** What the note's words give up to its history: everything while a version is in their place, or where it covers them,
+ *  where they keep the upper part while there are lines to show in it. */
+function underHistory({ open, viewing, marked }: HistoryShown): string {
+  if (!open) return ""
+  if (viewing) return "invisible"
+  return marked ? "@max-[720px]/row:max-h-[45%]" : "@max-[720px]/row:invisible"
+}
+
+const focusMore = (id: string) => () => document.querySelector<HTMLElement>(`[data-note-tab="${CSS.escape(id)}"] [data-note-more]`)?.focus()
+
+/** The title as the note has it, or as it was listed until it does. */
+function useShownTitle(doc: SessionView["doc"], data: BodyProps["data"]): string {
+  return useDocTitle(doc) || data?.note.title || "Untitled"
+}
+
+/**
+ * The words a search asks for are shown as their page or their canvas, which it says as it finds them: the history then
+ * stops being in front of them. `row` is what holds the note and its history.
+ */
+function useUncovered(makeWay: (covers: boolean) => void, setCanvas: (canvas: boolean) => void) {
+  const row = useRef<HTMLDivElement>(null)
+  const showFound = useCallback((canvas: boolean) => {
+    makeWay((row.current?.clientWidth ?? 0) < COVERS_UNDER)
+    setCanvas(canvas)
+  }, [makeWay, setCanvas])
+  return { row, showFound }
+}
+
 function Note({ id, tabId, session, view, data }: NoteProps) {
   const host = useContext(TabHostContext)
   const state = useEditor(session, view)
@@ -438,17 +477,23 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   // A note opens as its page.
   const [canvas, setCanvas] = useState(false)
   const onCanvas = useCallback(() => setCanvas((was) => !was), [])
-  const title = useDocTitle(view.doc) || data?.note.title || "Untitled"
-  const gettingReady = waiting.active && !state.ready
-  useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: setCanvas, controls: state.editor?.canvas })
+  const title = useShownTitle(view.doc, data)
+  const status = waiting.active && !state.ready ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)
+  const history = useHistoryShown()
+  const { row, showFound } = useUncovered(history.makeWay, setCanvas)
+  useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: showFound, controls: state.editor?.canvas })
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={onCanvas} title={title} />
+      <Bar data={data} link={view.link} editor={state.drawn && !history.viewing ? state.editor : null} status={status} canvas={canvas} onCanvas={onCanvas} onHistory={history.show} title={title} />
       <Messages id={id} session={session} view={view} failed={state.failed} closedToAgents={data?.note.closedToAgents === true} />
-      {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
-        <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
+      {/* Measured only while the history is up: the editor is left as it is the rest of the time. */}
+      <div ref={row} className={`relative flex min-h-0 flex-1 ${history.open ? "@container/row" : ""}`}>
+        {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
+        <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${underHistory(history)}`}>
+          <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
+          <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} quiet={history.open} />
+        </div>
+        {history.open && <NoteHistory id={id} doc={view.doc} synced={view.link.synced} canEdit={view.link.edit === true} shown={history} canvas={canvas} editor={marksBy(state, canvas)} onClosed={focusMore(id)} />}
       </div>
     </div>
   )
