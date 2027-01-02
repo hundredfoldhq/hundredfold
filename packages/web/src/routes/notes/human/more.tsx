@@ -3,16 +3,16 @@ import { useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Clock, EyeOff, Folder, Lock, MoreHorizontal, Play, Trash2 } from "@/components/ui/icon"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Clock, EyeOff, FileText, Folder, Lock, MoreHorizontal, Play, Shapes, Trash2 } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { useMember } from "@/hooks/use-principal"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { raiseNotice } from "@/lib/notices"
 import { HUMAN_NOTES_KEY } from "../people"
-import type { HumanNote } from "../types"
 import { stopWords } from "./marks"
-import { deleteNote, letAgentBack, moveNote, setNoteAccess } from "./api"
+import { deleteNote, letAgentBack, moveNote, setNoteAccess, type OpenedNote } from "./api"
+import { EveryReader, noteReadersLine } from "./readers-line"
 
 function useChange() {
   const client = useQueryClient()
@@ -49,17 +49,74 @@ function MoveDialog({ folder, onMove, onClose }: { folder: string; onMove(folder
   )
 }
 
-/**
- * Everybody who can read a note has its history. The owner has what is done with it, and whoever may edit is told which
- * agents are stopped here, and can let each back. Only an instance owner's note can be opened to agents.
- */
-export function NoteMore({ note, stopped, onHistory }: { note: HumanNote; stopped: ReadonlyArray<{ employee: string }>; onHistory(): void }) {
+/** The page's line of who can read, which the canvas has no room for. Pressing it lists everybody, as on the page. */
+function ReadersDialog({ data, onClose }: { data: OpenedNote; onClose(): void }) {
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="flex max-h-[80vh] flex-col gap-3 overflow-y-auto text-[length:var(--text-footnote)]">
+        <DialogTitle>Who can read and edit this note</DialogTitle>
+        <EveryReader audience={data.audience!} locked={data.note.locked === true} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The line of who can read, which the canvas keeps here. */
+function ReadersItem({ data, onOpen }: { data: OpenedNote; onOpen(): void }) {
+  const line = noteReadersLine(data)
+  if (!line) return null
+  return (
+    <>
+      <DropdownMenuItem data-note-readers className="min-h-11 max-w-[min(86vw,340px)] whitespace-normal text-[var(--text-secondary)]" onClick={onOpen}>
+        {line}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  )
+}
+
+function OwnerItems({ note, change, onMove }: { note: OpenedNote["note"]; change: ReturnType<typeof useChange>; onMove(): void }) {
   const member = useMember()
+  const closed = note.closedToAgents === true
+  return (
+    <>
+      <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { locked: !note.locked }), failed: note.locked ? "The note was not unlocked. Try again." : "The note was not locked. Try again." })}>
+        <Lock aria-hidden />{note.locked ? "Unlock for agents" : "Lock against agents’ changes"}
+      </DropdownMenuItem>
+      {!member && (
+        <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { openToCompany: closed }), failed: "Who can read the note was not changed. Try again." })}>
+          <EyeOff aria-hidden />{closed ? "Open to the company’s agents" : "Close to the company’s agents"}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem className="min-h-11" onClick={() => onMove()}>
+        <Folder aria-hidden />Move to folder…
+      </DropdownMenuItem>
+      <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => change.mutate({ run: () => deleteNote(note.id), failed: "The note was not deleted. Try again." })}>
+        <Trash2 aria-hidden />Delete
+      </DropdownMenuItem>
+    </>
+  )
+}
+
+interface MoreProps {
+  data: OpenedNote
+  canvas: boolean
+  onCanvas(): void
+  onHistory(): void
+}
+
+/**
+ * Anybody who can read a note can go to the canvas and back from here, and has its history. The owner has what is done
+ * with it. Whoever may edit is told which agents are stopped here, and can let each back. Only an instance owner's note
+ * can be opened to agents.
+ */
+export function NoteMore({ data, canvas, onCanvas, onHistory }: MoreProps) {
+  const { note } = data
+  const stopped = data.stopped ?? []
+  const [readers, setReaders] = useState(false)
   const name = useEmployeeNamer()
   const change = useChange()
   const [moving, setMoving] = useState(false)
-  const owner = note.role === "owner"
-  const closed = note.closedToAgents === true
   return (
     <>
       <DropdownMenu>
@@ -69,6 +126,10 @@ export function NoteMore({ note, stopped, onHistory }: { note: HumanNote; stoppe
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {canvas && <ReadersItem data={data} onOpen={() => setReaders(true)} />}
+          <DropdownMenuItem className="min-h-11" onClick={onCanvas}>
+            {canvas ? <FileText aria-hidden /> : <Shapes aria-hidden />}{canvas ? "Show as page" : "Show as canvas"}
+          </DropdownMenuItem>
           <DropdownMenuItem className="min-h-11" onClick={onHistory}>
             <Clock aria-hidden />History
           </DropdownMenuItem>
@@ -77,26 +138,10 @@ export function NoteMore({ note, stopped, onHistory }: { note: HumanNote; stoppe
               <Play aria-hidden />{stopWords(employee, name).letBack}
             </DropdownMenuItem>
           ))}
-          {owner && (
-            <>
-              <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { locked: !note.locked }), failed: note.locked ? "The note was not unlocked. Try again." : "The note was not locked. Try again." })}>
-                <Lock aria-hidden />{note.locked ? "Unlock for agents" : "Lock against agents’ changes"}
-              </DropdownMenuItem>
-              {!member && (
-                <DropdownMenuItem className="min-h-11" onClick={() => change.mutate({ run: () => setNoteAccess(note.id, { openToCompany: closed }), failed: "Who can read the note was not changed. Try again." })}>
-                  <EyeOff aria-hidden />{closed ? "Open to the company’s agents" : "Close to the company’s agents"}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem className="min-h-11" onClick={() => setMoving(true)}>
-                <Folder aria-hidden />Move to folder…
-              </DropdownMenuItem>
-              <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => change.mutate({ run: () => deleteNote(note.id), failed: "The note was not deleted. Try again." })}>
-                <Trash2 aria-hidden />Delete
-              </DropdownMenuItem>
-            </>
-          )}
+          {note.role === "owner" && <OwnerItems note={note} change={change} onMove={() => setMoving(true)} />}
         </DropdownMenuContent>
       </DropdownMenu>
+      {readers && <ReadersDialog data={data} onClose={() => setReaders(false)} />}
       {moving && <MoveDialog folder={note.folder} onClose={() => setMoving(false)} onMove={(folder) => change.mutate({ run: () => moveNote(note.id, folder), failed: "The note was not moved. Try again." })} />}
     </>
   )

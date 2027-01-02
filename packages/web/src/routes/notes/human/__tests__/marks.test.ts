@@ -90,6 +90,33 @@ describe("what was changed", () => {
     expect(did(of([change("a", { blocks: ["one"] })]))).toBe("changed 1 line")
   })
 
+  it("says the canvas, and no line, of what was made or moved there", () => {
+    const doc = note()
+    const blocks = doc.getMap<Y.Map<unknown>>("blocks")
+    const add = (id: string, flavour: string, parent: string, props: Record<string, unknown> = {}) => {
+      blocks.set(id, new Y.Map<unknown>([["sys:flavour", flavour], ["sys:children", new Y.Array<string>()], ...Object.entries(props)]))
+      ;(blocks.get(parent)!.get("sys:children") as Y.Array<string>).push([id])
+    }
+    add("frame", "affine:frame", "surface")
+    add("picture", "affine:image", "surface")
+    add("loose", "affine:note", "page", { "prop:displayMode": "edgeless" })
+    add("empty", "affine:paragraph", "loose", { "prop:text": new Y.Text() })
+    const said = (...named: string[]) => {
+      const found = touched(doc, [change("a", { blocks: named })], [], inOrder(doc))
+      return [did(found), found.lines]
+    }
+    const canvas = ["changed the canvas", []]
+    expect(said("frame")).toEqual(canvas)
+    expect(said("picture", "frame")).toEqual(canvas)
+    // Moved, and then made with nothing written in it yet.
+    expect(said("card")).toEqual(canvas)
+    expect(said("loose", "empty")).toEqual(canvas)
+    expect(said("frame", "card", "one")).toEqual(["changed 1 line", ["one"]])
+    // A line written on a card is a line, and marked on it.
+    ;(blocks.get("empty")!.get("prop:text") as Y.Text).insert(0, "on the card")
+    expect(said("loose", "empty")).toEqual(["changed 1 line", ["empty"]])
+  })
+
   it("does not lay a person's own removal on somebody else, asked of their change", () => {
     const mine = change("a", { agent: false, by: "Ada Fox", blocks: ["gone"] })
     expect(of([mine])).toMatchObject({ removed: 1, gone: 0 })
@@ -130,7 +157,7 @@ describe("stopping", () => {
     expect(stopKey("release-agent")).toBe("release-agent")
     expect(stopWords("release-agent", named)).toMatchObject({ stop: "Stop Release agent", letBack: "Let Release agent back" })
     expect(stopKey("An agent")).toBe("@unnamed")
-    expect(stopWords("@unnamed", named)).toMatchObject({ stop: "Stop agents without a name in this note", letBack: "Let agents without a name in this note back" })
+    expect(stopWords("@unnamed", named)).toMatchObject({ stop: "Stop unnamed agents", letBack: "Let unnamed agents back" })
   })
 })
 

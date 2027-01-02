@@ -32,19 +32,24 @@ export const blockElement = (note: string, block: string): HTMLElement | null =>
 
 const rectOf = (element: Element | null | undefined) => element?.getBoundingClientRect()
 
-/** The part of the window the note's words show in: its scroller. */
-function shownPart(block: Element): { top: number; bottom: number } {
-  const view = rectOf(block.closest(".affine-page-viewport"))
-  return { top: Math.max(view?.top ?? 0, 0), bottom: Math.min(view?.bottom ?? window.innerHeight, window.innerHeight) }
+/** The part of the window the note shows in: its page's scroller, or its canvas. */
+function shownPart(block: Element) {
+  const view = rectOf(block.closest(".affine-page-viewport, .affine-edgeless-viewport"))
+  return {
+    top: Math.max(view?.top ?? 0, 0),
+    bottom: Math.min(view?.bottom ?? window.innerHeight, window.innerHeight),
+    left: Math.max(view?.left ?? 0, 0),
+    right: Math.min(view?.right ?? window.innerWidth, window.innerWidth),
+  }
 }
 
 /** Somebody can see it: the app is the window in front, and the block is where the words show, with nothing over them. */
 function onScreen(element: HTMLElement | null): boolean {
   if (!element || document.visibilityState !== "visible") return false
   if (element.checkVisibility && !element.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) return false
-  const { top, bottom, width } = element.getBoundingClientRect()
+  const { top, bottom, left, right, width } = element.getBoundingClientRect()
   const shown = shownPart(element)
-  return width > 0 && bottom > shown.top && top < shown.bottom
+  return width > 0 && bottom > shown.top && top < shown.bottom && right > shown.left && left < shown.right
 }
 
 /** One line of one change: a later change to the same line is marked again. */

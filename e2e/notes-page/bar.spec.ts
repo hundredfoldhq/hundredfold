@@ -195,13 +195,13 @@ test('the line is asked for again when the window has the focus back, and when t
   await context.close()
 })
 
-test('More holds the history for everybody, and what the owner can do, from the keyboard', async ({ browser }) => {
+test('More holds the history and the canvas for anybody, and what the owner can do, from the keyboard', async ({ browser }) => {
   const owner = await shown(browser)
   const more = owner.note.getByRole('button', { name: 'More' })
   await more.focus()
   await owner.page.keyboard.press('Enter')
   const menu = owner.page.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveText(['History', 'Lock against agents’ changes', 'Close to the company’s agents', 'Move to folder…', 'Delete'])
+  await expect(menu.getByRole('menuitem')).toHaveText(['Show as canvas', 'History', 'Lock against agents’ changes', 'Close to the company’s agents', 'Move to folder…', 'Delete'])
   await shot(owner.page, 'more-open')
   await menu.getByRole('menuitem', { name: 'Lock against agents’ changes' }).press('Enter')
   await expect.poll(() => owner.gateway.asked).toContain(`PUT /${ID}/access`)
@@ -214,7 +214,7 @@ test('More holds the history for everybody, and what the owner can do, from the 
 
   const reader = await shown(browser, { sample: { role: 'viewer' } })
   await reader.note.getByRole('button', { name: 'More' }).click()
-  await expect(reader.page.getByRole('menuitem')).toHaveText(['History'])
+  await expect(reader.page.getByRole('menuitem')).toHaveText(['Show as canvas', 'History'])
   await reader.context.close()
 })
 

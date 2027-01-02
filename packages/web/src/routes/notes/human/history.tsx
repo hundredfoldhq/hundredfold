@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type * as Y from "yjs"
+import type { CanvasControls } from "@/lib/notes-editor/canvas"
 import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
 import { X } from "@/components/ui/icon"
@@ -12,7 +13,7 @@ import { noteChanges, noteVersions, type NoteChange } from "./api"
 import { HistoryList, type Marked } from "./history-list"
 import { HistoryVersion } from "./history-version"
 import { byDay, historyItems, type Words } from "./history-words"
-import { did, hadDone, inOrder, markStyles, touched, UNNAMED, type Touched } from "./marks"
+import { did, hadDone, inOrder, markStyles, touched, UNNAMED, wordedFrom, type Touched } from "./marks"
 import { outcomeLine } from "./undo-changes"
 import { blockElement } from "./use-agent-changes"
 import { RESTORE, useHistoryActions, type HistoryActions } from "./use-history-actions"
@@ -51,6 +52,8 @@ interface NoteHistoryProps {
   synced: boolean
   canEdit: boolean
   shown: HistoryShown
+  /** The canvas the note is shown as, once it is drawn. */
+  canvas?: CanvasControls
   /** Where the focus goes back to. */
   onClosed(): void
 }
@@ -72,8 +75,8 @@ function useHistory(id: string) {
 const REWORD_MS = 500
 
 /**
- * Goes up when the note's lines have changed: which there are, or their order. The rows' words go by nothing else in it,
- * so typing in a line words none of them again, however long the history. `read` holds the lines they were worded from.
+ * Goes up when what the rows' words go by has changed in the note (`wordedFrom`), so typing in a line words none of them
+ * again, however long the history. `read` holds what they were worded from.
  */
 function useLineEdits(doc: Y.Doc, read: RefObject<string>): number {
   const [edits, setEdits] = useState(0)
@@ -82,7 +85,7 @@ function useLineEdits(doc: Y.Doc, read: RefObject<string>): number {
     const heard = () => {
       timer ??= setTimeout(() => {
         timer = undefined
-        if (inOrder(doc).join(" ") !== read.current) setEdits((was) => was + 1)
+        if (wordedFrom(doc) !== read.current) setEdits((was) => was + 1)
       }, REWORD_MS)
     }
     doc.on("update", heard)
@@ -101,7 +104,7 @@ function useWords(doc: Y.Doc, synced: boolean, changes: readonly NoteChange[] | 
   const edits = useLineEdits(doc, read)
   const { found, order } = useMemo(() => {
     const order = inOrder(doc)
-    read.current = order.join(" ")
+    read.current = wordedFrom(doc, order)
     const held = new Map<string, Touched>()
     const found = (of: readonly NoteChange[]) => {
       const key = of.map((change) => change.id).join(" ")
@@ -129,7 +132,7 @@ function useWords(doc: Y.Doc, synced: boolean, changes: readonly NoteChange[] | 
  * brought into view. Not again as its lines change, which they do as it is typed into: the reader stays where they are.
  * Where the history covers the note, it makes room for this, and the row stays in sight.
  */
-function Marks({ id, doc, marked, panel }: { id: string; doc: Y.Doc; marked: Marked | null; panel: RefObject<HTMLElement | null> }) {
+function Marks({ id, doc, marked, panel, canvas }: { id: string; doc: Y.Doc; marked: Marked | null; panel: RefObject<HTMLElement | null>; canvas?: CanvasControls }) {
   const emoji = useAgentEmoji()
   const shown = useRef(0)
   useEffect(() => {
@@ -137,10 +140,12 @@ function Marks({ id, doc, marked, panel }: { id: string; doc: Y.Doc; marked: Mar
     panel.current?.querySelector("[data-open]")?.scrollIntoView?.({ block: "nearest" })
     const frame = requestAnimationFrame(() => {
       shown.current = marked.opening
-      blockElement(id, marked.lines[0]!)?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+      // A canvas does not scroll: its view is moved.
+      if (canvas) canvas.show(marked.lines[0]!)
+      else blockElement(id, marked.lines[0]!)?.scrollIntoView?.({ block: "center", behavior: "smooth" })
     })
     return () => cancelAnimationFrame(frame)
-  }, [id, marked, panel])
+  }, [id, marked, panel, canvas])
   if (!marked) return null
   return <style>{markStyles(id, inOrder(doc), [{ ids: marked.lines, emoji: marked.agent ? emoji(marked.agent) : "" }])}</style>
 }
@@ -212,7 +217,7 @@ function useFocusInList(viewing: Version | null) {
   return panel
 }
 
-export function NoteHistory({ id, doc, synced, canEdit, shown, onClosed }: NoteHistoryProps) {
+export function NoteHistory({ id, doc, synced, canEdit, shown, canvas, onClosed }: NoteHistoryProps) {
   const actions = useHistoryActions(id)
   const history = useHistory(id)
   const { viewing, marked } = shown
@@ -241,7 +246,7 @@ export function NoteHistory({ id, doc, synced, canEdit, shown, onClosed }: NoteH
   }
   return (
     <div className="contents" onKeyDown={escape}>
-      <Marks id={id} doc={doc} marked={marked} panel={panel} />
+      <Marks id={id} doc={doc} marked={marked} panel={panel} canvas={canvas} />
       {viewing && <HistoryVersion id={id} version={viewing} canEdit={canEdit} busy={actions.busy} onBack={() => shown.view(null)} onRestore={() => void restore(viewing)} />}
       <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none focus-visible:!shadow-none focus-visible:!outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${marked ? "@max-[720px]/row:top-[45%] @max-[720px]/row:border-t" : ""} ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
         <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-2">

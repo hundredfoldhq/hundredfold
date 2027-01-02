@@ -111,7 +111,7 @@ describe("a note's history", () => {
     const blocks = history.doc.getMap<Y.Map<unknown>>("blocks")
     const under = new Y.Array<string>()
     const block = (id: string, flavour: string, children = new Y.Array<string>()) =>
-      blocks.set(id, new Y.Map<unknown>([["sys:flavour", flavour], ["sys:children", children]]))
+      blocks.set(id, new Y.Map<unknown>([["sys:flavour", flavour], ["sys:children", children], ["prop:text", new Y.Text("peas")]]))
     const line = (id: string) => {
       block(id, "affine:paragraph")
       under.push([id])

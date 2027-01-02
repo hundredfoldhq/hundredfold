@@ -106,17 +106,42 @@ function takenBy(block: string, agents: NoteChange, all: readonly NoteChange[], 
   return others.some((one) => one.endedAt === null || one.endedAt >= agents.startedAt) ? "either" : "agent"
 }
 
+/** A line with nothing written in it. */
+const blank = (block: Block | undefined): boolean =>
+  (block?.get("sys:flavour") === "affine:paragraph" || block?.get("sys:flavour") === "affine:list") && !(block.get("prop:text") as Y.Text | undefined)?.length
+
+const under = (block: Block | undefined): string[] => (block?.get("sys:children") as Y.Array<string> | undefined)?.toArray() ?? []
+
+/**
+ * Of the blocks named, those that are things on the canvas and no line of the note's: what stands straight on it, and the
+ * empty line of a card that was itself made or moved there.
+ */
+function notLines(blocks: Y.Map<Block>, named: readonly string[]): Set<string> {
+  const straight = [...blocks.values()].filter((block) => block.get("sys:flavour") === "affine:surface").flatMap(under)
+  const cards = named.map((id) => blocks.get(id)).filter((block) => block?.get("prop:displayMode") === "edgeless")
+  return new Set([...straight, ...cards.flatMap(under).filter((id) => blank(blocks.get(id)))])
+}
+
+/** What is said of lines goes by this and nothing else in the note: its blocks, their order, and which are empty lines. */
+export function wordedFrom(doc: Y.Doc, order: readonly string[] = inOrder(doc)): string {
+  const blocks = doc.getMap<Block>("blocks")
+  return order.map((id) => (blank(blocks.get(id)) ? `${id}-` : id)).join(" ")
+}
+
 /** What `changes`, of one agent, did to the note as it now is. `all` is the whole history, and `order` the note's blocks. */
 export function touched(doc: Y.Doc, changes: readonly NoteChange[], all: readonly NoteChange[], order: readonly string[]): Touched {
   const blocks = doc.getMap<Block>("blocks")
   const flavour = (id: string) => blocks.get(id)?.get("sys:flavour") as string | undefined
   // By block, the last of the changes that names it.
   const named = new Map(changes.flatMap((change) => change.blocks.map((block) => [block, change] as const)))
-  const lines = order.filter((id) => named.has(id) && !FRAMES.has(flavour(id)!))
+  const things = notLines(blocks, [...named.keys()])
+  const lines = order.filter((id) => named.has(id) && !FRAMES.has(flavour(id)!) && !things.has(id))
   const asked = new Set(changes.map((change) => change.id))
   const taken = [...named].filter(([id]) => !blocks.has(id)).map(([id, change]) => takenBy(id, change, all, asked))
   const flavours = new Set([...named.keys()].map(flavour))
-  const other = flavours.has("affine:surface") ? "canvas" : flavours.has("affine:page") ? "title" : null
+  // A card is named beside its lines as they are written. Named with no line, it was made or moved on the canvas.
+  const drawn = flavours.has("affine:surface") || (named.size > 0 && [...named.keys()].every((id) => flavour(id) === "affine:note" || things.has(id)))
+  const other = drawn ? "canvas" : flavours.has("affine:page") ? "title" : null
   return { lines, removed: taken.filter((by) => by === "agent").length, gone: taken.filter((by) => by === "either").length, other }
 }
 
@@ -158,6 +183,9 @@ export function runStarts(order: readonly string[], marked: ReadonlySet<string>)
   return order.filter((id, index) => marked.has(id) && !marked.has(order[index - 1]!))
 }
 
+/** Where the editor draws its page with the narrow margin. */
+const NARROW_PAGE = 640
+
 export interface Marked {
   ids: string[]
   emoji: string
@@ -176,6 +204,9 @@ export function markStyles(note: string, order: readonly string[], agents: reado
       `${ids.map(of).join(",")}{position:relative}`,
       `${ids.map((id) => `${of(id)}::before`).join(",")}{content:"";position:absolute;left:-10px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--accent);pointer-events:none}`,
       `${starts.map((id) => `${of(id)}::after`).join(",")}{content:${JSON.stringify(emoji)};position:absolute;left:-25px;top:2px;font-size:12px;line-height:18px;pointer-events:none}`,
+      // The margin of a card, or of a narrow page, is too thin for the picture beside the line, so there it sits on it.
+      `${starts.map((id) => `${of(id).replace(".human-note ", ".human-note .affine-edgeless-viewport ")}::after`).join(",")}{left:-16px}`,
+      `@container viewport (width <= ${NARROW_PAGE}px){${starts.map((id) => `${of(id)}::after`).join(",")}{left:-16px}}`,
     ]
   }).join("\n")
 }
@@ -190,5 +221,5 @@ export const stopKey = (agent: string): string => (agent === UNNAMED ? UNNAMED_S
 /** A stop for a chat with no name holds every such chat, so it says so. */
 export const stopWords = (stop: string, named: (agent: string) => string): { stop: string; letBack: string; stopped: string } =>
   stop === UNNAMED_STOP
-    ? { stop: "Stop agents without a name in this note", letBack: "Let agents without a name in this note back", stopped: "Agents without a name, and any they start, are stopped in this note." }
+    ? { stop: "Stop unnamed agents", letBack: "Let unnamed agents back", stopped: "Agents without a name, and any they start, are stopped in this note." }
     : { stop: `Stop ${named(stop)}`, letBack: `Let ${named(stop)} back`, stopped: "It, and any agent it starts, is stopped in this note." }
