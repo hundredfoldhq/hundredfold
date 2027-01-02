@@ -153,6 +153,12 @@ export class StageController implements PhoneBackDriver {
     queueMicrotask(() => void this.router?.navigate(createPath(own), { replace: true, state: own.state }))
   }
 
+  /** Nothing moves under the finger: motion is reduced, or what is beneath has the view on top and takes its place. */
+  private still(): boolean {
+    const { stack } = this.snapshot
+    return this.reducedMotion || beneath(stack)?.view === stack.at(-1)?.view
+  }
+
   private slides(animatedByBrowser: boolean, asked: boolean): boolean {
     if (this.reducedMotion || animatedByBrowser) return false
     return asked || !browserOwnsEdge()
@@ -172,7 +178,9 @@ export class StageController implements PhoneBackDriver {
     const velocity = asked ? this.velocity : null
     this.finish()
     const old = previous.at(-1)!
-    const leaving = stack.some((screen) => screen.id === old.id) ? null : old
+    // A view is mounted once: a screen that shows what the popped one did takes its place, and nothing slides.
+    const stays = stack.some((screen) => screen.id === old.id) || stack.at(-1)?.view === old.view
+    const leaving = stays ? null : old
     // A replace is the page's own doing, like a push: no browser slides it.
     const slide = leaving !== null && this.slides(animatedByBrowser, asked || type !== 'POP')
     this.set({ stack, navigationType: type, leaving: slide ? leaving : null, reveal: slide })
@@ -224,7 +232,7 @@ export class StageController implements PhoneBackDriver {
     this.drag = null
     this.velocity = null
     clearTimeout(this.timer)
-    if (!from || this.reducedMotion) return this.finish()
+    if (!from || this.still()) return this.finish()
     this.slideFrom(from, 0, settleMs(from, velocity, window.innerWidth))
     this.returning = true
   }
@@ -335,7 +343,7 @@ export class StageController implements PhoneBackDriver {
       return
     }
     // A slide already running is the stylesheet's to finish.
-    if ((this.phase === 'drag' || this.phase === 'asked') && !this.reducedMotion) paint(this.pair(), this.progressed, 0)
+    if ((this.phase === 'drag' || this.phase === 'asked') && !this.still()) paint(this.pair(), this.progressed, 0)
   }
 
   /** Ends whatever is moving, where it is going. */

@@ -450,6 +450,31 @@ describe('who slides, and who owns the edge', () => {
     expect(mounts.get('chat a')).toBe(born + 1)
   })
 
+  it('puts a screen in the place of a popped one with the same view, with no slide and never both', async () => {
+    await twoDeep()
+    await press('cron/job open a message')
+    await waitFor(() => expect(idx()).toBe(3))
+    await settled()
+    await press('cron/job gone')
+    const copies: number[] = []
+    const count = () => copies.push(layers().filter((element) => element.dataset.screen === 'a').length)
+    const watch = new MutationObserver(count)
+    watch.observe(document.body, { childList: true, subtree: true })
+    await act(async () => {
+      window.dispatchEvent(new PointerEvent('pointerdown', { clientX: 5, clientY: 300 }))
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: 5 + window.innerWidth / 2, clientY: 300 }))
+    })
+    // There is nothing to uncover, so the screen stays where it is; the swipe still decides.
+    expect(transforms()).toEqual([])
+    await act(async () => { window.dispatchEvent(new PointerEvent('pointerup', { clientX: 5 + window.innerWidth / 2, clientY: 300 })) })
+    await waitFor(() => expect(idx()).toBe(1))
+    await onTop('chat a')
+    expect(transforms()).toEqual([])
+    watch.disconnect()
+    expect(new Set(copies)).toEqual(new Set([1]))
+    expect(layers().map((element) => element.dataset.screen)).toEqual(['chats', 'a'])
+  })
+
   it('arms no gesture and slides no Back of the browser\'s own on an iPhone', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', maxTouchPoints: 5 })
     await twoDeep()

@@ -217,11 +217,10 @@ describe('live', () => {
     expect(live(stack).has(stack[3]!.id)).toBe(true)
   })
 
-  it('mounts no covered screen with the view of one still sliding out, and always the top one', () => {
+  it('mounts no covered screen with the view of one still sliding out', () => {
     const { stack } = run([['POP', '/', 0], ['PUSH', '/?session=a', 1], ['PUSH', '/?session=b', 2], ['PUSH', '/?session=a', 3]])
     const leaving = stack[3]!
     expect([...live(stack.slice(0, 3), leaving)].sort()).toEqual([stack[0]!.id, stack[2]!.id].sort())
-    expect(live(stack.slice(0, 2), leaving).has(stack[1]!.id)).toBe(true)
   })
 })
 

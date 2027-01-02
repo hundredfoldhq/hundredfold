@@ -99,7 +99,10 @@ live(stack): Set<string>        // the screens that are mounted
 
 **Live screens.** The top one, the three under it, and the chat list whenever it is the bottom screen. A view shown twice in
 the stack is mounted only for its uppermost screen: two panes on one chat would share its draft and its live state. One
-still sliding out counts, so a covered screen with its view mounts when the slide is over; the top screen does not wait. A screen
+still sliding out counts, so a covered screen with its view mounts when the slide is over. Where the screen uncovered is the
+one with that view (a deleted screen between two copies, or a jump), it takes the other's place at once: nothing slides, and a
+swipe decides without moving the screen. `live(stack, leaving)` alone says what is mounted, and a popped screen is unmounted,
+with nothing kept of it, once its slide ends, is cut short or is skipped. A screen
 that comes back within reach mounts hidden, ahead of the swipe that could uncover it, and its scroll is put back from
 `read-positions` or `tab-scroll`.
 

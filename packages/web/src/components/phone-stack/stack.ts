@@ -234,11 +234,11 @@ export function live(stack: Stack, leaving: Screen | null = null): Set<string> {
   const bottom = present[0]
   if (bottom && (bottom.view === CHATS_VIEW || bottom.view === CONSOLES_VIEW) && !wanted.includes(bottom)) wanted.unshift(bottom)
   // A view shown twice is mounted only for its uppermost screen: two panes on one chat would share its state.
-  // That holds for the one sliding out too; only the top screen, which is being looked at, does not wait for it.
+  // The one sliding out holds its view until it is gone. It never has the top screen's: the stage slides none such.
   const views = new Set<string>(leaving ? [leaving.view] : [])
   const ids = new Set<string>()
   for (const screen of wanted.reverse()) {
-    if (screen !== top && views.has(screen.view)) continue
+    if (views.has(screen.view)) continue
     views.add(screen.view)
     ids.add(screen.id)
   }
