@@ -72,13 +72,15 @@ What none of this stops:
 ## Jobs, hooks and Todos that can't use your notes
 
 This is for the operator. An agent working from words that somebody else wrote can't use your notes. Once your account is
-confirmed, words that nobody is recorded as having written count as somebody else's.
+confirmed, words that nobody is recorded as having written count as somebody else's. Nothing below is shown until you
+have a note of your own.
 
 - **Jobs and hooks.** Notes says how many are kept out, and a job's page and a hook's row say so too. **Review** shows each
   with its whole prompt. **Let its agents use my notes** covers only the text shown: if it changes later, you have to allow
   it again.
-- **Todos.** A Todo says so on its page. Where its writer was only not recorded, **Review** shows what is not recorded and
-  lets you allow it. A Todo somebody else wrote on, or whose project they described, can't be allowed.
+- **Todos.** A Todo that is not finished says so in its properties, under **Dispatch**. Where its writer was only not
+  recorded, **Review** shows what is not recorded and lets you allow it. A Todo somebody else wrote on, or whose project
+  they described, can't be allowed, and **Why?** says which.
 - A chat that had already started stays kept out.
 
 Before your first note, the app says that the company's agents can read and edit it.

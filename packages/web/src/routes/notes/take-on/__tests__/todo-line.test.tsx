@@ -6,10 +6,11 @@ import type { TodoAuthors } from "../api"
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   authFetch: vi.fn(),
+  listHumanNotes: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
 }))
 
-vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), get: mocks.get }))
+vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), get: mocks.get, api: { ...(await importOriginal<typeof import("@/lib/api")>()).api, listHumanNotes: mocks.listHumanNotes } }))
 vi.mock("@/lib/auth", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth")>(), authFetch: mocks.authFetch }))
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
 
@@ -33,6 +34,7 @@ beforeEach(() => {
   state = unrecorded("Bring tape", "print-1")
   mocks.get.mockReset().mockImplementation(async () => state)
   mocks.authFetch.mockReset()
+  mocks.listHumanNotes.mockReset().mockResolvedValue({ notes: [{ id: "n1", role: "owner" }] })
   const now = Date.now.bind(Date)
   vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
 })
@@ -43,24 +45,47 @@ afterEach(() => {
   vi.mocked(Date.now).mockRestore()
 })
 
-const draw = () =>
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TodoNotesLine todoId="OPS-1" phone={false} /></QueryClientProvider>)
+const draw = (status = "backlog") =>
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TodoNotesLine todoId="OPS-1" status={status} heading={<h2>Dispatch</h2>} /></QueryClientProvider>)
 const allow = () => screen.getByRole("button", { name: "Let its agents use my notes" })
 
 describe("the line on a Todo", () => {
-  it("says somebody else wrote on it, and offers nothing", async () => {
+  it("says in one line that somebody else wrote on it, with why behind a press and nothing to do", async () => {
     state = { state: "somebody_else" }
     draw()
-    await waitFor(() => expect(line()?.textContent).toBe("Its agents can’t use your notes. Somebody else wrote on it, or described its project."))
-    expect(screen.queryByRole("button")).toBeNull()
+    await waitFor(() => expect(line()?.textContent).toBe("Its agents can’t use your notes. Why?"))
+    expect(screen.getByRole("heading", { name: "Dispatch" })).toBeTruthy()
+    expect(screen.queryByText(/Somebody else wrote/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Why?" }))
+    expect(await screen.findByText("Somebody else wrote on it, or described its project.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Let its agents use my notes" })).toBeNull()
+  })
+
+  it.each(["done", "cancelled"])("says nothing on a %s Todo, and asks nothing about it", async (status) => {
+    draw(status)
+    await waitFor(() => expect(mocks.listHumanNotes).toHaveBeenCalled())
+    await act(async () => {})
+    expect(line()).toBeNull()
+    expect(screen.queryByRole("heading")).toBeNull()
+    expect(mocks.get).not.toHaveBeenCalled()
+  })
+
+  it("says nothing before the operator has a note of their own", async () => {
+    mocks.listHumanNotes.mockResolvedValue({ notes: [] })
+    draw()
+    await waitFor(() => expect(mocks.listHumanNotes).toHaveBeenCalled())
+    await act(async () => {})
+    expect(line()).toBeNull()
+    expect(mocks.get).not.toHaveBeenCalled()
   })
 
   it("shows all that is not recorded before letting, and then goes", async () => {
     mocks.authFetch.mockImplementation(async () => { state = { state: "clear" }; return answer(200, { taken: true }) })
     draw()
-    await waitFor(() => expect(line()?.textContent).toBe("Its agents can’t use your notes. Nobody is recorded as having written some of it. Review"))
+    await waitFor(() => expect(line()?.textContent).toBe("Its agents can’t use your notes. Review"))
     expect(screen.queryByText("Bring tape")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    expect(await screen.findByText(/^Nobody is recorded as having written some of it\. Read it first\./)).toBeTruthy()
     for (const words of ["Title and description: Move the desks", "Bring tape", "Comment", "Mind the stairs", "Project: Office", "No description."]) {
       expect(await screen.findByText(words)).toBeTruthy()
     }
@@ -100,7 +125,7 @@ describe("the line on a Todo", () => {
     await screen.findByRole("button", { name: "Let its agents use my notes" })
     settle()
     fireEvent.click(allow())
-    await waitFor(() => expect(line()?.textContent).toContain("Somebody else wrote on it"))
+    await waitFor(() => expect(line()?.textContent).toBe("Its agents can’t use your notes. Why?"))
     expect(screen.queryByText("Bring tape")).toBeNull()
   })
 

@@ -71,6 +71,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
         `/api/work-items/${id}/attachments/${attachmentId}`,
       listWorkItemSessions: (...args: unknown[]) => listWorkItemSessions(...args),
       dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
+      listHumanNotes: async () => ({ notes: [{ id: "n1", role: "owner" }] }),
       getDepartments: vi.fn().mockResolvedValue({
         departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }],
       }),
@@ -206,10 +207,12 @@ describe("the task page", () => {
     const errors = vi.spyOn(console, "error")
     renderTask()
 
-    await screen.findByText(/Somebody else wrote on it/)
+    await screen.findByRole("button", { name: "Why?" })
     await screen.findByTestId("task-sessions-empty").catch(() => null)
     await act(async () => {})
-    expect(document.querySelectorAll("[data-kept-out-todo]")).toHaveLength(1)
+    const lines = document.querySelectorAll("[data-kept-out-todo]")
+    expect(lines).toHaveLength(1)
+    expect(screen.getByTestId("task-props-rail").contains(lines[0]!)).toBe(true)
     // Two of the page's parts under one key would be drawn twice over.
     expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([])
     errors.mockRestore()

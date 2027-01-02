@@ -23,7 +23,6 @@ import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
 import { ancestorsOf, countSubTodos, nodeOf, workingElapsed } from "./task-tree"
 import { useIsTaskMobile } from "./use-task-mobile"
-import { TodoNotesLine } from "@/routes/notes/take-on/todo-line"
 import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
 import { PropsRail } from "./props-rail"
@@ -436,7 +435,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               />
 
               {moved && <MovedLabel testId="task-moved-label" className="mt-2" />}
-              {item && <TodoNotesLine key={`notes-${item.id}`} todoId={item.id} phone={mobile} className="mt-2" />}
               {(visibleToMembers || creatorReader) && (
                 <div className="mt-2 flex flex-col gap-0.5">
                   {visibleToMembers && <VisibleToMembersHint testId="task-visibility-hint" />}

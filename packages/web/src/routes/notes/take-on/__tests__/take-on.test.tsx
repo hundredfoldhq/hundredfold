@@ -7,10 +7,11 @@ import type { JobOrHook } from "../api"
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   authFetch: vi.fn(),
+  listHumanNotes: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
 }))
 
-vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), get: mocks.get }))
+vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), get: mocks.get, api: { ...(await importOriginal<typeof import("@/lib/api")>()).api, listHumanNotes: mocks.listHumanNotes } }))
 vi.mock("@/lib/auth", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth")>(), authFetch: mocks.authFetch }))
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
 
@@ -35,6 +36,7 @@ beforeEach(() => {
   items = [job("a"), hook]
   mocks.get.mockReset().mockImplementation(async () => ({ items }))
   mocks.authFetch.mockReset()
+  mocks.listHumanNotes.mockReset().mockResolvedValue({ notes: [{ id: "n1", role: "owner" }] })
   const now = Date.now.bind(Date)
   vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
 })
@@ -237,6 +239,22 @@ describe("the row in Notes", () => {
     await act(async () => {})
     expect(mocks.get).not.toHaveBeenCalled()
     expect(row()).toBeNull()
+  })
+})
+
+describe("before the operator has a note of their own", () => {
+  it.each([
+    ["none at all", []],
+    ["only one shared with them", [{ id: "n2", role: "editor" }]],
+    ["only a deleted one", [{ id: "n1", role: "owner", deletedAt: "2027-01-01T00:00:00Z" }]],
+  ])("says nothing outside the list with %s, which is still there by its address", async (_which, notes) => {
+    mocks.listHumanNotes.mockResolvedValue({ notes })
+    draw(<><KeptOutRow /><KeptOutMenu /><KeptOutLine refId="a" /><KeptOutLine refId="told" hook /><TakeOnPage open={null} /></>)
+    await screen.findByText("Job a")
+    await waitFor(() => expect(mocks.listHumanNotes).toHaveBeenCalled())
+    await act(async () => {})
+    expect(document.querySelector("[data-kept-out], [data-kept-out-line]")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Notes menu" })).toBeNull()
   })
 })
 

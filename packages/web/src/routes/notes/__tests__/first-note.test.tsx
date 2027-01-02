@@ -53,8 +53,10 @@ describe("before the operator's first note", () => {
     press()
     await screen.findByText(TITLE)
     expect(screen.getByText(/This note starts open to them\. You can lock it or close it to agents at any time\./)).toBeTruthy()
-    expect(screen.getByText("What this does not stop")).toBeTruthy()
-    expect(screen.getByText("An agent that can read a note can repeat it elsewhere.")).toBeTruthy()
+    expect(screen.getByText("What can go wrong")).toBeTruthy()
+    expect(screen.getByText(/^What it reads can trick it into that/)).toBeTruthy()
+    // Said once, above the press.
+    expect(screen.queryByText("An agent that can read this note can repeat it elsewhere.")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull())
     expect(make).not.toHaveBeenCalled()
@@ -66,7 +68,7 @@ describe("before the operator's first note", () => {
   it("makes the note once agreed to", async () => {
     draw()
     press()
-    fireEvent.click(await screen.findByRole("button", { name: "Make note" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Create note" }))
     expect(make).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull())
   })

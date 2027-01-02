@@ -14,6 +14,7 @@ import { RailLabels } from "./rail-labels"
 import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars } from "./rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
 import { AutoStartRow } from "./auto-start-row"
+import { TodoNotesLine } from "@/routes/notes/take-on/todo-line"
 import { ScheduleGroup } from "./schedule/schedule-group"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatTodoDate, isOverdue } from "@/lib/todo-dates"
@@ -290,6 +291,7 @@ export function PropsRail({
         )}
 
         {offersAutoStart && <AutoStartRow detail={detail} />}
+        <TodoNotesLine key={`notes-${item.id}`} todoId={item.id} status={item.status} heading={!showDispatch && <RailKicker later>{viewer === "member" ? "Start" : "Dispatch"}</RailKicker>} />
       </div>
 
       <ScheduleGroup key={`schedule-${item.id}`} detail={detail}>

@@ -39,7 +39,7 @@ export function NoteReaders({ data }: { data: OpenedNote | undefined }) {
           ))}
         </ul>
         <div className="border-t border-[var(--separator)] pt-3 text-[var(--text-secondary)]">
-          <h2 className="m-0 mb-1 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">What this does not stop</h2>
+          <h2 className="m-0 mb-1 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">What can go wrong</h2>
           {NOT_STOPPED.map((words) => <p key={words} className="m-0 mt-1">{words}</p>)}
         </div>
       </PopoverContent>

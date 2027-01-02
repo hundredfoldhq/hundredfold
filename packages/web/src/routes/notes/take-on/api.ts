@@ -5,6 +5,7 @@ import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query
 import { useMember } from "@/hooks/use-principal"
 import { ApiError, get } from "@/lib/api"
 import { authFetch } from "@/lib/auth"
+import { fetchHumanNotes, HUMAN_NOTES_KEY } from "../people"
 
 export type JobOrHookKind = "cron" | "board_hook" | "calendar_hook"
 
@@ -47,6 +48,18 @@ export function useKeptOut() {
   return useQuery({ queryKey: KEPT_OUT_KEY, queryFn: fetchKeptOut, enabled, staleTime: 0, refetchOnMount: "always" }, provided ?? NO_CLIENT)
 }
 
+/**
+ * Whether the reader has a note of their own that is not deleted. Before that there is nothing to keep agents from, so no
+ * screen says who is kept out. The list is still there by its address.
+ */
+export function useHasOwnNote(): boolean {
+  const member = useMember() !== null
+  const provided = useContext(QueryClientContext)
+  const enabled = !member && provided !== undefined
+  const { data } = useQuery({ queryKey: HUMAN_NOTES_KEY, queryFn: fetchHumanNotes, enabled, refetchOnMount: true }, provided ?? NO_CLIENT)
+  return data?.some((note) => note.role === "owner" && !note.deletedAt) === true
+}
+
 /** Take one on for the text shown, or be handed the text as it is now where that has changed. */
 export async function takeOn(item: JobOrHook): Promise<{ taken: true } | { changed: JobOrHook }> {
   const res = await authFetch(`/api/instruction-authors/${item.kind}/${encodeURIComponent(item.ref)}/own`, {
@@ -78,11 +91,11 @@ async function fetchTodoAuthors(id: string): Promise<TodoAuthors | null> {
   }
 }
 
-export function useTodoAuthors(id: string) {
+export function useTodoAuthors(id: string, wanted = true) {
   const member = useMember() !== null
   const provided = useContext(QueryClientContext)
   const client = provided ?? NO_CLIENT
-  const enabled = !member && provided !== undefined
+  const enabled = wanted && !member && provided !== undefined
   const query = useQuery({ queryKey: todoAuthorsKey(id), queryFn: () => fetchTodoAuthors(id), enabled, staleTime: 0, refetchOnMount: "always" }, client)
   return { data: query.data, replace: (next: TodoAuthors) => client.setQueryData(todoAuthorsKey(id), next), reread: () => client.invalidateQueries({ queryKey: todoAuthorsKey(id) }) }
 }

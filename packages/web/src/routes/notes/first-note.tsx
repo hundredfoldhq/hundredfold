@@ -15,7 +15,8 @@ const OPENS = `This note starts open to them. ${LOCK.replace("a note or", "it or
 /** For a copy of a note that is closed to agents, which the copy is too. */
 const STAYS_CLOSED = `Notes you make start open to them; this copy stays closed, as the note it comes from is. ${LOCK}`
 
-const WORDS = NOT_STOPPED.map((words) => words.replace("this note", "a note"))
+/** The first of them is what the sentence above the press has just said. */
+const WORDS = NOT_STOPPED.slice(1)
 
 /**
  * Whether the warning is due: the operator, with no note of their own yet. The gateway answers the list of what is kept
@@ -41,12 +42,12 @@ function Warning({ closed, onCancel, onMake }: { closed: boolean; onCancel: () =
         <DialogTitle>The company’s agents can read and edit your notes</DialogTitle>
         <DialogDescription>{closed ? STAYS_CLOSED : OPENS}</DialogDescription>
         <details className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-          <summary className="focus-outline min-h-11 cursor-pointer content-center rounded-[var(--radius-sm)] font-[var(--weight-medium)] text-[var(--accent)]">What this does not stop</summary>
+          <summary className="focus-outline min-h-11 cursor-pointer content-center rounded-[var(--radius-sm)] font-[var(--weight-medium)] text-[var(--accent)]">What can go wrong</summary>
           {WORDS.map((words) => <p key={words} className="m-0 mt-1">{words}</p>)}
         </details>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="ghost" className="min-h-11 w-full sm:w-auto" onClick={onCancel}>Cancel</Button>
-          <Button className="min-h-11 w-full sm:w-auto" onClick={onMake}>Make note</Button>
+          <Button className="min-h-11 w-full sm:w-auto" onClick={onMake}>Create note</Button>
         </div>
       </DialogContent>
     </Dialog>
