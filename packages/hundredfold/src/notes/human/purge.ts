@@ -33,6 +33,13 @@ export function purgeNote({ db, home, notes }: Purging, noteId: string): string[
   const had = db.prepare(`SELECT owner FROM human_notes WHERE id = @noteId AND owner IS NOT NULL
     UNION SELECT p.person FROM human_note_people p JOIN human_notes n ON n.id = p.note_id
       WHERE p.note_id = @noteId AND n.deleted_at IS NULL`).pluck().all({ noteId }) as string[]
+  purgeRows(db, noteId)
+  clearPurged({ db, home, notes }, noteId)
+  return had
+}
+
+/** The part of a purge that is all rows, done whole or not at all, and inside a wider transaction where it is part of one. */
+export function purgeRows(db: Database, noteId: string): void {
   const at = new Date().toISOString()
   db.transaction(() => {
     db.prepare(`UPDATE human_notes SET title = '', folder = '', made_from = NULL, has_canvas = 0, words_behind = 0,
@@ -41,6 +48,10 @@ export function purgeNote({ db, home, notes }: Purging, noteId: string): string[
     for (const table of HELD) db.prepare(`DELETE FROM ${table} WHERE note_id = ?`).run(noteId)
     purgeHistory(db, noteId)
   }).immediate()
+}
+
+/** What a purged note still has outside its rows: the copy held for its open pages, and its files. */
+export function clearPurged({ db, home, notes }: Purging, noteId: string): void {
   notes?.discard(noteId)
   try {
     removeNoteFiles(db, home, noteId)
@@ -48,7 +59,6 @@ export function purgeNote({ db, home, notes }: Purging, noteId: string): string[
     // The hourly sweep takes a purged note's files.
     logger.warn(`The files of note ${noteId} were not removed: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return had
 }
 
 /**

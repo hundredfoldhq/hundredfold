@@ -105,6 +105,9 @@ const previewOf = (body: string): string => PREVIEW.exec(body.replace(/\s{2,}|[^
 
 const ROLES = { owner: "owner", edit: "editor", read: "viewer" } as const
 
+/** The owner of a note whose owner's account has been removed. */
+const FORMER_OWNER = { id: "", name: "Former member" }
+
 /** Who an owner is, asked once for a whole list. */
 function owners(db: Database, operatorName: string): (slot: string) => { name: string; opens: boolean } {
   const known = new Map<string, { name: string; opens: boolean }>()
@@ -138,7 +141,8 @@ export function listedNotes(
       preview: previewOf(row.body ?? ""),
       hasCanvas: row.hasCanvas === 1,
       role,
-      ...(role !== "owner" && theirs ? { owner: { id: memberIdOf(row.owner!) ?? row.owner!, name: theirs.name } } : {}),
+      // Whoever had it is gone: it is still somebody else's to the reader, and is not listed as their own.
+      ...(role !== "owner" ? { owner: theirs ? { id: memberIdOf(row.owner!) ?? row.owner!, name: theirs.name } : FORMER_OWNER } : {}),
       locked: row.locked !== 0,
       closedToAgents: !(row.open === 1 && theirs?.opens),
       // Only the owner is ever given a deleted note.

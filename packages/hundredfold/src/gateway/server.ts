@@ -136,6 +136,7 @@ import { dropUnfinishedCopies, purgeExpiredNotes } from "../notes/human/purge.js
 import { sweepReads } from "../notes/human/agent-reads.js";
 import { liveNotesOf } from "../notes/human/api.js";
 import { createNoteSockets, noteSocketId } from "../notes/human/socket.js";
+import { watchNotesOfAccounts } from "../notes/human/account-watch.js";
 import { notesOn } from "../shared/notes-config.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
@@ -1022,6 +1023,7 @@ export async function startGateway(
   publishToMembers = (event, payload) => accounts.memberSockets.publish(event, payload);
   // An owner listens on an operator socket, which the accounts runtime does not hold: it tells members' sockets alone.
   const stopOwnerAccess = tellOwnersOfAccess(() => wsClients, (client) => socketReaders.get(client), sendToSocket);
+  const stopNoteAccounts = watchNotesOfAccounts({ home: HUNDREDFOLD_HOME, emit, notes: () => apiContext.humanNotes });
 
   // API context
   const apiContext: ApiContext = {
@@ -1654,6 +1656,7 @@ export async function startGateway(
     voice?.shutdown();
     shutdownTts();
     stopOwnerAccess();
+    stopNoteAccounts();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 

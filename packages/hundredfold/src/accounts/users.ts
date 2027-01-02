@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { noteAccountsChanged } from "../calendar/operator-account.js";
+import { closeNotesOfNewMember, removeNotesOfAccount } from "../notes/human/account-effects.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { accessWrite } from "./board-members.js";
 import { clearPeopleOfUser } from "../work-items/todo-people.js";
@@ -128,8 +129,11 @@ export function updateUser(db: DatabaseType, id: string, patch: UserPatch, now =
   const status = patch.status ?? existing.status;
   const disabledAt = status === "disabled" ? (existing.status === "disabled" ? existing.disabledAt : at) : null;
   accessWrite(db, () => {
-    db.prepare("UPDATE users SET display_name = ?, status = ?, instance_role = ?, disabled_at = ?, updated_at = ? WHERE id = ?")
-      .run(patch.displayName ?? existing.displayName, status, patch.instanceRole ?? existing.instanceRole, disabledAt, at, id);
+    db.transaction(() => {
+      db.prepare("UPDATE users SET display_name = ?, status = ?, instance_role = ?, disabled_at = ?, updated_at = ? WHERE id = ?")
+        .run(patch.displayName ?? existing.displayName, status, patch.instanceRole ?? existing.instanceRole, disabledAt, at, id);
+      if (existing.instanceRole === "owner" && patch.instanceRole === "member") closeNotesOfNewMember(db, id);
+    })();
     noteAccountsChanged(db);
   });
   return getUserById(db, id);
@@ -141,8 +145,8 @@ export function setUserPasswordHash(db: DatabaseType, id: string, passwordHash: 
 }
 
 /**
- * Removes the user and what hangs off them: grants and sessions (also by cascade), any token naming them, and their rows
- * as the person responsible, each Todo told with a `person_changed` event. `onPeopleCleared` hears which Todos those were.
+ * Removes the user and what hangs off them: grants and sessions (also by cascade), any token naming them, what is theirs
+ * in notes, and their rows as the person responsible, each Todo told with a `person_changed` event. `onPeopleCleared` hears which Todos those were.
  */
 export function deleteUser(db: DatabaseType, id: string, onPeopleCleared?: (todoIds: string[]) => void): boolean {
   return accessWrite(db, () => removeUser(db, id, onPeopleCleared));
@@ -154,6 +158,7 @@ function removeUser(db: DatabaseType, id: string, onPeopleCleared?: (todoIds: st
     db.prepare("DELETE FROM user_sessions WHERE user_id = ?").run(id);
     db.prepare("DELETE FROM user_tokens WHERE user_id = ?").run(id);
     const cleared = clearPeopleOfUser(db, memberIdentity(id));
+    removeNotesOfAccount(db, id);
     const deleted = db.prepare("DELETE FROM users WHERE id = ?").run(id).changes > 0;
     return { deleted, cleared };
   })();
