@@ -40,6 +40,7 @@ import { hasTodoDetachmentRow } from "../work-items/todo-detachments.js";
 import { maybeRevertEngineOverride } from "./engine-override.js";
 export { maybeRevertEngineOverride };
 import { runTurn } from "./turn/runner.js";
+import { markCronFireAttempt } from "./cron-fire.js";
 import { removeSpentDownloads } from "./turn/superseded.js";
 import { noteAttachments } from "./attachment-notes.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
@@ -273,6 +274,8 @@ export class SessionManager {
       attemptOperatorTurn: true,
     });
     if (!startedAttempt?.attemptToken) return;
+    // A job's fire: what a restart would owe the job's channel.
+    const attempt = msg.source === "cron" ? markCronFireAttempt(startedAttempt) : startedAttempt;
 
     const surface = createConnectorTurnSurface({
       connector,
@@ -285,7 +288,7 @@ export class SessionManager {
 
     try {
       await runTurn({
-        session: startedAttempt,
+        session: attempt,
         attemptToken: startedAttempt.attemptToken,
         prompt: msg.text,
         typedText: msg.typedText,

@@ -37,8 +37,9 @@ export async function deliverConnectorReply(
 }
 
 /**
- * Send a scheduled job's answer where the job delivers, for a fire that is run again from the web side (a restart after a
- * sign-in). Its first run would have sent it through the job's own connector. No-op for a job that delivers nowhere.
+ * Send a scheduled job's answer where the job delivers, for a fire that is finished or run again from the web side (a
+ * gateway restart cut it off, or it restarts after a sign-in). The fire's own turn would have sent it through the job's
+ * connector. No-op for a job that delivers nowhere.
  */
 export async function deliverCronAnswer(session: Pick<Session, "id" | "transportMeta" | "replyContext">, text: string, connectors: Map<string, Connector>): Promise<void> {
   const { deliveryConnector: connector, deliveryChannel: channel } = session.transportMeta ?? {};

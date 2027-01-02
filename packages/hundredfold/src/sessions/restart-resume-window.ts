@@ -2,6 +2,9 @@ import { initDb } from "../shared/db.js";
 import type { Session, SessionAttemptOutcome } from "../shared/types.js";
 import { RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, isStaleRestartAcknowledgement } from "./registry.js";
 
+/** The outbox kind of the restart resume nudge. */
+export const RESTART_RESUME_DELIVERY_KIND = "gateway-restart-resume";
+
 /** The restart resume nudge planned for a session: when it is due, and the attempt it resumes.
  *  Written as the boot plans the nudges, after it has consumed RESTART_RESUME_META_KEY. It speaks
  *  only for that attempt: a later turn mints a new token, and a stop or reset bumps the version.
