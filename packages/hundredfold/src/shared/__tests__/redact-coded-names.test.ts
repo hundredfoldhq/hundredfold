@@ -124,11 +124,22 @@ describe("a terminal code in or around a secret's name", () => {
     }
   });
 
-  it("keeps the fields after a numbered line that gives an option", () => {
+  it("keeps the lines between two values that each only open a quote", () => {
     const [on, off] = GREP[0];
-    const out = redactText(JSON.stringify({ out: `a.ts-4-  ${on}--password${off} ${VALUE}`, exit: 0 }));
-    expect(out).not.toContain(VALUE);
-    expect(JSON.parse(out)).toHaveProperty("exit", 0);
+    const text = `${on}password${off}: "\nkept one\nkept two\n${on}secret${off}: "\nkept three`;
+    for (const encoded of encodings(text).slice(1)) {
+      const out = redactText(encoded);
+      for (const kept of ["kept one", "kept two", "secret", "kept three"]) expect(out, encoded).toContain(kept);
+    }
+  });
+
+  it("keeps the fields after a line that gives an option", () => {
+    const [on, off] = GREP[0];
+    for (const line of [`a.ts-4-  ${on}--password${off} ${VALUE}`, `${on}--password${off}=${VALUE}`]) {
+      const out = redactText(JSON.stringify({ out: line, exit: 0 }));
+      expect(out).not.toContain(VALUE);
+      expect(JSON.parse(out), out).toHaveProperty("exit", 0);
+    }
   });
 
   it("hides the value beside a string that is read by itself", () => {
@@ -138,6 +149,9 @@ describe("a terminal code in or around a secret's name", () => {
       `{"pass${on}word${off}":"one\\n${VALUE}","out":"kept"}`,
       `["mysql","${on}--password${off}","${VALUE}"]`,
       `["cu${on}rl${off}","-u","bob:${VALUE}"]`,
+      `["${on}curl${off}","-ubob:${VALUE}"]`,
+      `["${on}curl${off}","--user=bob:${VALUE}"]`,
+      `["curl ${on}-u${off}","bob:${VALUE}"]`,
     ]) {
       expect(redactText(text), text).not.toContain(VALUE);
     }
@@ -157,6 +171,29 @@ describe("a terminal code in or around a secret's name", () => {
     redactLargeText(nested);
     expect(performance.now() - started).toBeLessThan(5_000);
   }, 30_000);
+
+  it("is read in time after long runs of written line breaks", () => {
+    const [on, off] = GREP[0];
+    let text = `item${"\n".repeat(12)}${on}API_TOKEN${off}=value`.repeat(80);
+    for (let level = 0; level < 3; level += 1) text = JSON.stringify({ a: text });
+    const started = performance.now();
+    redactText(text);
+    expect(performance.now() - started).toBeLessThan(1_500);
+  }, 30_000);
+
+  it("takes time in step with the length where each value is on the line after its name", () => {
+    const timed = (size: number): number => {
+      const unit = `x-${ESC}[Kapi-key:\\nV word `;
+      const text = `{"out":"${unit.repeat(Math.ceil(size / unit.length))}"}`;
+      const started = performance.now();
+      redactLargeText(text);
+      return performance.now() - started;
+    };
+    timed(50_000);
+    // Four times the length, so 16 times the time if it were quadratic.
+    const quarter = timed(200_000);
+    expect(timed(800_000)).toBeLessThan(10 * quarter);
+  }, 60_000);
 
   it("is read once on a long line", () => {
     for (const unit of [`pass${ESC}[Kword: a; `, `${ESC}[Kpassword${ESC}[K=x `, `a${ESC}[K`, "--pass\\u001b[Kword ", `pwd=${ESC}[K\\n`]) {
