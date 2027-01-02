@@ -213,7 +213,7 @@ function lineTo(seat: Seat, spec: FrameSpec) {
     afresh(): void {
       connects = 0
     },
-    refocus: () => connected?.post({ type: 'refocus' }),
+    refocus: (since?: number) => connected?.post({ type: 'refocus', since }),
     ask: (what: FrameAsk) => connected?.ask(what),
     setPath(next: string): void {
       if (next === path) return
