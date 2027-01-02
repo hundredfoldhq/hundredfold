@@ -3,7 +3,7 @@ import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 // The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
-import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds, testNavigate } from './multi-pane-page-harness'
 import { newChatTabId, todoTabId } from '../layout/core-tab-ids'
 import { seedLayout, setViewport } from './todos-tab-page-support'
 
@@ -74,14 +74,23 @@ describe('a phone strip tap closes the Open beside picker', () => {
     expect(pane('new')).not.toBeNull()
   })
 
-  it.each([
-    ['a chat', ['b', TODO]],
-    ['a Todo', [TODO, 'b']],
-  ])('on the front tab\'s close control, with %s beside it', async (_kind, tabs) => {
-    await openPickerOver(tabs)
+  // Reached by address afterwards: another strip tap would release the picker itself.
+  it('on the front tab\'s close control, with a Todo beside it', async () => {
+    await openPickerOver([TODO, 'b'])
 
     await tap(document.querySelector<HTMLElement>('[data-mobile-session-tab-close="a"]')!)
-    await tap(stripTab('b'))
+    await act(async () => { void testNavigate.current!('/?session=b') })
+    await settle()
+
+    expect(picker()).toBeNull()
+    expect(pane('b')).not.toBeNull()
+  })
+
+  // A guard: a chat coming forward released the picker before strip actions did.
+  it('on the front tab\'s close control, with a chat beside it', async () => {
+    await openPickerOver(['b', TODO])
+
+    await tap(document.querySelector<HTMLElement>('[data-mobile-session-tab-close="a"]')!)
 
     expect(picker()).toBeNull()
     expect(pane('b')).not.toBeNull()
