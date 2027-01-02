@@ -1760,3 +1760,58 @@ describe("a header whose spaces are escaped or whose flag it is glued to", () =>
     "-sSSSSSSSSSSSSSSSSSSSSSSSSH",
   ])("takes linear time over %s", { timeout: LONG_INPUT_TIMEOUT_MS }, expectLinearRedaction);
 });
+
+describe("an Authorization header of another scheme, or none", () => {
+  const value = "fixtureToken123456";
+  const hex = "6629fae49393a05397450978507c4ef1";
+  const wrapped = (text: string): string => JSON.stringify({ out: text });
+
+  it.each([
+    ["no scheme", `Authorization: ${value}`, "Authorization: [REDACTED]"],
+    ["another scheme", `authorization: Token ${value}`, "authorization: Token [REDACTED]"],
+    ["an unknown scheme", `Authorization: Custom-Scheme ${value}`, "Authorization: Custom-Scheme [REDACTED]"],
+    ["=", `Authorization=${value}`, "Authorization=[REDACTED]"],
+    ["= and a scheme", `Authorization=Bearer ${value}`, "Authorization=Bearer [REDACTED]"],
+    ["a proxy's header", `Proxy-Authorization: ${value}`, "Proxy-Authorization: [REDACTED]"],
+    ["a quoted value", `Authorization: "${value}"`, 'Authorization: "[REDACTED]"'],
+    ["a named token", `Authorization: Token token="${value}"`, 'Authorization: Token token="[REDACTED]"'],
+    ["a full stop after it", `Sent Authorization: ${value}.`, "Sent Authorization: [REDACTED]."],
+    ["a digest's response", `Authorization: Digest username="u", nonce="n", response="${hex}"`, 'Authorization: Digest username="u", nonce="n", response="[REDACTED]"'],
+    ["a signature", `Authorization: AWS4-HMAC-SHA256 SignedHeaders=host, Signature=${hex}`, "Authorization: AWS4-HMAC-SHA256 SignedHeaders=host, Signature=[REDACTED]"],
+  ])("hides the credential with %s, as text and in JSON", (_label, header, hidden) => {
+    const printed = (first: string): string => `sent\n${first}\naccept: text/plain`;
+    for (const encode of [(text: string) => text, wrapped, (text: string) => wrapped(wrapped(text))]) {
+      expect(redactText(encode(printed(header)))).toBe(encode(printed(hidden)));
+      expect(redactLargeText(encode(printed(header)))).toBe(encode(printed(hidden)));
+    }
+  });
+
+  it.each([
+    "The Authorization: header is required.",
+    "Authorization: none",
+    "Authorization: see RFC-7235 section",
+    "Authorization: OAuth2.0 flows",
+    "Authorization: Token required",
+    "Authorization: 2027-01-02T10:00:00Z",
+    "Authorization: https://example.test/docs/oauth2",
+    "authorization: string;",
+    "authorization: authHeader(password),",
+    "const authorization = await fetchV2Header();",
+    "if (authorization === expectedValue1) return;",
+    "Authorization:\nfixtureToken123456",
+  ])("leaves %j", (text) => {
+    expect(redactText(text)).toBe(text);
+    expect(redactText(wrapped(text))).toBe(wrapped(text));
+  });
+
+  it.each([
+    "Authorization:",
+    "Authorization=",
+    "Authorization: a ",
+    "Authorization: fixtureToken123456 ",
+    "Authorization:Authorization=",
+    "Authorization: Digest ",
+    "Authorization: Digest response=",
+    "authorization: a\\/",
+  ])("takes linear time over %j", { timeout: LONG_INPUT_TIMEOUT_MS }, expectLinearRedactionOfBoth);
+});

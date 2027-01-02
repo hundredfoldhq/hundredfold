@@ -4545,9 +4545,70 @@ function redactMarked(text: string): string {
   return hideLast(redactPart(text, [], [], late), late);
 }
 
+/** An `Authorization` header up to what follows its `:` or `=`, also where a header of another scheme, or none, stands. */
+const ANY_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:(?:\\{0,16}[ \t]|\\{1,16}t){0,8}\\{0,16}:(?:\\{0,16}[ \t]|\\{1,16}t){0,8}|=)/gi;
+/** A word of such a header's value: a scheme, or a credential, also quoted or named as `token=`. */
+const AUTHORIZATION_WORD = /(?:(?:token|key|api_?key|credential)=)?(?:\\{0,7}["'])?([a-z0-9][\w.~+/=:|%!@^*$-]*(?:\\{1,16}\/[\w.~+/=:|%!@^*$-]*)*)/iy;
+const AUTHORIZATION_GAP = /(?:\\{0,16}[ \t]|\\{1,16}t){1,8}/y;
+const AUTHORIZATION_SCHEME = /^(?:bearer|basic|token|digest|api-?key|key|bot|jwt|oauth2?|sso|splunk|hawk|negotiate|ntlm|signature|sharedaccesssignature|sharedkey|aws4-hmac-sha256|hmac-sha\d+)$/i;
+/** The response or signature of a scheme that gives its credential as one of several parameters, on the header's line. */
+const SIGNED_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:[ \t]{0,8}\\{0,16}:[ \t]{0,8}|=)(?:Digest|AWS4-HMAC-SHA256)[ \t](?:(?!\\[nr])[^\r\n]){0,600}?\b(?:response|signature)=\\{0,7}"?([0-9a-f]{16,})/gi;
+
+/** A word of a header's value, as `[from, to)`. */
+function authorizationWord(text: string, at: number): { word: string; from: number; to: number } | undefined {
+  AUTHORIZATION_WORD.lastIndex = at;
+  const found = AUTHORIZATION_WORD.exec(text);
+  if (!found) return undefined;
+  const to = AUTHORIZATION_WORD.lastIndex;
+  // A sentence's full stop or colon is no part of it.
+  let length = found[1].length;
+  while (".:!".includes(found[1].charAt(length - 1))) length -= 1;
+  const from = to - found[1].length;
+  return { word: found[1].slice(0, length), from, to };
+}
+
+/**
+ * Whether a word reads as a credential, where prose and code name the header too: long enough, with letters and digits,
+ * and no date, address or call.
+ */
+function looksLikeCredential(text: string, { word, to }: { word: string; to: number }, shortest: number): boolean {
+  if (word.length < shortest || !/\d/.test(word) || !/[a-z]/i.test(word)) return false;
+  if (/^\d{4}-\d\d-\d\d/.test(word) || word.includes("://")) return false;
+  return !/^[({[]/.test(text.charAt(to)) || text.startsWith(REDACTED_MARK, to);
+}
+
+/**
+ * The credential of an `Authorization` header with no scheme, or with one other than `Bearer` or `Basic`, and of one
+ * written with `=`. The name and the scheme stay.
+ */
+function otherAuthorizationSpans(text: string): Span[] {
+  if (!/authorization/i.test(text)) return [];
+  const spans: Span[] = [];
+  let read = 0;
+  for (const m of text.matchAll(ANY_AUTHORIZATION)) {
+    // A name within the word just read is part of it. Read again from each, a run of them takes quadratic time.
+    if (m.index < read) continue;
+    const first = authorizationWord(text, m.index + m[0].length);
+    if (!first) continue;
+    read = first.to;
+    const known = AUTHORIZATION_SCHEME.test(first.word);
+    AUTHORIZATION_GAP.lastIndex = first.to;
+    const second = AUTHORIZATION_GAP.test(text) ? authorizationWord(text, AUTHORIZATION_GAP.lastIndex) : undefined;
+    if (second && (known || /^[a-z][\w.-]{0,40}$/i.test(first.word)) && looksLikeCredential(text, second, known ? 8 : 12)) {
+      spans.push([second.from, second.from + second.word.length]);
+    }
+    if (!known && looksLikeCredential(text, first, 12)) spans.push([first.from, first.from + first.word.length]);
+  }
+  for (const m of text.matchAll(SIGNED_AUTHORIZATION)) {
+    const to = m.index + m[0].length;
+    spans.push([to - m[1].length, to]);
+  }
+  return spans;
+}
+
 /**
  * The rules that read the whole text as the others leave it: curl's `-U` and `--proxy-user`, the arguments after a
- * command line that runs curl, a header with escaped spaces or glued to its `-H`, and the late options. Nothing else
+ * command line that runs curl, a header with escaped spaces or glued to its `-H`, an `Authorization` header of another scheme, and the late options. Nothing else
  * reads the text after them, so they only hide more. `late` is what `lateSpans` found, moved to where it is in `text`:
  * no rule at all reads the text without it.
  */
@@ -4559,6 +4620,7 @@ function hideLast(text: string, late: Span[]): string {
   // All over the same text: hidden first, a header's credential could be the option that another goes by.
   const last = lateOptionSpans(hidden);
   append(last, credentialHeaderSpans(hidden));
+  append(last, otherAuthorizationSpans(hidden));
   append(last, cookieSpans(hidden));
   append(last, late);
   return redactSpans(hidden, last.map((span) => overKeyMark(hidden, overMark(hidden, span))));
