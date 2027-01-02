@@ -65,6 +65,46 @@ describe("a terminal code in or around a secret's name", () => {
     }
   });
 
+  // As `grep -n` prints a match: its rules take the rest of a line, which a JSON string writes as more than one.
+  it("keeps the lines and the fields after a numbered line of a JSON string", () => {
+    const [on, off] = GREP[0];
+    const prefixes = ["conf/app.ini:3:", "src/a.ts:13:  ", "src/a.ts-4-  ", "12:"];
+    const matches = [`password: ${VALUE}`, `password: "${VALUE}",`, `api_key: ${VALUE}`, `token=${VALUE}`, `password: ${VALUE})`, `x password ${VALUE}`];
+    for (const prefix of prefixes) {
+      for (const match of matches.slice(0, -1)) {
+        const line = `${prefix}${match.replace(/^[a-z_]+/, (name) => `${on}${name}${off}`)}`;
+        for (const rest of ["", "\nkept line one\nkept line two"]) {
+          const once = redactText(JSON.stringify({ out: `${line}${rest}`, exit: 0 }));
+          expect(once).not.toContain(VALUE);
+          expect((JSON.parse(once) as { out: string }).out.split("\n").slice(1), once).toEqual(rest.split("\n").slice(1));
+          expect(JSON.parse(once), once).toHaveProperty("exit", 0);
+          const twice = redactText(JSON.stringify({ a: JSON.stringify({ out: `${line}${rest}`, exit: 0 }) }));
+          expect(twice).not.toContain(VALUE);
+          const inner = JSON.parse((JSON.parse(twice) as { a: string }).a) as { out: string };
+          expect(inner.out.split("\n").slice(1), twice).toEqual(rest.split("\n").slice(1));
+        }
+      }
+    }
+  }, 30_000);
+
+  it("keeps the line after an option whose value is not on its own line", () => {
+    const [on, off] = GREP[0];
+    for (const option of ["--password", "--token"]) {
+      const text = `${on}${option}${off} = \nkept line one`;
+      for (const encoded of encodings(text)) expect(redactText(encoded), encoded).toContain("kept line one");
+    }
+  });
+
+  it("keeps the line after a value that opens a bracket", () => {
+    const [on, off] = GREP[0];
+    for (const bracket of ["{", "(", "["]) {
+      const text = `x-${on}api-key${off}:${bracket}\nkept line one\nkept line two`;
+      for (const encoded of [JSON.stringify({ out: text, exit: 0 }), JSON.stringify([text, "after element"])]) {
+        expect(redactText(encoded), encoded).toContain("kept line one");
+      }
+    }
+  });
+
   it("changes nothing where no secret is named", () => {
     for (const [on, off] of [...GREP, ...OTHERS]) {
       for (const text of [`the ${on}word${off} list: kept`, `pass${on}age${off}: kept`, `${on}keyboard${off}=kept`]) {
