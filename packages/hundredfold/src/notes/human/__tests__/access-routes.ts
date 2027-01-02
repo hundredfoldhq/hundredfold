@@ -79,6 +79,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/human-notes/:/stops/:`),
   ...list("nothing", "a note's versions, taking a change back, restoring and dismissing: ids and times, and no word of it", `
     /api/human-notes/:/versions /api/human-notes/:/changes/:/undo /api/human-notes/:/versions/:/restore /api/human-notes/:/unplaced/:`),
+  ...list("nothing", "who a note is shared with and could be, by name, for its owner alone", `
+    /api/human-notes/:/people`),
   ...list("nothing", "names, counts and settings of the instance", `
     /api/status /api/features /api/config /api/onboarding /api/engines /api/engine-limits /api/engine-limits/boost
     /api/engine-limits/dated-resets /api/engine-limits/dated-resets/: /api/engine-limits/dated-resets/auto-use

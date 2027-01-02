@@ -3,8 +3,6 @@
  * the right to read or edit it, changes that, and takes it back. Access is given only through the note's `cut`, which says
  * from when its history is theirs. Taking it away waits for nothing.
  */
-import type { Database } from "better-sqlite3"
-import { getUserById } from "../../accounts/users.js"
 import { badRequest, json, notFound } from "../../gateway/route-helpers.js"
 import { personSlots } from "../../calendar/privacy/readable.js"
 import { memberIdentity } from "../../work-items/member-identity.js"
@@ -15,6 +13,7 @@ import { addPerson, isDeleted, peopleOf, removePerson, setRole, type ShareRole }
 import {
   access, fields, holding, listed, refused, refusedAction, whileDeleted, writer, type NoteAsk,
 } from "./route-ask.js"
+import { mayBeGivenBy, toldApart } from "./share-who.js"
 
 /**
  * The shares asked for and not yet made. Whatever is asked of the same person afterwards takes this away, so that access
@@ -24,20 +23,44 @@ const pending = new Map<string, symbol>()
 
 const keyOf = ({ noteId }: NoteAsk, person: string): string => `${noteId} ${person}`
 
-/** The slot of an account somebody can be given a note, or undefined. */
-const accountSlot = (db: Database, userId: string): string | undefined =>
-  getUserById(db, userId)?.status === "active" ? memberIdentity(userId) : undefined
+const ownerOf = ({ gateway: { db }, noteId }: NoteAsk): string | null =>
+  db.prepare("SELECT owner FROM human_notes WHERE id = ?").pluck().get(noteId) as string | null
 
-const ownsIt = ({ gateway: { db }, noteId }: NoteAsk, userId: string): boolean => {
-  const owner = db.prepare("SELECT owner FROM human_notes WHERE id = ?").pluck().get(noteId) as string | null
-  return owner !== null && personSlots(db, userId).includes(owner)
+const ownsIt = (ask: NoteAsk, userId: string): boolean => {
+  const owner = ownerOf(ask)
+  return owner !== null && personSlots(ask.gateway.db, userId).includes(owner)
 }
+
+/** The accounts the note's owner may pick from now (share-who.ts). */
+function pickable(ask: NoteAsk): ReturnType<typeof mayBeGivenBy> {
+  const owner = ownerOf(ask)
+  return owner === null ? [] : mayBeGivenBy(ask.gateway.db, owner)
+}
+
+/** Who has the note and who else could, as its owner is shown them. */
+function shownTo(ask: NoteAsk) {
+  const { db, operatorName } = ask.gateway
+  const people = peopleOf(db, ask.noteId, operatorName)
+  const have = new Set(people.map((one) => one.id))
+  const others = pickable(ask).filter((user) => !have.has(user.id)).map((user) => ({ id: user.id, name: user.displayName }))
+  const owner = ownerOf(ask)
+  const apart = owner === null ? undefined : toldApart(db, owner, [...people, ...others])
+  const told = <T extends { id: string }>(one: T) => ({ ...one, ...apart?.get(one.id) })
+  return { people: people.map(told), others: others.map(told) }
+}
+
+/** Whether the owner may pick them: "alike" where they cannot be told from somebody else of their name. */
+function mayPick(ask: NoteAsk, userId: string): "yes" | "no" | "alike" {
+  if (!pickable(ask).some((user) => user.id === userId)) return "no"
+  return shownTo(ask).others.find((one) => one.id === userId)?.alike ? "alike" : "yes"
+}
+
+const ALIKE = "Someone else has the same name and boards. Ask an owner to change one of the names."
 
 /** What was true when it was asked for, asked again as the access is given. */
 const stillToGive = (ask: NoteAsk, userId: string): boolean => {
   const { gateway, req, noteId } = ask
-  return mayActOnNote(gateway.db, { ...gateway, req }, noteId, "share") && !isDeleted(gateway.db, noteId)
-    && accountSlot(gateway.db, userId) !== undefined && !ownsIt(ask, userId)
+  return mayActOnNote(gateway.db, { ...gateway, req }, noteId, "share") && !isDeleted(gateway.db, noteId) && mayPick(ask, userId) === "yes"
 }
 
 const hasIt = ({ gateway: { db }, noteId }: NoteAsk, person: string): boolean =>
@@ -86,6 +109,15 @@ function answerShared(ask: NoteAsk): void {
   json(ask.res, { note: listed(ask, ask.noteId, held), ...people })
 }
 
+/**
+ * Who has the note, and who else has an account to give it to, for the owner's share dialog. Asked by the same rule as
+ * sharing itself, and told by name alone.
+ */
+export function sharing(ask: NoteAsk): void {
+  if (refusedAction(ask, "share")) return
+  json(ask.res, shownTo(ask))
+}
+
 const roleFrom = (value: unknown): ShareRole | null => (value === "read" || value === "edit" ? value : null)
 
 /** Why the note may not be shared with them, once that is answered. */
@@ -93,10 +125,19 @@ function mayNotShare(ask: NoteAsk, userId: string): boolean {
   if (access(ask) === "none") notFound(ask.res)
   else if (refusedAction(ask, "share")) return true
   else if (isDeleted(ask.gateway.db, ask.noteId)) whileDeleted(ask.res)
-  else if (!accountSlot(ask.gateway.db, userId)) json(ask.res, { error: "There is no such person" }, 404)
+  // What somebody who has it already may do with it can always be changed.
+  else if (hasIt(ask, memberIdentity(userId))) return false
   else if (ownsIt(ask, userId)) json(ask.res, { error: "This is the note's owner, who has it already" }, 409)
-  else return false
+  else return mayNotPick(ask, userId)
   return true
+}
+
+function mayNotPick(ask: NoteAsk, userId: string): boolean {
+  const may = mayPick(ask, userId)
+  // An account the owner is not offered is answered exactly as one that is not there.
+  if (may === "no") json(ask.res, { error: "There is no such person" }, 404)
+  else if (may === "alike") json(ask.res, { error: ALIKE }, 409)
+  return may !== "yes"
 }
 
 export async function share(ask: NoteAsk, userId: string): Promise<void> {

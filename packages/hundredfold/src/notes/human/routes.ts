@@ -27,7 +27,7 @@ import {
   type Ask, type NoteAsk, type NoteGateway,
 } from "./route-ask.js"
 import { searchNotes, wantedWords } from "./search.js"
-import { share, unshare } from "./share-routes.js"
+import { share, sharing, unshare } from "./share-routes.js"
 
 export type { NoteGateway }
 
@@ -36,7 +36,7 @@ const FOLDER_MAX = 500
 const QUERY_MAX = 200
 const MARKS = ["<mark>", "</mark>"] as const
 
-type OnNote = "read" | "change" | "delete" | "restore" | "settings" | "changes" | "versions" | "copy" | "export" | "appStart"
+type OnNote = "read" | "change" | "delete" | "restore" | "settings" | "changes" | "versions" | "copy" | "export" | "appStart" | "sharing"
 /** What is asked about one thing that belongs to a note, which the address names as well. */
 type OnPart = "stop" | "letBack" | "share" | "unshare" | "undo" | "version" | "restoreVersion" | "dismiss"
 export type NoteRoute =
@@ -50,6 +50,7 @@ const ON_ONE: Readonly<Record<string, "read" | "change" | "delete">> = { GET: "r
 const WHOLE: ReadonlyArray<[method: string, path: string, kind: OnNote]> = [
   ["POST", "/api/human-notes/:id/restore", "restore"],
   ["PUT", "/api/human-notes/:id/access", "settings"],
+  ["GET", "/api/human-notes/:id/people", "sharing"],
   ["GET", "/api/human-notes/:id/changes", "changes"],
   ["GET", "/api/human-notes/:id/versions", "versions"],
   ["POST", "/api/human-notes/:id/copy", "copy"],
@@ -334,6 +335,7 @@ const ON_NOTE: Record<OnNote | OnPart, NoteWork> = {
   copy,
   export: exportNote,
   appStart,
+  sharing,
   stop: (ask, employee) => stops(ask, employee, true),
   letBack: (ask, employee) => stops(ask, employee, false),
   share,
