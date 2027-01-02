@@ -113,6 +113,25 @@ describe('the focus the dashboard gives back', () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it('goes to what lost it by the dashboard’s doing, and not to what the person left before that', () => {
+    const refocus = followFocus()
+    const field = document.body.appendChild(document.createElement('input'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const lose = () => {
+      field.focus()
+      field.blur()
+      vi.advanceTimersByTime(50)
+    }
+    lose()
+    refocus(Date.now())
+    expect(document.activeElement).toBe(document.body)
+    const since = Date.now()
+    lose()
+    refocus(since)
+    expect(document.activeElement).toBe(field)
+    vi.useRealTimers()
+  })
+
   it('goes to the frame in here that had it, which is given it anew', () => {
     const refocus = followFocus()
     const inside = document.body.appendChild(document.createElement('iframe'))

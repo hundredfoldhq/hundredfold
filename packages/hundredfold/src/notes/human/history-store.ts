@@ -10,7 +10,7 @@ import type { Span } from "./change-types.js"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Retracted } from "./live-reported.js"
 import type { Author, ChangeEntry, Returned, Unplaced, VersionEntry } from "./live-types.js"
-import { FORMAT, partsOf } from "./record-codec.js"
+import { FORMAT, partsOf, TAKEN_OUT } from "./record-codec.js"
 
 /** What the history keeps: `repair` and `late` are the gateway's own writes, never listed and never undone. */
 export type Kind = "edit" | "undo" | "restore" | "made" | "repair" | "late"
@@ -84,21 +84,21 @@ function together(held: string | undefined, more: string[]): string {
 
 /** The row of the change itself. */
 function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
-  const { change, blocks, shown, endedAt, undoes = null, version = null } = write
+  const { change, blocks, shown, endedAt, undoes = null, version = null, effect = 0 } = write
   const held = db.prepare("SELECT blocks, shown FROM human_note_changes WHERE id = ?").get(change.id) as
     | { blocks: string; shown: number }
     | undefined
   const listIt = listed({ by: change.by, kind: change.kind, shown })
   if (held) {
     db.prepare(`UPDATE human_note_changes SET blocks = ?, shown = ?, ended_at = coalesce(?, ended_at),
-      version_id = coalesce(version_id, ?) WHERE id = ?`)
-      .run(together(held.blocks, blocks), held.shown || listIt, endedAt ?? null, version, change.id)
+      version_id = coalesce(version_id, ?), effect = effect | ? WHERE id = ?`)
+      .run(together(held.blocks, blocks), held.shown || listIt, endedAt ?? null, version, effect, change.id)
   } else {
     db.prepare(`INSERT INTO human_note_changes
-      (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown, version_id, undoes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown, version_id, undoes, effect)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(change.id, noteId, ...stored(change.by), change.startedAt, endedAt ?? null, change.kind,
-        together(undefined, blocks), listIt, version, undoes)
+        together(undefined, blocks), listIt, version, undoes, effect)
   }
 }
 
@@ -173,8 +173,8 @@ export function endChange(db: Database, changeId: string, endedAt: string, whole
     db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record, since) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(last, held.note_id, changeId, whole.size, bytes(whole.trace), bytes(whole.record), first)
     const by = authorOf(held.by, held.session_id)
-    db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ? WHERE id = ?")
-      .run(together(held.blocks, whole.blocks), listed({ by, kind: held.kind, shown: whole.shown }), changeId)
+    db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ?, effect = effect | ? WHERE id = ?")
+      .run(together(held.blocks, whole.blocks), listed({ by, kind: held.kind, shown: whole.shown }), whole.effect, changeId)
   }).immediate()
 }
 
@@ -232,6 +232,7 @@ export function listChanges(db: Database, noteId: string, since: string): Change
     FROM human_note_changes c WHERE c.note_id = ? AND c.shown = 1 AND c.started_at >= ? ORDER BY c.started_at, c.rowid`)
     .all(Buffer.of(FORMAT), since, noteId, since) as Record<string, unknown>[]
   return rows.map((row) => ({
+    ...(row.kind === "edit" && row.effect === TAKEN_OUT && { removedOnly: true as const }),
     id: row.id as string,
     by: row.by as string,
     sessionId: row.session_id as string | null,

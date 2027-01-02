@@ -18,6 +18,7 @@ import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.
 import { notesOn } from "../shared/notes-config.js";
 import { appReader } from "../notes/human/access.js";
 import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
+import { answerTakeOnRoute, takeOnRoute } from "../notes/human/take-on-routes.js";
 import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
@@ -1783,11 +1784,16 @@ export async function handleApiRequest(
     }
 
     const humanNotes = notesAnswer(method, pathname);
-    if (humanNotes) {
+    const takeOn = takeOnRoute(method, pathname);
+    if (humanNotes || takeOn) {
       const config = context.getConfig();
-      return await humanNotes(req, res, {
+      const gateway = {
         db: initDb(), notesEnabled: notesOn(config), ...noteSignIn(req, context, config),
         notes: () => liveNotesOf(context), emit: context.emit, operatorName: config.portal?.operatorName ?? "Operator",
+      };
+      if (humanNotes) return await humanNotes(req, res, gateway);
+      return await answerTakeOnRoute(req, res, takeOn!, {
+        ...gateway, hooks: config.hooks, canReadTodo: (id) => requestVisibility(req, context).canReadTodo(id),
       });
     }
 

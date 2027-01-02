@@ -298,14 +298,15 @@ function useOpenNote(mine: ShelfNote[], folder: string | null) {
 }
 
 /** Its name says what it covers. */
-function ShelfSearch({ name, query, onQueryChange }: { name: string; query: string; onQueryChange: (query: string) => void }) {
+function ShelfSearch({ name, query, onQueryChange, actions }: { name: string; query: string; onQueryChange: (query: string) => void; actions?: ReactNode }) {
   return (
-    <div className="px-3 pb-2">
-      <label className="relative flex items-center text-[var(--text-tertiary)]">
+    <div className="flex items-center gap-1 px-3 pb-2">
+      <label className="relative flex min-w-0 flex-1 items-center text-[var(--text-tertiary)]">
         <Search size={17} className="pointer-events-none absolute left-3" aria-hidden />
         <span className="sr-only">{name}</span>
         <Input type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={name} className="text-ellipsis pl-9" />
       </label>
+      {actions}
     </div>
   )
 }
@@ -314,10 +315,12 @@ function ShelfSearch({ name, query, onQueryChange }: { name: string; query: stri
  * The one list of notes, scrolled as one, with its search and filter: the reader's own, those shared with them, then
  * agents' notes. The sidebar holds it, and on a phone, which has no sidebar, it fills the screen.
  */
-export function NoteShelves({ touch = false, folder = null, className }: {
+export function NoteShelves({ touch = false, folder = null, actions, className }: {
   touch?: boolean
   /** A folder the address names, opened in place. */
   folder?: string | null
+  /** Beside the search. */
+  actions?: ReactNode
   className?: string
 }) {
   const member = useMember() !== null
@@ -331,7 +334,7 @@ export function NoteShelves({ touch = false, folder = null, className }: {
 
   return (
     <div onKeyDown={walkNoteList} className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <ShelfSearch name={SEARCH_NAMES[filter]} query={query} onQueryChange={setQuery} />
+      <ShelfSearch name={SEARCH_NAMES[filter]} query={query} onQueryChange={setQuery} actions={actions} />
       <OptionPills
         label="Show"
         options={member ? FILTERS.filter((one) => one.value !== "agents") : FILTERS}
