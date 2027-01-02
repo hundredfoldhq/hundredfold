@@ -69,6 +69,20 @@ What none of this stops:
 - Its own instructions, skills and agent notes can too, and other instance owners can edit those.
 - A [custom app](apps.md) that is turned on can do whatever the person using it can, and can follow every chat they can open.
 
+## Jobs, hooks and Todos that can't use your notes
+
+This is for the operator. An agent working from words that somebody else wrote can't use your notes. Once your account is
+confirmed, words that nobody is recorded as having written count as somebody else's.
+
+- **Jobs and hooks.** Notes says how many are kept out, and a job's page and a hook's row say so too. **Review** shows each
+  with its whole prompt. **Let its agents use my notes** covers only the text shown: if it changes later, you have to allow
+  it again.
+- **Todos.** A Todo says so on its page. Where its writer was only not recorded, **Review** shows what is not recorded and
+  lets you allow it. A Todo somebody else wrote on, or whose project they described, can't be allowed.
+- A chat that had already started stays kept out.
+
+Before your first note, the app says that the company's agents can read and edit it.
+
 ## Dictate a note
 
 In the editor, press the microphone at the bottom and speak. Tap it once to start and again to stop, or hold it while you talk. The text

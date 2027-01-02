@@ -54,3 +54,41 @@ export async function takeOn(item: JobOrHook): Promise<{ taken: true } | { chang
   if (res.status === 409 && body.item) return { changed: body.item }
   throw new ApiError(res.status, body.error ?? `API error: ${res.status}`)
 }
+
+export interface TodoWords { kind: "todo" | "comment" | "project"; name?: string; text: string }
+
+/** Whether who wrote on a Todo keeps its agents from the operator's notes, and for the unrecorded, what taking it on covers. */
+export type TodoAuthors = { state: "clear" | "somebody_else" } | { state: "unrecorded"; texts: TodoWords[]; fingerprint: string }
+
+/** Under the Todo's own keys, so that whatever reads the Todo again reads this again. */
+const todoAuthorsKey = (id: string) => ["work-item", id, "instruction-authors"] as const
+
+/** Null for anybody it is not for, as with the list. */
+async function fetchTodoAuthors(id: string): Promise<TodoAuthors | null> {
+  try {
+    return await get<TodoAuthors>(`/api/instruction-authors/todo/${encodeURIComponent(id)}`, { cache: "no-store" })
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return null
+    throw error
+  }
+}
+
+export function useTodoAuthors(id: string) {
+  const member = useMember() !== null
+  const provided = useContext(QueryClientContext)
+  const client = provided ?? NO_CLIENT
+  const query = useQuery({ queryKey: todoAuthorsKey(id), queryFn: () => fetchTodoAuthors(id), enabled: !member && provided !== undefined }, client)
+  return { data: query.data, replace: (next: TodoAuthors) => client.setQueryData(todoAuthorsKey(id), next), reread: () => client.invalidateQueries({ queryKey: todoAuthorsKey(id) }) }
+}
+
+export async function takeTodoOn(id: string, fingerprint: string): Promise<{ taken: true } | { changed: TodoAuthors }> {
+  const res = await authFetch(`/api/instruction-authors/todo/${encodeURIComponent(id)}/own`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fingerprint }),
+  })
+  const body = await res.json().catch(() => ({})) as { error?: string; todo?: TodoAuthors }
+  if (res.ok) return { taken: true }
+  if (res.status === 409 && body.todo) return { changed: body.todo }
+  throw new ApiError(res.status, body.error ?? `API error: ${res.status}`)
+}

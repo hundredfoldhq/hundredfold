@@ -16,6 +16,7 @@ import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
+import { useFirstNoteWarning } from "../first-note"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
@@ -222,13 +223,16 @@ function useEditor(session: NoteSession, view: SessionView) {
   }
 }
 
-function Messages({ id, session, view, failed }: { id: string; session: NoteSession; view: SessionView; failed: boolean }) {
+/** `closedToAgents`: the note is closed to agents, as a copy of it then is. */
+function Messages({ id, session, view, failed, closedToAgents }: { id: string; session: NoteSession; view: SessionView; failed: boolean; closedToAgents: boolean }) {
   const copy = useCopy(id)
+  const first = useFirstNoteWarning()
   return (
     <div data-note-messages className="flex flex-col gap-2 px-3 pb-2 empty:hidden">
-      <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => copy.mutate()} copying={copy.isPending} onDismissFile={() => session.files.dismiss()} />
+      <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => first.before(() => copy.mutate(), closedToAgents)} copying={copy.isPending} onDismissFile={() => session.files.dismiss()} />
       <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
       {failed && <NoteFailed />}
+      {first.warning}
     </div>
   )
 }
@@ -365,7 +369,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
       <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
-      <Messages id={id} session={session} view={view} failed={state.failed} />
+      <Messages id={id} session={session} view={view} failed={state.failed} closedToAgents={data?.note.closedToAgents === true} />
       <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
       <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
     </div>

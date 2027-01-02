@@ -1,0 +1,103 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { TodoAuthors } from "../api"
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  authFetch: vi.fn(),
+  member: null as null | { user: { id: string }; boards: [] },
+}))
+
+vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), get: mocks.get }))
+vi.mock("@/lib/auth", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth")>(), authFetch: mocks.authFetch }))
+vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
+
+import { preloadDialogPopup } from "@/components/ui/dialog"
+import { ApiError } from "@/lib/api"
+import { TodoNotesLine } from "../todo-line"
+
+const unrecorded = (body: string, fingerprint: string): TodoAuthors => ({
+  state: "unrecorded", fingerprint,
+  texts: [{ kind: "todo", name: "Move the desks", text: body }, { kind: "comment", text: "Mind the stairs" }, { kind: "project", name: "Office", text: "" }],
+})
+let state: TodoAuthors = { state: "clear" }
+const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+const line = () => document.querySelector<HTMLElement>("[data-kept-out-todo]")
+
+beforeEach(() => {
+  mocks.member = null
+  state = unrecorded("Bring tape", "print-1")
+  mocks.get.mockReset().mockImplementation(async () => state)
+  mocks.authFetch.mockReset()
+})
+// The dialog is a chunk of its own: fetched before the first test, which would otherwise wait on it.
+beforeAll(async () => { await preloadDialogPopup() }, 60_000)
+afterEach(cleanup)
+
+const draw = () =>
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TodoNotesLine todoId="OPS-1" phone={false} /></QueryClientProvider>)
+const allow = () => screen.getByRole("button", { name: "Let its agents use my notes" })
+
+describe("the line on a Todo", () => {
+  it("says somebody else wrote on it, and offers nothing", async () => {
+    state = { state: "somebody_else" }
+    draw()
+    await waitFor(() => expect(line()?.textContent).toBe("Its agents can’t use your notes. Somebody else wrote on it, or described its project."))
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("shows all that is not recorded before letting, and then goes", async () => {
+    mocks.authFetch.mockImplementation(async () => { state = { state: "clear" }; return answer(200, { taken: true }) })
+    draw()
+    await waitFor(() => expect(line()?.textContent).toBe("Its agents can’t use your notes. Nobody is recorded as having written some of it. Review"))
+    expect(screen.queryByText("Bring tape")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    for (const words of ["Title and description: Move the desks", "Bring tape", "Comment", "Mind the stairs", "Project: Office", "No description."]) {
+      expect(await screen.findByText(words)).toBeTruthy()
+    }
+    fireEvent.click(allow())
+    await waitFor(() => expect(line()).toBeNull())
+    const [url, init] = mocks.authFetch.mock.calls[0]!
+    expect([url, init.body]).toEqual(["/api/instruction-authors/todo/OPS-1/own", JSON.stringify({ fingerprint: "print-1" })])
+    expect(screen.queryByText("Bring tape")).toBeNull()
+  })
+
+  it("shows the new text where it changed meanwhile, and says so", async () => {
+    mocks.authFetch.mockImplementationOnce(async () => answer(409, { error: "changed", todo: unrecorded("Bring paint", "print-2") }))
+    draw()
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    await screen.findByText("Bring tape")
+    fireEvent.click(allow())
+    await screen.findByText("Bring paint")
+    expect(screen.getByText("It changed while you were reading. This is the new text.")).toBeTruthy()
+    expect(allow()).toBeTruthy()
+  })
+
+  it("closes the review where somebody else has written meanwhile", async () => {
+    mocks.authFetch.mockImplementationOnce(async () => answer(409, { error: "somebody", todo: { state: "somebody_else" } }))
+    draw()
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Let its agents use my notes" }))
+    await waitFor(() => expect(line()?.textContent).toContain("Somebody else wrote on it"))
+    expect(screen.queryByText("Bring tape")).toBeNull()
+  })
+
+  it.each([
+    ["nobody is kept out", () => { state = { state: "clear" } }],
+    ["the reader is not the operator", () => mocks.get.mockRejectedValue(new ApiError(404, "Not found"))],
+  ])("is not there where %s", async (_when, arrange) => {
+    arrange()
+    draw()
+    await waitFor(() => expect(mocks.get).toHaveBeenCalled())
+    await act(async () => {})
+    expect(line()).toBeNull()
+  })
+
+  it("asks nothing for a board member", async () => {
+    mocks.member = { user: { id: "m" }, boards: [] }
+    draw()
+    await act(async () => {})
+    expect(mocks.get).not.toHaveBeenCalled()
+  })
+})

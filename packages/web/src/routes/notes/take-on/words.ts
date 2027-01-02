@@ -10,6 +10,10 @@ const all = (names: string[]): string => (names.length < 2 ? names.join("") : `$
 export const whoWrote = ({ writers }: JobOrHook): string =>
   writers.length > 0 ? `${all(writers)} wrote its prompt.` : "Nobody is recorded as having written its prompt."
 
+/** Why a Todo's agents are kept out. */
+export const todoWhy = (state: "somebody_else" | "unrecorded"): string =>
+  state === "somebody_else" ? "Somebody else wrote on it, or described its project." : "Nobody is recorded as having written some of it."
+
 /** "2 jobs and hooks can’t use your notes." */
 export function countLine(items: readonly JobOrHook[]): string {
   if (items.length > 1) return `${items.length} jobs and hooks can’t use your notes.`
