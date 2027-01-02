@@ -83,6 +83,19 @@ interface Late {
 /** The recorder takes `unseen` once the module for late words is here. */
 type RecordOptions = NonNullable<Parameters<ChangeRecorder["add"]>[1]> & { unseen?: ReadonlySet<string> }
 
+/**
+ * A copy of the document to write on, and the parts that make the document as the copy has it. Writes one after another
+ * keep one between them, in step with the document, so that all of the note is not copied again for each.
+ */
+interface Draft {
+  copy: Y.Doc
+  parts: Uint8Array[]
+}
+
+interface Drafts {
+  kept?: Draft
+}
+
 interface Done {
   made: Uint8Array[]
   added: Span[]
@@ -129,6 +142,13 @@ function measure(tr: Y.Transaction): { added: Span[]; grown: number } {
     if (item.id.clock < (tr.beforeState.get(item.id.client) ?? 0)) grown -= textBytes(item)
   })
   return { added, grown }
+}
+
+/** Brings a draft up to what the document took of its last write, with what Yjs did after it. */
+function follow(draft: Draft, made: Uint8Array[]): Draft {
+  for (const part of made) applyUpdate(draft.copy, part)
+  append(draft.parts, made)
+  return draft
 }
 
 /** Whether a transaction could have changed which block is listed where. */
@@ -477,27 +497,41 @@ export class NoteDoc {
 
   /**
    * Runs `work` on a copy and lets what it wrote in through `admit`. A refused write leaves the document as it was. If
-   * `work` throws, nothing has changed.
+   * `work` throws, nothing has changed. `apart`: work that needs transactions of its own. With `drafts`, the copy is
+   * kept for the next write that is given it.
    */
-  commit<T>(source: Source, work: (copy: Y.Doc) => T, apart = false): { admitted: Admitted; result: T } {
-    const before = Y.encodeStateAsUpdate(this.doc)
-    const copy = docOf([before])
-    copy.clientID = this.writer
+  commit<T>(
+    source: Source, work: (copy: Y.Doc) => T, { apart = false, drafts = {} as Drafts } = {},
+  ): { admitted: Admitted; result: T } {
+    const draft = drafts.kept ?? this.draft()
+    // Not to be written on again if anything goes wrong.
+    drafts.kept = undefined
+    const { copy, parts } = draft
     const made: Uint8Array[] = []
-    copy.on("update", (part: Uint8Array) => made.push(part))
-    // In one transaction, so that what it wrote comes as one compact update. `apart`: work that needs its own.
+    const keep = (part: Uint8Array): void => void made.push(part)
+    copy.on("update", keep)
+    // In one transaction, so that what it wrote comes as one compact update.
     const result = apart ? work(copy) : copy.transact(() => work(copy))
-    const admitted = made.length
+    copy.off("update", keep)
+    const admitted: Admitted = made.length
       ? this.admit(Y.mergeUpdates(made), { ...source, code: true })
       : { made: [], added: [], writers: 0 }
-    if ("refused" in admitted) this.restore(before)
+    if ("refused" in admitted) this.restore(parts)
+    else if ("made" in admitted) drafts.kept = follow(draft, admitted.made)
     return { admitted, result }
   }
 
-  private restore(before: Uint8Array): void {
-    this.doc = docOf([before])
+  private draft(): Draft {
+    const before = Y.encodeStateAsUpdate(this.doc)
+    const copy = docOf([before])
+    copy.clientID = this.writer
+    return { copy, parts: [before] }
+  }
+
+  private restore(parts: readonly Uint8Array[]): void {
+    this.doc = docOf(parts)
     this.writer = this.newWriter()
-    this.measureDoc(before.length)
+    this.measureDoc(lengthOf(parts))
     this.stale = true
   }
 
@@ -577,8 +611,9 @@ export class NoteDoc {
     const { writes, complete, found } = aftermath
     const failed: Unplaced[] = []
     if (writes.length) recorder.beforeLate?.()
+    const drafts: Drafts = {}
     for (const one of writes) {
-      const written = this.writeLate(one, late)
+      const written = this.writeLate(one, late, drafts)
       if (written) into.late.push({ by: one.by, otherwise: one.otherwise, ...written })
       else append(failed, one.otherwise ?? [])
     }
@@ -589,7 +624,9 @@ export class NoteDoc {
   }
 
   /** Nothing if the write is not in the note. One that fails does not cost those after it, or what is said of them. */
-  private writeLate({ by, write, own }: Aftermath["writes"][number], late: Late): Pick<Part, "made" | "history"> | undefined {
+  private writeLate(
+    { by, write, own }: Aftermath["writes"][number], late: Late, drafts: Drafts,
+  ): Pick<Part, "made" | "history"> | undefined {
     let written: Pick<Part, "made" | "history"> | undefined
     this.guard("Writing words that arrived late", () => {
       const stated: Stated = { copies: [], replaced: [] }
@@ -601,7 +638,7 @@ export class NoteDoc {
         // A change's own write says what it copied there; a record of its own is told at its making.
         if (own && partOf) partOf.copied = copies
         else stated.copies.push(...copies)
-      })
+      }, { drafts })
       if ("made" in admitted) written = { made: admitted.made, history: aside?.kept() }
       if ("refused" in admitted) this.log(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
     })
