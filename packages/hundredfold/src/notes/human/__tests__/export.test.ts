@@ -1,9 +1,10 @@
 import fs from "node:fs"
+import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { createHash } from "node:crypto"
 import { inflateRawSync } from "node:zlib"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import type { AccessWorld, NoteOpts } from "./access-world.js"
 
@@ -205,7 +206,8 @@ describe("the zip of a note", () => {
     expect(stored()).toEqual(before)
   })
 
-  it("is cut off, not ended, when a picture cannot be read to its end", async () => {
+  // Permissions do not hold root back, and Windows has none of this kind.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("is cut off, not ended, when a picture cannot be read to its end", async () => {
     const shut = sharedNote(), bytes = png("unreadable")
     const source = keep(shut, bytes, "shut.png")
     await store(shut, (doc) => {
@@ -217,16 +219,121 @@ describe("the zip of a note", () => {
   })
 })
 
+const written = async (opts: NoteOpts = {}): Promise<string> => {
+  const noteId = sharedNote(opts)
+  await store(noteId, (doc) => write(doc, "Quinces", "Nine jars."))
+  return noteId
+}
+
+const gone = (noteId: string, bytes: Buffer): void =>
+  fs.rmSync(path.join(w.h.home, "human-notes", noteId, createHash("sha256").update(bytes).digest("hex")))
+
+describe("what is in it when the text cannot carry everything", () => {
+  it("names what is gone by the name it was stored under, and keeps the rest of the text round a link to it", async () => {
+    const noteId = sharedNote(), picture = png("pear"), figures = Buffer.from("%PDF-1.4 figures")
+    const source = { picture: keep(noteId, picture, "Pear tree.png"), figures: keep(noteId, figures, "figures.pdf") }
+    await store(noteId, (doc) => {
+      write(doc, "Orchard", "Words.")
+      put(doc, "p1", "image", pageCard(doc), { "prop:sourceId": source.picture })
+      put(doc, "f1", "attachment", pageCard(doc), { "prop:sourceId": source.figures })
+      const text = new Y.Text()
+      const runs: Array<[string, Record<string, unknown>]> = [
+        ["See the ", {}], ["figures", { link: `/api/human-notes/${noteId}/files/${encodeURIComponent(source.figures)}#file` }],
+        [" and the ", {}], ["supplier", { link: "https://example.test/supplier" }], [" in ", {}], ["bold", { bold: true }],
+      ]
+      // Its length is not there to be read until it is in the document.
+      let end = 0
+      for (const [words, marks] of runs) {
+        text.insert(end, words, marks)
+        end += words.length
+      }
+      blocks.addBlock(doc, "l1", "affine:paragraph", pageCard(doc), { "prop:type": "text", "prop:text": text })
+    })
+    gone(noteId, picture)
+    gone(noteId, figures)
+    const { text } = await exported(editor, noteId)
+    expect(text).toContain("Missing picture: Pear tree.png")
+    expect(text).toContain("Missing file: figures.pdf")
+    expect(text).toContain("See the figures (missing file) and the [supplier](https://example.test/supplier) in **bold**")
+    expect(text).not.toContain("cannot be shown")
+    expect(text).not.toContain("layout of the canvas")
+  })
+
+  it("says under the title what of the note the text does not show", async () => {
+    const noteId = sharedNote()
+    await store(noteId, (doc) => {
+      write(doc, "Shown", ["Words.", "", "```canvas", "card a1: Apricots", "```"].join("\n"))
+      blocks.addBlock(doc, "b1", "affine:bookmark", pageCard(doc), { "prop:url": "https://example.test/x" })
+    })
+    const { text } = await exported(editor, noteId)
+    expect(text.startsWith("# Shown\n\nThe layout of the canvas is not drawn here.\n\nSome blocks cannot be shown here.\n\n")).toBe(true)
+  })
+
+  it("holds a picture added while it waited its turn", async () => {
+    const noteId = await written(), bytes = png("late")
+    const notes = w.h.context.humanNotes!
+    const open = notes.open.bind(notes)
+    const spy = vi.spyOn(notes, "open").mockImplementationOnce((id) => {
+      const held = open(id)
+      const read = held.read.bind(held)
+      held.read = (async (...args: Parameters<typeof read>) => {
+        const source = keep(noteId, bytes, "late.png")
+        await store(noteId, (doc) => put(doc, "late", "image", pageCard(doc), { "prop:sourceId": source }))
+        return read(...args)
+      }) as typeof held.read
+      return held
+    })
+    const { entries, text } = await exported(editor, noteId)
+    spy.mockRestore()
+    expect(entries.get("pictures/late.png")?.equals(bytes)).toBe(true)
+    expect(text).not.toContain("Missing")
+  })
+})
+
+describe("while it is being sent", () => {
+  /** Asks for the zip, does `meanwhile` as the first piece arrives, and says whether the whole of it then did. */
+  const arrivesWhole = (cookie: string, noteId: string, meanwhile: () => void): Promise<boolean> =>
+    new Promise((resolve, reject) => {
+      http.get(`${w.h.baseUrl}/api/human-notes/${noteId}/export`, { headers: { cookie } }, (reply) => {
+        reply.once("data", meanwhile)
+        reply.on("data", () => {})
+        reply.on("error", () => {})
+        reply.on("close", () => resolve(reply.complete))
+      }).on("error", reject)
+    })
+
+  /** More than the connection holds on its way, so that most of it is still to be sent when the first piece arrives. */
+  let noteId: string
+
+  beforeAll(async () => {
+    noteId = sharedNote()
+    const sources = Array.from({ length: 8 }, (_, at) => keep(noteId, png(String(at).repeat(4 * 1024 * 1024)), `big-${at}.png`))
+    await store(noteId, (doc) => {
+      write(doc, "Heavy", "Words.")
+      sources.forEach((source, at) => put(doc, `p${at}`, "image", pageCard(doc), { "prop:sourceId": source }))
+    })
+  }, 60_000)
+
+  it("arrives whole for one who may read throughout", async () => {
+    expect(await arrivesWhole(reader, noteId, () => {})).toBe(true)
+  })
+
+  it("goes on only while the note is shared with the asker", async () => {
+    const person = slotOf("rae@example.test")
+    const unshare = (): void => void w.h.db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = ?").run(noteId, person)
+    expect(await arrivesWhole(reader, noteId, unshare)).toBe(false)
+  })
+
+  it("goes on only while the note is not deleted", async () => {
+    const remove = (): void => void w.h.db.prepare("UPDATE human_notes SET deleted_at = ? WHERE id = ?").run(new Date().toISOString(), noteId)
+    expect(await arrivesWhole(editor, noteId, remove)).toBe(false)
+  })
+})
+
 describe("who may not have it", () => {
   const missing = "n999999999999999"
   const answer = async (reply: Response): Promise<unknown> =>
     [reply.status, await reply.text(), reply.headers.get("content-type"), reply.headers.get("content-disposition")]
-
-  const written = async (opts: NoteOpts = {}): Promise<string> => {
-    const noteId = sharedNote(opts)
-    await store(noteId, (doc) => write(doc, "Quinces", "Nine jars."))
-    return noteId
-  }
 
   const chat = async (): Promise<Record<string, string>> => {
     const { createSession } = await import("../../../sessions/registry.js")

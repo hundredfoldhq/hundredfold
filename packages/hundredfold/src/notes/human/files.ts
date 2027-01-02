@@ -181,6 +181,12 @@ export function wholeNoteFiles(db: Database, home: string, noteId: string): Stor
   return sources.flatMap((key) => openNoteFile(db, home, noteId, sourceOfHash(Buffer.from(key, "hex"))) ?? [])
 }
 
+/** The name each file of this note was stored under, whether or not its bytes are still there. */
+export function noteFileNames(db: Database, noteId: string): Record<string, string> {
+  const rows = db.prepare("SELECT sha256, name FROM human_note_files WHERE note_id = ?").all(noteId) as Array<{ sha256: string; name: string }>
+  return Object.fromEntries(rows.map(({ sha256, name }) => [sourceOfHash(Buffer.from(sha256, "hex")), name]))
+}
+
 export interface FileCopy {
   from: string
   to: string

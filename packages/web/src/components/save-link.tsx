@@ -23,7 +23,7 @@ function sayOutcome({ outcome, message }: SaveReport, file: GatewayFileRef): voi
 const saveKey = (file: GatewayFileRef) => `save:${file.url}`
 
 /** The button is busy until the save ends, and what was said about the last one is taken back as the next begins. */
-export function useSave() {
+function useSave() {
   const [saving, setSaving] = useState(false)
   const save = (file: GatewayFileRef) => {
     setSaving(true)
@@ -32,6 +32,25 @@ export function useSave() {
     void saveGatewayFileReport(file).then(done, () => done({ outcome: "failed" }))
   }
   return { saving, save }
+}
+
+/** The files being saved from somewhere that has closed since. */
+const underway = new Set<string>()
+
+export const isSaving = (file: GatewayFileRef): boolean => underway.has(saveKey(file))
+
+/** For a press whose button is gone before the save ends, as a menu's is: the wait is said, and a second press does nothing. */
+export function saveWhileSaying(file: GatewayFileRef, waiting: string): void {
+  const key = saveKey(file)
+  if (underway.has(key)) return
+  underway.add(key)
+  raiseNotice({ key, level: "info", title: waiting, description: file.name, dismissAfterMs: 600_000 })
+  const done = (report: SaveReport) => {
+    underway.delete(key)
+    dismissNotice(key)
+    sayOutcome(report, file)
+  }
+  void saveGatewayFileReport(file).then(done, () => done({ outcome: "failed" }))
 }
 
 /** The desktop shell's button says where the file goes; a phone's or a home-screen app's keeps the caller's label. */

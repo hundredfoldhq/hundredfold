@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Notices } from "@/components/ui/notices"
 import { noticeTitles } from "@/test/notices"
-import { SaveLink } from "../save-link"
+import { isSaving, SaveLink, saveWhileSaying } from "../save-link"
 
 const save = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/save-gateway-file", () => ({
@@ -62,6 +62,19 @@ describe("SaveLink", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf" }))
     await waitFor(() => expect(save).toHaveBeenCalled())
     expect(noticeTitles()).toEqual([])
+  })
+
+  it("says it is waiting for a save whose button has gone, and starts no second one", async () => {
+    let finish: (report: unknown) => void = () => {}
+    save.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    act(() => saveWhileSaying(file, "Exporting…"))
+    expect(noticeTitles()).toEqual(["Exporting…"])
+    expect(isSaving(file)).toBe(true)
+    act(() => saveWhileSaying(file, "Exporting…"))
+    expect(save).toHaveBeenCalledTimes(1)
+    await act(async () => finish({ outcome: "failed" }))
+    await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't save this file"]))
+    expect(isSaving(file)).toBe(false)
   })
 
   it("offers nothing in an installed app for an address that is not a gateway file", () => {

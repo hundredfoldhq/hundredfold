@@ -22,11 +22,12 @@ export interface SaveReport {
  * browser tab that downloads a blob. An installed app (a phone shell, a home-screen PWA) has no tab to download into
  * and some of them leave the app on a download link, so it needs a share sheet to exist.
  */
-export function canSaveFiles(): boolean {
+export function canSaveFiles(name = "probe", type = "text/plain"): boolean {
   if (typeof document === "undefined") return false
   // A desktop shell without the command (an older install) falls through to the installed-app rule: the share sheet.
   if (downloadsBridge()) return true
-  return !isInstalledApp() || canShareFiles([new File([], "probe", { type: "text/plain" })])
+  // A share sheet takes some types of file and not others, so a caller with one it may refuse asks with that.
+  return !isInstalledApp() || canShareFiles([new File([], name, { type })])
 }
 
 /** Whether Save in this app is handled by the shell, which fetches the file itself (so nothing needs to hold its bytes first). */
@@ -53,13 +54,25 @@ function downloadBlob(file: File): void {
   window.setTimeout(() => URL.revokeObjectURL(href), 10_000)
 }
 
+/** How long bytes that can change are held for the second tap. */
+const HELD_MS = 20_000
+
 /** The bytes of the last file a share sheet refused, so the next tap on the same file asks the sheet at once. */
-let held: { url: string; blob: Blob } | null = null
+let held: { key: string; blob: Blob } | null = null
+let forget: ReturnType<typeof setTimeout> | undefined
+
+const heldKey = ({ url, version }: GatewayFileRef): string => (version === undefined ? url : `${url}\n${version}`)
+
+function hold(file: GatewayFileRef, blob: Blob): void {
+  clearTimeout(forget)
+  held = { key: heldKey(file), blob }
+  if (file.version !== undefined) forget = setTimeout(() => { held = null }, HELD_MS)
+}
 
 /** The file's bytes: the caller's, else the ones held from a refused share, else a fetch; null when the gateway refuses. */
 async function bytesOf(file: GatewayFileRef, bytes: Blob | undefined): Promise<Blob | null> {
   if (bytes) return bytes
-  if (held?.url === file.url) return held.blob
+  if (held?.key === heldKey(file)) return held.blob
   const res = await authFetch(file.url)
   return res.ok ? res.blob() : null
 }
@@ -70,15 +83,15 @@ async function bytesOf(file: GatewayFileRef, bytes: Blob | undefined): Promise<B
  * `denied` (the tap's activation lapsed during the fetch) keeps the bytes and asks again on the next tap, once;
  * any other refusal (`failed`, `unsupported`) is a failed Save, not a prompt to tap again.
  */
-async function shareOutcome(asFile: File, url: string): Promise<SaveOutcome | null> {
+async function shareOutcome(asFile: File, file: GatewayFileRef): Promise<SaveOutcome | null> {
   if (!prefersShareSheet() || !canShareFiles([asFile])) return null
-  const retried = held?.url === url
+  const retried = held?.key === heldKey(file)
   const result = await share({ title: asFile.name, files: [asFile] })
   if (result.status === "performed") { held = null; return "shared" }
   if (result.status === "cancelled") { held = null; return "cancelled" }
   if (!isInstalledApp()) { held = null; return null }
   if (result.status === "denied" && !retried) {
-    held = { url, blob: asFile }
+    hold(file, asFile)
     return "retry"
   }
   held = null
@@ -113,6 +126,18 @@ async function saveToDownloads(bridge: NonNullable<ReturnType<typeof downloadsBr
   }
 }
 
+/** A browser tab's or a phone's Save, from the bytes. */
+async function shareOrDownload(file: GatewayFileRef, bytes: Blob | undefined): Promise<SaveOutcome> {
+  const blob = await bytesOf(file, bytes)
+  if (!blob) return "failed"
+  const asFile = fileFor(blob, file)
+  const outcome = await shareOutcome(asFile, file)
+  if (outcome) return outcome
+  if (isInstalledApp()) return "unavailable"
+  downloadBlob(asFile)
+  return "saved"
+}
+
 /**
  * Save or share a gateway file without ever navigating or opening a window. The desktop shell writes it to the
  * Downloads folder; where a phone or tablet app can share files the File goes to its share sheet; a browser tab
@@ -123,23 +148,16 @@ async function saveToDownloads(bridge: NonNullable<ReturnType<typeof downloadsBr
 export async function saveGatewayFileReport(file: GatewayFileRef, bytes?: Blob): Promise<SaveReport> {
   const bridge = downloadsBridge()
   if (bridge) return saveToDownloads(bridge, file)
-  return { outcome: await saveGatewayFile(file, bytes) }
+  try {
+    return { outcome: await shareOrDownload(file, bytes) }
+  } catch (error) {
+    // A phone's shell fetches an answer only up to a size, which is worth saying: trying again will not help.
+    if (shellErrorCode(error) === "response-too-large") return { outcome: "failed", message: "This is too large to save here" }
+    return { outcome: "failed" }
+  }
 }
 
 /** `saveGatewayFileReport`, as just its outcome. */
 export async function saveGatewayFile(file: GatewayFileRef, bytes?: Blob): Promise<SaveOutcome> {
-  const bridge = downloadsBridge()
-  if (bridge) return (await saveToDownloads(bridge, file)).outcome
-  try {
-    const blob = await bytesOf(file, bytes)
-    if (!blob) return "failed"
-    const asFile = fileFor(blob, file)
-    const outcome = await shareOutcome(asFile, file.url)
-    if (outcome) return outcome
-    if (isInstalledApp()) return "unavailable"
-    downloadBlob(asFile)
-    return "saved"
-  } catch {
-    return "failed"
-  }
+  return (await saveGatewayFileReport(file, bytes)).outcome
 }
