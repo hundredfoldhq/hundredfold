@@ -1,8 +1,8 @@
 diff --git a/src/components/edgeless-note-mask.ts b/src/components/edgeless-note-mask.ts
-index dd2a72212ec59133dacccf50d70a32c15d798efa..e4734d1bca4fe5bb1ad085af7d0474fb408f6249 100644
+index dd2a72212ec59133dacccf50d70a32c15d798efa..3e953a395ddf08013457f352fd8554d8fbd9ad80 100644
 --- a/src/components/edgeless-note-mask.ts
 +++ b/src/components/edgeless-note-mask.ts
-@@ -13,30 +13,70 @@ export class EdgelessNoteMask extends SignalWatcher(
+@@ -13,30 +13,73 @@ export class EdgelessNoteMask extends SignalWatcher(
  ) {
    protected override firstUpdated() {
      const maskDOM = this.renderRoot!.querySelector('.affine-note-mask');
@@ -52,7 +52,10 @@ index dd2a72212ec59133dacccf50d70a32c15d798efa..e4734d1bca4fe5bb1ad085af7d0474fb
 +      bound.h = height;
 +      if (save && !store.readonly) {
 +        // In the store's own transaction, so that undo takes it back with the
-+        // typing that caused it.
++        // typing that caused it. The history ends a step after a short pause, and
++        // a slow machine can take longer than that to measure, so it is told the
++        // change has only just been made.
++        store.history.undoManager.lastChange = Date.now();
 +        store.transact(() => {
            this.model.stash('xywh');
            this.model.xywh = bound.serialize();
