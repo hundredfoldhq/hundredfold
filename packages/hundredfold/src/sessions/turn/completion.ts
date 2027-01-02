@@ -11,6 +11,7 @@ import { notifyParentSessionAndWait } from "../callbacks.js";
 import { notifyLateTurnCost, notifySessionSettled } from "../settled-listeners.js";
 import type { CompactionStats } from "../../shared/compaction-stats.js";
 import type { TurnSurface } from "./types.js";
+import { withoutCronFireAttempt } from "../cron-fire.js";
 import { recordMessageEvent } from "../message-events.js";
 
 /** The three ways a turn can end. Anything else is not terminal. */
@@ -118,7 +119,7 @@ function noteTurnEnd(input: SettleTurnInput): void {
  * a newer turn leaves that turn's resume state exactly as it found it.
  */
 function writeReceipt(input: SettleTurnInput, settledAt: string): Session | undefined {
-  const fields = (current: Session): UpdateSessionFields => ({
+  const fields = (current: Session): UpdateSessionFields => withoutCronFireAttempt(current, {
     ...input.fields,
     ...(input.engineSession
       ? nextEngineSessionFields(current, input.engineSession.engine, input.engineSession.nativeId, {

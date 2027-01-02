@@ -1,31 +1,28 @@
-import { getSession, getSessionDeliveryByQueueItemId, RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, updateSession } from "./registry.js";
-import { RESTART_RESUME_DELIVERY_KIND, restartWakeIsComing } from "./restart-resume-window.js";
+import { getSession, getSessionDeliveryByQueueItemId, RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, updateSession, type UpdateSessionFields } from "./registry.js";
+import { RESTART_RESUME_DELIVERY_KIND } from "./restart-resume-window.js";
+import { getQueueItem } from "./queue-item-registry.js";
+import { parseMetaColumn } from "./message-row.js";
 import { initDb } from "../shared/db.js";
 import type { JsonObject, Session } from "../shared/types.js";
 
 /**
- * A scheduled job's run that a gateway restart cuts off, and the turn that finishes it.
+ * A scheduled job's run that a gateway restart cuts off, and the wake that finishes it.
  *
- * Only the run's answer goes where the job delivers; anything else said in the job's chat stays there. Each turn
- * carrying the run stamps its attempt, and the restart records a stamped attempt it cut off. While that is still the
- * chat's latest attempt the run is owed an answer. Every turn mints a new attempt, so a turn on someone else's words
- * ends it by itself. What the gateway brings the chat does not:
+ * Only the run's answer goes where the job delivers; anything else said in the job's chat stays there. The turn carrying
+ * the run stamps its attempt, and its receipt takes the stamp off again. A restart records a stamped attempt it cut off.
+ * While that is the chat's latest attempt the job is owed an answer, and only the restart's resume wake gives it.
  *
- * - The resume wake finishes the run.
- * - Any other notice finishes it only when no wake is coming, which is known once its turn is over: a boot plans no wake
- *   for a chat a notice is already running in. With a wake still to come the run stays owed, to the wake.
- *
- * A run the boot leaves to nobody is not owed any more, or some later notice would post its answer.
+ * Every turn mints a new attempt, so a turn on someone else's words ends the debt by itself. A turn on a notice of the
+ * gateway's own takes it over unpaid: what it answers may be no more than an acknowledgement.
  */
 const ATTEMPT_META_KEY = "cronFireAttempt";
 const CUT_OFF_META_KEY = "cronFireCutOff";
 
 /**
  * The gateway's own notices. Not the deliveries that hand the chat someone else's words (a Todo reply or mention, a
- * decision's answer, an app's message): what it answers to them is not the job's. A sub-task's reply is the run's own
- * work coming back, whichever way it was relayed.
+ * decision's answer, an app's message): what the chat says after those is not the job's.
  */
-const NOTICE_KINDS = [
+const NOTICE_KINDS = new Set([
   "parent-completion",
   "parent-external-turn",
   "delegation-completion-recovery",
@@ -39,12 +36,23 @@ const NOTICE_KINDS = [
   "lateral-send-stalled",
   "lost-background-tasks",
   "heartbeat",
-];
+]);
+
+/** Ends the wake that is to answer for the job: a notice's turn may have given the answer already, where the job's readers do not see it. */
+export const CRON_ANSWER_NOTE =
+  "This chat is a scheduled job's run, and your reply to this message is what gets posted to the job's delivery channel. " +
+  "Make it the complete answer, even if you already gave it in this chat.";
 
 /** Record that the session's current attempt is carrying the job's run. */
 export function markCronFireAttempt(session: Session): Session {
   const transportMeta = { ...(session.transportMeta as JsonObject | null), [ATTEMPT_META_KEY]: session.attemptToken ?? null };
   return updateSession(session.id, { transportMeta }) ?? session;
+}
+
+/** A receipt's fields, with the stamp taken off: a turn that settled was not cut off, whatever later happens to its row. */
+export function withoutCronFireAttempt(current: Session, fields: UpdateSessionFields): UpdateSessionFields {
+  const { [ATTEMPT_META_KEY]: stamp, ...rest } = (fields.transportMeta ?? current.transportMeta ?? {}) as JsonObject;
+  return stamp === undefined ? fields : { ...fields, transportMeta: rest };
 }
 
 /**
@@ -63,36 +71,51 @@ export function recordCutOffCronFires(): void {
   ).run();
 }
 
-/** What the turn about to start is to a cut-off run: the wake that finishes it, a notice that may, or nothing. Ask before its attempt begins. */
-export function cutOffCronFireTurn(sessionId: string, queueItemId: string | undefined): "wake" | "notice" | undefined {
-  if (!queueItemId) return undefined;
+/** Whether the chat still owes its job the answer of a cut-off run. */
+export function owesCronAnswer(sessionId: string): boolean {
   const session = getSession(sessionId);
-  if (!session?.attemptToken || session.transportMeta?.[CUT_OFF_META_KEY] !== session.attemptToken) return undefined;
+  return Boolean(session?.attemptToken) && session?.transportMeta?.[CUT_OFF_META_KEY] === session?.attemptToken;
+}
+
+/** Whether a queue row holds a notice of the gateway's own, or what a sub-task of the chat sent it: the run's own work coming back. */
+function isNotice(sessionId: string, queueItemId: string): boolean {
   const kind = getSessionDeliveryByQueueItemId(queueItemId)?.deliveryKind;
-  if (kind === RESTART_RESUME_DELIVERY_KIND) return "wake";
-  return kind !== undefined && NOTICE_KINDS.includes(kind) ? "notice" : undefined;
+  if (kind !== undefined) return NOTICE_KINDS.has(kind);
+  const messageId = getQueueItem(queueItemId)?.messageId;
+  const row = messageId ? initDb().prepare("SELECT meta FROM messages WHERE id = ?").get(messageId) as { meta: unknown } | undefined : undefined;
+  const meta = parseMetaColumn(row?.meta);
+  return meta?.kind === "agent-relay" && typeof meta.fromSessionId === "string" && getSession(meta.fromSessionId)?.parentSessionId === sessionId;
 }
 
-/** A notice's turn is over. True when a wake is still coming: the run stays owed, now against this turn's attempt, and the notice's answer is not the job's. */
-export function leavesCronFireToWake(sessionId: string, attemptToken: string): boolean {
-  if (!restartWakeIsComing(sessionId)) return false;
-  initDb()
-    .prepare(`UPDATE sessions SET transport_meta = json_set(transport_meta, '$.${CUT_OFF_META_KEY}', attempt_token) WHERE id = ? AND attempt_token = ?`)
-    .run(sessionId, attemptToken);
-  return true;
+/** What the turn about to start is to an answer the chat owes: the wake that gives it, or a notice that leaves it owed. Ask before its attempt begins. */
+export function cronAnswerTurn(sessionId: string, queueItemId: string | undefined): "wake" | "notice" | undefined {
+  if (!queueItemId || !owesCronAnswer(sessionId)) return undefined;
+  if (getSessionDeliveryByQueueItemId(queueItemId)?.deliveryKind === RESTART_RESUME_DELIVERY_KIND) return "wake";
+  return isNotice(sessionId, queueItemId) ? "notice" : undefined;
 }
 
-/** Drop the record of every cut-off run that neither a wake nor a waiting notice will finish. */
-export function dropUnresumedCronFires(): void {
+/** The answer stays owed past this turn's attempt. */
+export function keepCronAnswerOwed(sessionId: string): void {
+  initDb().prepare(`UPDATE sessions SET transport_meta = json_set(transport_meta, '$.${CUT_OFF_META_KEY}', attempt_token) WHERE id = ?`).run(sessionId);
+}
+
+/** Whether the chat needs the restart's wake although queued rows already bring it back: none of them will answer for the job, and none ends the debt. */
+export function needsWakeForCronAnswer(sessionId: string): boolean {
+  if (!owesCronAnswer(sessionId)) return false;
+  const waiting = initDb().prepare("SELECT id FROM queue_items WHERE session_id = ? AND status IN ('pending', 'running')").pluck().all(sessionId) as string[];
+  return waiting.every((id) => isNotice(sessionId, id));
+}
+
+/** The boot has planned its wakes. An answer no wake will give is not owed any more: some later restart's wake would post what is by then another matter. */
+export function dropUnplannedCronAnswers(planned: ReadonlySet<string>): void {
   const database = initDb();
-  const recorded = database.prepare(`SELECT id FROM sessions WHERE source = 'cron' AND json_type(transport_meta, '$.${CUT_OFF_META_KEY}') = 'text'`);
-  const noticeWaiting = database.prepare(
+  const recorded = database.prepare(`SELECT id FROM sessions WHERE source = 'cron' AND json_type(transport_meta, '$.${CUT_OFF_META_KEY}') = 'text'`).pluck();
+  const wakeWaiting = database.prepare(
     `SELECT 1 FROM callback_deliveries d LEFT JOIN queue_items q ON q.id = d.queue_item_id
-      WHERE d.target_session_id = ? AND (d.status = 'pending' OR q.status IN ('pending', 'running'))
-        AND d.delivery_kind IN (${NOTICE_KINDS.map(() => "?").join(", ")}) LIMIT 1`,
+      WHERE d.target_session_id = ? AND d.delivery_kind = ? AND (d.status = 'pending' OR q.status = 'pending') LIMIT 1`,
   );
   const drop = database.prepare(`UPDATE sessions SET transport_meta = json_remove(transport_meta, '$.${CUT_OFF_META_KEY}') WHERE id = ?`);
-  for (const { id } of recorded.all() as Array<{ id: string }>) {
-    if (!restartWakeIsComing(id) && !noticeWaiting.get(id, ...NOTICE_KINDS)) drop.run(id);
+  for (const id of recorded.all() as string[]) {
+    if (!planned.has(id) && !wakeWaiting.get(id, RESTART_RESUME_DELIVERY_KIND)) drop.run(id);
   }
 }

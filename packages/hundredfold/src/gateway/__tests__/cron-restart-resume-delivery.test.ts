@@ -38,8 +38,8 @@ const db = await import("../../shared/db.js");
 const registry = await import("../../sessions/registry.js");
 const { SessionManager } = await import("../../sessions/manager.js");
 const restart = await import("../../sessions/restart-resume.js");
-const { __resetPlannedRestartWakesForTest } = await import("../../sessions/restart-resume-window.js");
-const { recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
+const { CRON_ANSWER_NOTE, recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
+const { ensureSessionCapability } = await import("../../mcp/identity.js");
 const { __resetCallbackRetrySweepForTest, deliverClaimedSessionDelivery, recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
 const { runCronJob } = await import("../../cron/runner.js");
 const { handleApiRequest } = await import("../api.js");
@@ -54,7 +54,7 @@ const GATEWAY = { bootId: "boot0001", gatewayVersion: "0.0.0" };
 const DELIVERY: CronDelivery = { connector: "standin", channel: "ops-room" };
 
 /** What the next engine run does: answer, answer once `finishSlow` is called, fail, run until the gateway goes, or hit a usage limit. */
-let next: Array<"answer" | "slow" | "fail" | "hang" | "limit"> = [];
+let next: Array<"answer" | "quiet" | "slow" | "fail" | "hang" | "limit"> = [];
 let prompts: string[] = [];
 /** The runs still going, each ended as a stopping gateway's kill ends it. */
 let running: Array<() => void> = [];
@@ -68,6 +68,7 @@ const engine: Engine = {
     if (behaviour === "limit") {
       return { sessionId: "", result: "", error: "Claude usage limit reached", numTurns: 1, rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } };
     }
+    if (behaviour === "quiet") return { sessionId: `native-${opts.sessionId}`, result: "NO_CHANGE", cost: 0.01 };
     if (behaviour === "fail") return { sessionId: "", result: "", error: "engine failed", numTurns: 1 };
     const answer = { sessionId: `native-${opts.sessionId}`, result: `answer ${prompts.length}`, cost: 0.01 };
     return behaviour === "slow" ? new Promise((resolve) => { finishSlow = () => resolve(answer); }) : answer;
@@ -128,10 +129,12 @@ async function restartGateway(how: "stop" | "kill" = "stop", options: RestartOpt
     restart.interruptRunningSessionsForShutdown(GATEWAY, options);
     for (const end of running.splice(0)) end();
     // Until the old process has settled those, and any turn it went on to start is itself running.
-    await vi.waitFor(() => expect([rows("pending"), rows("running")]).toEqual([0, running.length]));
+    await vi.waitFor(() => {
+      expect(rows("running")).toBe(running.length);
+      if (running.length === 0) expect(rows("pending")).toBe(0);
+    });
   }
   running = [];
-  __resetPlannedRestartWakesForTest();
   context = gateway();
   restart.recordSessionsRunningAtBoot(GATEWAY);
   registry.recoverStaleSessions();
@@ -160,6 +163,19 @@ async function deliver(session: Session, deliveryKind: string): Promise<void> {
     sourceOutcome: "idle", sourceVersion: 1, deliveryKind, payload: { message: deliveryKind, displayMessage: deliveryKind },
   });
   await deliverClaimedSessionDelivery(delivery.id);
+}
+
+/** A sub-task of the run tells the job's chat its result itself, with `send_to_session`. */
+async function sendFromSubTask(session: Session, text: string): Promise<void> {
+  const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:sub-task", parentSessionId: session.id });
+  const res = await loopback(`http://gateway.invalid/api/sessions/${session.id}/message`, {
+    method: "POST", body: JSON.stringify({ message: text }),
+    headers: {
+      "content-type": "application/json", authorization: "Bearer test-token",
+      "x-hundredfold-caller-session": child.id, "x-hundredfold-session-capability": ensureSessionCapability(child.id),
+    },
+  });
+  expect(res.status).toBe(200);
 }
 
 /** A sub-task of the run whose reply was held back while it waited on work of its own: the next boot relays it. */
@@ -201,7 +217,6 @@ const idle = (session: Session) => vi.waitFor(() => {
 
 beforeEach(() => {
   configFile("{}");
-  __resetPlannedRestartWakesForTest();
   db.initDb().exec("DELETE FROM queue_items; DELETE FROM messages; DELETE FROM sessions; DELETE FROM meta; DELETE FROM callback_deliveries;");
   __resetCallbackRetrySweepForTest();
   vi.stubGlobal("fetch", vi.fn(loopback));
@@ -262,27 +277,38 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 2" }]);
   });
 
-  // A report queued behind the run is replayed by the next boot in place of a wake.
-  // A stopping gateway starts the report as the killed run returns, and exits with that turn unfinished.
-  it.each([
-    ["stop", "parent-completion"], ["kill", "parent-completion"], ["stop", "parent-external-turn"], ["kill", "parent-external-turn"],
-  ] as const)("is posted by the turn a queued report brings the chat back with (gateway %s, %s)", async (how, kind) => {
-    next = how === "stop" ? ["hang", "hang"] : ["hang"];
-    const answered = how === "stop" ? 3 : 2;
-    const { session } = await fire();
-    await deliver(session, kind);
-    next.push("slow");
-    await restartGateway(how);
-    await ran(answered);
-    finishSlow();
-    await idle(session);
-    // The report is what each of those turns answers, not a restart nudge.
-    for (const prompt of prompts.slice(1)) expect(prompt).toMatch(new RegExp(`${kind}$`));
-    expect(sent).toEqual([{ channel: "ops-room", text: `answer ${answered}` }]);
+  // The next boot replays what was queued behind the run, and wakes the chat all the same: only the wake answers for the job.
+  // A stopping gateway starts the queued notice as the killed run returns, and exits with that turn unfinished.
+  describe.each(["stop", "kill"] as const)("with notices queued behind it (gateway %s)", (how) => {
+    const cutOffTurns = how === "stop" ? 2 : 1;
+    const hanging = () => Array.from({ length: cutOffTurns }, () => "hang" as const);
+
+    it.each(["parent-completion", "parent-external-turn", "heartbeat"])("is posted by the wake (%s)", async (kind) => {
+      next = hanging();
+      const { session } = await fire();
+      await deliver(session, kind);
+      await restartGateway(how);
+      await ran(cutOffTurns + 2);
+      await idle(session);
+      expect(prompts.at(-2)).toMatch(new RegExp(`${kind}$`));
+      expect(prompts.at(-1)).toContain("[Gateway] Restart complete");
+      expect(sent).toEqual([{ channel: "ops-room", text: `answer ${cutOffTurns + 2}` }]);
+    });
+
+    it("is posted by the wake whether they end before or after the wakes are planned", async () => {
+      next = [...hanging(), "quiet", "slow"];
+      const { session } = await fire();
+      await deliver(session, "heartbeat");
+      await deliver(session, "parent-completion");
+      await restartGateway(how, { beforeWakes: () => ran(cutOffTurns + 2) });
+      finishSlow();
+      await ran(cutOffTurns + 3);
+      await idle(session);
+      expect(sent).toEqual([{ channel: "ops-room", text: `answer ${cutOffTurns + 3}` }]);
+    });
   });
 
-  // The boot relays the reply before it plans its wakes, and then wakes no chat that has a turn.
-  it.each(["stop", "kill"] as const)("is posted by the turn on a held sub-task reply the boot relays (gateway %s)", async (how) => {
+  it.each(["stop", "kill"] as const)("is posted by the wake after a held sub-task reply the boot relays (gateway %s)", async (how) => {
     next = ["hang", "slow"];
     const { session } = await fire();
     heldReply(session);
@@ -290,20 +316,8 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     await ran(2);
     expect(prompts[1]).toContain("sub-task reply");
     finishSlow();
-    await idle(session);
-    await settle();
-    expect(prompts).toHaveLength(2);
-    expect(sent).toEqual([{ channel: "ops-room", text: "answer 2" }]);
-  });
-
-  it("is posted by the wake when the turn on a relayed reply is over before the wakes are planned", async () => {
-    next = ["hang"];
-    const { session } = await fire();
-    heldReply(session);
-    await restartGateway("kill", { beforeWakes: async () => { await ran(2); await idle(session); } });
     await ran(3);
     await idle(session);
-    expect(prompts[2]).toContain("[Gateway] Restart complete");
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
   });
 
@@ -314,34 +328,20 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     await restartGateway();
     await ran(3);
     await idle(session);
-    expect(prompts[2]).toContain("[Gateway] Restart complete");
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
   });
 
-  it("is posted by the queued report when the run itself asked for the restart", async () => {
-    next = ["hang", "hang", "slow"];
+  it("is posted by the wake when the run itself asked for the restart and a report is queued", async () => {
+    next = ["hang", "hang"];
     const { session } = await fire();
     await deliver(session, "parent-completion");
     const transportMeta = { ...registry.getSession(session.id)!.transportMeta, [registry.RESTART_ACK_META_KEY]: new Date().toISOString() };
     registry.updateSession(session.id, { transportMeta });
     await restartGateway();
-    await ran(3);
-    finishSlow();
+    await ran(4);
     await idle(session);
-    expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
-  });
-
-  it("is posted by one turn only when several messages wait behind the run", async () => {
-    next = ["hang", "slow"];
-    const { session } = await fire();
-    await deliver(session, "parent-completion");
-    await deliver(session, "rate-limit-resumed");
-    await restartGateway("kill");
-    await ran(2);
-    finishSlow();
-    await ran(3);
-    await idle(session);
-    expect(sent).toEqual([{ channel: "ops-room", text: "answer 2" }]);
+    expect(prompts[3]).toContain("The restart this session requested is complete");
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 4" }]);
   });
 
   it("is posted by the wake, not by the notices that reach the chat before it", async () => {
@@ -356,12 +356,16 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
       await ran(3 + index);
       await idle(session);
     }
-    expect(sent).toEqual([]);
-    wake();
+    await sendFromSubTask(session, "sub-task result");
     await ran(6);
     await idle(session);
-    expect(prompts[5]).toContain("[Gateway] Restart complete");
-    expect(sent).toEqual([{ channel: "ops-room", text: "answer 6" }]);
+    expect(sent).toEqual([]);
+    wake();
+    await ran(7);
+    await idle(session);
+    // A notice's turn may have said it all already, in the chat.
+    expect(prompts[6]).toContain(CRON_ANSWER_NOTE);
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 7" }]);
   });
 
   it("is posted by the wake when a notice ahead of it fails", async () => {
@@ -380,7 +384,7 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 4" }]);
   });
 
-  it("is posted by the wake when a second, hard kill leaves it queued behind a notice", async () => {
+  it("is posted once when a second, hard kill leaves the wake queued behind a notice", async () => {
     next = ["hang", "answer", "hang"];
     const { session } = await fire();
     requester();
@@ -394,7 +398,8 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     await restartGateway("kill");
     await ran(5);
     await idle(session);
-    expect(prompts[3]).toMatch(/rate-limited$/);
+    await settle();
+    expect(prompts).toHaveLength(5);
     expect(prompts[4]).toContain("[Gateway] Restart complete");
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 5" }]);
   });
@@ -408,21 +413,13 @@ describe("a scheduled job's run that a gateway restart cut off", () => {
     expect(sent).toEqual([{ channel: "ops-room", text: "answer 3" }]);
   });
 
-  it("is posted by a queued notice when resuming is switched off", async () => {
-    configFile("{ resumeInterruptedSessions: false }");
-    next = ["hang"];
-    const { session } = await fire();
-    await deliver(session, "parent-completion");
-    await restartGateway("kill", { beforeWakes: async () => { await ran(2); await idle(session); } });
-    expect(sent).toEqual([{ channel: "ops-room", text: "answer 2" }]);
-  });
-
   it("posts nowhere for a job without a delivery", async () => {
     next = ["hang"];
     const { session } = await fire(null);
     await restartGateway();
     await ran(2);
     await idle(session);
+    expect(prompts[1]).not.toContain(CRON_ANSWER_NOTE);
     expect(sent).toEqual([]);
   });
 });
@@ -499,6 +496,71 @@ describe("what a restart does not post to the job's channel", () => {
     await idle(session);
     expect(prompts[2]).toMatch(/heartbeat$/);
     expect(sent).toEqual([]);
+  });
+
+  it("the answer to a notice that waited behind the run when resuming is switched off", async () => {
+    configFile("{ resumeInterruptedSessions: false }");
+    next = ["hang"];
+    const { session } = await fire();
+    await deliver(session, "parent-completion");
+    await restartGateway("kill");
+    await ran(2);
+    await idle(session);
+    await settle();
+    expect(prompts).toHaveLength(2);
+    expect(sent).toEqual([]);
+  });
+
+  it("a later notice's answer in a chat whose wake could not be delivered", async () => {
+    next = ["hang"];
+    const { session } = await fire();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
+    await restartGateway("kill");
+    await settle();
+    db.initDb().exec("UPDATE callback_deliveries SET status = 'dead_letter', dead_lettered_at = '2030-01-01T00:00:00.000Z'");
+    vi.stubGlobal("fetch", vi.fn(loopback));
+    await deliver(session, "heartbeat");
+    await ran(2);
+    await idle(session);
+    expect(sent).toEqual([]);
+  });
+
+  it.each(["stop", "kill"] as const)("any answer once a Todo reply waited with a report behind the run (gateway %s)", async (how) => {
+    next = ["hang"];
+    const { session } = await fire();
+    await deliver(session, "parent-completion");
+    await deliver(session, "todo-reply");
+    await restartGateway(how);
+    await ran(3);
+    await idle(session);
+    await settle();
+    // The queued messages bring the chat back, as in any chat; a wake would have nothing to post.
+    if (how === "kill") expect(prompts).toHaveLength(3);
+    expect(sent).toEqual([]);
+  });
+
+  // The notice's replay sets the chat running before its turn has an attempt of its own.
+  it("an answer for a delivered run whose chat was killed with a report held in its queue", async () => {
+    const { session, done } = await fire();
+    await done;
+    const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:sub-task", sessionKey: "web:sub-task", parentSessionId: session.id });
+    registry.updateSession(child.id, { attemptToken: "sub-task-attempt", attemptOutcome: "succeeded", status: "idle" });
+    next = ["hang", "hang"];
+    await deliver(child, "parent-completion");
+    await ran(2);
+    const { delivery } = registry.claimSessionDelivery({
+      targetSessionId: session.id, sourceKind: "session", sourceId: child.id, sourceAttempt: "sub-task-attempt",
+      sourceOutcome: "succeeded", sourceVersion: 1, deliveryKind: "parent-completion", payload: { message: "sub-task done", displayMessage: "sub-task done" },
+    });
+    await deliverClaimedSessionDelivery(delivery.id);
+    await restartGateway("kill");
+    await ran(3);
+    expect(registry.getSession(session.id)?.status).toBe("running");
+    await restartGateway("kill");
+    await vi.waitFor(() => expect(prompts.some((prompt) => prompt.includes("sub-task done"))).toBe(true));
+    await idle(session);
+    await settle();
+    expect(sent).toEqual([{ channel: "ops-room", text: "answer 1" }]);
   });
 
   it.each(["stop", "kill"] as const)("the answer to a Todo reply that waited behind the run (gateway %s)", async (how) => {

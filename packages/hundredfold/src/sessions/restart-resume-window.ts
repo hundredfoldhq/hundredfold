@@ -1,7 +1,6 @@
-import { loadConfig } from "../shared/config.js";
 import { initDb } from "../shared/db.js";
 import type { Session, SessionAttemptOutcome } from "../shared/types.js";
-import { RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, getSession, isStaleRestartAcknowledgement } from "./registry.js";
+import { RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, isStaleRestartAcknowledgement } from "./registry.js";
 
 /** The outbox kind of the restart resume nudge. */
 export const RESTART_RESUME_DELIVERY_KIND = "gateway-restart-resume";
@@ -110,42 +109,6 @@ function dueStampHolds(session: RestartResumeEvidence, now: number): boolean {
     && due.attemptTerminalVersion === (session.attemptTerminalVersion ?? 0);
   const dueAt = Date.parse(due.dueAt);
   return sameAttempt && Number.isFinite(dueAt) && now <= dueAt + RESTART_RESUME_DUE_GRACE_MS;
-}
-
-/** Sessions whose planned nudge has not fired yet. Its timer lives in this process, so the plan does too. */
-const plannedWakes = new Set<string>();
-
-/** The boot planned a nudge for this session, and holds its timer. */
-export function noteRestartWakePlanned(sessionId: string): void {
-  plannedWakes.add(sessionId);
-}
-
-/** The planned nudge's timer fired. From here the outbox row it claims speaks for it. */
-export function noteRestartWakeFired(sessionId: string): void {
-  plannedWakes.delete(sessionId);
-}
-
-/** Forget the plan, as a process that ended does. For tests. */
-export function __resetPlannedRestartWakesForTest(): void {
-  plannedWakes.clear();
-}
-
-/**
- * Whether a restart nudge will still start a turn in this session, whatever has run in it since the restart.
- *
- * {@link awaitsRestartResume} speaks for the interrupted attempt and ends with the next one; the nudge itself comes
- * regardless. Ask when a turn is over: a mark that still stands then is one the boot has yet to take, and it plans a
- * nudge for a session with no turn queued or running.
- */
-export function restartWakeIsComing(sessionId: string): boolean {
-  if (plannedWakes.has(sessionId)) return true;
-  const waiting = initDb().prepare(
-    `SELECT 1 FROM callback_deliveries d LEFT JOIN queue_items q ON q.id = d.queue_item_id
-      WHERE d.target_session_id = ? AND d.delivery_kind = ? AND (d.status = 'pending' OR q.status = 'pending') LIMIT 1`,
-  ).get(sessionId, RESTART_RESUME_DELIVERY_KIND);
-  if (waiting) return true;
-  const session = getSession(sessionId);
-  return session !== undefined && markedForResume(session, Date.now()) && loadConfig().gateway.resumeInterruptedSessions !== false;
 }
 
 /** The receipt a reader should settle on: none while the gateway is about to resume the turn. */
