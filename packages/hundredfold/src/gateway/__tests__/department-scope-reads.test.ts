@@ -184,3 +184,21 @@ describe("org and departments", () => {
     expect(own.body.departments.map((department: { slug: string }) => department.slug)).toEqual(["side-project"]);
   });
 });
+
+describe("a keyed create sent again once its Todo has left D", () => {
+  it("says nothing of the Todo", async () => {
+    const body = { title: "reads-replay", idempotencyKey: "reads-replay-key" };
+    const first = await scoped("POST", "/api/work-items", body);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const { id } = first.body.workItem;
+    expect((await scoped("POST", "/api/work-items", body)).body.workItem.id).toBe(id);
+    (await import("../../shared/db.js")).initDb()
+      .prepare("UPDATE work_items SET department = 'engineering', title = 'reads-replay-elsewhere' WHERE id = ?").run(id);
+    for (const sent of [body, { ...body, title: "reads-replay-changed" }]) {
+      const again = await scoped("POST", "/api/work-items", sent);
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect(JSON.stringify(again.body)).not.toContain(id);
+      expect(JSON.stringify(again.body)).not.toContain("reads-replay-elsewhere");
+    }
+  });
+});
