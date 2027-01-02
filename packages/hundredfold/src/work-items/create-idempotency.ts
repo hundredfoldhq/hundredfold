@@ -55,6 +55,8 @@ export interface CreateWorkItemExtras {
    *  `false` is fingerprinted — every receipt minted before the flag existed
    *  stays byte-identical, and a retry that flips it reads as a conflict. */
   autoStart?: boolean;
+  /** Who a delegation asked to start. Its Todo is made unassigned and given to them after, but naming another is another request. */
+  delegatee?: string;
 }
 
 /**
@@ -69,7 +71,7 @@ function appendPlacement(payload: Record<string, unknown>, { sprint, projectId }
 
 function canonicalCreateFingerprint(
   input: CreateWorkItemInput,
-  { labels, autoStart }: CreateWorkItemExtras,
+  { labels, autoStart, delegatee }: CreateWorkItemExtras,
   legacyRetiredFields = false,
 ): string {
   const payload: Record<string, unknown> = {};
@@ -87,6 +89,7 @@ function canonicalCreateFingerprint(
   // same names is the same request and must not read as a conflict.
   if (labels !== undefined) payload.labels = [...labels].sort();
   if (autoStart === false) payload.autoStart = false;
+  if (delegatee !== undefined) payload.delegatee = delegatee;
   appendPlacement(payload, input);
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
@@ -102,6 +105,28 @@ function canonicalCreateFingerprint(
  */
 function legacyRetiredFieldsFingerprint(input: CreateWorkItemInput, extras: CreateWorkItemExtras): string {
   return canonicalCreateFingerprint(input, extras, true);
+}
+
+/** The Todo this key already made for this request, or undefined for a key not yet used. One used for another request raises. */
+export function priorIdempotentCreate(
+  input: CreateWorkItemInput,
+  idempotencyKey: string,
+  extras: CreateWorkItemExtras = {},
+): WorkItem | undefined {
+  const keyDigest = createHash('sha256').update(idempotencyKey).digest('hex');
+  const receipt = initDb()
+    .prepare('SELECT work_item_id, fingerprint FROM work_item_create_receipts WHERE key_digest = ?')
+    .get(keyDigest) as { work_item_id: string; fingerprint: string } | undefined;
+  if (!receipt) return undefined;
+  if (receipt.fingerprint !== canonicalCreateFingerprint(input, extras) && receipt.fingerprint !== legacyRetiredFieldsFingerprint(input, extras)) {
+    throw new WorkItemCreateIdempotencyConflictError(receipt.work_item_id);
+  }
+  const existing = getWorkItem(receipt.work_item_id);
+  // The boot verifier proves every receipt still points at a live Todo, so
+  // this is unreachable through the supported paths — and a replay that
+  // returned nothing would look like a create that silently did nothing.
+  if (!existing) throw new Error(`Todo ${receipt.work_item_id} recorded against a create idempotency key no longer exists`);
+  return existing;
 }
 
 /**
@@ -120,20 +145,8 @@ export function createWorkItemIdempotent(
   const fingerprint = canonicalCreateFingerprint(input, extras);
 
   const txn = db.transaction((): IdempotentCreateResult => {
-    const receipt = db
-      .prepare('SELECT work_item_id, fingerprint FROM work_item_create_receipts WHERE key_digest = ?')
-      .get(keyDigest) as { work_item_id: string; fingerprint: string } | undefined;
-    if (receipt) {
-      if (receipt.fingerprint !== fingerprint && receipt.fingerprint !== legacyRetiredFieldsFingerprint(input, extras)) {
-        throw new WorkItemCreateIdempotencyConflictError(receipt.work_item_id);
-      }
-      const existing = getWorkItem(receipt.work_item_id);
-      // The boot verifier proves every receipt still points at a live Todo, so
-      // this is unreachable through the supported paths — and a replay that
-      // returned nothing would look like a create that silently did nothing.
-      if (!existing) throw new Error(`Todo ${receipt.work_item_id} recorded against a create idempotency key no longer exists`);
-      return { item: existing, replayed: true };
-    }
+    const existing = priorIdempotentCreate(input, idempotencyKey, extras);
+    if (existing) return { item: existing, replayed: true };
     const item = createWorkItem(input);
     db.prepare(
       `INSERT INTO work_item_create_receipts (key_digest, work_item_id, fingerprint, created_at)
