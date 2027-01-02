@@ -178,10 +178,30 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser })
   await writer.keyboard.type(' today.')
   await saved(writer)
 
+  // Shift and the arrows take it in as one character, from either side.
+  const chosen = () => writer.evaluate(() => {
+    const host = document.querySelector('editor-host') as unknown as { std: { selection: { value: { from?: { index: number; length: number } }[] } } }
+    const { index, length } = host.std.selection.value[0].from!
+    return [index, length]
+  })
+  const before = 'Start with '.length
+  const arrows = async (key: string, times: number) => { for (let i = 0; i < times; i++) await writer.keyboard.press(key) }
+  await writer.keyboard.press('Home')
+  await arrows('ArrowRight', before - 1)
+  await arrows('Shift+ArrowRight', 2)
+  await expect.poll(chosen).toEqual([before - 1, 2])
+  await arrows('Shift+ArrowRight', 1)
+  await expect.poll(chosen).toEqual([before - 1, 3])
+  await arrows('Shift+ArrowLeft', 2)
+  await expect.poll(chosen).toEqual([before - 1, 1])
+  await writer.keyboard.press('End')
+  await arrows('ArrowLeft', ' today.'.length)
+  await arrows('Shift+ArrowLeft', 2)
+  await expect.poll(chosen).toEqual([before - 1, 2])
+
   // The arrows choose it as one thing, and Cmd or Ctrl and Enter opens it.
   await writer.keyboard.press('Home')
-  for (let index = 0; index < 'Start with '.length; index++) await writer.keyboard.press('ArrowRight')
-  await writer.keyboard.press('Shift+ArrowRight')
+  await arrows('ArrowRight', before + 1)
   await writer.keyboard.press('ControlOrMeta+Enter')
   await expect(writer).toHaveURL(new RegExp(`/notes/people/${target}$`))
   await openNote(writer, source)

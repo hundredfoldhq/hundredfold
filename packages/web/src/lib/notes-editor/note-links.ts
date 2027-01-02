@@ -244,23 +244,86 @@ function chosenLink(std: BlockStdScope): string | undefined {
   return chosen && isBare(chosen as Parameters<typeof isBare>[0]) ? (chosen.attributes as { link: string }).link : undefined
 }
 
-/** A link chosen with the arrows is opened by Cmd or Ctrl and Enter. */
+/** Cmd or Ctrl and Enter opens the link the selection is on. */
+function opensChosen(std: BlockStdScope, event: KeyboardEvent): boolean {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return false
+  const target = noteLinkAt(chosenLink(std))
+  const links = std.getOptional(NoteLinksIdentifier)
+  if (!target || !links) return false
+  links.open(target, false)
+  return true
+}
+
+function linkAt(editor: InlineEditor, index: number): boolean {
+  return editor.getDeltasByInlineRange({ index, length: 1 })
+    .some(([delta, at]) => at.index <= index && index < at.index + at.length && isBare(delta as Parameters<typeof isBare>[0]))
+}
+
+/** Whether the selection was made from its end towards its start. */
+function backwards({ anchorNode, anchorOffset, focusNode, focusOffset }: Selection): boolean {
+  if (!anchorNode || !focusNode || (anchorNode === focusNode && anchorOffset === focusOffset)) return false
+  const onwards = document.createRange()
+  onwards.setStart(anchorNode, anchorOffset)
+  onwards.setEnd(focusNode, focusOffset)
+  return onwards.collapsed
+}
+
+/** Sets the selection from one place in a line of text to another, keeping which end moves. */
+function selectText(editor: InlineEditor, selection: Selection, from: number, to: number): boolean {
+  const range = editor.toDomRange({ index: Math.min(from, to), length: Math.abs(to - from) })
+  if (!range) return false
+  const ends = [[range.startContainer, range.startOffset], [range.endContainer, range.endOffset]] as const
+  const [anchor, focus] = to < from ? [ends[1], ends[0]] : ends
+  selection.setBaseAndExtent(anchor[0], anchor[1], focus[0], focus[1])
+  return true
+}
+
+/** Which way Shift with Left or Right steps, on its own: by words and lines is the editor's. */
+function oneStep(event: KeyboardEvent): number {
+  if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return 0
+  if (event.key === 'ArrowLeft') return -1
+  return event.key === 'ArrowRight' ? 1 : 0
+}
+
+/** The selection's place in a line of text: the end that stays and the end that moves. */
+function endsOf(editor: InlineEditor, selection: Selection): readonly [number, number] | undefined {
+  const range = editor.getInlineRange()
+  if (!range) return
+  const end = range.index + range.length
+  return backwards(selection) ? [end, range.index] : [range.index, end]
+}
+
+/**
+ * Shift with Left or Right beside a link takes the link in, or lets it out, as one character: the selection is moved by
+ * its place in the text.
+ */
+function extendsByOne(std: BlockStdScope, event: KeyboardEvent): boolean {
+  const step = oneStep(event)
+  const editor = step ? textAtSelection(std) : undefined
+  const selection = document.getSelection()
+  const ends = editor && selection ? endsOf(editor, selection) : undefined
+  if (!editor || !selection || !ends) return false
+  const [staying, moving] = ends
+  const next = moving + step
+  if (next < 0 || next > editor.yTextLength || ![moving - 1, moving].some((index) => linkAt(editor, index))) return false
+  return selectText(editor, selection, staying, next)
+}
+
+/** The keys a link drawn as one thing needs, heard before the editor's own. */
 class NoteLinkKeys extends LifeCycleWatcher {
   static override readonly key = 'note-link-keys'
 
   private stop: (() => void) | undefined
 
   override mounted(): void {
-    this.stop = this.std.event.bindHotkey({
-      'Mod-Enter': (context) => {
-        const target = noteLinkAt(chosenLink(this.std))
-        const links = this.std.getOptional(NoteLinksIdentifier)
-        if (!target || !links) return false
-        context.get('defaultState').event.preventDefault()
-        links.open(target, false)
-        return true
-      },
-    }, { flavour: 'affine:note' })
+    const host = this.std.host
+    const heard = (event: KeyboardEvent) => {
+      if (!opensChosen(this.std, event) && !extendsByOne(this.std, event)) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    host.addEventListener('keydown', heard, true)
+    this.stop = () => host.removeEventListener('keydown', heard, true)
   }
 
   override unmounted(): void {
