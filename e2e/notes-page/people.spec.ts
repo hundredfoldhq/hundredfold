@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
-import { intoNotes, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
@@ -93,7 +93,7 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
   const chat = (Array.isArray(listed) ? listed : listed.sessions!)[0]!.id
   await first.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
   await intoNotes(first)
-  await sidebar(first).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(first)
   await expect(tabOf(first)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await tabOf(first).getByRole('textbox', { name: 'Title' }).click()
   await first.keyboard.type('Village fair')

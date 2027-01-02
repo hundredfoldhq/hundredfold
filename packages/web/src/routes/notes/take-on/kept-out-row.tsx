@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { MoreHorizontal, X } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
 import { TAKE_ON_PATH } from "./address"
-import { useKeptOut, type JobOrHook } from "./api"
+import { useHasOwnNote, useKeptOut, type JobOrHook } from "./api"
 import { countLine, TITLE } from "./words"
 
 const DISMISSED_KEY = "hundredfold:notes-kept-out-dismissed:v1"
@@ -48,7 +48,8 @@ function useDismissed(items: JobOrHook[] | null | undefined) {
 export function KeptOutRow({ className }: { className?: string }) {
   const { data } = useKeptOut()
   const { dismissed, dismiss } = useDismissed(data)
-  if (!data?.some((item) => !dismissed.includes(keyOf(item)))) return null
+  const own = useHasOwnNote()
+  if (!own || !data?.some((item) => !dismissed.includes(keyOf(item)))) return null
   return (
     <div role="status" data-kept-out className={cn("flex items-center gap-2 rounded-[var(--radius-lg)] bg-surface-secondary py-1 pl-4 pr-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]", className)}>
       <p className="m-0 min-w-0 flex-1 text-pretty py-2">
@@ -64,8 +65,9 @@ export function KeptOutRow({ className }: { className?: string }) {
 
 export function KeptOutMenu({ className }: { className?: string }) {
   const { data } = useKeptOut()
+  const own = useHasOwnNote()
   const navigate = useNavigate()
-  if (!data?.length) return null
+  if (!own || !data?.length) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

@@ -46,6 +46,21 @@ describe('jobs and hooks kept from notes live refresh', () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2), { timeout: 4_000 })
   })
 
+  it('reads a Todo’s line again when the operator’s account changes', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const read = vi.fn().mockResolvedValue({ state: 'clear' })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    renderHook(() => {
+      useQueryInvalidation()
+      useQuery({ queryKey: ['work-item', 'OPS-1', 'instruction-authors'], queryFn: read })
+    }, { wrapper })
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    act(() => listener?.('company:changed', { entity: 'calendar', owner: 'user:a', kind: 'account' }))
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2), { timeout: 4_000 })
+  })
+
   it('reads them again once the connection is back', async () => {
     const { read, view } = await mounted()
     connectionSeq += 1

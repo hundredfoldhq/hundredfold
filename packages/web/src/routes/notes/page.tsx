@@ -28,6 +28,7 @@ function PhoneList({ folder }: { folder: string | null }) {
           <Button size="icon-lg" aria-label="New note" onClick={newNote.make} className="absolute bottom-5 right-5 size-14 rounded-full shadow-[var(--shadow-overlay)]">
             <PenSquare size={24} aria-hidden />
           </Button>
+          {newNote.warning}
         </>
       )}
     </section>
