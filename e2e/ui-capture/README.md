@@ -83,6 +83,11 @@ screens is named, or no screen is, so the other screens' fixtures and baselines 
 kind of row a transcript draws beside plain messages, closed and open, in windows tall enough to hold them all. Their chats are
 `seed-chat-rows.mjs`: add a row there when the chat gains a new kind.
 
+## The Memory page
+
+`memory-list`, `-entry`, `-edit`, `-delete`, `-add`, `-archive`, `-activity`, `-empty` and `-down` (`screens-memory.mjs`). A
+sandbox has no search server and no sign-in, so the gateway's answers are written there and given in the browser.
+
 ## The inspector's fallback chain
 
 `chat-fallback-chain`, `-serving`, `-override`, `-none` and `-auto-resume` (`screens-fallback.mjs`) show the chat
