@@ -106,6 +106,9 @@ function useReviewing(of: boolean) {
   return [reviewing && of, setReviewing] as const
 }
 
+/** The statuses of a Todo that no agent is going to be started on. */
+const OVER: ReadonlySet<string> = new Set(["done", "cancelled"])
+
 interface LineProps {
   todoId: string
   status: string
@@ -114,7 +117,7 @@ interface LineProps {
 }
 
 export function TodoNotesLine({ todoId, status, heading: above }: LineProps) {
-  const over = status === "done" || status === "cancelled"
+  const over = OVER.has(status)
   const own = useHasOwnNote()
   const wanted = own && !over
   const { data, replace, reread } = useTodoAuthors(todoId, wanted)
