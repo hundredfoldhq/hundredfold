@@ -268,6 +268,13 @@ describe('the three views', () => {
     expect(rowIds()).toEqual(new Set(['slack', 'hook', 'cron']))
   })
 
+  it('reports the rows only the reader opens, so a removed chat is not replaced by one', () => {
+    sidebarData.sessions = SESSIONS
+    const onOrderComputed = vi.fn()
+    render(withQueryClient(<MemoryRouter><ChatSidebar selectedId={null} onSelect={vi.fn()} onNewChat={vi.fn()} onOrderComputed={onOrderComputed} /></MemoryRouter>))
+    expect(new Set(onOrderComputed.mock.lastCall?.[0].readerOnlyIds)).toEqual(new Set(['slack', 'hook']))
+  })
+
   it('names and explains each view button', () => {
     renderSidebar()
     for (const [name, text, tip] of [
@@ -855,6 +862,9 @@ describe('Tree view: which roots were started automatically', () => {
     expect(isDispatchedRoot({ source: 'workflow', sourceRef: 'workflow:x' }, new Map())).toBe(true)
     expect(isDispatchedRoot({ source: 'web', employee: 'builder', sourceRef: 'web:1700000000001' }, new Map())).toBe(false)
     expect(isDispatchedRoot({ source: 'talk', sourceRef: undefined }, new Map())).toBe(false)
+    // A message on a connector is a person's doing, so it is not called automatic.
+    for (const source of ['slack', 'telegram', 'whatsapp', 'discord']) expect(isDispatchedRoot({ source, sourceRef: `${source}:1` }, new Map())).toBe(false)
+    expect(isDispatchedRoot({ source: 'hook', sourceRef: 'hook:1' }, new Map())).toBe(true)
   })
 })
 

@@ -2,6 +2,7 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import type { NavigateFunction } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SidebarOrder } from '@/components/chat/chat-sidebar-types'
+import { opensByItself } from '@/components/chat/session-sources'
 import type { SessionDeleteOptions } from '@/components/chat/pane-session-actions'
 import { pickDeleteFallbackId } from '@/components/chat/session-delete-fallback'
 import { removeFromSessionsCache, useArchiveSession, useDeleteSession, useUnarchiveSession } from '@/hooks/use-sessions'
@@ -16,7 +17,7 @@ interface LifecycleOptions {
   selectedIdRef: RefObject<string | null>
   pendingNavRef: RefObject<string | null | undefined>
   sidebarOrderRef: RefObject<SidebarOrder>
-  sessionRows: Array<{ id?: unknown }> | undefined
+  sessionRows: Array<{ id?: unknown; source?: unknown }> | undefined
   /** Whether a session is a console, however far down the list it is (`useIsConsole`). */
   isConsole?: (sessionId: string) => boolean
   /** The chat the route moves to once a session's tab closes (empty when none): where a console falls back to. */
@@ -129,11 +130,12 @@ export function useSessionLifecycleActions(options: LifecycleOptions) {
       if (!next) markNoChat?.()
       return next
     }
-    return pickDeleteFallbackId(
-      sidebarOrderRef.current.sessionIds,
-      (sessionRows ?? []).map((session) => String(session.id ?? '')),
-      id,
-    )
+    // A chat the page would not open on its own is not one to move to either. The deleted one stays in, to keep its place.
+    const rows = (sessionRows ?? []).map((session) => ({ id: String(session.id ?? ''), source: session.source as string | undefined }))
+    const { sessionIds, readerOnlyIds = [] } = sidebarOrderRef.current
+    const readerOnly = new Set([...readerOnlyIds, ...rows.filter((row) => !opensByItself(row)).map((row) => row.id)])
+    const landable = (ids: string[]) => ids.filter((other) => other === id || !readerOnly.has(other))
+    return pickDeleteFallbackId(landable(sessionIds), landable(rows.map((row) => row.id)), id)
   }, [isConsole, markNoChat, routeAfterClose, sessionRows, sidebarOrderRef])
   const deleteSession = useDeleteAction(options, closeTab, fallbackFor)
   const archiveSession = useArchiveAction(options, closeTab, fallbackFor)

@@ -24,14 +24,17 @@ export function hiddenTreeSignal(hidden: readonly Session[], readSessions: Set<s
   return signal
 }
 
-/** A top-level session the operator did not start by typing into it: a system
- *  employee's run, or anything "Your chats" leaves out. The retired assistant's
- *  stored `talk` rows are the exception: the operator started those by voice. */
+// A person opens these by writing or speaking to an agent, though not with New
+// chat: a message on a connector, or the retired assistant's stored `talk` rows.
+const PERSON_STARTED_SOURCES = new Set(["slack", "telegram", "whatsapp", "discord", "talk"])
+
+/** A top-level session nobody started by typing or speaking into it: a system
+ *  employee's run, or a start the gateway, an app or a script made. */
 export function isDispatchedRoot(
   s: Pick<Session, "source" | "sourceRef" | "employee" | "parentSessionId">,
   employeeData: Map<string, Employee>,
 ): boolean {
-  if (s.source !== "talk" && !isFocusedSession(s)) return true
+  if (!PERSON_STARTED_SOURCES.has(s.source ?? "") && !isFocusedSession(s)) return true
   return !!s.employee && !!employeeData.get(s.employee)?.system
 }
 

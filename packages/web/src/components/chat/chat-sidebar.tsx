@@ -53,7 +53,7 @@ import {
 import { buildSessionForest, flattenSessionForest, subtreeSessions, type SessionTreeNode, type SessionTreeRow } from "@/components/chat/session-tree"
 import { mergeSidebarEmployees, bucketByDay, isFocusedSession } from "@/components/chat/chat-route-helpers"
 import { isTerminalSession } from "@/lib/terminal-session"
-import { compareByRecency, isVisibleSource } from "@/components/chat/session-sources"
+import { compareByRecency, isVisibleSource, opensByItself } from "@/components/chat/session-sources"
 import { MobileSessionRow } from "@/components/chat/mobile-session-row"
 import { DesktopWorkspaceSwitcher } from "@/components/workspaces/desktop-workspace-switcher"
 import { WorkspaceTitle } from "@/components/workspaces/workspace-title"
@@ -974,7 +974,7 @@ export function ChatSidebar({
       }
     }
 
-    // ---- Default mode. In "Your chats", the recency buckets (Today / Yesterday /
+    // ---- Default mode. In "Mine", the recency buckets (Today / Yesterday /
     // Older) hold only the chats the operator started (isFocusedSession). "All"
     // shows every session as a flat row (children, connectors, scheduled runs,
     // the lot) and reveals the per-employee Team directory. The link-row at the
@@ -1168,7 +1168,8 @@ export function ChatSidebar({
 
     if (searching) {
       for (const r of searchRows) push(r.session.id)
-      return { sessionIds: ids, employeeNames: [] as string[], employeeSessionMap: {} as Record<string, string[]> }
+      const readerOnlyIds = searchRows.filter((r) => !opensByItself(r.session)).map((r) => r.session.id)
+      return { sessionIds: ids, employeeNames: [] as string[], employeeSessionMap: {} as Record<string, string[]>, readerOnlyIds }
     }
 
     const visiblePinned = pinnedExpanded ? pinnedRows : pinnedRows.slice(0, PINNED_VISIBLE)
@@ -1200,8 +1201,9 @@ export function ChatSidebar({
       empNames.push(name)
       empMap[name] = item.sessions!.map((s) => s.id)
     }
-    return { sessionIds: ids, employeeNames: empNames, employeeSessionMap: empMap }
-  }, [searching, searchRows, pinnedRows, pinnedExpanded, todayRows, yesterdayRows, olderExpanded, focusMode, olderRows, treeRows, expanded, pinnedFlat, unpinnedFlat])
+    const readerOnlyIds = sessions.filter((s) => !opensByItself(s)).map((s) => s.id)
+    return { sessionIds: ids, employeeNames: empNames, employeeSessionMap: empMap, readerOnlyIds }
+  }, [sessions, searching, searchRows, pinnedRows, pinnedExpanded, todayRows, yesterdayRows, olderExpanded, focusMode, olderRows, treeRows, expanded, pinnedFlat, unpinnedFlat])
 
   useEffect(() => {
     const key = allFlatIds.sessionIds.join(',')
@@ -1553,7 +1555,7 @@ export function ChatSidebar({
         )
       case "cron-link":
         // The doorway to every scheduled run: the list itself holds only the
-        // newest ones, and none of them in "Your chats".
+        // newest ones, and none of them in "Mine".
         return (
           <Link
             to="/cron"
@@ -1574,7 +1576,7 @@ export function ChatSidebar({
   return (
     <div className="relative z-10 flex h-full flex-col bg-[var(--sidebar-bg)] shadow-[var(--shadow-card)]">
       {/* One slim control row — part of the List surface (--sidebar-bg), not
-          the Thread. At rest it shows the Yours/All/Tree segmented control (left)
+          the Thread. At rest it shows the Mine/All/Tree segmented control (left)
           + a borderless search icon (right); tapping search morphs the whole
           row into an inline search field. The page title and "+ New" live in
           the header pill. No hairlines at rest; the scroll-activated separator
@@ -1811,7 +1813,7 @@ export function ChatSidebar({
 
         {/* Contactable roster tail (employees with zero sessions). In All mode
             it continues the Team directory above, so the header renders only
-            in Focused mode. Rows share the flat-row grammar: small emoji,
+            in Mine. Rows share the flat-row grammar: small emoji,
             single quiet line, a + affordance. */}
         {!loading && onContactEmployee && contactableEmployees.length > 0 ? (
           <div className="mt-3 pt-1">

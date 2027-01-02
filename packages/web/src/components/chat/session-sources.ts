@@ -6,8 +6,8 @@ export function isVisibleSource(s: Pick<Session, 'source'>): boolean {
   return s.source === 'web' || s.source === 'terminal' || s.source === 'talk' || s.source === 'cron' || s.source === 'workflow' || s.source === 'app' || s.source === 'plugin' || s.source === 'whatsapp' || s.source === 'discord' || !s.source
 }
 
-/** Whether the page may open this chat on its own. Connector and gateway-event sessions are listed but not opened, and
- *  nor are an app's: those start and are put away when the app likes. Only the reader opens one of them. */
+/** Whether the page may open this chat on its own. Only the reader opens the others: Slack, Telegram, hook, calendar and
+ *  other sessions outside isVisibleSource, and an app's, which start and are put away when the app likes. */
 export function opensByItself(s: Pick<Session, 'source'>): boolean {
   return s.source !== 'app' && isVisibleSource(s)
 }

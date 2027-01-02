@@ -327,7 +327,7 @@ function startedByHand(input: SpawnSessionInput): boolean {
 
 /**
  * A start nobody typed whose row would otherwise read as a New chat: an app's page asked for it, or a session using the
- * gateway's token did. Kept on the row so the chat list's "Your chats" view leaves it out.
+ * gateway's token did. Kept on the row so the chat list's "Mine" view leaves it out.
  */
 function automatedStartMeta(input: SpawnSessionInput, meta: JsonObject | undefined): JsonObject | undefined {
   const automated = !input.provenance && !input.parentSessionId && (input.agentStarted || input.fromAppPage);

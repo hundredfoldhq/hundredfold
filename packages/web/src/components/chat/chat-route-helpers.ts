@@ -219,7 +219,7 @@ export function summarizeOlder(
 }
 
 // ---------------------------------------------------------------------------
-// "Your chats" filter — only the chats a person started with New chat.
+// The "Mine" view — only the chats a person started with New chat.
 //
 // `source` alone cannot tell: the gateway records its own starts (a Todo
 // dispatch, a comment that wakes a session, a delegation) as "web" too. The
