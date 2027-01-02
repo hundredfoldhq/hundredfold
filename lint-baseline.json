@@ -442,9 +442,6 @@
       "max-lines-per-function",
       "typescript/no-floating-promises"
     ],
-    "packages/web/src/components/chat/chat-tabs.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/cli-keybar.tsx": [
       "max-lines-per-function"
     ],

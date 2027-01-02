@@ -65,6 +65,8 @@ function countedIndex(location: Location, stack: Stack): number {
 
 const samePath = (a: Location, b: Location) => createPath(a) === createPath(b)
 
+const adopting = (state: unknown): boolean => (state as { adopt?: unknown } | null | undefined)?.adopt === true
+
 /** A link that only asks the chat page to open a tab names the screen itself. */
 function direct(to: To): To {
   const url = locationOf(typeof to === 'string' ? to : createPath(to))
@@ -145,7 +147,7 @@ export class StageController implements PhoneStageHandle {
   private observe(location: Location, type: StackEvent['type']): void {
     if (location === this.seen) return
     this.seen = location
-    const adopt = type === 'REPLACE' && (location.state as { adopt?: unknown } | null)?.adopt === true
+    const adopt = type === 'REPLACE' && adopting(location.state)
     const previous = this.snapshot.stack
     const { stack, transition } = reduce(previous, { type, location, index: countedIndex(location, previous), adopt })
     saveStack(stack)
@@ -422,7 +424,7 @@ export class StageController implements PhoneStageHandle {
   replace(id: string, to: To, state: unknown, preventScrollReset?: boolean): void {
     to = direct(to)
     // A new chat adopting the address of the chat it created is the same conversation.
-    const adopts = (state as { adopt?: unknown } | null | undefined)?.adopt === true
+    const adopts = adopting(state)
     if (this.isTop(id) && !this.sheetOpen()) {
       // A replace with the list beneath, as after a delete, is a back to it: a new chat adopting its address is not.
       if (adopts || !this.backTo(to, state)) void this.router?.navigate(to, { state, preventScrollReset, replace: true })

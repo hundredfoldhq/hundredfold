@@ -19,7 +19,7 @@ export function useDuplicateAction(opened: (copy: DuplicatedSession & { id: stri
       const copy = await mutation.mutateAsync(id) as DuplicatedSession
       if (!copy?.id) return
       opened({ ...copy, id: copy.id })
-      qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+      void qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     } catch (err) {
       raiseNotice({ level: 'error', title: 'Duplicate failed', description: err instanceof Error ? err.message : 'Unknown error' })
     }
