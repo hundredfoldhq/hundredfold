@@ -144,6 +144,16 @@ function listenToDrag(
   }
 }
 
+/** Whether a press is none that a drag could start from, or that says anything of the one being followed. */
+function startsNothing(event: PointerEvent, following: boolean): boolean {
+  // A second finger joins the gesture already running; it does not start one, and neither does one that lands
+  // while another is down elsewhere on the screen.
+  if (!event.isPrimary && (following || event.pointerType === "touch")) return true
+  // A press an app's frame reports (apps/frame/mount.ts) is replayed on the frame itself, where no real one is heard. It
+  // says nothing of where it was, and no release follows it.
+  return event.target instanceof HTMLIFrameElement
+}
+
 /**
  * Watches the window for a back drag until the returned teardown is called. The
  * move and release listeners are attached only for as long as a gesture lasts:
@@ -171,24 +181,23 @@ function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
     if (next.offset !== before.offset) sink.current.onMove(next.offset)
   }
 
-  const finish = (event: PointerEvent, how: EdgeBackEvent) => {
-    if (event.pointerId !== pointer) return
+  const end = (how: EdgeBackEvent) => {
     const { outcome, velocity } = reduce(how)
     detach?.()
     detach = null
     state = AT_REST
     if (outcome) sink.current.onRelease(outcome, velocity)
   }
+  const finish = (event: PointerEvent, how: EdgeBackEvent) => {
+    if (event.pointerId === pointer) end(how)
+  }
   const onRelease = (event: PointerEvent) => finish(event, { kind: "release", x: event.clientX, at: event.timeStamp })
   const onCancel = (event: PointerEvent) => finish(event, { kind: "cancel" })
 
   const onDown = (event: PointerEvent) => {
-    // A second finger joins the gesture already running; it does not start one, and neither does one that lands
-    // while another is down elsewhere on the screen.
-    if (detach || (event.pointerType === "touch" && !event.isPrimary)) return
-    // A press an app's frame reports (apps/frame/mount.ts) is replayed on the frame itself, where no real one is heard. It
-    // says nothing of where it was, and no release follows it.
-    if (event.target instanceof HTMLIFrameElement) return
+    if (startsNothing(event, detach !== null)) return
+    // A first finger comes down only when no other is: the one being followed has lifted, and nobody heard it.
+    if (detach) end({ kind: "cancel" })
     if (!reduce({ kind: "down", x: event.clientX, y: event.clientY, at: event.timeStamp }).origin) return
     pointer = event.pointerId
     detach = listenToDrag(onMove, onRelease, onCancel)

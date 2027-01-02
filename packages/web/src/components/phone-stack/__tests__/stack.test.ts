@@ -176,6 +176,18 @@ describe('gone screens', () => {
     expect(live(without).has(stack[1]!.id)).toBe(false)
   })
 
+  it('leave their entry to the screen a replace joins past them', () => {
+    const before = run([['POP', '/', 0], ['PUSH', '/cron', 1], ['PUSH', '/?session=a', 2], ['PUSH', '/todos/ABC-1', 3]]).stack
+    const joined = run([['REPLACE', '/cron?filter=z', 3]], markGone(before, before[2]!.id)).stack
+    expect(joined.map((screen) => screen.view)).toEqual(['chats', 'app:cron:/cron'])
+    expect(stepsBack(joined)).toBe(3)
+    const back = run([['POP', '/?session=a', 2]], joined)
+    expect(back.views).toEqual(['chats', 'app:cron:/cron'])
+    expect(back.stack[1]!.id).toBe(before[1]!.id)
+    expect(screenLocation(back.stack[1]!).pathname).toBe('/cron')
+    expect(stepsBack(back.stack)).toBe(2)
+  })
+
   it('are still drawn while on top', () => {
     expect(live(markGone(stack, stack[2]!.id)).has(stack[2]!.id)).toBe(true)
   })
@@ -203,6 +215,13 @@ describe('live', () => {
     expect(mounted(stack)).toEqual(['chats', 'b', 'a'])
     expect(live(stack).has(stack[1]!.id)).toBe(false)
     expect(live(stack).has(stack[3]!.id)).toBe(true)
+  })
+
+  it('mounts no covered screen with the view of one still sliding out, and always the top one', () => {
+    const { stack } = run([['POP', '/', 0], ['PUSH', '/?session=a', 1], ['PUSH', '/?session=b', 2], ['PUSH', '/?session=a', 3]])
+    const leaving = stack[3]!
+    expect([...live(stack.slice(0, 3), leaving)].sort()).toEqual([stack[0]!.id, stack[2]!.id].sort())
+    expect(live(stack.slice(0, 2), leaving).has(stack[1]!.id)).toBe(true)
   })
 })
 

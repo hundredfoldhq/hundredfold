@@ -128,7 +128,7 @@ export function PhoneStack({ children, barItems, titleOf = screenTitle }: PhoneS
   const stablePress = useCallback((id: string, event: MouseEvent) => press.current(id, event), [])
   const gutter = usePageGesture(controller, snapshot)
 
-  const mounted = live(stack)
+  const mounted = live(stack, leaving)
   const uncovering = reveal ? (leaving ? top?.id : beneath(stack)?.id) : undefined
   const present = stack.filter((screen) => !screen.gone || screen === top)
   const screens = [...stack.filter((screen) => mounted.has(screen.id)), ...(leaving ? [leaving] : [])]

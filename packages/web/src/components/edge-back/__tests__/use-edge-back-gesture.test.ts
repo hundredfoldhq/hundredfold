@@ -260,6 +260,46 @@ describe('useEdgeBackGesture', () => {
     expect(sink.onRelease).not.toHaveBeenCalled()
   })
 
+  it('ends a drag whose lift was never heard once another first finger comes down', () => {
+    const sink = handlers()
+    renderHook(() => useEdgeBackGesture(true, sink))
+    const pointer = (type: string, clientX: number, pointerId: number) =>
+      window.dispatchEvent(new PointerEvent(type, { clientX, clientY: 400, pointerId, pointerType: 'touch', isPrimary: true }))
+
+    act(() => {
+      pointer('pointerdown', 6, 1)
+      pointer('pointermove', 6 + past(), 1)
+      // No lift. The next touch is a tap in the middle of the screen.
+      pointer('pointerdown', 200, 2)
+    })
+    expect(sink.onRelease.mock.calls).toEqual([['cancel', expect.any(Number)]])
+
+    act(() => {
+      pointer('pointerup', 200, 2)
+      pointer('pointerdown', 6, 3)
+      pointer('pointermove', 6 + past(), 3)
+      pointer('pointerup', 6 + past(), 3)
+    })
+    expect(sink.onRelease).toHaveBeenCalledTimes(2)
+    expect(sink.onRelease.mock.calls[1]![0]).toBe('commit')
+  })
+
+  it('starts the next drag from the very touch that ended the lost one', () => {
+    const sink = handlers()
+    renderHook(() => useEdgeBackGesture(true, sink))
+    const pointer = (type: string, clientX: number, pointerId: number) =>
+      window.dispatchEvent(new PointerEvent(type, { clientX, clientY: 400, pointerId, pointerType: 'touch', isPrimary: true }))
+
+    act(() => {
+      pointer('pointerdown', 6, 1)
+      pointer('pointerdown', 6, 2)
+      pointer('pointermove', 6 + past(), 2)
+      pointer('pointerup', 6 + past(), 2)
+    })
+    // The first never moved, so there was nothing to take back.
+    expect(sink.onRelease.mock.calls).toEqual([['commit', expect.any(Number)]])
+  })
+
   it('listens to nothing at all while it is disarmed', () => {
     const sink = handlers()
     renderHook(() => useEdgeBackGesture(false, sink))

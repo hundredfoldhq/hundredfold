@@ -30,6 +30,11 @@ function uncover(kept: HTMLElement | undefined): void {
   if (kept?.isConnected && !kept.matches(FIELD)) kept.focus({ preventScroll: true })
 }
 
+/** An element that has left the page has no focus to be given back, and holding it holds its whole screen in memory. */
+function forgetUnmounted(kept: Map<string, HTMLElement>): void {
+  for (const [id, target] of kept) if (!target.isConnected) kept.delete(id)
+}
+
 /**
  * A push takes the focus off the field it is in, which puts the keyboard away, and gives it to the new screen's
  * heading; on the way back it returns to what was pressed.
@@ -39,6 +44,12 @@ export function useScreenFocus(stack: Stack, element: LayerOf) {
   const left = useRef(new Map<string, HTMLElement>())
   const previous = useRef<Stack>([])
   const topId = stack.at(-1)?.id
+
+  // After every commit: a popped screen leaves the page once its slide is over, when the stack no longer changes.
+  useLayoutEffect(() => {
+    forgetUnmounted(pressed.current)
+    forgetUnmounted(left.current)
+  })
 
   useLayoutEffect(() => {
     const before = previous.current

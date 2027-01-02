@@ -173,7 +173,8 @@ export class StageController implements PhoneBackDriver {
     this.finish()
     const old = previous.at(-1)!
     const leaving = stack.some((screen) => screen.id === old.id) ? null : old
-    const slide = leaving !== null && this.slides(animatedByBrowser, asked)
+    // A replace is the page's own doing, like a push: no browser slides it.
+    const slide = leaving !== null && this.slides(animatedByBrowser, asked || type !== 'POP')
     this.set({ stack, navigationType: type, leaving: slide ? leaving : null, reveal: slide })
     if (slide) this.slideFrom(from, 1, velocity === null ? SLIDE_MS : settleMs(1 - from, velocity, window.innerWidth))
   }

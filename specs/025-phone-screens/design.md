@@ -77,6 +77,7 @@ live(stack): Set<string>        // the screens that are mounted
 - **REPLACE**: the same view, or `adopt`, keeps the screen and its `id`, so nothing remounts. `adopt` is a new chat's composer
   becoming the chat it created, and it says so with `state.adopt: true` on that replace. Any other view is a new screen in its
   place, `none`, except the view just beneath: the top screen then leaves and the entry joins the one that shows it, `pop`.
+  The entries of deleted screens skipped on the way join it too, so a browser's Back onto one of them stays in the stack.
 - **POP** to an entry below: the screens above leave, `pop`, straight to the target however many there are. To one ahead (a
   browser's Forward): `push`. To an entry the stack does not know: that view as the bottom screen, `none`.
 
@@ -97,7 +98,8 @@ live(stack): Set<string>        // the screens that are mounted
 | `/more` | no screen: a sheet over the one on top. A row replaces its entry, which makes that row's page a pushed screen |
 
 **Live screens.** The top one, the three under it, and the chat list whenever it is the bottom screen. A view shown twice in
-the stack is mounted only for its uppermost screen: two panes on one chat would share its draft and its live state. A screen
+the stack is mounted only for its uppermost screen: two panes on one chat would share its draft and its live state. One
+still sliding out counts, so a covered screen with its view mounts when the slide is over; the top screen does not wait. A screen
 that comes back within reach mounts hidden, ahead of the swipe that could uncover it, and its scroll is put back from
 `read-positions` or `tab-scroll`.
 
@@ -167,12 +169,13 @@ has not landed in 300 ms (an editor asking whether to leave, `leave-guard.tsx:14
 | iPhone and iPad app | The page's. The web view's own is off |
 | Android app, gesture navigation, Android 14 and later | The system's, which reports its progress; the screen follows it |
 | Android app, older, or with buttons | The page's, where the system does not take the touch first |
-| Browser or installed page on iPhone and iPad | The browser's, which cannot be turned off and has its own slide. The page does not arm, and plays no slide for a POP it did not ask for |
+| Browser or installed page on iPhone and iPad | The browser's, which cannot be turned off and has its own slide. The page does not arm, and plays no slide for a POP it did not ask for; its own push or replace slides |
 | Any other browser | The page's. A POP the browser has already animated (`PopStateEvent.hasUAVisualTransition`) is not animated again |
 
 The page's gesture starts in the left 24 px (`EDGE_GUTTER_PX`) and nowhere else. The calendar's day steps, swipe to done and the
 chat rows already leave that strip alone and go on doing so. It does not start with a sheet, menu or dialog open, at the bottom
-screen, or from a second finger.
+screen, or from a second finger. A new first finger while a drag is being followed means its lift was never heard: that drag
+is cancelled and the new one starts afresh.
 
 ### Android
 

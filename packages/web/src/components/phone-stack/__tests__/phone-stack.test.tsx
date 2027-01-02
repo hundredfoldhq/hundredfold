@@ -276,6 +276,26 @@ describe('PhoneStack', () => {
     await onTop('chats')
     await waitFor(() => expect(document.activeElement).toBe(opener))
   })
+
+  it('keeps nothing of a popped screen, which Forward builds again with the same id', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await press('chats open a')
+    await onTop('chat a')
+    await press('chat a back')
+    await onTop('chats')
+    await settled()
+    await act(async () => { await router.navigate(1) })
+    await onTop('chat a')
+    // Focused with no press: what was pressed in the screen that is gone must not stand in for it.
+    const link = screen.getByRole('link', { name: 'chat a open job' })
+    link.focus()
+    await act(async () => { await router.navigate('/cron/job') })
+    await onTop('cron/job')
+    await press('cron/job back')
+    await onTop('chat a')
+    await waitFor(() => expect(document.activeElement).toBe(link))
+  })
 })
 
 describe('the drive from outside', () => {
@@ -413,6 +433,23 @@ describe('who slides, and who owns the edge', () => {
     expect(layers()).toHaveLength(2)
   })
 
+  it('mounts a view once while its upper copy slides out', async () => {
+    await twoDeep()
+    await press('cron/job open a message')
+    await waitFor(() => expect(idx()).toBe(3))
+    await settled()
+    const born = mounts.get('chat a')!
+    await press('chat a back')
+    await onTop('cron/job')
+    const views = () => layers().map((element) => element.dataset.screen)
+    expect(transforms()).toContain('translate3d(100%, 0, 0)')
+    expect(views()).toEqual(['chats', 'app:cron:/cron/job', 'a'])
+    expect(mounts.get('chat a')).toBe(born)
+    await settled()
+    expect(views()).toEqual(['chats', 'a', 'app:cron:/cron/job'])
+    expect(mounts.get('chat a')).toBe(born + 1)
+  })
+
   it('arms no gesture and slides no Back of the browser\'s own on an iPhone', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', maxTouchPoints: 5 })
     await twoDeep()
@@ -428,6 +465,16 @@ describe('who slides, and who owns the edge', () => {
     await press('cron/job back')
     await onTop('chat a')
     expect(transforms()).toContain('translate3d(100%, 0, 0)')
+  })
+
+  it('slides a replace that takes the top screen off there, which no browser animates', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', maxTouchPoints: 5 })
+    await twoDeep()
+    await press('cron/job return to a message')
+    await onTop('chat a')
+    expect(transforms()).toContain('translate3d(100%, 0, 0)')
+    await settled()
+    expect(layers()).toHaveLength(2)
   })
 
   it('goes back with no slide where motion is reduced', async () => {
@@ -595,6 +642,33 @@ describe('an address that names what is beneath', () => {
     await settled()
     expect(router.state.location.search).toBe('?session=a&message=m9')
     expect(views()).toEqual(['chats', 'a'])
+  })
+})
+
+describe('a deleted screen between the top one and the one a replace joins', () => {
+  it('leaves the browser\'s Back inside the stack', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await press('chats go to cron')
+    await onTop('cron')
+    const list = layer('cron')
+    await press('cron open a')
+    await onTop('chat a')
+    await press('chat a open b')
+    await onTop('chat b')
+    await press('chat a gone')
+    await act(async () => { await router.navigate('/cron?filter=z', { replace: true }) })
+    await onTop('cron')
+    await settled()
+
+    await act(async () => { await router.navigate(-1) })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/cron'))
+    expect(idx()).toBe(2)
+    expect(layers().map((element) => element.dataset.screen)).toEqual(['chats', 'app:cron:/cron'])
+    expect(layer('cron')).toBe(list)
+    await press('cron back')
+    await onTop('chats')
+    expect(idx()).toBe(0)
   })
 })
 

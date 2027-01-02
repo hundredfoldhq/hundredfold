@@ -161,7 +161,10 @@ function join(top: Screen, under: Stack, event: StackEvent): Reduced | null {
   const at = under.findLastIndex((screen) => !screen.gone)
   const target = under[at]
   if (view === top.view || target?.view !== view) return null
-  return { stack: [...under.slice(0, at), { ...target, entries: [...target.entries, entryOf(event)] }], transition: 'pop' }
+  // The entries of the deleted screens between the two are still in the history: they come to show the joined screen.
+  const location = screenLocation(target)
+  const passed = under.slice(at + 1).flatMap((screen) => screen.entries.map(({ key, index }) => ({ key, index, location })))
+  return { stack: [...under.slice(0, at), { ...target, entries: [...target.entries, ...passed, entryOf(event)] }], transition: 'pop' }
 }
 
 function replace(stack: Stack, event: StackEvent): Reduced {
@@ -223,18 +226,19 @@ export function stepsBack(stack: Stack): number {
   return current.index - (shownEntry(target) ?? target.entries.at(-1)!).index
 }
 
-/** The screens that are mounted, by id. */
-export function live(stack: Stack): Set<string> {
+/** The screens that are mounted, by id, beside `leaving`, the popped one that is still sliding out. */
+export function live(stack: Stack, leaving: Screen | null = null): Set<string> {
   const top = stack.at(-1)
   const present = stack.filter((screen) => !screen.gone || screen === top)
   const wanted = present.slice(-(KEPT_UNDER + 1))
   const bottom = present[0]
   if (bottom && (bottom.view === CHATS_VIEW || bottom.view === CONSOLES_VIEW) && !wanted.includes(bottom)) wanted.unshift(bottom)
   // A view shown twice is mounted only for its uppermost screen: two panes on one chat would share its state.
-  const views = new Set<string>()
+  // That holds for the one sliding out too; only the top screen, which is being looked at, does not wait for it.
+  const views = new Set<string>(leaving ? [leaving.view] : [])
   const ids = new Set<string>()
   for (const screen of wanted.reverse()) {
-    if (views.has(screen.view)) continue
+    if (screen !== top && views.has(screen.view)) continue
     views.add(screen.view)
     ids.add(screen.id)
   }
