@@ -5,7 +5,7 @@ import type { Employee, Session } from "../shared/types.js";
 import { getSession } from "../sessions/registry.js";
 import { detachedCommentSourceFor, noteSuppressed } from "../sessions/detachments.js";
 import { initDb } from "../shared/db.js";
-import { commentAccountId } from "../work-items/comment-meta.js";
+import { commentAccountId, markedWritersOf } from "../work-items/comment-meta.js";
 import { addComment, getComment, setTodoCommentListener, type WorkItemComment } from "../work-items/comments.js";
 import { canMessageSession } from "../work-items/employee-sessions.js";
 import { parseMentions } from "../work-items/mentions.js";
@@ -19,7 +19,7 @@ import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalSenderRefusal } from "../calendar/privacy/personal-employees.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { mayNameSession } from "./private-session-gate.js";
-import { behindOfComment, markedWriterOf, readerOfComment, starterOfComment } from "./starter.js";
+import { behindOfComment, readerOfComment, starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -67,8 +67,8 @@ function authorLabel(comment: WorkItemComment): string {
 }
 
 /** The session that wrote the comment, when one did, which is what may be written into is judged by; and whose private marks go with its words. */
-function writerOf(comment: WorkItemComment): { from: WorkItemComment["sessionId"]; wordsOf?: string } {
-  return { from: comment.sessionId, wordsOf: markedWriterOf(initDb(), comment) };
+function writerOf(comment: WorkItemComment): { from: WorkItemComment["sessionId"]; wordsOf: string[] } {
+  return { from: comment.sessionId, wordsOf: markedWritersOf(initDb(), comment) };
 }
 
 /** Whether the operator wrote the comment. The remote MCP connector is the operator's own door, though its comments carry its session. */

@@ -6,7 +6,7 @@ import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
 import { behindRequest, behindSession, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
-import { commentAccountId, commentMarksSession } from "../work-items/comment-meta.js";
+import { commentAccountId } from "../work-items/comment-meta.js";
 import type { WorkItemComment } from "../work-items/comments.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { getSession } from "../sessions/registry.js";
@@ -109,7 +109,3 @@ export function behindCaller(
   return caller.kind === "session" ? behindSession(db, caller.session.id) : behindRequestOf(req, context);
 }
 
-/** The session whose private marks go with what a comment wakes (FR-078): the one that wrote it, or the one named beside the gateway's token. */
-export function markedWriterOf(db: DatabaseType, comment: WorkItemComment): string | undefined {
-  return comment.sessionId ?? commentMarksSession(db, comment.id);
-}

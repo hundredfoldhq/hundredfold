@@ -296,6 +296,10 @@ is sent. If the mark cannot be written, nothing is handed over; a request that i
 leaves no mark. A route that stores a session's words for another goes through `handOver`; what the gateway delivers by
 itself (a child's reply, a notice) is marked in the write that claims the delivery.
 
+A status move's note and the reason of a block are a session's words like any other. A chat a board hook starts on the
+move, and a parent's owner told that a child settled, take the marks of the session that wrote them. A move keeps the
+session its note is from.
+
 **A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private
 board it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made
 private again without them), it is in none of their lists or Todo pages, it answers as a chat that does not exist when they

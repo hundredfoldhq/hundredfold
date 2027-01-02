@@ -32,9 +32,10 @@ export interface CommentMeta {
   editedBy?: string;
 }
 
-/** What is recorded of a new comment: its meta, and the session the gateway's token came with, which wrote nothing as itself
- *  and whose private marks go with what the comment wakes. The last is read through {@link commentMarksSession} alone. */
-export type NewCommentMeta = CommentMeta & { marksOf?: string };
+/** What is recorded of a new comment: its meta, and the sessions whose words it holds though none of them wrote it as itself
+ *  (the one the gateway's token came with, or those whose move notes a gateway comment repeats), and whose private marks go
+ *  with wherever the comment is handed on. The last is read through {@link markedWritersOf} alone. */
+export type NewCommentMeta = CommentMeta & { marksOf?: string | readonly string[] };
 
 const ready = new WeakSet<DatabaseType>();
 
@@ -78,17 +79,21 @@ export function recordCommentEditor(db: DatabaseType, commentId: string, editedB
 
 /** Record a new comment's meta. Writes nothing when there is nothing to say. */
 export function recordCommentMeta(db: DatabaseType, commentId: string, meta: NewCommentMeta): void {
-  if (![meta.sessionId, meta.repliedToId, meta.userId, meta.marksOf].some(Boolean)) return;
+  // Session ids hold no spaces, so several are kept in the one column.
+  const marksOf = [meta.marksOf ?? []].flat().join(' ') || null;
+  if (![meta.sessionId, meta.repliedToId, meta.userId, marksOf].some(Boolean)) return;
   ensureCommentMetaTable(db);
   db.prepare('INSERT OR IGNORE INTO work_item_comment_meta (comment_id, session_id, replied_to_id, user_id, marks_of) VALUES (?, ?, ?, ?, ?)')
-    .run(commentId, meta.sessionId ?? null, meta.repliedToId ?? null, meta.userId ?? null, meta.marksOf ?? null);
+    .run(commentId, meta.sessionId ?? null, meta.repliedToId ?? null, meta.userId ?? null, marksOf);
 }
 
-/** The session named beside the gateway's token when the comment was written, if one was. */
-export function commentMarksSession(db: DatabaseType, commentId: string): string | undefined {
+/** The sessions whose private marks go with what a comment wakes or is quoted to (FR-078): the one that wrote it, else
+ *  those recorded for it. */
+export function markedWritersOf(db: DatabaseType, comment: { id: string; sessionId?: string }): string[] {
+  if (comment.sessionId) return [comment.sessionId];
   ensureCommentMetaTable(db);
-  const named = db.prepare('SELECT marks_of FROM work_item_comment_meta WHERE comment_id = ?').pluck().get(commentId) as string | null | undefined;
-  return named ?? undefined;
+  const named = db.prepare('SELECT marks_of FROM work_item_comment_meta WHERE comment_id = ?').pluck().get(comment.id) as string | null | undefined;
+  return named ? named.split(' ') : [];
 }
 
 /** The account a comment was written under, or undefined when none was recorded (the bearer token, a session, a comment from before accounts were recorded). */

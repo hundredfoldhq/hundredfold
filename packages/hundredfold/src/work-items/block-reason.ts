@@ -4,6 +4,7 @@ import { operatorCommentAfter } from './blocker-comment.js';
 import { listWorkItemEvents, standingEvents } from './event-log.js';
 import { initDb } from '../shared/db.js';
 import { decisionOfComment, decisionsTableExists } from '../decisions/store.js';
+import { markedWritersOf } from './comment-meta.js';
 
 type CommentAfter = (workItemId: string, after: string) => WorkItemComment | undefined;
 
@@ -84,6 +85,23 @@ export function blockReasonOf(
   find: (id: string) => WorkItemComment | undefined = getComment,
   after: CommentAfter = operatorCommentAfter,
 ): TodoBlockReason | null {
+  return statedStop(item, trail, find, after)?.reason ?? null;
+}
+
+/** A stop's reason, and the event that stated it. */
+interface StatedStop {
+  reason: TodoBlockReason;
+  event: WorkItemEvent;
+}
+
+const stated = (reason: TodoBlockReason | null, event: WorkItemEvent): StatedStop | null => (reason ? { reason, event } : null);
+
+function statedStop(
+  item: Pick<WorkItem, 'id' | 'status'>,
+  trail: readonly WorkItemEvent[],
+  find: (id: string) => WorkItemComment | undefined,
+  after: CommentAfter,
+): StatedStop | null {
   if (item.status !== 'blocked') return null;
   const events = standingEvents(trail);
   let status: string = item.status;
@@ -92,7 +110,7 @@ export function blockReasonOf(
     if (event.toStatus !== status) continue;
     if (event.kind === 'note') {
       const annotation = noteReason(event);
-      if (annotation) return annotation;
+      if (annotation) return stated(annotation, event);
       continue;
     }
     if (!isMove(event)) continue;
@@ -101,7 +119,7 @@ export function blockReasonOf(
       status = retired;
       continue;
     }
-    return moveReason(item.id, event, find, after);
+    return stated(moveReason(item.id, event, find, after), event);
   }
   return null;
 }
@@ -129,4 +147,34 @@ export function moveBlockerText(
 export function toldMoveText({ workItemId, toStatus, detail }: Pick<WorkItemEvent, 'workItemId' | 'toStatus' | 'detail'>): string | undefined {
   if (detail?.undoneClose === undefined || toStatus !== 'blocked') return moveBlockerText(workItemId, detail);
   return blockReasonOf({ id: workItemId, status: toStatus }, listWorkItemEvents(workItemId))?.text;
+}
+
+/** What an event's writer is kept as: the sessions whose private marks go with its words (FR-078). */
+type MoveEvent = Pick<WorkItemEvent, 'workItemId' | 'toStatus' | 'detail' | 'actor'>;
+
+/** Kept on a move's event beside its note, where the actor does not name the session the note is from. */
+export function noteWriterDetail(actor: string, sessionId: string | undefined): { marksOf?: string } {
+  return sessionId && actor !== `session:${sessionId}` ? { marksOf: sessionId } : {};
+}
+
+/** The session a move's note is from: the one kept beside it, else the session that made the move. */
+export function noteWritersOf({ actor, detail }: Pick<WorkItemEvent, 'actor' | 'detail'>): string[] {
+  if (typeof detail?.marksOf === 'string') return [detail.marksOf];
+  return actor?.startsWith('session:') ? [actor.slice('session:'.length)] : [];
+}
+
+function commentWritersOf(id: unknown): string[] {
+  const comment = typeof id === 'string' ? getComment(id) : undefined;
+  return comment ? markedWritersOf(initDb(), comment) : [];
+}
+
+/** Whose words {@link toldMoveText} gives for this move. */
+export function toldMoveWriters(event: MoveEvent): string[] {
+  const { workItemId, toStatus, detail } = event;
+  if (detail?.undoneClose === undefined || toStatus !== 'blocked') {
+    return typeof detail?.note === 'string' && detail.note.trim() ? noteWritersOf(event) : commentWritersOf(detail?.blockerCommentId);
+  }
+  const stop = statedStop({ id: workItemId, status: toStatus }, listWorkItemEvents(workItemId), getComment, operatorCommentAfter);
+  if (!stop) return [];
+  return stop.reason.source === 'note' ? noteWritersOf(stop.event) : commentWritersOf(stop.reason.commentId);
 }
