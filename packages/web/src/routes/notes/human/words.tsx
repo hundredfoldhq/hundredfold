@@ -13,6 +13,7 @@ interface Node {
   alt?: string | null
   value?: string
   lang?: string | null
+  meta?: string | null
   data?: unknown
   children?: Node[]
 }
@@ -27,13 +28,16 @@ function withoutPictures() {
   return replace
 }
 
+/** One line that names an app, in a block that says `app` and no more: somebody's own code in a language called that stays code. */
+const isApp = ({ type, lang, meta, value = "" }: Node) => type === "code" && lang === "app" && !meta && !value.includes("\n") && readAppLine(value) !== null
+
 /** An `app` block is the box of its app. They are counted, since their sizes are told in this order. */
 function withApps() {
   return (root: Node): void => {
     let count = 0
     const replace = (node: Node): void => {
       node.children?.forEach((child, index) => {
-        if (child.type !== "code" || child.lang !== "app" || !readAppLine(child.value ?? "")) return replace(child)
+        if (!isApp(child)) return replace(child)
         node.children![index] = { type: "noteApp", data: { hName: "div", hProperties: { dataApp: child.value, dataAt: String(count++) } } }
       })
     }

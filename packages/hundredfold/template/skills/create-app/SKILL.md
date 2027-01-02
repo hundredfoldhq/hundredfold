@@ -117,7 +117,7 @@ export function Panel() {
 export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 10.`
 ```
 
-`default` is the full view, at `<gateway>/apps/<id>` (`hundredfold status` prints the gateway's port); `Panel` is the sidebar view, which pressing the app's sidebar item opens on a desktop. `Input` has no border: give it a `placeholder`. A phone is 390px wide: let rows of buttons wrap (`flex flex-wrap`).
+`default` is the full view, at `<gateway>/apps/<id>` (`hundredfold status` prints the gateway's port); `Panel` is the sidebar view, which pressing the app's sidebar item opens on a desktop. `Input` has no border: give it a `placeholder`. A phone is 390px wide: let rows of buttons wrap (`flex flex-wrap`). In a person's note the page or panel may be drawn as small as 240 by 120.
 
 ## Signatures
 
