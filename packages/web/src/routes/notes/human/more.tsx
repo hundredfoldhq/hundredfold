@@ -11,6 +11,7 @@ import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { raiseNotice } from "@/lib/notices"
 import { PageMenuItems, usePageMenuMark } from "../page-menu"
 import { HUMAN_NOTES_KEY } from "../people"
+import { MadeFromItem } from "./made-from"
 import { stopWords } from "./marks"
 import { deleteNote, letAgentBack, moveNote, setNoteAccess, type OpenedNote } from "./api"
 import { EveryReader, noteReadersLine } from "./readers-line"
@@ -139,6 +140,7 @@ export function NoteMore({ data, canvas, onCanvas, onShare, onHistory }: MorePro
           <DropdownMenuItem className="min-h-11" onClick={onHistory}>
             <Clock aria-hidden />History
           </DropdownMenuItem>
+          {data.madeFrom && <MadeFromItem path={data.madeFrom} />}
           {stopped.map(({ employee }) => (
             <DropdownMenuItem key={employee} className="min-h-11" onClick={() => change.mutate({ run: () => letAgentBack(note.id, employee), failed: `${stopWords(employee, name).letBack}: that did not work. Try again.` })}>
               <Play aria-hidden />{stopWords(employee, name).letBack}

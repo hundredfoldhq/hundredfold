@@ -40,6 +40,9 @@ export function noteHref(ref: NoteRef): string {
   return ref.kind === "human" ? `/notes/people/${ref.id}` : buildNotesPath({ folder: null, notePath: ref.path, listOpen: true })
 }
 
+/** What an agents' note is called where all there is of it is its path: its file's name. */
+export const agentNoteName = (path: string): string => path.split("/").at(-1)!.replace(/\.md$/, "")
+
 /** A page, a page with a canvas, or a Markdown file: what picks a note's icon (note-icon.ts). */
 export type NoteLook = "page" | "canvas" | "markdown"
 

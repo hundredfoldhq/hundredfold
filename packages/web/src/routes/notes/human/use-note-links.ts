@@ -7,7 +7,7 @@ import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { Lock, type IconComponent } from "@/components/ui/icon"
 import { findBlockInNote } from "@/lib/find-in-note"
 import { noteLinkAddress, noteLinkAt, type IconPaths, type LinkLook, type NoteLinks, type PastedLink } from "@/lib/note-link"
-import { noteAt, noteHref, noteLook, noteTabId } from "../note-address"
+import { agentNoteName, noteAt, noteHref, noteLook, noteTabId } from "../note-address"
 import { NOTE_ICONS } from "../note-icon"
 import { useHumanNotes } from "../people"
 import type { HumanNote } from "../types"
@@ -42,7 +42,7 @@ export function pastedLink(text: string): PastedLink | null {
   if (target) return { address: noteLinkAddress(target) }
   const ref = noteAt(here)
   // An agents' note's address is its file's path, so its words are the file's name, which the writer chose to paste.
-  return ref?.kind === "agent" ? { address: here, words: ref.path.split("/").at(-1)!.replace(/\.md$/, "") } : null
+  return ref?.kind === "agent" ? { address: here, words: agentNoteName(ref.path) } : null
 }
 
 const newestFirst = (a: HumanNote, b: HumanNote): number => b.updatedAt.localeCompare(a.updatedAt)
