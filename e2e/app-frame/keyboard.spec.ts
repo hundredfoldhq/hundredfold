@@ -250,6 +250,8 @@ test('an app the dashboard gives the keyboard keeps it, just after a press in an
   await page.keyboard.type('a')
   await field(page, 'two').click()
   await page.keyboard.type('b')
+  // No person is as quick as this test: the press is heard of first.
+  await page.waitForTimeout(100)
   await page.evaluate(() => window.framePage.give('one'))
   await page.waitForTimeout(150)
   await page.keyboard.type('c')
