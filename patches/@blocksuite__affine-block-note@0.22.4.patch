@@ -1,11 +1,24 @@
 diff --git a/src/components/edgeless-note-mask.ts b/src/components/edgeless-note-mask.ts
-index dd2a72212ec59133dacccf50d70a32c15d798efa..01e3166024b8d1456d7e6a69b94eda67cac056af 100644
+index dd2a72212ec59133dacccf50d70a32c15d798efa..aab8c7f164de5bdb145efe2a88959ef3b647cf5c 100644
 --- a/src/components/edgeless-note-mask.ts
 +++ b/src/components/edgeless-note-mask.ts
-@@ -13,30 +13,48 @@ export class EdgelessNoteMask extends SignalWatcher(
+@@ -13,30 +13,54 @@ export class EdgelessNoteMask extends SignalWatcher(
  ) {
    protected override firstUpdated() {
      const maskDOM = this.renderRoot!.querySelector('.affine-note-mask');
+-    const observer = new ResizeObserver(entries => {
+-      if (this.model.store.readonly) return;
+-      for (const entry of entries) {
+-        if (!this.model.props.edgeless.collapse) {
+-          const bound = Bound.deserialize(this.model.xywh);
+-          const scale = this.model.props.edgeless.scale ?? 1;
+-          const height = entry.contentRect.height * scale;
+-
+-          if (!height || almostEqual(bound.h, height)) {
+-            return;
+-          }
+-
+-          bound.h = height;
 +    const { store } = this.model;
 +    // The card is measured whenever it is drawn, and the height is kept in this
 +    // copy. It is saved only after the reader's own typing in the card.
@@ -22,33 +35,25 @@ index dd2a72212ec59133dacccf50d70a32c15d798efa..01e3166024b8d1456d7e6a69b94eda67
 +      if (almostEqual(bound.h, height)) return;
 +      bound.h = height;
 +      if (typed && !store.readonly) {
-+        this.model.stash('xywh');
-+        this.model.xywh = bound.serialize();
-+        this.model.pop('xywh');
++        // In the store's own transaction, so that undo takes it back with the
++        // typing that caused it.
++        store.transact(() => {
+           this.model.stash('xywh');
+           this.model.xywh = bound.serialize();
+           this.model.pop('xywh');
+-        }
++        });
 +      } else {
 +        this.model.hold('xywh', bound.serialize());
-+      }
-+    };
-     const observer = new ResizeObserver(entries => {
--      if (this.model.store.readonly) return;
-       for (const entry of entries) {
--        if (!this.model.props.edgeless.collapse) {
--          const bound = Bound.deserialize(this.model.xywh);
--          const scale = this.model.props.edgeless.scale ?? 1;
--          const height = entry.contentRect.height * scale;
--
--          if (!height || almostEqual(bound.h, height)) {
--            return;
--          }
--
--          bound.h = height;
--          this.model.stash('xywh');
--          this.model.xywh = bound.serialize();
--          this.model.pop('xywh');
--        }
-+        measured = entry.contentRect.height;
-+        size();
        }
++    };
++    const observer = new ResizeObserver(entries => {
++      for (const entry of entries) {
++        // The mask of a card being typed in reaches further than the card.
++        const padding = this.editing ? 2 * ACTIVE_NOTE_EXTRA_PADDING : 0;
++        measured = entry.contentRect.height - padding;
++        size();
++      }
 +      if (!this.editing) typed = false;
      });
  

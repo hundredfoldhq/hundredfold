@@ -3,11 +3,18 @@
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, newOwnNote, open } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 
 const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
 const bar = (page: Page) => tabOf(page).getByRole('toolbar', { name: 'Canvas tools' })
+
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  await page.mouse.move(...to, { steps: 8 })
+  await page.mouse.up()
+}
 
 /** What the page sends of a note: every update, marked or not. */
 function sentBy(page: Page): number[] {
@@ -68,7 +75,7 @@ async function written(browser: Browser) {
   const sent = sentBy(page)
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Orchard')
@@ -213,5 +220,45 @@ test('the height is saved with what the person does to the card', async ({ brows
     const now = await card(page)
     return now.stored > opened.held && Math.abs(now.stored - now.drawn) <= 1
   }).toBe(true)
+  await bar(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(tabOf(page).getByText('Bring in the quinces.')).toHaveCount(0)
+  await expect.poll(async () => (await card(page)).stored).toBe(opened.held)
+  await fits(page)
+  await context.close()
+})
+
+test('a card made or dragged goes as one marked update, height and all', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const { page, context, sent } = await written(browser)
+  await asCanvas(page)
+  await fits(page)
+  await page.waitForTimeout(1000)
+  const before = await card(page)
+  const undo = bar(page).getByRole('button', { name: 'Undo' })
+
+  sent.length = 0
+  await page.mouse.dblclick(520, 680)
+  await expect(tabOf(page).locator('affine-edgeless-note')).toHaveCount(2)
+  await page.waitForTimeout(2000)
+  expect(sent, 'a card made').toEqual([1])
+  await page.keyboard.press('Escape')
+  await page.mouse.click(1300, 780)
+  await page.waitForTimeout(1000)
+  expect(sent, 'a card left').toEqual([1])
+  await undo.click()
+  await expect(tabOf(page).locator('affine-edgeless-note')).toHaveCount(1)
+
+  // Dragged with the mouse: the height it has here is saved with its new place, and both go back at once.
+  await page.waitForTimeout(1000)
+  const box = (await tabOf(page).locator('affine-edgeless-note').boundingBox())!
+  sent.length = 0
+  await drag(page, [box.x + box.width / 2, box.y + box.height / 2], [box.x + box.width / 2 + 90, box.y + box.height / 2 + 30])
+  await expect.poll(async () => (await card(page)).left).toBeGreaterThan(before.left)
+  await page.waitForTimeout(1500)
+  expect(sent, 'a card dragged').toEqual([1])
+  expect((await card(page)).stored).toBe(before.held)
+  await undo.click()
+  await expect.poll(async () => card(page)).toMatchObject({ left: before.left, stored: before.stored })
+  await fits(page)
   await context.close()
 })
