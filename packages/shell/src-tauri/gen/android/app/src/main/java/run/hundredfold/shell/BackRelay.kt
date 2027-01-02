@@ -20,19 +20,13 @@ interface BackHost {
   /** Forgets a task that has not run yet. */
   fun forget(task: Runnable)
 
-  /** The wall clock, which the page reads too (`Date.now()`). */
-  fun now(): Long
-
   /** What Back does when the page does not take it. */
   fun fallBack()
 
   fun log(line: String)
 }
 
-/** How long after Back the page may still act on it. */
-const val PAGE_COMMIT_DEADLINE_MS = 800L
-
-/** How long the activity waits for the page's answer. Longer than the deadline, so both never act. */
+/** How long the activity waits for each of the page's two answers on Back. */
 const val PAGE_ANSWER_WAIT_MS = 1000L
 
 private const val PAGE = "window.__HUNDREDFOLD_BACK__"
@@ -45,13 +39,10 @@ fun progressScript(fraction: Float, x: Float): String = "$PAGE&&$PAGE.progress($
 
 fun cancelScript(): String = "$PAGE&&$PAGE.cancel()"
 
-/**
- * Asks the page to take Back. The page may be busy when this is sent: past [deadline] the activity has
- * stopped waiting and acted itself, so the page only puts its screen back.
- */
-fun commitScript(deadline: Long): String =
-  "(function(){var b=$PAGE;if(!b)return false;" +
-    "if(Date.now()>$deadline){b.cancel();return false}return b.commit()===true})()"
+/** Asks only whether the page is there to take a Back: it does nothing. */
+fun readyScript(): String = "!!$PAGE"
+
+fun commitScript(): String = "(function(){var b=$PAGE;return !!b&&b.commit()===true})()"
 
 /** The gesture's edge. Null for a Back with none (`BackEvent.EDGE_NONE`, from Android 16). */
 fun backEdge(swipeEdge: Int): BackEdge? =
@@ -73,8 +64,13 @@ fun cssX(touchX: Float, touchY: Float, viewLeft: Int, density: Float, edge: Back
  * packages/web/src/platform/android-back.ts) and decides what Back does.
  *
  * The page answers later, or not at all, so: progress goes out at most once a frame and never after the
- * gesture has ended; while a Back is unanswered another one does nothing; and a Back the page has not
- * answered in [PAGE_ANSWER_WAIT_MS] falls back to what the activity does without a page. Main thread only.
+ * gesture has ended; and while a Back is unanswered another one, and any gesture begun then, does nothing.
+ *
+ * One Back never acts twice. The page is first asked only whether it is there. If it does not say so in
+ * [PAGE_ANSWER_WAIT_MS] (hung, busy, reloading) the activity does what it does without a page, and the
+ * page is never sent the commit. Once it has been sent the commit, which may be running, the activity
+ * acts only on its answer; one that does not come in that time just frees Back for the next press.
+ * Main thread only.
  */
 class BackRelay(private val host: BackHost) {
   private class Gesture(val edge: BackEdge) {
@@ -85,6 +81,7 @@ class BackRelay(private val host: BackHost) {
   }
 
   private var gesture: Gesture? = null
+  private var ignored = false
   private var asked = 0
   private var waiting: Int? = null
   private var timeout: Runnable? = null
@@ -102,8 +99,10 @@ class BackRelay(private val host: BackHost) {
 
   fun started(edge: BackEdge?) {
     cancelled()
-    // The page still has a Back to answer: this gesture is not shown, and its commit does nothing.
-    if (waiting != null) return
+    // The page still has a Back to answer: this gesture is not shown, and its commit does nothing, even
+    // if the answer has come by the time the finger lifts.
+    ignored = waiting != null
+    if (ignored) return
     // The page is told an edge either way: a Back with none counts as the left one.
     val next = Gesture(edge ?: BackEdge.LEFT)
     gesture = next
@@ -123,24 +122,64 @@ class BackRelay(private val host: BackHost) {
   }
 
   fun cancelled() {
+    ignored = false
     val ended = end() ?: return
     host.log("cancel edge=${ended.edge.page} progressSent=${ended.sent}")
     host.evaluate(cancelScript()) {}
   }
 
   fun committed() {
+    val skipped = ignored
+    ignored = false
     val ended = end()
-    if (waiting != null) {
+    if (skipped || waiting != null) {
       host.log("back ignored: the page has one to answer")
       return
     }
     val id = ++asked
     waiting = id
-    val giveUp = Runnable { answered(id, null) }
-    timeout = giveUp
     host.log("commit ask=$id progressSent=${ended?.sent ?: 0}")
+    ask(id, readyScript(), ::silent) { ready -> if (ready == "true") commit(id) else done(fallBack = true) }
+  }
+
+  private fun commit(id: Int) {
+    ask(id, commitScript(), ::unanswered) { answer ->
+      host.log("commit ask=$id answer=$answer")
+      done(fallBack = answer != "true")
+    }
+  }
+
+  /** Runs [script] for Back number [id]: [answered] gets the answer, or [late] runs after the wait. */
+  private fun ask(id: Int, script: String, late: (Int) -> Unit, answered: (String?) -> Unit) {
+    val giveUp = Runnable { if (waiting == id) late(id) }
+    timeout = giveUp
     host.later(PAGE_ANSWER_WAIT_MS, giveUp)
-    host.evaluate(commitScript(host.now() + PAGE_COMMIT_DEADLINE_MS)) { answered(id, it) }
+    host.evaluate(script) { answer ->
+      // Too late: this Back has been dealt with.
+      if (waiting != id || timeout !== giveUp) return@evaluate
+      host.forget(giveUp)
+      answered(answer)
+    }
+  }
+
+  /** The page is hung, busy or gone, and has not been sent the commit. */
+  private fun silent(id: Int) {
+    host.log("commit ask=$id: no answer from the page in ${PAGE_ANSWER_WAIT_MS}ms")
+    // A gesture it was sliding ends here instead, once it gets to it.
+    host.evaluate(cancelScript()) {}
+    done(fallBack = true)
+  }
+
+  /** The page has the commit and may be running it, so nothing else is done about this Back. */
+  private fun unanswered(id: Int) {
+    host.log("commit ask=$id: sent, and unanswered in ${PAGE_ANSWER_WAIT_MS}ms")
+    done(fallBack = false)
+  }
+
+  private fun done(fallBack: Boolean) {
+    waiting = null
+    timeout = null
+    if (fallBack) host.fallBack()
   }
 
   private fun end(): Gesture? {
@@ -148,15 +187,5 @@ class BackRelay(private val host: BackHost) {
     gesture = null
     host.forget(frame)
     return ended
-  }
-
-  private fun answered(id: Int, answer: String?) {
-    // Already given up on, or already answered.
-    if (waiting != id) return
-    waiting = null
-    timeout?.let(host::forget)
-    timeout = null
-    host.log("commit ask=$id answer=${answer ?: "none in ${PAGE_ANSWER_WAIT_MS}ms"}")
-    if (answer != "true") host.fallBack()
   }
 }

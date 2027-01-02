@@ -9,9 +9,11 @@
 #   4. Against a page with a fake `__HUNDREDFOLD_BACK__`, on Android 14 or later with
 #      gesture navigation: an edge swipe reaches it as start, progress and then cancel
 #      or commit, from either edge; what it does not take goes on as before; a second
-#      Back before it answers does nothing; a page blocked past its deadline does not
-#      hold Back, and does not run its commit once it wakes. Then what a press of the
-#      navigation bar's button delivers with three-button navigation.
+#      Back before it answers does nothing; a blocked page does not hold Back and is
+#      never sent the commit; a slow commit is not doubled; history that begins during
+#      a gesture leaves the next Back with the page; a selection's toolbar closes first.
+#      Then what a press of the navigation bar's button delivers with three-button
+#      navigation.
 # Exits non-zero on the first failed check. Evidence lands in $EVIDENCE_DIR.
 #
 #   EVIDENCE_DIR=/path APK=/path/app-universal-debug.apk ./run-back-test.sh
@@ -105,6 +107,23 @@ swipe() {
 two_steps() { drive 'history.pushState({step:1},"","/#/step-one"); history.pushState({step:2},"","/#/step-two"); true' >/dev/null; }
 hash_is() { [ "$(drive 'location.hash')" = "\"$1\"" ] || fail "$2: the page is at $(drive 'location.hash'), not '$1'"; }
 three_steps() { drive 'for(const n of ["one","two","three"])history.pushState({},"","/#/"+n);true' >/dev/null; }
+never_fell_back() {
+  ! adb logcat -d -s HundredfoldBack:V | grep 'fell back' >/dev/null || fail "$1: the activity did Back as well"
+}
+# Holds a finger on the middle of a block of text put over the page, which selects a word and opens its toolbar.
+select_text() {
+  drive '(()=>{let p=document.getElementById("pick");if(!p){p=document.createElement("p");p.id="pick";
+    p.textContent="words words words words";document.body.appendChild(p)}
+    p.style.cssText="position:fixed;left:0;right:0;top:10%;height:15%;margin:0;font-size:48px;z-index:99999;background:#fff;color:#000;user-select:text;-webkit-user-select:text";
+    return true})()' >/dev/null
+  adb shell input swipe 200 425 200 425 1500; sleep 3
+  [ "$(drive 'getSelection().toString()')" != '""' ] || fail "the long press selected nothing"
+}
+selection_closed() {
+  [ "$(drive 'getSelection().toString()')" = '""' ] || fail "$1: the text is still selected"
+  expect '' "$1: the page heard of it"
+  hash_is "#/three" "$1"; in_foreground || fail "$1 left the app"
+}
 # How often the activity did Back itself, and that the one time was what was expected.
 fell_back_once() {
   local got
@@ -162,9 +181,9 @@ gesture_checks() {
   hash_is "#/step-one" "two presses at once"; in_foreground || fail "two presses left the app"
   drive 'window.__busy=0;true' >/dev/null
 
-  # The page is blocked for 2s from the moment the Back reaches it, well past the 800ms it has to
-  # act. Its commit would step the history, so running it late would show as a second step.
-  say "== 8. a page blocked for 2s: Back happens once, and its commit does not run"
+  # The page is blocked for 2s from the moment the Back reaches it, twice what the activity waits. Its
+  # commit would step the history, so sending it all the same would show as a second step.
+  say "== 8. a page blocked for 2s: Back happens once, and its commit is not sent"
   three_steps
   drive 'window.__take=true;window.__acts=true;window.__stall=2000;true' >/dev/null
   clear_events; adb shell input keyevent 4; sleep 6
@@ -186,6 +205,39 @@ gesture_checks() {
   fell_back_once MOVE_TO_BACKGROUND "a blocked page at the bottom screen, once awake"
   still_there "Back on a blocked page"
   drive 'window.__stall=0;true' >/dev/null
+
+  say "== 8c. a commit that takes 1.5s, longer than the activity waits: still one step"
+  three_steps
+  drive 'window.__busy=1500;window.__take=true;window.__acts=true;true' >/dev/null
+  clear_events; adb shell input keyevent 4; sleep 6
+  expect 'start,commit' "a slow commit"
+  never_fell_back "a slow commit"
+  hash_is "#/two" "a slow commit (one step back from #/three)"
+  drive 'window.__busy=0;window.__acts=false;true' >/dev/null
+
+  say "== 8d. history that begins during a gesture leaves the next Back with the page"
+  adb shell am force-stop "$APP"; launch; wait_page; sleep 8
+  fake_page; P0=$(pid)
+  clear_events
+  swipe 1 100 200 - - - - - - - - 150 80 40 10 - &
+  local held=$!
+  for _ in $(seq 1 30); do [[ "$(kinds)" != start* ]] || break; sleep 0.2; done
+  three_steps
+  ! adb logcat -d -s HundredfoldBack:V | grep cancelled >/dev/null || fail "the gesture ended before the history began"
+  wait "$held"; sleep 2
+  expect 'start(,progress)+,cancel' "the gesture during which history began"
+  clear_events; adb shell input keyevent 4; sleep 3
+  expect 'start,commit' "the Back after it"
+  hash_is "#/three" "the Back after it (the page took it)"
+
+  say "== 8e. Back closes the toolbar over selected text first, and the page hears nothing"
+  select_text; clear_events; swipe 1 100 200 350 500 650; sleep 3
+  selection_closed "a swipe with text selected"
+  select_text; clear_events; adb shell input keyevent 4; sleep 3
+  selection_closed "a key press with text selected"
+  drive 'document.getElementById("pick").remove();true' >/dev/null
+  clear_events; adb shell input keyevent 4; sleep 3
+  expect 'start,commit' "the Back after the selection closed"
 
   say "== 9. what a press of the Back button delivers with three-button navigation"
   set_nav 0; sleep 3

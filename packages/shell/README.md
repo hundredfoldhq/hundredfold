@@ -291,8 +291,9 @@ JVM unit tests next to the other Kotlin ones.
 
 The activity takes the system's Back. It tells the page about a gesture as it happens and asks it first on Back, through
 `window.__HUNDREDFOLD_BACK__` (`packages/web/src/platform/android-back.ts`; the contract is in
-`specs/025-phone-screens/design.md`, "Android"). What the page does not take, or does not answer within a second, steps
-back through the web view's history and at the root sends the app to the background. It never finishes the activity,
+`specs/025-phone-screens/design.md`, "Android"). What the page does not take, or is too busy to be asked within a second, steps
+back through the web view's history and at the root sends the app to the background. A toolbar over selected text closes
+first. It never finishes the activity,
 which would end the process. The decisions are `BackRelay.kt`, with JVM unit tests.
 
 A gesture's start, progress and cancel are reported from Android 14, with gesture navigation. Before that, and for a

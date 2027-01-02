@@ -11,7 +11,7 @@ class BackRelayTest {
         private val answers = mutableListOf<(String?) -> Unit>()
         private val frames = mutableListOf<Runnable>()
         private val timers = mutableListOf<Pair<Long, Runnable>>()
-        private var time = 10_000L
+        private var time = 0L
         var fallBacks = 0
 
         override fun evaluate(script: String, answer: (String?) -> Unit) {
@@ -32,8 +32,6 @@ class BackRelayTest {
             timers.removeAll { it.second === task }
         }
 
-        override fun now() = time
-
         override fun fallBack() {
             fallBacks++
         }
@@ -41,6 +39,9 @@ class BackRelayTest {
         override fun log(line: String) {}
 
         fun answer(script: Int, value: String?) = answers[script](value)
+
+        /** Answers the newest question. */
+        fun answer(value: String?) = answers.last()(value)
 
         fun frame() {
             val due = frames.toList()
@@ -57,7 +58,16 @@ class BackRelayTest {
 
         /** What was asked of the page, by name, in order. */
         fun calls(): List<String> =
-            scripts.map { script -> listOf("start", "progress", "commit", "cancel").first { "b.$it(" in script || "__.$it(" in script } }
+            scripts.map { script ->
+                if (script == readyScript()) "ready"
+                else listOf("start", "progress", "commit", "cancel").first { "b.$it(" in script || "__.$it(" in script }
+            }
+
+        /** A page that is there and then answers the commit with [taken]. */
+        fun page(taken: String?) {
+            answer("true")
+            answer(taken)
+        }
     }
 
     private val host = FakeHost()
@@ -98,7 +108,7 @@ class BackRelayTest {
         host.frame()
         relay.progressed(1f, 210f)
         host.frame()
-        assertEquals(listOf("start", "commit"), host.calls())
+        assertEquals(listOf("start", "ready"), host.calls())
     }
 
     @Test
@@ -119,83 +129,114 @@ class BackRelayTest {
         relay.progressed(0.5f, 100f)
         host.frame()
         relay.committed()
-        assertEquals(listOf("start", "commit"), host.calls())
+        assertEquals(listOf("start", "ready"), host.calls())
     }
 
     @Test
-    fun leavesAloneWhatThePageTook() {
+    fun sendsTheCommitOnlyToAPageThatSaysItIsThere() {
         relay.committed()
-        host.answer(0, "true")
-        host.pass(PAGE_ANSWER_WAIT_MS)
+        assertEquals(listOf("ready"), host.calls())
+        host.answer("true")
+        assertEquals(listOf("ready", "commit"), host.calls())
+        host.answer("true")
+        host.pass(PAGE_ANSWER_WAIT_MS * 3)
         assertEquals(0, host.fallBacks)
     }
 
     @Test
-    fun fallsBackOnceWhenThePageRefusesOrHasNoObject() {
+    fun fallsBackOnceWithoutAPageObject() {
+        relay.committed()
+        host.answer("false")
+        host.pass(PAGE_ANSWER_WAIT_MS * 3)
+        assertEquals(1, host.fallBacks)
+        assertEquals(listOf("ready"), host.calls())
+    }
+
+    @Test
+    fun fallsBackOnceWhenThePageDoesNotTakeTheCommit() {
         for (answer in listOf("false", "null", null)) {
             val before = host.fallBacks
             relay.committed()
-            host.answer(host.scripts.lastIndex, answer)
+            host.page(answer)
             host.pass(PAGE_ANSWER_WAIT_MS)
             assertEquals(before + 1, host.fallBacks)
         }
     }
 
     @Test
-    fun aSecondBackBeforeTheAnswerDoesNothing() {
-        relay.committed()
-        relay.committed()
-        assertEquals(listOf("commit"), host.calls())
-        host.answer(0, "false")
-        assertEquals(1, host.fallBacks)
-    }
-
-    @Test
-    fun aSecondGestureBeforeTheAnswerIsNotShownAndDoesNothing() {
-        relay.started(BackEdge.LEFT)
-        relay.committed()
-        relay.started(BackEdge.LEFT)
-        relay.progressed(0.5f, 100f)
-        host.frame()
-        relay.committed()
-        relay.started(BackEdge.LEFT)
-        relay.cancelled()
-        assertEquals(listOf("start", "commit"), host.calls())
-        host.answer(1, "true")
-        assertEquals(0, host.fallBacks)
-    }
-
-    @Test
-    fun backWorksAgainOnceThePageHasAnswered() {
-        relay.committed()
-        host.answer(0, "true")
-        relay.committed()
-        host.answer(1, "false")
-        assertEquals(1, host.fallBacks)
-    }
-
-    @Test
-    fun aPageThatDoesNotAnswerDoesNotHoldBack() {
+    fun aPageThatIsSilentDoesNotHoldBackAndIsNeverSentTheCommit() {
         relay.committed()
         host.pass(PAGE_ANSWER_WAIT_MS - 1)
         assertEquals(0, host.fallBacks)
         host.pass(1)
         assertEquals(1, host.fallBacks)
-        // Its answer arrives after all: Back has been done, and is not done again.
-        host.answer(0, "false")
+        // A sliding screen is told to go back instead.
+        assertEquals(listOf("ready", "cancel"), host.calls())
+        // It answers after all: nothing more is sent or done.
+        host.answer(0, "true")
+        assertEquals(listOf("ready", "cancel"), host.calls())
         assertEquals(1, host.fallBacks)
-        relay.committed()
-        assertEquals(listOf("commit", "commit"), host.calls())
     }
 
     @Test
-    fun aLateAnswerDoesNotSettleTheNextBack() {
+    fun doesNothingItselfWhileTheCommitMayBeRunning() {
         relay.committed()
+        host.answer("true")
+        host.pass(PAGE_ANSWER_WAIT_MS * 5)
+        assertEquals(0, host.fallBacks)
+        // Even a "no" that comes this late is left: the press has been given up.
+        host.answer(1, "false")
+        assertEquals(0, host.fallBacks)
+    }
+
+    @Test
+    fun aCommitThatIsNeverAnsweredFreesBackForTheNextPress() {
+        relay.committed()
+        host.answer("true")
         host.pass(PAGE_ANSWER_WAIT_MS)
         relay.committed()
-        host.answer(0, "true")
+        assertEquals(listOf("ready", "commit", "ready"), host.calls())
+        // The first one's answer does not settle the second.
         host.answer(1, "false")
-        assertEquals(2, host.fallBacks)
+        assertEquals(0, host.fallBacks)
+        host.pass(PAGE_ANSWER_WAIT_MS)
+        assertEquals(1, host.fallBacks)
+    }
+
+    @Test
+    fun aSecondBackBeforeTheAnswerDoesNothing() {
+        relay.committed()
+        relay.committed()
+        host.answer("true")
+        relay.committed()
+        assertEquals(listOf("ready", "commit"), host.calls())
+        host.answer("false")
+        assertEquals(1, host.fallBacks)
+    }
+
+    @Test
+    fun aGestureBegunBeforeTheAnswerDoesNothingEvenIfLetGoAfterIt() {
+        relay.started(BackEdge.LEFT)
+        relay.committed()
+        relay.started(BackEdge.LEFT)
+        host.page("true")
+        relay.progressed(0.5f, 100f)
+        host.frame()
+        relay.committed()
+        assertEquals(listOf("start", "ready", "commit"), host.calls())
+        // The one after it is a Back like any other.
+        relay.committed()
+        assertEquals(listOf("start", "ready", "commit", "ready"), host.calls())
+    }
+
+    @Test
+    fun aCancelledGestureThatWasIgnoredLeavesTheNextPressAlone() {
+        relay.committed()
+        relay.started(BackEdge.LEFT)
+        relay.cancelled()
+        host.page("true")
+        relay.committed()
+        assertEquals(listOf("ready", "commit", "ready"), host.calls())
     }
 
     @Test
@@ -222,14 +263,6 @@ class BackRelayTest {
         relay.progressed(1.4f, Float.NaN)
         host.frame()
         assertEquals("window.__HUNDREDFOLD_BACK__&&window.__HUNDREDFOLD_BACK__.progress(1.0,NaN)", host.scripts[1])
-    }
-
-    @Test
-    fun tellsThePageNotToActOnABackGivenUpOn() {
-        relay.committed()
-        val deadline = 10_000L + PAGE_COMMIT_DEADLINE_MS
-        assertTrue("if(Date.now()>$deadline){b.cancel();return false}" in host.scripts[0])
-        assertTrue(PAGE_COMMIT_DEADLINE_MS < PAGE_ANSWER_WAIT_MS)
     }
 
     @Test

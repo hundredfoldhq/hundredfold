@@ -24,7 +24,8 @@ declare global {
 /**
  * Puts the handlers where the activity looks for them, and returns the function that takes them away again.
  * `progress` and `cancel` reach them only during a gesture their `start` accepted, so a frame that arrives
- * after the gesture ended does nothing.
+ * after the gesture ended does nothing. A gesture still under way when they are taken away or replaced is
+ * cancelled, so no screen is left half slid.
  */
 export function installAndroidBack(handlers: AndroidBackHandlers): () => void {
   let sliding = false
@@ -46,8 +47,10 @@ export function installAndroidBack(handlers: AndroidBackHandlers): () => void {
       return handlers.commit()
     },
   }
+  window.__HUNDREDFOLD_BACK__?.cancel()
   window.__HUNDREDFOLD_BACK__ = installed
   return () => {
+    installed.cancel()
     // A later install owns the name now.
     if (window.__HUNDREDFOLD_BACK__ === installed) delete window.__HUNDREDFOLD_BACK__
   }

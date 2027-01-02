@@ -67,6 +67,29 @@ describe("installAndroidBack", () => {
     expect(page().commit()).toBe(true)
   })
 
+  it("cancels a gesture under way when the handlers are taken away", () => {
+    const fake = handlers()
+    const remove = installAndroidBack(fake)
+    page().start("left")
+
+    remove()
+
+    expect(fake.cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it("cancels a gesture under way when other handlers replace them, once", () => {
+    const first = handlers()
+    const removeFirst = installAndroidBack(first)
+    page().start("left")
+    const second = handlers()
+
+    installAndroidBack(second)
+    removeFirst()
+
+    expect(first.cancel).toHaveBeenCalledTimes(1)
+    expect(second.cancel).not.toHaveBeenCalled()
+  })
+
   it("takes the global away again", () => {
     const remove = installAndroidBack(handlers())
     remove()

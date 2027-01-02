@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ActionMode
 import android.view.View
 import android.webkit.WebView
 import androidx.activity.BackEventCompat
@@ -28,6 +29,7 @@ class MainActivity : TauriActivity() {
   private var shownTheme: PageTheme? = null
   private var backCallback: OnBackPressedCallback? = null
   private var inBackGesture = false
+  private var selectionMenu: ActionMode? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Transparent bars: the strips behind them are painted to match the page (see PageTheme),
@@ -58,10 +60,29 @@ class MainActivity : TauriActivity() {
    */
   override fun onWebViewHistoryChanged(webView: WebView) {
     super.onWebViewHistoryChanged(webView)
-    val callback = backCallback ?: return
-    if (inBackGesture || !webView.canGoBack()) return
-    callback.remove()
-    onBackPressedDispatcher.addCallback(this, callback)
+    takeBackFirst.run()
+  }
+
+  // Also run once a gesture has ended, for history that changed during it. Posted there, as a callback
+  // must not be removed from inside one of its own calls.
+  private val takeBackFirst =
+    Runnable {
+      val callback = backCallback ?: return@Runnable
+      if (inBackGesture || webView?.canGoBack() != true) return@Runnable
+      callback.remove()
+      onBackPressedDispatcher.addCallback(this, callback)
+    }
+
+  // The toolbar over selected text. Back closes it first: with `enableOnBackInvokedCallback` the
+  // system no longer does that by itself.
+  override fun onActionModeStarted(mode: ActionMode) {
+    super.onActionModeStarted(mode)
+    selectionMenu = mode
+  }
+
+  override fun onActionModeFinished(mode: ActionMode) {
+    super.onActionModeFinished(mode)
+    if (selectionMenu === mode) selectionMenu = null
   }
 
   /**
@@ -79,7 +100,8 @@ class MainActivity : TauriActivity() {
       override fun handleOnBackStarted(backEvent: BackEventCompat) {
         Log.i(BACK_TAG, "started ${describe(backEvent)}")
         inBackGesture = true
-        relay.started(backEdge(backEvent.swipeEdge))
+        // Nothing of the page's slides for a Back that will close the selection.
+        if (selectionMenu == null) relay.started(backEdge(backEvent.swipeEdge))
       }
 
       override fun handleOnBackProgressed(backEvent: BackEventCompat) {
@@ -91,12 +113,15 @@ class MainActivity : TauriActivity() {
         Log.i(BACK_TAG, "cancelled")
         inBackGesture = false
         relay.cancelled()
+        handler.post(takeBackFirst)
       }
 
       override fun handleOnBackPressed() {
         Log.i(BACK_TAG, "pressed")
         inBackGesture = false
-        relay.committed()
+        handler.post(takeBackFirst)
+        val menu = selectionMenu
+        if (menu == null) relay.committed() else menu.finish()
       }
     }
   }
@@ -130,8 +155,6 @@ class MainActivity : TauriActivity() {
         window.decorView.removeCallbacks(task)
         handler.removeCallbacks(task)
       }
-
-      override fun now() = System.currentTimeMillis()
 
       override fun fallBack() {
         val page = webView
