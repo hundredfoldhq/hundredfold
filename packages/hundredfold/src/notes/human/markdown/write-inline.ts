@@ -8,7 +8,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm"
 import { mathFromMarkdown } from "mdast-util-math"
 import { gfm } from "micromark-extension-gfm"
 import { math } from "micromark-extension-math"
-import { isNoteChip, NOTE_MARK } from "./addresses.js"
+import { isNoteChip, linkAddress, NOTE_MARK } from "./addresses.js"
 import { inline } from "./parse-inline.js"
 import { type Delta, type Marks, plain, tidy } from "./types.js"
 
@@ -71,6 +71,14 @@ function wrapped(key: (typeof WRAPS)[number], value: Marks[keyof Marks], inner: 
   return core ? `${lead}${FENCES[key]}${core}${FENCES[key]}${tail}` : inner
 }
 
+/** A stretch of links that show their note's title, as Markdown, or null where it is none. */
+function chipsFor(stretch: Delta, link: Marks[keyof Marks]): string | null {
+  const words = plain(stretch)
+  if (typeof link !== "string" || !isNoteChip(words, link)) return null
+  // Each space is a link of its own: two of them side by side are two.
+  return `[](${destination(link)} "${NOTE_MARK}")`.repeat(words.length)
+}
+
 function marked(delta: Delta, depth: number, all: string, escape: Escape): string {
   const key = WRAPS[depth]
   if (!key) {
@@ -83,9 +91,8 @@ function marked(delta: Delta, depth: number, all: string, escape: Escape): strin
     let to = from + 1
     while (to < delta.length && delta[to].attributes?.[key] === value) to++
     const stretch = delta.slice(from, to)
-    const chips = key === "link" && value && isNoteChip(plain(stretch), String(value))
-    // Each space is a link of its own: two of them side by side are two.
-    if (chips) out += `[](${destination(String(value))} "${NOTE_MARK}")`.repeat(plain(stretch).length)
+    const chips = key === "link" ? chipsFor(stretch, value) : null
+    if (chips !== null) out += chips
     else {
       const inner = marked(stretch, depth + 1, all, escape)
       out += value ? wrapped(key, value, inner) : inner
@@ -184,7 +191,16 @@ function readsAsBefore(markdown: string, delta: Delta, { oneLine, isNoteFile }: 
 /** Text of these alone needs no checking. */
 const SIMPLE = /^\p{L}[\p{L}\p{M}\p{N} ,;'"?!()]*[\p{L}\p{M}\p{N}.?!]?$/u
 
-export function writeInline(delta: Delta, options: InlineOptions = {}): string {
+/** The runs without the links that would not be read back as links, each of which keeps its words and other marks. */
+const writableLinks = (delta: Delta, { isNoteFile }: InlineOptions): Delta =>
+  delta.map((run) => {
+    const { link, ...others } = run.attributes ?? {}
+    if (!link || isNoteFile?.(link) || linkAddress(link) !== null) return run
+    return { insert: run.insert, ...(Object.keys(others).length && { attributes: others }) }
+  })
+
+export function writeInline(note: Delta, options: InlineOptions = {}): string {
+  const delta = writableLinks(note, options)
   const text = plain(delta)
   if (!text) return ""
   if (SIMPLE.test(text) && delta.every((run) => !run.attributes)) return text
