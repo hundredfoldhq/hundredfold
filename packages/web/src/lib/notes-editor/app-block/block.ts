@@ -1,4 +1,4 @@
-/** An app on the page of a note: room for it, and edges to resize it by. What fills it is the screen's (apps.ts). */
+/** An app on the page of a note, or in a card: room for it, and edges to resize it by. What fills it is the screen's (apps.ts). */
 import { CaptionedBlockComponent, SelectedStyle } from '@blocksuite/affine/components/caption'
 import { BlockSelection } from '@blocksuite/affine/std'
 import { appPlace } from '@hundredfold/gateway-events'
@@ -6,7 +6,7 @@ import { computed, signal } from '@preact/signals-core'
 import { html, nothing } from 'lit'
 import { styleMap, type StyleInfo } from 'lit/directives/style-map.js'
 import { NoteAppsIdentifier, type NoteAppActions, type NoteAppView } from './apps'
-import { APP_PLACE, AppKeys } from './keys'
+import { APP_PLACE, AppKeys, type UsedApp } from './keys'
 import type { AppBlockModel } from './model'
 import { step } from './move'
 import { drawnSize, resized, type Edge, type Size } from './size'
@@ -14,10 +14,21 @@ import { drawnSize, resized, type Edge, type Size } from './size'
 const EDGES: readonly Edge[] = ['right', 'bottom', 'corner']
 const PRESSES = ['pointerdown', 'mousedown', 'click', 'dblclick'] as const
 
-export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
+/** A canvas that is only looked at, as on a phone. */
+const LOOKED_AT = '.human-note[data-canvas-view-only]'
+/** A canvas nothing can be changed on, which has nothing to select (canvas.ts). */
+export const STILL = 'canvasStill'
+/** What in an app's box takes its own presses. */
+const CONTROLS = 'button, a, [role="menu"]'
+
+export const onControl = ({ target }: Event) => target instanceof Element && target.closest(CONTROLS) !== null
+
+export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> implements UsedApp {
   /** Made once, so that drawing the block again never moves the app's frame, which would start it afresh. */
   readonly place = document.createElement('div')
-  private readonly inUse$ = signal(false)
+  readonly inUse$ = signal(false)
+  /** It stands on the canvas itself, which selects, moves and resizes it. */
+  protected readonly onCanvas: boolean = false
   /** The size while an edge of it is held. */
   private readonly dragged$ = signal<Partial<Size> | null>(null)
   private stopShowing: (() => void) | undefined
@@ -34,17 +45,26 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
     return this.place.querySelector('iframe[data-app-frame]')
   }
 
-  private get keys(): AppKeys {
+  protected get keys(): AppKeys {
     return this.std.get(AppKeys)
   }
 
-  private select(): void {
+  protected select(): void {
     this.std.selection.setGroup('note', [this.std.selection.create(BlockSelection, { blockId: this.blockId })])
   }
 
   /** The box has the focus instead of the app. Firefox leaves it in a frame that is only told to let go of it. */
   private takeFocus(): void {
     this.place.focus({ preventScroll: true })
+    if (document.activeElement === this.place) return
+    // To Firefox a box that had it last before the app did has it still, until something else has.
+    const between = document.createElement('span')
+    between.tabIndex = -1
+    between.dataset.appEdge = ''
+    this.place.append(between)
+    between.focus({ preventScroll: true })
+    this.place.focus({ preventScroll: true })
+    between.remove()
   }
 
   leave(): void {
@@ -55,16 +75,26 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
     this.select()
   }
 
-  private using(inUse: boolean): void {
+  /** It is pressed again before it is used again. What is typed meanwhile goes nowhere. */
+  stop(): void {
+    if (this.inUse$.peek()) this.takeFocus()
+  }
+
+  /** What is selected while the app is in use: none of the note's words or blocks, for a key to act on later. */
+  protected selectForUse(): void {
+    this.std.selection.clear(['text', 'block'])
+  }
+
+  protected using(inUse: boolean): void {
     this.inUse$.value = inUse
     if (!inUse) return
     this.keys.taken(this)
-    // No words or blocks stay selected behind the app, for a key to act on later. An editor that is active takes the focus off what
-    // has it as it clears words, and that is the app by now: so it is not active meanwhile, and the browser's own selection goes here.
-    const { event, selection } = this.std
+    // An editor that is active takes the focus off what has it as it clears words, and that is the app by now: so it is not active
+    // meanwhile, and the browser's own selection goes here.
+    const { event } = this.std
     const { active } = event
     event.active = false
-    selection.clear(['text', 'block'])
+    this.selectForUse()
     document.getSelection()?.removeAllRanges()
     event.active = active
   }
@@ -107,11 +137,14 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
 
   private view() {
     const { app$, path$, part$ } = this.model.props
+    const lookedAt = this.closest(LOOKED_AT) !== null
     return computed<NoteAppView>(() => ({
       block: this.blockId,
       place: appPlace(app$.value, path$.value, part$.value),
       readOnly: this.store.readonly$.value,
       inUse: this.inUse$.value,
+      onCanvas: this.onCanvas,
+      lookedAt,
     }))
   }
 
@@ -121,9 +154,9 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
     this.place.className = APP_PLACE
     this.place.tabIndex = -1
     this.stopShowing = this.std.getOptional(NoteAppsIdentifier)?.show(this.place, this.view(), this.actions())
-    // Somebody else changed it: it is pressed again before it is used again. What is typed meanwhile goes nowhere.
+    // Somebody else changed it.
     this.disposables.add(this.store.slots.blockUpdated.subscribe((change) => {
-      if (change.type === 'update' && change.id === this.blockId && !change.isLocal && this.inUse$.peek()) this.takeFocus()
+      if (change.type === 'update' && change.id === this.blockId && !change.isLocal) this.stop()
     }))
     for (const type of PRESSES) this.disposables.addFromEvent(this.place, type, (event) => this.pressed(event))
     this.bindHotKey({ Enter: () => this.enter() })
@@ -139,19 +172,31 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> {
   }
 
   /** A press in the box is its own, and none to put the caret by. One on its bar selects the block. */
-  private pressed(event: Event): void {
+  protected pressed(event: Event): void {
+    if (this.pressedOnStill(event)) return
     event.stopPropagation()
-    if (event.type === 'click' && !(event.target as Element).closest('button, a, [role="menu"]')) this.select()
+    if (event.type === 'click' && !onControl(event)) this.select()
   }
 
-  /** Into the app, from its selected block. */
-  private enter(): boolean {
-    if (!this.selected$.peek()) return false
-    // In a note that can only be read, Enter is for this alone.
-    if (!this.frame) return this.store.readonly
-    // Not within the key press, when Firefox moves no focus into a frame.
+  /** On a canvas where nothing can be changed a press uses the app at once, and a drag that starts on it is the canvas's. */
+  protected pressedOnStill(event: Event): boolean {
+    if (!this.store.readonly || this.closest<HTMLElement>('.human-note')?.dataset[STILL] === undefined) return false
+    if (onControl(event)) event.stopPropagation()
+    else if (event.type === 'click') this.goIn()
+    return true
+  }
+
+  /** Gives the app the keyboard. False where none is running. */
+  goIn(): boolean {
+    if (!this.frame) return false
+    // Not within the press, when Firefox moves no focus into a frame.
     setTimeout(() => this.frame?.focus())
     return true
+  }
+
+  /** Into the app, from its selected block. In a note that can only be read, Enter is for this alone. */
+  protected enter(): boolean {
+    return this.selected$.peek() && (this.goIn() || this.store.readonly)
   }
 
   /** Drawn here alone until the edge is let go, and then written once. A finger that turns out to be scrolling changes nothing. */

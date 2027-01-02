@@ -16,7 +16,7 @@ import type { BlobSource } from '@blocksuite/affine/sync'
 import type { CanvasControls } from './canvas'
 import type * as CanvasModule from './canvas-parts'
 import { NoteAppsIdentifier, type NoteApps } from './app-block/apps'
-import { watchDrops, type NoteAppDrop } from './app-block/drop'
+import { appDropOnPage, watchDrops, type NoteAppDrop } from './app-block/drop'
 import { plainAppsOnly } from './app-block/text'
 import { keepCaret } from './caret'
 import { storeExtensions, viewsFor } from './extensions'
@@ -78,7 +78,7 @@ export interface NoteEditor {
   place(): NotePlace | undefined
   /** Types `words` at a place, taking the focus and the caret there unless told not to. False where nothing takes text. */
   typeAt(place: NotePlace, words: string, focus?: boolean): boolean
-  /** Takes an app dragged over the page. None where nothing may be written, nor on the canvas. */
+  /** Takes an app dragged over the note. None where nothing may be written. */
   appDrop: NoteAppDrop | null
   /** Writes a word still being composed into the note, ahead of the page being left. */
   finish(): void
@@ -304,7 +304,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   render(std, host, container)
 
   const history = historyOf(store, host, still(options), () => mounted), held = keeping(std, host, store, options, parts)
-  const drops = watchDrops(std, host, mode === 'page' && !still(options))
+  const drops = watchDrops(std, host, still(options) ? null : (parts?.appDropOnCanvas ?? appDropOnPage))
   const stops = [unplacedWords(options.doc, options.onUnplaced), held.stop, drops.stop]
   let mounted = true
   return {

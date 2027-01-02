@@ -10,6 +10,10 @@ export interface NoteAppView {
   readOnly: boolean
   /** The person is using it. */
   inUse: boolean
+  /** It stands on the canvas itself, which moves and resizes it, and not on the page or in a card. */
+  onCanvas: boolean
+  /** The canvas is only looked at, as on a phone: the app's name and the way to its own tab, and no app. */
+  lookedAt: boolean
 }
 
 export interface NoteAppActions {

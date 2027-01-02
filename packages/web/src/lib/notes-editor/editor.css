@@ -112,6 +112,40 @@
   outline: none;
 }
 
+/* Nothing of the canvas shows through, and what is selected has the canvas's edge round it and no tint. */
+.human-note note-app-on-canvas .note-app-place {
+  background: var(--bg-secondary);
+}
+
+.human-note note-app-on-canvas affine-block-selection {
+  display: none;
+}
+
+/* On the canvas the wheel and the first press are the canvas's. */
+.human-note note-app-on-canvas .note-app-room:not([data-in-use]) iframe,
+.human-note[data-canvas-still] .note-app-room:not([data-in-use]) iframe {
+  pointer-events: none;
+}
+
+/* Where nothing can be changed no card is opened to be written in, so an app in one is pressed through what covers the card. */
+.human-note[data-canvas-still] :is(.affine-note-mask, .edgeless-note-page-content) {
+  pointer-events: none !important;
+}
+
+.human-note[data-canvas-still] .note-app-place {
+  pointer-events: auto;
+}
+
+/* Where an app dragged over the canvas would stand. */
+.human-note .note-app-outline {
+  position: fixed;
+  z-index: 1;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+
 /* Each edge is taken hold of a little to both sides of the line. */
 .human-note .note-app-edge {
   --reach: 6px;

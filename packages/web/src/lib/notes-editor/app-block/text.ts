@@ -4,7 +4,7 @@ import { ClipboardAdapterConfigIdentifier } from '@blocksuite/affine/std'
 import type { BlockSnapshot, ExtensionType, FromSliceSnapshotPayload, TransformerMiddleware } from '@blocksuite/affine/store'
 import { APP_BLOCK, appLine, appPlace, isAppSize, type AppPlace } from '@hundredfold/gateway-events'
 
-const placeIn = ({ props }: BlockSnapshot): AppPlace | null => appPlace(props.app, props.path, props.part)
+export const placeIn = ({ props }: BlockSnapshot): AppPlace | null => appPlace(props.app, props.path, props.part)
 
 const markdown = (place: AppPlace) => `\`\`\`app\n${appLine(place)}\n\`\`\``
 
@@ -53,6 +53,8 @@ const withPlainApps = (blocks: BlockSnapshot[]): BlockSnapshot[] =>
 export const plainAppsOnly: TransformerMiddleware = ({ slots }) => {
   const importing = slots.beforeImport.subscribe((payload) => {
     if (payload.type === 'slice') payload.snapshot.content = withPlainApps(payload.snapshot.content)
+    // A card that is pasted on the canvas comes by itself, with what is in it.
+    if (payload.type === 'block') payload.snapshot.children = withPlainApps(payload.snapshot.children)
   })
   return () => importing.unsubscribe()
 }

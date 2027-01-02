@@ -4,7 +4,7 @@ import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
-import { emptyPage, onCanvas, order, putApp, serveApps } from './app-notes'
+import { box, carry, emptyPage, hold, onCanvas, order, putApp, serveApps } from './app-notes'
 import { ID, open, standIn, type Sample } from './notes-page'
 
 const APPS = [{ id: 'seed-box' }, { id: 'rain-log', name: 'Rain log', hasPage: false, hasPanel: true, icon: { svg: true } }, { id: 'old-one', name: 'Old one', enabled: false }, { id: 'big-list', name: 'The "big" list' }, { id: 'pdf-maker', name: 'PDF' }, { id: 'no-name', name: '' }]
@@ -21,24 +21,6 @@ async function note(browser: Browser, { at, source, empty, ...sample }: Partial<
   await expect(tab).toHaveAttribute('data-note-ready', 'true')
   const item = page.getByRole('navigation').getByRole('button', { name: 'Seed box' }).or(page.getByRole('navigation').getByRole('link', { name: 'Seed box' })).first()
   return { context, page, gateway, tab, item, body: tab.locator('[data-note-body]'), line: page.locator('.affine-drop-indicator:visible') }
-}
-
-const box = async (at: ReturnType<Page['locator']>) => (await at.boundingBox())!
-
-/** Goes there and moves a little more: a browser under test says what is held over only as the pointer moves. */
-async function carry(page: Page, to: { x: number; y: number }) {
-  await page.mouse.move(to.x, to.y, { steps: 8 })
-  for (const by of [1, 2, 0]) await page.mouse.move(to.x + by, to.y)
-  await page.waitForTimeout(250)
-}
-
-/** Takes the item from the rail and holds it at a place. */
-async function hold(page: Page, item: ReturnType<Page['locator']>, to: { x: number; y: number }) {
-  const from = await box(item)
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 6, { steps: 3 })
-  await carry(page, to)
 }
 
 test('an app dragged between two lines goes there, with a line that shows where, and is one step to undo', async ({ browser }) => {

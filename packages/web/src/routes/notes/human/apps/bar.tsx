@@ -17,11 +17,13 @@ interface AppBarProps {
   /** Makes where the reader has gone to in the app the page it opens at, if a note can hold that and does not. */
   onKeep?: () => void
   onOpen?: () => void
+  /** On the canvas itself, which moves and resizes it. */
+  onCanvas?: boolean
   /** What may be changed, where the note may be. */
   actions: NoteAppActions | null
 }
 
-function More({ row, name, part, onKeep, actions }: AppBarProps & { actions: NoteAppActions }) {
+function More({ row, name, part, onKeep, onCanvas, actions }: AppBarProps & { actions: NoteAppActions }) {
   const other = part === "page" ? "panel" : "page"
   const chose = useRef(false)
   const choose = (act: () => void) => () => {
@@ -42,11 +44,13 @@ function More({ row, name, part, onKeep, actions }: AppBarProps & { actions: Not
       <DropdownMenuContent align="end">
         {row?.hasPage && row.hasPanel && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
         {onKeep && <DropdownMenuItem onClick={choose(onKeep)}>Always open here</DropdownMenuItem>}
-        {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
-        <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {!onCanvas && <>
+          {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
+          <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
+        </>}
+        {(!onCanvas || onKeep || (row?.hasPage && row.hasPanel)) && <DropdownMenuSeparator />}
         <DropdownMenuItem onClick={choose(actions.remove)}>Remove from the note</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

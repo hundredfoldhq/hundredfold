@@ -146,6 +146,7 @@ export function NoteApp({ starts, ...shown }: ShownApp & { starts: AppStarts }) 
   const visit = useVisit(place)
   const address = appPath(place.app, visit.at)
   const canKeep = !why && visit.at !== place.path && isAppPath(visit.at)
+  const open = () => void navigate(address)
   const keep = () => {
     starts.press({ app: place.app, path: visit.at })
     shown.actions.change({ path: visit.at })
@@ -154,6 +155,8 @@ export function NoteApp({ starts, ...shown }: ShownApp & { starts: AppStarts }) 
   function body(): ReactNode {
     if (why || !row) return <WhyNot why={why ?? { says: "" }} onStart={() => {}} />
     if (appsBlockedHere()) return <NotHere address={address} />
+    // All of the box: on a phone a canvas is often shown small.
+    if (view.lookedAt) return <Button variant="ghost" className="h-auto min-h-0 flex-1 rounded-none text-[var(--accent)]" onClick={open}>Open</Button>
     return <Running {...shown} starts={starts} place={place} row={row} inUse={view.inUse} name={name} visit={visit} />
   }
   return (
@@ -163,7 +166,8 @@ export function NoteApp({ starts, ...shown }: ShownApp & { starts: AppStarts }) 
         name={name}
         part={partOf(row, place.part)}
         onKeep={canKeep ? keep : undefined}
-        onOpen={why ? undefined : () => void navigate(address)}
+        onOpen={why || view.lookedAt ? undefined : open}
+        onCanvas={view.onCanvas}
         actions={view.readOnly ? null : shown.actions}
       />
       {body()}
