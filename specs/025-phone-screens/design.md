@@ -75,7 +75,8 @@ live(stack): Set<string>        // the screens that are mounted
 - **PUSH of the view on top** (the live-call bar pressed in the call's own chat): another entry of the same screen, `none`.
   `stepsBack` counts it, so one swipe still leaves the screen.
 - **REPLACE**: the same view, or `adopt`, keeps the screen and its `id`, so nothing remounts. `adopt` is a new chat's composer
-  becoming the chat it created. Any other view is a new screen in its place, `none`.
+  becoming the chat it created, and it says so with `state.adopt: true` on that replace. Any other view is a new screen in its
+  place, `none`.
 - **POP** to an entry below: the screens above leave, `pop`, straight to the target however many there are. To one ahead (a
   browser's Forward): `push`. To an entry the stack does not know: that view as the bottom screen, `none`.
 
@@ -85,6 +86,8 @@ live(stack): Set<string>        // the screens that are mounted
 |---|---|
 | `/` | `chats`, or `consoles` with that state |
 | `/?session=<id>` | the chat |
+| `/?employee=<name>` | a new chat with that agent, a view of its own: as `chats` it would go back to the list |
+| `/apps/<id>` and below | the app, one screen whatever its path: a screen per path would build its frame again |
 | `/todos`, `/todos/b/<board>` | one view: changing board is not a step back |
 | `/todos/<id>` | the Todo; with `?view=board` its board is a view of its own |
 | a page (`/settings`, `/notes`, `/cron`, ...) | the page and what its path names, so a list and its detail are two screens |
@@ -97,6 +100,11 @@ live(stack): Set<string>        // the screens that are mounted
 the stack is mounted only for its uppermost screen: two panes on one chat would share its draft and its live state. A screen
 that comes back within reach mounts hidden, ahead of the swipe that could uncover it, and its scroll is put back from
 `read-positions` or `tab-scroll`.
+
+**A screen's own navigation** goes to the window only from the top screen. From a covered one (or from the top one while the
+More sheet's entry is the current one) a `replace` changes its own entry, a `go` does nothing, and a push goes to the window.
+When a screen that settled its address while covered is on top again, the window's address is replaced with its own. A `go`
+back from the top screen (a page's own `navigate(-1)`) is a back that was asked for, as under "Motion".
 
 **A push to the screen just beneath is a back.** A page's own "‹ Cron" link, a delete that returns to its list, a link back to
 the chat this one came from: each names what is already there. The screen's navigator turns it into `go(-stepsBack)`, so the
@@ -114,13 +122,15 @@ location and not the window's.
 
 - It has one header: a back control, the title, its actions. The bottom screen has no back control. The calendar heads itself
   (`docs/design/hero-theme/CALENDAR-LOOK.md`), so it draws the back control in its own header when it was pushed.
-- `usePhoneScreen()` gives `{ top, depth, back, backLabel }`. Every back control calls `back`. None calls `navigate(-1)` or
-  names a parent's address.
+- `usePhoneScreen()` gives `{ top, depth, back, backLabel, gone }`. `depth` is how many screens are under this one, and
+  `gone` marks its subject deleted. Every back control calls `back`. None calls `navigate(-1)` or names a parent's address.
 - Covered: `visibility: hidden` and `inert`, never `display: none`, which loses scroll offsets. A covered chat is not the active
   pane, so it marks nothing read and takes no focus.
 - A push takes the focus off the field it is in, which puts the keyboard away. Focus goes to the new screen's heading, and on the
   way back to what was pressed.
-- An open sheet, menu or dialog closes when its screen is covered.
+- An open sheet, menu or dialog closes when its screen is covered: whatever was open as the push happened is sent Escape
+  once the router has rendered, so one that may not be dismissed stays. A view that is itself drawn as a dialog (a Todo's
+  board) has to be drawn as a screen, or covering it closes it.
 
 ## Motion
 
@@ -168,6 +178,8 @@ window.__HUNDREDFOLD_BACK__ = {
 `commit` answers in this order: an open sheet, menu or dialog closes; else the stack goes back by `stepsBack`; else false, and
 the activity does what it does today. From the left edge the screen follows `x`. From the right, where the finger and the screen
 move apart, it follows `fraction`. With no such object on the page (the pairing screen) the activity does as today.
+The stage offers the same four calls as `phoneBackDriver()` (`components/phone-stack/back-driver.ts`), which the global
+delegates to; it is null where no stack is mounted. A `commit` while a back is still landing answers true and does nothing.
 The manifest turns the callback on for the versions that ask for it.
 
 ## Opening from outside
@@ -175,11 +187,13 @@ The manifest turns the callback on for the versions that ask for it.
 - **While the app runs**, a link or a notification pushes its screen. Back is where the person was. If it is already on top,
   nothing moves.
 - **Cold**, the screens it would have been reached through are put under it first: a chat over the chat list, a Todo over the
-  board, a note over the notes list, a cron job over the cron list, anything else over the chat list. The chain stops at the
+  board, a Todo's board over the Todo, a note over the notes list, a cron job over the cron list, a Settings section over
+  Settings, a skill over Skills, a page's pushed view over the page, anything else over the chat list. The chain stops at the
   first address that is on the bottom bar, which is then the bottom screen. It is written into history before the router
   starts, so nothing under the screen is seen on the way.
 - **A reload** finds its stack in `sessionStorage`. If it is not there, it is a cold start.
-- **A window made narrow** is a cold start on the address it is at.
+- **A window made narrow** is a cold start on the address it is at. The router is already running then, so the stage seeds
+  as it mounts and replaces the current entry once, which brings the router's count level.
 
 ## Not in this
 
@@ -203,7 +217,7 @@ The manifest turns the callback on for the versions that ask for it.
 ## Parts
 
 1. **The stack**: `components/phone-stack/`: `stack.ts`, `ScreenRouter`, the stage (layers, motion, gesture), with tests against
-   a memory router. Nothing uses it yet.
+   a browser router in jsdom (a memory router exposes no history index). Nothing uses it yet.
 2. **Android's Back**: the activity, the page's side of `__HUNDREDFOLD_BACK__` against the interface above, the emulator run.
 3. **The phone app**: `PhoneApp` and its screens, the fork in `WorkspaceShell`, cold starts, the removals, the guide
    (`docs/workspace.md`, "Use tabs on a phone"), a browser journey. Needs 1.
