@@ -69,6 +69,8 @@ const read = (ref: string) => within(entry(ref)).getByRole<HTMLInputElement>("ch
 /** Time passes, so that the words on the page have settled. */
 let skipped = 0
 const settle = () => { skipped += 1000 }
+/** Long enough for a press that was counted to have sent its request. */
+const sending = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 20) }))
 const sent = () => mocks.authFetch.mock.calls.map(([url, init]) => [url, init.body])
 
 describe("the list", () => {
@@ -109,7 +111,21 @@ describe("the list", () => {
     draw(<TakeOnPage open={null} />)
     await screen.findByText("Job a")
     fireEvent.click(button("a"))
+    await sending()
     expect(mocks.authFetch).not.toHaveBeenCalled()
+  })
+
+  it("shows nothing it held from before it opened", async () => {
+    const client = appClient()
+    client.setQueryData(["instruction-authors"], [job("a", { prompt: "An old prompt", fingerprint: "print-0" })])
+    let arrive!: () => void
+    mocks.get.mockImplementation(() => new Promise((resolve) => { arrive = () => resolve({ items }) }))
+    draw(<TakeOnPage open={null} />, client)
+    await screen.findByText("Loading…")
+    expect(screen.queryByText("An old prompt")).toBeNull()
+    await act(async () => { arrive() })
+    await screen.findByText("Job a")
+    expect(screen.queryByText(/This changed/)).toBeNull()
   })
 
   it("leaves the button off after a fresh read brought new words, until they are said to be read", async () => {
@@ -126,6 +142,7 @@ describe("the list", () => {
     fireEvent.click(button("a"))
     fireEvent.click(read("a"))
     fireEvent.click(button("told"))
+    await sending()
     expect([read("a").checked, button("a").disabled, mocks.authFetch.mock.calls.length]).toEqual([false, true, 0])
     settle()
     fireEvent.click(read("a"))

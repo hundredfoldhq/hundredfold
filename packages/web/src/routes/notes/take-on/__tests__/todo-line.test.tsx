@@ -91,6 +91,8 @@ describe("the line on a Todo", () => {
     }
     // A press just after the words appeared counts for nothing.
     fireEvent.click(allow())
+    // Long enough for a press that was counted to have sent its request.
+    await act(() => new Promise<void>((resolve) => { setTimeout(resolve, 20) }))
     expect(mocks.authFetch).not.toHaveBeenCalled()
     settle()
     fireEvent.click(allow())

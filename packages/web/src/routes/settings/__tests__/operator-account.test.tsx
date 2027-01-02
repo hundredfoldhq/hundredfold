@@ -21,8 +21,8 @@ const view = (patch: Partial<OperatorAccountWire> = {}): OperatorAccountWire => 
   choice: "never", chosenBy: null, chosenAt: null, confirmed: false, confirmedAt: null, events: [], secondOwnerBlocked: true, ...patch,
 })
 
-function show() {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OperatorAccountSection asked /></QueryClientProvider>)
+function show(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(<QueryClientProvider client={client}><OperatorAccountSection asked /></QueryClientProvider>)
 }
 
 beforeEach(() => {
@@ -147,7 +147,11 @@ describe("confirming which account is the operator's (call C79)", () => {
     api.get.mockResolvedValue(view({ accountId: "ada", choice: "chosen", state: "merged", choices }))
     api.closing.mockResolvedValue(closing)
     const user = userEvent.setup()
-    show()
+    // What was read of who is kept from the operator's notes, which confirming changes.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["instruction-authors"], [])
+    api.set.mockResolvedValue(view({ accountId: "ada", choice: "confirmed", state: "merged", confirmed: true, choices }))
+    show(client)
     await user.click(await screen.findByRole("button", { name: /Confirm this is my account/ }))
     const list = await screen.findByTestId("closing-list")
     expect(list.textContent).toContain("Closes to Bo")
@@ -162,6 +166,7 @@ describe("confirming which account is the operator's (call C79)", () => {
     expect(api.set).not.toHaveBeenCalled()
     await user.click(screen.getByRole("button", { name: "Confirm: this is my account" }))
     await waitFor(() => expect(api.set).toHaveBeenCalledWith("ada", { confirm: true, signOutOthers: false }))
+    await waitFor(() => expect(client.getQueryState(["instruction-authors"])?.isInvalidated).toBe(true))
   })
 
   it("has no confirm button for another owner account, whose own account is the only one it may choose", async () => {
