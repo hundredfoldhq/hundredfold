@@ -74,7 +74,7 @@ function act(world: World, person: Person, kinds: Kind[], rng: ReturnType<typeof
 
 /** The first person's updates go into the history, as the helper puts them there, and are all one change. */
 class Typist {
-  private readonly history = new NoteHistory([], () => {})
+  private readonly history = new NoteHistory([], () => {}, () => this.gateway.world.server.getMap("blocks"))
   readonly records: ChangeRecord[] = []
   /** Where the change stands among the gateway's records, for those who read it there. */
   at?: number

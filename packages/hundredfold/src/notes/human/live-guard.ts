@@ -130,12 +130,28 @@ export class Guard {
     return true
   }
 
+  /** Counts time against `person` alone, and says whether that has just put them past their budget. */
+  private had(person: string, note: string, ms: number): boolean {
+    const minute = this.add(PERSON + person, ms)
+    const longer = this.wear(person, ms)
+    if (minute || longer) this.log(`${person} is past the time the notes helper gives one person; note ${note}`)
+    return minute || longer
+  }
+
+  /**
+   * The helper ended at what nobody is struck for and no note is closed for. It is said in the log, and the time it had
+   * is still counted to whoever asked, so that asking over and over is held to what one person may have. Says whether
+   * that has just put them past it.
+   */
+  unstruck(person: string | undefined, note: string): boolean {
+    this.log(`The notes helper ended at note ${note}${person === undefined ? "" : `, at what ${person} asked`}`)
+    return person !== undefined && this.had(person, note, CPU_ALLOWANCE_MS + GUARD.restartMs)
+  }
+
   /** Counts the helper's time. Says who has just gone past the budget. */
   time(person: string | undefined, note: string, ms: number): { person: boolean; note: boolean } {
-    const minute = person !== undefined && this.add(PERSON + person, ms)
-    const longer = person !== undefined && this.wear(person, ms)
-    const past = { person: minute || longer, note: this.add(NOTE + note, ms, person) }
-    if (past.person) this.log(`${person} is past the time the notes helper gives one person; note ${note}`)
+    const theirs = person !== undefined && this.had(person, note, ms)
+    const past = { person: theirs, note: this.add(NOTE + note, ms, person) }
     if (past.note) this.log(`Note ${note} is past the time the notes helper gives one note`)
     return past
   }

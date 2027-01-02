@@ -120,6 +120,15 @@ const copyOf = (doc: Y.Doc): Y.Doc => {
   return copy
 }
 
+/** How many places the formatting of the first paragraph changes at. */
+function placesIn(doc: Y.Doc): number {
+  let found = 0
+  for (let item = textOf(doc, "p0")._start; item; item = item.right) {
+    if (!item.deleted && item.content instanceof Y.ContentFormat) found++
+  }
+  return found
+}
+
 /** As it is read back after a restart. */
 const stored = (record: ChangeRecord): ChangeRecord => unpack(pack(record).data)!
 
@@ -170,13 +179,6 @@ describe("taking back a change to formatted text", () => {
     (way) => {
       const doc = noteWith("a".repeat(30))
       const text = textOf(doc, "p0")
-      const places = (): number => {
-        let found = 0
-        for (let item = textOf(doc, "p0")._start; item; item = item.right) {
-          if (!item.deleted && item.content instanceof Y.ContentFormat) found++
-        }
-        return found
-      }
       text.format(0, 30, { bold: true })
       const version = Y.encodeStateAsUpdate(doc)
       const record = recorded(doc, () => {
@@ -184,11 +186,11 @@ describe("taking back a change to formatted text", () => {
         text.format(0, 20, { italic: true })
       })
       const later = way === "undo by the rules" ? [recorded(doc, () => text.insert(text.length, "x"))] : []
-      const before = places()
+      const before = placesIn(doc)
       if (way === "restore") doc.transact(() => restoreState(doc, version))
       else expect(undoChange(doc, record, later, {}).exact).toBe(way === "exact undo")
       expect(formattingOf(doc).slice(0, 30)).toEqual(Array.from({ length: 30 }, () => ["a", { bold: true }]))
-      expect(places()).toBeLessThanOrEqual(before)
+      expect(placesIn(doc)).toBeLessThanOrEqual(before)
     },
   )
 
@@ -212,6 +214,24 @@ describe("taking back a change to formatted text", () => {
       MOST_FORMATTING.itemsPast = most
     }
     expect(formattingOf(doc)).toEqual(had)
+  })
+
+  it("writes a text once where that is all it may do", () => {
+    const doc = noteWith("a".repeat(30))
+    const text = textOf(doc, "p0")
+    const version = Y.encodeStateAsUpdate(doc)
+    doc.transact(() => {
+      for (let i = 0; i < 30; i++) text.format(i, 30 - i, { [`m${i}`]: true })
+    })
+    const most = MOST_FORMATTING.itemsPast
+    MOST_FORMATTING.itemsPast = 0
+    try {
+      doc.transact(() => restoreState(doc, version))
+    } finally {
+      MOST_FORMATTING.itemsPast = most
+    }
+    expect(formattingOf(doc)).toEqual(Array.from({ length: 30 }, () => ["a", {}]))
+    expect(placesIn(doc)).toBeGreaterThan(2 * 30 * 2)
   })
 
   it("counts each time it goes along a text to write formatting back", () => {
