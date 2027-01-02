@@ -201,6 +201,8 @@ no more than it could by editing. What is looked up for this is counted, and pas
 **Known limits.** Where two people change one paragraph's kind and split or join it at the same moment, each page writes its
 words again and they can show twice. So can words that somebody brings back by undoing a change or an erasure, where another
 person's split, join or change of kind of them was on its way. Nothing is lost, and both stay, as each is what somebody did.
+And a word offered back can be one the note has: where its letters were written again in among others, no record need tie
+the new ones to the old, and then the word is offered, and not withdrawn, sooner than risk losing it.
 
 In each of these nobody's words are lost and only the warning is missing:
 
