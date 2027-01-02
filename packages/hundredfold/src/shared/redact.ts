@@ -3541,19 +3541,53 @@ function pastSeparator(text: string, at: number, pattern: RegExp): number | unde
  * The values of one header's cookies, from `at`, the next of them found by `next`, and where the last of them ends as
  * far as a colour code.
  */
-function headerCookieSpans(text: string, at: number, next: RegExp, reached: Reached = {}): { spans: Span[]; read?: number } {
+function headerCookieSpans(
+  text: string,
+  at: number,
+  next: RegExp,
+  reached: Reached = {},
+  endsAt: (value: Span) => number = ([, to]) => to,
+): { spans: Span[]; read?: number } {
   const spans: Span[] = [];
   let read: number | undefined;
   for (let from: number | undefined = at; from !== undefined; ) {
     const cookie = cookieAt(text, from);
     if (cookie) {
-      spans.push(cookie.value);
-      append(spans, pastColourCodes(text, cookie.value, cookie.kind, reached));
-      read = cookie.value[1];
+      const value: Span = [cookie.value[0], endsAt(cookie.value)];
+      spans.push(value);
+      for (const whole of pastColourCodes(text, cookie.value, cookie.kind, reached)) spans.push([whole[0], endsAt(whole)]);
+      read = value[1];
+      // The header ends with its string: what follows is read for itself.
+      if (value[1] < cookie.value[1]) break;
     }
     from = pastSeparator(text, cookie?.end ?? from, next);
   }
   return { spans, read };
+}
+
+/** The quote that ends a string of JSON: what closes its object or list follows it, or the next key or item. */
+const ENDS_JSON_STRING = /"\s{0,64}(?:$|[}\]]|,\s{0,64}(?:["{[\d-]|true|false|null))/y;
+
+/**
+ * Where a value ends in `text`: where it does as read, but no further than the string of JSON that its name is in. A
+ * `'` that is not closed there would take the quote that ends the string, and what follows; so would that quote itself,
+ * right after a `=` with no value. Only a value that holds or follows a `"` has the strings read.
+ */
+function endsWithinItsString(text: string): (value: Span) => number {
+  let strings: Span[] | undefined;
+  return ([from, to]) => {
+    if (!text.slice(from - 1, to).includes('"')) return to;
+    strings ??= jsonStrings(text);
+    let low = 0;
+    let high = strings.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (strings[middle][0] <= from) low = middle + 1;
+      else high = middle;
+    }
+    const end = strings[low - 1]?.[1] ?? 0;
+    return end >= from - 1 && end < to && standsFrom(ENDS_JSON_STRING, text, end) ? end : to;
+  };
 }
 
 /**
@@ -3563,11 +3597,12 @@ function headerCookieSpans(text: string, at: number, next: RegExp, reached: Reac
 function cookieSpans(text: string): Span[] {
   const spans: Span[] = [];
   const reached: Reached = {};
+  const withinString = endsWithinItsString(text);
   let read = 0;
   for (const m of text.matchAll(COOKIE_HEADER)) {
     // A name inside a value already read.
     if (m.index < read) continue;
-    const found = headerCookieSpans(text, m.index + m[0].length, m[1] ? NEXT_SET_COOKIE : NEXT_COOKIE, reached);
+    const found = headerCookieSpans(text, m.index + m[0].length, m[1] ? NEXT_SET_COOKIE : NEXT_COOKIE, reached, withinString);
     append(spans, found.spans.filter(([from, to]) => to > from));
     read = found.read ?? read;
   }
@@ -3848,18 +3883,46 @@ const BEHIND_ESCAPE = String.raw`(?<=(?:\x1b|\\${ESCAPE_LETTERS})\\{1,16})`;
 const WRITTEN_ESCAPE = String.raw`(?:(?<!\\)|${BEHIND_ESCAPE})\\+`;
 const ANY_ESCAPE = String.raw`(?:\x1b|${WRITTEN_ESCAPE}${ESCAPE_LETTERS})`;
 /** A control sequence: colours in any form, as `38:5:196m`, erasing, moving the cursor. */
-const CONTROL_SEQUENCE = String.raw`${ANY_ESCAPE}\[[0-?]{0,64}(?:(?<=\d) |[!$])?[@a-z\x60~]`;
+const CONTROL_BODY = String.raw`\[[0-?]{0,64}(?:(?<=\d) |[!$])?[@a-z\x60~]`;
+const CONTROL_SEQUENCE = ANY_ESCAPE + CONTROL_BODY;
 /** A character set's choice, as `tput sgr0` writes it: `ESC(B`. */
-const CHARSET_SEQUENCE = String.raw`${ANY_ESCAPE}[()*+%#][0-9a-z<=>@]`;
+const CHARSET_BODY = String.raw`[()*+%#][0-9a-z<=>@]`;
+const CHARSET_SEQUENCE = ANY_ESCAPE + CHARSET_BODY;
 /** An escape and one character. Not behind a written `\e`, which a path can hold before any letter. */
-const SHORT_SEQUENCE = String.raw`(?:\x1b|${WRITTEN_ESCAPE}${ESCAPE_NAMED})[78=>cdehm]`;
+const SHORT_BODY = "[78=>cdehm]";
+const SHORT_SEQUENCE = String.raw`(?:\x1b|${WRITTEN_ESCAPE}${ESCAPE_NAMED})` + SHORT_BODY;
 /** `ESC\`, which ends a string for the terminal. A string writes it with twice the backslashes of the escape. */
 const STRING_END = String.raw`\x1b\\|(?<!\\)(?:\\${ESCAPE_LETTERS}\\{2}|\\{2}${ESCAPE_LETTERS}\\{4}|\\{4}${ESCAPE_LETTERS}\\{8})`;
 /** A string for the terminal, as a hyperlink's address or a window's title: `ESC]`, what it holds, a BEL or `ESC\`. */
-const STRING_SEQUENCE = String.raw`${ANY_ESCAPE}\][^\x00-\x1f"\\]*(?:\\+(?:/|u00[2-7][0-9a-f])[^\x00-\x1f"\\]*)*(?:\x07|\\+(?:u0007|x07|007|a)|${STRING_END})`;
+const STRING_BODY = String.raw`\][^\x00-\x1f"\\]*(?:\\+(?:/|u00[2-7][0-9a-f])[^\x00-\x1f"\\]*)*(?:\x07|\\+(?:u0007|x07|007|a)|${STRING_END})`;
+const STRING_SEQUENCE = ANY_ESCAPE + STRING_BODY;
 /** The shift that `tput sgr0` writes after its colour code for some terminals, as `screen`. */
 const SHIFT = String.raw`(?:[\x0e\x0f]|${WRITTEN_ESCAPE}(?:u000[ef]|x0[ef]|01[67]))`;
 const TERMINAL_CODES = new RegExp(`(?:${STRING_SEQUENCE}|${CONTROL_SEQUENCE}|${CHARSET_SEQUENCE}|${SHORT_SEQUENCE}|${SHIFT})+`, "gi");
+/**
+ * What follows the escape of a string for the terminal that `STRING_SEQUENCE` does not take, with a quote or a backslash
+ * in it. After a raw escape it is in no string of JSON, which holds no raw control character.
+ */
+const RAW_STRING = String.raw`(?<=\x1b)\][^\x00-\x1f]*(?:\x07|\x1b\\)`;
+/**
+ * And as a string writes it, with `\"`, `\\` and any character by its code but a control's: never a bare quote, which
+ * ends the string, and not over the next such sequence. The group is bounded, as an unbounded one overflows on a long
+ * string, and so is the end's run of backslashes, which is tried again after each step back through the group.
+ */
+const WRITTEN_STRING = String.raw`\][^\x00-\x1f"\\]*(?:(?:\\{2}(?!\\{0,16}${ESCAPE_LETTERS}\])|\\(?:["/]|u(?!00[01])[0-9a-f]{4}))[^\x00-\x1f"\\]*){0,4096}(?:\\{1,16}(?:u0007|x07|007|a)|${STRING_END})`;
+/**
+ * `TERMINAL_CODES` and those, and an escape and one character behind a written `\e` too: a path can hold that, so no
+ * other reading leaves it out. The escape is matched once for all of them: once for each is slow on a run of backslashes.
+ */
+const WIDE_CODES = new RegExp(
+  `(?:${ANY_ESCAPE}(?:${RAW_STRING}|${WRITTEN_STRING}|${STRING_BODY}|${CONTROL_BODY}|${CHARSET_BODY}|${SHORT_BODY})|${SHIFT})+`,
+  "gi",
+);
+/**
+ * The code that moves the cursor forward, which stands where a space would. Its `C` is a capital, as `c` is another
+ * code; the escape before it is written in either case. Only its last backslash is matched, so a long run is read once.
+ */
+const CURSOR_FORWARD = /(?:\x1b|\\(?:[uU]001[bB]|[xX]1[bB]|033|[eE]))\[[0-9]{0,8}C/;
 /** A run of sequences that `COLOUR_OR_ERASE_CODES` takes all of. */
 const ONLY_COLOUR_OR_ERASE = new RegExp(`^(?:${COLOUR_CODE}|${ERASE_CODE})+$`, "i");
 
@@ -4112,15 +4175,30 @@ function withinTheirLines(view: string, spans: readonly Span[]): Span[] {
   return same;
 }
 
+/** A span without the spaces that end it: one that stands in for a code has only a part of the code's place. */
+function beforeSpaces(text: string, [from, to]: Span): Span {
+  let end = to;
+  while (end > from && text[end - 1] === " ") end -= 1;
+  return [from, end];
+}
+
 /**
  * What is told apart in `text` read with its codes left out entirely, as one can part a name: `pass`, a code, `word`.
  * `differs` says of each whether it makes this a view that no other reading has.
  */
-function spansWithout(text: string, pattern: RegExp, differs: (code: string, at: number) => boolean): Span[] {
+function spansWithout(
+  text: string,
+  pattern: RegExp,
+  differs: (code: string, at: number) => boolean,
+  standIn: (code: string) => string = () => "",
+): Span[] {
   let read = false;
+  let stood = false;
   const codeless = withoutCodes(text, pattern, (code, at) => {
     read ||= differs(code, at);
-    return "";
+    const put = standIn(code);
+    stood ||= put !== "";
+    return put;
   });
   if (!read) return [];
   const { view, codes } = codeless;
@@ -4129,7 +4207,7 @@ function spansWithout(text: string, pattern: RegExp, differs: (code: string, at:
   append(spans, curlCookieSpans(view));
   append(spans, cookieItemSpans(view));
   append(spans, withinTheirLines(view, plainSpans(view, codes.map(({ at }) => at))));
-  return placesWithCodes(codeless, spans);
+  return placesWithCodes(codeless, stood ? spans.map((span) => beforeSpaces(view, span)) : spans);
 }
 
 /**
@@ -4142,6 +4220,9 @@ function codelessSpans(text: string): Span[] {
   // Without an erase code or a code within a word, this view is the one that `colouredSpans` reads.
   const spans = spansWithout(text, COLOUR_OR_ERASE_CODES, (code, at) => /k/i.test(code) || isWithinWord(text, code, at));
   append(spans, spansWithout(text, TERMINAL_CODES, (code) => !ONLY_COLOUR_OR_ERASE.test(code)));
+  // Last, what only a wider pattern takes, and a space where the cursor moves forward.
+  const differs = (code: string): boolean => CURSOR_FORWARD.test(code) || code.replace(TERMINAL_CODES, "") !== "";
+  append(spans, spansWithout(text, WIDE_CODES, differs, (code) => (CURSOR_FORWARD.test(code) ? " " : "")));
   return spans;
 }
 
@@ -4380,7 +4461,9 @@ function endsInAssignedValue(line: string): boolean {
   const named = ASSIGNS_IN_WORD.exec(word);
   if (!named && !ASSIGNS_BEFORE_WORD.test(line.slice(Math.max(0, at - 96), at))) return false;
   const value = named ? word.slice(named.index + named[0].length) : word;
-  return value !== "" && !GOES_ON.test(value) && !opensBracket(value);
+  if (value === "" || GOES_ON.test(value)) return false;
+  // The `[` or `(` of a terminal code, as in `ESC(B`, opens nothing.
+  return !opensBracket(value) || !opensBracket(value.replace(TERMINAL_CODES, ""));
 }
 
 /** An assignment that starts a string: `"NAME=value"`. In a list, the string is then an argument. */
