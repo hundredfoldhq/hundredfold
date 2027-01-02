@@ -12,6 +12,7 @@ import { NoteMarks } from "./note-shelves"
 import { fileName, formatChanged, type NoteFilter, type ShelfNote } from "./shelf-list"
 import { useNoteChoice } from "./shelf-state"
 import { useShelves, type ShelfState } from "./use-shelves"
+import { KeptOutMenu, KeptOutRow } from "./take-on/kept-out-row"
 
 const TITLES: Record<NoteFilter, string> = { all: "Notes", mine: "My notes", shared: "Shared with me", agents: "Agents’ notes" }
 /** How many agents' notes the overview of everything shows: the ones changed last. */
@@ -148,8 +149,10 @@ export function NotesOverview({ onShowList }: { onShowList?: () => void }) {
           <PanelLeft size={18} aria-hidden />
         </Button>
       )}
+      <KeptOutMenu className="absolute right-2 top-2" />
       <div className="mx-auto w-full max-w-[1000px] px-5 pb-12 pt-12 @xl/overview:px-12">
         <h1 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">{TITLES[filter]}</h1>
+        <KeptOutRow className="mt-4" />
         <Shelves filter={filter} />
       </div>
     </div>

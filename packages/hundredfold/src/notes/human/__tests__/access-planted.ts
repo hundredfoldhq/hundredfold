@@ -280,7 +280,9 @@ export async function buildWorld(): Promise<World> {
   const document = new Y.Doc();
   writeNote(document, { title: `${WORDS.noteTitle} ${FIND}`, markdown: `${WORDS.noteBody} ${FIND}` }, { fileAddress: (source) => source });
   db.prepare("INSERT INTO human_note_docs (note_id, state) VALUES (?, ?)").run(note, Buffer.from(Y.encodeStateAsUpdate(document)));
-  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state) VALUES ('ver_1', ?, ?, ?)").run(note, new Date().toISOString(), Buffer.from(WORDS.noteBody));
+  // A version that can be drawn, so that the route that reads one has words to give.
+  const { compress } = await import("../helper-history.js");
+  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state) VALUES ('ver_1', ?, ?, ?)").run(note, new Date().toISOString(), Buffer.from(compress(Y.encodeStateAsUpdate(document))));
   // A file the note is stored with, whose words are in its bytes and in its name.
   const { storeNoteFile, recordNoteFiles } = await import("../files.js");
   const noteFile = storeNoteFile(db, home, {

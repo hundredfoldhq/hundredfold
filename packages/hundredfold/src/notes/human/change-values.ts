@@ -2,6 +2,7 @@
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Attributes, Copy, Run, Snap, Span, UnitId } from "./change-types.js"
+import { spend } from "./change-work.js"
 import type { IdRanges } from "./id-ranges.js"
 
 export type Sequence = Y.Text | Y.Array<unknown>
@@ -62,13 +63,34 @@ export const markOn = (attributes: Attributes, key: string): unknown =>
 /** `attributes` as Yjs is handed them: with no prototype, so that a mark's name only ever means the mark. */
 export const bare = (attributes: Attributes): Attributes => Object.assign(Object.create(null) as Attributes, attributes)
 
-/** `attributes` once `format` has had its say. */
-export function formatted(attributes: Attributes, format: Y.ContentFormat): Attributes {
-  // A computed key is the object's own whatever the mark is called; assigning `__proto__` would set the prototype.
-  // The value is copied, as a record holds it and the document must not be reached through a record.
-  const next = { ...attributes, [format.key]: copyOf(format.value) }
-  if (format.value === null) delete next[format.key]
-  return next
+/**
+ * The formatting in force where a sequence is gone through. A mark costs what it changes: all of it is written out only
+ * where something stands that has it, once for all that stands there, and is counted.
+ */
+export class InForce {
+  private readonly marks = new Map<string, unknown>()
+  private written: Attributes | undefined = {}
+
+  apply({ key, value }: Y.ContentFormat): void {
+    // The value is copied, as a record holds it and the document must not be reached through a record.
+    if (value === null) this.marks.delete(key)
+    else this.marks.set(key, copyOf(value))
+    this.written = undefined
+  }
+
+  /** What the mark `key` is, if it is on. */
+  of(key: string): unknown {
+    return this.marks.get(key)
+  }
+
+  get attributes(): Attributes {
+    if (!this.written) {
+      spend(this.marks.size >> 3)
+      // Each is the object's own whatever the mark is called; assigning `__proto__` would set the prototype.
+      this.written = Object.fromEntries(this.marks)
+    }
+    return this.written
+  }
 }
 
 /** A copy of a JSON value. Most are words or numbers, which there is no need to hand to `structuredClone`. */
@@ -76,12 +98,13 @@ const copyOf = (value: unknown): unknown =>
   value === null || typeof value !== "object" ? value : structuredClone(value)
 
 export function* units(type: Sequence, visible: Visible): Generator<Unit> {
-  let attributes: Attributes = {}
+  const force = new InForce()
   for (let item = type._start; item; item = item.right) {
     if (!visible(item)) continue
-    if (item.content instanceof Y.ContentFormat) attributes = formatted(attributes, item.content)
+    if (item.content instanceof Y.ContentFormat) force.apply(item.content)
     if (!item.countable) continue
     const content = item.content.getContent()
+    const { attributes } = force
     for (let i = 0; i < content.length; i++) {
       yield { client: item.id.client, clock: item.id.clock + i, value: content[i], attributes }
     }
@@ -100,12 +123,12 @@ export interface Stretch {
 }
 
 export function* stretches(type: Sequence, visible: Visible): Generator<Stretch> {
-  let attributes: Attributes = {}
+  const force = new InForce()
   for (let item = type._start; item; item = item.right) {
     if (!visible(item)) continue
-    if (item.content instanceof Y.ContentFormat) attributes = formatted(attributes, item.content)
+    if (item.content instanceof Y.ContentFormat) force.apply(item.content)
     if (!item.countable) continue
-    yield { client: item.id.client, clock: item.id.clock, value: stretchOf(item), attributes }
+    yield { client: item.id.client, clock: item.id.clock, value: stretchOf(item), attributes: force.attributes }
   }
 }
 
@@ -133,7 +156,10 @@ function addRun(runs: Run[], { client, clock, attributes }: Stretch, offset: num
     return
   }
   const run: Run = [client, clock + offset, items]
-  if (!unmarked(attributes)) run[3] = attributes
+  const marked = Object.keys(attributes).length
+  if (marked) run[3] = attributes
+  // Listing them costs with each run, however many runs share them.
+  spend(marked >> 3)
   runs.push(run)
 }
 
@@ -182,13 +208,36 @@ function entriesOf(map: Y.Map<unknown>, visible: Visible, skip?: string): [strin
   return out
 }
 
+/** No marks. One object, so that what is worked out for a formatting is worked out once for all that has none. */
+export const UNMARKED: Attributes = Object.freeze({})
+
+/**
+ * The marks on which `now` differs from `want`, with what `want` has of each: worked out once for all the characters that
+ * share both.
+ */
+export function differences(): (want: Attributes, now: Attributes) => Attributes {
+  const known = new WeakMap<Attributes, WeakMap<Attributes, Attributes>>()
+  return (want, now) => {
+    let against = known.get(want)
+    if (!against) known.set(want, (against = new WeakMap()))
+    let found = against.get(now)
+    if (!found) {
+      const keys = [...new Set([...Object.keys(want), ...Object.keys(now)])]
+      spend(keys.length)
+      const apart = keys.filter((key) => !isDeepStrictEqual(markOn(want, key), markOn(now, key)))
+      against.set(now, (found = Object.fromEntries(apart.map((key) => [key, markOn(want, key)]))))
+    }
+    return found
+  }
+}
+
 export function unitsIn(snap: Snap): { id: UnitId; value: string | Snap; attributes: Attributes }[] {
   if (snap.kind !== "text" && snap.kind !== "list") return []
   return snap.runs.flatMap(([client, clock, items, attributes]) =>
     Array.from({ length: items.length }, (_, i) => ({
       id: [client, clock + i] as UnitId,
       value: items[i],
-      attributes: attributes ?? {},
+      attributes: attributes ?? UNMARKED,
     })),
   )
 }
@@ -439,4 +488,106 @@ export function linkCopies(snap: Snap, made: unknown, link: (from: UnitId, to: U
   linkStretches(snap, made, ([client, clock], [toClient, toClock], length) => {
     for (let i = 0; i < length; i++) link([client, clock + i], [toClient, toClock + i])
   })
+}
+
+/** What is to be set on `length` characters from `at`. */
+export interface Setting {
+  at: number
+  length: number
+  marks: [string, unknown][]
+}
+
+/** The characters from `at` up to `end`, which are to have `key` as `value`. */
+interface MarkRun {
+  at: number
+  end: number
+  key: string
+  value: unknown
+}
+
+/**
+ * Each mark over as many neighbours as are to have the same of it, whatever else they are to have: cut where another
+ * mark begins or ends, it would be written once more there.
+ */
+function markRuns(found: Setting[]): MarkRun[] {
+  const runs: MarkRun[] = []
+  const latest = new Map<string, MarkRun>()
+  for (const { at, length, marks } of found.sort((a, b) => a.at - b.at)) {
+    for (const [key, value] of marks) {
+      const last = latest.get(key)
+      if (last?.end === at && (last.value === value || isDeepStrictEqual(last.value, value))) {
+        last.end += length
+        continue
+      }
+      const run = { at, end: at + length, key, value }
+      latest.set(key, run)
+      runs.push(run)
+    }
+  }
+  return runs
+}
+
+/** Marks that stand over the same characters are put on them together. In the order of where they begin. */
+function stretchesOf(runs: MarkRun[]): Formatting[] {
+  const same = new Map<string, { at: number; length: number; marks: [string, unknown][] }>()
+  for (const { at, end, key, value } of runs) {
+    const held = same.get(`${at}:${end}`)
+    if (held) held.marks.push([key, value])
+    else same.set(`${at}:${end}`, { at, length: end - at, marks: [[key, value]] })
+  }
+  return [...same.values()]
+    .sort((a, b) => a.at - b.at)
+    .map(({ at, length, marks }) => ({ at, length, attributes: Object.fromEntries(marks) }))
+}
+
+/** What `formatTexts` is to be given, one after another: in no set do two stretches overlap. */
+export function formattingPasses(found: Setting[]): Formatting[][] {
+  const passes: Formatting[][] = []
+  for (const stretch of stretchesOf(markRuns(found))) {
+    const free = passes.find((pass) => pass.at(-1)!.at + pass.at(-1)!.length <= stretch.at)
+    if (free) free.push(stretch)
+    else passes.push([stretch])
+  }
+  return passes
+}
+
+/** How many items a text holds, which is what formatting it goes along. */
+export function itemsIn(text: Y.Text): number {
+  let items = 0
+  for (let item = text._start; item; item = item.right) items++
+  return items
+}
+
+/**
+ * How many items `formatAs` will go past in going along a text again and again, which nothing else holds it to. Where
+ * there are more than this, it writes once, and leaves more behind.
+ */
+export const MOST_FORMATTING = { itemsPast: 5_000_000 }
+
+/** What of `text` is not as `want` has it, which holds its units in the order they stand. */
+function unlike(text: Y.Text, want: readonly { attributes: Attributes }[]): Setting[] {
+  const apart = differences()
+  const found: Setting[] = []
+  let last: Attributes | undefined
+  let at = 0
+  for (const unit of units(text, live)) {
+    const differs = apart(want[at].attributes, unit.attributes)
+    if (differs === last || isDeepStrictEqual(differs, last)) found[found.length - 1].length++
+    else found.push({ at, length: 1, marks: Object.entries(differs) })
+    last = differs
+    at++
+  }
+  return found
+}
+
+/** Formats each unit of `text` as `want` has it. */
+export function formatAs(text: Y.Text, want: readonly { attributes: Attributes }[]): void {
+  const found = unlike(text, want)
+  const passes = formattingPasses(found)
+  if (passes.length * itemsIn(text) <= MOST_FORMATTING.itemsPast) {
+    for (const pass of passes) formatTexts(text, pass)
+    return
+  }
+  const once = found.filter(({ marks }) => marks.length)
+  formatTexts(text, once.map(({ at, length, marks }) => ({ at, length, attributes: Object.fromEntries(marks) })))
 }

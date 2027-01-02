@@ -203,6 +203,15 @@ export interface GoneText {
   alone?: true
 }
 
+/**
+ * Second copies the gateway took out in one write: from each character that went to the one that stays, and when. An
+ * erasure of the one that stays, by somebody who may have seen both, is offered to its typist (`forward.ts`).
+ */
+export interface Twins {
+  at: number
+  pairs: Copy[]
+}
+
 export interface ChangeRecord {
   version: 1
   steps: Step[]
@@ -232,6 +241,8 @@ export interface ChangeRecord {
   same?: Copy[]
   /** The characters the gateway wrote for late words that came with the change, whoever's they are. */
   forwarded?: Span[]
+  /** What the gateway took a second copy of out, as part of the change. */
+  twins?: Twins[]
   /** Its copies were all said by the code that wrote, as an undo's are, not read off the text. */
   stated?: true
 }

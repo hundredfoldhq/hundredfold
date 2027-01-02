@@ -9,11 +9,12 @@ import type { Named } from "./helper-protocol.js"
 import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
-import { blocksOf, flavourOf, rootOf, type YBlock } from "./markdown/note.js"
+import { blocksOf, cardNotes, childrenOf, flavourOf, hasBlocksNotShown, idOf, pageNotes, rootOf, surfaceOf, type YBlock } from "./markdown/note.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
 import { APP_HEIGHT, ensureRoot } from "./markdown/build.js"
 import { readNote, type NoteRead } from "./markdown/read.js"
-import { tooDeep } from "./repair.js"
+import { canvasApps, elementsOf } from "./markdown/surface.js"
+import { findBreaks, repairTree, tooDeep } from "./repair.js"
 
 export type Read = (copy: Y.Doc, data: unknown) => unknown
 export type Write = (copy: Y.Doc, data: unknown) => Written<unknown>
@@ -72,6 +73,39 @@ function drawnNote(doc: Y.Doc, noteId: string): DrawnNote {
   // By line number, which an object keeps in order: what is in the text, and on the page.
   const blocks = Object.values(page).map((id) => blocksOf(doc).get(id)!)
   return { markdown, apps: blocks.filter((block) => flavourOf(block) === APP_BLOCK).map(appBox) }
+}
+
+/** A kept version as somebody looks at it: its title and text, and what of it the text does not show. */
+export interface DrawnVersion extends DrawnNote {
+  title: string
+  /** There is something on its canvas: any words are in the text, and the layout is nowhere in it. */
+  canvas: boolean
+  /** It holds a block of a kind the text cannot show as it is. */
+  omitted: boolean
+}
+
+const onCanvas = (doc: Y.Doc): boolean => {
+  const surface = surfaceOf(doc)
+  return cardNotes(doc).length > 0 || (elementsOf(doc)?.size ?? 0) > 0 || (!!surface && childrenOf(doc, surface).length > 0)
+}
+
+/**
+ * Whether a block straight on the canvas is one the canvas part of the text does not show whole: any but a frame, which
+ * is its title there, and an app it has a line for.
+ */
+function hasBesideCards(doc: Y.Doc): boolean {
+  const surface = surfaceOf(doc)
+  const apps = new Set(canvasApps(doc).map((app) => app.id))
+  return !!surface && childrenOf(doc, surface).some((block) => flavourOf(block) !== "affine:frame" && !apps.has(idOf(block)))
+}
+
+/** `doc` is the version's own, so that a tree broken as it was kept is mended in it. */
+export function drawnVersion(doc: Y.Doc, noteId: string): DrawnVersion {
+  if (findBreaks(doc).length) repairTree(doc)
+  const files = filesOf(noteId)
+  const drawn = drawnNote(doc, noteId)
+  const omitted = hasBesideCards(doc) || [...pageNotes(doc), ...cardNotes(doc)].some((note) => hasBlocksNotShown(doc, note, files))
+  return { ...drawn, title: titleIn(doc), canvas: onCanvas(doc), omitted }
 }
 
 /** What an agent's save asks for: new text made against what was read, or text to add, or a new title. */

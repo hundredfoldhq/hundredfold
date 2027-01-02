@@ -272,7 +272,7 @@ function chatOf(db: DatabaseType, sessionId: string): Chat | undefined {
 }
 
 /** Undefined while nobody but this person is behind these people, or nobody at all. */
-function writersBlock(db: DatabaseType, people: readonly string[], person: string): ClosedBy | undefined {
+export function writersBlock(db: DatabaseType, people: readonly string[], person: string): ClosedBy | undefined {
   const others = people.filter((one) => !onlyPersonBehind(db, [one], person));
   if (others.length === 0) return undefined;
   return others.every((one) => one === BEHIND_UNRECORDED || one === BEHIND_UNKNOWN) ? "not_recorded" : "somebody_else";
@@ -508,6 +508,10 @@ function identities(db: DatabaseType): Identity[] {
   const stoodFor = operatorMode(db).closed || accounts.some((one) => one.slots.includes(OPERATOR_ASSIGNEE));
   return stoodFor ? accounts : [...accounts, { userId: undefined, slots: [OPERATOR_ASSIGNEE] }];
 }
+
+/** Whether more than one account stands for the operator, so that what was done as the operator is no one of theirs. */
+export const operatorShared = (db: DatabaseType): boolean =>
+  identities(db).filter(({ userId, slots }) => userId !== undefined && slots.includes(OPERATOR_ASSIGNEE)).length > 1;
 
 export interface AudienceName { name: string; you?: true }
 export interface AudiencePerson extends AudienceName { role: "edit" | "read" }
