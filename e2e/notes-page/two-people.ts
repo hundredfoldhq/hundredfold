@@ -1,0 +1,55 @@
+// A real gateway with more than one person at it, for the specs that need it: it asks who is there, one browser is paired
+// as its person's own, and others come by an invitation. Every word is made up.
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { expect, type Browser, type Page } from '@playwright/test'
+import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
+
+const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
+const home = () => process.env.HUNDREDFOLD_VERIFY_HOME!
+const config = () => path.join(home(), 'config.yaml')
+const as = () => ({ ...process.env, HOME: path.dirname(home()), HUNDREDFOLD_HOME: home(), HUNDREDFOLD_REPO: path.resolve('.') })
+
+/** The sandbox's gateway again, asking for sign-in or not. */
+export function restart(signIn: boolean): void {
+  fs.writeFileSync(config(), fs.readFileSync(config(), 'utf8').replace(/authRequired: (true|false)/, `authRequired: ${signIn}`))
+  for (const command of ['stop', 'start']) {
+    execFileSync(path.resolve('scripts/hundredfold-sandbox.sh'), [command, 'notes-page-verification'], { env: as(), stdio: 'pipe' })
+  }
+}
+
+async function browserFor(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
+  await context.addInitScript((theme) => {
+    localStorage.setItem('hundredfold-onboarded', 'true')
+    localStorage.setItem('hundredfold-theme', theme)
+  }, THEME)
+  return context.newPage()
+}
+
+/** The person whose gateway it is, paired as their own browser is. */
+export async function owner(browser: Browser): Promise<Page> {
+  const page = await browserFor(browser)
+  const said = execFileSync(process.execPath, [path.resolve('packages/hundredfold/dist/bin/hundredfold.js'), 'pair'], { env: as(), encoding: 'utf8' })
+  const code = /Code:\s*(\S+)/.exec(said)![1]!
+  expect((await page.request.post('/api/auth/pair', { data: { code } })).status()).toBe(200)
+  return page
+}
+
+/**
+ * Somebody with an account of their own, an instance owner who came by an invitation. Made once in a run and signed in
+ * after that: no second owner can be invited while the operator's account is not confirmed.
+ */
+export async function invited(browser: Browser, asOwner: Page, displayName: string): Promise<Page> {
+  const page = await browserFor(browser)
+  const email = `${displayName.split(' ')[0]!.toLowerCase()}@example.test`
+  const password = 'a long made up passphrase'
+  if ((await page.request.post('/api/auth/login', { data: { email, password } })).ok()) return page
+  const sent = await asOwner.request.post('/api/people/invites', { data: { email, instanceRole: 'owner' }, headers: { authorization: `Bearer ${gatewayToken()}` } })
+  expect(sent.ok(), await sent.text()).toBe(true)
+  const { link } = (await sent.json()) as { link: string }
+  const accepted = await page.request.post('/api/auth/invites/accept', { data: { token: link.split('#')[1], displayName, password } })
+  expect(accepted.status(), await accepted.text()).toBe(200)
+  return page
+}

@@ -1,21 +1,15 @@
 // One note's page with two people and an agent on it, on a real gateway that asks who is there: the person who paired
 // their browser, somebody they invite as an owner of the instance, and an agent writing through its own tools. Then how
 // long an agent's save takes to show in both browsers (SC-002), which is asked for by name. Every word is made up.
-import { execFileSync } from 'node:child_process'
-import fs from 'node:fs'
 import os from 'node:os'
-import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
 import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
+import { invited, owner, restart } from './two-people'
 
+const SECOND = 'Ivy Marsh'
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
-const home = () => process.env.HUNDREDFOLD_VERIFY_HOME!
-const config = () => path.join(home(), 'config.yaml')
-const as = () => ({ ...process.env, HOME: path.dirname(home()), HUNDREDFOLD_HOME: home(), HUNDREDFOLD_REPO: path.resolve('.') })
-
 const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
 const words = (page: Page) => tabOf(page).locator('affine-page-root')
 const notice = (page: Page) => tabOf(page).locator('[data-note-agent-notice]')
@@ -26,49 +20,8 @@ async function ready(page: Page) {
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
 }
 
-/** The sandbox's gateway again, asking for sign-in or not. */
-function restart(signIn: boolean): void {
-  fs.writeFileSync(config(), fs.readFileSync(config(), 'utf8').replace(/authRequired: (true|false)/, `authRequired: ${signIn}`))
-  for (const command of ['stop', 'start']) {
-    execFileSync(path.resolve('scripts/hundredfold-sandbox.sh'), [command, 'notes-page-verification'], { env: as(), stdio: 'pipe' })
-  }
-}
-
 test.beforeAll(() => restart(true))
 test.afterAll(() => restart(false))
-
-async function browserFor(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
-  await context.addInitScript((theme) => {
-    localStorage.setItem('hundredfold-onboarded', 'true')
-    localStorage.setItem('hundredfold-theme', theme)
-  }, THEME)
-  return context.newPage()
-}
-
-/** The person whose gateway it is, paired as their own browser is. */
-async function owner(browser: Browser): Promise<Page> {
-  const page = await browserFor(browser)
-  const said = execFileSync(process.execPath, [path.resolve('packages/hundredfold/dist/bin/hundredfold.js'), 'pair'], { env: as(), encoding: 'utf8' })
-  const code = /Code:\s*(\S+)/.exec(said)![1]!
-  expect((await page.request.post('/api/auth/pair', { data: { code } })).status()).toBe(200)
-  return page
-}
-
-const SECOND = { displayName: 'Ivy Marsh', email: 'ivy@example.test', password: 'a long made up passphrase' }
-
-/** Somebody with an account of their own, who came by an invitation. Made once in a run, and signed in after that. */
-async function invited(browser: Browser, asOwner: Page): Promise<Page> {
-  const page = await browserFor(browser)
-  const { displayName, email, password } = SECOND
-  if ((await page.request.post('/api/auth/login', { data: { email, password } })).ok()) return page
-  const sent = await asOwner.request.post('/api/people/invites', { data: { email, instanceRole: 'owner' }, headers: { authorization: `Bearer ${gatewayToken()}` } })
-  expect(sent.ok(), await sent.text()).toBe(true)
-  const { link } = (await sent.json()) as { link: string }
-  const accepted = await page.request.post('/api/auth/invites/accept', { data: { token: link.split('#')[1], displayName, password } })
-  expect(accepted.status(), await accepted.text()).toBe(200)
-  return page
-}
 
 interface Together {
   first: Page
@@ -107,7 +60,7 @@ async function together(browser: Browser, title: string, typed: string[]): Promi
   await first.goto('/', { waitUntil: 'networkidle' })
   const listed = (await (await first.request.get('/api/sessions')).json()) as { sessions?: Array<{ id: string }> } | Array<{ id: string }>
   const chat = (Array.isArray(listed) ? listed : listed.sessions!)[0]!.id
-  const second = await invited(browser, first)
+  const second = await invited(browser, first, SECOND)
   second.on('pageerror', (error) => errors.push(error.message))
   await second.goto('/', { waitUntil: 'networkidle' })
   const note = await fresh(first, second, title, typed)
@@ -144,7 +97,7 @@ test('two people type in one note while an agent writes to it, and each takes ba
   test.setTimeout(240_000)
   const both = await together(browser, 'Village fair', ['Stalls along the green.', 'Tea by the hall.'])
   const { first, second } = both
-  await expect(tabOf(first).getByRole('list', { name: 'Also here' }).getByRole('button', { name: SECOND.displayName })).toBeVisible()
+  await expect(tabOf(first).getByRole('list', { name: 'Also here' }).getByRole('button', { name: SECOND })).toBeVisible()
   await expect(tabOf(second).getByRole('list', { name: 'Also here' }).getByRole('button')).not.toHaveCount(0)
 
   await endOf(first, 'Stalls along the green.')
