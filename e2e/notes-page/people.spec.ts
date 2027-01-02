@@ -1,62 +1,18 @@
 // One canvas with two people and an agent on it, on a real gateway that asks who is there: the person who paired their
 // browser, somebody they invite as an owner of the instance, and an agent writing through its own tools. A board member
 // has no screen for notes yet. Every word is made up.
-import { execFileSync } from 'node:child_process'
-import fs from 'node:fs'
-import path from 'node:path'
-import { expect, test, type Browser, type Page } from '@playwright/test'
-import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
+import { expect, test, type Page } from '@playwright/test'
 import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
+import { invited, owner, restart } from './two-people'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
-const home = () => process.env.HUNDREDFOLD_VERIFY_HOME!
-const config = () => path.join(home(), 'config.yaml')
-const as = () => ({ ...process.env, HOME: path.dirname(home()), HUNDREDFOLD_HOME: home(), HUNDREDFOLD_REPO: path.resolve('.') })
-
 const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
 const bar = (page: Page) => tabOf(page).getByRole('toolbar', { name: 'Canvas tools' })
 
-/** The sandbox's gateway again, asking for sign-in or not. */
-function restart(signIn: boolean): void {
-  fs.writeFileSync(config(), fs.readFileSync(config(), 'utf8').replace(/authRequired: (true|false)/, `authRequired: ${signIn}`))
-  for (const command of ['stop', 'start']) {
-    execFileSync(path.resolve('scripts/hundredfold-sandbox.sh'), [command, 'notes-page-verification'], { env: as(), stdio: 'pipe' })
-  }
-}
-
 test.beforeAll(() => restart(true))
 test.afterAll(() => restart(false))
-
-async function browserFor(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
-  await context.addInitScript((theme) => {
-    localStorage.setItem('hundredfold-onboarded', 'true')
-    localStorage.setItem('hundredfold-theme', theme)
-  }, THEME)
-  return context.newPage()
-}
-
-/** The person whose gateway it is, paired as their own browser is. */
-async function owner(browser: Browser): Promise<Page> {
-  const page = await browserFor(browser)
-  const said = execFileSync(process.execPath, [path.resolve('packages/hundredfold/dist/bin/hundredfold.js'), 'pair'], { env: as(), encoding: 'utf8' })
-  const code = /Code:\s*(\S+)/.exec(said)![1]!
-  expect((await page.request.post('/api/auth/pair', { data: { code } })).status()).toBe(200)
-  return page
-}
-
-/** Somebody with an account of their own, who came by an invitation. */
-async function invited(browser: Browser, asOwner: Page, name: string): Promise<Page> {
-  const email = `${name.split(' ')[0]!.toLowerCase()}@example.test`
-  const sent = await asOwner.request.post('/api/people/invites', { data: { email, instanceRole: 'owner' }, headers: { authorization: `Bearer ${gatewayToken()}` } })
-  const { link } = (await sent.json()) as { link: string }
-  const page = await browserFor(browser)
-  const accepted = await page.request.post('/api/auth/invites/accept', { data: { token: link.split('#')[1], displayName: name, password: 'a long made up passphrase' } })
-  expect(accepted.status(), await accepted.text()).toBe(200)
-  return page
-}
 
 async function canvas(page: Page): Promise<void> {
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })

@@ -208,7 +208,7 @@ Nothing shows a note until this stage is reviewed.
       operator (FR-031). Tests: the prompt changes between showing it and the click; another owner clicks before the
       operator is confirmed; `cron/jobs.json` is changed on disk afterwards; an agent tries it. And
       from end to end: a job that was taken on runs, works on the Todo made for that run, and reads the note.
-- [ ] T036 Playwright: two browsers and an agent on one note; SC-002 measured.
+- [x] T036 Playwright: two browsers and an agent on one note; SC-002 measured.
 
 ## Stage 5: the canvas (US4; FR-010)
 
