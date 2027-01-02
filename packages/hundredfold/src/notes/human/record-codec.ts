@@ -8,6 +8,21 @@ import { deflateRawSync, inflateRawSync } from "node:zlib"
 import type { ChangeRecord, Snap, Span, Step, ValueChange } from "./change-types.js"
 import type { Kept } from "./helper-protocol.js"
 
+/** What a change did, as bits: something put in, set or moved, and something taken away. */
+export const PUT_IN = 1
+export const TAKEN_OUT = 2
+
+const putsIn = ({ puts, added, moves, marks, elements, values }: Step): boolean =>
+  puts.length + added.length + moves.length + marks.length + elements.length > 0 || values.some(({ after }) => after !== undefined)
+
+/** A value set to nothing is how a shape, a table's row and the like are taken away. */
+const takesOut = ({ cuts, removed, values }: Step): boolean =>
+  cuts.length + removed.length > 0 || values.some(({ before, after }) => before !== undefined && after === undefined)
+
+/** Worked out where the record is made, and kept beside it, so that listing a history unpacks none. */
+export const effectOf = ({ steps }: ChangeRecord): number =>
+  (steps.some(putsIn) ? PUT_IN : 0) | (steps.some(takesOut) ? TAKEN_OUT : 0)
+
 /** Goes up when a record changes shape in a way an earlier gateway cannot read. The first byte of everything packed. */
 export const FORMAT = 1
 
@@ -38,7 +53,8 @@ export function unpack<T = ChangeRecord>(data: Uint8Array): T | undefined {
 
 /** What stands where a record could not be made. No packed record, of any shape, starts with 0. */
 export const UNRECORDED: Kept = {
-  record: Uint8Array.of(0), trace: Uint8Array.of(0), size: 0, blocks: [], shown: true,
+  // What was done is not known, so it is not said to have only taken out.
+  record: Uint8Array.of(0), trace: Uint8Array.of(0), size: 0, blocks: [], shown: true, effect: PUT_IN,
 }
 
 export const isUnrecorded = ({ record }: Pick<Kept, "record">): boolean => record[0] === 0
@@ -101,6 +117,7 @@ export function traceOf({ steps, copies, replaced, gone, carried, moved, same, f
     ...(stated && { stated }),
   }
 }
+
 
 /** The blocks a record says something of. */
 export function blocksIn({ steps, before }: ChangeRecord): string[] {

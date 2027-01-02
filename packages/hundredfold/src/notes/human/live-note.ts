@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util"
 import { logger } from "../../shared/logger.js"
 import { HEAP_HIGH, HelperDied, type Ended, type HelperHost } from "./helper-host.js"
 import type { AppliedUpdate, Kept, Results, Seen, ToHelper } from "./helper-protocol.js"
-import type { NamedRead, NamedWrite } from "./helper-works.js"
+import type { DrawnVersion, NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
 import { fileKey } from "./file-sources.js"
 import { filesNow } from "./files.js"
@@ -40,6 +40,9 @@ const MEASURE_AFTER_MS = 30_000
 const MEASURE_FROM_BYTES = 1024 * 1024
 /** How often what another helper took away with it is sent again. */
 const ATTEMPTS = 5
+/** Versions that ended the helper as they were drawn, until the gateway is started again. */
+const UNDRAWABLE = new Set<string>()
+type NotDrawn = { problem: "unreadable" | "busy" | "spent" }
 /** How many repairs may end the helper before the tree is left broken. */
 const REPAIRS = 2
 /** After a repair that failed otherwise. Each try loads the note again, which a large note has not the time for often. */
@@ -66,7 +69,7 @@ export class Refused extends Error {
 }
 
 type Message<K> = Omit<Extract<ToHelper, { kind: K }>, "note">
-type Sent = Exclude<ToHelper["kind"], "load" | "drop" | "clean">
+type Sent = Exclude<ToHelper["kind"], "load" | "drop" | "clean" | "draw">
 /** A message, or what makes it once the note is loaded. */
 type Sending<K> = Message<K> | (() => Message<K>)
 
@@ -311,6 +314,48 @@ export class Note {
       // Held against who asked, however it ended: a closed note can be asked this again and again.
       if (error.culprit && !(error.how === "memory" && error.heapWasHigh)) this.blameClosed(person)
       return undefined
+    }
+  }
+
+  /**
+   * A kept version as text, drawn in the note's turn, so that each is asked for once the time of the one before it is
+   * counted. It is not loaded as the note is: nothing of the note changes, and a version that cannot be drawn closes
+   * nothing. One that the helper ended itself at is not given to it again.
+   */
+  protected drawn(
+    version: { id: string; state: Uint8Array; parts?: number[] }, person: string,
+  ): Promise<DrawnVersion | NotDrawn> {
+    return this.run(async (): Promise<DrawnVersion | NotDrawn> => {
+      for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+        if (this.shared.guard.isTurnedAway(person, this.id, true)) return { problem: "spent" }
+        if (UNDRAWABLE.has(version.id)) return { problem: "unreadable" }
+        // Nothing came of it where the helper ended at another's doing: the new one starts empty, and is asked again.
+        const drawing = await this.draw(version, person)
+        if (drawing) return drawing
+      }
+      return { problem: "busy" }
+    })
+  }
+
+  private async draw(
+    { id, ...stored }: { id: string; state: Uint8Array; parts?: number[] }, person: string,
+  ): Promise<DrawnVersion | NotDrawn | undefined> {
+    const { host } = this.shared
+    try {
+      const answer = await host.ask<"draw">({ kind: "draw", note: this.id, ...stored }, host.current())
+      this.spent(person, answer)
+      return "failed" in answer || "unreadable" in answer.result ? { problem: "unreadable" } : answer.result
+    } catch (error) {
+      if (!(error instanceof HelperDied)) throw error
+      if (!error.culprit || (error.how === "memory" && error.heapWasHigh)) return undefined
+      // Held against who asked as time, and never in the note's tally of deaths: somebody who may only read, looking at an
+      // old version, must not be able to close the note.
+      logger.warn(`The notes helper ended as it drew a version of note ${this.id}: ${error.how}`)
+      this.spent(person, { ms: GUARD.restartMs, heap: 0 })
+      // A kill, or the gateway's patience running out, can come of a busy machine, and says nothing of the version.
+      if (!ITS_OWN.has(error.how)) return { problem: "busy" }
+      UNDRAWABLE.add(id)
+      return { problem: "unreadable" }
     }
   }
 
