@@ -7,9 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Connector, CronJob, Engine, EngineResult, EngineRunOpts, HundredfoldConfig, IncomingMessage, Session } from "../../shared/types.js";
 
 /**
- * A web message waiting behind a turn when the gateway restarts, in a chat that did not start on the web: a scheduled
- * job's run, or a connector's. Runs through the real runner, connector route, message route, shutdown sweep and boot
- * sweeps. Only the engine, the connector and the loopback HTTP call are stand-ins.
+ * What the next gateway runs of the turns the last one had queued: a web message waiting behind a turn in a scheduled
+ * job's or a connector's chat, and what a reset discarded in any chat. Runs through the real runner, connector route,
+ * message route, shutdown sweep and boot sweeps. Only the engine, the connector and the loopback HTTP call are
+ * stand-ins.
  */
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-restart-queued-web-"));
@@ -40,7 +41,7 @@ const registry = await import("../../sessions/registry.js");
 const { SessionManager } = await import("../../sessions/manager.js");
 const restart = await import("../../sessions/restart-resume.js");
 const { recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
-const { recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
+const { notifyParentSessionAndWait, recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
 const { runCronJob } = await import("../../cron/runner.js");
 const { createWorkItem } = await import("../../work-items/store.js");
 const { handleApiRequest } = await import("../api.js");
@@ -294,5 +295,80 @@ describe("a calendar run the gateway was killed in", () => {
     await settle();
     expect(prompts.filter((prompt) => prompt.endsWith("Plan the week."))).toHaveLength(1);
     expect(prompts.filter((prompt) => prompt.endsWith("Why so early?"))).toHaveLength(1);
+  });
+});
+
+/** A chat started on the web or by an app, its first turn still running. */
+async function startOwnChat(provenance?: { source: string; sourceRef: string }): Promise<Session> {
+  const spawned = await spawnSession(context, { prompt: "Check the build.", ...(provenance ? { provenance } : {}) });
+  if (!spawned.ok) throw new Error(spawned.error);
+  await vi.waitFor(() => expect(prompts).toHaveLength(1));
+  return spawned.session;
+}
+
+const ownChats = {
+  web: () => startOwnChat(),
+  app: () => startOwnChat({ source: "app", sourceRef: "app:sample" }),
+};
+
+async function reset(session: Session): Promise<void> {
+  const res = await request(`http://gateway.invalid/api/sessions/${session.id}/reset`, { method: "POST", headers: { authorization: "Bearer test-token" }, body: "" });
+  expect(res.status).toBe(200);
+}
+
+/** A child's report to the chat, accepted and parked behind its running turn. */
+async function reportFromChild(parent: Session): Promise<void> {
+  const child = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:child", parentSessionId: parent.id, prompt: "Look." });
+  registry.beginSessionAttempt(child.id);
+  await notifyParentSessionAndWait(registry.updateSession(child.id, { status: "idle" })!, { result: "The child is done." }, { alwaysNotify: true });
+  // The running turn, the message waiting behind it, and this.
+  await vi.waitFor(() => expect(openRows()).toHaveLength(3));
+}
+
+const transcript = (session: Session) => registry.getMessages(session.id).map((message) => message.content);
+const runsOf = (text: string) => prompts.filter((prompt) => prompt.endsWith(text)).length;
+
+describe.each(Object.keys(ownChats) as Array<keyof typeof ownChats>)("a %s chat that was reset", (kind) => {
+  it("runs neither the turn it cut off nor what waited, when the gateway is killed before that turn returns", async () => {
+    const session = await ownChats[kind]();
+    expect(session.source).toBe(kind);
+    await writeFromWeb(session, "Deploy it.");
+    await reportFromChild(session);
+    await reset(session);
+
+    await restartGateway("kill");
+    await vi.waitFor(() => expect(openRows()).toEqual([]));
+    await settle();
+    expect(prompts).toHaveLength(1);
+    expect(transcript(session)).toEqual(expect.arrayContaining(["Check the build.", "Deploy it.", expect.stringContaining("The child is done.")]));
+  });
+
+  it("answers once what is written after the reset, and nothing from before it", async () => {
+    const session = await ownChats[kind]();
+    await writeFromWeb(session, "Deploy it.");
+    await reset(session);
+    await writeFromWeb(session, "And the tests?");
+
+    await restartGateway("kill");
+    await answered(session);
+    await settle();
+    expect(runsOf("Check the build.")).toBe(1);
+    expect(runsOf("Deploy it.")).toBe(0);
+    expect(runsOf("And the tests?")).toBe(1);
+    expect(transcript(session)).toContain("answer to And the tests?");
+  });
+
+  it("does not run what waited when the next message is written before the cut-off turn returns", async () => {
+    const session = await ownChats[kind]();
+    await writeFromWeb(session, "Deploy it.");
+    await reset(session);
+    await writeFromWeb(session, "And the tests?");
+    hang = false;
+    for (const end of running.splice(0)) end();
+
+    await answered(session);
+    await settle();
+    expect(runsOf("Deploy it.")).toBe(0);
+    expect(runsOf("And the tests?")).toBe(1);
   });
 });
