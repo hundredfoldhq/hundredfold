@@ -6,7 +6,7 @@ let composer: HTMLTextAreaElement
 let frame: HTMLIFrameElement
 let person: ReturnType<typeof watchPerson>
 let grabbing: ReturnType<typeof vi.fn<() => void>>
-let refocus: ReturnType<typeof vi.fn<() => void>>
+let refocus: ReturnType<typeof vi.fn<(since?: number) => void>>
 let ask: ReturnType<typeof vi.fn<() => void>>
 let inside: ReturnType<typeof vi.fn<(maybe: boolean) => void>>
 
@@ -16,7 +16,7 @@ beforeEach(() => {
   composer = document.body.appendChild(document.createElement('textarea'))
   frame = document.body.appendChild(document.createElement('iframe'))
   grabbing = vi.fn<() => void>()
-  refocus = vi.fn<() => void>()
+  refocus = vi.fn<(since?: number) => void>()
   ask = vi.fn<() => void>()
   inside = vi.fn<(maybe: boolean) => void>()
   person = watchPerson(frame, { grabbing, refocus, ask, inside })
@@ -302,6 +302,27 @@ describe('the keyboard going from one app to another', () => {
     }
     expect(refocus).toHaveBeenCalledTimes(3)
     expect(grabbing).not.toHaveBeenCalled()
+  })
+
+  it('comes with when it was taken to be given again, and only if it was', () => {
+    goes()
+    expect(refocus).toHaveBeenLastCalledWith(undefined)
+    second.left()
+    person.came()
+    const before = Date.now()
+    goes('left', false)
+    expect(refocus).toHaveBeenCalledTimes(2)
+    expect(refocus.mock.lastCall![0]).toBeGreaterThanOrEqual(before)
+  })
+
+  it('is given back by way of this window', () => {
+    const [ours, theirs] = [vi.spyOn(window, 'focus').mockImplementation(() => {}), vi.spyOn(frame, 'blur')]
+    goes('left', false)
+    expect(document.activeElement).toBe(frame)
+    const order = [ours, theirs, refocus].map((each) => each.mock.invocationCallOrder[0])
+    expect(order).toEqual([...order].sort((a, b) => a! - b!))
+    expect(ours).toHaveBeenCalledTimes(1)
+    ours.mockRestore()
   })
 
   it('stays with the other after a press in it, or Tab', () => {

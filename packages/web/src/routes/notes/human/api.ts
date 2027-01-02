@@ -78,14 +78,22 @@ export interface NoteChange {
   /** A name. */
   by: string
   agent: boolean
+  /** The reader made it. */
+  you?: true
+  /** The agent's chat, told only to somebody who may open it. */
+  sessionId?: string
   startedAt: string
   endedAt: string | null
   kind: "edit" | "undo" | "restore" | "made"
   /** The ids of the blocks it altered, whether or not they are still there. */
   blocks: string[]
+  /** Those of `blocks` that are no line of the note's. Absent for a change recorded before that was told. */
+  things?: string[]
   undoneBy: string | null
   undoable: boolean
   version: string | null
+  /** An edit that only took words or lines out. */
+  removedOnly?: true
 }
 
 export interface Undone {
@@ -110,6 +118,14 @@ export async function undoChange(id: string, change: string): Promise<Undone | N
   throw new ApiError(res.status, body.error ?? `API error: ${res.status}`)
 }
 export const noteVersions = (id: string) => get<{ versions: Array<{ id: string; at: string }> }>(`${route(id)}/versions`, { cache: "no-store" })
+/** A version as it was, read only (contracts/gateway.md, "History"). With no `markdown`, `problem` says why. */
+export type NoteVersion = { id: string; at: string } & (
+  /** `canvas`: its layout is not in the text. `omitted`: it holds a block the text cannot show. `apps`: as a note's. */
+  | { title: string; markdown: string; canvas: boolean; omitted: boolean; apps?: OpenedNote["apps"] }
+  | { markdown: null; problem: "unreadable" | "busy" | "spent" }
+)
+
+export const noteVersion = (id: string, version: string) => get<NoteVersion>(`${route(id)}/versions/${encodeURIComponent(version)}`, { cache: "no-store" })
 export const restoreVersion = (id: string, version: string) => post<Undone>(`${route(id)}/versions/${encodeURIComponent(version)}/restore`)
 export const stopAgent = (id: string, agent: string) => put<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`, {})
 export const letAgentBack = (id: string, agent: string) => del<unknown>(`${route(id)}/stops/${encodeURIComponent(agent)}`)
