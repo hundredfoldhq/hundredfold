@@ -113,7 +113,7 @@ import { readGatewayInfo } from "./gateway-info.js";
 import { isHomeGatewayRunning } from "./home-gateway.js";
 import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
-import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
+import { discardSessionTurns, interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
 export { interruptSessionTurn };
 export {
   foldPartialText,
@@ -612,8 +612,7 @@ function preserveLinkedAttempt(
   session: Session,
   reason: string,
 ): Session {
-  killSessionEngines(context, session, reason);
-  context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
+  discardSessionTurns(context, session, reason);
   const unresolved = !session.attemptOutcome || session.status === "running" || session.status === "waiting";
   const preserved = unresolved
     ? (updateSession(session.id, {

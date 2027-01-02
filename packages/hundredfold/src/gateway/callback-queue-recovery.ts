@@ -6,15 +6,14 @@ import { maybeRevertEngineOverride } from "../sessions/manager.js";
 import {
   type QueueItem, coalescePendingParentCompletionQueueItems, listAllPendingQueueItems, getSession,
   cancelQueueItem, listReleasableParentCompletionQueuesForSource,
-  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession, listPendingQueueItemIdsForSession,
-  markRunningQueueItemsCompletedForSession,
+  getSessionDeliveryByQueueItemId, shouldHoldParentCompletionQueueDispatch, updateSession,
 } from "../sessions/registry.js";
 import { runtimeSessionSource } from "../sessions/context.js";
 import { SESSION_RESET_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
-import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
+import { closeQueueRows, withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
 import { restartedTurn, type LoginStop } from "../sessions/login-stops.js";
@@ -122,8 +121,7 @@ function tooLateToRun(item: QueueItem, session: Session, isCallback: boolean, re
  *  before the ended run returned, and not the next message, which lets the lane run again. An accepted callback's row
  *  is closed like any other. The messages stay in the transcript. */
 export function closeQueueRowsOnReset(session: Session): void {
-  for (const itemId of listPendingQueueItemIdsForSession(session.id)) cancelQueueItem(itemId);
-  markRunningQueueItemsCompletedForSession(session.id);
+  closeQueueRows(session.id);
 }
 
 /** Every queue row is a turn the gateway accepted to run itself, whatever the chat's source: a scheduled job's and a

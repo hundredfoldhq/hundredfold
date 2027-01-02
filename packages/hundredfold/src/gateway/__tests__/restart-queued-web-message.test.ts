@@ -8,9 +8,9 @@ import type { Connector, CronJob, Engine, EngineResult, EngineRunOpts, Hundredfo
 
 /**
  * What the next gateway runs of the turns the last one had queued: a web message waiting behind a turn in a scheduled
- * job's or a connector's chat, and what a reset discarded in any chat. Runs through the real runner, connector route,
- * message route, shutdown sweep and boot sweeps. Only the engine, the connector and the loopback HTTP call are
- * stand-ins.
+ * job's or a connector's chat, and what a reset, a refused delete or a time-out discarded. Runs through the real
+ * runner, connector route, message route, shutdown sweep and boot sweeps. Only the engine, the connector and the
+ * loopback HTTP call are stand-ins.
  */
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-restart-queued-web-"));
@@ -44,7 +44,7 @@ const { recordCutOffCronFires } = await import("../../sessions/cron-fire.js");
 const { notifyParentSessionAndWait, recoverSessionDeliveryStateOnStartup } = await import("../../sessions/callbacks.js");
 const { runCronJob } = await import("../../cron/runner.js");
 const { createWorkItem } = await import("../../work-items/store.js");
-const { handleApiRequest } = await import("../api.js");
+const { handleApiRequest, interruptSessionTurn } = await import("../api.js");
 const { spawnSession } = await import("../spawn-session.js");
 const { spawnInput } = await import("../../calendar/runs/session.js");
 const { resumePendingWebQueueItems } = await import("../callback-queue-recovery.js");
@@ -370,5 +370,86 @@ describe.each(Object.keys(ownChats) as Array<keyof typeof ownChats>)("a %s chat 
     await settle();
     expect(runsOf("Deploy it.")).toBe(0);
     expect(runsOf("And the tests?")).toBe(1);
+  });
+});
+
+const deletes = {
+  "a delete": (id: string) => ({ method: "DELETE", url: `/api/sessions/${id}`, body: "", status: 409 }),
+  "a bulk delete": (id: string) => ({ method: "POST", url: "/api/sessions/bulk-delete", body: JSON.stringify({ ids: [id] }), status: 200 }),
+};
+
+/** A Todo keeps its chat: the delete is refused, and the turn cut off all the same. */
+async function refuseDelete(session: Session, how: keyof typeof deletes): Promise<void> {
+  db.initDb().prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(createWorkItem({ title: "Build" }).id, session.id);
+  const { method, url, body, status } = deletes[how](session.id);
+  const res = await request(`http://gateway.invalid${url}`, { method, headers: { "content-type": "application/json", authorization: "Bearer test-token" }, body });
+  expect(res.status).toBe(status);
+  expect(registry.getSession(session.id)).toBeDefined();
+}
+
+/** A web message running in a connector's chat, its row `running` as a web or app chat's first turn is. */
+async function startWebTurnInConnectorChat(): Promise<Session> {
+  const session = await chats.connector();
+  for (const end of running.splice(0)) end();
+  await writeFromWeb(session, "Check again.");
+  await vi.waitFor(() => expect(running).toHaveLength(1));
+  return session;
+}
+
+const linkable = { ...ownChats, connector: startWebTurnInConnectorChat };
+const refusals = Object.keys(linkable).flatMap((kind) => Object.keys(deletes).map((how) => [kind, how] as [keyof typeof linkable, keyof typeof deletes]));
+
+describe.each(refusals)("a %s chat linked to a Todo, after %s was refused", (kind, how) => {
+  it("runs neither the turn it cut off nor what waited, when the gateway is killed before that turn returns", async () => {
+    const session = await linkable[kind]();
+    await writeFromWeb(session, "Deploy it.");
+    await refuseDelete(session, how);
+    const runs = prompts.length;
+
+    await restartGateway("kill");
+    await vi.waitFor(() => expect(openRows()).toEqual([]));
+    await settle();
+    expect(prompts).toHaveLength(runs);
+    expect(transcript(session)).toContain("Deploy it.");
+  });
+
+  it("does not run what waited when the next message is written before the cut-off turn returns", async () => {
+    const session = await linkable[kind]();
+    await writeFromWeb(session, "Deploy it.");
+    await refuseDelete(session, how);
+    await writeFromWeb(session, "And the tests?");
+    hang = false;
+    for (const end of running.splice(0)) end();
+
+    await answered(session);
+    await settle();
+    expect(runsOf("Deploy it.")).toBe(0);
+    expect(runsOf("And the tests?")).toBe(1);
+  });
+});
+
+/** A calendar run, its brief still running. */
+async function startCalendarRun(): Promise<Session> {
+  const input = spawnInput({ runId: "run_2", owner: "@operator", trigger: "manual", rules: "" }, { engine: "claude", model: "opus" } as Parameters<typeof spawnInput>[1], () => {});
+  const run = await spawnSession(context, { ...input, prompt: "Plan the week." });
+  if (!run.ok) throw new Error(run.error);
+  await vi.waitFor(() => expect(prompts).toHaveLength(1));
+  return run.session;
+}
+
+// The board walk's turn has no row of its own, as a connector's does not; a calendar run's brief does.
+const timed = { web: ownChats.web, connector: chats.connector, "calendar run": startCalendarRun };
+
+describe.each(Object.keys(timed) as Array<keyof typeof timed>)("a %s turn the gateway stopped for running out of time", (kind) => {
+  it("runs neither that turn nor what waited, when the gateway is killed before it returns", async () => {
+    const session = await timed[kind]();
+    await writeFromWeb(session, "Deploy it.");
+    interruptSessionTurn(context, registry.getSession(session.id)!, "Interrupted: out of time", "Out of time");
+
+    await restartGateway("kill");
+    await vi.waitFor(() => expect(openRows()).toEqual([]));
+    await settle();
+    expect(prompts).toHaveLength(1);
+    expect(transcript(session)).toContain("Deploy it.");
   });
 });
