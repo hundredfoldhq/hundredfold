@@ -14,6 +14,7 @@ import { FROM_THE_START } from "../access.js"
 import { FORWARD_LIMITS } from "../forward-places.js"
 import { TWICE_MS } from "../forward-offers.js"
 import { Reported } from "../live-reported.js"
+import { nameOf } from "../live-note.js"
 import type { Author, LiveNote, LiveNotes, Placed, Unplaced } from "../live-types.js"
 import { testNotes, writing } from "./in-process.js"
 import { addNoteRow, blocks, diff, loaded, Page, stateVector, textOf, writeStart, yes } from "./live-world.js"
@@ -705,6 +706,39 @@ describe("a letter that stood twice and of which the gateway took one copy out",
     note.release()
   })
 
+  it("is offered after the gateway has started again", async () => {
+    const { id, note, cam } = await onceTwice()
+    const [made] = cam.make(erase("one", 4))
+    note.release()
+    await live.close()
+    live = testNotes(db)
+    const again = live.open(id)
+    await again.apply(made!, CAM, { oneAction: true, returning: true, from: cam.connection })
+    expect(offered(again, ANN)).toEqual(["X"])
+    again.release()
+  })
+
+  it("is offered though its letter is among others typed as it is erased", async () => {
+    const { note, cam } = await onceTwice()
+    await cam.send(note, (doc) => doc.transact(() => {
+      erase("one", 4)(doc)
+      type("list", 0, "an X of my own")(doc)
+    }))
+    expect(offered(note, ANN)).toEqual(["X"])
+    note.release()
+  })
+
+  it("is not offered where somebody who saw both erased each in turn", async () => {
+    const { note, ann, ben } = await open("12", "abcd")
+    await ann.send(note, split("two", 0, "new"))
+    await ben.send(note, join("two", "one"))
+    const cam = await Page.open(note, CAM)
+    await cam.send(note, erase("new", 0))
+    await cam.send(note, erase("one", 2))
+    expect([offered(note, ANN), offered(note, BEN)]).toEqual([[], []])
+    note.release()
+  })
+
   it("is not offered for an erasure of another letter, or while one of it is still to be seen", async () => {
     const { note, cam } = await onceTwice()
     await cam.send(note, erase("one", 0))
@@ -785,6 +819,16 @@ describe("words reported as put nowhere", () => {
     expect(reports.retract("user:ben", [], [[7, 0, 2]])).toEqual([{ id: "r", person: "user:ann", text: "cd", units: [[7, 2, 2]] }])
     expect(reports.retract("user:ben", [[7, 2, 2]])).toEqual([])
     expect(reports.retract("user:ann", [[7, 2, 2]])).toEqual([{ id: "r", person: "user:ann", text: "", units: [] }])
+  })
+
+  it("are taken back from a page that listens under another name of their typist's", async () => {
+    const { note } = await reported()
+    const told: Placed[] = []
+    note.listen({ placed: (items) => void told.push(...items), names: () => [BEN, ANN].map(nameOf) }, BEN)
+    const [{ id }] = note.unplaced(ANN, yes, FROM_THE_START)!
+    await note.undo(removal(note), BEN, yes, FROM_THE_START)
+    expect(told).toEqual([{ id, text: "" }])
+    note.release()
   })
 
   it("stay as long as the note does not have them, whatever else is done", async () => {

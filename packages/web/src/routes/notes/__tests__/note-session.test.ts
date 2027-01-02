@@ -141,6 +141,24 @@ describe("a note that could not be opened", () => {
     await vi.advanceTimersByTimeAsync(0)
   }
 
+  it.each([["is closed", NOTE_CLOSE.closed], ["is worn", NOTE_CLOSE.worn], ["is spent", NOTE_CLOSE.spent], ["goes with the network", undefined]])(
+    "offers the words that came with the hello, where it %s before the gateway's step 1", (_, code) => {
+      const gateway = new StandIn()
+      gateway.unplaced.push({ id: "1", block: "a", text: "Pegs" })
+      // The hello and the words arrive, and the connection ends where the gateway's step 1 would have followed.
+      const openSocket = (url: string) => {
+        const socket = gateway.open(url)
+        gateway.connection.toPage.splice(2)
+        if (code) gateway.end(code)
+        return socket
+      }
+      const session = new NoteSession("n1", { openSocket, url: () => "ws://note", dismiss: async () => {} })
+      gateway.run()
+      if (!code) gateway.drop()
+      expect(session.snapshot.offers.map((offer) => offer.words)).toEqual(["Pegs"])
+      session.close()
+    })
+
   it("is tried again after longer each time, up to a minute", async () => {
     const { gateway, session } = open()
     await closed(gateway)

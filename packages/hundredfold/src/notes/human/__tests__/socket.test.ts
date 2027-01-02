@@ -590,6 +590,40 @@ describe("words that arrive for a place somebody removed", () => {
     expect(theirs.notices("placed")).toEqual([])
   })
 
+  it("are not said to be in the note to a typist who may no longer have it", async () => {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "edit")
+    const typist = await w.open(w.mo, note)
+    const remover = await w.open(w.op, note)
+    await Promise.all([typist.load(), remover.load()])
+    const before = new Y.Doc()
+    Y.applyUpdate(before, Y.encodeStateAsUpdate(remover.doc))
+    type(typist, "back-again")
+    await typist.saved(1)
+    const made: Uint8Array[] = []
+    before.on("update", (update: Uint8Array) => made.push(update))
+    const [block] = [...blocks.blocks(before)].find(([, one]) => one.get("sys:flavour") === "affine:paragraph")!
+    before.transact(() => {
+      for (const one of blocks.blocks(before).values()) {
+        const list = one.get("sys:children") as Y.Array<string>
+        const at = list.toArray().indexOf(block)
+        if (at >= 0) list.delete(at, 1)
+      }
+      blocks.blocks(before).delete(block)
+    })
+    remover.send(noteFrame(NOTE_FRAME.update, made[0]!))
+    await typist.until(() => typist.notices("unplaced").length > 0)
+    const { changes } = (await w.request(w.op, "GET", `/api/human-notes/${note}/changes`)).body as { changes: { id: string; by: string }[] }
+    // The last of them: the note's making is its owner's too.
+    const removal = changes.at(-1)!
+    // The row just goes, and the page has not been found out yet when the words are back.
+    w.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(note)
+    await w.request(w.op, "POST", `/api/human-notes/${note}/changes/${removal.id}/undo`)
+    expect(await typist.closed).toBe(NOTE_CLOSE.denied)
+    expect(typist.notices("placed")).toEqual([])
+    expect(await drawn(note)).toContain("back-again")
+  }, 20_000)
+
   it("count as what a page had on connecting until it has answered the gateway's sync", async () => {
     const { Note } = await import("../live-note.js")
     const applied = vi.spyOn(Note.prototype, "apply")

@@ -110,6 +110,7 @@ export class NotePage implements Present {
     },
     unplaced: (items) => this.handBack(items),
     placed: (items) => this.withdrawOffers(items),
+    names: () => this.asker.slots() ?? [],
     gone: () => void this.finish({ close: NOTE_CLOSE.denied }),
     stopped: (why) => void this.finish(ENDS[why]!),
     agentSaved: (agent, blocks) => this.gateway.presence.agent(this.noteId, agent ?? "An agent", blocks),

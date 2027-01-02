@@ -196,6 +196,10 @@ class Link implements NoteLink {
     const socket = this.socket
     this.socket = undefined
     this.ready = false
+    // The connection ended before the list was over: what came of it is shown, and replaces nothing.
+    const held = this.holds
+    this.holds = undefined
+    if (held?.length) this.options.onUnplaced?.(held)
     clearTimeout(this.silenceTimer)
     this.silenceTimer = undefined
     socket?.close()

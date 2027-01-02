@@ -184,8 +184,10 @@ what is offered.
 
 Somebody who saw a word twice may erase one copy after the gateway has taken out the other, and so lose both without being
 told. An erasure that leaves nothing of what stayed of such a pair, or of a copy of it, is offered to its typist too: where
-it comes with what a page had on connecting, or within 5 seconds of the gateway taking the other copy out. A page that
-connects again with nothing of its own changes
+it comes with what a page had on connecting, or within 5 seconds of the gateway taking the other copy out. Nobody meant
+to erase the last of two, so letters of it that turn up in other words brought at the same time do not count as the word:
+it is left out only where a stretch brought is that word or a piece of it, or holds it and is made only of what the update
+takes out. A page that connects again with nothing of its own changes
 nothing, whenever it last heard of the note, and neither does one that sends again what the note has. At the end each word that
 came or was taken out unseen is in the note, about to be written, or offered.
 

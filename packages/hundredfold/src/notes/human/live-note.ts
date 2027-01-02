@@ -910,7 +910,8 @@ export class Note {
   /** Each to whoever the words were reported to, and to nobody else. */
   protected tellPlaced(items: readonly Retracted[]): void {
     for (const [listener, who] of this.listeners) {
-      const theirs = who ? items.filter(({ person }) => person === nameOf(who)).map(({ id, text }) => ({ id, text })) : []
+      const names = listener.names?.() ?? (who ? [nameOf(who)] : [])
+      const theirs = items.filter(({ person }) => names.includes(person)).map(({ id, text }) => ({ id, text }))
       if (theirs.length) this.safely("A listener", () => listener.placed?.(theirs))
     }
   }

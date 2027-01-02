@@ -763,11 +763,11 @@ function carried(note: Y.Doc, writes: Planned[], made: Made, unseen: ReadonlySet
  * Reports what is nowhere: each word that came, or that was taken out unseen, is in the note, about to be written, or offered
  * to whoever typed it, whatever was decided of it before.
  */
-function accountFor({ places, authors, unplaced, writes }: Plan, units: Unit[], { again, erased, onceOut }: Leaving): void {
+function accountFor({ places, authors, unplaced, writes }: Plan, units: Unit[], { again, erased }: Leaving): void {
   const goes = new Set([...again, ...erased].map(unitKey))
   const decided = new IdRanges()
   for (const [client, clock, length] of unplaced.flatMap((one) => one.units ?? [])) decided.add([client, clock], length)
-  for (const { id } of [...writes.flatMap((one) => one.units), ...onceOut]) decided.add(id)
+  for (const { id } of writes.flatMap((one) => one.units)) decided.add(id)
   const there = (id: UnitId): boolean => !goes.has(unitKey(id)) && (isPlanned(id) || !!places.inView(id))
   const nowhere = units.filter(({ id, char, erased: out }) =>
     char !== undefined && !out && !decided.has(id) && !places.shown(id) && !places.other(id, there))
@@ -932,7 +932,7 @@ export function forwardLate(arrived: Arrived): Aftermath | undefined {
     complete: (note) => ({
       copies: carried(note, plan.writes, made, taken.unseen), gone: plan.gone, moved: plan.moved.length ? [plan.moved] : [], same: plan.same,
       forwarded: forwardedIn(note, made),
-      ...(pairs.length && { twins: [{ at: Date.now(), pairs: pairsIn(note, pairs, (id) => real(made, id)) }] }),
+      ...(pairs.length && { twins: [{ at: Date.now(), pairs: pairsIn(pairs, (id) => real(made, id)) }] }),
     }),
     found: (watch) => foundIn(places, watch, made),
   }

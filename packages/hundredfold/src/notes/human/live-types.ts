@@ -188,6 +188,8 @@ export interface Listener {
    * under, and "" where that is nothing. To their typist, and to nobody else.
    */
   placed?(items: readonly Placed[]): void
+  /** Every name their words may be stored under, where `placed` is to go by more than the one they listen as. */
+  names?(): readonly string[]
   /** The note has been discarded. Nothing more will be heard. */
   gone?(): void
   /** An agent's save has changed the note and is committed, for a page to show that it was here and in which blocks. */
