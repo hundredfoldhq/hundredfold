@@ -268,13 +268,27 @@ export function sessionTransfer(sessionId: string): DataTransfer {
   } as unknown as DataTransfer
 }
 
-/** Opens the picker beside the chat from the header's More menu. */
-export async function openChatBeside() {
+/** The sidebar's "+ New", which a desktop always shows. */
+export function pressNewChat() {
+  fireEvent.click(screen.getByRole('button', { name: 'Start empty chat' }))
+}
+
+/** The chat's menu: the header's More where the page draws its header, else the focused pane's own. */
+export async function openChatMenu() {
   // The composer takes focus a frame after a chat opens, which would close a menu opened before it: let it land first.
   await new Promise((resolve) => setTimeout(resolve, 60))
-  const actionsPill = screen.getAllByRole('button', { name: 'New chat' })[0].parentElement!
-  fireEvent.pointerDown(within(actionsPill).getByRole('button', { name: 'More options' }), { button: 0, ctrlKey: false })
-  fireEvent.click((await screen.findAllByRole('menuitem', { name: 'Open beside' }))[0])
+  const header = document.querySelector<HTMLElement>('[data-chat-desktop-actions]')
+  const trigger = header
+    ? within(header).getByRole('button', { name: 'More options' })
+    : within(document.querySelector<HTMLElement>('[data-chat-pane-active="true"]')!).getAllByRole('button', { name: /^Actions for / })[0]!
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+  await screen.findByRole('menu')
+}
+
+/** Opens the picker beside the chat from its menu. */
+export async function openChatBeside() {
+  await openChatMenu()
+  fireEvent.click((await screen.findAllByRole('menuitem', { name: 'Open beside' }))[0]!)
 }
 
 export { apiMocks, chatTabsMock, gateway, listLoadGate, listReport, sessionIds, sidebarSwitcher }

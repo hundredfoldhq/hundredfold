@@ -16,13 +16,12 @@ vi.mock('@/lib/api', async (importOriginal) => {
 
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [{ name: 'op', displayName: 'Operator' }] } }) }))
 
-const state = vi.hoisted(() => ({ listed: [] as Array<Record<string, unknown>>, mobile: false }))
+const state = vi.hoisted(() => ({ listed: [] as Array<Record<string, unknown>> }))
 // The loaded sessions page is stubbed; renames go through the real useUpdateSession, as every rename in the app does.
 vi.mock('@/hooks/use-sessions', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/hooks/use-sessions')>(),
   useSessions: () => ({ data: state.listed }),
 }))
-vi.mock('../../use-chat-viewport', () => ({ useChatViewport: () => ({ width: 1280, height: 800, mobile: state.mobile }) }))
 
 const CONSOLE = '\u{1F5A5}️'
 
@@ -57,7 +56,6 @@ describe('the desktop pane strip and sessions beyond the loaded sessions page', 
     getSession.mockReset()
     updateSession.mockReset().mockResolvedValue({})
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-    state.mobile = false
     // The loaded sessions page carries `a` and a listed console only: the other tabs' sessions are past the newest 50 of their group.
     state.listed = [
       { id: 'a', title: 'Alpha', employee: 'op', status: 'idle' },
@@ -147,15 +145,6 @@ describe('the desktop pane strip and sessions beyond the loaded sessions page', 
     await waitFor(() => expect(updateSession).toHaveBeenCalled())
     await waitFor(() => expect(tab(container, 'far-chat')?.textContent).toContain('Older chat'))
     expect(tab(container, 'far-chat')?.textContent).not.toContain('Never saved')
-  })
-
-  it('makes no lookup on a phone, whose own strip looks sessions up', async () => {
-    state.mobile = true
-    getSession.mockResolvedValue({ id: 'far-chat', title: 'Older chat', employee: 'op' })
-    render(<Mount ids={['a', 'far-chat']} />)
-
-    await act(async () => { await Promise.resolve() })
-    expect(getSession).not.toHaveBeenCalled()
   })
 
   it('lets the list win once a looked-up session enters it', async () => {

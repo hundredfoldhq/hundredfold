@@ -45,8 +45,6 @@ interface RouteTabsArgs {
   location: Location
   navigate: NavigateFunction
   workingSet: SplitWorkingSet
-  /** The phone's chat list is in front of the pane. */
-  listShown: boolean
   /** The page's own chat navigation in flight (page.tsx): the address is stale until it lands. */
   pendingNavRef: MutableRefObject<string | null | undefined>
   /** The chat the page keeps while another address is in front (useRouteSelection). */
@@ -67,7 +65,7 @@ function tabKey(tab: RouteTab | null): string | null {
 }
 
 export function useRouteTabs(args: RouteTabsArgs) {
-  const { location, workingSet, listShown } = args
+  const { location, workingSet } = args
   const routeTab = useMemo(
     () => routeTabFor({ pathname: location.pathname, search: location.search }),
     [location.pathname, location.search],
@@ -75,7 +73,7 @@ export function useRouteTabs(args: RouteTabsArgs) {
   const ready = workingSet.hydrated
   useAddressToTab(args, routeTab, ready)
   useChatAddressInFront(args, ready)
-  useTabToAddress(args, routeTab, ready, listShown)
+  useTabToAddress(args, routeTab, ready)
   return { routeTab }
 }
 
@@ -118,17 +116,14 @@ function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat
 
 /** The chat route, arrived at while a tab with an address of its own is in front (Back to a chat, a link to one):
  *  the address names the chat, so the chat comes in front. A tab with no address (a file over its chat) stays, as
- *  the chat's address is its address too. Not while the phone's list is in front of the pane: the page there
- *  settles on a chat by itself (the newest, once the list loads) and names it in the address, and that is no
- *  request to move the pane behind the list; the reader's own way to a chat shows it (and takes the list away). */
-function useChatAddressInFront({ location, workingSet, listShown }: RouteTabsArgs, ready: boolean) {
+ *  the chat's address is its address too. */
+function useChatAddressInFront({ location, workingSet }: RouteTabsArgs, ready: boolean) {
   const { show } = workingSet.split
-  const latest = useLatest({ layout: workingSet.split.layout, listShown })
+  const latest = useLatest({ layout: workingSet.split.layout })
   const addressChat = isChatPath(location.pathname) ? parseSelectedSession(location.search) : null
   useEffect(() => {
     if (!ready || !addressChat) return
-    const { layout, listShown: listInFront } = latest.current
-    if (listInFront) return
+    const { layout } = latest.current
     const front = focusedTab(layout)
     if (!front || front.tabId === addressChat || tabKindOf(front.tabId) === 'session' || !tabPath(front.tabId, front.state)) return
     if (groupOfSession(layout, addressChat)) show(addressChat)
@@ -136,7 +131,7 @@ function useChatAddressInFront({ location, workingSet, listShown }: RouteTabsArg
 }
 
 /** Tab to address. */
-function useTabToAddress({ location, navigate, workingSet, pendingNavRef, keptChat }: RouteTabsArgs, routeTab: RouteTabMatch | null, ready: boolean, listShown: boolean) {
+function useTabToAddress({ location, navigate, workingSet, pendingNavRef, keptChat }: RouteTabsArgs, routeTab: RouteTabMatch | null, ready: boolean) {
   const focused = focusedTab(workingSet.split.layout)
   const address = `${location.pathname}${location.search}`
   const latest = useLatest({ focused, routeTab, layout: workingSet.split.layout, keptChat, search: location.search })
@@ -147,9 +142,9 @@ function useTabToAddress({ location, navigate, workingSet, pendingNavRef, keptCh
     const moment: Moment = { focused: now.focused, address, ready }
     const last = lastRef.current
     lastRef.current = moment
-    const move = addressMove({ ...now, last, moment, onChatRoute: isChatPath(location.pathname), pending: pendingNavRef.current, listShown })
+    const move = addressMove({ ...now, last, moment, onChatRoute: isChatPath(location.pathname), pending: pendingNavRef.current })
     if (move) void navigate(move.to, { replace: move.replace })
-  }, [address, focusedKey, latest, listShown, location.pathname, navigate, pendingNavRef, ready])
+  }, [address, focusedKey, latest, location.pathname, navigate, pendingNavRef, ready])
 }
 
 /** The focused tab and the address at one run of useTabToAddress. */
@@ -168,8 +163,6 @@ interface MoveInput {
   search: string
   onChatRoute: boolean
   pending: string | null | undefined
-  /** The phone's chat list is in front: the bare chat route is its address. */
-  listShown?: boolean
 }
 
 type Move = { to: string; replace: boolean } | null
@@ -183,9 +176,9 @@ export function addressMove(input: MoveInput): Move {
 /** The bare chat route names no chat, so with a tab that has an address of its own in front (the last chat closed
  *  beside the board, a layout restored on a page tab) the address is that tab's. Not while a chat's navigation is
  *  in flight (the address is about to name it), nor over a link the page has yet to take (`?open=`, `?employee=`). */
-function bareRouteMove({ moment, search, onChatRoute, pending, listShown }: MoveInput): Move {
+function bareRouteMove({ moment, search, onChatRoute, pending }: MoveInput): Move {
   const focused = moment.focused!
-  if (!onChatRoute || search || listShown || typeof pending === 'string' || tabKindOf(focused.tabId) === 'session') return null
+  if (!onChatRoute || search || typeof pending === 'string' || tabKindOf(focused.tabId) === 'session') return null
   const own = tabPath(focused.tabId, focused.state)
   return own ? { to: own, replace: true } : null
 }

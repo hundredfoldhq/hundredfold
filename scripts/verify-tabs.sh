@@ -110,4 +110,4 @@ export HUNDREDFOLD_VERIFY_ARTIFACTS="$ARTIFACTS"
 mkdir -p "$ARTIFACTS"
 
 cd "$REPO"
-pnpm exec playwright test --config playwright.tabs.config.ts "$@"
+pnpm exec playwright test --config "${HUNDREDFOLD_VERIFY_CONFIG:-playwright.tabs.config.ts}" "$@"

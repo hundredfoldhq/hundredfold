@@ -16,6 +16,7 @@ import { StatusButton } from "../runs/status-button"
 import { addDays, addMonths, dayFull, dayMonth, monthLong, weekdayLong, weekdayShort } from "../time"
 import { useCalendarOwner, useToday } from "../use-calendar"
 import { NARROW_VIEWS, type NarrowView } from "../view-switch"
+import { usePhoneScreen } from "@/components/phone-stack/phone-screen"
 
 interface Heading {
   title: string
@@ -135,6 +136,17 @@ interface TopProps {
   onDrop: (spec: DragSpec, target: DropTarget) => void
 }
 
+/** The calendar heads itself, so a calendar pushed on the phone's stack draws its back control in its own top. */
+function ScreenBack() {
+  const screen = usePhoneScreen()
+  if (!screen || screen.depth === 0) return null
+  return (
+    <button type="button" data-phone-back aria-label={`Back to ${screen.backLabel}`} onClick={screen.back} className="cal-bt cal-bt--quiet cal-bt--icon cal-bt--44 -ml-2 flex-none">
+      <ChevronLeft size={22} aria-hidden />
+    </button>
+  )
+}
+
 /** The top of the phone's calendar. The line under its name also says how the scheduler stands, and opens the rest of it. */
 export function PhoneTop({ view, onView, day, data, owner, onDrop }: TopProps) {
   const { zone, today } = useToday()
@@ -142,6 +154,7 @@ export function PhoneTop({ view, onView, day, data, owner, onDrop }: TopProps) {
   const { title, under, faces } = headingOf(view, day, top)
   return (
     <header className="cal-ph__top">
+      <ScreenBack />
       <div>
         <h1>{title}</h1>
         {data ? (

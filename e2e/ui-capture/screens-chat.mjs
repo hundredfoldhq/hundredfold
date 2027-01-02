@@ -14,12 +14,6 @@ async function openBeside(page) {
   await page.waitForTimeout(800)
 }
 
-async function openFromList(page, title) {
-  await page.getByText(title, { exact: true }).first().click()
-  await page.getByRole('textbox').first().waitFor({ timeout: 10_000 })
-  await page.waitForTimeout(500)
-}
-
 export const CHAT_SCREENS = [
   {
     // A message sent into another session, and what came back: a short reply and a long one.
@@ -163,22 +157,6 @@ export const CHAT_SCREENS = [
     title: 'Chat list',
     url: () => '/',
     ready: 'Delegation flow',
-  },
-  {
-    // Two chats open on a phone: the session tabs under the nav bar.
-    name: 'chat-mobile-tabs',
-    viewports: ['narrow'],
-    title: 'Chat with session tabs, phone',
-    url: () => '/',
-    ready: 'Delegation flow',
-    prepare: async (page) => {
-      // Open the Todo the chat's last message names beside it: a second preview from the phone's list
-      // would take the chat's place, leaving no strip to photograph.
-      await openFromList(page, 'Chat layout QA')
-      await page.getByText('SAN-1', { exact: true }).first().click()
-      await page.locator('[data-mobile-session-tabs]').waitFor({ timeout: 10_000 })
-      await page.waitForTimeout(600)
-    },
   },
   {
     // A chat that sits in a tree of chats, one of them working: the context bar's Sessions tab shows the tree.
@@ -358,7 +336,8 @@ export const CHAT_SCREENS = [
     ready: PLAN_READY,
     prepare: async (page) => {
       await openChatMenu(page)
-      await page.getByText('Open beside').locator('visible=true').first().waitFor({ timeout: 5_000 })
+      // A phone's menu has Search and nothing to open beside; a pane's menu has the other.
+      await page.getByRole('menuitem', { name: /Search|Open beside/ }).locator('visible=true').first().waitFor({ timeout: 5_000 })
       await page.waitForTimeout(500)
     },
   },

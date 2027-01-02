@@ -5,7 +5,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { UnderStripContext } from "@/components/shell/tabs/under-strip"
 import type { BlockWire, CalendarWire, OperatorAccountWire } from "@/lib/calendar-api"
 import { useRegisterCommands } from "@/lib/commands"
 import { resetCommandRegistry } from "@/lib/commands/registry"
@@ -529,17 +528,6 @@ describe("a day off with a name", () => {
     setCalendarUi({ mode: "month" })
     show(<DesktopCalendar withLists={false} />, { busy: [daysOff("Half-term")] })
     expect((await screen.findByRole("button", { name: /^Friday 6 Mar, today, day off: Half-term/ })).closest("[role=gridcell]")!.textContent).toContain("Half-term")
-  })
-})
-
-describe("the phone under its strip of tabs", () => {
-  it("has one row of Due in place of two, and counts the rest", async () => {
-    const due = ["TSK-1", "TSK-2", "TSK-3"].map((todoId) => ({ todoId, title: `Send ${todoId}`, dueAt: `${TODAY}T00:00:00.000Z`, dateOnly: true, kind: "soft" as const, state: null }))
-    show(<PhoneCalendar />, { deadlines: due })
-    expect((await screen.findByTestId("strips")).textContent).toBe("DueSend TSK-1Send TSK-21 more")
-    cleanup()
-    show(<UnderStripContext.Provider value><PhoneCalendar /></UnderStripContext.Provider>, { deadlines: due })
-    expect((await screen.findByTestId("strips")).textContent).toBe("DueSend TSK-12 more")
   })
 })
 

@@ -15,6 +15,8 @@ import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
 import { useIsDark } from "@/hooks/use-is-dark"
+import { usePhoneScreen } from "@/components/phone-stack/phone-screen"
+import { UnderScreenHead } from "@/components/phone-stack/screen-pending"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
@@ -63,7 +65,8 @@ import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { panePadding, RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
 import { onComposerFocusRequest, wantsComposerFocus } from "./composer-focus"
 import { keepSection, keptSection } from "./kept-section"
-import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
+import { SessionsPending, TaskEmpty } from "./task-page-fallbacks"
+import { TaskPageSkeleton } from "./todo-skeleton"
 import { Button } from "@/components/ui/button"
 import { raiseNotice } from "@/lib/notices"
 
@@ -258,6 +261,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     : board.kind === "project" ? boardProject?.name ?? "Project"
     : board.kind === "attention" ? "Attention"
     : "Everything")
+  // A screen of the phone's stack goes back as every screen does, and names what it goes back to.
+  const screen = usePhoneScreen()
   const goBack = useCallback(() => {
     // Arriving from a board leaves it one POP away — going back that way
     // restores the board's cached scroll position. Otherwise push its path.
@@ -267,6 +272,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     else if (mobile && routeState.returnBack) navigate(-1)
     else navigate(boardPath(board))
   }, [routeState.fromBoard, routeState.returnBack, mobile, navigate, board])
+  const back = screen ? screen.back : goBack
+  const backLabel = screen ? screen.backLabel : routeState.returnBack ? "Back" : "Todos"
 
   const openTodo = useOpenTodoInPlace(embedded, useCallback(
     (nextId: string) => navigate(todoPath(nextId), { state: { fromBoard: subBoardRoot ? routeState.fromBoard : boardKey(board) } }),
@@ -312,14 +319,14 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   if (!id) {
     return (
       <TaskFrame embedded={embedded}>
-        <TaskEmpty message="That's not a Todo ID." onBack={backToTodos} />
+        <UnderScreenHead><TaskEmpty message="That's not a Todo ID." onBack={backToTodos} /></UnderScreenHead>
       </TaskFrame>
     )
   }
   if (detailQuery.isSuccess && detailQuery.data === null) {
     return (
       <TaskFrame embedded={embedded}>
-        <TaskEmpty message={member ? NOT_SHARED : `${id} doesn't exist (anymore).`} onBack={member ? () => navigate("/") : backToTodos} backLabel={member ? "Your boards" : undefined} />
+        <UnderScreenHead><TaskEmpty message={member ? NOT_SHARED : `${id} doesn't exist (anymore).`} onBack={member ? () => navigate("/") : backToTodos} backLabel={member ? "Your boards" : undefined} /></UnderScreenHead>
       </TaskFrame>
     )
   }
@@ -328,17 +335,19 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   if (detailQuery.isError) {
     return (
       <TaskFrame embedded={embedded}>
-        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="task-load-error">
-          <h1 className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
-            Couldn&rsquo;t load {id}.
-          </h1>
-          <p className="max-w-[340px] text-[14px] leading-[1.5] text-[var(--text-tertiary)]">
-            {operatorSafeTodoError(detailQuery.error, "The gateway didn't answer. It may be restarting.")}
-          </p>
-          <Button variant="secondary" data-testid="task-load-retry" onClick={() => void detailQuery.refetch()} className="rounded-full">
-            Retry
-          </Button>
-        </div>
+        <UnderScreenHead>
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="task-load-error">
+            <h1 className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
+              Couldn&rsquo;t load {id}.
+            </h1>
+            <p className="max-w-[340px] text-[14px] leading-[1.5] text-[var(--text-tertiary)]">
+              {operatorSafeTodoError(detailQuery.error, "The gateway didn't answer. It may be restarting.")}
+            </p>
+            <Button variant="secondary" data-testid="task-load-retry" onClick={() => void detailQuery.refetch()} className="rounded-full">
+              Retry
+            </Button>
+          </div>
+        </UnderScreenHead>
       </TaskFrame>
     )
   }
@@ -350,7 +359,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
           <div ref={scrollerRef} className={scrollClass} data-testid="task-page-scroll">
             <CrumbBar
               boardLabel={boardLabel}
-              onBack={goBack}
+              onBack={back}
               ancestors={[]}
               id={id}
               title=""
@@ -358,7 +367,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               onCopyId={copyId}
               mobile={mobile}
               sidePadding={sidePadding}
-              mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
+              mobileBackLabel={backLabel}
             />
             <div
               data-testid="task-page-grid"
@@ -391,7 +400,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
         <div ref={scrollerRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
           <CrumbBar
             boardLabel={boardLabel}
-            onBack={goBack}
+            onBack={back}
             kept={caps.operatorControls ? detail?.kept : undefined}
             onKeep={caps.operatorControls ? keep.mutate : undefined}
             ancestors={ancestors}
@@ -403,7 +412,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             onAddRelation={relations.startAdding}
             mobile={mobile}
             sidePadding={sidePadding}
-            mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
+            mobileBackLabel={backLabel}
           />
 
           <div

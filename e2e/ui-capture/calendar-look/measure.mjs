@@ -112,18 +112,6 @@ async function ruleOne() {
   })
 }
 
-/** With other tabs open a phone keeps their strip over the calendar, and only the page's bar goes. */
-async function phoneWithTabs() {
-  await withPage({ width: 390, height: 844, touch: true }, async (page) => {
-    await openChat(page)
-    await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' })
-    const tabs = await page.locator('[data-mobile-session-tab]').count()
-    const bar = await page.locator('[data-chat-mobile-header] [aria-label="New chat"]').count()
-    const top = await page.getByTestId('hours-scroll').evaluate((el) => Math.round(el.getBoundingClientRect().top))
-    say('Rule 1, on a phone with other tabs open', top <= 200 && tabs === 2 && bar === 0, `${top}px under a strip of ${tabs} tabs, with ${bar} page bars`)
-  })
-}
-
 /** A press on any part of a card that can be seen is that card's: over a phone's whole day, every 4px, its corners aside. */
 function taps(root) {
   const corner = 8
@@ -387,7 +375,6 @@ try {
   await timeOpening()
   if (process.env.HUNDREDFOLD_MEASURE !== 'times') {
     await ruleOne()
-    await phoneWithTabs()
     await stacked('eight at once', FULL)
     await stacked('quarter hours over blocked time', SHORT)
     await styles('light')

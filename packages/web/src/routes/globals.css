@@ -815,15 +815,8 @@ h1, h2, h3, h4, h5, h6 {
    lone chat opening plays the animation. */
 [data-pane-still] [data-chat-pane-session] { animation: none; }
 
-@keyframes hundredfold-mobile-chat-crossfade { from { opacity: 0; } }
-
-/* The switch belongs to the wrapper in multi-chat-grid.tsx, which is keyed on
-   the committed pane and so replays once per switch. Leaving the pane's own
-   open animation underneath would fade the same pixels a second time, and
-   slide them while it did. */
-.mobile-working-set-thread [data-chat-pane-session] {
-  @variant max-lg { animation: none; }
-}
+/* On the phone's stack the slide is how a chat arrives: its own open animation would move it a second time. */
+[data-phone-stack] [data-chat-pane-session] { animation: none; }
 @keyframes hundredfold-chat-open { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   [data-chat-pane-session] { animation: none; }
@@ -1653,9 +1646,4 @@ body { background: var(--background); }
 /* A phone's toolbar has no width to spare (the model name truncates first), so the chip only gains padding where there is some. */
 @media (min-width: 40rem) {
   .session-status-cluster:not(:empty) { padding-inline: var(--space-1); }
-}
-/* The phone's open chats: the tab in front is a raised pill. */
-[data-mobile-session-tab-cell]:has([data-mobile-session-tab-active="true"]) {
-  background-color: var(--surface);
-  box-shadow: var(--surface-shadow);
 }

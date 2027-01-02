@@ -288,25 +288,4 @@ describe('a thread peek opens the chat as a preview tab', () => {
       await waitFor(() => expect(scroller('a').scrollTop).toBe(320))
     })
   })
-
-  describe('on the phone', () => {
-    beforeEach(() => setViewport(390, 844))
-
-    it('(e) opens the tab in the one pane', async () => {
-      seedLayout([{ tabs: ['a'] }])
-      renderRoute('/?session=a')
-
-      await peek('a', 'Open Title c in a tab')
-
-      await waitFor(() => expect(address()).toBe('/?session=c'))
-      await waitFor(() => expect(groupOfSession(stored(), 'c')?.tabs).toEqual(['a', 'c']))
-      expect(groupOfSession(stored(), 'c')!.previewTab).toBe('c')
-      await settled()
-      // One pane, drawing the child.
-      const panes = [...document.querySelectorAll<HTMLElement>('[data-chat-pane-session]')].map((node) => node.dataset.chatPaneSession)
-      expect(panes).toEqual(['c'])
-      expect(document.querySelector('[data-mobile-session-tab][aria-selected="true"]')?.getAttribute('data-mobile-session-tab')).toBe('c')
-      expectNoOverlay()
-    })
-  })
 })

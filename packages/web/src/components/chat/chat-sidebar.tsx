@@ -42,7 +42,6 @@ import {
 import { cn } from "@/lib/utils"
 import { dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import {
-  getReadSessions,
   loadExpandedState,
   loadTreeCollapsed,
   markAllReadForEmployee,
@@ -55,6 +54,7 @@ import { mergeSidebarEmployees, bucketByDay, isFocusedSession } from "@/componen
 import { isTerminalSession } from "@/lib/terminal-session"
 import { compareByRecency, isVisibleSource } from "@/components/chat/session-sources"
 import { MobileSessionRow } from "@/components/chat/mobile-session-row"
+import { useReadSessions } from "@/components/chat/use-read-sessions"
 import { DesktopWorkspaceSwitcher } from "@/components/workspaces/desktop-workspace-switcher"
 import { WorkspaceTitle } from "@/components/workspaces/workspace-title"
 import { SessionDepartmentBadge } from "@/components/session-department-badge"
@@ -676,7 +676,8 @@ export function ChatSidebar({
   }, [])
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null)
   const renameCancelledRef = useRef(false)
-  const [readSessions, setReadSessions] = useState<Set<string>>(new Set())
+  // Read from storage as it is written, so that a chat marked read on another screen clears its mark here.
+  const readSessions = useReadSessions()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [olderExpanded, setOlderExpanded] = useState(false)
   const [pinnedExpanded, setPinnedExpanded] = useState(false)
@@ -725,7 +726,6 @@ export function ChatSidebar({
   }, [sessions])
 
   useEffect(() => {
-    setReadSessions(getReadSessions())
     setExpanded(loadExpandedState())
     try {
       setOlderExpanded(localStorage.getItem(OLDER_EXPANDED_STORAGE_KEY) === "true")
@@ -737,14 +737,7 @@ export function ChatSidebar({
   }, [])
 
   useEffect(() => {
-    if (selectedId) {
-      markSessionRead(selectedId)
-      setReadSessions((prev) => {
-        const next = new Set(prev)
-        next.add(selectedId)
-        return next
-      })
-    }
+    if (selectedId) markSessionRead(selectedId)
   }, [selectedId])
 
 
@@ -821,11 +814,6 @@ export function ChatSidebar({
 
   const handleMarkAllRead = useCallback((empSessions: Session[]) => {
     markAllReadForEmployee(empSessions)
-    setReadSessions((prev) => {
-      const next = new Set(prev)
-      for (const s of empSessions) next.add(s.id)
-      return next
-    })
   }, [])
 
   async function handleDeleteEmployee(empName: string, empSessions: Session[]) {

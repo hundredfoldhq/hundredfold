@@ -13,6 +13,7 @@ import { PageScaffold } from "@/components/shell/page-scaffold"
 import { useTheme } from "@/routes/providers"
 import { CopySkillDialog, RemoveSkillDialog } from "./skill-dialogs"
 import { Banner } from "@/components/ui/banner"
+import { useHeaderHasBack } from "@/components/phone-stack/phone-screen"
 
 /* A skill opens as a document, not a modal: large-title header (name +
  * frontmatter description), the rendered SKILL.md as the body, and an Edit
@@ -145,6 +146,7 @@ export default function SkillDetailPage() {
   )
 
   const notFound = skillQuery.isError && isMissing(skillQuery.error)
+  const headerBack = useHeaderHasBack()
 
   return (
     <PageLayout>
@@ -153,7 +155,7 @@ export default function SkillDetailPage() {
         header={
           <LargeTitleHeader
             bodyGap={false}
-            leading={
+            leading={headerBack ? undefined : (
               <Link
                 to="/skills"
                 className="mb-4 inline-flex min-h-[44px] items-center gap-1 md:min-h-0 text-[length:var(--text-footnote)] font-medium text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)]"
@@ -161,7 +163,7 @@ export default function SkillDetailPage() {
                 <ChevronLeft size={13} aria-hidden />
                 Skills
               </Link>
-            }
+            )}
             title={name}
             subtitle={
               skillQuery.isSuccess ? (

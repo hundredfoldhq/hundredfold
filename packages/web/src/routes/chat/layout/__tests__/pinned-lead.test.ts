@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TAB_KINDS, type TabKindName } from '@/components/shell/tabs/registry'
 import { customAppTabId } from '@/apps/app-tabs'
-import { phoneStripIds } from '../../phone-strip'
 import { pinTab, unpinTab } from '../pinned-tabs'
 import { paneTabHandlers, paneTabItems, type PaneTabOps } from '../pane-tab-ops'
 import {
@@ -49,13 +48,13 @@ function paneWithPin(pinned: string): { layout: SplitLayout; groupId: string } {
   return { layout: pinTab(placeTab(start, groupId, pinned), pinned), groupId }
 }
 
-/** Every pane, stored and as drawn, and the phone's strip: no unpinned tab ahead of a pinned one. */
+/** Every pane, stored and as drawn: no unpinned tab ahead of a pinned one. */
 function expectPinnedLead(layout: SplitLayout) {
   const strips = groupsOf(layout).flatMap((group) => [
     group.tabs,
     paneTabItems(group, lookup, layout.pinned, layout.tabState).map((item) => item.id),
   ])
-  for (const ids of [...strips, phoneStripIds(layout)]) {
+  for (const ids of strips) {
     const held = ids.map((id) => layout.pinned.includes(id))
     expect(held, ids.join(' | ')).toEqual([...held].sort((a, b) => Number(b) - Number(a)))
   }

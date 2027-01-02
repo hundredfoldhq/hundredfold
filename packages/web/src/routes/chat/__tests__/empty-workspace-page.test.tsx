@@ -134,15 +134,6 @@ describe('the empty workspace in the chat page', () => {
       expect(emptyScreen()).toBeNull()
       expect(mark()).toBeNull()
     })
-
-    it('leaves a phone\'s chat list to be its empty state', async () => {
-      setWidth(390, 844)
-      localStorage.setItem(EMPTY_WORKSPACE_STORAGE_KEY, '1')
-      renderRoute('/')
-      await waitFor(() => expect(screen.getByTestId('chat-sidebar')).toBeTruthy())
-      await settle()
-      expect(emptyScreen()).toBeNull()
-    })
   })
 
   describe('leaving it', () => {
@@ -186,21 +177,6 @@ describe('the empty workspace in the chat page', () => {
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
       expect(mark()).toBe('1')
       expect(document.querySelector('[data-chat-pane-session]')).toBeNull()
-    })
-
-    it('leaves the route\'s own composer to a phone', async () => {
-      setWidth(390, 844)
-      sessionIds.splice(0, sessionIds.length)
-      chatTabsMock.tabs = []
-      localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
-      renderRoute('/?new=1')
-      await waitFor(() => expect(document.querySelector('[data-chat-pane-session="new"]')).not.toBeNull())
-      await settle()
-
-      modW()
-      await settle()
-      expect(emptyScreen()).toBeNull()
-      expect(mark()).toBeNull()
     })
 
     it('closes a lone new chat with Mod+W as well, to the same place', async () => {

@@ -22,7 +22,6 @@ import { tabStatusOf } from './tab-status'
 import { LayoutMenu } from './layout-menu'
 import { snapLayout, type SnapId } from './layout-snap'
 import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './tab-unread'
-import { useChatViewport } from '../use-chat-viewport'
 import { useRenameChat } from './use-rename-chat'
 import { useBoardTabNames } from '@/routes/todos/board/board-tab-name'
 import { useOffListTabSessions } from '../use-off-list-tab-sessions'
@@ -70,20 +69,13 @@ function useGatewayIfMounted(): { subscribe?: ReturnType<typeof useGateway>['sub
   }
 }
 
-const NO_IDS: readonly string[] = []
-
-/**
- * Counts the replies that land on a chat tab behind another (tab-unread.ts), from the gateway's events. A phone
- * shows one tab at a time, not every pane's, so there its strip keeps the counts (use-mobile-session-tabs.tsx)
- * and this keeps none: two counters would count every reply twice.
- */
+/** Counts the replies that land on a chat tab behind another (tab-unread.ts), from the gateway's events. */
 function useUnreadTracking(layout: SplitLayout): UnreadCounts {
   const gateway = useGatewayIfMounted()
-  const { mobile } = useChatViewport()
   const groups = groupsOf(layout)
-  const open = mobile ? NO_IDS : groups.flatMap((group) => group.tabs.filter(isChatTabId))
-  const shown = mobile ? NO_IDS : groups.map((group) => group.activeTab).filter(isChatTabId)
-  useTrackTabUnread(mobile ? null : gateway?.subscribe ?? null, open, shown)
+  const open = groups.flatMap((group) => group.tabs.filter(isChatTabId))
+  const shown = groups.map((group) => group.activeTab).filter(isChatTabId)
+  useTrackTabUnread(gateway?.subscribe ?? null, open, shown)
   return useTabUnreadCounts()
 }
 
@@ -98,16 +90,15 @@ function lookedUp(record: SessionRow, renamedTitle: string | undefined): Session
 
 /**
  * The sessions by id, for the tabs that show a session's title and status: the loaded sessions list (the newest
- * of each group) and, for a chat tab it does not carry, the session looked up once, as the phone's strip does
- * (use-mobile-session-tabs.tsx). A phone keeps its own lookup, so none is made here. A tab whose session is gone
+ * of each group) and, for a chat tab it does not carry, the session looked up once. A tab whose session is gone
  * is left to the layout's own pruning; this only labels. A looked-up session is in no list a rename patches, so its
  * title comes from the renames this page saved (from its tab, title bar, sidebar row or the consoles list) first.
  */
-function useSessionsById(layout: SplitLayout, mobile: boolean): ReadonlyMap<string, SessionRow> {
+function useSessionsById(layout: SplitLayout): ReadonlyMap<string, SessionRow> {
   const sessions = useSessions().data as SessionRow[] | undefined
   const renamed = useRenamedTitles()
   const listedIds = useMemo(() => (sessions ? new Set(sessions.map((row) => String(row.id ?? ''))) : null), [sessions])
-  const chatIds = useMemo(() => (mobile ? NO_IDS : groupsOf(layout).flatMap((group) => group.tabs.filter(isChatTabId))), [layout, mobile])
+  const chatIds = useMemo(() => groupsOf(layout).flatMap((group) => group.tabs.filter(isChatTabId)), [layout])
   const offList = useOffListTabSessions(chatIds, listedIds, KEEP_GONE, { keepArchived: true })
   return useMemo(() => new Map([
     ...Object.entries(offList).map(([id, record]): [string, SessionRow] => [id, lookedUp(record as SessionRow, renamed[id])]),
@@ -294,8 +285,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
  */
 export function PaneTabsProvider({ split, onSelect, onAdoptRoute, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
   const { layout } = split
-  const { mobile } = useChatViewport()
-  const byId = useSessionsById(layout, mobile)
+  const byId = useSessionsById(layout)
   const employeeNames = useEmployeeNames()
   const unread = useUnreadTracking(layout)
 

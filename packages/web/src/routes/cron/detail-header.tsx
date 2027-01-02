@@ -1,12 +1,14 @@
 import { Link, useNavigate } from "react-router-dom"
 import { Check, ChevronLeft, Play } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { useHeaderHasBack } from "@/components/phone-stack/phone-screen"
 import { describeCron } from "@/lib/cron-utils"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { ToggleSwitch, type CronJobWire } from "./shared"
 import { CronDeleteMenu } from "./delete-menu"
 
 function CronBackLink() {
+  if (useHeaderHasBack()) return null
   return (
     <Link
       to="/cron"

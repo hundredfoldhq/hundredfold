@@ -1,7 +1,6 @@
 import "@/test/preload-menus"
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { runCommand } from '@/lib/commands'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { apiMocks, chatTabsMock, gateway, renderDataRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { chatPanes, railLink, seedLayout, settled, setViewport, storedGroups, todosPanes } from './todos-tab-page-support'
 
@@ -10,8 +9,6 @@ vi.mock('@/routes/todos/board/todos-tab-view', () => ({ default: () => <div data
 // The app's router is a data router, where a navigation is asynchronous and a later one replaces the one
 // still pending: the page's history writes are only honest when they hold up here.
 const routeLocation = () => screen.getByTestId('route-location').textContent
-const stripTab = (id: string) => document.querySelector<HTMLElement>(`[data-mobile-session-tab="${id}"]`)!
-const bottomBar = (name: string) => within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name })
 
 describe('the Todos tab on a data router', () => {
   beforeEach(() => {
@@ -21,77 +18,6 @@ describe('the Todos tab on a data router', () => {
     apiMocks.createSession.mockClear()
     chatTabsMock.tabs = seededChatTabs()
     chatTabsMock.closeAllTabs.mockClear()
-  })
-
-  describe('on a phone', () => {
-    beforeEach(() => setViewport(390, 844))
-    /** The open-chats list as the app has it on a chat's address: that chat, opened. */
-    const openChatsOn = (id: string) => { chatTabsMock.tabs = seededChatTabs().filter((tab) => tab.sessionId === id) }
-
-    const boardInFront = () => document.querySelector('[data-phone-tab="todos:"]') !== null
-
-    /** The bottom bar stands over the chat list, not over a chat: its Todos tab is reached from there. */
-    async function openTodosFromList() {
-      fireEvent.click(screen.getAllByRole('button', { name: 'Back to chats' })[0])
-      fireEvent.click(bottomBar('Todos'))
-      await waitFor(() => expect(boardInFront()).toBe(true))
-      await waitFor(() => expect(routeLocation()).toBe('/todos'))
-    }
-
-    it('lands on the chat chosen from the strip, not on the one the route was on', async () => {
-      openChatsOn('b')
-      seedLayout([{ tabs: ['a', 'b'], activeTab: 'b' }])
-      renderDataRoute('/?session=b')
-      await waitFor(() => expect(chatPanes()).toContain('b'))
-      await openTodosFromList()
-
-      fireEvent.click(stripTab('a'))
-
-      await waitFor(() => expect(routeLocation()).toBe('/?session=a'))
-      await waitFor(() => expect(boardInFront()).toBe(false))
-      // The route stays there once everything has settled.
-      await settled()
-      expect(routeLocation()).toBe('/?session=a')
-      expect(stripTab('a').getAttribute('aria-selected')).toBe('true')
-    })
-
-    it('keeps the board and the chat the layout keeps when a close-all from the board leaves the pinned tabs', async () => {
-      openChatsOn('b')
-      seedLayout([{ tabs: ['a', 'b', 'todos:'], activeTab: 'b' }], { pinned: ['a', 'todos:'] })
-      renderDataRoute('/?session=b')
-      await waitFor(() => expect(stripTab('todos:')).toBeTruthy())
-      fireEvent.click(stripTab('todos:'))
-      await waitFor(() => expect(boardInFront()).toBe(true))
-      await waitFor(() => expect(routeLocation()).toBe('/todos'))
-
-      act(() => { expect(runCommand('close-all-tabs')).toBe(true) })
-
-      await waitFor(() => expect(storedGroups().flatMap((group) => group.tabs).sort()).toEqual(['a', 'todos:']))
-      await settled()
-      expect(boardInFront()).toBe(true)
-      expect(routeLocation()).toBe('/todos')
-    })
-
-    it('leaves the board by the browser\'s back for the chat it was reached from, and forward brings it back', async () => {
-      openChatsOn('a')
-      seedLayout([{ tabs: ['a', 'b'] }])
-      renderDataRoute('/?session=a')
-      await waitFor(() => expect(chatPanes()).toContain('a'))
-      await openTodosFromList()
-
-      fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
-
-      await waitFor(() => expect(routeLocation()).toBe('/?session=a'))
-      await waitFor(() => expect(boardInFront()).toBe(false))
-      await waitFor(() => expect(chatPanes()).toContain('a'))
-      await settled()
-      expect(routeLocation()).toBe('/?session=a')
-
-      fireEvent.click(screen.getByRole('button', { name: 'Test browser forward' }))
-      await waitFor(() => expect(boardInFront()).toBe(true))
-      await settled()
-      expect(routeLocation()).toBe('/todos')
-    })
   })
 
   describe('on the desktop', () => {

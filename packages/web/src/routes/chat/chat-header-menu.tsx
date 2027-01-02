@@ -56,7 +56,7 @@ interface ChatHeaderMenuProps {
   onShareDebugLog: () => void
   onClearDebugLog: () => void
   onDeleteSession: (id: string) => void
-  /** Absent where pressing it would show nothing: Open beside is not offered. */
+  /** Absent on a phone, which has nothing beside anything. */
   onOpenChatBeside?: () => void
 }
 

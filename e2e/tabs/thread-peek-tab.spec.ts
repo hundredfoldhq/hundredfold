@@ -9,7 +9,6 @@ import { gatewayToken, seededSessionIds } from '../chat-grid-drop/chat-grid-drop
  * the chat on desktop, in the one pane on the phone. Run against a throwaway sandbox by scripts/verify-tabs.sh.
  */
 
-const PHONE = { width: 390, height: 844 }
 
 async function newContext(browser: Browser, viewport: { width: number; height: number }, phone = false): Promise<BrowserContext> {
   const context = await browser.newContext({
@@ -79,30 +78,5 @@ test('a delegation card opens the child chat as a preview tab beside the chat, w
   await expect.poll(() => new URL(page.url()).search).toBe(`?session=${writer}`)
   await expect(page.locator(`[data-pane-tab-id="${writer}"] [data-pane-tab-title]`)).toHaveClass(/\bitalic\b/)
   await expect(page.locator(`[data-pane-tab-id="${reviewer}"]`)).toHaveCount(0)
-  await context.close()
-})
-
-test('on the phone a delegation card opens the child chat as a preview tab in the one pane', async ({ browser }) => {
-  const context = await newContext(browser, PHONE, true)
-  const page = await context.newPage()
-  await page.goto('/', { waitUntil: 'networkidle' })
-  const { source, reviewer } = await delegationChat(page)
-  await page.goto(`/?session=${source}`, { waitUntil: 'networkidle' })
-
-  await reviewerCard(page).click()
-
-  await expect.poll(() => new URL(page.url()).search).toBe(`?session=${reviewer}`)
-  const stripTab = page.locator(`[data-mobile-session-tab="${reviewer}"]`)
-  await expect(stripTab).toHaveAttribute('aria-selected', 'true')
-  await expect(stripTab.locator('[data-pane-tab-title]')).toHaveClass(/\bitalic\b/)
-  await expect(page.locator(`[data-chat-pane-session="${reviewer}"]`)).toBeVisible()
-  // One pane on screen: the child's. (A chat the phone keeps mounted out of sight does not count.)
-  await expect(page.locator('[data-chat-pane-session]:visible')).toHaveCount(1)
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.screenshot({ path: artifactPath('14-phone-thread-peek-preview-tab.png') })
-
-  await page.goBack()
-  await expect.poll(() => new URL(page.url()).search).toBe(`?session=${source}`)
-  await expect(page.locator(`[data-chat-pane-session="${source}"]`)).toBeVisible()
   await context.close()
 })

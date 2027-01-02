@@ -1,3 +1,4 @@
+import { UnderScreenHead } from '@/components/phone-stack/screen-pending'
 import { PageScaffold } from '@/components/shell/page-scaffold'
 import { CALENDAR_SECTION, useShellSection } from '@/components/shell/shell-section'
 import { useIsBoardMobile } from '@/routes/todos/board/phone-board'
@@ -10,10 +11,12 @@ import { useCalendarState } from './use-calendar-state'
 
 /** What is said where there is no calendar to draw. */
 const Bare = ({ children }: { children: React.ReactNode }) => (
-  <PageScaffold contentWidth="1080px" scrollLabel="Calendar">
-    <h1 className="sr-only">Calendar</h1>
-    {children}
-  </PageScaffold>
+  <UnderScreenHead>
+    <PageScaffold contentWidth="1080px" scrollLabel="Calendar">
+      <h1 className="sr-only">Calendar</h1>
+      {children}
+    </PageScaffold>
+  </UnderScreenHead>
 )
 
 /** The full calendar, as its tab shows it (a phone's too). Lazily loaded, so the chat pays for none of it

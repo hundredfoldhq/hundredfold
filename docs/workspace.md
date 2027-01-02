@@ -1,7 +1,7 @@
 # The workspace
 
-The main window holds chats, Todos, files, terminals and apps side by side. Each one opens in a tab, and you can split the
-window into panes to see several at once.
+On a computer the main window holds chats, Todos, files, terminals and apps side by side. Each one opens in a tab, and you can
+split the window into panes to see several at once. A phone shows [one screen at a time](#use-the-app-on-a-phone).
 
 ![Two chats open side by side in split panes](../assets/docs/workspace-split-panes.png)
 
@@ -34,12 +34,25 @@ out, with the reason.
 
 Your layout is remembered in this browser, so each device has its own.
 
-## Use tabs on a phone
+## Use the app on a phone
 
-A phone shows one tab at a time. Once two or more are open, a strip at the top lists them, pinned tabs first. Press a tab to
-switch, and its **×** to close it.
+A phone has no tabs. Opening a chat, a Todo, a file or a page puts its screen over the one you were on. To go back, do any of
+these:
 
-If you open the app in a narrow window on a computer, the split layout comes back when you make the window wide again.
+- Press the arrow at the top left.
+- Swipe from the left edge of the screen. Let go early to stay where you are.
+- On Android, use the system's Back.
+
+The screen you go back to is as you left it: scrolled to the same place, with anything you were typing still there.
+
+The bar at the bottom is on the first screen only. Pressing one of its icons swaps that screen, and **More** lists everything
+else. Inside a [custom app](apps.md), back steps through the app's own pages before it leaves the app.
+
+A link or a notification opens its screen. If the app was closed, the screens you would have come through are put under it, so
+back still leads somewhere: a chat is over the chat list, and a Todo over the board.
+
+A narrow window on a computer, and a tablet held upright, work the same way. Your tabs and split layout come back when you make
+the window wide again.
 
 ## Rearrange the navigation
 

@@ -1,5 +1,4 @@
-import { useContext, useState } from "react"
-import { UnderStripContext } from "@/components/shell/tabs/under-strip"
+import { useState } from "react"
 import type { CalendarWire } from "@/lib/calendar-api"
 import "../calendar.css"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
@@ -77,7 +76,7 @@ export function PhoneCalendar() {
   // A day's name in the list opens that day.
   const openDay = (next: string) => { setCalendarUi({ anchor: next }); setView("day") }
   return (
-    <EditorHost page><div className="cal cal-ph" data-tabs={useContext(UnderStripContext) ? "" : undefined} data-testid="calendar-page">
+    <EditorHost page><div className="cal cal-ph" data-testid="calendar-page">
       <PhoneTop view={view} onView={setView} day={day} data={read.data} owner={owner} onDrop={drop} />
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
       {error && <InlineMessage level="warning" role="alert" className="flex-none px-5 pb-2 text-[12.5px]">{error}</InlineMessage>}

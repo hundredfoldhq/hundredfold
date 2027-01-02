@@ -235,7 +235,7 @@ function useParentChatId(chatId: string | null | undefined): string | null {
  * its shell is doing; New console (the host menu); and a search. Picking a console opens its tab, or shows it
  * where it is already open, through the workspace's session opener: a console tab is a session tab, bare id and
  * all. It changes nothing else: no tab is opened, closed or moved by showing this list. On the phone (`phone`) it is
- * the list view More's Consoles opens (use-phone-consoles.ts): full width, under the safe area, with 44px targets.
+ * the screen More's Consoles opens (routes/phone/list-screen.tsx): full width, under the safe area, with 44px targets.
  * `onDelete` is the page's delete, which a row's Delete console runs once it is confirmed, saying the session is a
  * console (a pinned or searched one may be on no page the page has loaded); absent, no row offers it.
  */

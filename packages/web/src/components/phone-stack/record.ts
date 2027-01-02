@@ -1,6 +1,6 @@
 /*
  * What a reload needs: the stack, kept in sessionStorage, and for an address opened cold the screens it would have
- * been reached through, written into history before the router starts.
+ * been reached through, written into history.
  */
 import { CODENAME } from '@hundredfold/codename'
 import { matchAppRoute } from '@/lib/app-routes'
@@ -63,8 +63,8 @@ function currentEntry(): Required<RouterHistoryState> & { counted: boolean } {
 
 /**
  * The cold start: the screens under the address the page is on are written into history, so that back leads through
- * them. Call it before the router is made, so that none of them is seen on the way. A reload, which finds its stack,
- * and an address with nothing under it are left alone. True when it wrote.
+ * them. A reload, which finds its stack, and an address with nothing under it are left alone. True when it wrote,
+ * and a router already running then has to replace the current entry, to bring its count level.
  */
 export function seedHistory(barItems: readonly string[]): boolean {
   const { history, location } = window

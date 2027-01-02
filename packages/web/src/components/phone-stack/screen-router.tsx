@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef, type ContextType, type ReactNode } from 'react'
+import { useContext, useMemo, useRef, type ContextType, type ReactNode } from 'react'
 import {
   UNSAFE_LocationContext,
   UNSAFE_NavigationContext,
@@ -9,25 +9,7 @@ import {
 } from 'react-router-dom'
 import { AriaRouter } from '@/components/ui/aria-router'
 
-/** What a screen knows of its place in the stack. */
-export interface PhoneScreen {
-  /** Nothing covers it. */
-  top: boolean
-  /** How many screens are under it; 0 is the bottom screen, which has no back control. */
-  depth: number
-  back: () => void
-  /** What back leads to. */
-  backLabel: string
-  /** What the screen showed was deleted. */
-  gone: () => void
-}
-
-export const PhoneScreenContext = createContext<PhoneScreen | null>(null)
-
-/** The screen this is drawn in, or null outside the phone's stack. */
-export function usePhoneScreen(): PhoneScreen | null {
-  return useContext(PhoneScreenContext)
-}
+export { PhoneScreenContext, usePhoneScreen, type PhoneScreen } from './phone-screen'
 
 export interface ScreenNavigation {
   push: (to: To, state: unknown, preventScrollReset?: boolean) => void

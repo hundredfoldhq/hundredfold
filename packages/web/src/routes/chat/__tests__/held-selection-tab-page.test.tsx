@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { persistSplitLayout } from '../layout/split-layout-storage'
 import { createSplitLayout, groupOfSession, placeTab, showTab, type SplitLayout } from '../layout/split-layout'
-import { apiMocks, emit, gateway, listReport, pane, renderRoute, sessionIds, testNavigate } from './multi-pane-page-harness'
+import { apiMocks, emit, gateway, listReport, pane, renderRoute, sessionIds, testNavigate, pressNewChat } from './multi-pane-page-harness'
 // After the harness, whose mock of the api this module must load against.
 import { __clearLiveSessionSnapshotCacheForTests } from '@/hooks/use-live-session'
 
@@ -117,7 +117,7 @@ describe('a chat chosen while its transcript is still loading', () => {
     seed(createSplitLayout(['a', 'b'], 'a'))
     renderRoute('/?session=a')
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
-    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    pressNewChat()
     await waitFor(() => expect(pane('new')).toBeDefined())
     held = holdTranscript('e')
 

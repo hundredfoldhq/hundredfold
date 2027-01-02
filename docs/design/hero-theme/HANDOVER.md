@@ -134,7 +134,7 @@ All content is invented sample data.
     user's open tabs are lost.
   - **Strip, drag-to-split and pinning:** `pane-tab-strip.tsx`, `split-drop*.ts` and
     `pinned-tabs.ts`.
-  - **Phone strip:** `routes/chat/mobile-session-tabs*`.
+  - **Phone screens:** `routes/phone/` (the strip of tabs they replaced is gone).
   - **Chat glue:** `components/chat/chat-tabs.tsx` and `hooks/use-chat-tabs.ts`.
   - **What v4.1 needs:** lift this layout to the app shell. Give every rail destination a tab kind
     (see section 3, item 2), and turn rail and sidebar navigation into open-or-focus intents. Keep

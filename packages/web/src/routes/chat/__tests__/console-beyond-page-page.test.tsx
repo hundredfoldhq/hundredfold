@@ -2,9 +2,9 @@ import "@/test/preload-menus"
 import "@/test/preload-dialogs"
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 // The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
-import { apiMocks, chatTabsMock, gateway, listReport, renderRoute, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, listReport, openChatMenu, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { resetCommandPressMemory } from '@/lib/commands/dispatcher'
 import { seedLayout, setViewport } from './todos-tab-page-support'
 import { answerAsk, stubBrowserDialogs, renderAskHost } from '@/test/ask'
@@ -51,10 +51,9 @@ describe('a console on no loaded page of the sessions list', () => {
 
   const deletions = {
     'the delete shortcut': async () => { fireEvent.keyDown(window, { key: 'Backspace' }); await answerAsk('Delete') },
-    "the header's More menu": async () => {
-      const actions = screen.getAllByRole('button', { name: 'New chat' })[0].parentElement!
-      fireEvent.pointerDown(within(actions).getByRole('button', { name: 'More options' }), { button: 0, ctrlKey: false })
-      fireEvent.click((await screen.findAllByRole('menuitem', { name: /Delete Session/ }))[0])
+    "the chat's menu": async () => {
+      await openChatMenu()
+      fireEvent.click((await screen.findAllByRole('menuitem', { name: /^Delete/ }))[0]!)
       await answerAsk('Delete')
     },
   }
@@ -77,12 +76,5 @@ describe('a console on no loaded page of the sessions list', () => {
       await settled()
       expect(route()).toBe('/')
     })
-  })
-
-  it('reads Back to Consoles on a phone', async () => {
-    setViewport(390, 844)
-    await openConsole(['far'])
-    expect((await screen.findAllByRole('button', { name: 'Back to Consoles' })).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'Back to chats' })).toBeNull()
   })
 })

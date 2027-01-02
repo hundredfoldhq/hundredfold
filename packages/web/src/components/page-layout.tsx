@@ -3,7 +3,6 @@ import { NavRibbon } from "./pill-nav"
 import { MobileTabBar } from "./chat/mobile-tab-bar"
 import { StatusBar } from "./status-bar"
 import { LoadBoundary } from "@/components/ui/lazy-overlay"
-import { useCoarsePointer } from "./edge-back/use-coarse-pointer"
 import { cn } from "@/lib/utils"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { runAfterLoad, useLoadDeferredMount } from "@/hooks/use-idle-mount"
@@ -58,9 +57,6 @@ const loadOnboardingWizard = () => import("./onboarding-wizard")
 const GlobalSearch = lazy(() => loadGlobalSearch().then(m => ({ default: m.GlobalSearch })))
 const LiveStreamWidget = lazyOr(() => loadLiveStreamWidget().then(m => m.LiveStreamWidget), LiveStreamUnavailable)
 const OnboardingWizard = lazyOr(() => loadOnboardingWizard().then(m => m.OnboardingWizard), OnboardingUnavailable)
-// Coarse-pointer only, so a mouse never downloads the gesture or its saved views.
-const EdgeBackLayer = lazy(() => import("./edge-back/edge-back-layer").then(m => ({ default: m.EdgeBackLayer })))
-
 /** One opening of the palette: remounted by every `openSearch` call, so each starts from its own request. Keys typed
  *  before its field can take them are held for it (`usePaletteTypeAhead`). If its chunk (or one it imports) cannot be
  *  fetched, the person is told and the request is dropped, so the page keeps its keys. */
@@ -179,10 +175,6 @@ export function ToolbarActions({ children }: { children?: React.ReactNode }) {
  * replaces the tab bar, and back is the page's own affordance. The status bar
  * stands down with it for the same reason: two surfaces cannot own one edge.
  * Only mobile pushes, so desktop chrome is untouched.
- *
- * The left-edge back drag is mounted here rather than per route, so
- * `chromeless` chat gets it too. It arms on a coarse pointer only: a mouse keeps
- * the browser's own back, and the existing chevrons are untouched either way.
  */
 export function PageLayout(props: { children: React.ReactNode; chromeless?: boolean; hideMobileTabBar?: boolean }) {
   // A board member never sees the operator's rail, tab bar or status bar: those lead to routes
@@ -195,8 +187,6 @@ export function PageLayout(props: { children: React.ReactNode; chromeless?: bool
 }
 
 function OperatorPageLayout({ children, chromeless, hideMobileTabBar }: { children: React.ReactNode; chromeless?: boolean; hideMobileTabBar?: boolean }) {
-  const content = useRef<HTMLDivElement>(null)
-  const coarsePointer = useCoarsePointer()
   return (
     <SearchOverlayProvider>
       {/* The app's one keyboard dispatcher and the commands the shell itself owns. */}
@@ -208,17 +198,7 @@ function OperatorPageLayout({ children, chromeless, hideMobileTabBar }: { childr
             <main> so its per-icon label pills can escape rightward over content. */}
         {!chromeless && <NavRibbon />}
         <main data-shell={chromeless ? undefined : "sheet"} className="relative flex flex-1 flex-col overflow-hidden">
-          {/* Before the live view in DOM order, which is what puts the previous
-              view underneath it while the drag is running. */}
-          {coarsePointer && (
-            <LoadBoundary what="The back gesture" onFailed={() => {}}>
-              <Suspense fallback={null}>
-                <EdgeBackLayer contentRef={content} />
-              </Suspense>
-            </LoadBoundary>
-          )}
           <div
-            ref={content}
             className={cn(
               "flex-1 overflow-hidden",
               // Notch clearance only (mobile) — no global top chrome to clear now

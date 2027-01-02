@@ -4,12 +4,13 @@
  */
 import type { createBrowserRouter, Location, To } from 'react-router-dom'
 import { createPath } from 'react-router-dom'
-import type { PhoneBackDriver } from './back-driver'
+import type { PhoneStageHandle } from './back-driver'
 import { browserOwnsEdge } from './edge-owner'
+import { intentAddress } from '@/lib/todos-tab-entry'
 import { clearLayer, paint, progressOf, settleMs, SLIDE_MS, type Layers } from './motion'
 import { closeOverlay, openOverlays } from './overlays'
 import { restoreStack, saveStack, seedHistory, type RouterHistoryState } from './record'
-import { beneath, holds, locationOf, markGone, reduce, screenLocation, settle, SHEET_PATH, stepsBack, viewOf, type Screen, type Stack, type StackEvent } from './stack'
+import { beneath, holds, locationOf, markGone, parentsOf, reduce, screenLocation, settle, SHEET_PATH, stepsBack, stepsWithin, viewOf, type Screen, type Stack, type StackEvent } from './stack'
 
 export type PhoneRouter = ReturnType<typeof createBrowserRouter>
 
@@ -64,10 +65,19 @@ function countedIndex(location: Location, stack: Stack): number {
 
 const samePath = (a: Location, b: Location) => createPath(a) === createPath(b)
 
-export class StageController implements PhoneBackDriver {
+const adopting = (state: unknown): boolean => (state as { adopt?: unknown } | null | undefined)?.adopt === true
+
+/** A link that only asks the chat page to open a tab names the screen itself. */
+function direct(to: To): To {
+  const url = locationOf(typeof to === 'string' ? to : createPath(to))
+  return (url.pathname === '/' ? intentAddress(url.search) : null) ?? to
+}
+
+export class StageController implements PhoneStageHandle {
   private snapshot: StageSnapshot = EMPTY
   private readonly listeners = new Set<() => void>()
   private router: PhoneRouter | null = null
+  private barItems: readonly string[] = []
   private seen: Location | null = null
   private phase: 'rest' | 'drag' | 'asked' | 'slide' = 'rest'
   private progressed = 0
@@ -105,6 +115,7 @@ export class StageController implements PhoneBackDriver {
 
   attach(router: PhoneRouter, barItems: readonly string[]): () => void {
     this.router = router
+    this.barItems = barItems
     // Capture: it has to be read before the router has dealt with the same event.
     const onPop = (event: PopStateEvent) => {
       this.animatedByBrowser = (event as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition === true
@@ -136,7 +147,7 @@ export class StageController implements PhoneBackDriver {
   private observe(location: Location, type: StackEvent['type']): void {
     if (location === this.seen) return
     this.seen = location
-    const adopt = type === 'REPLACE' && (location.state as { adopt?: unknown } | null)?.adopt === true
+    const adopt = type === 'REPLACE' && adopting(location.state)
     const previous = this.snapshot.stack
     const { stack, transition } = reduce(previous, { type, location, index: countedIndex(location, previous), adopt })
     saveStack(stack)
@@ -157,10 +168,13 @@ export class StageController implements PhoneBackDriver {
     queueMicrotask(() => void this.router?.navigate(createPath(own), { replace: true, state: own.state }))
   }
 
-  /** Nothing moves under the finger: motion is reduced, or what is beneath has the view on top and takes its place. */
+  /**
+   * Nothing moves under the finger: motion is reduced, the back stays inside a custom app, or what is beneath has the
+   * view on top and takes its place.
+   */
   private still(): boolean {
     const { stack } = this.snapshot
-    return this.reducedMotion || beneath(stack)?.view === stack.at(-1)?.view
+    return this.reducedMotion || stepsWithin(stack) > 0 || beneath(stack)?.view === stack.at(-1)?.view
   }
 
   private slides(animatedByBrowser: boolean, asked: boolean): boolean {
@@ -395,6 +409,7 @@ export class StageController implements PhoneBackDriver {
 
   /** A push to the screen just beneath is a back, and one of the view already on top is a replace. */
   push(to: To, state: unknown, preventScrollReset?: boolean): void {
+    to = direct(to)
     if (this.backTo(to, state)) return
     const url = locationOf(typeof to === 'string' ? to : createPath(to), state)
     // With the sheet's entry current, a replace would be a row of the sheet.
@@ -402,15 +417,21 @@ export class StageController implements PhoneBackDriver {
     void this.router?.navigate(to, { state, preventScrollReset, replace })
   }
 
-  /** A covered screen settles its own address: its entry's location changes and the window's does not. */
+  /**
+   * A covered screen settles its own address: its entry's location changes and the window's does not. It stays
+   * within its own view, so that it never comes back showing something else.
+   */
   replace(id: string, to: To, state: unknown, preventScrollReset?: boolean): void {
+    to = direct(to)
+    // A new chat adopting the address of the chat it created is the same conversation.
+    const adopts = adopting(state)
     if (this.isTop(id) && !this.sheetOpen()) {
       // A replace with the list beneath, as after a delete, is a back to it: a new chat adopting its address is not.
-      const adopts = (state as { adopt?: unknown } | null | undefined)?.adopt === true
       if (adopts || !this.backTo(to, state)) void this.router?.navigate(to, { state, preventScrollReset, replace: true })
       return
     }
     const location = locationOf(typeof to === 'string' ? to : createPath(to), state, randomKey())
+    if (!adopts && this.snapshot.stack.find((screen) => screen.id === id)?.view !== viewOf(location)) return
     const stack = settle(this.snapshot.stack, id, location)
     saveStack(stack)
     this.set({ stack })
@@ -421,6 +442,30 @@ export class StageController implements PhoneBackDriver {
     if (!this.isTop(id)) return
     if (delta < 0 && this.phase !== 'asked') this.ask(delta, null)
     else if (delta > 0) void this.router?.navigate(delta)
+  }
+
+  /* ---- From outside the screens ---------------------------------------- */
+
+  openOutside(path: string): void {
+    const to = direct(path) as string
+    const onTop = this.snapshot.stack.at(-1)?.view === viewOf(locationOf(to)) && !this.sheetOpen()
+    void this.router?.navigate(to, { replace: onTop || this.startsCold(to) })
+  }
+
+  /**
+   * A notification that started the app arrives after the first screen is up: nothing has been touched yet. A place
+   * on the bottom bar is then the bottom screen, as for any address opened cold.
+   */
+  private startsCold(path: string): boolean {
+    const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation
+    return activation?.hasBeenActive === false && this.snapshot.stack.length === 1 && historyIndex() === 0 && parentsOf(path, this.barItems).length === 0
+  }
+
+  goneView(view: string): void {
+    const stack = this.snapshot.stack.reduce((marked, screen) => (screen.view === view ? markGone(marked, screen.id) : marked), this.snapshot.stack)
+    if (stack === this.snapshot.stack) return
+    saveStack(stack)
+    this.set({ stack })
   }
 
   /** The screen's subject was deleted. */

@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const sidebarData = vi.hoisted(() => ({
@@ -129,42 +129,13 @@ vi.mock('@/lib/clean-preview', () => ({
 import { ChatHeaderPills } from '../chat-tabs'
 
 describe('ChatHeaderPills shortcut hints', () => {
-  const defaultProps = {
-    tabs: [],
-    activeIndex: -1,
-    onSwitch: vi.fn(),
-    onClose: vi.fn(),
-    onNew: vi.fn(),
-  }
+  const defaultProps = { onNew: vi.fn() }
 
   it('renders new chat button with shortcut hint in title', () => {
     render(<ChatHeaderPills {...defaultProps} />)
-    // The compose (new chat) button shows the "(N)" shortcut in its title. It is
-    // rendered in both the desktop right pill and the mobile thread nav bar (CSS
-    // hides one per breakpoint), so assert at least one and that all carry the hint.
+    // The compose (new chat) button shows the "(N)" shortcut in its title.
     const newBtns = screen.getAllByTitle(/\(N\)/i)
     expect(newBtns.length).toBeGreaterThan(0)
     expect(newBtns.every((b) => b.getAttribute('aria-label') === 'New chat')).toBe(true)
-  })
-
-  it('keeps New chat one tap away in the nav bar above an active four-tab session strip', () => {
-    const onNew = vi.fn()
-    const { container } = render(
-      <ChatHeaderPills
-        {...defaultProps}
-        onNew={onNew}
-        mobileWorkingSet={(
-          <nav aria-label="Open chats">
-            {['One', 'Two', 'Three', 'Four'].map((label) => <button key={label}>{label}</button>)}
-          </nav>
-        )}
-      />,
-    )
-
-    const bar = container.querySelector<HTMLElement>('[data-chat-mobile-header]')!
-    const workingSet = within(bar).getByRole('navigation', { name: 'Open chats' })
-    expect(within(workingSet).getAllByRole('button')).toHaveLength(4)
-    fireEvent.click(within(bar).getByRole('button', { name: 'New chat' }))
-    expect(onNew).toHaveBeenCalledTimes(1)
   })
 })

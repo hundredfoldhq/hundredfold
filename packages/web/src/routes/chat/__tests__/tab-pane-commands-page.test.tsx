@@ -150,18 +150,6 @@ describe('the tab and pane commands of the chat page', () => {
       expect(available()).not.toContain('close-all-tabs')
       expect(run('close-all-tabs')).toBe(false)
     })
-
-    it('works on a phone, from the palette, and leaves the chat list', async () => {
-      setViewport(390, 844)
-      seedLayout([{ tabs: ['a', 'c'] }])
-      renderRoute('/')
-      await waitFor(() => expect(available()).toContain('close-all-tabs'))
-
-      expect(run('close-all-tabs')).toBe(true)
-
-      await waitFor(() => expect(stored().root).toBeNull())
-      expect(emptyScreen()).toBeNull()
-    })
   })
 
   describe('close-other-tabs', () => {
@@ -276,23 +264,15 @@ describe('the tab and pane commands of the chat page', () => {
       expect(tabsStored()).toEqual([['a']])
     })
 
-    it('is hidden on the empty workspace and on a phone', async () => {
+    it('is hidden on the empty workspace', async () => {
       seedLayout([{ tabs: ['a'] }])
-      const view = renderRoute('/?session=a')
+      renderRoute('/?session=a')
       await panesShown(1)
       expect(available()).toContain('split-right')
       run('close-all-tabs')
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
       expect(available()).not.toContain('split-right')
       expect(available()).not.toContain('focus-pane-left')
-      view.unmount()
-
-      localStorage.clear()
-      setViewport(390, 844)
-      seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }])
-      renderRoute('/?session=a')
-      await waitFor(() => expect(available()).toContain('close-all-tabs'))
-      for (const id of ['split-right', 'focus-pane-left', 'focus-pane-right'] as const) expect(available()).not.toContain(id)
     })
   })
 
@@ -525,15 +505,6 @@ describe('the tab and pane commands of the chat page', () => {
       await waitFor(() => expect(column()).toBe('open'))
       expect(await screen.findByRole('menu', {}, { timeout: 2000 })).toBeTruthy()
       expect(screen.getByText('Team gateway')).toBeTruthy()
-    })
-
-    it('is not offered on a phone', async () => {
-      asDesktopApp()
-      setViewport(390, 844)
-      seedLayout([{ tabs: ['a'] }])
-      renderRoute('/')
-      await waitFor(() => expect(available()).toContain('close-all-tabs'))
-      expect(available()).not.toContain('switch-gateway')
     })
   })
 

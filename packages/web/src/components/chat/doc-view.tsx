@@ -1,10 +1,13 @@
-import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useContext, type ErrorInfo, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
 import { ExternalLink } from '@/components/ui/icon'
 import { isCustomAppTabId } from '@/apps/app-tabs'
 import { isInstalledApp } from '@/lib/app-shell'
 import { browserHref, type GatewayFileRef } from '@/lib/gateway-file'
 import { CalendarView } from '@/routes/calendar/chunks'
+import { preloadable } from '@/lib/preloadable'
+import { ScreenStandInContext, usePhoneScreen } from '@/components/phone-stack/phone-screen'
+import { LoadFailed } from '@/components/phone-stack/screen-pending'
 import { docKey } from './doc-key'
 import { TabScroll } from './tab-scroll'
 
@@ -13,9 +16,9 @@ const FileView = lazy(() => import('@/components/chat/file-view').then((m) => ({
 const SubagentChatView = lazy(() => import('@/components/chat/subagent-chat-view'))
 // The viewer's own chunk: text highlighting and the video player come with it, not with the chat.
 const GatewayFileView = lazy(() => import('@/components/gateway-file-view').then((m) => ({ default: m.GatewayFileView })))
-const TaskView = lazy(() => import('@/routes/todos/task-page/task-page').then((m) => ({ default: m.TaskView })))
+const TaskView = preloadable<{ todoId: string | undefined; embedded?: boolean }>(() => import('@/routes/todos/task-page/task-page').then((m) => ({ default: m.TaskView })))
 // The Todos board's own chunk, for the same reason.
-const TodosTabView = lazy(() => import('@/routes/todos/board/todos-tab-view'))
+const TodosTabView = preloadable(() => import('@/routes/todos/board/todos-tab-view'))
 // A Todo's sub-board tab is the board again, in a chunk of its own: the chat's initial path never takes it.
 const SubBoardTabView = lazy(() => import('@/routes/todos/board/sub-board-tab-view'))
 // A board in a tab of its own, likewise the board again in its own chunk.
@@ -25,18 +28,26 @@ const AppTabView = lazy(() => import('@/components/shell/tabs/app-tab-view'))
 // A custom app's full view: its own chunk, and the app's code behind it is fetched only once the tab is open.
 const AppDocView = lazy(() => import('@/apps/app-doc-view'))
 
+/** The views a phone pushes most, fetched ahead so that a push draws them at once. */
+export function preloadCommonViews(): void {
+  void TaskView.preload()
+  void TodosTabView.preload()
+}
+
 /** A document tab's body, wherever it is shown: over its group's chat, or in a pane of its own. A Todo
  *  is the full Todo, as its page shows it, and a page tab the page its address shows. */
 export function DocView({ doc }: { doc: DocTabRef }) {
   const key = docKey(doc)
+  // On a phone a Todo is a screen of its own, which navigates and goes back as its page does.
+  const screen = usePhoneScreen()
   return (
     // Keyed, so the next document shown here starts clean rather than inheriting a failure.
     <DocErrorBoundary key={key} kind={doc.kind}>
       <TabScroll doc={doc}>
-        <Suspense fallback={<div className="flex-1" />}>
+        <Suspense fallback={<DocPending />}>
           <BoardDoc doc={doc} />
           {doc.kind === 'calendar' ? <CalendarView /> : null}
-          {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
+          {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded={!screen} /> : null}
           {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
           {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
           {doc.kind === 'app' ? (isCustomAppTabId(doc.tabId) ? <AppDocView tabId={doc.tabId} /> : <AppTabView tabId={doc.tabId} />) : null}
@@ -45,6 +56,16 @@ export function DocView({ doc }: { doc: DocTabRef }) {
       </TabScroll>
     </DocErrorBoundary>
   )
+}
+
+/** While the view's chunk is on its way: blank in a pane, and on a phone's screen what stands in for the view. */
+function DocPending() {
+  return useContext(ScreenStandInContext)?.pending ?? <div className="flex-1" />
+}
+
+/** The way back from a view that failed before it drew its own. */
+function StandInHead() {
+  return useContext(ScreenStandInContext)?.head ?? null
 }
 
 /** The three tabs that draw the Todos board: the Todos tab, a board of its own, a Todo's sub-board. */
@@ -89,18 +110,10 @@ class DocErrorBoundary extends Component<{ kind: DocTabRef['kind']; children: Re
   override render() {
     if (!this.state.failed) return this.props.children
     return (
-      <div role="alert" data-testid="doc-view-error" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
-          Couldn&apos;t show this {DOC_NOUNS[this.props.kind]}.
-        </p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="focus-outline rounded-full px-4 py-2 text-[13px] font-semibold text-[var(--accent-soft-foreground)] outline-none hover:bg-[var(--accent-fill)]"
-        >
-          Reload
-        </button>
-      </div>
+      <>
+        <StandInHead />
+        <LoadFailed noun={DOC_NOUNS[this.props.kind]} testId="doc-view-error" />
+      </>
     )
   }
 }

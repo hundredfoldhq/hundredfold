@@ -18,9 +18,17 @@ import {
   Layers3,
   type IconComponent,
 } from "@/components/ui/icon"
-import { CHATS_LIST_STATE, CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
+import { CHATS_SECTION, CONSOLES_SECTION } from "@/components/shell/shell-section"
 import { listedItems, mergeOrder, type NavigationOrder } from "./nav-order"
 import { TODOS_TAB_HREF } from "./todos-tab-entry"
+
+/** The history state of an address that asks for the consoles list: More's Consoles row, and the rail's Consoles item
+ *  on a page outside the workspace. */
+export const CONSOLES_LIST_STATE = { section: CONSOLES_SECTION } as const
+
+/** The history state of a Chat link, which asks for the chat list. The bare address alone does not: with a page tab
+ *  behind the More sheet, the workspace moves it straight back to that page. */
+export const CHATS_LIST_STATE = { section: CHATS_SECTION } as const
 
 export interface NavItem {
   /** The item's stable name, as the `navigation:` lists in config.yaml spell it. */

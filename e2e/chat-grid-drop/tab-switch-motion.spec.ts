@@ -9,7 +9,6 @@ import { gatewayToken, seededSessionIds } from './chat-grid-drop.helpers'
  * not have. Every other suite in this directory runs with reduced motion on, so none of them could.
  */
 
-const PHONE = { width: 390, height: 844 }
 
 interface Motion {
   animations: string[]
@@ -37,7 +36,7 @@ async function motionDuring(page: Page, action: () => Promise<unknown>): Promise
     }
   })
   const frames = page.evaluate(() => new Promise<{ minOpacity: number; maxShiftPx: number }>((resolve) => {
-    const shown = '[data-chat-pane-session], [data-mobile-thread-pane], [data-chat-mobile-header] span'
+    const shown = '[data-chat-pane-session]'
     const start = performance.now()
     let minOpacity = 1
     let maxShiftPx = 0
@@ -136,35 +135,6 @@ test('desktop: clicks, ⌘⌥number and ⌘⇧[ ] switch tabs instantly, while o
   // The pane a switch showed never starts the entrance afterwards: a later click that changes
   // nothing about the shown chat must stay still.
   expect(await motionDuring(page, () => tab(a).click())).toEqual(INSTANT)
-  await context.close()
-})
-
-test('phone: tapping a session tab switches instantly, while opening from the chat list still fades', async ({ browser }) => {
-  const [a, b, c] = await firstThreeChats(browser)
-  const context = await seededContext(browser, PHONE, {
-    'hundredfold-mobile-session-tabs': { version: 1, sessionIds: [a, b, c] },
-    'hundredfold-chat-working-set': { version: 1, sessionIds: [a], focusedId: a, focusHistory: [a] },
-  }, true)
-  const page = await open(context, `/?session=${a}`)
-  // By role: the edge-back layer keeps a hidden copy of the strip that an attribute selector also matches.
-  const tab = (name: string) => page.getByRole('tab', { name, selected: false })
-  await expect(page.locator('[data-mobile-session-tab]').first()).toBeVisible()
-
-  for (const [id, name] of [[b, 'Delegation flow'], [c, 'Design pass'], [a, 'Chat layout QA']]) {
-    await expect(tab(name)).toBeVisible()
-    expect(await motionDuring(page, () => tab(name).tap())).toEqual(INSTANT)
-    await expect(page.locator(`[data-mobile-thread-pane="${id}"]`)).toBeVisible()
-  }
-
-  // Controls, after the taps so a stale mark would show. The list only hides the thread, so the chat
-  // the last tap brought forward is still mounted behind it: reopening it from the list is an open,
-  // every time, and so is opening a chat that was never switched to.
-  const fromList = (name: string) => page.getByText(name, { exact: true }).filter({ visible: true }).first()
-  for (const name of ['Chat layout QA', 'Chat layout QA', 'Release notes']) {
-    await page.getByRole('button', { name: 'Back to chats' }).tap()
-    const opened = await motionDuring(page, () => fromList(name).tap())
-    expect(opened.animations, name).toContain('hundredfold-mobile-chat-crossfade')
-  }
   await context.close()
 })
 

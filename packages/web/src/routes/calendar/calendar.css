@@ -309,11 +309,6 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph__state { display: flex; align-items: center; max-width: 100%; height: 44px; margin-block: -12px; }
 .cal-ph__state[data-warn] > span { font-weight: 600; color: var(--warning-soft-foreground); }
 .cal-ph .cal-days { padding: 0 10px 6px; }
-/* Under the strip of tabs the same two lines take less height, so that the hours still start within 200px. */
-.cal-ph[data-tabs] .cal-ph__top { padding-block: 2px; }
-.cal-ph[data-tabs] .cal-ph__top h1 { font-size: 22px; line-height: 26px; }
-.cal-ph[data-tabs] .cal-ph__sub { font-size: 13px; line-height: 18px; }
-.cal-ph[data-tabs] .cal-days { padding-bottom: 2px; }
 .cal-ph .cal-days button { height: 54px; border-radius: 14px; }
 .cal-ph .cal-days b { font-size: 17px; line-height: 22px; }
 .cal-ph__lists { display: flex; flex: none; justify-content: space-between; padding: 0 6px; border-top: 1px solid var(--cal-rule2); }

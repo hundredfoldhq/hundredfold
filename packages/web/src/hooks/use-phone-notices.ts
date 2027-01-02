@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
+import { phoneStage } from "@/components/phone-stack/back-driver"
 import { ApiError, get } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
 import {
@@ -71,7 +72,8 @@ export function usePhoneNotices(): void {
     if (!bridge) return
     let stop: (() => void) | undefined
     let gone = false
-    void bridge.onOpen(() => navigate(PHONE_NOTICE_PATH)).then((off) => (gone ? off() : (stop = off))).catch(() => undefined)
+    // On a phone the notice's screen is pushed, and nothing moves if it is already on top.
+    void bridge.onOpen(() => (phoneStage() ? phoneStage()!.openOutside(PHONE_NOTICE_PATH) : navigate(PHONE_NOTICE_PATH))).then((off) => (gone ? off() : (stop = off))).catch(() => undefined)
     return () => {
       gone = true
       stop?.()

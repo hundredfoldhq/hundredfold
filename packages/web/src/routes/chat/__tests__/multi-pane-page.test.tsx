@@ -1,6 +1,6 @@
 import "@/test/preload-menus"
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { installVirtualLayout, type VirtualLayout } from '@/test/virtual-layout'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { tabButton } from '../layout/__tests__/pane-tab-cell'
@@ -13,6 +13,7 @@ import {
   sessionIds,
   sessionTransfer,
   openChatBeside,
+  pressNewChat,
 } from './multi-pane-page-harness'
 function seedWorkingSet(ids = sessionIds) {
   localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: ids, focusedId: ids[0], focusHistory: ids }))
@@ -112,9 +113,6 @@ describe('the routed multi-pane surface', () => {
     installPickerLayout()
     renderRoute()
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(2))
-    const desktopNewChat = screen.getAllByRole('button', { name: 'New chat' })[0]
-    const actionsPill = desktopNewChat.parentElement!
-    expect(within(actionsPill).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['New chat', 'More options'])
     await openChatBeside()
     fireEvent.click(await screen.findByRole('option', { name: /Title c/ }))
     await waitFor(() => expect(pane('c').textContent).toContain('transcript-c'))
@@ -183,7 +181,7 @@ describe('the routed multi-pane surface', () => {
     renderRoute()
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    pressNewChat()
 
     await waitFor(() => expect(pane('new')).toBeDefined())
     expect(screen.getByTestId('chat-grid').getAttribute('data-single-pane')).toBe('true')
@@ -200,7 +198,7 @@ describe('the routed multi-pane surface', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(6))
     const tabIds = (node: Element) => Array.from(node.closest('[data-chat-grid-pane]')!.querySelectorAll('[role="tab"]')).map((tab) => tab.getAttribute('data-pane-tab-kind') ?? tab.getAttribute('data-pane-tab-id'))
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    pressNewChat()
 
     // The composer is a tab beside the focused pane's chat, which it covers: no pane is added or folded.
     await waitFor(() => expect(pane('new')).toBeDefined())
@@ -230,7 +228,7 @@ describe('the routed multi-pane surface', () => {
     renderRoute(['/?session=b', '/?session=a'])
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    pressNewChat()
     await waitFor(() => expect(pane('new')).toBeDefined())
     const textarea = pane('new').querySelector<HTMLTextAreaElement>('[data-chat-textarea]')!
     fireEvent.change(textarea, { target: { value: 'from the tab' } })
@@ -258,7 +256,7 @@ describe('the routed multi-pane surface', () => {
     const frameOf = (node: Element) => node.closest<HTMLElement>('[data-chat-grid-pane]')!
     const active = () => document.querySelector('[data-grid-active="true"]')?.getAttribute('data-chat-grid-pane')
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    pressNewChat()
     await waitFor(() => expect(pane('new')).toBeDefined())
     const fresh = frameOf(pane('new')).getAttribute('data-chat-grid-pane')!
     fireEvent.click(frameOf(pane('b')))
@@ -273,7 +271,7 @@ describe('the routed multi-pane surface', () => {
     // From the other pane, New chat brings the open one back to the front.
     fireEvent.click(frameOf(pane('b')))
     await waitFor(() => expect(active()).toBe('b'))
-    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    pressNewChat()
     await waitFor(() => expect(active()).toBe(fresh))
     expect(document.querySelectorAll('[data-pane-tab-kind="new-chat"]')).toHaveLength(1)
   })
@@ -292,21 +290,5 @@ describe('the routed multi-pane surface', () => {
 
     await waitFor(() => expect(pane('new')).toBeDefined())
     expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(1)
-  })
-
-  it('reacts to desktop-to-phone resize without discarding persisted members or the focused pane', async () => {
-    renderRoute()
-    await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(4))
-    fireEvent.click(pane('c'))
-    await waitFor(() => expect(pane('c').getAttribute('data-chat-pane-active')).toBe('true'))
-
-    act(() => {
-      window.innerWidth = 1000
-      window.dispatchEvent(new Event('resize'))
-    })
-
-    await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(1))
-    expect(pane('c')).toBeDefined()
-    expect(JSON.parse(localStorage.getItem(WORKING_SET_STORAGE_KEY) ?? '{}').sessionIds).toEqual(sessionIds)
   })
 })
