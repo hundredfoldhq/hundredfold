@@ -34,6 +34,25 @@ function useSave() {
   return { saving, save }
 }
 
+/** The files being saved from somewhere that has closed since. */
+const underway = new Set<string>()
+
+export const isSaving = (file: GatewayFileRef): boolean => underway.has(saveKey(file))
+
+/** For a press whose button is gone before the save ends, as a menu's is: the wait is said, and a second press does nothing. */
+export function saveWhileSaying(file: GatewayFileRef, { waiting, tooLarge }: { waiting: string; tooLarge: string }): void {
+  const key = saveKey(file)
+  if (underway.has(key)) return
+  underway.add(key)
+  raiseNotice({ key, level: "info", title: waiting, description: file.name, dismissAfterMs: 600_000 })
+  const done = (report: SaveReport) => {
+    underway.delete(key)
+    dismissNotice(key)
+    sayOutcome(report.tooLarge ? { ...report, message: tooLarge } : report, file)
+  }
+  void saveGatewayFileReport(file).then(done, () => done({ outcome: "failed" }))
+}
+
 /** The desktop shell's button says where the file goes; a phone's or a home-screen app's keeps the caller's label. */
 function saveWords(file: GatewayFileRef, label: string): { aria: string; title?: string } {
   return shellSavesFiles() ? { aria: `Save ${file.name} to Downloads`, title: "Save to Downloads" } : { aria: label }

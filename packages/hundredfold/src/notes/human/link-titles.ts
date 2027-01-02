@@ -1,7 +1,8 @@
 /**
- * The gateway's part of the links to notes in an agent's Markdown (specs/025-notes-canvas/contracts/agent-notes.md):
- * which titles a chat is given. An agent knows a note by its file, and a link that shows its note's title is given the
- * title only as far as the chat may have it. The reading of the Markdown is the notes helper's (`markdown/agent-text.ts`).
+ * The gateway's part of the links to notes in a note's Markdown: which titles are written in it. A link that shows its
+ * note's title holds none, so a chat is given one only as far as it may have it (contracts/agent-notes.md), and a
+ * person's export says what that person sees on screen. The reading of the Markdown is the notes helper's
+ * (`markdown/agent-text.ts`).
  */
 import type { Database } from "better-sqlite3"
 import { chatHeldFor } from "../../accounts/member-chat-access.js"
@@ -10,10 +11,11 @@ import { markedNotes, recordNoteMarks } from "../../calendar/privacy/marks.js"
 import { Visibility } from "../../calendar/privacy/readable.js"
 import { canReadSession } from "../../calendar/privacy/session-access.js"
 import { getSession } from "../../sessions/registry.js"
-import { chatAccessTo, mayReadMarked, peopleThereAre } from "./access.js"
+import { chatAccessTo, mayReadMarked, noteAccess, peopleThereAre } from "./access.js"
 import { linkAddress, noteFile, personNoteAt } from "./markdown/addresses.js"
-import { chipAs, LINKED_NOTE, PRIVATE_NOTE, type AgentText } from "./markdown/agent-text.js"
+import { chipAs, LINKED_NOTE, linkWith, PRIVATE_NOTE, type UntitledText } from "./markdown/agent-text.js"
 import { escapeLine } from "./markdown/canvas.js"
+import { isDeleted } from "./note-rows.js"
 
 /** How many notes' titles one text is given: each is asked about, and marks the chat. */
 export const TITLES_AT_MOST = 200
@@ -49,11 +51,18 @@ function wordsFor(db: Database, sessionId: string): (noteId: string) => Said {
   }
 }
 
+/** The text with what `written` puts in each place left for a link. */
+const filled = ({ parts, chips }: UntitledText, written: (address: string) => string): string =>
+  parts[0]! + chips.map(({ address, inCard }, at) => {
+    const link = written(address)
+    return (inCard ? escapeLine(link) : link) + parts[at + 1]!
+  }).join("")
+
 /**
  * A note's text as one chat is given it. The chat is marked with every note whose title is in it, so this is called in
  * the transaction that marks it with the note itself, and after that mark: who opens the chat is asked as it then is.
  */
-export function linksGiven(db: Database, sessionId: string, { parts, chips }: AgentText): string {
+export function linksGiven(db: Database, sessionId: string, text: UntitledText): string {
   const titled = new Set<string>()
   const known = new Map<string, Said>()
   let ask: ReturnType<typeof wordsFor> | undefined
@@ -65,15 +74,35 @@ export function linksGiven(db: Database, sessionId: string, { parts, chips }: Ag
     known.set(noteId, (found = (ask ??= wordsFor(db, sessionId))(noteId)))
     return found
   }
-  const after = chips.map(({ address, inCard }, at) => {
+  const given = filled(text, (address) => {
     const noteId = personNoteAt(address)!
     const { words, titled: isTitle } = said(noteId)
     if (isTitle) titled.add(noteId)
-    const chip = chipAs(words, address)
-    return (inCard ? escapeLine(chip) : chip) + parts[at + 1]!
+    return chipAs(words, address)
   })
   recordNoteMarks(db, sessionId, [...titled])
-  return parts[0]! + after.join("")
+  return given
+}
+
+/** What a person's screen says a link is, now (the web's `linkLook`). */
+function onScreen(db: Database, slots: readonly string[], noteId: string): string {
+  if (noteAccess(db, { kind: "person", slots }, noteId) === "none") return PRIVATE_NOTE
+  const title = titleOf(db, noteId) || "Untitled"
+  return isDeleted(db, noteId) ? `${title} · deleted` : title
+}
+
+/**
+ * A note's Markdown as a person's export has it: each link that shows a title with the words they see for it, worked
+ * out as them and as things stand, so this is called with nothing between it and the sending.
+ */
+export function linksExported(db: Database, slots: readonly string[], text: UntitledText): string {
+  const known = new Map<string, string>()
+  return filled(text, (address) => {
+    const noteId = personNoteAt(address)!
+    let words = known.get(noteId)
+    if (words === undefined) known.set(noteId, (words = onScreen(db, slots, noteId)))
+    return linkWith(words, address)
+  })
 }
 
 const NAMED = /people\/([A-Za-z0-9_-]{16})/g

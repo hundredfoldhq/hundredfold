@@ -10,8 +10,9 @@ import { fileSources } from "./file-sources.js"
 import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
 import { blocksOf, cardNotes, childrenOf, flavourOf, hasBlocksNotShown, idOf, pageNotes, rootOf, surfaceOf, type YBlock } from "./markdown/note.js"
+import { exportNote, type Exported, type ExportFile } from "./markdown/export.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
-import { agentText, sentText, type AgentText } from "./markdown/agent-text.js"
+import { agentText, exportText, sentText, type UntitledText } from "./markdown/agent-text.js"
 import { APP_HEIGHT, ensureRoot } from "./markdown/build.js"
 import { readNote, type NoteRead } from "./markdown/read.js"
 import { canvasApps, elementsOf } from "./markdown/surface.js"
@@ -46,7 +47,7 @@ function retitle(doc: Y.Doc, title: string): void {
  * A read with the title the document has, so that title and text are of one moment. The row a list shows of a note can be
  * behind its document. `text` is the note's Markdown as an agent is given it.
  */
-export type AgentRead = NoteRead & { title: string; text: AgentText }
+export type AgentRead = NoteRead & { title: string; text: UntitledText }
 
 const titleIn = (doc: Y.Doc): string => String(rootOf(doc)?.get("prop:title") ?? "")
 
@@ -95,22 +96,30 @@ const onCanvas = (doc: Y.Doc): boolean => {
 
 /**
  * Whether a block straight on the canvas is one the canvas part of the text does not show whole: any but a frame, which
- * is its title there, and an app it has a line for.
+ * is its title there, and an app it has a line for. `shown` names any other kinds the reader shows for itself.
  */
-function hasBesideCards(doc: Y.Doc): boolean {
+function hasBesideCards(doc: Y.Doc, shown: readonly string[] = []): boolean {
   const surface = surfaceOf(doc)
   const apps = new Set(canvasApps(doc).map((app) => app.id))
-  return !!surface && childrenOf(doc, surface).some((block) => flavourOf(block) !== "affine:frame" && !apps.has(idOf(block)))
+  const whole = new Set(["affine:frame", ...shown])
+  return !!surface && childrenOf(doc, surface).some((block) => !whole.has(flavourOf(block)) && !apps.has(idOf(block)))
 }
+
+/** Whether the page or a card holds a block the text cannot show as it is. */
+const hasUnshown = (doc: Y.Doc, files: ReturnType<typeof filesOf>): boolean =>
+  [...pageNotes(doc), ...cardNotes(doc)].some((note) => hasBlocksNotShown(doc, note, files))
 
 /** `doc` is the version's own, so that a tree broken as it was kept is mended in it. */
 export function drawnVersion(doc: Y.Doc, noteId: string): DrawnVersion {
   if (findBreaks(doc).length) repairTree(doc)
   const files = filesOf(noteId)
   const drawn = drawnNote(doc, noteId)
-  const omitted = hasBesideCards(doc) || [...pageNotes(doc), ...cardNotes(doc)].some((note) => hasBlocksNotShown(doc, note, files))
+  const omitted = hasBesideCards(doc) || hasUnshown(doc, files)
   return { ...drawn, title: titleIn(doc), canvas: onCanvas(doc), omitted }
 }
+
+/** A note's export as the helper makes it: the words of its links that show a title are still to be put in. */
+export type ExportRead = { text: UntitledText; files: Exported["files"] }
 
 /** What an agent's save asks for: new text made against what was read, or text to add, or a new title. */
 export interface AgentSave {
@@ -183,6 +192,14 @@ export const WORKS: Works = {
       return { state: Y.encodeStateAsUpdate(afresh), files: fileSources(afresh) }
     },
     markdown: (doc, noteId) => drawnNote(doc, noteId as string),
+    export: (doc, data) => {
+      const { noteId, files, names } = data as { noteId: string; files: ExportFile[]; names: Record<string, string> }
+      const addresses = filesOf(noteId)
+      // A picture or file straight on the canvas is linked under it, so that one is not left out.
+      const omitted = hasBesideCards(doc, ["affine:image", "affine:attachment"]) || hasUnshown(doc, addresses)
+      const { markdown, files: placed } = exportNote(doc, titleIn(doc), files, addresses, { names, canvas: onCanvas(doc), omitted })
+      return { text: exportText(markdown), files: placed } satisfies ExportRead
+    },
     agentRead: (doc, noteId) => agentRead(doc, noteId as string),
   },
   writes: {
@@ -221,6 +238,9 @@ export interface NoteContent {
 export const copyOfNote = (): NamedRead<NoteContent> => ({ name: "copy" })
 /** The note as Markdown, as it is first drawn. */
 export const markdownOfNote = (noteId: string): NamedRead<DrawnNote> => ({ name: "markdown", data: noteId })
+/** The note as the Markdown of its export, given the files its folder holds whole and the names of all it has had. */
+export const exportOfNote = (noteId: string, files: ExportFile[], names: Record<string, string>): NamedRead<ExportRead> =>
+  ({ name: "export", data: { noteId, files, names } })
 export const agentReadOfNote = (noteId: string): NamedRead<AgentRead> => ({ name: "agentRead", data: noteId })
 export const agentSaveOfNote = (save: AgentSave): NamedWrite<AgentWrote> => ({ name: "agentSave", data: save })
 export const agentStartOfNote = (

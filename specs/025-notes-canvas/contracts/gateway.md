@@ -25,7 +25,7 @@ remote connector.
 | `DELETE .../unplaced/:item` | who typed the words; a person | dismisses late words that could not be placed. To everybody else it is an id that names nothing |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
 | `POST .../files`, `GET .../files/:source` | who may edit; who may read; a person | a multipart field `file`, 25 MB each, answered `{ file: { source, name, type, size } }`. Given: a file that is in the note now, or in a version the caller may see, or that the caller uploaded and the note has not been stored with yet. `source` is the block's `prop:sourceId`. Anything but a plain picture is sent as a download. With sign-in off the page fetches a file and does not link to it. One person may have 200 files and 500 MB uploaded that no note has been stored with; past that an upload is answered 429 with the reason, and a full disk 507, leaving nothing behind. What one note holds in all has no limit for now, and neither does how often a note is copied, or how much |
-| `GET .../export` | who may read | a zip: Markdown, and the pictures in the note now |
+| `GET .../export` | who may read; a person | a zip: Markdown, and the pictures and files in the note now. A deleted note is answered 409. See Export |
 | `GET /api/instruction-authors` | operator, person | jobs and hooks whose author is unrecorded or somebody else, with their names, prompts and each text's fingerprint |
 | `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
 | `POST /api/instruction-authors/:kind/:ref/own` | operator, person | `{ fingerprint }`: take one on. 409 with the text as it is now if it has changed. 409 for a Todo that somebody else is known to have written on |
@@ -106,6 +106,21 @@ somebody who has the note may do can still be changed, and it can still be taken
 The answer is 201 `{ note }`. The copy is the caller's, in the same folder if they own the original and at the top if
 not. It is shared with nobody, unlocked, opened to no department, and open to the company's agents only where the
 original was and the copy is the operator's. A file whose bytes are not all on disk is left out. Its files are the originals' bytes under a second name, so a copy takes no new space for them, except where the disk cannot link. A copy the gateway stopped part way through is cleared when it next starts, unless its document had been stored, which makes it whole. Copies have no limit. A deleted note is answered 409.
+
+## Export
+
+A zip holding one Markdown file, named for the note, the note's pictures under `pictures/` and its attached files under
+`files/`. The Markdown is the note's title and then what an agent reads of it, canvas block included, with each address
+of one of the note's files replaced by its place in the zip. An attached file is written as a link. A file whose bytes are
+not on disk is named (`Missing picture: ...`), by its caption or else the name it was stored under, and a link to it keeps
+its words and says `(missing file)`. A link to a note that shows that note's title is written with the words the person
+exporting sees for it then: the title if they may open that note, with `· deleted` where it is in Deleted, and otherwise
+`Private note`. Where the canvas holds anything, or a block has no form in text, a line under the title
+says so, in the words history uses. A picture on the internet keeps its address. A picture or file in a card,
+or straight on the canvas, is linked once more under "Pictures and files on the canvas", since no link works inside the
+canvas block. Names are plain, safe on Windows and macOS, and never a path. Nothing of the history is in it, and no file
+the note does not hold now, and one added while the export waits its turn is in it. The zip is made as it is sent, one
+file open at a time. Who may read is asked for as long as it is being sent, and it is cut off where that ends.
 
 ## Who can open a note
 

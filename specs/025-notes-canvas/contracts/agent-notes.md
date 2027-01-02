@@ -68,11 +68,14 @@ The note holds one space that carries the other note's address, and never its ti
 | the chat already carries it, or a mark with it would shut out nobody who can open the chat now | its title | made, with the note read |
 | the chat may read it otherwise | `Linked note` | none. Reading that note marks as usual |
 
-Who can open the chat is the people the chat's own checks let in. Agents' chats are not counted.
+Who can open the chat is the people the chat's own checks let in. Agents' chats are not counted. One read is given the
+titles of at most 200 linked notes; the others it names read `Linked note`.
+
+A link to an agents' note may also be written by its address in the app (`/notes/all/n/<path>`).
 
 A save drops what stands between the brackets of a `"note"` link. It drops them too from a link to a person's note
-with no title where the words are `Private note`, `Linked note` or the title of a note the chat already carries, unless
-that link stood so in what the chat read. Any other words are the writer's, and are saved.
+with no title where the words are `Private note`, `Linked note` or the title of a note the chat already carries and may
+still read, unless that link stood so in what the chat read. Any other words are the writer's, and are saved.
 
 ## Where two readings were possible
 

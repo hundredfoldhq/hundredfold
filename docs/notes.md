@@ -57,6 +57,12 @@ to the canvas, or type `/` in the text and pick it by its name.
 On a phone, Notes is the same list, filling the screen. A note opens in the row of tabs at the top; the next one you open
 takes its place unless you have typed in it or pinned it.
 
+## Export a note
+
+**Export**, in a note's **More** menu, saves a zip: one Markdown file with the note's text, canvas words included, and
+the note's pictures and attached files beside it, linked so that they open once the zip is unpacked. Anybody who can read
+the note can export it. The history is not in it.
+
 ## Who can read a note of your own
 
 The line under a note's title says who can read it and who can edit it, agents included. Press it to see everybody and what
