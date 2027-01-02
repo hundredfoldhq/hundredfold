@@ -36,7 +36,7 @@ export function canvasOf(std: BlockStdScope, host: HTMLElement, viewOnly: boolea
   const stopStays = theNotesCardStays(std)
   const stopCopies = whatIsCopied(std)
   const stopNudges = arrowKeysMove(std)
-  const stopFields = fieldsKeepTheirKeys()
+  const stopFields = fieldsKeepTheirKeys(std, host)
   const stopTextDrags = pressesDragNoText(std, host)
   const stopFrames = framesKeepStillForUndo(std)
   const stopHandles = arrowHandlesFollow(std)

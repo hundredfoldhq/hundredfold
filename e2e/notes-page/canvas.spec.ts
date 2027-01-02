@@ -1,6 +1,6 @@
 // The canvas of a note, on a real gateway. Every word is made up.
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
+import { drag as dragTab, intoNotes, open, pane, sidebar } from '../notes-tabs/notes-app'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
@@ -738,5 +738,62 @@ test('any tool straight after another is drawn to the end, with a slow mouse', a
       await pull(next, [x + 40, 700], [x + 300, 540], `${next} after ${one}`)
     }
   }
+  await first.context.close()
+})
+
+test('beside a canvas, the fields of the rest of the app keep their keys and the app its shortcuts', async ({ browser, browserName }) => {
+  test.setTimeout(180_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await written(page, 'Beds', 'Sow the beans in May.')
+  // The note beside the chat, as a canvas.
+  await dragTab(page, page.locator('[data-pane-tab-id^="note:"]').filter({ visible: true }).last(), pane(page, first.chat), { x: 0.92, y: 0.4 })
+  await expect(page.locator(`[data-chat-pane-session="${first.chat}"]`)).toBeVisible()
+  await asCanvas(page)
+  const note = () => page.evaluate(() => {
+    const host = document.querySelector('[data-note-tab] editor-host') as unknown as { std: { store: { spaceDoc: { getMap(name: string): { toJSON(): unknown } } } } }
+    return JSON.stringify(host.std.store.spaceDoc.getMap('blocks').toJSON())
+  })
+  // The card is chosen, and the pointer is left resting on the canvas: the editor is then listening.
+  const card = (await tabOf(page).locator('affine-edgeless-note').boundingBox())!
+  const over: [number, number] = [card.x + card.width / 2, card.y + card.height / 2]
+  await page.mouse.click(...over)
+  const before = await note()
+
+  const composer = page.locator(`[data-chat-grid-pane="${first.chat}"] textarea`)
+  const search = sidebar(page).getByLabel('Search all notes')
+  const palette = page.getByRole('dialog').getByRole('textbox')
+  for (const [what, field] of [['the composer', composer], ['Search all notes', search]] as const) {
+    // Reached without the pointer leaving the canvas, as by a key of the app's.
+    await field.focus()
+    await page.mouse.move(over[0] + 5, over[1] + 5)
+    await page.keyboard.type('beans')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Delete')
+    await expect(field, what).toHaveValue('bean')
+    // Headless WebKit on Linux pastes nothing from the keyboard.
+    if (browserName !== 'webkit') {
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.press('ControlOrMeta+x')
+      await expect(field, what).toHaveValue('')
+      await page.keyboard.press('ControlOrMeta+v')
+      await expect(field, what).toHaveValue('bean')
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.press('ControlOrMeta+c')
+      await page.keyboard.press('End')
+      await page.keyboard.press('ControlOrMeta+v')
+      await expect(field, what).toHaveValue('beanbean')
+    }
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(palette, what).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(palette, what).toHaveCount(0)
+    await field.fill('')
+  }
+  expect(await note()).toBe(before)
+  // Back on the canvas, it takes keys again.
+  await page.mouse.click(over[0], over[1] + 200)
+  await page.keyboard.press('s')
+  await expect(bar(page).locator('[aria-pressed="true"]')).toHaveAttribute('aria-label', 'Shape')
   await first.context.close()
 })

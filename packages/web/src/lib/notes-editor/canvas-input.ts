@@ -17,18 +17,29 @@ export function typingInAField(event: Event): boolean {
 }
 
 /**
- * A field in a bar, such as a size over a selection, keeps its keys, cut, copy and paste. The editor hears these on the
- * document and would act on what is selected on the canvas, so they stop short of it, after the field has had them.
- * The words of a block are the editor's own to hear.
+ * A field in a bar of this editor's, such as a size over a selection, keeps its keys, cut, copy and paste. The editor
+ * hears these on the document and would act on what is selected on the canvas, so they stop at its host, after the field
+ * has had them. The app's own keys are not heard from such a field either: they are listened for past the editor, so
+ * nothing short of patching it would stop the one and not the other. The words of a block are the editor's own to hear.
+ *
+ * A field anywhere else is none of the canvas's business, and nothing of it is stopped. The editor is only told to
+ * listen no more, which it does not always see for itself while the pointer rests on the canvas.
  */
-export function fieldsKeepTheirKeys(): () => void {
+export function fieldsKeepTheirKeys(std: BlockStdScope, host: HTMLElement): () => void {
   const types = ['keydown', 'keyup', 'cut', 'copy', 'paste']
   const heard = (event: Event) => {
     const at = source(event)
     if (isInput(at) || (at?.isContentEditable && at.closest('editor-toolbar'))) event.stopPropagation()
   }
-  for (const type of types) document.body.addEventListener(type, heard)
-  return () => { for (const type of types) document.body.removeEventListener(type, heard) }
+  const entered = (event: Event) => {
+    if (typingInAField(event) && !event.composedPath().includes(host)) std.event.active = false
+  }
+  for (const type of types) host.addEventListener(type, heard)
+  document.addEventListener('focusin', entered)
+  return () => {
+    for (const type of types) host.removeEventListener(type, heard)
+    document.removeEventListener('focusin', entered)
+  }
 }
 
 /**
