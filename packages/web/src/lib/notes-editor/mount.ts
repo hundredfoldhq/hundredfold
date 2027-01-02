@@ -16,8 +16,11 @@ import type { BlobSource } from '@blocksuite/affine/sync'
 import type { CanvasControls } from './canvas'
 import type * as CanvasModule from './canvas-parts'
 import { NoteAppsIdentifier, type NoteApps } from './app-block/apps'
+import { NoteLinksIdentifier } from './note-links'
+import type { NoteLinks } from '@/lib/note-link'
 import { appDropOnPage, watchDrops, type NoteAppDrop } from './app-block/drop'
 import { plainAppsOnly } from './app-block/text'
+import { wholeLinkWords } from './note-links'
 import { keepCaret } from './caret'
 import { storeExtensions, viewsFor } from './extensions'
 import { themeStyleSheet } from './theme'
@@ -55,6 +58,8 @@ export interface NoteEditorOptions {
   files?: BlobSource
   /** Draws the custom apps in the note. Without it each is an empty box. */
   apps?: NoteApps
+  /** Says what the note's links to other notes are, and what may be linked to. Without it none is offered. */
+  links?: NoteLinks
   /** Shown above the page, and scrolled with it: the screen's title. Not used on the canvas. */
   header?: HTMLElement
   /** The same below the page: what the screen ends it with. */
@@ -107,7 +112,7 @@ const pageViews = viewsFor()
 /** What a canvas is mounted with, beside the page's own. */
 export type CanvasParts = typeof CanvasModule
 
-function editorExtensions(parts: CanvasParts | undefined, { dark, apps }: NoteEditorOptions): ExtensionType[] {
+function editorExtensions(parts: CanvasParts | undefined, { dark, apps, links }: NoteEditorOptions): ExtensionType[] {
   const mode = parts ? 'edgeless' : 'page'
   const changes = new Subject<'page' | 'edgeless'>()
   const modes: DocModeProvider = {
@@ -128,6 +133,7 @@ function editorExtensions(parts: CanvasParts | undefined, { dark, apps }: NoteEd
     // The editor's own settings, all left as they are. Dragging a block by its handle fails without them.
     EditorSettingExtension({ setting$: signal({}) }),
     { setup: (di) => { if (apps) di.addImpl(NoteAppsIdentifier, () => apps) } },
+    { setup: (di) => { if (links) di.addImpl(NoteLinksIdentifier, () => links) } },
     { setup: (di) => di.override(ThemeExtensionIdentifier, () => ({ getAppTheme: () => theme, getEdgelessTheme: () => theme })) },
   ]
 }
@@ -161,8 +167,9 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
 
 /** What is done to what is pasted, ahead of its being in the note. */
 function watchPaste(std: BlockStdScope, mode: 'page' | 'edgeless'): void {
-  if (mode === 'edgeless') keepPastedAddresses(std)
+  keepPastedAddresses(std, mode === 'edgeless')
   std.clipboard.use(plainAppsOnly)
+  std.clipboard.use(wholeLinkWords)
 }
 
 /** A word still being composed is written now, while there is still a note to write it to. */

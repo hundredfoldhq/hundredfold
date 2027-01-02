@@ -1,7 +1,7 @@
 /** Note blocks as Markdown, with the block each line belongs to. */
 import { destination, type InlineOptions, writeInline, writeTitle } from "./write-inline.js"
 import { appNamed, NOTHING } from "./parse.js"
-import { type Block, type Delta, plain } from "./types.js"
+import { type Block, type Delta, shows } from "./types.js"
 import { appLine } from "../../../shared/gateway-events.js"
 
 interface Line {
@@ -20,7 +20,7 @@ const PLACEHOLDER = `&#x${NOTHING.charCodeAt(0).toString(16).toUpperCase()};`
 
 /** A block that says nothing and cannot be written: an empty line, a table with no cells, a picture with no source. */
 function silent(block: Block): boolean {
-  if (block.kind === "paragraph") return block.type === "text" && plain(block.text).trim() === ""
+  if (block.kind === "paragraph") return block.type === "text" && !shows(block.text)
   if (block.kind === "table") return !block.rows[0]?.length
   return (block.kind === "image" || block.kind === "file") && !block.address
 }

@@ -43,7 +43,8 @@ format to ask for.
 | fenced code | a code block in its language |
 | `---` | a divider |
 | bold, italic, struck, code, link | the same |
-| link to another note's address | a link to that note |
+| `[words](people/<id>.md)` or `[words](knowledge/<path>.md)`, a person's note also with `#<block>` | a link with those words to that note. A read gives the link back by the file's address |
+| `[](people/<id>.md)`, or a link to a person's note with the title `"note"` | a link that shows the note's title. See "Links that show a title" |
 | `![text](address)` | a picture from the internet, which loads when clicked (FR-020). With the address `read_note` gave for a picture or an attached file in this note, that picture or file, and the text is its caption or name. `read_note` writes both this way, an attached file's address ending in `#file` |
 | a picture with any other address, such as a file's path, or one in a table cell | the same characters, as plain text. The gateway never opens the path |
 | a list, code or a table inside a quote or a list item | stays inside it where the editor can hold it. Otherwise the whole quote or item is kept as written, in a code block, and never split |
@@ -56,6 +57,26 @@ Read back, every word is there and in the same order, but not always letter for 
 language's short name may differ, and a block with no rich form comes back inside a code fence. Sending back what `read_note`
 gave, unchanged, changes nothing in the note. The revision always stands for the text `read_note` gave, not for the text that was sent.
 
+## Links that show a title
+
+The note holds one space that carries the other note's address, and never its title. A read gives it as
+`[words](people/<id>.md "note")`, asked again for each linked note in the turn that marks the chat:
+
+| The linked note | The words | Mark |
+| --- | --- | --- |
+| the chat may not read it, it is deleted, or it was never there | `Private note` | none |
+| the chat already carries it, or a mark with it would shut out nobody who can open the chat now | its title | made, with the note read |
+| the chat may read it otherwise | `Linked note` | none. Reading that note marks as usual |
+
+Who can open the chat is the people the chat's own checks let in. Agents' chats are not counted. One read is given the
+titles of at most 200 linked notes; the others it names read `Linked note`.
+
+A link to an agents' note may also be written by its address in the app (`/notes/all/n/<path>`).
+
+A save drops what stands between the brackets of a `"note"` link. It drops them too from a link to a person's note
+with no title where the words are `Private note`, `Linked note` or the title of a note the chat already carries and may
+still read, unless that link stood so in what the chat read. Any other words are the writer's, and are saved.
+
 ## Where two readings were possible
 
 Each takes the one that loses nothing.
@@ -65,7 +86,7 @@ Each takes the one that loses nothing.
 | a quote of several paragraphs | a quote for each, so that each has the bar. A list or code in a quote goes under the paragraph before it, where the editor draws it below the bar |
 | a quote or list item holding a table | kept whole as code. The editor holds tables in a card only; lists, code, quotes, headings, dividers, pictures and files it holds, so this is the only case |
 | a picture within a sentence | the characters, so that the sentence stays whole. A picture alone on its line is a picture |
-| a link with a title | the characters, so that the title's words stay |
+| a link with a title | the characters, so that the title's words stay. The title `"note"` on a link to a person's note is the exception |
 | a bare web or email address | a link, as other Markdown readers take it |
 | a line break within a paragraph | kept as a line break |
 | a numbered item that is also a task | a task |
@@ -85,7 +106,7 @@ Each takes the one that loses nothing.
 | an arrow labelled by both | both labels |
 | a table row with more cells than the header, often from a pipe nobody escaped | the table is widened. No cell is dropped |
 | a reference definition | left out only where a link or picture carries its address. Of two of one name the first counts, and the other is kept as code |
-| a link with no words | the characters, so that the address stays |
+| a link with no words | the characters, so that the address stays. One to a person's note shows that note's title |
 | a link to one of the note's own files | `[name](address)` is always a link, on a line of its own too. A file is written as `![name](address#file)`: the `#file` says it is a file and not a picture, where one source is both. A server never sees it. A link may have it or not. A file's line written without it is plain text, and the file stays |
 | a file or picture of this note whose line the agent removed, its address (without `#file`) still anywhere in what was sent | stays, and the save says so (`broughtBack`), unless another picture or file block of the same source stands in the note once the save is done. So one can be moved between the page and a card, one of two copies removed, and a file removed while a picture of the same source stays. A link does not count as another one |
 | a file or picture of this note the agent removed, its address nowhere in what was sent | taken out |

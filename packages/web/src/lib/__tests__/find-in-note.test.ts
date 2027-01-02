@@ -21,7 +21,7 @@ describe("the words handed to a note's page", () => {
     findInNote("one", "harbour")
     expect(told).toHaveBeenCalledTimes(1)
     expect(takeAsked("two")).toBeUndefined()
-    expect(takeAsked("one")).toBe("harbour")
+    expect(takeAsked("one")).toEqual({ words: "harbour" })
     expect(takeAsked("one")).toBeUndefined()
     stop()
   })

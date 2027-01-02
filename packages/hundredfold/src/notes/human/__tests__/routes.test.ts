@@ -571,3 +571,93 @@ describe("a long list", () => {
     expect(Math.min(...times)).toBeLessThan(100)
   })
 })
+
+describe("a link to another note", () => {
+  const OTHER = "n888888888888888"
+  const LINKED = `See [](/notes/people/${OTHER} "note") first`
+
+  /** A note whose first line is a link with no words of its own. */
+  async function linking(there = OTHER): Promise<string> {
+    const id = await make(w.op.cookie)
+    await write(id, (doc) => {
+      const line = paragraph(doc)
+      line.insert(0, "See ")
+      line.insert(4, " ", { link: `/notes/people/${there}` })
+      line.insert(5, " first", { link: null })
+    })
+    return id
+  }
+  const markdownOf = async (id: string): Promise<string> => (await ask(w.op.cookie, "GET", `/api/human-notes/${id}`)).body.markdown
+
+  it("is in a copy of the note", async () => {
+    const copy = await ask(w.op.cookie, "POST", `/api/human-notes/${await linking()}/copy`)
+    expect(copy.status, copy.text).toBe(201)
+    expect(await markdownOf(copy.body.note.id)).toContain(LINKED)
+  })
+
+  it("comes back with a version that had it", async () => {
+    const id = await linking()
+    // A version is kept before a change only where the last is ten minutes old, which a held note remembers.
+    w.h.context.humanNotes!.discard(id)
+    w.h.db.prepare("UPDATE human_note_versions SET at = ? WHERE note_id = ?").run(new Date(Date.now() - DAY).toISOString(), id)
+    await write(id, (doc) => {
+      const line = paragraph(doc)
+      line.delete(0, line.length)
+      line.insert(0, "Gone")
+    })
+    expect(await markdownOf(id)).not.toContain(OTHER)
+    const { versions } = (await ask(w.op.cookie, "GET", `/api/human-notes/${id}/versions`)).body
+    const restored = await ask(w.op.cookie, "POST", `/api/human-notes/${id}/versions/${versions[0].id}/restore`)
+    expect(restored.status, restored.text).toBe(200)
+    expect(await markdownOf(id)).toContain(LINKED)
+  })
+
+  it.each([
+    ["is not shared with the reader", async (_there: string) => {}],
+    ["was shared with the reader and taken back", async (there: string) => {
+      share(there, w.moSlot, "read")
+      expect(await inList(w.mo.cookie, there)).toMatchObject({ title: "Their diary" })
+      w.h.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(there)
+    }],
+    ["has been deleted", async (there: string) => {
+      share(there, w.moSlot, "read")
+      expect((await ask(w.op.cookie, "DELETE", `/api/human-notes/${there}`)).status).toBe(200)
+    }],
+  ])("tells a reader nothing of the other note where it %s", async (_how, change) => {
+    const there = await make(w.op.cookie, { title: "Their diary" })
+    const from = await linking(there)
+    share(from, w.moSlot, "read")
+    await change(there)
+
+    const drawn = await ask(w.mo.cookie, "GET", `/api/human-notes/${from}`)
+    const other = await ask(w.mo.cookie, "GET", `/api/human-notes/${there}`)
+    const never = await ask(w.mo.cookie, "GET", `/api/human-notes/${UNKNOWN}`)
+
+    expect(drawn.body.markdown).toContain(`See [](/notes/people/${there} "note") first`)
+    expect(JSON.stringify([drawn.body, await listOf(w.mo.cookie)])).not.toContain("Their diary")
+    // Answered as a note that was never there is.
+    expect([other.status, other.body]).toEqual([never.status, never.body])
+    expect(never.status).toBe(404)
+  })
+
+  it("names the agents' note it was made from only to somebody who may open agents' notes", async () => {
+    const id = await make(w.op.cookie)
+    share(id, w.eve.slot, "read")
+    share(id, w.moSlot, "read")
+    const got = async (cookie: string) => {
+      const reply = await ask(cookie, "GET", `/api/human-notes/${id}`)
+      expect(reply.status, reply.text).toBe(200)
+      return reply.body
+    }
+    expect(await got(w.op.cookie)).not.toHaveProperty("madeFrom")
+
+    w.h.db.prepare("UPDATE human_notes SET made_from = 'knowledge/plans/spring.md' WHERE id = ?").run(id)
+    // An instance owner reaches agents' notes, and so is told. A board member is given none.
+    for (const cookie of [w.op.cookie, w.eve.cookie]) {
+      expect((await got(cookie)).madeFrom).toBe("knowledge/plans/spring.md")
+      expect((await ask(cookie, "GET", "/api/notes")).status).toBe(200)
+    }
+    expect(JSON.stringify(await got(w.mo.cookie))).not.toContain("knowledge/plans")
+    expect((await ask(w.mo.cookie, "GET", "/api/notes")).status).toBe(403)
+  })
+})

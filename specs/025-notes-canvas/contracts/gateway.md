@@ -113,7 +113,9 @@ A zip holding one Markdown file, named for the note, the note's pictures under `
 `files/`. The Markdown is the note's title and then what an agent reads of it, canvas block included, with each address
 of one of the note's files replaced by its place in the zip. An attached file is written as a link. A file whose bytes are
 not on disk is named (`Missing picture: ...`), by its caption or else the name it was stored under, and a link to it keeps
-its words and says `(missing file)`. Where the canvas holds anything, or a block has no form in text, a line under the title
+its words and says `(missing file)`. A link to a note that shows that note's title is written with the words the person
+exporting sees for it then: the title if they may open that note, with `· deleted` where it is in Deleted, and otherwise
+`Private note`. Where the canvas holds anything, or a block has no form in text, a line under the title
 says so, in the words history uses. A picture on the internet keeps its address. A picture or file in a card,
 or straight on the canvas, is linked once more under "Pictures and files on the canvas", since no link works inside the
 canvas block. Names are plain, safe on Windows and macOS, and never a path. Nothing of the history is in it, and no file

@@ -355,19 +355,24 @@ export interface ChatAccess {
 }
 
 /**
- * `noteAccess` for a chat, as an agent's tools ask it. It does the same work for a note that is not there as for one closed to
- * the chat, so that how long an answer takes says no more than the answer does.
+ * `noteAccess` for a chat, as an agent's tools ask it, of as many notes as are asked about: what the chat is, is worked
+ * out once. It does the same work for a note that is not there as for one closed to the chat, so that how long an answer
+ * takes says no more than the answer does.
  */
-export function chatAccess(db: DatabaseType, sessionId: string, noteId: string): ChatAccess {
-  const held = noteOf(db, noteId);
-  const note = held && !held.deleted ? held : { id: noteId, owner: null, openToCompany: false, locked: false, deleted: true, purged: true };
+export function chatAccessTo(db: DatabaseType, sessionId: string): (noteId: string) => ChatAccess {
   const chat = chatOf(db, sessionId);
-  if (!chat) return { access: "none" };
-  const { access } = ofChat(db, chat, note);
-  if (access !== "read") return { access };
-  if (note.locked) return { access, why: "locked" };
-  return stoppedIn(db, chat, note) ? { access, why: "stopped" } : { access };
+  return (noteId) => {
+    const held = noteOf(db, noteId);
+    const note = held && !held.deleted ? held : { id: noteId, owner: null, openToCompany: false, locked: false, deleted: true, purged: true };
+    if (!chat) return { access: "none" };
+    const { access } = ofChat(db, chat, note);
+    if (access !== "read") return { access };
+    if (note.locked) return { access, why: "locked" };
+    return stoppedIn(db, chat, note) ? { access, why: "stopped" } : { access };
+  };
 }
+
+export const chatAccess = (db: DatabaseType, sessionId: string, noteId: string): ChatAccess => chatAccessTo(db, sessionId)(noteId);
 
 /**
  * The person a chat may make a note for (agent-notes.md, "Making one"): the one it acts for with full access, with nobody
@@ -508,6 +513,9 @@ function identities(db: DatabaseType): Identity[] {
   const stoodFor = operatorMode(db).closed || accounts.some((one) => one.slots.includes(OPERATOR_ASSIGNEE));
   return stoodFor ? accounts : [...accounts, { userId: undefined, slots: [OPERATOR_ASSIGNEE] }];
 }
+
+/** Everybody who could be at the app: each active account, and with none the operator signed in to no account. */
+export const peopleThereAre = (db: DatabaseType): ReadonlyArray<{ userId: string | undefined; slots: string[] }> => identities(db)
 
 /** Whether more than one account stands for the operator, so that what was done as the operator is no one of theirs. */
 export const operatorShared = (db: DatabaseType): boolean =>

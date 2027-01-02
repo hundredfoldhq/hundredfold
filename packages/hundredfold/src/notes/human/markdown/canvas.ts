@@ -55,7 +55,8 @@ const PLAIN_NAME = new RegExp(`^${NAME}$`)
 const WORDS = new RegExp(`^\\s*(card|text|app)\\s+(${NAME})\\s*:(?: ([\\s\\S]*))?$`)
 const ARROW = new RegExp(`^\\s*arrow\\s+(${NAME})\\s*->\\s*(${NAME})\\s*(?::(?: ([\\s\\S]*?))?)?\\s*$`)
 
-const escapeLine = (text: string): string =>
+/** A card's or a label's words as its one line holds them. */
+export const escapeLine = (text: string): string =>
   text.replace(/\\/g, "\\\\").replace(/\r\n?|\n/g, "\\n").replaceAll("\0", "\uFFFD")
 
 const unescapeLine = (line: string): string =>
@@ -180,4 +181,22 @@ export function splitCanvas(markdown: string, hadCanvas = false): { page: string
   lines.slice(found.from + 1, found.to).forEach((line, i) => readLine(canvas, line, found.from + i + 2))
   const page = [...lines.slice(0, found.from), ...lines.slice(found.to + 1)].join("\n")
   return { page: page.replace(/\n+$/, ""), canvas }
+}
+
+/** The text with each card's Markdown as `map` would have it, and nothing else of it touched. */
+export function mapCards(markdown: string, map: (card: string) => string): string {
+  const lines = markdown.split("\n")
+  const plainLines = lines.map((line) => line.replace(/\r$/, ""))
+  const read = [...plainLines]
+  while (read.length && read.at(-1)!.trim() === "") read.pop()
+  const found = canvasFence(fenced(read), read, true)
+  if (!found) return markdown
+  for (let at = found.from + 1; at < found.to; at++) {
+    const [, kind, , said = ""] = WORDS.exec(plainLines[at]!) ?? []
+    if (kind !== "card" || !said) continue
+    const text = unescapeLine(said)
+    const mapped = map(text)
+    if (mapped !== text) lines[at] = plainLines[at]!.slice(0, -said.length) + escapeLine(mapped)
+  }
+  return lines.join("\n")
 }

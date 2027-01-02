@@ -1,7 +1,9 @@
 // A note opened from a search shows the first place the words are: on its page, or on its canvas where only that has them.
+// One opened by a link to a block shows that block, or its top where the block has gone.
 import { useEffect, useState } from "react"
 import type * as Y from "yjs"
-import { onAsked, placesWith, takeAsked } from "@/lib/find-in-note"
+import { onAsked, placeOfBlock, placesWith, takeAsked } from "@/lib/find-in-note"
+import { noteLinkAt } from "@/lib/note-link"
 import type { CanvasControls } from "@/lib/notes-editor/canvas"
 import { blockElement } from "./use-agent-changes"
 
@@ -103,14 +105,23 @@ export interface Shown {
   controls: CanvasControls | undefined
 }
 
+/** The block the window's own address names in this note, taken out of it so that it is gone to once. */
+function fromAddress(note: string): { block: string } | undefined {
+  const { pathname, search, hash } = window.location
+  const target = noteLinkAt(pathname + hash)
+  if (target?.id !== note || !target.block) return undefined
+  window.history.replaceState(window.history.state, "", pathname + search)
+  return { block: target.block }
+}
+
 export function useAskedWords(note: string, doc: Y.Doc, drawn: boolean, { canvas, showCanvas, controls }: Shown): void {
   const [sought, setSought] = useState<{ places: string[]; canvas: boolean }>()
   useEffect(() => {
     if (!drawn) return
     const look = () => {
-      const words = takeAsked(note)
-      if (!words) return
-      const places = placesWith(doc, words)
+      const asked = takeAsked(note) ?? fromAddress(note)
+      if (!asked) return
+      const places = "block" in asked ? placeOfBlock(doc, asked.block) : placesWith(doc, asked.words)
       const onCanvas = !places.page.length
       const there = onCanvas ? places.canvas : places.page
       if (!there.length) return

@@ -1,6 +1,6 @@
 /** A sentence's Markdown as formatted text. Whatever has no rich form stays as the characters that were written. */
 import type { PhrasingContent, RootContent } from "mdast"
-import { linkAddress } from "./addresses.js"
+import { linkAddress, NOTE_MARK, personNoteAt } from "./addresses.js"
 import { type Delta, type Marks, tidy } from "./types.js"
 
 export interface Definition {
@@ -63,6 +63,18 @@ function unpiped(source: Source, node: PhrasingContent, delta: Delta): Delta {
   )
 }
 
+/** The address of a link that shows its note's title, which what is written between its brackets does not change. */
+function chipAddress(target: Definition | undefined, empty: boolean): string | null {
+  if (!target || !(target.title === NOTE_MARK || (!target.title && empty))) return null
+  const address = linkAddress(target.url)
+  return address !== null && personNoteAt(address) !== undefined ? address : null
+}
+
+/** A reference's definition lives on in the link made of it. */
+function consume(source: Source, node: PhrasingContent, target: Definition): void {
+  if (node.type === "linkReference") source.consumed.add(target)
+}
+
 /**
  * A link that would lose words as a link (a title, or no words to carry the address) or lead somewhere the editor
  * does not allow stays as written.
@@ -71,10 +83,15 @@ function link(source: Source, node: PhrasingContent, marks: Marks): Delta {
   if (node.type !== "link" && node.type !== "linkReference") return []
   const target = node.type === "link" ? node : source.definitions.get(node.identifier)
   const own = (url: string): string | null => (source.isNoteFile?.(url) ? url : linkAddress(url))
+  const chip = chipAddress(target, node.children.length === 0)
+  if (chip !== null) {
+    consume(source, node, target!)
+    return run(" ", { ...marks, link: chip })
+  }
   const address = target && !target.title ? own(target.url) : null
   const linked = address === null ? [] : inline(source, node.children, { ...marks, link: address })
   if (linked.length) {
-    if (node.type === "linkReference") source.consumed.add(target!)
+    consume(source, node, target!)
     return unpiped(source, node, linked)
   }
   // A bare address the reader made a link of by itself has no place of its own: its words are all there is of it.

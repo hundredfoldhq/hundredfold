@@ -21,6 +21,7 @@ import {
 import { BLOCKS_TOO_DEEP } from "./block-depth.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
+import { comparable, linksGiven, titlesHeld } from "./link-titles.js"
 import {
   agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentRead, type AgentStarted, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
 } from "./live.js"
@@ -131,14 +132,15 @@ interface Given {
  */
 function give(res: ServerResponse, at: AgentNotes, noteId: string, { read, extra = {}, status = 200, save }: Given): void {
   if (accessTo(at, noteId).access === "none") return missing(res, pathOf(noteId))
-  at.db.transaction(() => {
+  const body = at.db.transaction(() => {
     recordNoteMarks(at.db, at.sessionId, [noteId])
     keepRead(at.db, noteId, { sessionId: at.sessionId, read, save })
+    return linksGiven(at.db, at.sessionId, read.text)
   }).immediate()
   const row = at.db.prepare("SELECT updated_at AS updatedAt, locked FROM human_notes WHERE id = ?").get(noteId) as
     { updatedAt: string; locked: number }
   const note = {
-    path: pathOf(noteId), title: read.title, body: read.markdown, revision: read.revision, updatedAt: row.updatedAt,
+    path: pathOf(noteId), title: read.title, body, revision: read.revision, updatedAt: row.updatedAt,
     ...(row.locked ? { locked: true } : {}),
   }
   json(res, { ...noteNotice(), note, ...extra }, status)
@@ -217,7 +219,8 @@ const mayEdit = (at: AgentNotes, noteId: string) => (): boolean => accessTo(at, 
 const start = (at: AgentNotes, noteId: string, title: string, markdown: string) =>
   holding<AgentStarted | Refusal | { unsaved: string }>(at, noteId, async (note) => {
     const by = author(at)
-    const written = await note.write(by, agentStartOfNote(noteId, title, markdown), mayEdit(at, noteId), "made").catch(gaveUp)
+    const work = agentStartOfNote(noteId, title, markdown, titlesHeld(at.db, at.sessionId, [markdown]))
+    const written = await note.write(by, work, mayEdit(at, noteId), "made").catch(gaveUp)
     if ("unsaved" in written) return written
     if ("refused" in written) return written.refused
     // The title and words a list shows of it. If they cannot be read now they are when the note is next open.
@@ -310,8 +313,9 @@ const save = (at: AgentNotes, asked: Save, sent: string): Promise<SaveOutcome> =
   holding<SaveOutcome>(at, asked.noteId, async (note) => {
     const { noteId, read, title, titleWas, body, append } = asked
     const by = author(at)
-    const written = await note.write(by, agentSaveOfNote({ noteId, read, title, titleWas, body, append }), mayEdit(at, noteId))
-      .catch(gaveUp)
+    const titles = titlesHeld(at.db, at.sessionId, [body, append])
+    const work = agentSaveOfNote({ noteId, read, title, titleWas, body, append, titles })
+    const written = await note.write(by, work, mayEdit(at, noteId)).catch(gaveUp)
     if ("unsaved" in written) return written
     if ("refused" in written) return written.refused
     const wrote = written.result!
@@ -347,7 +351,7 @@ function tooMuch(text: string, had = ""): string | undefined {
 
 /** Whether what the save adds is no more than one save may: appended text is all new, a body only where it differs. */
 function fits(res: ServerResponse, { append, body }: AgentUpdate, had: string): boolean {
-  const over = append === undefined ? tooMuch(body ?? "", had) : tooMuch(append)
+  const over = append === undefined ? tooMuch(comparable(body ?? ""), comparable(had)) : tooMuch(comparable(append))
   if (over) json(res, { error: over }, 413)
   return !over
 }

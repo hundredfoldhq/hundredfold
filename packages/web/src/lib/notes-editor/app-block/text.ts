@@ -3,6 +3,7 @@ import { BlockHtmlAdapterExtension, MixTextAdapter } from '@blocksuite/affine/sh
 import { ClipboardAdapterConfigIdentifier } from '@blocksuite/affine/std'
 import type { BlockSnapshot, ExtensionType, FromSliceSnapshotPayload, TransformerMiddleware } from '@blocksuite/affine/store'
 import { APP_BLOCK, appLine, appPlace, isAppSize, type AppPlace } from '@hundredfold/gateway-events'
+import { addressesForWords } from '../note-links'
 
 export const placeIn = ({ props }: BlockSnapshot): AppPlace | null => appPlace(props.app, props.path, props.part)
 
@@ -19,7 +20,7 @@ function named(block: BlockSnapshot): BlockSnapshot {
 
 class NoteTextAdapter extends MixTextAdapter {
   override fromSliceSnapshot(payload: FromSliceSnapshotPayload) {
-    return super.fromSliceSnapshot({ ...payload, snapshot: { ...payload.snapshot, content: payload.snapshot.content.map(named) } })
+    return super.fromSliceSnapshot({ ...payload, snapshot: { ...payload.snapshot, content: addressesForWords(payload.snapshot.content.map(named)) } })
   }
 }
 

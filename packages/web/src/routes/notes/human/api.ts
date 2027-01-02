@@ -35,6 +35,8 @@ export interface OpenedNote {
   /** What the reader has pressed Start for. Theirs alone. */
   appStarts?: AppStart[]
   problem?: string
+  /** The agents' note this one was made from, told to a reader who may open agents' notes. */
+  madeFrom?: string
 }
 
 const route = (id: string) => `/api/human-notes/${encodeURIComponent(id)}`

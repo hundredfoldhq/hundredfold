@@ -1,6 +1,7 @@
 // The editor, in the place of the first drawing once it has drawn the note itself.
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { holdHistory, loadNoteEditor, type NoteEditor, type NoteEditorOptions, type NotePlace } from "@/lib/notes-editor"
+import { useNoteLinks } from "./use-note-links"
 
 /** Whether the editor has drawn the note's blocks. */
 const drawn = (host: HTMLElement): boolean => host.querySelector("affine-note, affine-page-root [data-block-id]") !== null
@@ -35,6 +36,7 @@ export interface EditorHostProps extends Omit<NoteEditorOptions, "mode"> {
 export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark, files, header, footer, apps, onUnplaced, onEditor, onLeaving, scrolledTo, onDrawn, onFailed, onCanvasFailed }: EditorHostProps) {
   const element = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
+  const links = useNoteLinks()
   // Kept over a mount that replaces another, as when the right to edit changes: the reader stays where they were.
   const at = useRef<number | undefined>(undefined)
   const calls = useRef({ onEditor, onLeaving, scrolledTo, onDrawn, onFailed, onCanvasFailed, onUnplaced })
@@ -51,7 +53,7 @@ export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark,
     loadNoteEditor(mode).then(({ mountNoteEditor }) => {
       const host = element.current
       if (gone || !host) return
-      editor = mountNoteEditor(host, { doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, apps, onUnplaced: (words) => calls.current.onUnplaced?.(words) })
+      editor = mountNoteEditor(host, { doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, apps, links, onUnplaced: (words) => calls.current.onUnplaced?.(words) })
       stop = whenDrawn(host, () => {
         const view = scroller(host)
         if (view) view.scrollTop = at.current ?? calls.current.scrolledTo()
@@ -72,7 +74,7 @@ export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark,
       if (place) calls.current.onLeaving(place)
       editor?.unmount()
     }
-  }, [doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, apps])
+  }, [doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, apps, links])
 
   return <div ref={element} className={shown ? "absolute inset-0" : "invisible absolute inset-0"} />
 }

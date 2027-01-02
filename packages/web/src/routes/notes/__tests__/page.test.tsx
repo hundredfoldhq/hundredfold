@@ -417,7 +417,7 @@ describe("what a search finds", () => {
     }
     fireEvent.click(row)
 
-    expect(takeAsked("h4")).toBe("budget")
+    expect(takeAsked("h4")).toEqual({ words: "budget" })
     expect(localStorage.length === 0 || !JSON.stringify(localStorage).includes("budget")).toBe(true)
   })
 

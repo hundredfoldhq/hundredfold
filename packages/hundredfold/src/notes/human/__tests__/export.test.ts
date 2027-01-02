@@ -333,6 +333,82 @@ describe("while it is being sent", () => {
   })
 })
 
+describe("a link that shows another note's title", () => {
+  const named = (title: string, opts: NoteOpts = {}): string => {
+    const id = world.makeNote(w.h, opts)
+    w.h.db.prepare("UPDATE human_notes SET title = ? WHERE id = ?").run(title, id)
+    return id
+  }
+  const chip = (id: string, block = ""): string => `[](/notes/people/${id}${block} "note")`
+
+  /** A note both members may read, with a link to `there` in a line, in a table's cell and in a card. */
+  async function linking(there: string): Promise<string> {
+    const noteId = sharedNote()
+    await store(noteId, (doc) => write(doc, "Index", [
+      `See ${chip(there, "#b1")} first`, "",
+      "| Where |", "| --- |", `| ${chip(there)} |`, "",
+      "```canvas", `card a: Also ${chip(there)}`, "```",
+    ].join("\n")))
+    return noteId
+  }
+
+  const links = async (cookie: string, noteId: string): Promise<string[]> => {
+    const { text } = await exported(cookie, noteId)
+    const { noteLinks } = await import("../markdown/note-links.js")
+    expect(text).not.toContain("[](")
+    return noteLinks(text).map((link) => `${link.words} -> ${link.address}`)
+  }
+  const three = (words: string, there: string): string[] =>
+    [`#b1`, "", ""].map((block) => `${words} -> /notes/people/${there}${block}`)
+
+  it("says the title to its owner and to a member who may open that note, and stores it nowhere", async () => {
+    const there = named("Launch plan", { read: [slotOf("rae@example.test")] })
+    const noteId = await linking(there)
+
+    expect(await links(w.op.cookie, noteId)).toEqual(three("Launch plan", there))
+    expect(await links(reader, noteId)).toEqual(three("Launch plan", there))
+    const row = w.h.db.prepare("SELECT f.body FROM human_notes n JOIN human_notes_fts f ON f.rowid = n.num WHERE n.id = ?").pluck().get(noteId)
+    expect(row).not.toContain("Launch plan")
+  })
+
+  it("says only that it is private to somebody who may not open that note", async () => {
+    const there = named("Salaries")
+    const noteId = await linking(there)
+
+    expect(await links(reader, noteId)).toEqual(three("Private note", there))
+    expect((await exported(reader, noteId)).text).not.toContain("Salaries")
+    expect(await links(w.op.cookie, noteId)).toEqual(three("Salaries", there))
+  })
+
+  it("says a deleted note's as its owner's screen does, and nothing of it to anybody else", async () => {
+    const there = named("Old plan", { deleted: true, read: [slotOf("rae@example.test")] })
+    const noteId = await linking(there)
+
+    expect(await links(w.op.cookie, noteId)).toEqual(three("Old plan · deleted", there))
+    expect(await links(reader, noteId)).toEqual(three("Private note", there))
+  })
+
+  it("keeps a title with characters Markdown uses as it is", async () => {
+    const title = "Costs $5 *now* [draft] a|b <i> `x` \\ &amp; _y_ ~~z~~"
+    const there = named(title)
+    const noteId = await linking(there)
+    const { fromMarkdown } = await import("mdast-util-from-markdown")
+    const { gfm } = await import("micromark-extension-gfm")
+    const { gfmFromMarkdown } = await import("mdast-util-gfm")
+    const { text } = await exported(w.op.cookie, noteId)
+
+    const found: string[] = []
+    const walk = (node: any): void => {
+      if (node.type === "link") found.push(node.children.map((child: any) => child.value ?? "?").join(""))
+      for (const child of node.children ?? []) walk(child)
+    }
+    walk(fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }))
+
+    // The card's is inside a code block, where nothing is a link.
+    expect(found).toEqual([title, title])
+  })
+})
+
 describe("who may not have it", () => {
   const missing = "n999999999999999"
   const answer = async (reply: Response): Promise<unknown> =>

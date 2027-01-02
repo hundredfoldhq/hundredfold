@@ -9,6 +9,7 @@ import { ZipFile } from "yazl"
 import { clientGone, notFound } from "../../gateway/route-helpers.js"
 import { logger } from "../../shared/logger.js"
 import { noteFileNames, wholeNoteFiles, type StoredFile } from "./files.js"
+import { linksExported } from "./link-titles.js"
 import { exportOfNote } from "./live.js"
 import { plainName } from "./markdown/export-names.js"
 import { isDeleted, storedTitle } from "./note-rows.js"
@@ -93,7 +94,7 @@ export async function exportNote(ask: NoteAsk): Promise<void> {
   const at = new Map<string, StoredFile>(read.given.map((file) => [file.source, file]))
   send(ask.res, {
     name: plainName(String(storedTitle(db, ask.noteId) ?? ""), "Note", { spaces: true }),
-    markdown: read.result.markdown,
+    markdown: linksExported(db, ask.slots(), read.result.text),
     files: read.result.files.map(({ source, path }) => ({ file: at.get(source)!.path, path })),
   }, may)
 }

@@ -46,6 +46,10 @@ export type BlockKind = Block["kind"]
 
 export const plain = (delta: Delta): string => delta.map((run) => run.insert).join("")
 
+/** Whether anything is there to be seen: spaces alone are nothing, but one that carries a link shows it. */
+export const shows = (delta: ReadonlyArray<{ insert?: unknown; attributes?: { link?: unknown } }>): boolean =>
+  delta.some((run) => !!run.attributes?.link || (typeof run.insert === "string" && run.insert.trim() !== ""))
+
 /** Joins neighbouring runs that are marked alike and drops empty ones. */
 export function tidy(delta: Delta): Delta {
   const out: Delta = []

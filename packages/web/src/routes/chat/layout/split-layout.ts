@@ -769,6 +769,16 @@ export function openStandaloneTab(layout: SplitLayout, tabId: string): SplitLayo
   return groupOfSession(layout, tabId) ? showTab(layout, tabId) : appendGroup(layout, tabId)
 }
 
+/**
+ * A tab beside the pane in front: one that is not open gets a pane of its own, one among that pane's tabs is moved
+ * out to one, and one already in another pane is shown there.
+ */
+export function showBeside(layout: SplitLayout, tabId: string): SplitLayout {
+  const owner = groupOfSession(layout, tabId)
+  if (!owner) return openStandaloneTab(layout, tabId)
+  return owner.id === layout.focusedGroupId ? appendTabPane(layout, tabId) : showTab(layout, tabId)
+}
+
 /** `sessionId` (a tab of any kind) as a new group at the end of the layout, focused. */
 function appendGroup(layout: SplitLayout, sessionId: string): SplitLayout {
   const [groupId, allocated] = allocate(layout, 'g')

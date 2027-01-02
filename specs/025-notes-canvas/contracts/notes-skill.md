@@ -34,7 +34,9 @@ sure, write an agent note and say where it is.
 - `read_note { path }` reads one and gives its revision.
 - Look there only when the task needs it. Every person's note you read, list or find by searching closes this chat to
   anybody who may not read that note. Search for a few exact words; use a bare `people:` only when asked which notes there are.
-- A link to a note, `/notes/people/<id>`, is the address `people/<id>.md`.
+- A link to a note is `[words](people/<id>.md)`. `[](people/<id>.md)` is a link that shows that note's title:
+  `read_note` gives it as `[Title](people/<id>.md "note")`, or with `Linked note` or `Private note` where this chat is
+  not given the title. What is between the brackets of a `"note"` link is never saved, so leave it as it is.
 - A note you may not read answers as if it did not exist. Say that you cannot open it. Do not look for another way in.
 
 ## Writing for a person

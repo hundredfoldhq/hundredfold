@@ -141,6 +141,7 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "gateway/todo-employee-session.ts createLinkedSession → storeMarked": [1, "M: the chat a Todo of its words is started in"],
   "gateway/todo-employee-session.ts deliverIntoSessionOutcome → storeMarked": [1, "M: the delegate's chat already on the Todo"],
   "notes/human/agent.ts createForAgent → give": [1, ITSELF],
+  "notes/human/agent.ts give → linksGiven": [1, "G: the titles of linked notes mark the chat too"],
   "notes/human/agent.ts give → recordNoteMarks": [1, "G: reading, saving and making mark the chat"],
   "notes/human/agent.ts listForAgent → marked": [1, "G: a list marks the chat with what it returned"],
   "notes/human/agent.ts marked → recordNoteMarks": [1, "G: a list and a search mark the chat"],
@@ -149,6 +150,7 @@ export const HAND_ON_CALLS: Record<string, [calls: number, shownBy: string]> = {
   "notes/human/agent.ts searchForAgent → marked": [1, "G: a search marks the chat with what it returned"],
   "notes/human/agent.ts updateForAgent → readForAgent": [1, ITSELF],
   "notes/human/agent.ts updateForAgent → saved": [2, ITSELF],
+  "notes/human/link-titles.ts linksGiven → recordNoteMarks": [1, "G: a chat given a linked note's title is marked with that note"],
   "sessions/registry.ts claimSessionDelivery → markDelivery": [1, "R: who the gateway delivers its words to"],
   "voice/decision-port.ts answer → answerDecision": [1, ITSELF],
 };

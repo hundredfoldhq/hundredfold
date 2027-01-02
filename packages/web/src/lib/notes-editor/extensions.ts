@@ -35,6 +35,7 @@ import { ConnectorStoreExtension } from '@blocksuite/affine/gfx/connector/store'
 import { ShapeStoreExtension } from '@blocksuite/affine/gfx/shape/store'
 import { LinkStoreExtension } from '@blocksuite/affine/inlines/link/store'
 import { LinkViewExtension } from '@blocksuite/affine/inlines/link/view'
+import { LinkedDocViewExtension } from '@blocksuite/affine/widgets/linked-doc/view'
 import { InlinePresetStoreExtension } from '@blocksuite/affine/inlines/preset/store'
 import { InlinePresetViewExtension } from '@blocksuite/affine/inlines/preset/view'
 import { DragHandleViewExtension } from '@blocksuite/affine/widgets/drag-handle/view'
@@ -47,6 +48,7 @@ import { ViewportOverlayViewExtension } from '@blocksuite/affine/widgets/viewpor
 import interLatin from '@/fonts/inter-latin-var.woff2?url'
 import { AppStoreExtension, AppViewExtension } from './app-block'
 import { LeftOut } from './left-out'
+import { linkPicker, NoteLinkStoreExtension, NoteLinkViewExtension } from './note-links'
 import { keepFetchesHere, NoOutsideServices } from './outside'
 
 keepFetchesHere()
@@ -70,6 +72,8 @@ export const storeExtensions = new StoreExtensionManager([
   ShapeStoreExtension,
   ConnectorStoreExtension,
   AppStoreExtension,
+  // After the link's and the text formats' own, whose copy as HTML it replaces for a link without words.
+  NoteLinkStoreExtension,
 ]).get('store')
 
 type Providers = ConstructorParameters<typeof ViewExtensionManager>[0]
@@ -106,6 +110,7 @@ export function viewsFor(canvas: CanvasViews = PAGE_ALONE): ViewExtensionManager
     LinkViewExtension,
     InlinePresetViewExtension,
     AppViewExtension,
+    NoteLinkViewExtension,
     NoOutsideServices,
     // The order of the widgets is the order they stack in.
     DragHandleViewExtension,
@@ -113,6 +118,7 @@ export function viewsFor(canvas: CanvasViews = PAGE_ALONE): ViewExtensionManager
     RemoteSelectionViewExtension,
     ScrollAnchoringViewExtension,
     SlashMenuViewExtension,
+    LinkedDocViewExtension,
     ToolbarViewExtension,
     ViewportOverlayViewExtension,
     PageDraggingAreaViewExtension,
@@ -129,5 +135,6 @@ export function viewsFor(canvas: CanvasViews = PAGE_ALONE): ViewExtensionManager
       ['300', '400', '600'].map((weight) => ({ font, url: interLatin, weight, style: 'normal' })),
     ),
   })
+  views.configure(LinkedDocViewExtension, linkPicker)
   return views
 }

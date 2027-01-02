@@ -27,6 +27,7 @@ import {
   openDocTab,
   openNewChatTab,
   openStandaloneTab,
+  showBeside,
   reopenChatTab,
   openInFocusedGroup,
   keepTab,
@@ -459,12 +460,14 @@ function useTabOpeners(
   const openRoute = useCallback((tab: RouteTab) => {
     setLayout((current) => openRouteTab(project(current), tab))
   }, [project, setLayout])
+  /** A tab shown beside the pane in front. */
+  const openBeside = useCallback((tabId: string) => setLayout((current) => showBeside(project(current), tabId)), [project, setLayout])
   /** A tab's inner state set where it is, focusing nothing: a page behind another settling its own address. */
   const setTabState = useCallback((tabId: string, state: unknown) => {
     setLayout((current) => withTabState(project(current), tabId, state))
   }, [project, setLayout])
 
-  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState }
+  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState, openBeside }
 }
 
 /** What bringing a closed tab back asks of the page: a chat is the route's to open, any other tab is already shown. */
@@ -561,12 +564,12 @@ export function useSplitWorkingSet(
    * prediction (removeWorkingSetSession on `state`) cannot see a group's hidden tabs, which is
    * what the pane falls back to. */
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
-  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
+  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState, openBeside } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedTabs(layout)
   useCallPin(layout, hydrated, setLayout)
   /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
   const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
   const { noteClosed, reopenClosed } = useClosedTabControls(shown, project, setLayout)
 
-  return { state, add, focus, remove, vanish, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState, adoptRouteChat, adoptTabs, noteClosed, reopenClosed, releaseCommitted, hydrated }
+  return { state, add, focus, remove, vanish, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState, openBeside, adoptRouteChat, adoptTabs, noteClosed, reopenClosed, releaseCommitted, hydrated }
 }
