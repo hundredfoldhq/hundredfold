@@ -11,6 +11,8 @@ let editing = false
 let mode = 'page'
 let held: Caret | null = null
 const set = vi.fn((caret: Caret) => { held = caret })
+const sync = vi.fn()
+let selected: object | undefined
 let watcher: KeysAtCaret
 
 /** The browser's caret, so many letters into the line. */
@@ -32,14 +34,17 @@ beforeEach(() => {
   words = host.querySelector('[contenteditable]')!
   line = host.querySelector('[data-v-root]')!
   held = { index: 0, length: 0 }
+  selected = undefined
   editing = false
   mode = 'page'
   set.mockClear()
   Object.assign(line, { inlineEditor: { getInlineRange: () => held, setInlineRange: set, toInlineRange: (range: Range) => ({ index: range.startOffset, length: range.endOffset - range.startOffset }) } })
+  sync.mockClear()
   const std = {
     host,
+    range: { rangeToTextSelection: () => null, syncRangeToTextSelection: sync },
     get: () => ({ getEditorMode: () => mode, selection: { get editing() { return editing } } }),
-    selection: { find: () => undefined, slots: { changed: { subscribe: () => ({ unsubscribe: () => {} }) } } },
+    selection: { find: () => selected, slots: { changed: { subscribe: () => ({ unsubscribe: () => {} }) } } },
   } as unknown as BlockStdScope
   watcher = new KeysAtCaret(std)
   watcher.mounted()
@@ -68,6 +73,17 @@ describe('a key acts where the caret is', () => {
     release(document.body)
     key('Enter')
     expect(held).toEqual({ index: 8, length: 0 })
+  })
+
+  it('also where the selection begins above the words', () => {
+    selected = {}
+    const range = document.createRange()
+    range.setStart(words, 0)
+    range.setEnd(line.firstChild!, 3)
+    document.getSelection()!.removeAllRanges()
+    document.getSelection()!.addRange(range)
+    release()
+    expect(sync).toHaveBeenCalledTimes(1)
   })
 
   it('after a key that moved the caret, and after words composed', () => {

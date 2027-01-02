@@ -30,9 +30,10 @@ function caretFor(std: BlockStdScope, event: Event): Range | undefined {
   const selected = document.getSelection()
   if (!takesKeys(std, at) || !selected?.rangeCount) return
   const range = selected.getRangeAt(0)
+  if (!std.host.contains(range.commonAncestorContainer)) return
+  // One end is enough: a selection dragged out of the words ends past them.
   const lines = [lineOf(range.startContainer), lineOf(range.endContainer)]
-  const ours = lines.every((line) => line?.closest('editor-host') === std.host)
-  return ours && lines.some((line) => at.contains(line!) || line!.contains(at)) ? range : undefined
+  return lines.some((line) => line && (at.contains(line) || line.contains(at))) ? range : undefined
 }
 
 /** Within one line, which says for itself where its caret is. */
@@ -46,10 +47,12 @@ function followInLine(line: InlineRootElement, range: Range): void {
 
 /** Puts the editor's selection where the browser's is, if it is not there. */
 function follow(std: BlockStdScope, range: Range): void {
-  const line = lineOf(range.startContainer)!
-  if (line === lineOf(range.endContainer)) return followInLine(line, range)
+  const line = lineOf(range.startContainer)
+  if (line && line === lineOf(range.endContainer)) return followInLine(line, range)
   const across = std.range.rangeToTextSelection(range)
-  if (across && !std.selection.find(TextSelection)?.equals(across)) std.selection.setGroup('note', [across])
+  const known = std.selection.find(TextSelection)
+  // Where the browser's is in no place the editor can name, it must not go on with another.
+  if (across ? !known?.equals(across) : known) std.range.syncRangeToTextSelection(range, false)
 }
 
 /** Brings the editor's selection to the caret the event is for, if there is one. */
