@@ -496,6 +496,8 @@ its own tab. They drag it somewhere else and pull its edge to make it larger.
   theirs. The owner can switch any note at any time, and it applies at once. A lock (FR-009) leaves an open note readable.
   If an owner stops being an instance owner, their notes close.
 - **FR-035**: Before the operator's first human note, the app MUST say that the company's agents can read and edit it. The
+  warning comes before the first note the operator makes while they have none; where an agent made their first one, the
+  line on the note's page says the same, with "What can go wrong" behind it. The
   page of every open note MUST say who can read it and who can edit it, agents included. The canvas has the same line in its
   menu: a note opens as its page, unless the link is to a card. The first warning, that line when pressed, and the help MUST
   say what is not stopped: an agent can repeat a note elsewhere, and something

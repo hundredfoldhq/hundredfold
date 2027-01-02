@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Browser } from '@playwright/test'
-import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, newOwnNote, open as openApp } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 import { box, carry, emptyPage, hold, onCanvas, order, putApp, serveApps } from './app-notes'
 import { ID, open, standIn, type Sample } from './notes-page'
@@ -262,7 +262,7 @@ export default Page
 `)
   const { context, page, chat, errors } = await openApp(browser, { person: true })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   const tab = page.locator('[data-note-tab]').filter({ visible: true })
   await expect(tab).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await tab.getByRole('textbox', { name: 'Title' }).click()

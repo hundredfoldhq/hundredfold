@@ -56,7 +56,8 @@ interface ChatHeaderMenuProps {
   onShareDebugLog: () => void
   onClearDebugLog: () => void
   onDeleteSession: (id: string) => void
-  onOpenChatBeside: () => void
+  /** Absent where there is no room beside for a chat to open in. */
+  onOpenChatBeside?: () => void
 }
 
 /** The items below the view toggle, where a session is guaranteed to exist. */
@@ -124,10 +125,12 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
         {props.setAndPersistViewMode && (
           <ViewModeItems viewMode={props.effectiveViewMode} cliModeAvailable={props.cliModeAvailable} viewSwitchLocked={props.viewSwitchLocked} cliTitle={props.cliTitle} onChange={props.setAndPersistViewMode} />
         )}
-        <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.onOpenChatBeside}>
-          <PanelRightOpen aria-hidden />
-          <span className="flex-1">Open beside</span>
-        </DropdownMenuItem>
+        {props.onOpenChatBeside && (
+          <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.onOpenChatBeside}>
+            <PanelRightOpen aria-hidden />
+            <span className="flex-1">Open beside</span>
+          </DropdownMenuItem>
+        )}
         {selectedId && <SelectedChatItems {...props} selectedId={selectedId} />}
       </DropdownMenuContent>
     </DropdownMenu>

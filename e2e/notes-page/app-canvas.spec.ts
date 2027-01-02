@@ -1,7 +1,7 @@
 /** A custom app on the canvas of a note: selecting it and using it, who ends its use, moving it about, and the ways on to the canvas. */
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from '../../packages/web/node_modules/lz-string'
-import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, newOwnNote, open as openApp } from '../notes-tabs/notes-app'
 import { appsOnCanvas, box, carry, drawArrow, drawShape, hold, kept, order, putApp, putAppOnCanvas, putCard, serveApps, setProp, takeOut } from './app-notes'
 import { ID, open, standIn, type Gateway, type Sample } from './notes-page'
 
@@ -664,7 +664,7 @@ test('an app is a canvas\'s, so the sidebar and the tab show the canvas\'s icon 
   await serveApps(page)
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   const note = page.locator('[data-note-tab]').filter({ visible: true })
   await expect(note).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await note.getByRole('textbox', { name: 'Title' }).click()

@@ -146,8 +146,21 @@ async function intoNotes(page: Page): Promise<void> {
   await expect(sidebar(page)).toBeVisible()
 }
 
+/** New note from the sidebar, as a person. Before their first they are told who can read it, and here they agree. */
+async function newOwnNote(page: Page): Promise<void> {
+  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  const agree = page.getByRole('button', { name: 'Create note' })
+  await expect.poll(async () => (await agree.isVisible()) || /\/notes\/people\//.test(page.url())).toBe(true)
+  if (!(await agree.isVisible())) return
+  // A press just after the words come up is not counted.
+  await expect(async () => {
+    await agree.click({ timeout: 1000 })
+    await expect(agree).toBeHidden({ timeout: 500 })
+  }).toPass()
+}
+
 /** The note drawn in its tab, by the title on its file. */
 const shown = (page: Page) => page.locator('[data-note-file]').getByRole('heading', { level: 1 })
 
-export { DESKTOP, PHONE, LAYOUT_KEY, NOTES, alpha, beta, gamma, tabId, writeNote, seedNotes, seedPeople, open, sidebar, row, tab, cell, strip, groups, tabsOf, drag, pane, shown, intoNotes }
+export { DESKTOP, PHONE, LAYOUT_KEY, NOTES, alpha, beta, gamma, tabId, writeNote, seedNotes, seedPeople, newOwnNote, open, sidebar, row, tab, cell, strip, groups, tabsOf, drag, pane, shown, intoNotes }
 export type { Group }
