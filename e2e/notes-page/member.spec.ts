@@ -396,7 +396,8 @@ test('a member has their own notes and those shared with them, and nothing else'
   await connection.mend()
   const offered = member.locator('[data-note-offers]')
   await expect(offered).toContainText('Words never sent.')
-  await expect(member.getByText(LOST)).toBeVisible()
+  // Said by the note's page: a notice from the loss before may still be up beside it.
+  await expect(member.getByTestId('pane-note-view').getByText(LOST)).toBeVisible()
   await expect(member.getByText('Ask for the marquee.')).toHaveCount(0)
   await expect(sidebar(member).getByText('Village fair')).toHaveCount(0)
   await expect(operator.getByText('Words never sent.')).toHaveCount(0)
