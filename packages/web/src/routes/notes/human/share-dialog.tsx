@@ -24,6 +24,10 @@ interface Change { person: string; name: string; role: ShareRole | null; added?:
 /** The gateway's own words where it refused, which say what to do. */
 const why = (error: Error): string => (error instanceof ApiError && error.status < 500 ? error.message : FAILED)
 
+/** Whether they are not somebody this note can be given to, which is answered as for somebody who is not there. */
+const notOffered = (error: Error): boolean => error instanceof ApiError && error.status === 404
+const whyNot = (error: Error, name: string): string => (notOffered(error) ? `This note can't be shared with ${name}.` : why(error))
+
 /** Whether the note holds custom apps, on the page or the canvas. */
 const holdsApps = (doc: Y.Doc): boolean =>
   [...doc.getMap<Y.Map<unknown>>("blocks").values()].some((block) => block.get("sys:flavour") === APP_BLOCK)
@@ -44,7 +48,8 @@ function useSharing(noteId: string) {
     onSettled: () => client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY }),
     onError: (error, { name }) => {
       // Said where it can be seen, should the dialog have been closed while this waited.
-      if (!here.current) raiseNotice({ key: "note-share", level: "error", title: `Sharing with ${name} was not changed. ${why(error)}` })
+      const title = notOffered(error) ? whyNot(error, name) : `Sharing with ${name} was not changed. ${why(error)}`
+      if (!here.current) raiseNotice({ key: "note-share", level: "error", title })
     },
   })
   return { held, change }
@@ -84,7 +89,8 @@ function Add({ others, change, waiting }: { others: Sharing["others"]; change: C
       {/* On a line of its own where the dialog is narrow, so that a name has room. */}
       <div className="basis-full sm:min-w-40 sm:flex-1 sm:basis-0">
         <Select value={chosen?.id ?? ""} onValueChange={setPerson}>
-          <SelectTrigger aria-label="Person" className="min-h-11"><SelectValue placeholder="Choose a person" /></SelectTrigger>
+          {/* The focus starts here and not on the button that closes: focusing it opens nothing. */}
+          <SelectTrigger autoFocus aria-label="Person" className="min-h-11"><SelectValue placeholder="Choose a person" /></SelectTrigger>
           <SelectContent>
             {others.map((one) => <SelectItem key={one.id} value={one.id}>{one.name}</SelectItem>)}
           </SelectContent>
@@ -110,9 +116,10 @@ function Add({ others, change, waiting }: { others: Sharing["others"]; change: C
 function Who({ sharing: { people, others }, change, waiting }: { sharing: Sharing; change: Changing; waiting: boolean }) {
   return (
     <>
-      {others.length > 0 && <Add key={others.length} others={others} change={change} waiting={waiting} />}
-      {others.length === 0 && people.length === 0 && (
-        <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">There is nobody here to share with yet.</p>
+      {others.length > 0 ? <Add key={others.length} others={others} change={change} waiting={waiting} /> : (
+        <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+          {people.length > 0 ? "There is nobody else to share with." : "There is nobody here to share with yet."}
+        </p>
       )}
       {people.length > 0 && (
         <ul aria-label="Shared with" className="m-0 flex list-none flex-col p-0">
@@ -147,11 +154,11 @@ export function ShareDialog({ noteId, doc, drawnApps, waiting, onClose }: ShareD
       <DialogContent data-note-share className="flex max-h-[80vh] flex-col gap-3 overflow-y-auto">
         <DialogTitle>Share this note</DialogTitle>
         <div className="flex flex-col gap-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-          <p className="m-0">Whoever you add brings their agents, with the same access. They see no history from before.</p>
-          {apps && <p className="m-0">They will be able to tell which apps are in it.</p>}
+          <p className="m-0">Anyone you add can use this note with their agents too. They won't see its history from before.</p>
+          {apps && <p className="m-0">They can also tell which apps are in it, even ones they can't open.</p>}
         </div>
         {held.isError && <InlineMessage level="error">{why(held.error)}</InlineMessage>}
-        {change.isError && <InlineMessage level="error" role="alert">{why(change.error)}</InlineMessage>}
+        {change.isError && <InlineMessage level="error" role="alert">{whyNot(change.error, change.variables.name)}</InlineMessage>}
         {data && <Who sharing={data} change={change} waiting={waiting} />}
       </DialogContent>
     </Dialog>

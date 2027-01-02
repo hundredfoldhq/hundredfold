@@ -54,10 +54,17 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await rowan.goto('/', { waitUntil: 'networkidle' })
 
   await tabOf(first).getByRole('button', { name: 'Share', exact: true }).click()
-  await expect(dialog(first)).toContainText('brings their agents')
+  await expect(dialog(first)).toContainText('Anyone you add can use this note with their agents too.')
   await expect(dialog(first)).not.toContainText('which apps are in it')
   await expect(dialog(first).getByRole('button', { name: 'Share' })).toBeDisabled()
+  // The focus is on the person picker, which opens nothing by itself.
+  await expect(dialog(first).getByRole('combobox', { name: 'Person' })).toBeFocused()
+  await expect(first.getByRole('listbox')).toHaveCount(0)
   await shot(first, 'empty')
+  await dialog(first).getByRole('combobox', { name: 'Person' }).click()
+  await expect(first.getByRole('option', { name: 'Wren Cole' })).toBeVisible()
+  await shot(first, 'people-list')
+  await first.keyboard.press('Escape')
 
   await pick(first, 'Person', 'Rowan Hale')
   await pick(first, 'What they may do', 'Can read')
@@ -74,6 +81,9 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await pick(first, 'Person', 'Wren Cole')
   await dialog(first).getByRole('button', { name: 'Share' }).click()
   await expect(dialog(first).getByRole('button', { name: 'Wren Cole: Can edit' })).toBeVisible()
+  // Once added, the picker is back to asking for a person.
+  await expect(dialog(first).getByRole('combobox', { name: 'Person' })).toContainText('Choose a person')
+  await expect(dialog(first).getByRole('button', { name: 'Share' })).toBeDisabled()
   await shot(first, 'two-people')
 
   await dialog(first).getByRole('button', { name: 'Rowan Hale: Can read' }).click()
@@ -89,11 +99,11 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await expect(line(first)).not.toContainText('Rowan Hale')
   await expect(rowan.getByText('This note is no longer shared with you.')).toBeVisible({ timeout: 5_000 })
 
-  // A refusal is said in the dialog, in the gateway's words.
+  // A refusal is said in the dialog, naming whoever was picked.
   await first.route('**/api/human-notes/*/people/*', (route) => route.fulfill({ status: 404, json: { error: 'There is no such person' } }))
   await pick(first, 'Person', 'Rowan Hale')
   await dialog(first).getByRole('button', { name: 'Share' }).click()
-  await expect(dialog(first).getByRole('alert')).toHaveText('There is no such person')
+  await expect(dialog(first).getByRole('alert')).toHaveText("This note can't be shared with Rowan Hale.")
   await shot(first, 'refused')
 
   // A note that holds a custom app has one line more.
@@ -113,8 +123,22 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await expect(tabOf(first).locator('note-app')).toHaveCount(1)
   await expect(tabOf(first).locator('[data-note-saving]')).toHaveText('Saved')
   await tabOf(first).getByRole('button', { name: 'Share', exact: true }).click()
-  await expect(dialog(first)).toContainText('They will be able to tell which apps are in it.')
+  await expect(dialog(first)).toContainText("They can also tell which apps are in it, even ones they can't open.")
   await shot(first, 'apps')
+
+  // With everybody on the note there is nobody to pick, and one line says so.
+  for (const name of ['Rowan Hale', 'Jude Park']) {
+    await pick(first, 'Person', name)
+    await dialog(first).getByRole('button', { name: 'Share' }).click()
+    await expect(dialog(first).getByRole('button', { name: `${name}: Can edit` })).toBeVisible()
+  }
+  await expect(dialog(first)).toContainText('There is nobody else to share with.')
+  await expect(dialog(first).getByRole('combobox')).toHaveCount(0)
+  await expect(dialog(first).getByRole('button', { name: 'Share' })).toHaveCount(0)
+  await shot(first, 'nobody-else')
+  await dialog(first).getByRole('button', { name: 'Jude Park: Can edit' }).click()
+  await first.getByRole('menuitem', { name: 'Remove' }).click()
+  await expect(dialog(first).getByRole('combobox', { name: 'Person' })).toBeVisible()
 
   // On a phone it is in the note's one menu.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', storageState: await first.context().storageState() })
@@ -127,6 +151,11 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await shot(small, 'phone-menu')
   await small.getByRole('menuitem', { name: 'Share…' }).click()
   await expect(dialog(small).getByRole('button', { name: 'Wren Cole: Can edit' })).toBeVisible()
+  await expect(dialog(small).getByRole('combobox', { name: 'Person' })).toBeFocused()
+  await expect(small.getByRole('listbox')).toHaveCount(0)
   await shot(small, 'phone')
+  await dialog(small).getByRole('combobox', { name: 'Person' }).click()
+  await expect(small.getByRole('option').first()).toBeVisible()
+  await shot(small, 'phone-people-list')
   await phone.close()
 })
