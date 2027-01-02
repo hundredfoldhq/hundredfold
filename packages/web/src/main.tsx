@@ -17,7 +17,7 @@ import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-i
 import { WorkspaceShell } from './components/shell/workspace-shell'
 import { phoneStage } from './components/phone-stack/back-driver'
 import { isTabLayoutWidth } from './lib/tab-layout-width'
-import { intentAddress } from './lib/todos-tab-entry'
+import { phoneIntentLoader } from './lib/phone-intent-loader'
 import { opensOnCalendar } from './components/shell/shell-section'
 import { CronPage, LimitsPage, MemoryPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, WorkPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
 import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
@@ -108,12 +108,6 @@ const workspace = <Suspense fallback={<RouteLoading label="Loading chat" />}><Ch
 // The same at phone width, where the app is a stack of screens.
 const phoneApp = <Suspense fallback={<RouteLoading />}><PhoneApp /></Suspense>
 
-/** A phone has no tabs: a link asking the chat page to open one leads to its screen, before anything is drawn. */
-function chatRouteLoader({ request }: { request: Request }) {
-  const to = isTabLayoutWidth(window.innerWidth) ? null : intentAddress(new URL(request.url).search)
-  return to ? redirect(to) : null
-}
-
 // Redirect routes resolve at the ROUTER level so they never commit an
 // intermediate frame (see todosIndexLoader). An element-level <Navigate>
 // renders null for a full commit — the mobile "tab bar flashes out on the way
@@ -128,7 +122,7 @@ const routeLoaders: Partial<Record<AppRouteId, RouteObject["loader"]>> = {
 // workspace there. Every other keeps its page, which the router shows where the workspace does not take the
 // address (WorkspaceShell); where it does, the page is drawn as a tab of the workspace.
 const appRoutes: RouteObject[] = APP_ROUTES.flatMap((route): RouteObject[] => {
-  if (route.id === "chat") return [{ path: route.path, element: null, loader: chatRouteLoader }]
+  if (route.id === "chat") return [{ path: route.path, element: null, loader: phoneIntentLoader }]
   const element = PAGE_ROUTE_ELEMENTS[route.id]
   const loader = routeLoaders[route.id]
   return element ? [{ path: route.path, element, ...(loader ? { loader } : {}) }] : []
@@ -238,8 +232,7 @@ if (!rootEl) throw new Error('Root element #root not found')
 
 /** Where a link the app was opened with, or handed while running, takes the page. */
 function openLink(path: string, options: { replace: boolean }): void {
-  // A phone starting on a link is put on its address before the router is made, with the screens under it.
-  if (!router && !isTabLayoutWidth(window.innerWidth)) return window.history.replaceState(window.history.state, '', path)
+  // While the phone's stack is up, a link it was handed pushes its screen; the one it started on takes the address.
   const stage = phoneStage()
   if (stage && !options.replace) return stage.openOutside(path)
   void appRouter().navigate(path, options)
@@ -268,8 +261,6 @@ async function mount(): Promise<void> {
     // A link to another gateway has already left this page's one.
     if (!profiles?.leavingPage()) void profiles?.verifyActive()
   }
-  // Before the router is made, so that no screen under the address is seen on the way.
-  if (!isTabLayoutWidth(window.innerWidth)) (await import('./routes/phone/start')).preparePhoneStart()
   appRouter()
   createRoot(rootEl!).render(<App />)
 }

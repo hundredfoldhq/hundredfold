@@ -242,12 +242,13 @@ the gesture and step back without asking the page. The activity moves its own ba
 - **Cold**, the screens it would have been reached through are put under it first: a chat over the chat list, a Todo over the
   board, a Todo's board over the Todo, a note over the notes list, a cron job over the cron list, a Settings section over
   Settings, a skill over Skills, a page's pushed view over the page, anything else over the chat list. The chain stops at the
-  first address that is on the bottom bar, which is then the bottom screen. It is written into history before the router
-  starts, so nothing under the screen is seen on the way.
+  first address that is on the bottom bar, which is then the bottom screen. The stage writes it into history as it
+  mounts, before anything is painted, so nothing under the screen is seen on the way, and replaces the current entry
+  once, which brings the router's count level. Only the stage does this: a board member's app never mounts it, and keeps
+  its own history.
 - **A reload** finds its stack in `sessionStorage`, by the history entry it is on and its address. If it is not there, or
   the entry is one the router never counted (a new load in the same tab), it is a cold start.
-- **A window made narrow** is a cold start on the address it is at. The router is already running then, so the stage seeds
-  as it mounts and replaces the current entry once, which brings the router's count level.
+- **A window made narrow** is a cold start on the address it is at.
 
 ## Not in this
 

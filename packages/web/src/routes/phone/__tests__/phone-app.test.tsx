@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getReadSessions } from '@/components/chat/chat-sidebar-prefs'
 import { AskHost } from '@/components/ask-host'
 import { WorkspaceShell } from '@/components/shell/workspace-shell'
+import { phoneIntentLoader } from '@/lib/phone-intent-loader'
 import { EMPTY_WORKSPACE_STORAGE_KEY } from '@/routes/chat/layout/empty-workspace'
 import { createSplitLayout } from '@/routes/chat/layout/split-layout'
 import { persistSplitLayout, SPLIT_LAYOUT_STORAGE_KEY } from '@/routes/chat/layout/split-layout-storage'
 import { TAB_UNREAD_STORAGE_KEY } from '@/routes/chat/layout/tab-unread'
 import PhoneApp from '../phone-app'
-import { preparePhoneStart } from '../start'
 
 const gateway = vi.hoisted(() => ({ listeners: new Set<(frame: { event: string; payload: unknown }) => void>() }))
 const apiMocks = vi.hoisted(() => {
@@ -291,11 +291,9 @@ describe('Notes in the phone app', () => {
   })
 
   it('shows the list under a note a link opened cold, and back stays on it', async () => {
-    window.history.replaceState(null, '', '/notes/n/plan.md')
     // The last note is the one linked, as it is after any visit to it.
     remember()
-    preparePhoneStart()
-    draw()
+    open('/notes/n/plan.md')
     await screen.findByTestId('note-editor')
     await press(backControl())
     await waitFor(() => expect(router.state.location.pathname).toBe('/notes'))
@@ -307,21 +305,22 @@ describe('Notes in the phone app', () => {
 })
 
 describe('a phone start', () => {
-  it('puts a link that asks the chat page for a tab on the screen\'s own address', () => {
-    window.history.replaceState(null, '', '/?open=todos')
-    preparePhoneStart()
-    expect(window.location.pathname + window.location.search).toBe('/todos')
-    window.history.replaceState(null, '', '/?open=todo-board:TSK-1')
-    preparePhoneStart()
-    expect(window.location.pathname + window.location.search).toBe('/todos/TSK-1?view=board')
+  const ask = (path: string) => phoneIntentLoader({ request: new Request(`http://app.test${path}`) })?.headers.get('location') ?? null
+
+  it('sends a link that asks the chat page for a tab to the screen\'s own address', () => {
+    expect(ask('/?open=todos')).toBe('/todos')
+    expect(ask('/?open=calendar')).toBe('/calendar')
+    expect(ask('/?open=todo-board:TSK-1')).toBe('/todos/TSK-1?view=board')
+    expect(ask('/?open=nothing')).toBe('/')
+    expect(ask('/?session=a')).toBeNull()
+    width(1280)
+    expect(ask('/?open=todos')).toBeNull()
   })
 
-  it('writes the screens under a chat opened cold into history', async () => {
-    window.history.replaceState(null, '', '/?session=a')
-    preparePhoneStart()
-    expect(idx()).toBe(1)
-    draw()
+  it('has the screens it would have been reached through under a chat opened cold', async () => {
+    open('/?session=a')
     await onTop('a')
+    await waitFor(() => expect(idx()).toBe(1))
     expect(views()).toEqual(['chats', 'a'])
   })
 })
