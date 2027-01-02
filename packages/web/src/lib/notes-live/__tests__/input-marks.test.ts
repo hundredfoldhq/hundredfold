@@ -47,6 +47,7 @@ test('on the canvas a press is one action until it is let go', () => {
 
 for (const [how, end] of [
   ['the press is taken away', () => send(canvas, 'pointercancel')],
+  ['the browser drags what was pressed', () => send(canvas, 'dragstart')],
   ['the window loses the focus', () => window.dispatchEvent(new Event('blur'))],
   ['the pointer moves with nothing held', () => send(page, 'pointermove', { buttons: 0 })],
 ] as const) {

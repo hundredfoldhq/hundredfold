@@ -223,6 +223,17 @@ function lineTo(seat: Seat, spec: FrameSpec) {
   }
 }
 
+/**
+ * Gives the app's page the focus. One that had it before its holder lost it still counts as having it there, and would be given none:
+ * so something else in the holder has it in between.
+ */
+function focusPage(page: HTMLIFrameElement | null): void {
+  const around = page?.ownerDocument.body
+  if (around) around.tabIndex = -1
+  around?.focus()
+  page?.focus()
+}
+
 function personAt(seat: Seat, line: ReturnType<typeof lineTo>, { name, guest }: FrameSpec, grabbing: () => void): Person {
   const edges = edgesOf(seat.element, name)
   const person = watchPerson(seat.element, {
@@ -231,7 +242,7 @@ function personAt(seat: Seat, line: ReturnType<typeof lineTo>, { name, guest }: 
     ask: () => line.ask('inner'),
     inside: edges.stops,
     using: guest?.using,
-    give: seat.held ? () => seat.page()?.focus() : undefined,
+    give: seat.held ? () => focusPage(seat.page()) : undefined,
   })
   return {
     ...person,

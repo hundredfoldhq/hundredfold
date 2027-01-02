@@ -5,6 +5,7 @@
  * the person is somewhere else in the dashboard: there it is not the app's.
  */
 import { LifeCycleWatcher } from '@blocksuite/affine/std'
+import { signal, type ReadonlySignal } from '@preact/signals-core'
 
 /** What a person does with the keyboard, as the editor names it. */
 const KEYS = new Set(['keyDown', 'keyUp', 'keyPress', 'beforeInput', 'compositionStart', 'compositionUpdate', 'compositionEnd', 'copy', 'cut', 'paste'])
@@ -14,8 +15,13 @@ export const APP_PLACE = 'note-app-place'
 /** An app in the note, as much of it as is asked here. */
 export interface UsedApp {
   /** Its frame, while it has one. */
-  frame: HTMLElement | null
+  readonly frame: HTMLElement | null
+  readonly blockId: string
+  readonly inUse$: ReadonlySignal<boolean>
+  /** The person is back in the note. */
   leave(): void
+  /** Somebody else has come between: it is no longer in use, and the person is not in the note either. */
+  stop(): void
 }
 
 const placeOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(`.${APP_PLACE}`) : null)
@@ -32,19 +38,25 @@ const isApp = (target: EventTarget | null) => target instanceof Element && place
 export class AppKeys extends LifeCycleWatcher {
   static override readonly key = 'note-app-keys'
 
-  private used: UsedApp | null = null
+  /** The one that has the keys. */
+  readonly used$ = signal<UsedApp | null>(null)
   /** The person has been nowhere else since. */
   private near = false
   private stop: (() => void) | undefined
 
   taken(app: UsedApp): void {
-    this.used = app
+    this.used$.value = app
     this.near = true
   }
 
   /** The note's again, or those of no app any more. Given an app, only if it was that one's. */
-  back(app = this.used): void {
-    if (this.used === app) this.used = null
+  back(app = this.used$.peek()): void {
+    if (this.used$.peek() === app) this.used$.value = null
+  }
+
+  /** Whether a key is an app's and not the note's: one is in use, or was until somebody else came between, or it has a button's focus. */
+  holds(event: Event): boolean {
+    return isInside(event.target) || Boolean(this.used$.peek()?.frame)
   }
 
   override mounted(): void {
@@ -70,17 +82,18 @@ export class AppKeys extends LifeCycleWatcher {
 
   override unmounted(): void {
     this.stop?.()
-    this.used = null
+    this.used$.value = null
   }
 
   private refuses(event: Event): boolean {
     // A button in an app's bar, or what else the screen draws in its box.
     if (isInside(event.target)) return true
-    if (!this.used?.frame) {
-      this.used = null
+    const used = this.used$.peek()
+    if (!used?.frame) {
+      this.used$.value = null
       return false
     }
-    if (event.type === 'keydown' && (event as KeyboardEvent).key === 'Escape' && this.near) this.used.leave()
+    if (event.type === 'keydown' && (event as KeyboardEvent).key === 'Escape' && this.near) used.leave()
     return true
   }
 }
