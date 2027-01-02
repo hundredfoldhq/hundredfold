@@ -28,7 +28,9 @@ beforeEach(async () => {
 });
 afterAll(async () => { await runtime?.stop(); });
 
-const hide = async (department: string) => (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, department);
+/** Private to somebody else, so the signed-in operator is no member of it. */
+const hide = async (department: string) =>
+  (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, department, { personalOwner: "user:somebody" });
 const url = (id: string, suffix = "") => `/api/memory/entries/${id}${suffix}`;
 const actions = (id: string) => w.h.db.prepare("SELECT action FROM memory_activity WHERE entry_id = ? ORDER BY id").pluck().all(id) as string[];
 const row = (id: string) => w.h.db.prepare("SELECT * FROM memory_entries WHERE id = ?").get(id) as Record<string, unknown> | undefined;
@@ -87,7 +89,7 @@ describe("POST /entries/:id/move", () => {
     expect((await w.person("GET", url(id))).body.history.map((line: { action: string }) => line.action)).toEqual(["write", "pin", "move", "move"]);
   });
 
-  it("refuses a stale version, a session, a closed store either way and an archived department", async () => {
+  it("refuses a stale version, a session, a store the mover may not use either way and an archived department", async () => {
     const { session } = await w.working("support-agent", "support");
     const id = await w.write(session.id, "a fact");
     expect((await w.as(session.id, "POST", url(id, "/move"), { store: "company", version: 1 })).body.code).toBe("not_allowed");

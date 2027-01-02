@@ -65,6 +65,9 @@ export async function startMemoryWorld(): Promise<MemoryWorld> {
   const registry = await import("../../sessions/registry.js");
   const identity = await import("../../mcp/identity.js");
   const op = await world.makeOwner(h, "olive@example.test");
+  // Whose the tests' "somebody else's" personal boards are (`user:somebody`): a store of an account that is gone takes nothing.
+  h.db.prepare(`INSERT INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at)
+    VALUES ('somebody', 'somebody@example.test', 'Somebody', 'member', 'active', '2026-01-01', 'test', '2026-01-01')`).run();
 
   const headersOf = (sessionId: string) => ({
     [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,

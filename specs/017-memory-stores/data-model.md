@@ -18,7 +18,7 @@ A store's privacy is never stored here: it is the board's, read from spec 013's 
 | column | type | notes |
 |---|---|---|
 | `id` | TEXT PK | store id |
-| `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<8 random hex>:<id>`, made with the row, so two instances on one server never share one; an adopted bank's own for the store it was adopted into |
+| `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<32 random hex>:<id>`, made with the row, so two instances on one server never share one; an adopted bank's own for the store it was adopted into |
 | `created_at` | TEXT NOT NULL | |
 | `indexed_on` | TEXT | a hash of the url of the server the store's entries are put on, never the url; null before the first put (contracts/backend.md, "A changed server") |
 
@@ -151,12 +151,11 @@ move is two rows: one under the store it left (`detail.direction` `out`) and one
 (`in`), each with the other as `target`. An entry's history shows a viewer who may read both only the `out` row.
 
 **Refusals** are filed under the caller's write store, or for a person the store they named or the entry's. A named
-store that is closed or is no store, and an entry that is in a closed store or in none, are not told apart. Such a
-line holds neither the name nor the id: its `target` is "another store", its `entry_id` null, and for a person its
-`store` is `company`, so the company's readers alone see it, whoever was refused. Where a session has no write store it may be shown, or carries private boards, the
-refusal is filed under the private board it carries (the first by name when there are several), or that its rule
-gives when it is not marked. Until K1 nobody is shown such a row (plan M14). `session_id` and `todo_id` in any row
-are null for a viewer who may not read them.
+store that the caller may not read or that is no store, and an entry that is in such a store or in none, are not told
+apart. Such a line holds neither the name nor the id: its `target` is "another store", its `entry_id` null, and for a
+person its `store` is `company`, so the company's readers alone see it, whoever was refused. A session with no write
+store files under the first private board it carries, by name, or for FR-005c under the dedicated department's store
+when it carries none. `session_id` and `todo_id` in any row are null for a viewer who may not read them.
 
 ## `session_memory_scope`
 
@@ -170,7 +169,8 @@ are null for a viewer who may not read them.
 | `told` | TEXT (JSON) | engine conversation id → hash of the scope it was last told, for the change notice |
 
 `told` is an object, `{"<engine conversation id>": "<hash>"}`. The hash is the first 16 hex characters of the SHA-256 of the JSON
-`[writeStore, recall, mayName]`, so a change of rule, or of a board's name, that leaves the same stores says nothing. An entry is
+`[writeStore, recall, mayName]`, so a change of rule, or of a board's name, that leaves the same stores says nothing. The hash of
+a marked session opens with `m:`, so a conversation that has heard it is marked is not told again what it received. An entry is
 written when a turn that carried the section or the notice settles without a failure. A value that cannot be read, and a
 conversation with no entry, count as not told. A turn taken while memory is off sets `told` to null.
 
@@ -196,6 +196,25 @@ on a Todo that row is written with memory off too, since nothing could tell it l
 One open suggestion per entry and kind. A rejected one is not raised again unless the entry's text
 changes. It is stale when the entry is archived or moved by someone else. A suggestion whose
 `target` the viewer may not read is not listed to them.
+
+## `connector_sent_messages`
+
+Connector routing (FR-036), not memory: who sent each chat message, so a reply can go back to them.
+Written only by a connector with `addressEmployees` on, whether or not memory is.
+
+| column | type | notes |
+|---|---|---|
+| `connector` | TEXT NOT NULL | the connector's id |
+| `bot` | TEXT NOT NULL | the platform's id for the bot, whose message ids these are |
+| `channel` | TEXT NOT NULL | the chat |
+| `message_id` | TEXT NOT NULL | |
+| `employee` | TEXT NOT NULL | the sender |
+| `labelled` | INTEGER NOT NULL | 1 when the message is headed by the sender's display name |
+| `boards` | TEXT | JSON list of the private boards its session handed on when it was sent, `[]` for none. NULL: they could not be read, so the text is not given with a reply |
+| `sent_at` | TEXT NOT NULL | |
+
+Primary key `(connector, bot, channel, message_id)`. The newest 1,000 rows of each
+`(connector, bot, channel)` are kept.
 
 ## Configuration
 

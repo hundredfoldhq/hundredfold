@@ -91,10 +91,16 @@ export function personalBoard(host: BoardHost, actor: BoardActor): BoardAnswer {
   return { status: 200, body: { department, prefix, private: true } };
 }
 
+const ownerActor = (owner: string): BoardActor => ({ by: owner, userId: memberIdOf(owner), slots: ownerSlots(initDb(), owner) });
+
 /** The personal board of a calendar's owner: where a Todo made for them goes when no board is named (FR-073). */
 export function ownerPersonalBoard(host: BoardHost, owner: string): string {
-  const actor: BoardActor = { by: owner, userId: memberIdOf(owner), slots: ownerSlots(initDb(), owner) };
-  return personalBoard(host, actor).body.department as string;
+  return personalBoard(host, ownerActor(owner)).body.department as string;
+}
+
+/** The same board when there is one, and nothing is made when there is none. */
+export function existingPersonalBoard(owner: string): string | undefined {
+  return personalBoardFor(initDb(), personOf(ownerActor(owner)));
 }
 
 const NAME_MAX = 80;

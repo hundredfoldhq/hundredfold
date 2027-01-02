@@ -223,7 +223,7 @@ and [Alerts](alerts.md).
 |---|---|
 | `connectors.slack` | `appToken`, `botToken`, `allowFrom`, `ignoreOldMessagesOnBoot`. See [Slack](connector-slack.md) |
 | `connectors.discord` | `botToken`, `allowFrom`, `guildId`, `channelId`, `ignoreOldMessagesOnBoot`. See [Discord](connector-discord.md) |
-| `connectors.telegram` | `botToken`, `allowFrom`, `ignoreOldMessagesOnBoot`, `telegramAuth`. See [Telegram](connector-telegram.md) |
+| `connectors.telegram` | `botToken`, `allowFrom`, `ignoreOldMessagesOnBoot`, `telegramAuth`, `addressEmployees` (off by default: a message may [name the agent it is for](connectors.md#write-to-one-agent)). See [Telegram](connector-telegram.md) |
 | `connectors.whatsapp` | `authDir`, `allowFrom`, `ignoreOldMessagesOnBoot`. See [WhatsApp](connector-whatsapp.md) |
 | `connectors.<type>.employee` | The agent that answers there. Without one, your main assistant does |
 | `connectors.instances` | A list, for several connectors of one type. Each has an `id`, a `type` and the keys above |

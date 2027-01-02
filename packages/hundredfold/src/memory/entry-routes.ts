@@ -1,39 +1,41 @@
 /** The routes about one entry, by its id: read, edit, archive, restore, pin, move and delete for good. */
 import { json } from "../gateway/route-helpers.js";
-import { entryCan, isStoreClosed, personStoreRole } from "./access.js";
+import { isPrivateStore, personEntryCan, storeReaders } from "./access.js";
 import { entryHistory } from "./activity.js";
-import { presentEntry, presentHistory } from "./present.js";
-import { badRequest, noSuchEntry, notAllowed } from "./refusals.js";
+import { personName, presentEntry, presentHistory } from "./present.js";
+import { badRequest, noSuchEntry, notAllowed, privateMark } from "./refusals.js";
 import { checkText } from "./service.js";
 import { personOnly, type MemoryCall } from "./request.js";
-import { namedByPerson } from "./store-routes.js";
+import { namedByPerson, privateRead } from "./store-routes.js";
 import { checkKind, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 /**
- * The entry, when the caller may read it. One that is not there and one that is elsewhere answer the same. Both are
- * recorded, and one that is not there leaves the same line as one in a closed store.
+ * The entry, when the caller may read it. One that is not there and one they may not read answer the same, and leave the
+ * same line in Activity (FR-016).
  */
-function reach({ access, db, service }: MemoryCall, id: string): MemoryEntry {
+function reach({ access, service }: MemoryCall, id: string): MemoryEntry {
   const store = service.storeOf(id);
-  if (store === null || isStoreClosed(db, store)) throw noSuchEntry({ record: true, unnamed: true });
-  if (!access.read.includes(store)) throw noSuchEntry({ record: true, entryId: id, store });
+  if (store === null || !access.read.includes(store)) throw noSuchEntry({ record: true, unnamed: true });
   return service.get({ stores: access.read, id });
 }
 
 function mustChange({ access }: MemoryCall, entry: MemoryEntry): void {
-  if (!access.change.includes(entry.store)) throw notAllowed("You may read this entry but not change it.", { entryId: entry.id, store: entry.store });
+  if (access.change.includes(entry.store)) return;
+  const about = { entryId: entry.id, store: entry.store, target: entry.store };
+  if (access.scope?.marked) throw privateMark(access.scope, about);
+  throw notAllowed("You may read this entry but not change it.", about);
 }
 
 export function readEntry(call: MemoryCall): void {
   const { caller, db, res } = call;
   const entry = reach(call, call.id);
   const history = presentHistory(call.presenting, entryHistory(db, entry.id), call.access.read);
-  const answer = { entry: presentEntry(call.presenting, entry), history };
+  const answer = { ...privateRead(call, [entry.store]), entry: presentEntry(call.presenting, entry), history };
   if (caller.kind === "session") {
     json(res, answer);
     return;
   }
-  json(res, { ...answer, can: entryCan(personStoreRole(db, caller.userId, entry.store), entry.archivedAt !== null) });
+  json(res, { ...answer, can: personEntryCan(db, caller.userId, entry.store, entry.archivedAt !== null) });
 }
 
 function version(input: Record<string, unknown>): number {
@@ -56,7 +58,7 @@ function editOf(input: Record<string, unknown>): { text?: string; kind?: EntryKi
  */
 function answerEntry(call: MemoryCall, entry: MemoryEntry): void {
   const stores: StoreId[] = [...new Set([...call.access.read, entry.store])];
-  json(call.res, { entry: presentEntry(call.presenting, call.service.get({ stores, id: entry.id })) });
+  json(call.res, { ...privateRead(call, [entry.store]), entry: presentEntry(call.presenting, call.service.get({ stores, id: entry.id })) });
 }
 
 /** A change to an entry the caller may read and change. Only a person's passes the pin (plan M12). */
@@ -92,14 +94,32 @@ export function pinEntry(call: MemoryCall): void {
   answerEntry(call, call.service.pin({ stores: call.access.change, id: call.id, pinned, by: call.access.by }));
 }
 
+/**
+ * A move out of a private store shows the entry to the readers of where it goes, so it is asked for twice. They are named
+ * as far as the mover may be told of them, and the rest are counted.
+ */
+function askToConfirm(call: MemoryCall, to: StoreId): void {
+  const all = storeReaders(call.db, to);
+  const told = all.filter((identity) => call.presenting.viewer.toldAs(identity) === identity);
+  const others = all.length - told.length;
+  json(call.res, {
+    error: "Moving this entry out of a private store lets everyone who reads the target store read it. Send confirm: true to move it.",
+    code: "confirm_move",
+    readers: told.map((identity) => personName(call.db, identity)).sort(),
+    ...(others > 0 ? { otherReaders: others } : {}),
+  }, 409);
+}
+
 export function moveEntry(call: MemoryCall): void {
   const at = version(call.input);
-  const { store } = call.input;
+  const { store, confirm } = call.input;
   if (typeof store !== "string" || store.trim() === "") throw badRequest("store is required");
+  if (confirm !== undefined && typeof confirm !== "boolean") throw badRequest("confirm must be true or false");
   const found = reach(call, call.id);
   const userId = personOnly(call, "Only a person may move an entry.", { entryId: found.id });
   mustChange(call, found);
   const to = namedByPerson(call, userId, store);
+  if (to !== found.store && confirm !== true && isPrivateStore(call.db, found.store)) return askToConfirm(call, to);
   // The right to change both stores is settled above; `read` lets the answer name where the entry has been.
   const stores = [...new Set([...call.access.read, to])];
   answerEntry(call, call.service.move({ stores, id: call.id, version: at, to, by: call.access.by }));
@@ -111,7 +131,7 @@ export function deleteEntry(call: MemoryCall): void {
   if (call.input.confirm !== true) throw badRequest("confirm must be true");
   const found = reach(call, call.id);
   const userId = personOnly(call, "Only a person may delete an entry.", { entryId: found.id });
-  if (!entryCan(personStoreRole(call.db, userId, found.store), true).delete) {
+  if (!personEntryCan(call.db, userId, found.store, true).delete) {
     throw notAllowed("You may not delete this entry for good.", { entryId: found.id, store: found.store });
   }
   call.service.remove({ stores: [found.store], id: call.id, version: at, by: call.access.by });
