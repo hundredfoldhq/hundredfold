@@ -35,6 +35,7 @@ import { frontChat } from './front-chat'
 import { TODOS_TAB_TITLE, isNewChatTabId, parseNewChatTabId } from './layout/tab-kind'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
+import { openBesideAction } from './use-grid-picker-pane'
 import { usePaneSessionActions } from './use-pane-session-actions'
 import { useCopyFeedback, type CopyTarget } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
@@ -1080,7 +1081,7 @@ function ChatPage() {
       onShareDebugLog={shareDebugLog}
       onClearDebugLog={clearDebugLog}
       onDeleteSession={handleDeleteSession}
-      onOpenChatBeside={gridPicker.open}
+      onOpenChatBeside={openBesideAction(gridPicker, viewport.mobile, frontIsDoc)}
     />
   )
   // The conversation title — slim inline (desktop) / centered nav bar (mobile).

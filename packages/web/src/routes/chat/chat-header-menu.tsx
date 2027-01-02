@@ -56,7 +56,8 @@ interface ChatHeaderMenuProps {
   onShareDebugLog: () => void
   onClearDebugLog: () => void
   onDeleteSession: (id: string) => void
-  onOpenChatBeside: () => void
+  /** Absent where pressing it would show nothing: Open beside is not offered. */
+  onOpenChatBeside?: () => void
 }
 
 /** The items below the view toggle, where a session is guaranteed to exist. */
@@ -82,7 +83,7 @@ function usePlacedPopup(open: boolean, onOpenChange: (open: boolean) => void) {
 
 // More (…) menu — rendered as the last control inside the right header pill.
 // D7: ALWAYS rendered (even on a new chat, where it carries Search, the view
-// toggle, and Open beside) so the right pill is consistent. When a session is
+// toggle, and Open beside) so the right pill is consistent. Open beside is left out where a phone could not show it. When a session is
 // selected the items are grouped: primary (Search · view toggle · Open beside · Open in new
 // tab · Pin · Duplicate) → Developer
 // cluster → destructive Delete, each separated.
@@ -124,10 +125,12 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
         {props.setAndPersistViewMode && (
           <ViewModeItems viewMode={props.effectiveViewMode} cliModeAvailable={props.cliModeAvailable} viewSwitchLocked={props.viewSwitchLocked} cliTitle={props.cliTitle} onChange={props.setAndPersistViewMode} />
         )}
-        <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.onOpenChatBeside}>
-          <PanelRightOpen aria-hidden />
-          <span className="flex-1">Open beside</span>
-        </DropdownMenuItem>
+        {props.onOpenChatBeside && (
+          <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.onOpenChatBeside}>
+            <PanelRightOpen aria-hidden />
+            <span className="flex-1">Open beside</span>
+          </DropdownMenuItem>
+        )}
         {selectedId && <SelectedChatItems {...props} selectedId={selectedId} />}
       </DropdownMenuContent>
     </DropdownMenu>
