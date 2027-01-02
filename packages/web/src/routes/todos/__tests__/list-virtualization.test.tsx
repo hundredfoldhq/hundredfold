@@ -90,15 +90,16 @@ const ROW_IDS = BACKLOG.map((item) => `todo-list-row-${item.id}`)
 /**
  * The flat row model the page draws for the default fixture, spelled out here
  * from the fixture instead of read back from the render — an expectation taken
- * from the DOM cannot catch the DOM being wrong. Three groups arrive empty
- * (header, then their caption), then Backlog's header and its rows, then Closed,
- * collapsed to its header. Only Todo rows carry a test id; the rest are null.
+ * from the DOM cannot catch the DOM being wrong. Backlog's header and its rows
+ * come first, then Executing and In review, each arriving empty (header, then
+ * its caption), then Closed, collapsed to its header. Blocked is omitted while
+ * empty. Only Todo rows carry a test id; the rest are null.
  */
 const MODEL: Array<string | null> = [
-  null, null, // Executing
-  null, null, // In review
   null, // Backlog
   ...ROW_IDS,
+  null, null, // Executing
+  null, null, // In review
   null, // Closed
 ]
 
@@ -172,9 +173,8 @@ describe("the windowed Todo list", () => {
     expect(mounted.length).toBeGreaterThan(0)
     expect(mounted.length).toBeLessThan(WINDOW_CEILING)
     // The bound is the window, not the data: the groups the window covers keep
-    // their sections and quick-adds. Closed sits 500 rows below, so it is out
-    // of the window here and comes back on scroll (the collapse test below).
-    expect(screen.getByTestId("todo-list-group-executing")).toBeTruthy()
+    // their sections and quick-adds. Executing and Closed sit 500 rows below, so
+    // they are out of the window here and come back on scroll (the collapse test below).
     expect(screen.getByTestId("todo-list-group-backlog")).toBeTruthy()
     expect(screen.getByTestId("todo-list-add-backlog")).toBeTruthy()
   })
