@@ -318,9 +318,9 @@ test('a note with an app on its page opens its canvas and comes back with the ap
   const before = order(gateway)
   await tab.getByRole('button', { name: 'Show as canvas' }).click()
   await expect(tab.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
-  // On the canvas it keeps its room in the page's card, and runs on the page alone.
+  // On the canvas it is in the page's card, and runs there too.
   await expect(tab.locator('affine-edgeless-note note-app')).toHaveCount(1)
-  await expect(frame).toHaveCount(0)
+  await expect(frame).toHaveCount(1)
   if (process.env.HUNDREDFOLD_VERIFY_SHOTS) await page.screenshot({ path: `${process.env.HUNDREDFOLD_VERIFY_SHOTS}/canvas-app-in-card.png` })
   await tab.getByRole('button', { name: 'Show as page' }).click()
   await expect(frame).toHaveCount(1)

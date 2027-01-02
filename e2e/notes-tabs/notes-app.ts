@@ -152,9 +152,9 @@ async function newOwnNote(page: Page): Promise<void> {
   const agree = page.getByRole('button', { name: 'Create note' })
   await expect.poll(async () => (await agree.isVisible()) || /\/notes\/people\//.test(page.url())).toBe(true)
   if (!(await agree.isVisible())) return
-  // A press just after the words come up is not counted.
+  // A press just after the words come up is not counted. One that was may take longer than this waits to close them.
   await expect(async () => {
-    await agree.click({ timeout: 1000 })
+    if (await agree.isVisible()) await agree.click({ timeout: 1000 })
     await expect(agree).toBeHidden({ timeout: 500 })
   }).toPass()
 }

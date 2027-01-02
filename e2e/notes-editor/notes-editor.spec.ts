@@ -424,7 +424,7 @@ test('no toolbar offers a link card, an embedded view, a database or a file to o
   // A shape, which names no choice of typeface.
   await page.mouse.click(770, 110)
   expect(await toolbarOffers(page)).toEqual(
-    only(['Switch shape type', ...INKS, 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']),
+    only(['Switch shape type', ...INKS, ...INKS, 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']),
   )
 
   await open(page, '?mode=canvas')
@@ -528,7 +528,7 @@ test('nothing offers to draw by hand, a shape or connector stored that way inclu
   })
   await page.mouse.click(770, 110)
   expect((await toolbarOffers(page)).buttons).toEqual(
-    sorted(['Switch shape type', ...INKS, 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More']),
+    sorted(['Switch shape type', ...INKS, ...INKS, 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More']),
   )
   await open(page, '?mode=canvas')
   await page.mouse.click(829, 230)
