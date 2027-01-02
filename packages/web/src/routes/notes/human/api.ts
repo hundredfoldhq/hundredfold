@@ -14,8 +14,10 @@ export interface Audience {
   operators?: string[]
   /** The owner accounts, named to a reader signed in to none until the operator's account is confirmed. */
   accounts?: string[]
-  /** What a browser paired without an account has of the note, told to somebody signed in until that confirmation. */
-  pairedBrowser?: "edit" | "read"
+  /** What a browser signed in to no account has of the note, where one gets in: told until that confirmation. */
+  noAccount?: "edit" | "read"
+  /** With `noAccount`: sign-in is off, so such a browser is anyone's who reaches the app. */
+  signInOff?: true
   /** `theirs`: only agents working for one of the people who can open it, each with that person's right. */
   agents: "edit" | "read" | "theirs"
   departments?: { count: number; names?: string[] }

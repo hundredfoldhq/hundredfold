@@ -61,13 +61,19 @@ describe("the line under a note's title, row by row (screens.md, \"A human note\
   })
 
   it("to somebody signed in, before that confirmation, says a paired browser with no account can open it too", () => {
-    expect(line({ pairedBrowser: "edit" }))
+    expect(line({ noAccount: "edit" }))
       .toBe("You and the company’s agents can read and edit this. A browser paired without an account can open it too")
-    expect(line({ pairedBrowser: "edit", agents: "read" }, { locked: true }))
+    expect(line({ noAccount: "edit", agents: "read" }, { locked: true }))
       .toBe("You can edit this. The company’s agents can read it. A browser paired without an account can open it too")
-    expect(line({ owner: { name: "Mo" }, pairedBrowser: "read", people: [{ name: "Kit", role: "read", you: true }], agents: "theirs" }, { mayEdit: false }))
+    expect(line({ owner: { name: "Mo" }, noAccount: "read", people: [{ name: "Kit", role: "read", you: true }], agents: "theirs" }, { mayEdit: false }))
       .toBe("Mo’s note. You can read it. Agents working for you can read it. A browser paired without an account can open it too")
-    expect(everyReader({ ...OWN, pairedBrowser: "read" }, false)[1]).toEqual({ who: "A browser paired without an account", may: "Can read" })
+    expect(everyReader({ ...OWN, noAccount: "read" }, false)[1]).toEqual({ who: "A browser paired without an account", may: "Can read" })
+  })
+
+  it("says that sign-in is off, where it is", () => {
+    expect(line({ noAccount: "edit", signInOff: true }))
+      .toBe("You and the company’s agents can read and edit this. Sign-in is off, so anyone who reaches this app can open it too")
+    expect(everyReader({ ...OWN, noAccount: "edit", signInOff: true }, false)[1]).toEqual({ who: "Anyone who reaches this app", may: "Can read and edit" })
   })
 
   it("before that confirmation, to a reader who is none of the owners, names each once", () => {

@@ -10,7 +10,7 @@ import { badRequest, json, matchRoute, notFound } from "../../gateway/route-help
 import { logger } from "../../shared/logger.js"
 import { departmentScope } from "../../work-items/department-scope.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
-import { appReader, audienceOf, mayActOnNote, reachableNotes, UNNAMED_AGENT } from "./access.js"
+import { appReader, audienceOf, mayActOnNote, reachableNotes, UNNAMED_AGENT, type Unsigned } from "./access.js"
 import { appStart, appStartsOf } from "./app-starts.js"
 import { copy } from "./copy-routes.js"
 import { tellNoteChanged } from "./events.js"
@@ -179,9 +179,11 @@ async function firstDraw(ask: NoteAsk): Promise<{ markdown: string | null; apps:
   }
 }
 
-/** Whether a browser signed in to no account gets into the app: any on this machine with sign-in off, else a paired one. */
-const pairedBrowserGetsIn = ({ signInRequired, home }: NoteGateway): boolean =>
-  !signInRequired || listAuthSessions(home).some((device) => device.userId === undefined)
+/** Who gets into the app signed in to no account, as `Audience` is told. */
+function unsignedIn({ signInRequired, home }: NoteGateway): Unsigned {
+  if (!signInRequired) return "anyone"
+  return listAuthSessions(home).some((device) => device.userId === undefined) ? "paired" : undefined
+}
 
 async function read(ask: NoteAsk): Promise<void> {
   const text = await firstDraw(ask)
@@ -191,7 +193,7 @@ async function read(ask: NoteAsk): Promise<void> {
   json(ask.res, {
     note: listed(ask, ask.noteId, held),
     ...text,
-    audience: audienceOf(db, ask.slots(), ask.noteId, operatorName, pairedBrowserGetsIn(ask.gateway)),
+    audience: audienceOf(db, ask.slots(), ask.noteId, operatorName, unsignedIn(ask.gateway)),
     appStarts: appStartsOf(ask),
     // Whoever may edit may stop an agent here, so is told which are stopped.
     ...(held === "read" ? {} : { stopped: stopsOf(db, ask.noteId, operatorName) }),

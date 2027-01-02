@@ -22,7 +22,12 @@ const companyAnd = (audience: Audience): string[] => ["the company’s agents", 
 const accountsOf = (audience: Audience): string[] => (audience.accounts ?? []).map((name) => `${name}’s account`)
 
 /** Whether others may have an owner's hand on it, so that nothing is said to be the reader's alone. */
-const mayBeMore = ({ operators, accounts, pairedBrowser }: Audience): boolean => Boolean(operators || accounts || pairedBrowser)
+const mayBeMore = ({ operators, accounts, noAccount }: Audience): boolean => Boolean(operators || accounts || noAccount)
+
+/** Who else gets in with no account, as the list names them and as the line says it. */
+const unsigned = ({ signInOff }: Audience) => signInOff
+  ? { who: "Anyone who reaches this app", line: "Sign-in is off, so anyone who reaches this app can open it too" }
+  : { who: "A browser paired without an account", line: "A browser paired without an account can open it too" }
 
 const oneOf = (count: number): string => (count === 1 ? "you" : count === 2 ? "either of you" : "any of you")
 
@@ -73,7 +78,7 @@ function sharedLine(audience: Audience, mayEdit: boolean, locked: boolean): stri
 
 export function readersLine(audience: Audience, note: { mayEdit: boolean; locked: boolean }): string {
   const line = audience.owner?.you ? ownersLine(audience, note.locked) : sharedLine(audience, note.mayEdit, note.locked)
-  return audience.pairedBrowser ? `${line}. A browser paired without an account can open it too` : line
+  return audience.noAccount ? `${line}. ${unsigned(audience).line}` : line
 }
 
 export interface Reader { who: string; may: string }
@@ -87,7 +92,7 @@ export function everyReader(audience: Audience, locked: boolean): Reader[] {
   return [
     ...(audience.owner ? [{ who: person(audience.owner), may: MAY.edit }] : []),
     ...[...accountsOf(audience), ...audience.operators ?? []].map((name) => ({ who: name, may: MAY.edit })),
-    ...(audience.pairedBrowser ? [{ who: "A browser paired without an account", may: MAY[audience.pairedBrowser] }] : []),
+    ...(audience.noAccount ? [{ who: unsigned(audience).who, may: MAY[audience.noAccount] }] : []),
     ...audience.people.map((one) => ({ who: person(one), may: MAY[one.role] })),
     ...(agents === "theirs"
       ? [{ who: "Agents working for one of these people", may: locked ? MAY.read : "Can do what that person can" }]
