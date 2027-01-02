@@ -335,7 +335,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 
 ## Stage 7: other people (US7)
 
-- [ ] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too. For a note that holds custom
+- [x] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too. For a note that holds custom
       apps, one line more: "They will be able to tell which apps are in it."
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
