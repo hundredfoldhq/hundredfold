@@ -690,8 +690,6 @@ function blocksEngineSwitch(transportState: Session["transportState"]): boolean 
   return transportState === "running" || transportState === "queued";
 }
 
-/** JSON escaping can expand one byte to six characters (for example NUL). */
-
 /** The compact summary shape the GRS-020 reference-layer routes return
  *  (GRS-020a-fix finding 5): only the documented fields — never the full
  *  serialized session (sourceRef/replyContext/transportMeta/promptExcerpt/cost

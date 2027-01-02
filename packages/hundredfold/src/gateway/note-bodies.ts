@@ -4,6 +4,7 @@
  */
 import { NOTE_FILE_MAX_BYTES } from "../notes/store.js";
 
+/** JSON escaping can expand one byte to six characters (for example NUL). */
 export const NOTES_BODY_ROUTE_MAX_BYTES = NOTE_FILE_MAX_BYTES * 6 + 64_000;
 
 export interface NoteCreateBody { title: string; body?: string; folder?: string }
