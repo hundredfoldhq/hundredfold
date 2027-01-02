@@ -13,6 +13,7 @@ import {
 import { afterSaves, isSaving, sameText, sendNoteSave, type NoteText } from "./note-saves"
 import { NoteMic } from "./note-mic"
 import { NoteFile, NoteMore, NoteWhere } from "./note-file"
+import { CopyToMine } from "./copy-to-mine"
 import { Banner } from "@/components/ui/banner"
 
 type SavePhase = "saved" | "unsaved" | "saving" | "conflict" | "error"
@@ -313,7 +314,10 @@ export function NoteEditor({
               Done
             </Button>
           ) : (
-            <NoteMore path={note.path} />
+            <>
+              {note.copy && <CopyToMine path={note.path} />}
+              <NoteMore path={note.path} />
+            </>
           )}
         </div>
       </header>

@@ -12,7 +12,17 @@ export type Composing = (person: string, request: CopyRequest) => Promise<{ resu
 /** Twice, where the helper ended at another's doing. */
 const ATTEMPTS = 2
 
-async function compose({ host, guard, stopPerson }: Shared, person: string, request: CopyRequest): ReturnType<Composing> {
+/** Nothing where the helper ended at another's doing, or with its heap full before this: the new one starts empty. */
+function ended({ guard, stopPerson }: Shared, error: unknown, person: string, note: string): Awaited<ReturnType<Composing>> | undefined {
+  if (!(error instanceof HelperDied)) throw error
+  if (!error.culprit || (error.how === "memory" && error.heapWasHigh)) return undefined
+  if (guard.unstruck(person, note)) stopPerson(person)
+  // It could not be made within what one thing may take.
+  return { result: { refused: "large" } }
+}
+
+async function compose(shared: Shared, person: string, request: CopyRequest): ReturnType<Composing> {
+  const { host, guard, stopPerson } = shared
   const note = `copy:${person}`
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     if (guard.isTurnedAway(person, note, true)) return { refused: "spent" }
@@ -21,12 +31,8 @@ async function compose({ host, guard, stopPerson }: Shared, person: string, requ
       if (guard.time(person, note, answer.ms).person) stopPerson(person)
       return "failed" in answer ? { refused: "busy" } : { result: answer.result }
     } catch (error) {
-      if (!(error instanceof HelperDied)) throw error
-      // At another's doing, or with the heap full before this: the new helper starts empty, and is asked again.
-      if (!error.culprit || (error.how === "memory" && error.heapWasHigh)) continue
-      if (guard.unstruck(person, note)) stopPerson(person)
-      // It could not be made within what one thing may take.
-      return { result: { refused: "large" } }
+      const over = ended(shared, error, person, note)
+      if (over) return over
     }
   }
   return { refused: "busy" }

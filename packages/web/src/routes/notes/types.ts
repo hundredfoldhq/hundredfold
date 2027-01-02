@@ -10,6 +10,8 @@ export interface NoteSummary {
 }
 export interface NoteDocument extends NoteSummary {
   body: string
+  /** This reader may copy it into their own notes. */
+  copy?: true
 }
 
 export interface NoteFolder {

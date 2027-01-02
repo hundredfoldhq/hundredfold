@@ -79,6 +79,11 @@ function link(source: Source, node: PhrasingContent, marks: Marks): Delta {
     if (node.type === "linkReference") source.consumed.add(target!)
     return unpiped(source, node, linked)
   }
+  return unlinked(source, node, marks)
+}
+
+/** A link that stays the characters it was written as. */
+function unlinked(source: Source, node: PhrasingContent & { type: "link" | "linkReference" }, marks: Marks): Delta {
   // A bare address the reader made a link of by itself has no place of its own: its words are all there is of it.
   if (!node.position) return inline(source, node.children, marks)
   source.asWritten?.(node)
