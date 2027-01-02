@@ -246,16 +246,8 @@ const uncounted = (error: unknown): string => error instanceof AccountsError && 
 
 const notesChanged = (error: unknown): boolean => error instanceof AccountsError && error.code === "notes_changed"
 
-/**
- * Asks before an account is removed, having said how many notes go with it. Nothing is confirmed before that is known, and
- * a removal that would delete more than was said is not made: the new numbers are shown, to be confirmed again.
- */
-function RemoveConfirm({ person, onStart, onError, onCancel }: {
-  person: PersonWire
-  onStart: () => void
-  onError: (message: string) => void
-  onCancel: () => void
-}) {
+/** What removing them does to their notes, and the removal that holds to the number it was said to delete. */
+function useRemoval(person: PersonWire, onError: (message: string) => void) {
   const refresh = useRefreshPeople()
   const counted = useQuery({
     queryKey: ["people-removal", person.id], queryFn: () => accountsApi.personRemoval(person.id),
@@ -268,22 +260,43 @@ function RemoveConfirm({ person, onStart, onError, onCancel }: {
     onError: (error) => (notesChanged(error) ? void counted.refetch() : onError(accountsErrorText(error))),
   })
   const notes = counted.isError ? undefined : counted.data?.notes
-  const line = notes ? removalLine(notes) : ""
-  // The button was off while the numbers were read again, which took the keyboard from it.
+  return { counted, remove, notes, changed: notesChanged(remove.error), reading: counted.isFetching || remove.isPending }
+}
+
+/** Takes the keyboard to the new numbers when they are asked about again, unless it has gone elsewhere since. */
+function useNewNumbers(ready: boolean) {
+  const line = useRef<HTMLParagraphElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  const askedAgain = notesChanged(remove.error) && !counted.isFetching && notes !== undefined
   useEffect(() => {
-    if (askedAgain) button.current?.focus()
-  }, [askedAgain])
+    if (ready && (document.activeElement === document.body || document.activeElement === button.current)) line.current?.focus()
+  }, [ready])
+  return { line, button }
+}
+
+/**
+ * Asks before an account is removed, having said how many notes go with it. Nothing is confirmed before that is known, and
+ * a removal that would delete more than was said is not made: the new numbers are shown, to be confirmed again.
+ */
+function RemoveConfirm({ person, onStart, onError, onCancel }: {
+  person: PersonWire
+  onStart: () => void
+  onError: (message: string) => void
+  onCancel: () => void
+}) {
+  const { counted, remove, notes, changed, reading } = useRemoval(person, onError)
+  const { line, button } = useNewNumbers(changed && !reading && notes !== undefined)
+  const said = notes ? removalLine(notes) : ""
   return (
     <div role="alert" className="mt-3 flex flex-col gap-2 rounded-[var(--radius-md)] bg-danger-soft p-3">
       <p className={NOTE}>Remove {person.displayName}? They are signed out everywhere and lose access to every board. Their Todos and comments stay, shown as a former member, and any Todo naming them as the person responsible loses its person.</p>
-      {notesChanged(remove.error) && <p className={NOTE}>This has changed since you opened it.</p>}
-      {line && <p className={NOTE}>{line}</p>}
+      {changed && <p className={NOTE}>This has changed since you opened it.</p>}
+      {said && <p ref={line} tabIndex={-1} className={NOTE}>{said}</p>}
       {counted.isError && <p className={NOTE}>{uncounted(counted.error)}</p>}
       <div className="flex gap-2">
-        <Button ref={button} size="sm" variant="destructive" disabled={!notes || counted.isFetching || remove.isPending}
-          onClick={() => { onStart(); remove.mutate(notes!.deleted) }}>Remove person</Button>
+        <Button ref={button} size="sm" variant="destructive" disabled={!notes || reading}
+          // One press confirms once.
+          onKeyDown={(event) => { if (event.repeat) event.preventDefault() }}
+          onClick={(event) => { if (event.detail > 1) return; onStart(); remove.mutate(notes!.deleted) }}>Remove person</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>

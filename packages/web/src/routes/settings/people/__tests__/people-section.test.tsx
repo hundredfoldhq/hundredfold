@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import userEvent from "@testing-library/user-event"
 import type { PendingInviteWire, PersonWire } from "@/lib/accounts-api"
 
 const api = vi.hoisted(() => ({
@@ -262,9 +263,42 @@ describe("Removing somebody who has notes", () => {
     expect(screen.queryByTestId("person-error-usr_mem")).toBeNull()
     expect(api.deletePerson).toHaveBeenLastCalledWith("usr_mem", 3)
     await counted()
-    await waitFor(() => expect(document.activeElement).toBe(confirm()))
+    // The keyboard is on the new numbers.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Removing them also deletes 30 notes for good."))
     fireEvent.click(confirm())
     await waitFor(() => expect(api.deletePerson).toHaveBeenLastCalledWith("usr_mem", 30))
+  })
+
+  const grows = async () => {
+    const { AccountsError } = await import("@/lib/accounts-api")
+    api.personRemoval.mockResolvedValueOnce({ notes: { deleted: 0, stays: 0 } }).mockResolvedValue({ notes: { deleted: 30, stays: 0 } })
+    api.deletePerson.mockRejectedValue(new AccountsError(409, "This has changed since you opened it.", undefined, "notes_changed"))
+  }
+
+  it("confirms once for one press", async () => {
+    await grows()
+    const user = userEvent.setup()
+    const dialog = await askToRemove()
+    await counted()
+    confirm().focus()
+    await user.keyboard("{Enter>5/}")
+    await within(dialog).findByText("Removing them also deletes 30 notes for good.")
+    await counted()
+    await user.keyboard("{Enter}")
+    expect(api.deletePerson).toHaveBeenCalledTimes(1)
+    fireEvent.click(confirm(), { detail: 2 })
+    expect(api.deletePerson).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves the keyboard where it has been moved to meanwhile", async () => {
+    await grows()
+    const dialog = await askToRemove()
+    await counted()
+    fireEvent.click(confirm())
+    screen.getByRole("button", { name: "Cancel" }).focus()
+    await within(dialog).findByText("Removing them also deletes 30 notes for good.")
+    await counted()
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }))
   })
 })
 
