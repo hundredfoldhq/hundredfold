@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   listHumanNotes: vi.fn(),
   copyNote: vi.fn(),
+  openNote: vi.fn(),
+  session: null as unknown,
   makeNote: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
 }))
@@ -15,15 +17,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return { ...actual, get: mocks.get, api: { ...actual.api, listHumanNotes: mocks.listHumanNotes } }
 })
-vi.mock("../human/api", async (importOriginal) => ({ ...await importOriginal<typeof import("../human/api")>(), copyNote: mocks.copyNote, makeNote: mocks.makeNote }))
+vi.mock("../human/api", async (importOriginal) => ({ ...await importOriginal<typeof import("../human/api")>(), copyNote: mocks.copyNote, makeNote: mocks.makeNote, openNote: mocks.openNote }))
+vi.mock("../human/sessions", () => ({ holdNote: () => ({ session: mocks.session, release: () => {} }) }))
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
-vi.mock("../note-shell", () => ({ useNotesShell: () => ({ stacked: false }) }))
+vi.mock("../note-shell", () => ({ useNotesShell: () => ({ stacked: false }), useIsDark: () => false }))
 
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { ApiError } from "@/lib/api"
+import { Doc } from "yjs"
 import { useFirstNoteWarning } from "../first-note"
-import { Messages } from "../human/note-page"
-import type { NoteSession, SessionView } from "../human/session"
+import NotePage from "../human/note-page"
 import { useNewNote } from "../new-note"
 
 const TITLE = "The company’s agents can read and edit your notes"
@@ -158,15 +161,20 @@ describe("where a person's note is made", () => {
     return <><button type="button" onClick={note.make}>New</button>{note.warning}</>
   }
 
-  /** A note that takes no new writer, which offers a copy. */
-  const worn = { link: { status: "ended", end: "worn", edit: false, synced: true, people: [] }, offers: [] } as unknown as SessionView
-  const session = { files: { dismiss: () => {} }, dismiss: () => {} } as unknown as NoteSession
+  /** The page of a note closed to agents that takes no new writer, which offers a copy. No editor: nothing is synced. */
+  beforeEach(() => {
+    const view = { doc: new Doc(), link: { status: "ended", end: "worn", edit: false, synced: false, people: [] }, offers: [] }
+    mocks.session = { noteId: "n9", snapshot: view, subscribe: () => () => {}, actions: { settle: () => {}, act: () => {} }, files: { waiting: 0, dismiss: () => {} }, dismiss: () => {} }
+    mocks.openNote.mockResolvedValue({ note: { id: "n9", role: "owner", title: "Plan", folder: "", closedToAgents: true }, markdown: "", apps: [], stopped: [] })
+  })
 
   it.each([
     ["New note", <NewNote key="new" />, "New", () => mocks.makeNote],
-    ["a copy", <Messages key="copy" id="n9" session={session} view={worn} failed={false} closedToAgents />, "Make a copy", () => mocks.copyNote],
+    ["a copy", <NotePage key="copy" id="n9" tabId="t" />, "Make a copy", () => mocks.copyNote],
   ])("is warned of first by %s", async (_way, screenOf, name, made) => {
     within(screenOf)
+    // The page has the button before it has the note, so the note is waited for.
+    if (name === "Make a copy") await screen.findByText("My notes")
     fireEvent.click(screen.getByRole("button", { name }))
     await screen.findByText(TITLE)
     // A copy of a note closed to agents is closed too, and is not said to start open.
