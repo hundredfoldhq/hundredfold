@@ -8,6 +8,18 @@ import { useForgetLostNotes } from "../use-forget-lost-notes"
 const listed = vi.hoisted(() => ({ notes: undefined as Array<{ id: string }> | undefined }))
 const openNote = vi.hoisted(() => vi.fn())
 const forgetSeen = vi.hoisted(() => vi.fn())
+const raiseNotice = vi.hoisted(() => vi.fn())
+/** The words a note still holds, and what is called once it holds none. */
+const words = vi.hoisted(() => new Map<string, () => void>())
+const holding = vi.hoisted(() => new Set<string>())
+vi.mock("@/lib/notices", () => ({ raiseNotice }))
+vi.mock("@/routes/notes/human/sessions", () => ({
+  onceNoWordsHeld: (id: string, then: () => void) => {
+    if (holding.has(id)) words.set(id, then)
+    else then()
+    return () => {}
+  },
+}))
 vi.mock("@/routes/notes/people", () => ({ useHumanNotes: () => ({ data: listed.notes }) }))
 vi.mock("@/routes/notes/human/api", () => ({ openNote }))
 vi.mock("@/routes/notes/human/marks", () => ({ forgetSeen }))
@@ -30,6 +42,9 @@ beforeEach(() => {
   openNote.mockReset().mockImplementation(gone)
   vanish.mockReset()
   forgetSeen.mockReset()
+  raiseNotice.mockReset()
+  words.clear()
+  holding.clear()
 })
 
 describe("useForgetLostNotes", () => {
@@ -72,6 +87,49 @@ describe("useForgetLostNotes", () => {
     expect(openNote).toHaveBeenCalledTimes(2)
     expect(vanish).not.toHaveBeenCalled()
     expect(forgetSeen).not.toHaveBeenCalled()
+  })
+
+  it("says a shared note is gone where it goes under their eyes, and not where they were away or it was their own", async () => {
+    const leaves = async (before: Array<{ id: string; role?: string }> | undefined) => {
+      raiseNotice.mockReset()
+      listed.notes = before ?? []
+      const view = renderHook(() => useForgetLostNotes(workspace(["one"])))
+      listed.notes = []
+      view.rerender()
+      await settled()
+      return raiseNotice.mock.calls.map(([notice]) => notice.title)
+    }
+    expect(await leaves([{ id: "one", role: "viewer" }])).toEqual(["This note is no longer shared with you."])
+    expect(await leaves([{ id: "one", role: "owner" }])).toEqual([])
+    expect(await leaves(undefined)).toEqual([])
+    expect(vanish).toHaveBeenCalledTimes(3)
+  })
+
+  it("keeps the tab while words typed into the note are still held, and closes it once they are put away", async () => {
+    holding.add("typed")
+    listed.notes = [{ id: "typed" }]
+    const view = renderHook(() => useForgetLostNotes(workspace(["typed"])))
+    listed.notes = []
+    view.rerender()
+    await settled()
+    expect(vanish).not.toHaveBeenCalled()
+    words.get("typed")!()
+    expect(vanish.mock.calls).toEqual([[tab("typed")]])
+    // Its page had already said so.
+    expect(raiseNotice).not.toHaveBeenCalled()
+  })
+
+  it("leaves a note that was given back while its words waited", async () => {
+    holding.add("typed")
+    listed.notes = [{ id: "typed" }]
+    const view = renderHook(() => useForgetLostNotes(workspace(["typed"])))
+    listed.notes = []
+    view.rerender()
+    await settled()
+    listed.notes = [{ id: "typed" }]
+    view.rerender()
+    words.get("typed")!()
+    expect(vanish).not.toHaveBeenCalled()
   })
 
   it("waits for the tabs to be restored", async () => {

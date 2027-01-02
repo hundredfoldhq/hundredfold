@@ -45,6 +45,21 @@ describe("member request source", () => {
     ])
   })
 
+  it("sends people's notes as they are asked, and nothing of the agents' notes", async () => {
+    const asked = [
+      "GET /api/human-notes", "GET /api/human-notes?q=fair", "POST /api/human-notes", "PATCH /api/human-notes/abc",
+      "PUT /api/human-notes/abc/people/slot", "DELETE /api/human-notes/abc/people/slot", "GET /api/human-notes/abc/changes",
+    ]
+    for (const call of asked) {
+      const [method, path] = call.split(" ")
+      await source(path!, { method })
+    }
+    expect(calls().map((call) => `${call.method} ${call.path}`)).toEqual(asked)
+    request.mockClear()
+    for (const path of ["/api/notes", "/api/notes/read?path=a.md", "/api/human-notes-else"]) expect((await source(path, { method: "GET" })).status).toBe(403)
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it("sends the memory page's calls to the member's own memory routes, and nothing else of memory", async () => {
     await source("/api/memory/entries?q=a&store=board%3Asupport", { method: "GET" })
     await source("/api/memory/stores", { method: "GET" })

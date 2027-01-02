@@ -13,7 +13,14 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
 }
 
-const refuse = () => json({ error: MEMBER_REFUSAL }, 403)
+/** Answers made here, of which the gateway hears nothing. */
+const answeredHere = new WeakSet<Response>()
+const here = (res: Response): Response => {
+  answeredHere.add(res)
+  return res
+}
+
+const refuse = () => here(json({ error: MEMBER_REFUSAL }, 403))
 
 function method(init: RequestInit): string {
   return (init.method ?? "GET").toUpperCase()
@@ -61,6 +68,8 @@ const SCHEDULE = re(`/${ID}/schedule`)
 const DEADLINE_FIXES = re(`/${ID}/deadline-fixes`)
 // The calendar's own routes, which the gateway answers a member for their own calendar.
 const CALENDAR = /^\/api\/calendar(?!\/google)(?:\/[^?]*)?(?:\?.*)?$/
+// People's notes: their own and those shared with them. The gateway answers each by who is asking.
+const HUMAN_NOTES = /^\/api\/human-notes(?:\/[^?]*)?(?:\?.*)?$/
 // Their own Google connection: the routes the gateway opens to a member, each by name. The address Google redirects to
 // (`/callback`) is served by nothing, so it is not one of them.
 const CALENDAR_GOOGLE = /^\/api\/calendar\/google(?:\/(?:status|start|finish|sync|disconnect))?(?:\?.*)?$/
@@ -149,13 +158,18 @@ const STUBS: Record<string, Stub> = {
 async function stubFor(path: string): Promise<Response | null> {
   const bare = path.split("?")[0]
   const stub = bare.startsWith("/api/sprints/") ? STUBS["/api/sprints"] : STUBS[bare]
-  return stub ? stub(path) : null
+  if (!stub) return null
+  const res = await stub(path)
+  // The features are asked of the gateway; every other one is answered here.
+  return stub === featuresStub ? res : here(res)
 }
 
 /** The source a member's requests go through. */
 export function createMemberSource(onSessionLost?: () => void) {
   return async function memberRequest(path: string, init: RequestInit = {}): Promise<Response> {
     const res = await route(path, init)
+    // Said where a browser test can hear it: a screen that asks for what is not a member's shows up nowhere else.
+    if (answeredHere.has(res)) console.debug(`member request answered in the browser: ${method(init)} ${path} (${res.status})`)
     // A 401 from a member route is the gateway saying this session is over (revoked, disabled, expired).
     if (res.status === 401) onSessionLost?.()
     return res
@@ -320,10 +334,11 @@ const RULES: Rule[] = [
   { pattern: SCHEDULE, verbs: ["GET", "PATCH"], handle: (m, _p, init) => forward(mine(m[1], "/schedule"), init) },
   { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
   { pattern: MEMORY, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (m, _p, init) => forward(`/api/member/memory/${m[1]}${m[2] ?? ""}`, init) },
+  { pattern: HUMAN_NOTES, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (_m, path, init) => forward(path, init) },
   { pattern: CALENDAR, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (_m, path, init) => forward(path, init) },
   { pattern: CALENDAR_GOOGLE, verbs: ["GET", "POST", "PATCH"], handle: (_m, path, init) => forward(path, init) },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.
-  { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => json(query(path).has("tree") ? EMPTY_SESSION_TREE : []) },
+  { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => here(json(query(path).has("tree") ? EMPTY_SESSION_TREE : [])) },
   { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" ? editTodo(m[1], init) : forward(mine(m[1], detailQuery(path)), init)) },
 ]
 

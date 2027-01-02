@@ -161,10 +161,10 @@ async function search(page: Page, note: string, sought: string, ask: () => Promi
   await page.getByTestId(`search-row-note:${note}`).click({ timeout: 30_000 })
 }
 
-/** An instance owner, made by an invitation and signed in on a browser of their own. */
-async function newOwner(browser: Browser, inviter: Page, name: string) {
+/** An account, an instance owner's unless said, made by an invitation and signed in on a browser of its own. */
+async function newAccount(browser: Browser, inviter: Page, name: string, instanceRole: 'owner' | 'member' = 'owner') {
   const email = `${name.split(' ')[0]!.toLowerCase()}@example.test`
-  const invited = await send(inviter, 'POST', '/api/people/invites', { email, instanceRole: 'owner' }) as { link: string }
+  const invited = await send(inviter, 'POST', '/api/people/invites', { email, instanceRole }) as { link: string }
   const context = await browser.newContext({ viewport: DESKTOP, serviceWorkers: 'block' })
   await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
   const page = await context.newPage()
@@ -589,12 +589,12 @@ test('somebody the note is shared with sees it from the share on, and may only u
   test.skip(process.env.HUNDREDFOLD_VERIFY_AUTH !== 'on', 'a second account needs sign-in: HUNDREDFOLD_VERIFY_AUTH=on')
   test.setTimeout(240_000)
   const device = await open(browser)
-  const olive = await newOwner(browser, device.page, 'Olive Reed')
+  const olive = await newAccount(browser, device.page, 'Olive Reed')
   // With the operator's account named, another owner reads only what is shared with them.
   await send(olive.page, 'PATCH', '/api/calendar/operator-account', { accountId: olive.id, confirm: true })
   const owner = olive.page
   const note = await newNote(owner, 'Picnic', 'Before the share.')
-  const ada = await newOwner(browser, owner, 'Ada Fox')
+  const ada = await newAccount(browser, owner, 'Ada Fox', 'member')
   const share = (role: 'read' | 'edit') => send(owner, 'PUT', `/api/human-notes/${note}/people/${ada.id}`, { role })
   await share('edit')
 

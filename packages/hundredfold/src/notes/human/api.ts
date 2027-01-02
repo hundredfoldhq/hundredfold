@@ -22,7 +22,11 @@ export function notesAnswer(method: string, pathname: string): NotesAnswer | und
   const file = noteFileRoute(method, pathname)
   if (file) return (req, res, gateway) => answerNoteFile(req, res, file, gateway)
   const note = noteRoute(method, pathname)
-  return note && ((req, res, gateway) => answerNoteRoute(req, res, note, gateway))
+  return note && ((req, res, gateway) => {
+    // Titles and words are in these answers: a browser keeps none of them beyond the open page (FR-032).
+    res.setHeader("Cache-Control", "no-store")
+    return answerNoteRoute(req, res, note, gateway)
+  })
 }
 
 /** As `notesAnswer`, for a board member's router: members have no custom apps, so nothing of a press on Start. */

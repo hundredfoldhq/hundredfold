@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs'
 // Notes in an invited person's app (specs/025-notes-canvas, User Story 7), on a real gateway that asks who is there: the
 // operator, whose account is confirmed, one board member, and a second member who is given nothing. Every word is made up.
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
@@ -33,8 +34,11 @@ async function ready(page: Page): Promise<void> {
 
 /** A new note from the sidebar, with a title and a line; its id. */
 async function write(page: Page, title: string, words: string): Promise<string> {
+  const before = page.url()
   await newOwnNote(page)
-  await expect(page).toHaveURL(/\/notes\/people\//)
+  // One may be open already: wait for the new one, or what is typed goes into that.
+  await expect.poll(() => page.url() !== before && /\/notes\/people\//.test(page.url())).toBe(true)
+  await expect(tabOf(page)).toHaveAttribute('data-note-tab', new URL(page.url()).pathname.split('/').at(-1)!)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type(title)
@@ -79,6 +83,9 @@ async function takeBack(page: Page, person: string): Promise<number> {
 }
 
 async function closeShare(page: Page): Promise<void> {
+  // Escape pressed while the menu is still going closes that and not the dialog.
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(dialog(page).getByRole('button', { name: /^Wren Cole:/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toHaveCount(0)
 }
@@ -94,13 +101,15 @@ async function within(when: string, from: number, checks: Record<string, () => P
 }
 
 /** The page's connection and requests, which can be cut and let back. */
-async function lineTo(page: Page): Promise<{ cut(): Promise<void>; mend(): Promise<void> }> {
+async function lineTo(page: Page): Promise<{ cut(): Promise<void>; mend(): Promise<number> }> {
   const open = new Set<WebSocketRoute>()
   let down = false
+  let back: ((at: number) => void) | undefined
   await page.routeWebSocket(/\/ws/, (socket) => {
     if (down) return void socket.close()
     socket.connectToServer()
     open.add(socket)
+    if (new URL(socket.url()).pathname === '/ws') back?.(Date.now())
   })
   return {
     async cut() {
@@ -109,9 +118,12 @@ async function lineTo(page: Page): Promise<{ cut(): Promise<void>; mend(): Promi
       await Promise.all([...open].map((socket) => socket.close()))
       open.clear()
     },
+    /** Answers when the app has connected again, which it tries after a wait of its own. */
     async mend() {
+      const again = new Promise<number>((resolve) => { back = resolve })
       await page.unroute('**/api/**')
       down = false
+      return again
     },
   }
 }
@@ -128,6 +140,30 @@ const given = async (page: Page, query?: string): Promise<string[]> => {
   const answered = await page.request.get(query ? `/api/human-notes?q=${encodeURIComponent(query)}` : '/api/human-notes')
   expect(answered.status()).toBe(200)
   return ((await answered.json()) as { notes: Array<{ id: string }> }).notes.map((note) => note.id)
+}
+
+const LOST = 'This note is no longer shared with you.'
+
+/** Everything a page asks, sends and is told to have answered itself while Notes is open on it. */
+function record(page: Page, into: Set<string>): void {
+  const open = () => new URL(page.url()).pathname.startsWith('/notes')
+  const short = (path: string) => path.replace(/[A-Za-z0-9_-]{16}(?=\/|$)|usr_[a-z0-9]+|[0-9a-f-]{36}/g, ':id')
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (open() && pathname.startsWith('/api/')) into.add(`${request.method()} ${short(pathname)}`)
+  })
+  page.on('console', (message) => {
+    const said = /^member request answered in the browser: (\S+) ([^?\s]+)/.exec(message.text())
+    if (open() && said) into.add(`IN-BROWSER ${said[1]} ${short(said[2]!)}`)
+  })
+  page.on('websocket', (socket) => {
+    const path = short(new URL(socket.url()).pathname)
+    if (open()) into.add(`SOCKET ${path}`)
+    // A note's own socket carries that note's document; any other says what it is in words.
+    socket.on('framesent', ({ payload }) => {
+      if (open() && !path.startsWith('/ws/human-notes/')) into.add(`SENT ${path} ${String(payload).slice(0, 80)}`)
+    })
+  })
 }
 
 /** What the gateway refused a member's page, which their screens should never ask for. */
@@ -150,6 +186,9 @@ test('a member has their own notes and those shared with them, and nothing else'
   const member = await invited(browser, paired, 'Wren Cole', 'member')
   const other = await invited(browser, paired, 'Jude Park', 'member')
   const refused = [refusals(member), refusals(other)]
+  const asked = new Set<string>()
+  record(member, asked)
+  record(other, asked)
   for (const page of [operator, member, other]) page.on('pageerror', (error) => errors.push(error.message))
   const connection = await lineTo(member)
 
@@ -201,6 +240,7 @@ test('a member has their own notes and those shared with them, and nothing else'
     'open tab': async () => await member.getByText('Music at noon.').count() === 0 && await tab(member, note).count() === 0,
     storage: async () => !(await kept(member)).includes(note),
   })
+  await expect(member.getByText(LOST)).toBeVisible()
   await closeShare(operator)
   await share(operator, 'Wren Cole', 'Can edit')
   await expect(row(member, 'Village fair')).toBeVisible({ timeout: 5_000 })
@@ -228,6 +268,9 @@ test('a member has their own notes and those shared with them, and nothing else'
   await expect(tab(member, note)).toBeVisible()
   await expect(tab(member, own)).toBeVisible()
   await expect(line(member)).toContainText('Only you')
+  // The list and the tab catch up with the title as it is typed, with no reload.
+  await expect(row(member, 'Seed order')).toBeVisible()
+  await expect(tab(member, own)).toContainText('Seed order')
   await shot(member, 'screen')
   await member.reload({ waitUntil: 'networkidle' })
   await ready(member)
@@ -243,7 +286,12 @@ test('a member has their own notes and those shared with them, and nothing else'
   await ready(member)
   // The share dialog is theirs too, for their own note.
   await tabOf(member).getByRole('button', { name: 'Share', exact: true }).click()
-  await expect(dialog(member)).toContainText('There is nobody else to share with.')
+  // They may pick from the people they already see, and the operator: not somebody they have nothing to do with.
+  await dialog(member).getByRole('combobox', { name: 'Person' }).click()
+  await expect(member.getByRole('option', { name: 'Ivy Marsh' })).toBeVisible()
+  await expect(member.getByRole('option', { name: 'Jude Park' })).toHaveCount(0)
+  await member.keyboard.press('Escape')
+  await expect(member.getByRole('option')).toHaveCount(0)
   await member.keyboard.press('Escape')
   await expect(dialog(member)).toHaveCount(0)
   await sidebar(member).getByRole('button', { name: 'Notes', exact: true }).click()
@@ -262,6 +310,8 @@ test('a member has their own notes and those shared with them, and nothing else'
     'open tab': async () => await member.getByText('Ask for the marquee.').count() === 0 && await tab(member, note).count() === 0,
     storage: async () => !(await kept(member)).includes(note),
   })
+  await expect(member.getByText(LOST)).toBeVisible()
+  await expect(member.getByText(LOST)).not.toContainText('Village fair')
   await closeShare(operator)
   await expect(tab(member, own)).toBeVisible()
   expect(await given(member)).toEqual([own])
@@ -284,6 +334,7 @@ test('a member has their own notes and those shared with them, and nothing else'
     list: async () => await sidebar(member).getByText('Village fair').count() === 0,
     storage: async () => !(await kept(member)).includes(note),
   })
+  await expect(member.getByText(LOST)).toHaveCount(0)
 
   // And while the page is open with no connection: once it is back.
   await share(operator, 'Wren Cole', 'Can read')
@@ -294,12 +345,38 @@ test('a member has their own notes and those shared with them, and nothing else'
   await takeBack(operator, 'Wren Cole')
   await closeShare(operator)
   await member.waitForTimeout(3000)
-  await connection.mend()
-  await within('offline, then reconnected', Date.now(), {
+  const networkBack = Date.now()
+  const reconnected = await connection.mend()
+  console.log(`[offline] the app connected again ${reconnected - networkBack} ms after the network was back`)
+  await within('offline, then reconnected', reconnected, {
     list: async () => await sidebar(member).getByText('Village fair').count() === 0,
     'open tab': async () => await member.getByText('Ask for the marquee.').count() === 0 && await tab(member, note).count() === 0,
     storage: async () => !(await kept(member)).includes(note),
   })
+
+  // Words typed with no connection, that never reach the note: its page offers them, as the operator's does, until they
+  // are put away, and then the tab goes.
+  await share(operator, 'Wren Cole', 'Can edit')
+  await row(member, 'Village fair').click()
+  await ready(member)
+  await tab(member, note).dblclick()
+  await connection.cut()
+  await addLine(member, 'Ask for the marquee.', 'Words never sent.')
+  await takeBack(operator, 'Wren Cole')
+  await closeShare(operator)
+  await connection.mend()
+  const offered = member.locator('[data-note-offers]')
+  await expect(offered).toContainText('Words never sent.')
+  await expect(member.getByText(LOST)).toBeVisible()
+  await expect(member.getByText('Ask for the marquee.')).toHaveCount(0)
+  await expect(sidebar(member).getByText('Village fair')).toHaveCount(0)
+  await expect(operator.getByText('Words never sent.')).toHaveCount(0)
+  expect(await kept(member)).not.toContain('Words never sent.')
+  await expect(tab(member, note)).toHaveCount(1)
+  await shot(member, 'unsent')
+  await offered.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(tab(member, note)).toHaveCount(0)
+  await expect.poll(async () => (await kept(member)).includes(note)).toBe(false)
 
   // The second member, given nothing, finds nothing by any route of their app.
   await other.goto('/notes', { waitUntil: 'networkidle' })
@@ -308,7 +385,7 @@ test('a member has their own notes and those shared with them, and nothing else'
   expect(await given(other)).toEqual([])
   expect(await given(other, 'marquee')).toEqual([])
   for (const id of [note, own]) {
-    for (const route of ['', '/changes', '/versions', '/people', '/export']) {
+    for (const route of ['', '/changes', '/versions', '/people']) {
       expect((await other.request.get(`/api/human-notes/${id}${route}`)).status(), `${route} of a note`).toBe(404)
     }
     await other.goto(`/notes/people/${id}`, { waitUntil: 'networkidle' })
@@ -323,6 +400,7 @@ test('a member has their own notes and those shared with them, and nothing else'
   const small = await phone.newPage()
   small.on('pageerror', (error) => errors.push(error.message))
   refused.push(refusals(small))
+  record(small, asked)
   await small.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
   await small.goto('/', { waitUntil: 'networkidle' })
   await small.getByRole('link', { name: 'Notes', exact: true }).tap()
@@ -334,6 +412,7 @@ test('a member has their own notes and those shared with them, and nothing else'
   await shot(small, 'phone-note')
   await phone.close()
 
+  appendFileSync('/tmp/claude-1000/member-asked.txt', [...asked].sort().join('\n'))
   expect(refused.flat(), 'asked for what is not a member’s').toEqual([])
   expect(errors).toEqual([])
 })

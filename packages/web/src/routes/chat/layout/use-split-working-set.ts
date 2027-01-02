@@ -285,8 +285,7 @@ function useLayoutSync(
   committedId: string | null,
   heldId: string | null,
   sessions: Array<{ id?: unknown }> | undefined,
-  layout: SplitLayout,
-  setLayout: Dispatch<SetStateAction<SplitLayout>>,
+  [layout, setLayout]: [SplitLayout, Dispatch<SetStateAction<SplitLayout>>],
   store: LayoutStore,
 ) {
   const hydratedRef = useRef(false)
@@ -557,7 +556,7 @@ export function useSplitWorkingSet(
   const [layout, setLayout] = useState<SplitLayout>(() => (
     committedId ? createPreviewLayout(committedId) : emptySplitLayout()
   ))
-  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, heldId, sessions, layout, setLayout, store)
+  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, heldId, sessions, [layout, setLayout], store)
   const { release, remove, vanish } = useCloseControls(committedId, shown, releaseCommitted, setLayout)
   const split = useSplitControls(shown, setLayout, project, release)
 

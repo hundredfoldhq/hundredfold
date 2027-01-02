@@ -19,6 +19,17 @@ let w: AccessWorld
 const helpers: Running[] = []
 let tools: HundredfoldMcpTool[]
 let session: string
+/** A member's own agent and a chat of it, held to the tools of a chat. */
+async function agentOf(name: string, department: string, person: string): Promise<string> {
+  await (await import("./access-world.js")).ownAgent(w.h, name, department, person)
+  const { createSession } = await import("../../../sessions/registry.js")
+  const { holdDecision } = await import("../../../sessions/held/standing.js")
+  const grant = (holdDecision(w.h.db, person, "held-chat") as { grant: object }).grant
+  return createSession({
+    engine: "claude", source: "web", sourceRef: name, sessionKey: name, employee: name, held: grant, people: [person], noteBehind: [person],
+  } as never).id
+}
+
 /** Notes by whose they are and what the member was given of them. */
 const notes = { own: "", edit: "", read: "", open: "", eves: "" }
 const FILE = "knowledge/plans.md"
@@ -27,12 +38,12 @@ const ask = (cookie: string | undefined, method: string, url: string, body?: unk
   w.h.request(method, url, { cookie, body, headers: { "sec-fetch-site": "same-origin" } })
 
 /** One tool call, as the held chat's tool server makes it: the answer, or the words of the refusal. */
-async function call(name: string, args: Record<string, unknown>): Promise<any> {
+async function call(name: string, args: Record<string, unknown>, chat = session): Promise<any> {
   const identity = await import("../../../mcp/identity.js")
   const { GATEWAY_TOKEN } = await import("../../../accounts/__tests__/accounts-harness.js")
   const context = {
-    gatewayUrl: w.h.baseUrl, token: GATEWAY_TOKEN, callerSessionId: session,
-    sessionCapability: identity.ensureSessionCapability(session),
+    gatewayUrl: w.h.baseUrl, token: GATEWAY_TOKEN, callerSessionId: chat,
+    sessionCapability: identity.ensureSessionCapability(chat),
   }
   return tools.find((tool) => tool.name === name)!.handler(args, context).catch((error: Error) => ({ refused: error.message }))
 }
@@ -58,13 +69,7 @@ beforeAll(async () => {
   const helper = await import("./in-process.js")
   const events = await import("../events.js")
   w.h.context.humanNotes = helper.testNotes(w.h.db, { changed: (id) => events.tellNoteChanged(w.h.context.emit, id, "updated") }, helpers)
-  await world.ownAgent(w.h, "mos-aide", "mo-desk", w.moSlot)
-  const { createSession } = await import("../../../sessions/registry.js")
-  const { holdDecision } = await import("../../../sessions/held/standing.js")
-  const grant = (holdDecision(w.h.db, w.moSlot, "held-chat") as { grant: object }).grant
-  session = createSession({
-    engine: "claude", source: "web", sourceRef: "agent-held", sessionKey: "agent-held", employee: "mos-aide", held: grant, people: [w.moSlot], noteBehind: [w.moSlot],
-  } as never).id
+  session = await agentOf("mos-aide", "mo-desk", w.moSlot)
   tools = (await import("../../../mcp/held-chat-tools.js")).buildHeldChatTools()
 
   const evesId = w.h.db.prepare("SELECT id FROM users WHERE email = ?").pluck().get("eve@example.test") as string
@@ -137,6 +142,25 @@ describe("a board member's own agent and notes", () => {
     const id = made.note.path.slice("people/".length, -".md".length)
     expect(w.h.db.prepare("SELECT owner FROM human_notes WHERE id = ?").pluck().get(id)).toBe(w.moSlot)
     expect(files()).toBe(before.files)
+  })
+
+  it("finds nothing for a second member who is given nothing", async () => {
+    const other = await w.h.join("jo@example.test", "collaborator")
+    const theirs = await agentOf("jos-aide", "jo-desk", `user:${other.userId}`)
+    for (const query of [undefined, "people:", "people: Mine", "people: Given", "heron"]) {
+      expect((await call("list_notes", query === undefined ? {} : { query }, theirs)).notes, String(query)).toEqual([])
+    }
+    for (const path of [...Object.values(notes).map(pathOf), FILE]) {
+      expect((await call("read_note", { path }, theirs)).refused, path).toContain(`no such note: ${path}`)
+      expect((await call("update_note", { path, expectedRevision: "0".repeat(64), append: "no" }, theirs)).refused, path).toContain(`no such note: ${path}`)
+    }
+  })
+
+  it("loses a note as its person does", async () => {
+    const given = await ask(w.op.cookie, "DELETE", `/api/human-notes/${notes.edit}/people/${w.mo.userId}`)
+    expect(given.status, given.text).toBe(200)
+    expect(await listed("people:")).not.toContain("Given to edit")
+    expect((await call("read_note", { path: pathOf(notes.edit) })).refused).toContain(`no such note: ${pathOf(notes.edit)}`)
   })
 
   it("is marked with each note it was given, and with none it was not", () => {
