@@ -127,12 +127,8 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await first.keyboard.press('Escape')
   await expect(dialog(first)).toHaveCount(0)
   await tabOf(first).getByText('Stalls along the green.').click()
-  // The editor learns where the caret is a moment after the browser does.
-  for (const key of ['End', 'Enter']) {
-    await first.waitForTimeout(150)
-    await first.keyboard.press(key)
-  }
-  await first.waitForTimeout(150)
+  await first.keyboard.press('End')
+  await first.keyboard.press('Enter')
   await first.keyboard.type('/seed')
   await expect(first.locator('.slash-menu').getByText('Seed box', { exact: true })).toBeVisible()
   await first.keyboard.press('Enter')

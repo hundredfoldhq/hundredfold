@@ -179,17 +179,31 @@ test('a card an agent has just changed, and a reader who may not edit', async ({
   await onlyLooks(page, sent, 'an agent’s change', () => fits(page))
 
   // The note becomes another's, and this person may only read it. No route makes that here.
-  const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
-  db.exec('PRAGMA busy_timeout = 5000')
+  const registry = () => {
+    const db = new DatabaseSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'sessions', 'registry.db'))
+    db.exec('PRAGMA busy_timeout = 5000')
+    return db
+  }
+  const db = registry()
+  const owner = String(db.prepare('SELECT owner FROM human_notes WHERE id = ?').get(note)!.owner)
   const at = '2026-01-01T00:00:00.000Z'
   db.prepare(`INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at)
     VALUES ('u1', 'ada@example.test', 'Ada Fox', 'member', 'active', ?, '@operator', ?)`).run(at, at)
   db.prepare("UPDATE human_notes SET owner = 'user:u1' WHERE id = ?").run(note)
   db.prepare("INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, '@operator', 'read', ?)").run(note, at)
   db.close()
-  await page.reload({ waitUntil: 'networkidle' })
-  await ready(page)
-  await onlyLooks(page, sent, 'a reader’s canvas', async () => { await asCanvas(page); await fits(page) })
+  try {
+    await page.reload({ waitUntil: 'networkidle' })
+    await ready(page)
+    await onlyLooks(page, sent, 'a reader’s canvas', async () => { await asCanvas(page); await fits(page) })
+  } finally {
+    // Put back: the gateway outlives this file, and another account on it changes who a note can be shared with.
+    const after = registry()
+    after.prepare('DELETE FROM human_note_people WHERE note_id = ?').run(note)
+    after.prepare('UPDATE human_notes SET owner = ? WHERE id = ?').run(owner, note)
+    after.prepare("DELETE FROM users WHERE id = 'u1'").run()
+    after.close()
+  }
   await context.close()
 })
 
