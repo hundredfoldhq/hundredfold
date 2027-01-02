@@ -101,7 +101,9 @@ function isWebOrApp(session: Session): boolean {
  *  sign-in restart are the gateway's own record, and run however long they waited. */
 function tooLateToRun(item: QueueItem, session: Session, isCallback: boolean, restarted: LoginStop | undefined): string | null {
   if (isWebOrApp(session) || isCallback || restarted !== undefined) return null;
-  if (session.sessionKey?.startsWith("archived:") || session.lastError === SESSION_RESET_INTERRUPTION_REASON) return "its chat was reset";
+  // `/new` moves a chat it keeps to an `archived:` lane. What waited before it still names the old lane; what was written after it does not.
+  const leftByNew = session.sessionKey?.startsWith("archived:") && item.sessionKey !== session.sessionKey;
+  if (leftByNew || session.lastError === SESSION_RESET_INTERRUPTION_REASON) return "its chat was reset";
   return Date.now() - Date.parse(item.createdAt) > LATE_REPLAY_LIMIT_MS ? "it waited more than a day" : null;
 }
 

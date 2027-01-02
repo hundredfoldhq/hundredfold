@@ -200,6 +200,13 @@ describe.each(["stop", "kill"] as const)("a web message queued when the gateway 
   });
 });
 
+/** Link the chat to a Todo and send `/new` from its channel, which keeps such a chat, under a lane of its own. */
+async function startNewOnLinkedChat(session: Session): Promise<void> {
+  db.initDb().prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(createWorkItem({ title: "Build" }).id, session.id);
+  await context.sessionManager.route(connectorMessage("/new"), connector, {});
+  expect(registry.getSession(session.id)?.sessionKey).toBe(`archived:${session.id}`);
+}
+
 const DAY_MS = 24 * 60 * 60_000;
 /** What leaves a queued message behind that nobody expects to run any more, and what the channel hears of it. */
 const abandoned = {
@@ -215,11 +222,7 @@ const abandoned = {
   "was left by a reset that kept its row": async (session: Session) => {
     registry.updateSession(session.id, { status: "interrupted", lastError: "Interrupted: session reset" });
   },
-  "was dropped by /new on a chat linked to a Todo": async (session: Session) => {
-    db.initDb().prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(createWorkItem({ title: "Build" }).id, session.id);
-    await context.sessionManager.route(connectorMessage("/new"), connector, {});
-    expect(registry.getSession(session.id)?.sessionKey).toBe(`archived:${session.id}`);
-  },
+  "was dropped by /new on a chat linked to a Todo": startNewOnLinkedChat,
 };
 
 describe("a queued message in a connector's chat that is too late to run", () => {
@@ -233,5 +236,25 @@ describe("a queued message in a connector's chat that is too late to run", () =>
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(prompts.filter((prompt) => prompt.includes("Deploy it."))).toEqual([]);
     expect(sent.filter((text) => text.includes("Deploy it."))).toEqual([]);
+  });
+});
+
+describe.each(["stop", "kill"] as const)("web messages in a connector's chat that /new kept (%s)", (how) => {
+  it("run when they were written after it, and not when they waited before it", async () => {
+    const session = await chats.connector();
+    await writeFromWeb(session, "Deploy it.");
+    await startNewOnLinkedChat(session);
+    for (const end of running.splice(0)) end();
+    await writeFromWeb(session, "And the tests?");
+    await vi.waitFor(() => expect(running).toHaveLength(1));
+    await writeFromWeb(session, "And the docs?");
+
+    await restartGateway(how);
+    await answered(session);
+    // A kill leaves the turn it cut off to run again; a clean stop ended it.
+    expect(registry.getMessages(session.id).filter((message) => message.role === "assistant").map((message) => message.content))
+      .toEqual([...(how === "kill" ? ["answer to And the tests?"] : []), "answer to And the docs?"]);
+    // A new conversation is handed the transcript, which names it: only a prompt that ends with it runs it.
+    expect(prompts.filter((prompt) => prompt.endsWith("Deploy it."))).toEqual([]);
   });
 });
