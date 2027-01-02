@@ -56,6 +56,21 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.up()
 }
 
+/** How long the editor is given to be ready for the next key. */
+const READY = { timeout: 15_000 }
+
+/** Waits for the editor to have the cursor at the end of the line with these words, "" being an empty one. */
+async function cursorAtEndOf(page: Page, line: string, within = READY.timeout) {
+  await expect.poll(() => page.evaluate(() => {
+    type Line = { props: { text?: { length: number; toString(): string } } }
+    type Host = Element & { std: { selection: { value: { type: string; from?: { blockId: string; index: number } }[] }; store: { getModelById(id: string): Line | null } } }
+    const { selection, store } = (document.querySelector('[data-note-tab] editor-host') as Host).std
+    const at = selection.value.find((one) => one.type === 'text')?.from
+    const text = at ? store.getModelById(at.blockId)?.props.text : undefined
+    return text && at!.index === text.length ? text.toString() : null
+  }), { timeout: within }).toBe(line)
+}
+
 /** A shape drawn a long way from the note's cards, with a word typed in it. */
 async function writeFarShape(page: Page, word: string) {
   const bar = tabOf(page).getByRole('toolbar', { name: 'Canvas tools' })
@@ -106,7 +121,7 @@ async function regatta(page: Page, chat: string) {
 }
 
 test('a word on a canvas card is found from all three places, and a result opens where the words are', async ({ browser }) => {
-  test.setTimeout(360_000)
+  test.setTimeout(240_000)
   const { page, chat, context, errors } = await open(browser, { person: true })
   const { id, path, agent } = await regatta(page, chat)
 
@@ -174,16 +189,28 @@ test('a word on a canvas card is found from all three places, and a result opens
   const words = tabOf(page).locator('affine-page-root')
   const first = words.getByText('Meet at the jetty.')
   const box1 = (await first.boundingBox())!
-  await first.click({ position: { x: box1.width - 2, y: box1.height / 2 } })
-  await page.keyboard.press('End')
+  // From the start of the line each time, so that the cursor moves however far the last try got.
+  await expect(async () => {
+    await first.click({ position: { x: 2, y: box1.height / 2 }, timeout: 2000 })
+    await page.keyboard.press('End')
+    await cursorAtEndOf(page, 'Meet at the jetty.', 2000)
+  }).toPass(READY)
   await page.keyboard.press('Enter')
-  await page.keyboard.type('- Stores')
+  await cursorAtEndOf(page, '')
+  await page.keyboard.type('- ')
+  await expect(words.locator('affine-list')).toHaveCount(1, READY)
+  await cursorAtEndOf(page, '')
+  await page.keyboard.type('Stores')
+  await cursorAtEndOf(page, 'Stores')
   await page.keyboard.press('Enter')
+  await cursorAtEndOf(page, '')
   await page.keyboard.press('Tab')
-  await page.keyboard.type('Persimmon and kumquat.')
   const fold = words.locator('affine-list').filter({ hasText: 'Stores' }).first()
-  await fold.getByText('Stores').hover()
-  await fold.locator('.toggle-icon').first().click()
+  await expect(fold.locator('affine-list')).toHaveCount(1, READY)
+  await cursorAtEndOf(page, '')
+  await page.keyboard.type('Persimmon and kumquat.')
+  await fold.getByText('Stores').hover(READY)
+  await fold.locator('.toggle-icon').first().click(READY)
   await expect(words.getByText('Persimmon and kumquat.')).toBeHidden()
   await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
   await pick('kumquat')
