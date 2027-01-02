@@ -148,7 +148,8 @@ the help uses. On the canvas the same line is the first in More.
 | Do this | And |
 | --- | --- |
 | Drag its sidebar icon between two lines | A line shows where it will go |
-| Drag it onto the canvas | It goes where it is let go, and is selected |
+| Drag it onto the canvas | An outline shows where it will stand. It goes where it is let go, and is selected |
+| Drag it out of its card on the canvas, by its handle | The same. The same handle takes it back between two lines |
 | Type `/` and its name | It goes below that line, or in its place where nothing else is on it. Apps are a group of the menu, **Your apps**, before the dates |
 | Drag it near the side or lower edge of the note, or onto the tabs | It opens beside the note, or as a tab, as today |
 
@@ -166,7 +167,7 @@ the help uses. On the canvas the same line is the first in More.
 | What the note says of it is not plain | "This app can't be shown." |
 | The Mac or Windows app | "Apps don't run in the installed app yet.", and **Open in the browser** |
 | It left its own page, or kept taking the keyboard | that it was stopped, and why |
-| The canvas on a phone | the app's name, and **Open** |
+| The canvas on a phone | the app's name, and **Open**, which is all of the box |
 
 Before the editor has loaded, an app is this frame and bar with nothing in it, at its size, so that nothing moves when the
 editor takes over.

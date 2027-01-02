@@ -600,14 +600,15 @@ would open, and has Start. The gateway keeps the press for that person, note, ap
 - *On the canvas* the first press selects the block, to move and resize, and the next one uses the app, as for a card.
   While it is in use it stands in front of everything on the canvas. If somebody else, or an agent, moves, resizes or changes
   the block, or puts anything over it, it is no longer in use and needs a press again. A change to the block ends its use on
-  the page too. Its bar and its name always show.
+  the page too. Its bar and its name always show. An app in a card is used as on the page once the card is being written in, and
+  the same ends its use when it happens to the card. Where the note can only be read there is nothing to select, so one press uses an app.
 - *By keyboard*, Enter on the selected block goes into the app, to where the focus was in it before. **Escape** comes out
   if the app did not use the key itself, and pressing it twice within a second always does: the frame's own script hears
   it before the app can. The block is then selected, and the note's keys work.
 - *Scrolling* over an app scrolls the app, and the note once the app is at its end, as browsers do for any frame. On the
   canvas the wheel is the canvas's until the app is in use.
 - *On a phone* the page works the same, with two apps at once. On the canvas, which is only for viewing there, an app is a
-  box with its name that opens the app's own tab.
+  box with its name that opens the app's own tab, in a card too.
 
 **Size.** At least 240 by 160, so that its bar and some of the app always show, and at most 2,400 each way. Dragged to the
 edge of the note, the width is kept as 0, so it is as wide as the note on any screen. It is never drawn wider than the
@@ -617,8 +618,9 @@ Small (320 by 240), Medium (480 by 360) and Large (as wide as the note, by 560).
 selected app is resized with the canvas's own keys and handles.
 
 **Where a drag goes.** Over an open note that the person can edit, an app lands in the note. Within 48 pixels of the left,
-right or lower edge of the note it opens beside it, and over the tabs it opens a tab, as today. An app on the page can be
-dragged by its handle out onto the canvas, as a paragraph can, and keeps its app, path and view.
+right or lower edge of the note it opens beside it, and over the tabs it opens a tab, as today. On the canvas it stands where it is let go, over a card as well,
+and is never put in one. An app on the page can be
+dragged by its handle out onto the canvas, as a paragraph can, and back. It keeps its app, path, view and size.
 
 **The editor does not know apps.** It makes room for one and says which, through an interface the note's screen fills
 (`NoteApps`: which apps there are, and "show this one here"). So the editor's code holds nothing of the apps, and the
