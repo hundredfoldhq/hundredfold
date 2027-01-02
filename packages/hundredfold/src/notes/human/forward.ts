@@ -958,6 +958,13 @@ function unplanned(plan: Plan, { doc, oneAction }: Arrived, records: () => reado
   return { ...plan, places, writes: [] }
 }
 
+/** What of the typed units is to be placed, in runs and in order: nothing where it is more than one step places. */
+function toPlace(places: Places, takenOut: Unit[], typed: Map<string, Unit>): Unit[][] | undefined {
+  if (takenOut.length + typed.size > LATE_UNITS) return undefined
+  const runs = runsIn(inOrder(places, typed))
+  return runs.length > LATE_RUNS ? undefined : runs
+}
+
 /** What is to be written and reported for what arrived. The limits are asked before anything is paired or planned. */
 function decide(
   plan: Plan, arrived: Arrived, units: Map<string, Unit>, deletes: Deletes, records: () => readonly Recorded[],
@@ -965,18 +972,18 @@ function decide(
   const { places } = plan
   const { update, added, taken, watch, oneAction } = arrived
   const takenOut = taken.late as Unit[]
-  if (takenOut.length + units.size > LATE_UNITS) return unplanned(plan, arrived, records)
-  let typed = runsIn(inOrder(places, units))
-  if (typed.length > LATE_RUNS) return unplanned(plan, arrived, records)
+  let runs = toPlace(places, takenOut, units)
   // An ordinary key takes nothing out and brings no block, and looks nothing up.
   if (mayMove({ oneAction, added, deletes, taken })) {
-    plan.moved = putTogether(plan, units, { update, added, deletes, taken, watch }, records)
+    // Past a limit too, or what was moved would pass for erased. Of what came late nothing is paired then.
+    plan.moved = putTogether(plan, runs ? units : new Map(), { update, added, deletes, taken, watch }, records)
     // What was paired says more of where things stand, and so of their order.
-    if (plan.moved.length) typed = runsIn(inOrder(places, units))
+    if (runs && plan.moved.length) runs = runsIn(inOrder(places, units))
   }
+  if (!runs) return unplanned(plan, arrived, records)
   plan.spare = spareMarks(plan, units)
   // What the update took out unseen is in the order it stood in.
-  planAll(plan, [...runsIn(takenOut), ...typed])
+  planAll(plan, [...runsIn(takenOut), ...runs])
   return byWriter(plan.writes).length > LATE_WRITES ? unplanned(plan, arrived, records) : plan
 }
 

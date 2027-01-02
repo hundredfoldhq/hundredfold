@@ -793,6 +793,31 @@ describe("words that arrive late for a change that was not recorded", () => {
     expect(helper.text().split("def")).toHaveLength(2)
   })
 
+  it("do not take for erased what the same action moved, past what one step places", { timeout: 60_000 }, () => {
+    const server = noteOf(1, () => "uvw")
+    server.transact(() => {
+      block(server, "box", "box")
+      block(server, "p1", "abcdef", "box")
+    })
+    const [ann, ben, dee] = [page(server), page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(dee((doc) => turn(doc, ["p0"])), CAM)
+    // Ben takes the paragraph out of its box as a list item, and then the empty box goes.
+    helper.send(ben((doc) => {
+      item(doc, "out", textOf(doc, "p1").toString())
+      children(doc, "box").delete(0, 1)
+      blocks(doc).delete("p1")
+    }), BEN)
+    helper.send(page(helper.note())((doc) => remove(doc, ["box"])), CAM)
+    // Ann has heard of none of it: what she splits off goes into the box that has gone, where nobody sees it.
+    helper.send(ann((doc) => {
+      block(doc, "two", "def", "box")
+      textOf(doc, "p1").delete(3, 3)
+      textOf(doc, "p0").insert(0, "z".repeat(150_000))
+    }), ANN)
+    expect(textOf(helper.note(), "out").toString()).toBe("abcdef")
+  })
+
   it("are not offered back where they can be read, past what one step places", { timeout: 60_000 }, () => {
     const server = noteOf(2, () => "abcdef")
     const [ann, ben] = [page(server), page(server)]
