@@ -240,14 +240,13 @@ function hookWrite(db: DatabaseType, ref: TextRef, text: TextParts, old: OldHook
   return { ref, before: null, after: text, writers: all.length > 0 ? all : writers };
 }
 
-/** Each hook that runs and starts an agent with words of its own, once by its name: the words its writers are recorded for. */
-export function runningHooks(hooks: unknown): Array<{ name: string; prompt: string; kinds: TextKind[]; text: TextParts }> {
-  const running = hookWords(hooks);
-  return runnableHooks({ hooks: hookList(hooks) }).map(({ hook }) => hookEntry(hook)).flatMap(({ name, prompt }) => {
-    const words = name === null || prompt === null ? undefined : running.get(name);
-    if (!words) return [];
-    running.delete(name!);
-    return [{ name: name!, prompt: prompt!, ...words }];
+/** Each hook that runs and starts an agent, with the words its writers are recorded for. One may have no prompt of its own. */
+export function runningHooks(hooks: unknown): Array<{ name: string; prompt: string | null; kinds: TextKind[]; text: TextParts }> {
+  const words = hookWords(hooks);
+  // One name runs once, and `words` holds that entry's words for it.
+  return runnableHooks({ hooks: hookList(hooks) }).filter(({ hook }) => hook.action.spawn).map(({ hook }) => {
+    const { name, prompt } = hookEntry(hook);
+    return { name: name!, prompt, ...words.get(name!)! };
   });
 }
 

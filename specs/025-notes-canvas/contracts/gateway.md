@@ -37,11 +37,13 @@ chat.
 ## Taking on
 
 All three are for the operator at their own app. Anybody else, and any request with a chat's identity or the gateway's
-token, is answered 404.
+token, is answered 404. A board member is answered 403, as on every route that is not a member's.
 
 - The list answers `{ items }`, each `{ kind, ref, name, prompt, fingerprint, stops, unrecorded, writers }`. `kind` is
   `cron`, `board_hook` or `calendar_hook`, and a hook that is both is listed once: taking it on covers both. `writers` are
-  the names of anybody else known to have written it, and `stops` says whether that keeps its agents out today.
+  the names of anybody else known to have written it, and `stops` says whether that keeps its agents out today. `prompt` is
+  `null` for a job or hook with none of its own, whose agent starts on the standard opening line. It is listed and taken on
+  like any other, for its name and no prompt.
 - A Todo answers `{ state }`, and for `unrecorded` also `{ texts, fingerprint }`, each text `{ kind, name?, text }` with
   `kind` `todo`, `comment` or `project`.
 - Taking one on answers `{ taken: true }`, also where there was nothing left to take. The 409 carries `{ error, item }` or

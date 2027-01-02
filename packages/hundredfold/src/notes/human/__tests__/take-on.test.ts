@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -197,6 +198,23 @@ describe("jobs and hooks", () => {
     expect(await list()).toEqual([]);
   });
 
+  it("lists a hook and a job with no prompt of their own, and takes them on as they are", async () => {
+    hooks = [
+      { name: "bare", event: "todo.status_changed", action: { spawn: { employee: "alice" } } },
+      { name: "tells", event: "todo.status_changed", action: { notify: { connector: "chat", channel: "ops", template: "Moved" } } },
+    ];
+    const empty = onDisk("");
+    expect(await list()).toEqual([
+      expect.objectContaining({ kind: "cron", ref: empty.id, prompt: null, unrecorded: true, stops: true }),
+      expect.objectContaining({ kind: "board_hook", ref: "bare", prompt: null, unrecorded: true, stops: true }),
+    ]);
+    for (const [kind, ref] of [["board_hook", "bare"], ["cron", empty.id]]) {
+      expect((await own(kind!, ref!, (await item(ref!))!.fingerprint)).status, ref).toBe(200);
+    }
+    expect([counting("board_hook", "bare", ["bare", null]), counting("cron", empty.id, [empty.name, ""])]).toEqual([[op.slot], [op.slot]]);
+    expect(await list()).toEqual([]);
+  });
+
   it("knows no other job, hook or kind, and wants the fingerprint", async () => {
     const one = onDisk("Count the chairs");
     const { fingerprint } = (await item(one.id))!;
@@ -307,7 +325,8 @@ describe("nobody but the operator at their own app", () => {
     for (const [who, asked] of Object.entries(askers)) {
       for (const [method, url, body] of routes) {
         const reply = await h.request(method, url, { ...asked, ...(body ? { body } : {}) });
-        expect([403, 404], `${who}: ${method} ${url}`).toContain(reply.status);
+        // A member is refused as on every route that is not theirs, whether or not there is one.
+        expect(reply.status, `${who}: ${method} ${url}`).toBe(who === "a board member" ? 403 : 404);
         expect(reply.text, `${who}: ${method} ${url}`).not.toContain("Lock");
       }
     }
@@ -316,6 +335,34 @@ describe("nobody but the operator at their own app", () => {
     }
     notesEnabled = false;
     for (const [method, url, body] of routes) expect((await as(op, method, url, body)).status, `notes off: ${url}`).toBe(404);
+    expect(rows()).toEqual(held);
+  });
+});
+
+describe("who is asking is judged when the body has arrived", () => {
+  /** A POST whose body arrives in two parts, with `between` run once the gateway has begun to read it. */
+  function slowly(url: string, cookie: string, body: unknown, between: () => Promise<unknown>): Promise<number> {
+    const text = JSON.stringify(body);
+    const reading = h.bodyReadStarted(url);
+    return new Promise((resolve, reject) => {
+      const headers = { cookie, "content-type": "application/json", "transfer-encoding": "chunked" };
+      const req = http.request(new URL(h.baseUrl + url), { method: "POST", headers }, (res) => {
+        res.resume();
+        res.on("end", () => void reading.then(() => resolve(res.statusCode!), reject));
+      });
+      req.on("error", reject);
+      req.write(text.slice(0, 5));
+      void reading.then(async () => { await between(); req.end(text.slice(5)); }, reject);
+    });
+  }
+
+  it("refuses another owner where the operator is confirmed while their body is still arriving", async () => {
+    world.forgetChoice(h);
+    const one = onDisk("Shut the gate");
+    const { fingerprint } = (await item(one.id, other))!;
+    const held = rows();
+    const url = `/api/instruction-authors/cron/${one.id}/own`;
+    expect(await slowly(url, other.cookie, { fingerprint }, () => world.confirm(h, op))).toBe(404);
     expect(rows()).toEqual(held);
   });
 });
