@@ -61,8 +61,8 @@ The line under a note's title says who can read it and who can edit it, agents i
 each may do. A note closed to the company's agents is still reached by agents working for the people who can open it.
 
 Once there is an owner account, and until the operator's account is confirmed, the line names the owner accounts, and says
-where a browser paired without an account can open the note too. With sign-in off, it says that anyone who reaches the
-app can.
+where a browser paired without an account can open the note too. With sign-in off, it says that anyone at the computer
+Hundredfold runs on can.
 
 **Lock against agents' changes**, in the note's **More** menu, leaves agents able to read the note and not to change it.
 People can still edit it.

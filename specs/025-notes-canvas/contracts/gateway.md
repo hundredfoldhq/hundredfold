@@ -100,7 +100,7 @@ disabled or removed account, and no person, department or note beyond that.
   operators?: [name],                    // other instance owners, before the operator's account is confirmed (FR-033)
   accounts?: [name],                     // the owner accounts, to a reader signed in to none, until that confirmation
   noAccount?: "edit" | "read",           // what a browser signed in to no account has, where one gets in, until then
-  signInOff?: true,                      // with `noAccount`: sign-in is off, so that is anyone who reaches the app
+  signInOff?: true,                      // with `noAccount`: sign-in is off, so that is anyone at the computer it runs on
   agents: "edit" | "read" | "theirs",
   departments?: { count, names? } }
 ```
@@ -111,7 +111,7 @@ disabled or removed account, and no person, department or note beyond that.
   may not be. A reader signed in to no account is never said to be one: of the operator's note, `owner` is the reader and
   `accounts` names the owner accounts. An owner account, or the note's owner, is told in `noAccount` that a browser
   paired without an account can open it too, where there is one and the note is open to it. With sign-in off the line
-  says so, to them and to a reader signed in to no account: anyone who reaches the app can open it.
+  says so, to them and to a reader signed in to no account: anyone at the computer the gateway runs on can open it.
 - A deleted note comes with no `audience`: no agent reads it, and its page offers only to restore it.
 - `agents` is what the company's agents have: `edit`, or `read` for a locked note. `theirs` means they have nothing of
   their own, and only an agent working for one of the people who can open the note has anything: that person's right,

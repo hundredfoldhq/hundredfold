@@ -26,7 +26,7 @@ const mayBeMore = ({ operators, accounts, noAccount }: Audience): boolean => Boo
 
 /** Who else gets in with no account, as the list names them and as the line says it. */
 const unsigned = ({ signInOff }: Audience) => signInOff
-  ? { who: "Anyone who reaches this app", line: "Sign-in is off, so anyone who reaches this app can open it too" }
+  ? { who: "Anyone at the computer this runs on", line: "Sign-in is off, so anyone at the computer this runs on can open it too" }
   : { who: "A browser paired without an account", line: "A browser paired without an account can open it too" }
 
 const oneOf = (count: number): string => (count === 1 ? "you" : count === 2 ? "either of you" : "any of you")

@@ -527,7 +527,7 @@ export interface Audience {
   accounts?: string[];
   /** What a browser signed in to no account has of the note, where one gets in: told until that confirmation. */
   noAccount?: "edit" | "read";
-  /** With `noAccount`: sign-in is off, so such a browser is anyone's who reaches the app. */
+  /** With `noAccount`: sign-in is off, so such a browser is anyone's at the computer the gateway runs on. */
   signInOff?: true;
   agents: "edit" | "read" | "theirs";
   departments?: { count: number; names?: string[] };
@@ -608,7 +608,7 @@ function unsignedAccess(db: DatabaseType, note: Note): "edit" | "read" | undefin
   return access === "owner" ? "edit" : access;
 }
 
-/** Who gets into the app signed in to no account: a browser paired without one, or with sign-in off anyone who reaches it. */
+/** Who gets into the app signed in to no account: a browser paired without one, or with sign-in off anyone at this computer. */
 export type Unsigned = "paired" | "anyone" | undefined;
 
 function noAccountTold(db: DatabaseType, note: Note, unsigned: Unsigned): Pick<Audience, "noAccount" | "signInOff"> {
@@ -635,7 +635,7 @@ function who(db: DatabaseType, asker: readonly string[], note: Note, nameOf: Nam
   if (!beside(db)) return told;
   const unsigned = askUnsigned();
   if (!asker.some((slot) => memberIdOf(slot) !== undefined)) {
-    // With sign-in off the reader is one of anyone who reaches the app, and is told so.
+    // With sign-in off the reader is one of anyone at this computer, and is told so.
     return { ...toUnsigned(db, note, openers, nameOf), ...(unsigned === "anyone" ? noAccountTold(db, note, unsigned) : {}) };
   }
   const ownersHand = asker.includes(OPERATOR_ASSIGNEE) || asker.includes(note.owner!);
