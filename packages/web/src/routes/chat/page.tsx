@@ -1081,7 +1081,8 @@ function ChatPage() {
       onShareDebugLog={shareDebugLog}
       onClearDebugLog={clearDebugLog}
       onDeleteSession={handleDeleteSession}
-      onOpenChatBeside={gridPicker.open}
+      // The picker is drawn in the grid, which a phone's note covers.
+      onOpenChatBeside={phone.frontDoc?.kind === 'note' ? undefined : gridPicker.open}
     />
   )
   // The conversation title — slim inline (desktop) / centered nav bar (mobile).
@@ -1214,7 +1215,7 @@ function ChatPage() {
                 handling new-chat (sessionId=null) and the selected session. See
                 usePaneIdentity for what the key does and does not remount. */}
             {phone.frontDoc && phone.frontId ? (
-              <PageMenu.Provider value={{ search: openGlobalSearch, openBeside: gridPicker.open }}>
+              <PageMenu.Provider value={{ search: openGlobalSearch }}>
                 <PhoneTabView tabId={phone.frontId} doc={phone.frontDoc} strip={Boolean(phone.strip)} bottomBar={phone.showsBottomBar} ownsTop={phone.ownsTop} />
               </PageMenu.Provider>
             ) : emptyWorkspace.pending ? <div className="flex-1" /> : emptyWorkspace.active ? (

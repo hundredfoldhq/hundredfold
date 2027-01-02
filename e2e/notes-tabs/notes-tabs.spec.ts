@@ -256,7 +256,7 @@ test.describe('what a tab is called and what is kept', () => {
     await context.close()
   })
 
-  test('on a phone a note has one menu, with Search and Open beside at its top, and a chat keeps the header’s', async ({ browser }) => {
+  test('on a phone a note has one menu, with Search at its top, and a chat keeps the header’s', async ({ browser }) => {
     await seedPeople(browser)
     const { context, page, chat, errors } = await open(browser, { viewport: PHONE, person: true })
     const headers = page.getByRole('button', { name: 'More options' }).filter({ visible: true })
@@ -270,7 +270,7 @@ test.describe('what a tab is called and what is kept', () => {
       await expect(headers).toHaveCount(0)
       await more.click()
       await expect(items.nth(0)).toHaveText('Search…')
-      await expect(items.nth(1)).toHaveText('Open beside')
+      await expect(page.getByRole('menuitem', { name: 'Open beside' })).toHaveCount(0)
       await expect(page.getByRole('menu').getByRole('separator').first()).toBeVisible()
       await items.nth(0).click()
       await expect(page.getByRole('dialog')).toBeVisible()
