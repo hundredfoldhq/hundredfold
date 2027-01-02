@@ -76,6 +76,8 @@ function ownAgain(note: string): void {
   db.exec('PRAGMA busy_timeout = 5000')
   db.prepare("DELETE FROM human_note_people WHERE note_id = ? AND person = '@operator'").run(note)
   db.prepare("UPDATE human_notes SET owner = '@operator' WHERE id = ?").run(note)
+  // The gateway outlives this file, and another account on it changes who a note can be shared with.
+  db.prepare("DELETE FROM users WHERE id = 'u1'").run()
   db.close()
 }
 
