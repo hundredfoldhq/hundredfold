@@ -62,10 +62,10 @@ describe('an id of a kind no build owns', () => {
 })
 
 describe('app tabs in a group', () => {
-  it('come first in their group, stored order or not, and are not pinnable', () => {
+  it('lead the unpinned tabs, behind the pinned ones, stored order or not, and are not pinnable', () => {
     const raw = JSON.stringify({ version: 2, root: { type: 'group', id: 'g1', tabs: ['a', 'todos:', 'app:cron'], activeTab: 'a' }, pinned: ['todos:'], nextId: 2, tabState: {} })
     const restored = restoreSplitLayout(raw)
-    expect(tabsOf(restored)).toEqual([['app:cron', 'todos:', 'a']])
+    expect(tabsOf(restored)).toEqual([['todos:', 'app:cron', 'a']])
     expect(pinTab(restored, 'app:cron')).toBe(restored)
   })
 })

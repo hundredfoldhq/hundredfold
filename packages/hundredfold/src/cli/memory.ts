@@ -248,6 +248,9 @@ export async function runMemoryReindex(options: { store?: string } = {}, deps: M
   await reported(deps, () => asOperator(deps, async (post) => {
     const { stores, queued } = await post<{ stores: number; queued: number }>(
       "/api/memory/reindex", options.store === undefined ? {} : { store: options.store });
-    (deps.log ?? console.log)(`Queued ${queued} ${queued === 1 ? "entry" : "entries"} in ${stores} ${stores === 1 ? "store" : "stores"} to be indexed again.`);
+    const log = deps.log ?? console.log;
+    log(`Queued ${queued} ${queued === 1 ? "entry" : "entries"} in ${stores} ${stores === 1 ? "store" : "stores"} to be indexed again.`);
+    // Said whether or not there are any, so that it says nothing of them.
+    if (options.store === undefined) log("Stores you cannot read are reindexed too and are not counted.");
   }));
 }

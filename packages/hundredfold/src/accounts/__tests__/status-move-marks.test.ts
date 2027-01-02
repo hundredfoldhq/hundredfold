@@ -302,3 +302,94 @@ describe("a review note posted by the move sent again", () => {
     expect(marksOf(started[0]!)).toContain(w.vault);
   });
 });
+
+describe("the board a settled child's words are on", () => {
+  /** An agent's chat on a parent on `board`, with a child made for `department` that the operator has handed in. */
+  async function handedIn(employee: string, board: string, department: string, ownerChat = true) {
+    const parent = store.createWorkItem({ title: `parent on ${board}`, department: board, status: "executing", assignee: employee, source: "session" }).id;
+    const owner = ownerChat ? await world.startAgent(w.h, employee) : undefined;
+    if (owner) store.linkSession(parent, owner);
+    const child = (await ok(op(), "POST", "/api/work-items", { title: "the child", department, parentId: parent })).workItem.id as string;
+    await move(op(), child, "executing");
+    await move(op(), child, "in_review", { note: "the child's words" });
+    return { parent, child, owner };
+  }
+  const outsider = async (): Promise<Caller> => world.agentCaller(w.h, "alice", await world.startAgent(w.h, "alice"));
+  const told = (sessionId: string): unknown => w.h.db.prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ?").pluck().get(sessionId);
+
+  async function flush(parentId: string): Promise<void> {
+    const { flushChildSettles } = await import("../../work-items/child-settle-wake.js");
+    const { redispatchTodo } = await import("../../gateway/todo-redispatch.js");
+    flushChildSettles(parentId, {
+      isEmployee: (name) => name === "alice" || name === "insider",
+      redispatch: (id, reason, wordsOf) => redispatchTodo(id, w.h.context, reason, wordsOf),
+    });
+  }
+
+  it("is its parent's: under an open parent a child made for a private department is open", async () => {
+    const { parent, child, owner } = await handedIn("alice", "ops", w.vault);
+    expect((await (await outsider()).send("GET", `/api/work-items/${child}`)).status).toBe(200);
+    await flush(parent);
+    expect(told(owner!)).toContain("the child's words");
+    expect(marksOf(owner!)).toEqual([]);
+  });
+
+  it("is its parent's: under a private parent the wake is marked for it, and tells nothing until it can", async () => {
+    const { parent, child, owner } = await handedIn("insider", w.vault, "ops");
+    expect((await (await outsider()).send("GET", `/api/work-items/${child}`)).status).toBe(404);
+    const before = kept();
+    await withNoMarks(() => flush(parent).catch(() => undefined));
+    expect(kept()).toEqual(before);
+    await flush(parent);
+    expect(told(owner!)).toContain("the child's words");
+    expect(marksOf(owner!)).toEqual([w.vault]);
+  });
+
+  it("is its parent's: a chat started for a private parent is closed to whoever is off it", async () => {
+    const { parent } = await handedIn("insider", w.vault, "ops", false);
+    await flush(parent);
+    const started = w.h.db.prepare("SELECT id FROM sessions WHERE work_item_id = ?").pluck().get(parent) as string;
+    expect(registry.getMessages(started).map((message) => message.content).join("\n")).toContain("the child's words");
+    expect(marksOf(started)).toEqual([w.vault]);
+    expect((await (await outsider()).send("GET", `/api/sessions/${started}`)).status).toBe(404);
+  });
+
+  /** A child handed in under an open parent, then moved under a private Todo and retitled before the parent is told. */
+  async function movedAway(status: "executing" | "blocked", ownerChat: boolean) {
+    const made = await handedIn("alice", "ops", "ops", ownerChat);
+    const sibling = todo(`the sibling that stays, ${status}`, { parentId: made.parent, assignee: "insider" });
+    await move(op(), sibling, "in_review");
+    if (status === "blocked") w.h.db.prepare("UPDATE work_items SET status = 'blocked' WHERE id = ?").run(made.parent);
+    const secret = (await ok(op(), "POST", "/api/work-items", { title: "private root", department: w.vault })).workItem.id as string;
+    await ok(op(), "PUT", `/api/work-items/${made.child}/parent`, { parentId: secret, confirm: true });
+    await ok(op(), "PATCH", `/api/work-items/${made.child}`, { title: "written on the vault", expectedVersion: store.getWorkItem(made.child)!.version });
+    return { ...made, sibling };
+  }
+
+  it("is where the child is when the parent is told: a child moved to a private board is left out of the wake", async () => {
+    const { parent, child, sibling, owner } = await movedAway("executing", true);
+    await flush(parent);
+    expect(told(owner!)).toContain(sibling);
+    expect(told(owner!)).not.toContain(child);
+    expect(told(owner!)).not.toContain("written on the vault");
+  });
+
+  it("is where the child is when the parent is told: and out of the comment left on a blocked parent", async () => {
+    const { parent, child, sibling } = await movedAway("blocked", false);
+    await flush(parent);
+    const left = (w.h.db.prepare("SELECT body FROM work_item_comments WHERE work_item_id = ?").pluck().all(parent) as string[]).join("\n");
+    expect(left).toContain(sibling);
+    expect(left).not.toContain(child);
+    expect(left).not.toContain("written on the vault");
+  });
+
+  it("is where the child is when the parent is told: and out of the brief a restarted parent is given", async () => {
+    const { parent, child, sibling } = await movedAway("executing", false);
+    await flush(parent);
+    const started = w.h.db.prepare("SELECT id FROM sessions WHERE work_item_id = ?").pluck().get(parent) as string;
+    const brief = registry.getMessages(started).map((message) => message.content).join("\n");
+    expect(brief).toContain(sibling);
+    expect(brief).not.toContain(child);
+    expect(brief).not.toContain("written on the vault");
+  });
+});

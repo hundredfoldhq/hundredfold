@@ -343,7 +343,7 @@ export function tabMinWidth(tabId: string): number {
   return resolveTabId(tabId)?.def.minWidth ?? DEFAULT_TAB_MIN_WIDTH
 }
 
-/** An app tab: a page's singleton tab, ordered first in its group (plan D9). A custom app's views are app tabs too,
+/** An app tab: a page's singleton tab, ordered ahead of its group's other unpinned tabs (plan D9). A custom app's views are app tabs too,
  *  and it may have several. */
 export function isAppTabId(tabId: string): boolean {
   const kind = tabKindOf(tabId)

@@ -83,7 +83,7 @@ function usePlacedPopup(open: boolean, onOpenChange: (open: boolean) => void) {
 
 // More (…) menu — rendered as the last control inside the right header pill.
 // D7: ALWAYS rendered (even on a new chat, where it carries Search, the view
-// toggle, and Open beside) so the right pill is consistent. When a session is
+// toggle, and Open beside) so the right pill is consistent. Open beside is left out where a phone could not show it. When a session is
 // selected the items are grouped: primary (Search · view toggle · Open beside · Open in new
 // tab · Pin · Duplicate) → Developer
 // cluster → destructive Delete, each separated.

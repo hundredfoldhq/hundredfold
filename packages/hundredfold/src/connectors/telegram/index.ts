@@ -14,7 +14,11 @@ import type {
   TelegramConnectorConfig,
 } from "../../shared/types.js";
 import { deriveSessionKey, buildReplyContext, isOldTelegramMessage } from "./threads.js";
-import { formatResponse, stripTelegramMarkdown } from "./format.js";
+import { escapeTelegramMarkdown, formatResponse, stripTelegramMarkdown } from "./format.js";
+import { AlbumGate, type Album, type Lookup } from "./album.js";
+import { boardsSentWith, recordSender, senderOf, type BotChat, type SentMessage } from "../shared/sent-by.js";
+import { ChatTyping, TurnTyping, type Typing } from "./typing.js";
+import { addressesEmployees, leadingAddress } from "../shared/address.js";
 import { logger } from "../../shared/logger.js";
 import { TMP_DIR } from "../../shared/paths.js";
 import { DictationError, liveDictationUnavailableReason, transcribeAudioFile } from "../../voice/dictation.js";
@@ -22,6 +26,11 @@ import { DictationError, liveDictationUnavailableReason, transcribeAudioFile } f
 import { createTelegramAuth, type TelegramAuth } from "./auth.js";
 import { scrubUnauthorizedTelegramAuth } from "./auth-message.js";
 type SendMessageOptions = Omit<SendMessageParams, "chat_id" | "text">;
+
+/** What heads the first message of an addressed employee's answer, as Markdown and as plain text. */
+function heading(label: string | undefined): { markdown: string; plain: string } {
+  return label ? { markdown: `${escapeTelegramMarkdown(label)}\n`, plain: `${label}\n` } : { markdown: "", plain: "" };
+}
 
 /** `forward_origin` since Bot API 7.0, `forward_date` before it. */
 function isForwarded(message: { forward_origin?: unknown; forward_date?: number }): boolean {
@@ -38,8 +47,15 @@ export class TelegramConnector implements Connector {
   private readonly bootTimeMs = Date.now();
   private started = false;
   private lastError: string | null = null;
-  private typingIntervals = new Map<string, ReturnType<typeof setInterval>>();
+  private readonly typing: Typing;
   private readonly auth?: TelegramAuth;
+  /** Whether a message may name the employee it is for. */
+  private readonly addressEmployees: boolean;
+  /** The bot's own name, which is not an employee's address. */
+  private username: string | undefined;
+  /** The bot's own id, without which there is no saying which bot a message id is from. */
+  private botId: number | undefined;
+  private readonly albums = new AlbumGate();
 
   private readonly capabilities: ConnectorCapabilities = {
     threading: false,
@@ -55,6 +71,9 @@ export class TelegramConnector implements Connector {
     this.id = config.id || "telegram";
     this.bot = new TelegramBot(config.botToken, { polling: false });
     this.ignoreOldMessagesOnBoot = config.ignoreOldMessagesOnBoot !== false;
+    this.addressEmployees = addressesEmployees(config);
+    const show = (chat: string) => this.bot.sendChatAction(chat, "typing");
+    this.typing = this.addressEmployees ? new TurnTyping(show) : new ChatTyping(show);
     this.allowedUsers =
       config.allowFrom && config.allowFrom.length > 0
         ? new Set(config.allowFrom)
@@ -67,6 +86,8 @@ export class TelegramConnector implements Connector {
   async start(): Promise<void> {
     try {
       const me = await this.bot.getMe();
+      this.username = me.username;
+      this.botId = me.id;
       logger.info(`[telegram] Bot started: @${me.username} (id: ${me.id})`);
       this.bot.startPolling();
       this.started = true;
@@ -125,6 +146,41 @@ export class TelegramConnector implements Connector {
 
       let messageText: string =
         rawMessageText ?? messageTextFromTelegram(telegramMsg);
+
+      // Read before anything is awaited: the parts of an album must all have joined before the first is let through.
+      let addressText: string | undefined;
+      let answersEmployee: string | undefined;
+      let answeredText: string | undefined;
+      let answeredBoards: string[] | null | undefined;
+      let lookup: Lookup | undefined;
+      let album: Promise<Album> | undefined;
+      let albumKey: string | undefined;
+      if (this.addressEmployees) {
+        // Never the transcript of a recording, nor somebody else's forwarded words.
+        addressText = isForwarded(telegramMsg) ? "" : this.withoutOwnName(messageTextFromTelegram(telegramMsg));
+        const repliedTo = telegramMsg.reply_to_message;
+        if (repliedTo) {
+          try {
+            const answered = this.answered(String(telegramMsg.chat.id), repliedTo);
+            answersEmployee = answered?.employee;
+            answeredText = answered?.text;
+            answeredBoards = answered?.boards;
+            lookup = "done";
+          } catch (err) {
+            logger.error(`[telegram] Could not look up who sent message ${repliedTo.message_id}: ${err instanceof Error ? err.message : err}`);
+            lookup = "failed";
+          }
+        }
+        if (telegramMsg.media_group_id) {
+          albumKey = `${telegramMsg.chat.id}:${telegramMsg.media_group_id}`;
+          album = this.albums.join(albumKey, {
+            messageId: telegramMsg.message_id,
+            addressText,
+            answers: answersEmployee,
+            lookup,
+          });
+        }
+      }
 
       // File attachments: download via bot token and push to msg.attachments.
       // sessions/manager.ts pulls localPath and engines auto-inject
@@ -319,6 +375,8 @@ export class TelegramConnector implements Connector {
         }
       }
 
+      const whole = await album;
+
       const msg: IncomingMessage = {
         connector: this.id,
         source: "telegram",
@@ -337,6 +395,14 @@ export class TelegramConnector implements Connector {
         transportMeta: {
           chatType: telegramMsg.chat.type,
         },
+        ...(this.addressEmployees ? {
+          addressText: whole?.addressText ?? addressText,
+          answersEmployee: whole?.answers ?? answersEmployee,
+          answeredText,
+          answeredBoards,
+          lookupFailed: (whole ?? { lookup }).lookup === "failed",
+          album: albumKey,
+        } : {}),
       };
 
       this.handler(msg);
@@ -345,10 +411,7 @@ export class TelegramConnector implements Connector {
 
   async stop(): Promise<void> {
     this.auth?.stop();
-    for (const interval of this.typingIntervals.values()) {
-      clearInterval(interval);
-    }
-    this.typingIntervals.clear();
+    this.typing.clear();
     await this.bot.stopPolling();
     this.started = false;
     logger.info("[telegram] Connector stopped");
@@ -374,24 +437,60 @@ export class TelegramConnector implements Connector {
     };
   }
 
+  /** Nothing to look for in a message that starts with the bot's own `@name`, even if an employee shares it. */
+  private withoutOwnName(text: string): string {
+    const name = leadingAddress(text)?.name.toLowerCase();
+    return name !== undefined && name === this.username?.toLowerCase() ? "" : text;
+  }
+
+  private botChat(channel: string): BotChat | undefined {
+    return this.botId === undefined ? undefined : { connector: this.id, bot: String(this.botId), channel };
+  }
+
+  /** The employee whose message is replied to, its words without the name that heads it, and the private boards they carry. */
+  private answered(channel: string, original: any): { employee: string; text?: string; boards: string[] | null } | undefined {
+    const chat = this.botChat(channel);
+    const sender = chat && senderOf(chat, String(original.message_id));
+    if (!sender) return undefined;
+    const words = messageTextFromTelegram(original);
+    const headed = sender.labelled ? words.indexOf("\n") + 1 : 0;
+    return { employee: sender.employee, text: (sender.labelled && !headed ? "" : words.slice(headed)) || undefined, boards: sender.boards };
+  }
+
+  /** The label a target's messages are headed with, on a connector that addresses employees. */
+  private labelOf(target: Target): string | undefined {
+    return this.addressEmployees ? target.label : undefined;
+  }
+
   private async safeSend(
     chatId: string,
     text: string,
     opts: SendMessageOptions = {},
+    label?: string,
+    from?: Omit<SentMessage, "labelled">,
   ): Promise<string | undefined> {
+    const head = heading(label);
+    // Each chunk of a long answer is a message of its own, and a reply may be to any of them. The chat is the one
+    // Telegram names, since a channel may be asked for by its public name.
+    const landed = (result: { message_id: number; chat?: { id: number } }): string => {
+      const id = String(result.message_id);
+      const chat = from ? this.botChat(String(result.chat?.id ?? chatId)) : undefined;
+      if (chat) recordSender(chat, id, { ...from!, labelled: Boolean(label) });
+      return id;
+    };
     try {
-      const result = await this.bot.sendMessage(chatId, text, {
+      const result = await this.bot.sendMessage(chatId, head.markdown + text, {
         parse_mode: "Markdown",
         ...opts,
       });
-      return String(result.message_id);
+      return landed(result);
     } catch (err) {
       // On parse error, retry without Markdown formatting. Strip the markers we
       // added during conversion so users don't see literal asterisks/underscores.
       logger.warn(`[telegram] Send failed with Markdown, retrying as plain text: ${err}`);
       try {
-        const result = await this.bot.sendMessage(chatId, stripTelegramMarkdown(text), opts);
-        return String(result.message_id);
+        const result = await this.bot.sendMessage(chatId, head.plain + stripTelegramMarkdown(text), opts);
+        return landed(result);
       } catch (retryErr) {
         logger.error(`[telegram] Send failed: ${retryErr}`);
         throw retryErr;
@@ -401,12 +500,20 @@ export class TelegramConnector implements Connector {
 
   async sendMessage(target: Target, text: string): Promise<string | undefined> {
     if (!text || !text.trim()) return undefined;
-    const chunks = formatResponse(text);
+    return this.sendChunks(target, text);
+  }
+
+  /** Send `text` in as many messages as it takes, the first headed by the target's label. */
+  private async sendChunks(target: Target, text: string, opts: SendMessageOptions = {}): Promise<string | undefined> {
+    let label = this.labelOf(target);
+    const { sentBy } = target;
+    const from = this.addressEmployees && sentBy ? { employee: sentBy.employee, boards: boardsSentWith(sentBy) } : undefined;
     let lastMessageId: string | undefined;
-    for (const chunk of chunks) {
+    for (const chunk of formatResponse(text, heading(label).markdown.length)) {
       if (!chunk.trim()) continue;
-      const id = await this.safeSend(target.channel, chunk);
+      const id = await this.safeSend(target.channel, chunk, opts, label, from);
       if (id) lastMessageId = id;
+      label = undefined;
     }
     return lastMessageId;
   }
@@ -422,35 +529,15 @@ export class TelegramConnector implements Connector {
     if (replyToId) {
       opts.reply_parameters = { message_id: replyToId };
     }
-    const chunks = formatResponse(replyText);
-    let lastMessageId: string | undefined;
-    for (const chunk of chunks) {
-      if (!chunk.trim()) continue;
-      const id = await this.safeSend(target.channel, chunk, opts);
-      if (id) lastMessageId = id;
-    }
-    return lastMessageId;
+    return this.sendChunks(target, replyText, opts);
   }
 
-  async setTypingStatus(channelId: string, _threadTs: string | undefined, status: string): Promise<void> {
-    const existing = this.typingIntervals.get(channelId);
-    if (existing) {
-      clearInterval(existing);
-      this.typingIntervals.delete(channelId);
-    }
-    if (!status) return;
-    try {
-      await this.bot.sendChatAction(channelId, "typing");
-      // Telegram typing expires after ~5s — refresh every 4s
-      const interval = setInterval(async () => {
-        try {
-          await this.bot.sendChatAction(channelId, "typing");
-        } catch { /* non-fatal */ }
-      }, 4_000);
-      this.typingIntervals.set(channelId, interval);
-    } catch {
-      // non-fatal
-    }
+  async setTypingStatus(channelId: string, threadTs: string | undefined, status: string): Promise<void> {
+    await this.typing.set(channelId, threadTs ?? "", Boolean(status));
+  }
+
+  turnEnded(target: Target): void {
+    this.typing.turnEnded(target.channel, target.thread || target.messageTs || "");
   }
 
   async addReaction(_target: Target, _emoji: string): Promise<void> {
@@ -466,8 +553,9 @@ export class TelegramConnector implements Connector {
     if (!text || !text.trim()) return;
     // Apply the same markdown conversion as sends; edits are single-message,
     // so keep only the first chunk (truncated to the platform limit).
-    const [converted] = formatResponse(text);
-    await this.bot.editMessageText(converted, {
+    const head = heading(this.labelOf(target)).markdown;
+    const [converted] = formatResponse(text, head.length);
+    await this.bot.editMessageText(head + converted, {
       chat_id: target.channel,
       message_id: Number(target.messageTs),
       parse_mode: "Markdown",

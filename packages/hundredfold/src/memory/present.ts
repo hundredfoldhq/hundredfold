@@ -8,10 +8,11 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { projectOfTodo } from "../work-items/project-membership.js";
 import type { ActivityRow } from "./activity.js";
+import { isPrivateStore, shownStoreName } from "./access.js";
 import { findEntry } from "./entries.js";
 import type { ProvenanceViewer } from "./provenance.js";
 import { ANOTHER_STORE } from "./refusals.js";
-import { namedStore, storeName } from "./store-names.js";
+import { namedStore } from "./store-names.js";
 import type { MemoryEntry, StoreId } from "./types.js";
 
 export interface Presenting {
@@ -20,7 +21,7 @@ export interface Presenting {
   viewer: ProvenanceViewer;
 }
 
-function personName(db: Database, slot: string | null): string {
+export function personName(db: Database, slot: string | null): string {
   const userId = memberIdOf(slot);
   if (userId !== undefined) return getUserById(db, userId)?.displayName ?? "A former user";
   return slot === OPERATOR_ASSIGNEE ? "Operator" : "A signed-in device";
@@ -66,8 +67,8 @@ export function presentEntry(as: Presenting, entry: MemoryEntry) {
   return {
     id: entry.id,
     store: entry.store,
-    storeName: storeName(entry.store),
-    private: false,
+    storeName: shownStoreName(as.db, entry.store),
+    private: isPrivateStore(as.db, entry.store),
     text: entry.text,
     kind: entry.kind,
     writer: shownWho(as, writer.kind, writer.id),
@@ -102,6 +103,7 @@ export function presentRecalled(as: Presenting, entry: MemoryEntry) {
     writer: writer.kind === "person" ? writerName(as, writer.kind, writer.id) : writer.id ?? writer.kind,
     createdAt: entry.createdAt,
     strength: entry.strength,
+    ...(isPrivateStore(as.db, entry.store) ? { private: true } : {}),
   };
 }
 

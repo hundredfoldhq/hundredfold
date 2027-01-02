@@ -1,6 +1,6 @@
 /**
  * A delegation of a new Todo sent again with its key. The first one made the Todo; whether its start is still owed, and
- * which session it started, are read here for both delegation routes.
+ * which session it started, are read here for both delegation routes. The refusal of a replayed create sits here too.
  */
 
 import type { ServerResponse } from "node:http";
@@ -51,6 +51,11 @@ export function executorStanding(todoId: string): { sessionId: string | null; st
 /** The answer to a retry whose Todo its caller may no longer read: nothing of the Todo or its session. */
 export function refuseUnreadableReplay(res: ServerResponse): void {
   json(res, { error: "the Todo of this idempotencyKey's delegation is no longer one you can read, so this request started nothing" }, 409);
+}
+
+/** The same for a keyed Todo create sent again. */
+export function refuseUnreadableCreateReplay(res: ServerResponse): void {
+  json(res, { error: "a Todo was already created with this idempotencyKey and you cannot read it, so this request created nothing" }, 409);
 }
 
 /**

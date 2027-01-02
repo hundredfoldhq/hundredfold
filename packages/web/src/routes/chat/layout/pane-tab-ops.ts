@@ -34,7 +34,7 @@ function chatTooltip(title: string, employeeName: string | undefined): string | 
   return employeeName && employeeName !== title ? `${title} — ${employeeName}` : undefined
 }
 
-/** A group's tabs as the strip draws them (tab-groups.ts): app tabs, pinned tabs, then the rest with each Todo's tabs together. */
+/** A group's tabs as the strip draws them (tab-groups.ts): pinned tabs, app tabs, then the rest with each Todo's tabs together. */
 export function stripEntries(group: LayoutGroup, lookup: PaneTabSessionLookup, pinned: readonly string[] = [], tabState: Readonly<Record<string, unknown>> = {}): StripEntry[] {
   const inputs = { sessionTodo: (id: string) => lookup(id)?.todoId ?? null, tabState }
   return groupStripTabs(group.tabs, pinned, (id) => todoOfTab(id, inputs))

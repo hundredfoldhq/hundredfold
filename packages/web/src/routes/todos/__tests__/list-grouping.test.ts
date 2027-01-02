@@ -136,7 +136,7 @@ describe("groupTodoListItems", () => {
       [operatorBlocked],
     )
 
-    expect(groups.map((group) => group.key)).toEqual(["executing", "in-review", "backlog", "blocked", "closed"])
+    expect(groups.map((group) => group.key)).toEqual(["backlog", "blocked", "executing", "in-review", "closed"])
     expect(groups.find((group) => group.key === "blocked")?.items.map(({ id }) => id)).toEqual(["ISS-2", "ISS-3"])
     expect(groups.find((group) => group.key === "blocked")?.count).toBe(2)
   })

@@ -234,6 +234,40 @@ async function fireDue(days: number) {
   }
 }
 
+describe("a keyed Todo create sent again once the Todo has moved", () => {
+  const move = (id: string, board: string, title: string) =>
+    w.h.db.prepare("UPDATE work_items SET department = ?, title = ? WHERE id = ?").run(board, title, id);
+  const written = (): number[] => ["work_items", "work_item_events", "work_item_create_receipts", "session_private_marks"]
+    .map((table) => w.h.db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get() as number);
+
+  it("says nothing of a Todo its caller may no longer read, and writes nothing", async () => {
+    const { caller } = await markedAgent("insider");
+    const body = { title: "created then moved", department: "ops", idempotencyKey: "create-moved-away" };
+    const { workItem } = await ok(caller, "POST", "/api/work-items", body);
+    move(workItem.id, w.s.opBoard, "Renamed out of sight");
+    expect((await caller.send("GET", `/api/work-items/${workItem.id}`)).status).toBe(404);
+    const before = [kept(), written()];
+    const again = await caller.send("POST", "/api/work-items", body);
+    expect(again.status, again.text).toBe(409);
+    for (const told of [workItem.id, "Renamed out of sight", w.s.opBoard]) expect(again.text).not.toContain(told);
+    // The same key asking for something else is a conflict, which names its Todo only to one who may read it.
+    const changed = await caller.send("POST", "/api/work-items", { ...body, title: "something else" });
+    expect([changed.status, changed.body.code], changed.text).toEqual([409, "todo_create_idempotency_conflict"]);
+    expect(changed.text).not.toContain(workItem.id);
+    expect([kept(), written()]).toEqual(before);
+  });
+
+  it("still answers a caller who may read the Todo", async () => {
+    const body = { title: "created where its caller reads", department: "ops", idempotencyKey: "create-still-read" };
+    const { workItem } = await ok(op(), "POST", "/api/work-items", body);
+    move(workItem.id, w.s.opBoard, "Renamed in sight");
+    const again = await op().send("POST", "/api/work-items", body);
+    expect([again.status, again.body.workItem?.title, again.body.replayed], again.text).toEqual([200, "Renamed in sight", true]);
+    const changed = await op().send("POST", "/api/work-items", { ...body, title: "something else" });
+    expect([changed.status, changed.body.workItemId], changed.text).toEqual([409, workItem.id]);
+  });
+});
+
 describe("a keyed delegation of a new Todo sent again once the Todo has moved", () => {
   const made = (task: string) => w.h.db.prepare("SELECT id FROM work_items WHERE body = ?").pluck().get(task) as string;
   const move = (id: string, board: string) => w.h.db.prepare("UPDATE work_items SET department = ? WHERE id = ?").run(board, id);

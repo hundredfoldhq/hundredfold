@@ -13,13 +13,12 @@ export function isStandaloneTab(pinned: readonly string[], tabId: string): boole
   return isTodosTabId(tabId) || isCalendarTabId(tabId) || isTodoBoardTabId(tabId) || isBoardTabId(tabId) || isAppTabId(tabId) || pinned.includes(tabId)
 }
 
-/** `tabs` with the app pages first (plan D9), then the pinned ones, each run in its existing order.
- * Returns `tabs` itself when it already reads that way, so an untouched group stays the same object. */
+/** `tabs` with the pinned ones first, whatever their kind, then the app pages (plan D9), then the rest, each run in
+ * its existing order. Returns `tabs` itself when it already reads that way, so an untouched group stays the same object. */
 export function pinnedFirst(tabs: string[], pinned: readonly string[]): string[] {
-  const apps = tabs.filter(isAppTabId)
-  if (pinned.length === 0 && apps.length === 0) return tabs
-  const first = tabs.filter((id) => !isAppTabId(id) && pinned.includes(id))
-  const ordered = [...apps, ...first, ...tabs.filter((id) => !isAppTabId(id) && !pinned.includes(id))]
+  if (pinned.length === 0 && !tabs.some(isAppTabId)) return tabs
+  const loose = tabs.filter((id) => !pinned.includes(id))
+  const ordered = [...tabs.filter((id) => pinned.includes(id)), ...loose.filter(isAppTabId), ...loose.filter((id) => !isAppTabId(id))]
   return ordered.every((id, index) => id === tabs[index]) ? tabs : ordered
 }
 

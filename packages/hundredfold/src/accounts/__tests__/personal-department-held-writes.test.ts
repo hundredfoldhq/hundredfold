@@ -456,6 +456,27 @@ describe("what it starts and delegates: judged as the start it ends in", () => {
   });
 });
 
+describe("a held session's retry key sent again with another request", () => {
+  it("answers a create with the 409 the other routes answer, naming no Todo, and makes nothing", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const create = (title: string) => as(planner, "POST", "/api/work-items", { title, idempotencyKey: "create-twice" });
+    expect((await create("Asked first")).status).toBe(201);
+    const other = await create("Asked instead");
+    expect([other.status, other.body], other.text).toEqual([409, { error: expect.any(String), code: "todo_create_idempotency_conflict" }]);
+    expect(h.db.prepare("SELECT COUNT(*) FROM work_items WHERE title = 'Asked instead'").pluck().get()).toBe(0);
+  });
+
+  it("answers an edit with the 409 the other routes answer, and writes nothing", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const made = (await as(planner, "POST", "/api/work-items", { title: "Edited once" })).body.workItem.id as string;
+    const edit = (title: string) => as(planner, "PATCH", `/api/work-items/${made}`, { title, expectedVersion: store.getWorkItem(made)!.version, idempotencyKey: "edit-twice" });
+    expect((await edit("First name")).status).toBe(200);
+    const other = await edit("Second name");
+    expect([other.status, other.body], other.text).toEqual([409, { error: expect.any(String), code: "todo_idempotency_conflict", currentVersion: store.getWorkItem(made)!.version }]);
+    expect(store.getWorkItem(made)!.title).toBe("First name");
+  });
+});
+
 describe("dates an edit carries", () => {
   const VALUES: Array<[string, string | undefined, boolean]> = [
     ["2026-12-20T10:00:00+05:00", "2026-12-20T05:00:00.000Z", false],

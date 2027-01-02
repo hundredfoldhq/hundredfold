@@ -17,7 +17,7 @@ import { pinnedFirst } from './pinned-order'
  * Pinned tabs. `SplitLayout.pinned` names them, whatever their kind, and each group keeps its pinned
  * tabs first, in their own order: normalisation (split-layout.ts) restores that after any edit, which
  * is also what clamps a drop, so a pinned tab dropped among unpinned ones lands at the end of the
- * pinned run and an unpinned one dropped into the run lands right after it. A pinned tab is
+ * pinned run and an unpinned one dropped into the run lands after it. A pinned tab is
  * standalone (pinned-order.ts): no chat takes it along when it closes, and it keeps the layout open
  * without one. The user cannot close it (closeUserTab); a deleted or archived session still goes.
  */
@@ -42,7 +42,7 @@ function withGroupTabs(layout: SplitLayout, owner: LayoutGroup, tabs: string[], 
  * never replaced by the next ordinary open. */
 export function pinTab(layout: SplitLayout, tabId: string): SplitLayout {
   const owner = groupOfSession(layout, tabId)
-  // An app page is not pinnable (plan D9): it is already first in its strip, and one of a kind.
+  // An app page is not pinnable (plan D9): it already leads the unpinned tabs, and is one of a kind.
   if (!owner || !layout.root || isPinned(layout, tabId) || isAppTabId(tabId)) return layout
   const rest = owner.tabs.filter((id) => id !== tabId)
   const tabs = [...rest.filter((id) => isPinned(layout, id)), tabId, ...rest.filter((id) => !isPinned(layout, id))]
@@ -51,7 +51,7 @@ export function pinTab(layout: SplitLayout, tabId: string): SplitLayout {
   return { ...layout, pinned, root: mapNodes(layout.root, (node) => (node === owner ? group : node)) }
 }
 
-/** Unpins a tab, to the start of its group's unpinned run. A layout the tab alone kept open (a pinned
+/** Unpins a tab, to the start of its group's unpinned run (behind any app pages, which lead that run). A layout the tab alone kept open (a pinned
  * document with no chat) closes with it, as any document without a chat does. */
 export function unpinTab(layout: SplitLayout, tabId: string): SplitLayout {
   const owner = groupOfSession(layout, tabId)

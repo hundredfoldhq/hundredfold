@@ -451,7 +451,7 @@ import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
 import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
-import { answeredSpentRetry, keyedDelegationRef, keyedDelegationTodo, refuseUnreadableReplay } from "./delegation-retry.js";
+import { answeredSpentRetry, keyedDelegationRef, keyedDelegationTodo, refuseUnreadableCreateReplay, refuseUnreadableReplay } from "./delegation-retry.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
@@ -944,6 +944,13 @@ function behindOfWrite(req: HttpRequest, context: ApiContext): Behind {
   const caller = resolveScopedWriteCallerIdentity(req, context);
   if (caller.kind === "session") return behindSession(initDb(), caller.callerId);
   return caller.kind === "operator" ? behindRequestOf(req, context) : UNKNOWN_BEHIND;
+}
+
+/** Whether this request may read the Todo now, by the private boards and by a scoped caller's department. A replay asks
+ *  it before answering from what was stored. */
+function mayStillRead(req: HttpRequest, context: ApiContext, todoId: string): boolean {
+  const scoped = resolveScopedCaller(resolveScopedWriteCallerIdentity(req, context));
+  return requestVisibility(req, context).canReadTodo(todoId) && (!scoped || todoInDepartment(todoId, scoped.department));
 }
 
 /** What the private boards let this request see. */
@@ -1675,7 +1682,7 @@ export async function handleApiRequest(
     const hundredfoldHome = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
 
     const identifiedCaller = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
-    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome };
+    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome, emit: context.emit };
     // A memory route says how a session identifies itself where the gateway's own refusal would not (memory/routes.ts).
     if (identifiedCaller && refuseUnverifiedMemoryCaller(req, res, { method, pathname }, memoryDeps)) return;
     if (identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) {
@@ -2964,7 +2971,10 @@ export async function handleApiRequest(
             if (!result.replayed && autoStartOptOut) writeAutoStartRow(initDb(), result.item.id, false, result.item.createdAt);
             return result;
           })();
-        if (created.replayed) return json(res, { workItem: replayedWorkItem(created.item, mayTellAs(requestVisibility(req, context))), replayed: true }, 200);
+        if (created.replayed) {
+          if (!mayStillRead(req, context, created.item.id)) return refuseUnreadableCreateReplay(res);
+          return json(res, { workItem: replayedWorkItem(created.item, mayTellAs(requestVisibility(req, context))), replayed: true }, 200);
+        }
         if (parentId && caller.kind === "session") armChildWatch(caller.callerId);
         const activityReceiptId = persistTodoMutationActivity(req, context, created.item, "created");
         // Placed inside the create transaction (named, or the default), so a sprint that cannot take the
@@ -2977,7 +2987,8 @@ export async function handleApiRequest(
         return json(res, withActivityReceipt({ workItem: writtenWorkItem(created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
       } catch (err) {
         if (err instanceof WorkItemCreateIdempotencyConflictError) {
-          return json(res, { error: err.message, code: "todo_create_idempotency_conflict", workItemId: err.workItemId }, 409);
+          const named = mayStillRead(req, context, err.workItemId) ? { workItemId: err.workItemId } : {};
+          return json(res, { error: err.message, code: "todo_create_idempotency_conflict", ...named }, 409);
         }
         if (err instanceof DepartmentArchivedError) return departmentArchivedRefusal(res, err);
         const refusedProject = projectErrorAnswer(err);
@@ -4161,11 +4172,6 @@ export async function handleApiRequest(
       if (!notify.ok) return badRequest(res, notify.error);
       const notifyRefused = notify.notifyParent === false ? notifyParentRefusal(delegationCaller, parentSessionId) : undefined;
       if (notifyRefused) return json(res, { error: notifyRefused }, 403);
-      // A replay and an owed retry both answer from what was stored: whether the caller may still read its Todo is asked first.
-      const mayRead = (todoId: string): boolean => {
-        const scoped = resolveScopedCaller(delegationCaller);
-        return requestVisibility(req, context).canReadTodo(todoId) && (!scoped || todoInDepartment(todoId, scoped.department));
-      };
       // A completed first call is the durable idempotency receipt. Resolve it
       // before re-validating the remaining mutable request context: the caller-
       // chosen key owns the result, and an ordinary retry returns the original
@@ -4177,7 +4183,7 @@ export async function handleApiRequest(
           if (!replay.workItemId) {
             return json(res, { error: "delegation idempotency receipt exists without a linked Todo", sessionId: replay.id }, 409);
           }
-          if (!mayRead(replay.workItemId)) return refuseUnreadableReplay(res);
+          if (!mayStillRead(req, context, replay.workItemId)) return refuseUnreadableReplay(res);
           // The stored state, never the replayed request's flag.
           const replayed = delegationReplayBody(replay, !spawned);
           return json(res, parentSessionId && activeDetachment(parentSessionId, replay.id) ? { ...replayed, notifyParent: false } : replayed);
@@ -4209,7 +4215,7 @@ export async function handleApiRequest(
       // A keyed delegation of a new Todo sent again after its start failed goes on with the Todo it made, and only while that
       // start is still owed. It is then judged as a delegation of that Todo is.
       const resumed = keyedDelegationTodo(callerRef, idempotencyDigest, body.workItemId);
-      if (resumed && answeredSpentRetry(res, resumed, employeeName ?? null, mayRead(resumed.id))) return;
+      if (resumed && answeredSpentRetry(res, resumed, employeeName ?? null, mayStillRead(req, context, resumed.id))) return;
       const namedWorkItemId = typeof body.workItemId === "string" && body.workItemId.trim() ? body.workItemId.trim() : undefined;
       const requestedWorkItemId = resumed?.id ?? namedWorkItemId;
       const fallbackParam = parseFallbackModeParam(body.fallbackMode);
@@ -5530,8 +5536,11 @@ export async function handleApiRequest(
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
       if (!body.channel || !body.text) return badRequest(res, "channel and text are required");
+      // A session's message is its employee's, so a reply to it in the chat can go back to them.
+      const sender = resolveScopedWriteCallerIdentity(req, context);
+      const from = sender.kind === "session" ? getSession(sender.callerId) : undefined;
       await connector.sendMessage(
-        { channel: body.channel, thread: body.thread },
+        { channel: body.channel, thread: body.thread, ...(from?.employee ? { sentBy: { employee: from.employee, session: from.id } } : {}) },
         redactText(String(body.text)),
       );
       return json(res, { status: "sent" });
