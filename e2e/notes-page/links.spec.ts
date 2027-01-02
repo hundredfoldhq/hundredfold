@@ -266,7 +266,7 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser })
   await shot(writer, 'beside')
 
   // In a table's cell.
-  await openNote(writer, await newNote(writer, 'Rota', 'Who does what.'))
+  await newNote(writer, 'Rota', 'Who does what.')
   await writer.keyboard.press('Enter')
   await writer.keyboard.type('/table')
   await writer.keyboard.press('Enter')
