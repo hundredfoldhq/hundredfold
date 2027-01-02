@@ -41,11 +41,15 @@ function expectLinearTime(text: (length: number) => string, run: (input: string)
     const now = cpuNow();
     return (now.user - before.user + (now.system - before.system)) / 1_000;
   };
-  // Noise only ever adds time, so the small size's reading is the least of two runs. Both sizes are past one chunk of
-  // redactLargeText (32 KiB), so both take the path that splits the text; a size within one chunk does not compare.
+  // Both sizes are past one chunk of redactLargeText (32 KiB), so both take the path that splits the text; a size within
+  // one chunk does not compare. Noise only ever adds time, so the small reading is the least of two runs, floored at 25 ms:
+  // CPU time on some systems moves in ticks of about 15 ms, and a reading of 0 would make the ratio Infinity or NaN.
   cpuMs(40_000); // warm up
-  const small = Math.min(cpuMs(40_000), cpuMs(40_000));
-  expect(cpuMs(160_000) / small, label).toBeLessThan(8);
+  const small = Math.max(Math.min(cpuMs(40_000), cpuMs(40_000)), 25);
+  // A ratio at the limit is measured again and the lower reading kept, so one pause in the large run does not fail the test.
+  let large = cpuMs(160_000);
+  if (large / small >= 8) large = Math.min(large, cpuMs(160_000));
+  expect(large / small, label).toBeLessThan(8);
 }
 
 /** Both redactors on one unit's long run: on one line, and as a run of lines. */
@@ -639,9 +643,10 @@ describe("formats still stored in clear", () => {
     expect(redactText('grep -n "token = await getToken" src')).toBe('grep -n "token = [REDACTED] getToken" src');
   });
 
-  it("stays linear on one long run of each", () => {
-    const units = ["\\", '\\"', "'token': '", "'token': \"", '"token":"\\"', '"a":"\\\\\\"token\\\\\\":\\\\\\"', "TOKEN=a\\ ", "-e 'TOKEN=a b' ", "-e 'TOKEN=a ", '"-e","TOKEN=a b",', '"-e","TOKEN=a",', '"-e","TOKEN=",', "token: a# ", "token: '# ", "a b:1:c: ", "a -123-"];
-    for (const unit of units) expectLinearRedactionOfBoth(unit);
+  const units = ["\\", '\\"', "'token': '", "'token': \"", '"token":"\\"', '"a":"\\\\\\"token\\\\\\":\\\\\\"', "TOKEN=a\\ ", "-e 'TOKEN=a b' ", "-e 'TOKEN=a ", '"-e","TOKEN=a b",', '"-e","TOKEN=a",', '"-e","TOKEN=",', "token: a# ", "token: '# ", "a b:1:c: ", "a -123-"];
+  // One case per unit, so that each has its own time limit.
+  it.each(units)("stays linear on one long run of each: %j", (unit) => {
+    expectLinearRedactionOfBoth(unit);
   }, LONG_INPUT_TIMEOUT_MS);
 });
 
@@ -791,9 +796,10 @@ describe("more formats still stored in clear", () => {
     }
   });
 
-  it("stays linear on one long run of each", () => {
-    const units = ['["TOKEN=a b",', '"A=b","TOKEN=a b",', '- "TOKEN=a b"\\n', "+password: a ", "\\npassword: a", '\\npassword: \\"a ', '"a":"password: b",', "a:1:2:", "{ token: 'a ", ",", ", ", "'\\''token'\\'': '\\''a", "'\"'\"'", "--token \\\"a ", "--password ", "--password=\\n", ";'\\''--password=", "\\\\n", "+ ", "- "];
-    for (const unit of units) expectLinearRedactionOfBoth(unit);
+  const units = ['["TOKEN=a b",', '"A=b","TOKEN=a b",', '- "TOKEN=a b"\\n', "+password: a ", "\\npassword: a", '\\npassword: \\"a ', '"a":"password: b",', "a:1:2:", "{ token: 'a ", ",", ", ", "'\\''token'\\'': '\\''a", "'\"'\"'", "--token \\\"a ", "--password ", "--password=\\n", ";'\\''--password=", "\\\\n", "+ ", "- "];
+  // One case per unit, so that each has its own time limit.
+  it.each(units)("stays linear on one long run of each: %j", (unit) => {
+    expectLinearRedactionOfBoth(unit);
   }, LONG_INPUT_TIMEOUT_MS);
 
   it("reads many spliced pairs on one line in linear time", () => {

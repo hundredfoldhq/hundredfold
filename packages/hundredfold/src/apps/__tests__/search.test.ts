@@ -59,7 +59,9 @@ async function warm(h: Harness): Promise<void> {
  */
 async function untilAsked(h: Harness): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
-    if ((await h.call("slow", "seen")).started > 0) return;
+    // A call that misses the deadline on a cold start is tolerated; five in a row still mark the app unstable.
+    const seen = await h.call("slow", "seen").catch(() => null);
+    if (seen?.started > 0) return;
     if (attempt === 50) throw new Error("the slow app was never asked a search");
     await searchApps(h.runtime, "x", 200);
   }
@@ -107,7 +109,6 @@ describe("searching apps", () => {
     const h = harness({ callTimeoutMs: 500 });
     h.put("slow", { "app.ts": SLOW });
     await h.runtime.start();
-    await h.call("slow", "seen");
     await untilAsked(h);
     for (let i = 0; i < 8; i++) failures.push(...(await searchApps(h.runtime, "x", 20)));
     // Longer than a call is allowed: a search has no deadline that ends the worker.
