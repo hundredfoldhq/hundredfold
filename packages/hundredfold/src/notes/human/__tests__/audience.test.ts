@@ -59,7 +59,7 @@ const slotsOf = (id: string): string[] => slots.personSlots(w.h.db, id)
 const person = (held: readonly string[], noteId: string) => access.noteAccess(w.h.db, { kind: "person", slots: held }, noteId)
 const ofChat = (employee: string, slot: string | undefined, noteId: string) =>
   access.noteAccess(w.h.db, { kind: "session", sessionId: chat(employee, slot), employee: null }, noteId)
-const told = (asker: readonly string[], noteId: string): Audience => access.audienceOf(w.h.db, asker, noteId, NAME)!
+const told = (asker: readonly string[], noteId: string): Audience => access.audienceOf(w.h.db, asker, noteId, NAME, false)!
 const names = (said: Audience): string[] => [...said.owner ? [said.owner.name] : [], ...said.operators ?? []]
 
 /** Holds the answer given to one reader to what `noteAccess` says of everybody. */
@@ -126,7 +126,7 @@ function everyKind(): void {
   for (const opts of kinds()) {
     const noteId = world.makeNote(w.h, opts)
     if (opts.deleted) {
-      expect(access.audienceOf(w.h.db, slotsOf(w.op.id), noteId, NAME), JSON.stringify(opts)).toBeUndefined()
+      expect(access.audienceOf(w.h.db, slotsOf(w.op.id), noteId, NAME, false), JSON.stringify(opts)).toBeUndefined()
       expect(ofChat("alice", undefined, noteId)).toBe("none")
       continue
     }
@@ -147,11 +147,11 @@ describe("who can open a note", () => {
       const [olive, eve] = [accounts[0]!.name, accounts[1]!.name]
       expect(told(slotsOf(w.op.id), note)).toMatchObject({ owner: { name: olive, you: true }, operators: [eve] })
       expect(told(slotsOf(w.eve.id), note)).toMatchObject({ owner: { name: eve, you: true }, operators: [olive] })
-      // A board member, and an app signed in to no account, are told each owner once and neither as themselves.
-      for (const asker of [slotsOf(w.mo.userId), [OPERATOR]]) {
-        const said = told(asker, note)
-        expect([said.owner, said.operators]).toEqual([{ name: olive }, [eve]])
-      }
+      // A board member is told each owner once and neither as themselves.
+      const member = told(slotsOf(w.mo.userId), note)
+      expect([member.owner, member.operators]).toEqual([{ name: olive }, [eve]])
+      // An app signed in to no account is itself, and the owners are named as accounts.
+      expect(told([OPERATOR], note)).toMatchObject({ owner: { name: NAME, you: true }, accounts: [olive, eve] })
     } finally {
       expect((await owners.confirm(w.h, w.op)).status).toBe(200)
     }
@@ -182,6 +182,35 @@ describe("who can open a note", () => {
     const member = told(slotsOf(w.mo.userId), note)
     expect(member.departments).toEqual({ count: 1 })
     expect(JSON.stringify(member)).not.toContain("sealed")
+  })
+
+  /** One owner account and the operator's account not confirmed; what the route tells somebody of an open note. */
+  async function beforeConfirming(run: (get: (cookie: string) => Promise<Audience>) => Promise<void>): Promise<void> {
+    users.updateUser(w.h.db, w.eve.id, { status: "disabled" })
+    owners.forgetChoice(w.h)
+    try {
+      const note = world.makeNote(w.h, { open: true })
+      await run(async (cookie) => (await w.h.request("GET", `/api/human-notes/${note}`, { cookie, headers: { "sec-fetch-site": "same-origin" } })).body.audience as Audience)
+    } finally {
+      users.updateUser(w.h.db, w.eve.id, { status: "active" })
+      expect((await owners.confirm(w.h, w.op)).status).toBe(200)
+    }
+  }
+
+  it("tells an owner account of a browser paired without an account, only where there is one", async () => {
+    await beforeConfirming(async (get) => {
+      expect((await get(w.op.cookie)).pairedBrowser).toBeUndefined()
+      await owners.pairBrowser(w.h)
+      expect(await get(w.op.cookie)).toMatchObject({ owner: { you: true }, pairedBrowser: "edit" })
+    })
+  })
+
+  it("names the owner accounts to a browser signed in to none, and says none of them is it", async () => {
+    await beforeConfirming(async (get) => {
+      const said = await get(await owners.pairBrowser(w.h))
+      expect(said).toMatchObject({ owner: { you: true }, accounts: [accounts[0]!.name] })
+      expect(said.owner?.name).not.toBe(accounts[0]!.name)
+    })
   })
 
   it("comes with the note to whoever may read it, by the route", async () => {

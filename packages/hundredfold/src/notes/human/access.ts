@@ -523,6 +523,10 @@ export interface Audience {
   people: AudiencePerson[];
   /** Other instance owners who read the operator's note before the operator's account is confirmed. */
   operators?: string[];
+  /** The owner accounts, named to a reader signed in to none until the operator's account is confirmed. */
+  accounts?: string[];
+  /** What a browser paired without an account has of the note, told to somebody signed in until that confirmation. */
+  pairedBrowser?: "edit" | "read";
   agents: "edit" | "read" | "theirs";
   departments?: { count: number; names?: string[] };
 }
@@ -586,20 +590,59 @@ function agentsOf(db: DatabaseType, asker: readonly string[], note: Note): Pick<
 }
 
 /**
+ * Until the operator's account is confirmed, and once an owner account exists, a browser signed in to no account opens what
+ * the operator may (`appSlots`) and is none of `identities`. Both kinds of reader are told of the other here.
+ */
+const beside = (db: DatabaseType): boolean => !operatorMode(db).closed
+  && identities(db).some(({ userId, slots }) => userId !== undefined && slots.includes(OPERATOR_ASSIGNEE));
+
+const peopleOpening = (openers: Openers, nameOf: NameOf): AudiencePerson[] =>
+  openers.flatMap((one) => one.access === "owner" ? [] : [{ name: nameOf(one.userId), role: one.access, ...asYou(one.you) }]);
+
+/** What a browser signed in to no account has of the note, if anything. */
+function unsignedAccess(db: DatabaseType, note: Note): "edit" | "read" | undefined {
+  const access = ofPersonNow(db, [OPERATOR_ASSIGNEE], note);
+  if (access === "none") return undefined;
+  return access === "owner" ? "edit" : access;
+}
+
+/** To a reader signed in to no account, who is never said to be an account: the owner accounts are named as accounts. */
+function toUnsigned(db: DatabaseType, note: Note, openers: Openers, nameOf: NameOf): Pick<Audience, "owner" | "accounts" | "people"> {
+  const others = openers.map((one) => ({ ...one, you: false }));
+  const reader = { name: nameOf(undefined), you: true as const };
+  if (note.owner === OPERATOR_ASSIGNEE) {
+    const accounts = others.filter((one) => one.access === "owner").map((one) => nameOf(one.userId));
+    return { owner: reader, accounts, people: peopleOpening(others, nameOf) };
+  }
+  const access = unsignedAccess(db, note);
+  return { ...owning([], note, others, nameOf), people: [...peopleOpening(others, nameOf), ...(access ? [{ ...reader, role: access }] : [])] };
+}
+
+/** That a paired browser can open it too, for an owner account or the note's own owner. */
+function alsoPaired(db: DatabaseType, asker: readonly string[], note: Note): Pick<Audience, "pairedBrowser"> {
+  const access = asker.includes(OPERATOR_ASSIGNEE) || asker.includes(note.owner!) ? unsignedAccess(db, note) : undefined;
+  return access ? { pairedBrowser: access } : {};
+}
+
+/** Whose note it is and which people can open it, as the reader is to be told. */
+function who(db: DatabaseType, asker: readonly string[], note: Note, nameOf: NameOf, pairedBrowser: boolean) {
+  const openers = openersOf(db, asker, note);
+  const told = { ...owning(asker, note, openers, nameOf), people: peopleOpening(openers, nameOf) };
+  if (!beside(db)) return told;
+  if (!asker.some((slot) => memberIdOf(slot) !== undefined)) return toUnsigned(db, note, openers, nameOf);
+  return { ...told, ...(pairedBrowser ? alsoPaired(db, asker, note) : {}) };
+}
+
+/**
  * Who can open a note and what its agents may do (FR-035). It asks the rules `noteAccess` is made of, about everybody, and
  * has none of its own. `asker` is somebody who may read the note: they are told who else may, and of no other person,
- * department or note.
+ * department or note. `pairedBrowser`: whether a browser signed in to no account can get into the app at all.
  */
-export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string): Audience | undefined {
+export function audienceOf(db: DatabaseType, asker: readonly string[], noteId: string, operatorName: string, pairedBrowser: boolean): Audience | undefined {
   const note = noteOf(db, noteId);
   if (!note || note.deleted || note.purged) return undefined;
-  const openers = openersOf(db, asker, note);
   const nameOf: NameOf = (userId) => (userId === undefined ? undefined : getUserById(db, userId)?.displayName) ?? operatorName;
-  return {
-    ...owning(asker, note, openers, nameOf),
-    people: openers.flatMap((one) => one.access === "owner" ? [] : [{ name: nameOf(one.userId), role: one.access, ...asYou(one.you) }]),
-    ...agentsOf(db, asker, note),
-  };
+  return { ...who(db, asker, note, nameOf, pairedBrowser), ...agentsOf(db, asker, note) };
 }
 
 /* ── What only a person may do ──────────────────────────────────────────────── */

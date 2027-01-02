@@ -19,11 +19,16 @@ function departments({ departments }: Audience): string[] {
 
 const companyAnd = (audience: Audience): string[] => ["the company’s agents", ...departments(audience)]
 
+const accountsOf = (audience: Audience): string[] => (audience.accounts ?? []).map((name) => `${name}’s account`)
+
+/** Whether others may have an owner's hand on it, so that nothing is said to be the reader's alone. */
+const mayBeMore = ({ operators, accounts, pairedBrowser }: Audience): boolean => Boolean(operators || accounts || pairedBrowser)
+
 const oneOf = (count: number): string => (count === 1 ? "you" : count === 2 ? "either of you" : "any of you")
 
 function ownersLine(audience: Audience, locked: boolean): string {
   const readers = audience.people.filter((one) => one.role === "read").map((one) => one.name)
-  const editors = ["you", ...some([...audience.operators ?? [], ...audience.people.filter((one) => one.role === "edit").map((one) => one.name)])]
+  const editors = ["you", ...some([...accountsOf(audience), ...audience.operators ?? [], ...audience.people.filter((one) => one.role === "edit").map((one) => one.name)])]
   const theirs = audience.agents === "theirs"
   const yours = oneOf(editors.length)
   /** The people and the agents that work for them, as one list. */
@@ -38,10 +43,11 @@ function ownersLine(audience: Audience, locked: boolean): string {
   if (locked) {
     // Whoever can only read has agents that read it too.
     const agents = theirs ? `Agents working for ${oneOf(editors.length + some(readers).length)}` : capital(all(companyAnd(audience)))
-    return [`Only ${all(editors)} can edit this`, ...alsoRead(true), `${agents} can read it`].join(". ")
+    const edit = mayBeMore(audience) ? capital(all(editors)) : `Only ${all(editors)}`
+    return [`${edit} can edit this`, ...alsoRead(true), `${agents} can read it`].join(". ")
   }
   // "Only" would not be true of a note that somebody else can read.
-  const only = readers.length ? "" : "only "
+  const only = readers.length || mayBeMore(audience) ? "" : "only "
   const who = `${only}${theirs ? withTheirs : all([...editors, ...companyAnd(audience)])}`
   return [`${capital(who)} can read and edit this`, ...alsoRead(false)].join(". ")
 }
@@ -66,7 +72,8 @@ function sharedLine(audience: Audience, mayEdit: boolean, locked: boolean): stri
 }
 
 export function readersLine(audience: Audience, note: { mayEdit: boolean; locked: boolean }): string {
-  return audience.owner?.you ? ownersLine(audience, note.locked) : sharedLine(audience, note.mayEdit, note.locked)
+  const line = audience.owner?.you ? ownersLine(audience, note.locked) : sharedLine(audience, note.mayEdit, note.locked)
+  return audience.pairedBrowser ? `${line}. A browser paired without an account can open it too` : line
 }
 
 export interface Reader { who: string; may: string }
@@ -79,7 +86,8 @@ export function everyReader(audience: Audience, locked: boolean): Reader[] {
   const agents = audience.agents
   return [
     ...(audience.owner ? [{ who: person(audience.owner), may: MAY.edit }] : []),
-    ...(audience.operators ?? []).map((name) => ({ who: name, may: MAY.edit })),
+    ...[...accountsOf(audience), ...audience.operators ?? []].map((name) => ({ who: name, may: MAY.edit })),
+    ...(audience.pairedBrowser ? [{ who: "A browser paired without an account", may: MAY[audience.pairedBrowser] }] : []),
     ...audience.people.map((one) => ({ who: person(one), may: MAY[one.role] })),
     ...(agents === "theirs"
       ? [{ who: "Agents working for one of these people", may: locked ? MAY.read : "Can do what that person can" }]
