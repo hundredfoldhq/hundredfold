@@ -3,7 +3,7 @@ import { parseSessionTags } from "../shared/gateway-events.js";
 import type { Session } from "../shared/types.js";
 import { runSessions } from "../calendar/privacy/run-sessions.js";
 import { initDb } from "../shared/db.js";
-import { markedWritersOf } from "../work-items/comment-meta.js";
+import { commentFromAppPage, markedWritersOf } from "../work-items/comment-meta.js";
 import { behindOfComment } from "./starter.js";
 import { getSession, listSessionsByIdPrefix } from "../sessions/registry.js";
 import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
@@ -50,6 +50,15 @@ export type ResolvedSessionTag = { prefix: string; session: Session; refusal?: u
 /** Whether the operator wrote the comment. The remote MCP connector is the operator's own door, though its comments carry its session. */
 export function authorIsOperator(author: TagAuthor): boolean {
   return author.authorKind === "operator" || isRemoteMcpSession(author.sessionId ? getSession(author.sessionId) : undefined);
+}
+
+/**
+ * Whether the comment is handed to a turn already running: the operator's own is. One an app's page wrote with their
+ * sign-in waits for a turn of its own, since the one running may be the operator's (`Session.attemptOperatorTurn`), and
+ * the app's words would be read there with the operator's authority.
+ */
+export function reachesRunningTurn(comment: WorkItemComment): boolean {
+  return authorIsOperator(comment) && !commentFromAppPage(initDb(), comment.id);
 }
 
 function refusal(prefix: string, status: 403 | 409, error: string): ResolvedSessionTag {
@@ -116,6 +125,6 @@ export function deliverSessionTag(session: Session, item: WorkItem, comment: Wor
     message: tagPrompt(item, comment),
     displayMessage: `🏷️ ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
     // Only the operator can tag, and the operator's mention reaches a turn already running; so does their tag.
-    reachRunningTurn: true,
+    ...(reachesRunningTurn(comment) ? { reachRunningTurn: true as const } : {}),
   });
 }

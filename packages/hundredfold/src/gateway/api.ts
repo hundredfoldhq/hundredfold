@@ -329,6 +329,7 @@ import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
+import { isFromAppPage } from "./app-page.js";
 import { marksSessionOf, namedSessionOf, withNamedSession } from "./named-session.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
@@ -3616,6 +3617,7 @@ export async function handleApiRequest(
           ...workItemCommentSession(caller),
           ...workItemCommentAccount(req, context, caller),
           parentCommentId,
+          fromAppPage: isFromAppPage(req.headers),
           origin: caller.origin,
         });
         emitTodoProjectionEvent(context, params.id, "commented");
@@ -4699,7 +4701,7 @@ export async function handleApiRequest(
         scopedCaller: resolveScopedCaller(spawnCaller) !== null,
         operatorCaller: spawnCaller.kind === "operator",
         agentStarted: spawnCaller.kind === "operator" && spawnCaller.namedSession !== undefined,
-        fromAppPage: req.headers[wireHeader("caller-kind")] === "page",
+        fromAppPage: isFromAppPage(req.headers),
         fallbackMode: body.fallbackMode,
         fallbackTarget: body.fallbackTarget,
         parentSessionId: body.parentSessionId,

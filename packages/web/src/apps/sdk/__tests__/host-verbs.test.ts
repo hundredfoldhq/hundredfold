@@ -89,10 +89,16 @@ describe('host.sessions.spawn', () => {
     expect(JSON.parse(String(init.body))).toEqual({ prompt: 'draft a reply', employee: 'a-lead' })
   })
 
-  it('says an app asked, whatever the request carries', async () => {
-    fetchMock.mockResolvedValue(respond({ id: 'sess-1' }))
+})
 
-    await host.sessions.spawn({ prompt: 'draft a reply', headers: {} } as never)
+describe('a verb that writes', () => {
+  it.each([
+    ['sessions.spawn', () => host.sessions.spawn({ prompt: 'draft a reply', headers: {} } as never)],
+    ['todos.comment', () => host.todos.comment('AAA-3', 'noted')],
+  ])('says an app asked, whatever the request carries: %s', async (_verb, ask) => {
+    fetchMock.mockResolvedValue(respond({ id: 'sess-1', comment: {} }))
+
+    await ask()
 
     expect(new Headers(onlyRequest().init.headers).get('x-hundredfold-caller-kind')).toBe('page')
   })

@@ -8,6 +8,7 @@
  * that skipped it would be a verb no policy could ever refuse.
  */
 import { authFetch } from '@/lib/auth'
+import { requestHeaderName } from '@/lib/codename'
 import { AppSdkError } from '../errors'
 import { assertVerbAllowed, type HostVerb } from '../host-permissions'
 
@@ -40,10 +41,14 @@ export async function request<T>(
   return (await response.json()) as T
 }
 
-export function write<T>(verb: HostVerb, path: string, body: unknown, headers?: Record<string, string>): Promise<T> {
+/**
+ * A write goes out with the operator's sign-in, so each one says an app's page made it: the gateway then takes none of
+ * its words for the operator's own. The SDK sets the header, so nothing an app puts in a request can take it off.
+ */
+export function write<T>(verb: HostVerb, path: string, body: unknown): Promise<T> {
   return request<T>(verb, path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: { 'Content-Type': 'application/json', [requestHeaderName('caller-kind')]: 'page' },
     body: JSON.stringify(body),
   })
 }

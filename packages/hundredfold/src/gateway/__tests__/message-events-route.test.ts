@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { wireHeader } from "../../shared/wire-names.js";
 import { as, call, context, sessionOf, startScopedHarness } from "./department-scope-harness.js";
 import { initDb } from "../../shared/db.js";
 import type { Employee, Session } from "../../shared/types.js";
@@ -48,6 +49,12 @@ describe("POST /api/sessions/:id/message", () => {
     const spawned = await as(sender.id)("POST", "/api/sessions", { prompt: "do a part of this", parentSessionId: sender.id });
     expect(spawned.status).toBe(201);
     expect(kinds()).toEqual([{ sessionId: mine.body.id ?? mine.body.sessionId, kind: "operatorToAgent" }, { sessionId: spawned.body.id ?? spawned.body.sessionId, kind: "agentToAgent" }]);
+  });
+
+  it("writes the first message of a chat an app's page starts as system to agent, as an app's server side does", async () => {
+    const started = await call("POST", "/api/sessions", { prompt: "start a chat" }, { [wireHeader("caller-kind")]: "page" });
+    expect(started.status).toBe(201);
+    expect(kinds()).toEqual([{ sessionId: started.body.id, kind: "systemToAgent" }]);
   });
 });
 

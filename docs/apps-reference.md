@@ -211,6 +211,8 @@ In gateway code, `ctx.host` acts on the instance. Every verb is a promise.
 
 The page has its own `host`, imported from `@hundredfold/app`: the same verbs, plus `state`, `onEvent` and `navigate`. Use server functions and these rather than calling the gateway's API yourself; `check` flags a direct call.
 
+The page's verbs use your sign-in, but nothing it sends counts as your own words. A chat it starts cannot close Todos for you (`asOperator`) until you write in that chat yourself, and an agent or chat named in its Todo comment reads it after the turn it is on.
+
 ## The dashboard
 
 Every enabled app with a full view or a panel gets a sidebar item on the desktop and an entry on the phone.

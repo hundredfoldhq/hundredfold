@@ -1,4 +1,3 @@
-import { requestHeaderName } from '@/lib/codename'
 import { write } from './request'
 
 export interface HostSessionSpawn {
@@ -23,8 +22,6 @@ export interface HostSessionVerbs {
 
 export const sessions: HostSessionVerbs = {
   spawn(spawnRequest) {
-    // This verb is only an app's door, and says so: the gateway then keeps the chat's name rather than sending the
-    // prompt out for a title. It is a header the SDK sets, so nothing in the request can take it off.
-    return write<HostSession>('sessions.spawn', '/api/sessions', spawnRequest, { [requestHeaderName('caller-kind')]: 'page' })
+    return write<HostSession>('sessions.spawn', '/api/sessions', spawnRequest)
   },
 }

@@ -35,7 +35,11 @@ export interface CommentMeta {
 /** What is recorded of a new comment: its meta, and the sessions whose words it holds though none of them wrote it as itself
  *  (the one the gateway's token came with, or those whose move notes a gateway comment repeats), and whose private marks go
  *  with wherever the comment is handed on. The last is read through {@link markedWritersOf} alone. */
-export type NewCommentMeta = CommentMeta & { marksOf?: string | readonly string[] };
+export type NewCommentMeta = CommentMeta & {
+  marksOf?: string | readonly string[];
+  /** An app's page wrote it with the operator's sign-in, so they typed none of it. Read through {@link commentFromAppPage} alone. */
+  fromAppPage?: boolean;
+};
 
 const ready = new WeakSet<DatabaseType>();
 
@@ -49,14 +53,14 @@ function ensureCommentMetaTable(db: DatabaseType): void {
   )`);
   // A table made before a column was recorded gains it in place; its rows read as having none.
   const columns = db.prepare('PRAGMA table_info(work_item_comment_meta)').all() as Array<{ name: string }>;
-  for (const name of ['user_id', 'edited_by', 'marks_of'] as const) {
+  for (const name of ['user_id', 'edited_by', 'marks_of', 'from_app_page'] as const) {
     if (!columns.some((column) => column.name === name)) addTextColumn(db, name);
   }
   // Remembered only outside a transaction: inside one the ALTER can still be rolled back, and the handle would then be trusted without the column.
   if (!db.inTransaction) ready.add(db);
 }
 
-function addTextColumn(db: DatabaseType, name: 'user_id' | 'edited_by' | 'marks_of'): void {
+function addTextColumn(db: DatabaseType, name: 'user_id' | 'edited_by' | 'marks_of' | 'from_app_page'): void {
   try {
     db.exec(`ALTER TABLE work_item_comment_meta ADD COLUMN ${name} TEXT`);
   } catch (err) {
@@ -81,10 +85,10 @@ export function recordCommentEditor(db: DatabaseType, commentId: string, editedB
 export function recordCommentMeta(db: DatabaseType, commentId: string, meta: NewCommentMeta): void {
   // Session ids hold no spaces, so several are kept in the one column.
   const marksOf = [meta.marksOf ?? []].flat().join(' ') || null;
-  if (![meta.sessionId, meta.repliedToId, meta.userId, marksOf].some(Boolean)) return;
+  if (![meta.sessionId, meta.repliedToId, meta.userId, marksOf, meta.fromAppPage].some(Boolean)) return;
   ensureCommentMetaTable(db);
-  db.prepare('INSERT OR IGNORE INTO work_item_comment_meta (comment_id, session_id, replied_to_id, user_id, marks_of) VALUES (?, ?, ?, ?, ?)')
-    .run(commentId, meta.sessionId ?? null, meta.repliedToId ?? null, meta.userId ?? null, marksOf);
+  db.prepare('INSERT OR IGNORE INTO work_item_comment_meta (comment_id, session_id, replied_to_id, user_id, marks_of, from_app_page) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(commentId, meta.sessionId ?? null, meta.repliedToId ?? null, meta.userId ?? null, marksOf, meta.fromAppPage ? '1' : null);
 }
 
 /** The sessions whose private marks go with what a comment wakes or is quoted to (FR-078): the one that wrote it, and
@@ -93,6 +97,12 @@ export function markedWritersOf(db: DatabaseType, comment: { id: string; session
   ensureCommentMetaTable(db);
   const named = db.prepare('SELECT marks_of FROM work_item_comment_meta WHERE comment_id = ?').pluck().get(comment.id) as string | null | undefined;
   return [...new Set([...(comment.sessionId ? [comment.sessionId] : []), ...(named ? named.split(' ') : [])])];
+}
+
+/** Whether an app's page wrote the comment with the operator's sign-in. */
+export function commentFromAppPage(db: DatabaseType, commentId: string): boolean {
+  ensureCommentMetaTable(db);
+  return db.prepare('SELECT from_app_page FROM work_item_comment_meta WHERE comment_id = ?').pluck().get(commentId) === '1';
 }
 
 /** The account a comment was written under, or undefined when none was recorded (the bearer token, a session, a comment from before accounts were recorded). */
