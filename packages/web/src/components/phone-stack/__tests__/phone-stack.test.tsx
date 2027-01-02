@@ -475,6 +475,26 @@ describe('who slides, and who owns the edge', () => {
     expect(layers().map((element) => element.dataset.screen)).toEqual(['chats', 'a'])
   })
 
+  it('keeps a composer that adopts its chat while that chat is still sliding out over it', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    const go = (to: string | number, options?: object) => act(async () => { await router.navigate(to as string, options) })
+    const views = () => layers().map((element) => element.dataset.screen)
+    await go('/', { state: { screen: 'new:1' } })
+    await settled()
+    const composer = layers().at(-1)!
+    await go('/?session=x')
+    await settled()
+    await go(-1)
+    await waitFor(() => expect(idx()).toBe(1))
+    expect(views()).toEqual(['chats', 'new:1', 'x'])
+
+    await go('/?session=x', { replace: true, state: { adopt: true } })
+    expect(views()).toEqual(['chats', 'x'])
+    expect(layers().at(-1)).toBe(composer)
+    expect(composer.hasAttribute('inert')).toBe(false)
+  })
+
   it('arms no gesture and slides no Back of the browser\'s own on an iPhone', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', maxTouchPoints: 5 })
     await twoDeep()

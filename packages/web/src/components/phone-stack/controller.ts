@@ -199,6 +199,8 @@ export class StageController implements PhoneBackDriver {
   private stayed(previous: Stack, stack: Stack, type: StackEvent['type']): void {
     // Only a POP is the landing of a back that was asked for: a screen settling its address meanwhile is not.
     if (previous.at(-1)?.id !== stack.at(-1)?.id || (this.phase === 'asked' && type === 'POP')) this.finish()
+    // A composer can adopt the very chat that is still sliding out over it: that copy goes at once.
+    if (this.snapshot.leaving && this.snapshot.leaving.view === stack.at(-1)?.view) this.finish()
     this.set({ stack, navigationType: type })
   }
 
