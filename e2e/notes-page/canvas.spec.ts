@@ -108,6 +108,7 @@ async function entries(page: Page, theme: string) {
   await shot(page, `more-canvas-${theme}`)
   await line.click()
   await expect(page.getByRole('dialog', { name: 'Who can read and edit this note' })).toContainText('What can go wrong')
+  await shot(page, `readers-canvas-${theme}`)
   await page.keyboard.press('Escape')
   await more.click()
   await page.getByRole('menuitem', { name: 'Show as page' }).click()
