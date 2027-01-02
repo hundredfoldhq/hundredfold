@@ -121,7 +121,13 @@ class MainActivity : TauriActivity() {
         inBackGesture = false
         handler.post(takeBackFirst)
         val menu = selectionMenu
-        if (menu == null) relay.committed() else menu.finish()
+        if (menu == null) {
+          relay.committed()
+        } else {
+          // A toolbar that opened during the gesture: what the page had begun to slide goes back.
+          relay.cancelled()
+          menu.finish()
+        }
       }
     }
   }
