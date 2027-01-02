@@ -272,7 +272,7 @@ function chatOf(db: DatabaseType, sessionId: string): Chat | undefined {
 }
 
 /** Undefined while nobody but this person is behind these people, or nobody at all. */
-function writersBlock(db: DatabaseType, people: readonly string[], person: string): ClosedBy | undefined {
+export function writersBlock(db: DatabaseType, people: readonly string[], person: string): ClosedBy | undefined {
   const others = people.filter((one) => !onlyPersonBehind(db, [one], person));
   if (others.length === 0) return undefined;
   return others.every((one) => one === BEHIND_UNRECORDED || one === BEHIND_UNKNOWN) ? "not_recorded" : "somebody_else";
