@@ -85,7 +85,7 @@ test('an owner is made a member and then removed while somebody else types in th
   // shared with, and they type on.
   const settings = await first.context().newPage()
   settings.on('pageerror', (error) => errors.push(error.message))
-  await settings.goto('/settings?section=people', { waitUntil: 'networkidle' })
+  await settings.goto('/settings/people', { waitUntil: 'networkidle' })
   const row = settings.getByTestId(`person-${person}`)
   await row.getByRole('button', { name: 'Remove Rowan Hale' }).click()
   await expect(row.getByRole('alert')).toContainText('Removing them also deletes 1 note for good. 1 note they shared stays with the people who have it.')

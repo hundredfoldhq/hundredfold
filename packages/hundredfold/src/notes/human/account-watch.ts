@@ -68,8 +68,9 @@ export function watchNotesOfAccounts({ home, emit, notes }: NotesWatching): () =
       for (const [id, was] of before) {
         const now = after.get(id)
         if (!now) {
-          clearPurged({ db, home, notes: notes() }, id)
+          // Its pages are judged first, each closed for what is true of whoever is at it, before the note is let go.
           tellNoteChanged(emit, id, "purged", was.readers)
+          clearPurged({ db, home, notes: notes() }, id)
         } else if (now.told.join("\n") !== was.told.join("\n")) {
           tellNoteChanged(emit, id, "updated", was.readers.filter((reader) => !now.readers.includes(reader)))
         }

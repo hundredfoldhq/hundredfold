@@ -258,7 +258,7 @@ function RemoveConfirm({ person, onStart, onError, onCancel }: {
 }) {
   const refresh = useRefreshPeople()
   const counted = useQuery({
-    queryKey: ["people", person.id, "removal"], queryFn: () => accountsApi.personRemoval(person.id),
+    queryKey: ["people-removal", person.id], queryFn: () => accountsApi.personRemoval(person.id),
     // Asked each time this opens, and not again under the reader's eyes.
     gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
   })

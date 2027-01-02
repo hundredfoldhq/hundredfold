@@ -93,7 +93,7 @@ const NOTHING: Array<[string, RouteEntry]> = [
   ...list("nothing", "accounts and sign-in", `
     /api/auth/state /api/auth/bootstrap /api/auth/devices /api/auth/devices/ /api/auth/pair /api/auth/pairing-challenges
     /api/auth/pairing-codes /api/auth/login /api/auth/invites/accept /api/auth/invites/inspect /api/auth/resets/complete
-    /api/auth/resets/inspect /api/account/setup /api/account/time-zone /api/people /api/people/: /api/people/:/employee-allowance
+    /api/auth/resets/inspect /api/account/setup /api/account/time-zone /api/people /api/people/: /api/people/:/removal /api/people/:/employee-allowance
     /api/people/:/employee-chats /api/people/:/employee-chats/:/stop /api/people/:/employee-chats/stop /api/people/:/reset-link
     /api/people/invites /api/people/invites/: /api/boards/:/invites /api/boards/:/invites/: /api/boards/:/members
     /api/boards/:/members/:`),
