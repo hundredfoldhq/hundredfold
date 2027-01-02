@@ -26,7 +26,8 @@ import { css, html, type CSSResult, type LitElement } from 'lit'
 import { z } from 'zod'
 import { CANVAS_INKS } from './canvas-inks'
 
-const FORMATS = ['latex', 'reference', 'footnote', 'mention']
+// Its links to other documents are drawn as ours to notes (`note-links.ts`).
+const FORMATS = ['latex', 'footnote', 'mention']
 
 const standIns = FORMATS.map((name) =>
   InlineSpecExtension({

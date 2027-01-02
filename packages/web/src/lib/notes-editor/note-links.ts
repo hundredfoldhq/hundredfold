@@ -1,0 +1,218 @@
+/**
+ * Links to other notes, in the editor. A link with no words of its own is drawn as one thing, with its note's icon and
+ * title; `[[` and the `/` menu put one in. The editor knows no note: the screen says what each link is and what may be
+ * linked to (`lib/note-link.ts`).
+ */
+import { ViewExtensionProvider, type ViewExtensionContext } from '@blocksuite/affine/ext-loader'
+import { createIdentifier } from '@blocksuite/affine/global/di'
+import { LinkInlineSpecExtension } from '@blocksuite/affine/inlines/link'
+import { isFuzzyMatch } from '@blocksuite/affine/shared/utils'
+import { LifeCycleWatcher, ShadowlessElement, StdIdentifier, TextSelection, type BlockStdScope } from '@blocksuite/affine/std'
+import { INLINE_ROOT_ATTR, InlineSpecExtension, ZERO_WIDTH_FOR_EMBED_NODE, type InlineEditor, type InlineRootElement } from '@blocksuite/affine/std/inline'
+import type { ExtensionType } from '@blocksuite/affine/store'
+import type { LinkedMenuGroup } from '@blocksuite/affine/widgets/linked-doc'
+import type { LinkedDocViewExtensionOptions } from '@blocksuite/affine/widgets/linked-doc/view'
+import { SlashMenuConfigExtension, type SlashMenuActionItem } from '@blocksuite/affine/widgets/slash-menu'
+import { html, svg } from 'lit'
+import { z } from 'zod'
+import { isBareLink, LINK_CLASSES, noteLinkAddress, noteLinkAt, wantsBeside, type IconPaths, type LinkLook, type NoteChoice, type NoteLinks } from '@/lib/note-link'
+
+export const NoteLinksIdentifier = createIdentifier<NoteLinks>('NoteLinks')
+
+const drawn = ({ layer, line }: IconPaths, className: string) =>
+  html`<svg class=${className} viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">${layer ? svg`<path d=${layer} opacity="0.2"></path>` : ''}<path d=${line}></path></svg>`
+
+/** Where no screen says what a link is. */
+const UNKNOWN: LinkLook = { words: 'Note', label: 'Link to a note', muted: true, icon: { line: '' } }
+
+class NoteLinkChip extends ShadowlessElement {
+  static override properties = { address: { attribute: false }, selected: { type: Boolean }, std: { attribute: false } }
+
+  declare address: string
+  declare selected: boolean
+  declare std: BlockStdScope
+
+  private stop: (() => void) | undefined
+
+  private get links(): NoteLinks | null {
+    return this.std.getOptional(NoteLinksIdentifier)
+  }
+
+  override connectedCallback() {
+    super.connectedCallback()
+    this.stop = this.links?.subscribe(() => this.requestUpdate())
+  }
+
+  override disconnectedCallback() {
+    this.stop?.()
+    super.disconnectedCallback()
+  }
+
+  private readonly press = (event: MouseEvent) => {
+    const target = noteLinkAt(this.address)
+    if (!target || event.button > 1) return
+    event.preventDefault()
+    this.links?.open(target, wantsBeside(event))
+  }
+
+  override render() {
+    const { id } = noteLinkAt(this.address) ?? { id: '' }
+    const look = this.links?.look(id) ?? UNKNOWN
+    // The zero-width piece at the end is what lets the caret count this as the one character it is.
+    return html`<span class="${LINK_CLASSES.link} ${look.muted ? LINK_CLASSES.muted : ''}" role="link" aria-label=${look.label} data-note-link=${id} data-selected=${this.selected} @click=${this.press} @auxclick=${this.press}>${drawn(look.icon, LINK_CLASSES.icon)}<span class=${LINK_CLASSES.words}>${look.words}</span><v-text .str=${ZERO_WIDTH_FOR_EMBED_NODE}></v-text></span>`
+  }
+}
+
+const isBare = (delta: { insert: string; attributes?: { link?: string | null } }) => isBareLink(delta.insert, delta.attributes?.link)
+
+/** Under the name the editor's text formatting has for links to its own documents, which a note does not have. */
+const chip = InlineSpecExtension('reference', (provider) => ({
+  name: 'reference',
+  // Accepts what is there, so that other formatting on the same character is kept.
+  schema: z.unknown(),
+  match: isBare,
+  renderer: ({ delta, selected }) =>
+    html`<note-link-chip .std=${provider.get(StdIdentifier)} .address=${delta.attributes!.link!} .selected=${!!selected}></note-link-chip>`,
+  embed: true,
+}))
+
+/** The editor's own links are those with words. */
+const linksWithWords: ExtensionType = {
+  setup: (di) =>
+    di.override(LinkInlineSpecExtension.identifier, (provider) => ({
+      name: 'link',
+      schema: z.string().optional().nullable().catch(undefined),
+      match: (delta: { insert: string; attributes?: { link?: string | null } }) => !!delta.attributes?.link && !isBare(delta),
+      renderer: ({ delta }: { delta: { insert: string } }) => html`<affine-link .std=${provider.get(StdIdentifier)} .delta=${delta}></affine-link>`,
+    })),
+}
+
+/** Puts a link to a note where the caret is, or in place of what is selected, and the caret after it. */
+export async function putNoteLink(editor: InlineEditor, address: string): Promise<void> {
+  const range = editor.getInlineRange()
+  if (!range) return
+  editor.insertText(range, ' ', { link: address })
+  await editor.waitForUpdate()
+  editor.setInlineRange({ index: range.index + 1, length: 0 })
+}
+
+/** The notes to offer in a note's editor: all but the note itself. */
+function offered(std: BlockStdScope): NoteChoice[] {
+  const here = std.host.closest('[data-note-tab]')?.getAttribute('data-note-tab')
+  return (std.getOptional(NoteLinksIdentifier)?.choices() ?? []).filter(({ id }) => id !== here)
+}
+
+const GROUP = 'Link to note'
+const SHOWN_AT_FIRST = 8
+
+/** What `[[` offers, narrowed by what is typed after it. */
+export function notesToLink(query: string, abort: () => void, std: BlockStdScope, editor: InlineEditor): LinkedMenuGroup[] {
+  const notes = offered(std).filter(({ title }) => isFuzzyMatch(title, query))
+  if (!notes.length) return []
+  return [{
+    name: GROUP,
+    maxDisplay: SHOWN_AT_FIRST,
+    overflowText: `${notes.length - SHOWN_AT_FIRST} more notes`,
+    items: notes.map(({ id, title, icon }) => ({
+      key: id,
+      name: title,
+      icon: drawn(icon, 'size-5'),
+      action: () => {
+        // Takes away the brackets and what was typed after them.
+        abort()
+        void putNoteLink(editor, noteLinkAddress({ id }))
+      },
+    })),
+  }]
+}
+
+/** `[[`, and the same typed with a keyboard set for Chinese or Japanese, offers notes and nothing else. */
+export const linkPicker: LinkedDocViewExtensionOptions = {
+  triggerKeys: ['[[', '【【'],
+  getMenus: (query, abort, host, editor) => notesToLink(query, abort, host.std, editor),
+}
+
+const inlineEditorOf = (std: BlockStdScope, block: string): InlineEditor | undefined =>
+  std.view.getBlock(block)?.querySelector<InlineRootElement>(`[${INLINE_ROOT_ATTR}]`)?.inlineEditor
+
+/** The menu finds an entry on the screen by a selector with its name in double quotes. */
+const plain = (name: string) => name.replace(/"/g, "'").replace(/\\/g, '/')
+
+/** The same notes in the `/` menu, after everything else there. Two with one title are told apart by their number. */
+function slashItems(std: BlockStdScope): SlashMenuActionItem[] {
+  const seen = new Map<string, number>()
+  return offered(std).map(({ id, title, icon }, at) => {
+    const times = (seen.get(title) ?? 0) + 1
+    seen.set(title, times)
+    return {
+      name: plain(times > 1 ? `${title} (${times})` : title),
+      description: 'Link to this note.',
+      icon: drawn(icon, 'block size-[18px]'),
+      group: `6_${GROUP}@${at}`,
+      searchAlias: ['link', 'note'],
+      action: ({ std, model }) => {
+        const editor = inlineEditorOf(std, model.id)
+        if (editor) void putNoteLink(editor, noteLinkAddress({ id }))
+      },
+    }
+  })
+}
+
+const slashMenu = SlashMenuConfigExtension('note-links', { items: ({ std }) => slashItems(std) })
+
+/** The text the caret or the selection is in: a line's, or a table cell's. */
+function textAtSelection(std: BlockStdScope): InlineEditor | undefined {
+  const anchor = window.getSelection()?.anchorNode
+  const element = anchor instanceof Element ? anchor : anchor?.parentElement
+  const at = element?.closest<InlineRootElement>(`[${INLINE_ROOT_ATTR}]`)?.inlineEditor
+  if (at) return at
+  const text = std.selection.find(TextSelection)
+  return text ? inlineEditorOf(std, text.from.blockId) : undefined
+}
+
+/** The address of the link the selection is on, where it is on one drawn as a single thing. */
+function chosenLink(std: BlockStdScope): string | undefined {
+  const editor = textAtSelection(std)
+  const range = editor?.getInlineRange()
+  if (!editor || range?.length !== 1) return
+  const chosen = editor.getDeltasByInlineRange(range).find(([, at]) => at.index <= range.index && range.index < at.index + at.length)?.[0]
+  return chosen && isBare(chosen as Parameters<typeof isBare>[0]) ? (chosen.attributes as { link: string }).link : undefined
+}
+
+/** A link chosen with the arrows is opened by Cmd or Ctrl and Enter. */
+class NoteLinkKeys extends LifeCycleWatcher {
+  static override readonly key = 'note-link-keys'
+
+  private stop: (() => void) | undefined
+
+  override mounted(): void {
+    this.stop = this.std.event.bindHotkey({
+      'Mod-Enter': (context) => {
+        const target = noteLinkAt(chosenLink(this.std))
+        const links = this.std.getOptional(NoteLinksIdentifier)
+        if (!target || !links) return false
+        context.get('defaultState').event.preventDefault()
+        links.open(target, false)
+        return true
+      },
+    }, { flavour: 'affine:note' })
+  }
+
+  override unmounted(): void {
+    this.stop?.()
+  }
+}
+
+export class NoteLinkViewExtension extends ViewExtensionProvider {
+  override name = 'note-links'
+
+  override effect() {
+    super.effect()
+    if (!customElements.get('note-link-chip')) customElements.define('note-link-chip', NoteLinkChip)
+  }
+
+  override setup(context: ViewExtensionContext) {
+    super.setup(context)
+    context.register([chip, linksWithWords, slashMenu, NoteLinkKeys])
+  }
+}

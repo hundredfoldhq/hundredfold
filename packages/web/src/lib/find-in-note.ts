@@ -6,21 +6,29 @@ import * as Y from "yjs"
 /** A result pressed long ago no longer moves the page. */
 const KEPT_MS = 60_000
 
-let asked: { note: string; words: string; at: number } | undefined
+/** The words of a search, or the block a link is to. */
+export type Sought = { words: string } | { block: string }
+
+let asked: { note: string; sought: Sought; at: number } | undefined
 const listeners = new Set<() => void>()
 
-/** Asks the page of a person's note to show the first of these words, now or when it has drawn the note. */
-export function findInNote(note: string, words: string): void {
-  asked = words.trim() ? { note, words, at: Date.now() } : undefined
+function ask(note: string, sought: Sought | undefined): void {
+  asked = sought && { note, sought, at: Date.now() }
   for (const listener of listeners) listener()
 }
 
-/** The words asked of this note's page, given once. */
-export function takeAsked(note: string): string | undefined {
+/** Asks the page of a person's note to show the first of these words, now or when it has drawn the note. */
+export const findInNote = (note: string, words: string): void => ask(note, words.trim() ? { words } : undefined)
+
+/** The same for one block of the note, which a link is to. */
+export const findBlockInNote = (note: string, block: string): void => ask(note, { block })
+
+/** What is asked of this note's page, given once. */
+export function takeAsked(note: string): Sought | undefined {
   if (asked?.note !== note) return undefined
-  const { words, at } = asked
+  const { sought, at } = asked
   asked = undefined
-  return Date.now() - at < KEPT_MS ? words : undefined
+  return Date.now() - at < KEPT_MS ? sought : undefined
 }
 
 export function onAsked(listener: () => void): () => void {
@@ -143,6 +151,12 @@ function inReadingOrder(blocks: Y.Map<Y.Map<unknown>>): Placed[] {
 function foundIn({ id, block }: Placed, matches: Matches): string[] {
   if (block.get("sys:flavour") === "affine:surface") return elementsWith(block, matches)
   return wordsOf(block).some(matches) ? [id] : []
+}
+
+/** Where one block is, if the note still has it. */
+export function placeOfBlock(doc: Y.Doc, block: string): Places {
+  const placed = inReadingOrder(doc.getMap<Y.Map<unknown>>("blocks")).find(({ id }) => id === block)
+  return { page: placed && !placed.canvas ? [block] : [], canvas: placed?.canvas ? [block] : [] }
 }
 
 /** The blocks and the things on the canvas that any of the words is in. */
