@@ -174,7 +174,7 @@ describe("the list", () => {
   it("asks again each time a screen opens, however lately it was read", async () => {
     items = [job("open", { stops: false })]
     const first = draw(<TakeOnPage open={null} />)
-    await screen.findByText("Every job and hook can use your notes.")
+    await screen.findByText("No job or hook needs your permission.")
     first.unmount()
     items = [job("a")]
     draw(<><KeptOutRow /><TakeOnPage open={null} /></>, first.client)
@@ -191,7 +191,7 @@ describe("the list", () => {
   it("says so when nothing is kept out, and the menu is not there", async () => {
     items = [job("open", { stops: false })]
     draw(<><KeptOutMenu /><TakeOnPage open={null} /></>)
-    await screen.findByText("Every job and hook can use your notes.")
+    await screen.findByText("No job or hook needs your permission.")
     expect(screen.queryByRole("button", { name: "Notes menu" })).toBeNull()
   })
 
