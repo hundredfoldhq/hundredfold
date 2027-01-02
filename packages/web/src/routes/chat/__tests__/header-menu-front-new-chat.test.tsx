@@ -197,7 +197,7 @@ describe.each([['tablet', 720], ['phone', 390]])('the header over a page in fron
 
     await openMoreMenu()
 
-    expect(menuItems()).toContain('Open beside')
+    expect(menuItems()).not.toContain('Open beside')
     expect(screen.queryByRole('menuitemradio', { name: 'CLI' })).toBeNull()
     expect(screen.queryByRole('menuitemradio', { name: 'Chat' })).toBeNull()
     expect(readViewMode('a')).toBe('chat')

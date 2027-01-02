@@ -28,3 +28,9 @@ export function useGridPickerPane() {
   ), [close, paneKey])
   return { paneKey, open, close, bind }
 }
+
+/** What Open beside does, or undefined where it would show nothing: a phone draws one pane, so a page or a document in
+ *  front takes the picker's place, and an open picker is already what is there. */
+export function openBesideAction(picker: { paneKey: string | null; open: () => void }, mobile: boolean, frontIsDoc: boolean): (() => void) | undefined {
+  return mobile && (frontIsDoc || picker.paneKey) ? undefined : picker.open
+}
