@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { intoNotes, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, sidebar, newOwnNote } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 import { serveApps } from './app-notes'
 
@@ -85,7 +85,7 @@ async function saved(page: Page) {
 
 async function newNote(page: Page, title: string, first: string): Promise<string> {
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type(title)
@@ -385,6 +385,20 @@ test('on the canvas the history stands beside it, goes to a card, and a version 
   await expect(written).toBeInViewport()
   await expect.poll(() => written.evaluate((element) => getComputedStyle(element, '::before').content)).toBe('""')
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-canvas-wide.png` })
+
+  // With the row still open, the page and then the canvas again: it comes back with the card in the middle.
+  const centred = () => expect.poll(async () => {
+    const [card, area] = [await written.boundingBox(), await canvas.boundingBox()]
+    return card && area ? Math.abs(card.x + card.width / 2 - area.x - area.width / 2) : Number.POSITIVE_INFINITY
+  }).toBeLessThan(60)
+  await centred()
+  await tabOf(page).locator('[data-note-more]').click()
+  await page.getByRole('menuitem', { name: 'Show as page' }).click()
+  await expect(words(page)).toContainText('Beds along the south wall.')
+  await expect(canvas).toHaveCount(0)
+  await tabOf(page).locator('[data-note-more]').click()
+  await page.getByRole('menuitem', { name: 'Show as canvas' }).click()
+  await centred()
 
   await versions(page).first().click()
   await expect(version(page)).toContainText('Beds along the south wall.')

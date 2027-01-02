@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import type { NoteChange } from "../api"
-import { anything, byAgent, did, inOrder, keepSeen, lastSeen, markStyles, runStarts, SEEN_MOST, seenUpTo, stopKey, stopWords, touched, unseen } from "../marks"
+import { anything, byAgent, did, hadDone, inOrder, keepSeen, lastSeen, markStyles, runStarts, SEEN_MOST, seenUpTo, stopKey, stopWords, touched, unseen } from "../marks"
 
 const NOW = Date.parse("2030-03-02T12:00:00.000Z")
 
 const change = (id: string, more: Partial<NoteChange> = {}): NoteChange => ({
   id, by: "release-agent", agent: true, startedAt: "2030-03-02T11:00:00.000Z", endedAt: "2030-03-02T11:00:00.000Z",
-  kind: "edit", blocks: [], undoneBy: null, undoable: true, version: null, ...more,
+  kind: "edit", blocks: [], things: [], undoneBy: null, undoable: true, version: null, ...more,
 })
 
 const ids = (changes: NoteChange[]) => changes.map((one) => one.id)
@@ -90,7 +90,7 @@ describe("what was changed", () => {
     expect(did(of([change("a", { blocks: ["one"] })]))).toBe("changed 1 line")
   })
 
-  it("says the canvas, and no line, of what was made or moved there", () => {
+  it("says the canvas, and no line, of what was made or moved there, of a change that says nothing of it", () => {
     const doc = note()
     const blocks = doc.getMap<Y.Map<unknown>>("blocks")
     const add = (id: string, flavour: string, parent: string, props: Record<string, unknown> = {}) => {
@@ -102,7 +102,7 @@ describe("what was changed", () => {
     add("loose", "affine:note", "page", { "prop:displayMode": "edgeless" })
     add("empty", "affine:paragraph", "loose", { "prop:text": new Y.Text() })
     const said = (...named: string[]) => {
-      const found = touched(doc, [change("a", { blocks: named })], [], inOrder(doc))
+      const found = touched(doc, [change("a", { blocks: named, things: undefined })], [], inOrder(doc))
       return [did(found), found.lines]
     }
     const canvas = ["changed the canvas", []]
@@ -115,6 +115,32 @@ describe("what was changed", () => {
     // A line written on a card is a line, and marked on it.
     ;(blocks.get("empty")!.get("prop:text") as Y.Text).insert(0, "on the card")
     expect(said("loose", "empty")).toEqual(["changed 1 line", ["empty"]])
+  })
+
+  it("counts no line for what a change says is none, gone or there", () => {
+    const told = (blocks: string[], things: string[]) => did(of([change("a", { blocks, things })]))
+    expect(told(["a-frame"], ["a-frame"])).toBe("changed the canvas")
+    expect(told(["a-card", "its-line"], ["a-card", "its-line"])).toBe("changed the canvas")
+    expect(told(["a-frame", "one"], ["a-frame"])).toBe("changed 1 line")
+    expect(told(["a-frame", "a-line"], ["a-frame"])).toBe("removed 1 line")
+    // An empty line of a card that stays is a line, though the card is on the canvas alone.
+    const doc = note()
+    doc.getMap<Y.Map<unknown>>("blocks").get("card")!.set("prop:displayMode", "edgeless")
+    expect(touched(doc, [change("a", { blocks: ["card", "one"], things: ["card"] })], [], inOrder(doc)).lines).toEqual(["one"])
+  })
+
+  it("says no number of lines where a block is gone that an older change cannot be told of", () => {
+    const old = change("a", { blocks: ["one", "x"], things: undefined })
+    const doc = note()
+    const found = touched(doc, [old], [old], inOrder(doc))
+    expect(did(found)).toBe("changed the note")
+    expect(did(found, true)).toBe("changed the note")
+    expect(hadDone(doc, [old], inOrder(doc), false)).toBe("changed the note")
+    expect(anything(found)).toBe(true)
+    // Its lines that are there are still marked.
+    expect(found.lines).toEqual(["one"])
+    // A later change that names the block says what it is.
+    expect(did(of([old, change("b", { blocks: ["x"], things: ["x"] })]))).toBe("changed 1 line")
   })
 
   it("does not lay a person's own removal on somebody else, asked of their change", () => {

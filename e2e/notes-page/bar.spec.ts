@@ -145,6 +145,43 @@ test('on a phone the list and the menu fit, and close with Escape or a tap outsi
   await context.close()
 })
 
+/** Nothing remembered of what was open, as on a phone that follows a link to the note. */
+function forgetTabs() {
+  const theme = localStorage.getItem('hundredfold-theme')!
+  localStorage.clear()
+  localStorage.setItem('hundredfold-onboarded', 'true')
+  localStorage.setItem('hundredfold-theme', theme)
+}
+
+/** What is on top at the middle of each part of the bar, the shell's fade over a pane included, though it takes no press. */
+const covering = (page: Page) => page.evaluate(() => {
+  const fade = document.querySelector<HTMLElement>('[data-chat-top-scrim]')!
+  fade.style.pointerEvents = 'auto'
+  const bar = document.querySelector('[data-note-tab] nav[aria-label="Where this note is"]')!.parentElement!
+  const over = [...bar.querySelectorAll('nav, [data-note-saving], button')].flatMap((part) => {
+    const { x, y, width, height } = part.getBoundingClientRect()
+    if (!width || !height) return []
+    const top = document.elementFromPoint(x + width / 2, y + height / 2)
+    return top && bar.contains(top) ? [] : [part.getAttribute('aria-label') ?? part.textContent]
+  })
+  fade.style.pointerEvents = ''
+  return over
+})
+
+test('on a phone the bar is above the fade the shell lays over a pane, on the page and on the canvas', async ({ browser }) => {
+  // With no other tab open there is no strip of tabs to push the bar down, clear of the fade.
+  const { context, page, note } = await shown(browser, { viewport: PHONE, init: forgetTabs })
+  await expect(page.locator('[data-mobile-session-tabs-row]')).toHaveCount(0)
+  await shot(page, 'phone-bar-page')
+  expect(await covering(page)).toEqual([])
+  await note.getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(note.getByRole('button', { name: 'Show as page' })).toBeVisible()
+  await expect(note.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
+  await shot(page, 'phone-bar-canvas')
+  expect(await covering(page)).toEqual([])
+  await context.close()
+})
+
 test('a deleted note offers Restore', async ({ browser }) => {
   const { context, page, note, gateway, changed } = await shown(browser)
   await note.getByRole('button', { name: 'More' }).click()

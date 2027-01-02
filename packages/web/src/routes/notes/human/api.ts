@@ -12,6 +12,12 @@ export interface Audience {
   owner: AudienceName | null
   people: Array<AudienceName & { role: "edit" | "read" }>
   operators?: string[]
+  /** The owner accounts, named to a reader signed in to none until the operator's account is confirmed. */
+  accounts?: string[]
+  /** What a browser signed in to no account has of the note, where one gets in: told until that confirmation. */
+  noAccount?: "edit" | "read"
+  /** With `noAccount`: sign-in is off, so such a browser is anyone's at the computer the gateway runs on. */
+  signInOff?: true
   /** `theirs`: only agents working for one of the people who can open it, each with that person's right. */
   agents: "edit" | "read" | "theirs"
   departments?: { count: number; names?: string[] }
@@ -68,6 +74,8 @@ export interface NoteChange {
   kind: "edit" | "undo" | "restore" | "made"
   /** The ids of the blocks it altered, whether or not they are still there. */
   blocks: string[]
+  /** Those of `blocks` that are no line of the note's. Absent for a change recorded before that was told. */
+  things?: string[]
   undoneBy: string | null
   undoable: boolean
   version: string | null

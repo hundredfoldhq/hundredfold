@@ -6,6 +6,7 @@ import * as Y from "yjs"
 import { setAppDirectory } from "@/apps/directory"
 import type { AppRow } from "@/apps/types"
 import { ApiError } from "@/lib/api"
+import type { NoteEditor } from "@/lib/notes-editor"
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import type { NoteChange } from "../api"
 import { NoteHistory, type HistoryShown } from "../history"
@@ -28,7 +29,7 @@ vi.mock("../marks", async (original) => {
 
 const AT = new Date().toISOString()
 const change = (id: string, more: Partial<NoteChange> = {}): NoteChange => ({
-  id, by: "Ada Fox", agent: false, startedAt: AT, endedAt: AT, kind: "edit", blocks: [], undoneBy: null,
+  id, by: "Ada Fox", agent: false, startedAt: AT, endedAt: AT, kind: "edit", blocks: [], things: [], undoneBy: null,
   undoable: true, version: null, ...more,
 })
 
@@ -36,14 +37,14 @@ const view = vi.fn()
 const close = vi.fn()
 const mark = vi.fn()
 
-function open(canEdit: boolean, viewing: HistoryShown["viewing"] = null) {
+function open(canEdit: boolean, viewing: HistoryShown["viewing"] = null, marked: HistoryShown["marked"] = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const shown: HistoryShown = { open: true, viewing, marked: null, mark, show: () => {}, view, close }
+  const shown: HistoryShown = { open: true, viewing, marked, mark, show: () => {}, view, close }
   const doc = new Y.Doc()
-  const page = (synced: boolean) => (
+  const page = (synced: boolean, canvas = false, editor: NoteEditor | null = null) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <NoteHistory id="n" doc={doc} synced={synced} canEdit={canEdit} shown={shown} onClosed={() => {}} />
+        <NoteHistory id="n" doc={doc} synced={synced} canEdit={canEdit} shown={shown} canvas={canvas} editor={editor} onClosed={() => {}} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -52,6 +53,8 @@ function open(canEdit: boolean, viewing: HistoryShown["viewing"] = null) {
     doc,
     /** The note has not arrived in the document, or now has. */
     arrived: (synced: boolean) => drawn.rerender(page(synced)),
+    /** The note is shown as its canvas or its page, with the editor that has drawn it, if one has. */
+    as: (canvas: boolean, editor: NoteEditor | null) => drawn.rerender(page(true, canvas, editor)),
     /** Something changed elsewhere, and everything of the notes is asked for again. */
     again: () => client.invalidateQueries({ queryKey: ["human-notes"] }),
   }
@@ -179,6 +182,35 @@ describe("a note's history", () => {
     expect(screen.queryByRole("button", { name: "Undo this change" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "View the note from before it" }))
     expect(view).toHaveBeenCalledWith(expect.objectContaining({ id: "v1" }))
+  })
+
+  it("goes to an open row's line again each time the note is shown the other way", async () => {
+    // One line is on the canvas alone, and one on the page too.
+    const note = document.body.appendChild(document.createElement("div"))
+    note.dataset.noteTab = "n"
+    note.innerHTML = '<div class="human-note"><div data-block-id="on-page"></div></div>'
+    const scrolled = vi.fn()
+    note.querySelector<HTMLElement>("[data-block-id]")!.scrollIntoView = scrolled
+    const show = vi.fn()
+    const drawn = () => ({ canvas: { show } }) as unknown as NoteEditor
+    const history = open(true, null, { lines: ["card-only", "on-page"], opening: 1 })
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1))
+    const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))
+    // Not until the canvas is drawn.
+    history.as(true, null)
+    await frames()
+    expect(show).not.toHaveBeenCalled()
+    history.as(true, drawn())
+    await waitFor(() => expect(show).toHaveBeenCalledWith("card-only"))
+    // Drawn anew over the same view, it is left where the reader has it.
+    history.as(true, drawn())
+    await frames()
+    expect(show).toHaveBeenCalledTimes(1)
+    history.as(false, null)
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2))
+    history.as(true, drawn())
+    await waitFor(() => expect(show).toHaveBeenCalledTimes(2))
+    note.remove()
   })
 
   it("shows what a version's text leaves out, and restores only once asked", async () => {

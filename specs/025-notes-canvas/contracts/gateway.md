@@ -98,12 +98,20 @@ disabled or removed account, and no person, department or note beyond that.
 { owner: { name, you? } | null,          // null where the account it was no longer opens it
   people: [{ name, role: "edit" | "read", you? }],
   operators?: [name],                    // other instance owners, before the operator's account is confirmed (FR-033)
+  accounts?: [name],                     // the owner accounts, to a reader signed in to none, until that confirmation
+  noAccount?: "edit" | "read",           // what a browser signed in to no account has, where one gets in, until then
+  signInOff?: true,                      // with `noAccount`: sign-in is off, so that is anyone at the computer it runs on
   agents: "edit" | "read" | "theirs",
   departments?: { count, names? } }
 ```
 
 - Before the operator's account is confirmed, several instance owners own the operator's note. Each is named once, by
   their account: `owner` is the reader, or else the oldest of those accounts without `you`, and `operators` the others.
+- Until that confirmation, and once an owner account exists, the line never says a note is the reader's alone where it
+  may not be. A reader signed in to no account is never said to be one: of the operator's note, `owner` is the reader and
+  `accounts` names the owner accounts. An owner account, or the note's owner, is told in `noAccount` that a browser
+  paired without an account can open it too, where there is one and the note is open to it. With sign-in off the line
+  says so, to them and to a reader signed in to no account: anyone at the computer the gateway runs on can open it.
 - A deleted note comes with no `audience`: no agent reads it, and its page offers only to restore it.
 - `agents` is what the company's agents have: `edit`, or `read` for a locked note. `theirs` means they have nothing of
   their own, and only an agent working for one of the people who can open the note has anything: that person's right,
@@ -136,6 +144,10 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 - **Words with no place**: told in `unplaced` before the `saved` that covers the update they came in. The page offers
   nothing of a saved update by itself, so that no word is offered twice. The exception is a caption or a name, which
   `unplaced` does not carry: the page offers one the note does not hold when its `saved` arrives.
+- **Words that found a place**: some or all of an `unplaced` item can turn out to be in the note, as where its typist's
+  own split was on its way, or an undo brings it back. Their open pages are told in `placed`, by the item's id, what is
+  still unplaced of it, and "" where that is nothing. The `unplaced` items sent on connecting are all that the gateway
+  holds for the person: a page drops the others it was handed, and keeps those it made itself.
 - **Who is here**: no awareness goes over. The gateway knows who is connected, and sends the whole list when the page opens
   and at each change. An agent's save shows there with the agent's name and the blocks it touched, for 6 seconds. The marks
   in the note come from the change itself.

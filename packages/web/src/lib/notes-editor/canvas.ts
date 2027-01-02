@@ -17,6 +17,7 @@ import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
 import { Bound } from '@blocksuite/affine/global/gfx'
 import { effect } from '@preact/signals-core'
 import { CANVAS_INKS, type CanvasColour } from './canvas-inks'
+import { typingInAField } from './canvas-input'
 import { holdsThePage } from './clip'
 
 export type ShapeKind = 'rect' | 'ellipse' | 'diamond'
@@ -201,11 +202,16 @@ const NUDGES: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], 
 
 type Moved = { xywh: string; isLocked(): boolean; descendantElements?: Moved[]; moveTo?(bound: Bound): void }
 
-/** Whether a key pressed there is the canvas's to act on: not with a modifier, nor while something is typed in. */
+/** Whether a key is the canvas's to hear: not with a modifier, nor while something is typed in. */
+function canvasHears(std: BlockStdScope, event: KeyboardEvent): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey || !std.event.active) return false
+  return !std.get(GfxControllerIdentifier).selection.editing && !typingInAField(event)
+}
+
+/** Whether it is one to move things by, too: pressed on the canvas, of a note that may be written. */
 function forTheCanvas(std: BlockStdScope, event: KeyboardEvent): boolean {
-  if (event.ctrlKey || event.metaKey || event.altKey || !std.event.active || std.store.readonly) return false
   const at = event.target as Element
-  return !std.get(GfxControllerIdentifier).selection.editing && (at === document.body || std.host.contains(at))
+  return canvasHears(std, event) && !std.store.readonly && (at === document.body || std.host.contains(at))
 }
 
 /** Moves them, and what is in the frames among them, as one change. */
@@ -384,10 +390,9 @@ const CANVAS_LETTERS = new Set(['v', 't', 'c', 'h', 'n', 'p', 's', 'e', 'k', 'f'
  */
 export function canvasKeys(std: BlockStdScope, controls: CanvasControls): () => void {
   const gfx = std.get(GfxControllerIdentifier)
-  const typing = () => gfx.selection.editing || (document.activeElement as HTMLElement | null)?.isContentEditable === true
   const heard = (event: KeyboardEvent) => {
     const letter = event.key.toLowerCase()
-    if (!std.event.active || typing() || event.ctrlKey || event.metaKey || event.altKey || !CANVAS_LETTERS.has(letter)) return
+    if (!canvasHears(std, event) || !CANVAS_LETTERS.has(letter)) return
     event.stopPropagation()
     if (letter === 's' && !event.shiftKey) controls.choose('shape')
     if (gfx.tool.currentToolName$.peek() === 'highlighter') controls.choose('select')

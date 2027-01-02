@@ -49,6 +49,8 @@ export interface BoardHarness {
    * status, when the gateway answers that request without reading its body.
    */
   bodyReadStarted(path: string): Promise<void>;
+  /** The instance's `gateway` block, read anew by every request. */
+  gateway: Record<string, unknown>;
   close(): Promise<void>;
 }
 
@@ -168,6 +170,7 @@ export async function startBoardHarness(opts: {
   return {
     db, home, baseUrl: base, rt, context: apiContext, broadcasts, request, operator, as, join,
     bodyReadStarted: (path) => new Promise<void>((resolve, reject) => { bodyReaders.push({ path, resolve, reject }); }),
+    gateway: config.gateway,
     async close() {
       setTodoLiveEmitter(null);
       rt.dispose();

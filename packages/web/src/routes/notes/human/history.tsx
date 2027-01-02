@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type * as Y from "yjs"
-import type { CanvasControls } from "@/lib/notes-editor/canvas"
+import type { NoteEditor } from "@/lib/notes-editor"
 import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
 import { X } from "@/components/ui/icon"
@@ -52,8 +52,10 @@ interface NoteHistoryProps {
   synced: boolean
   canEdit: boolean
   shown: HistoryShown
-  /** The canvas the note is shown as, once it is drawn. */
-  canvas?: CanvasControls
+  /** The note is shown as its canvas. */
+  canvas?: boolean
+  /** The editor an open row's line is gone to by: null with none, and undefined while a page's is still drawing. */
+  editor?: NoteEditor | null
   /** Where the focus goes back to. */
   onClosed(): void
 }
@@ -128,26 +130,40 @@ function useWords(doc: Y.Doc, synced: boolean, changes: readonly NoteChange[] | 
 }
 
 /**
- * The open row's lines are marked in the note, as the agents' notice marks them, and as the row is opened the first is
- * brought into view. Not again as its lines change, which they do as it is typed into: the reader stays where they are.
- * Where the history covers the note, it makes room for this, and the row stays in sight.
+ * Brings the first of the lines into view, and says whether it could: on the page, the first that is drawn there, as one
+ * on the canvas alone is not, and none is while the page is still taking the canvas's place.
  */
-function Marks({ id, doc, marked, panel, canvas }: { id: string; doc: Y.Doc; marked: Marked | null; panel: RefObject<HTMLElement | null>; canvas?: CanvasControls }) {
+function goTo(note: string, lines: readonly string[], canvas: NoteEditor["canvas"]): boolean {
+  // A canvas does not scroll: its view is moved, by the editor that has drawn it.
+  if (canvas) {
+    canvas.show(lines[0]!)
+    return true
+  }
+  const element = lines.map((line) => blockElement(note, line)).find((found) => !!found)
+  element?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+  return !!element
+}
+
+/**
+ * The open row's lines are marked in the note, as the agents' notice marks them, and as the row is opened the first is
+ * brought into view, and again where the note is then shown as its page or its canvas instead. Not again as its lines
+ * change, which they do as it is typed into: the reader stays where they are. Where the history covers the note, it makes
+ * room for this, and the row stays in sight.
+ */
+function Marks({ id, doc, marked, panel, canvas, editor }: { id: string; doc: Y.Doc; marked: Marked | null; panel: RefObject<HTMLElement | null> } & Pick<NoteHistoryProps, "canvas" | "editor">) {
   const emoji = useAgentEmoji()
+  /** The opening of the row gone to in the view now shown: none, once the other takes its place. */
   const shown = useRef(0)
+  useEffect(() => { shown.current = 0 }, [canvas])
   useEffect(() => {
-    if (!marked || shown.current === marked.opening) return
+    const view = canvas ? editor?.canvas : undefined
+    if (!marked || shown.current === marked.opening || (canvas ? !view : editor === undefined)) return
     panel.current?.querySelector("[data-open]")?.scrollIntoView?.({ block: "nearest" })
-    const go = () => {
-      shown.current = marked.opening
-      // A canvas does not scroll: its view is moved.
-      if (canvas) canvas.show(marked.lines[0]!)
-      else blockElement(id, marked.lines[0]!)?.scrollIntoView?.({ block: "center", behavior: "smooth" })
-    }
+    const go = () => { if (goTo(id, marked.lines, view)) shown.current = marked.opening }
     // A frame on: a canvas that has just been given less room learns its size only once it is laid out.
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(go) })
     return () => cancelAnimationFrame(frame)
-  }, [id, marked, panel, canvas])
+  }, [id, marked, panel, canvas, editor])
   if (!marked) return null
   return <style>{markStyles(id, inOrder(doc), [{ ids: marked.lines, emoji: marked.agent ? emoji(marked.agent) : "" }])}</style>
 }
@@ -219,7 +235,7 @@ function useFocusInList(viewing: Version | null) {
   return panel
 }
 
-export function NoteHistory({ id, doc, synced, canEdit, shown, canvas, onClosed }: NoteHistoryProps) {
+export function NoteHistory({ id, doc, synced, canEdit, shown, canvas, editor, onClosed }: NoteHistoryProps) {
   const actions = useHistoryActions(id)
   const history = useHistory(id)
   const { viewing, marked } = shown
@@ -248,7 +264,7 @@ export function NoteHistory({ id, doc, synced, canEdit, shown, canvas, onClosed 
   }
   return (
     <div className="contents" onKeyDown={escape}>
-      <Marks id={id} doc={doc} marked={marked} panel={panel} canvas={canvas} />
+      <Marks id={id} doc={doc} marked={marked} panel={panel} canvas={canvas} editor={editor} />
       {viewing && <HistoryVersion id={id} version={viewing} canEdit={canEdit} busy={actions.busy} onBack={() => shown.view(null)} onRestore={(readable) => void restore(viewing, readable)} />}
       <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none focus-visible:!shadow-none focus-visible:!outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${marked ? "@max-[720px]/row:top-[45%] @max-[720px]/row:border-t" : ""} ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
         <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-2">

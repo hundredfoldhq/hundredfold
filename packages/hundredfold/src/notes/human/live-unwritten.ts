@@ -85,6 +85,12 @@ export class Unwritten {
     this.words = undefined
   }
 
+  /** These reports are not to be written with the newest after all. */
+  unsay(ids: readonly string[]): void {
+    const unit = this.units.at(-1)!
+    unit.unplaced = unit.unplaced?.filter(({ id }) => !ids.includes(id!))
+  }
+
   /**
    * Takes the last `count` parts back out of the newest, which is then by `by`, with what waited to be told of them and
    * the records of the writes kept out of the history. `plain` is the record of what stays, without what the parts added

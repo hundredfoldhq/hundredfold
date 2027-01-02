@@ -1585,6 +1585,11 @@ body { background: var(--background); }
   background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 52px, color-mix(in srgb, var(--bg) 68%, transparent) 68px, transparent 100%);
 }
 
+/* One "…" over a note on a phone: its own menu holds the header's items (routes/notes/page-menu.tsx). */
+[data-shell="sheet"]:has([data-holds-page-menu]) [data-more-menu] {
+  display: none;
+}
+
 /* The composer no longer floats over the transcript: the overlap the pane
    reserves for it is 0. The pane still marks itself (data-composer-float). */
 [data-composer-float] { --composer-overlap: 0px; }
