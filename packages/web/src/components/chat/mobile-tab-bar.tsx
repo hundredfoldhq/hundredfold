@@ -47,7 +47,11 @@ function isTabActive(item: NavItem, pathname: string, navigation: Navigation, su
 
 /** `showing` names a destination the chat route draws at its own address (the consoles list), which the path
  *  cannot tell apart from the chat list. */
-export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}) {
+export function MobileTabBar({ showing, swaps = false }: {
+  showing?: MobileTabBarShowing
+  /** On the phone's bottom screen a press swaps that screen in place: no slide and no history entry. */
+  swaps?: boolean
+} = {}) {
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()
@@ -76,13 +80,14 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
         return (
           <Link
             key={item.id}
-            to={item.to ?? item.href}
+            to={swaps ? item.href : item.to ?? item.href}
             state={item.state}
-            viewTransition={pageTransitions()}
+            replace={swaps}
+            viewTransition={!swaps && pageTransitions()}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
             onClick={(event) => {
-              if (item.id === "todos") openTabFromLink(event, openTodosTab)
+              if (item.id === "todos" && !swaps) openTabFromLink(event, openTodosTab)
               if (item.id === "chat") showChatFromLink(event)
               // HIG tab re-tap: tapping the already-active Chat tab scrolls the
               // chat list back to the top (the route is unchanged, so the Link is

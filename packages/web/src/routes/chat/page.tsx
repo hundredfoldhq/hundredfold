@@ -18,7 +18,7 @@ import { newestVisibleSessionId, opensByItself } from '@/components/chat/session
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import { useReadPositions } from './read-positions'
-import { cliUnavailableTitle, viewSwitchLockedEngine, viewSwitchLockedTitle } from '@/components/chat/chat-pane-title-bar'
+import { viewModeControls } from './view-mode-controls'
 import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatErrorBoundary } from './chat-error-boundary'
 import { ChatHeaderMenu } from './chat-header-menu'
@@ -37,6 +37,8 @@ import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
 import { usePaneSessionActions } from './use-pane-session-actions'
 import { useCopyFeedback, type CopyTarget } from './use-copy-feedback'
+import { useDuplicateAction } from './use-duplicate-action'
+import { ChatClearanceStyle } from './chat-clearance-style'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
@@ -67,16 +69,14 @@ import { requestGatewaySwitcher } from '@/components/workspaces/gateway-switcher
 /** The chat list eases its width open over 200ms (sidebar-column.tsx), and its switcher is out of reach until it has. */
 const LIST_UNFOLD_MS = 250
 import { closeShortcutOverlay, isShortcutOverlayOpen } from '@/lib/shortcut-overlay-store'
-import { useDuplicateSession, useSessions } from '@/hooks/use-sessions'
+import { useSessions } from '@/hooks/use-sessions'
 import type { Message } from '@/lib/conversations'
 import type { GatewayFileRef } from '@/lib/gateway-file'
 import { useSettings } from '@/routes/settings-provider'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
 import { askConfirm } from '@/lib/ask'
-import { raiseNotice } from '@/lib/notices'
 import { cn } from '@/lib/utils'
-import type { ViewMode } from '@/lib/view-mode'
 import type { GatewayEvent } from '@hundredfold/gateway-events'
 import { shareDebugLog, clearDebugLog } from '@/lib/debug-log'
 import { PRODUCT_NAME } from "@/lib/brand"
@@ -227,7 +227,6 @@ function ChatPage() {
       removeWorkingSetPane(id); closeSessionTab(id)
     }
   }, [closeSessionTab, removeWorkingSetPane])
-  const duplicateSessionMutation = useDuplicateSession()
   const focusedDelegatedActivity = useMemo(
     () => selectedDelegatedActivityFromList(sessionsQuery.data, focusedSessionId),
     [focusedSessionId, sessionsQuery.data],
@@ -636,28 +635,21 @@ function ChatPage() {
     if (frame.event === 'session:archived') closeArchivedSession(frame.payload.sessionId)
   }), [subscribe, closeArchivedSession])
 
-  const handleDuplicate = useCallback(async (id: string) => {
-    try {
-      const result = await duplicateSessionMutation.mutateAsync(id) as { id?: string; title?: string; employee?: string }
-      if (result?.id) {
-        chatTabs.openTab({
-          sessionId: result.id,
-          label: result.title || 'Duplicated Chat',
-          status: 'idle',
-          unread: false,
-          pinned: true,
-          employeeName: result.employee || undefined,
-        })
-        // Opening the duplicate is a user navigation — push.
-        pendingNavRef.current = result.id
-        navigate(sessionPath(result.id))
-        setShowMoreMenu(false)
-        qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
-      }
-    } catch (err: any) {
-      raiseNotice({ level: 'error', title: 'Duplicate failed', description: err.message || 'Unknown error' })
-    }
-  }, [chatTabs, duplicateSessionMutation, qc, navigate])
+  const openDuplicate = useCallback((copy: { id: string; title?: string; employee?: string }) => {
+    chatTabs.openTab({
+      sessionId: copy.id,
+      label: copy.title || 'Duplicated Chat',
+      status: 'idle',
+      unread: false,
+      pinned: true,
+      employeeName: copy.employee || undefined,
+    })
+    // Opening the duplicate is a user navigation — push.
+    pendingNavRef.current = copy.id
+    navigate(sessionPath(copy.id))
+    setShowMoreMenu(false)
+  }, [chatTabs, navigate])
+  const { duplicate: handleDuplicate, pending: duplicatePending } = useDuplicateAction(openDuplicate)
 
   const handleDuplicateFromSidebar = useCallback((newSessionId: string) => {
     chatTabs.openTab({ sessionId: newSessionId, label: 'Duplicated Chat', status: 'idle', unread: false, pinned: true })
@@ -977,13 +969,9 @@ function ChatPage() {
 
   // A new chat is held to no other chat's engine.
   const frontEngine = newChatInFront ? undefined : sessionMeta?.engine
-  const cliModeAvailable = !frontEngine || engineRegistry?.engines?.[frontEngine]?.supportsPty === true
   const activeSessionTab = chatTabs.activeTab?.kind === 'session' ? chatTabs.activeTab : null
-  const viewSwitchLocked = viewSwitchLockedEngine(frontEngine, engineRegistry) && activeSessionTab?.sessionId === focusedSessionId && activeSessionTab.status === 'running'
-  const cliTitle = viewSwitchLocked
-    ? viewSwitchLockedTitle(frontEngine)
-    : cliModeAvailable ? undefined : cliUnavailableTitle(engineRegistry)
-  const effectiveViewMode: ViewMode = cliModeAvailable ? viewMode : 'chat'
+  const frontRunning = activeSessionTab?.sessionId === focusedSessionId && activeSessionTab.status === 'running'
+  const { cliModeAvailable, viewSwitchLocked, cliTitle, effectiveViewMode } = viewModeControls({ engine: frontEngine, registry: engineRegistry, running: frontRunning, viewMode })
 
   /**
    * Closes every unpinned tab, from the command palette. Landing on the bare route is the app's
@@ -1073,7 +1061,7 @@ function ChatPage() {
       // A page or a document over the chat leaves no chat in front for the Chat/CLI choice to act on.
       setAndPersistViewMode={frontIsDoc && !frontChatId && !newChatInFront ? undefined : paneState.setViewMode}
       onDuplicate={handleDuplicate}
-      duplicatePending={duplicateSessionMutation.isPending}
+      duplicatePending={duplicatePending}
       onArchive={handleArchiveSession}
       onUnarchive={handleUnarchiveSession}
       onCopyToClipboard={copyFromHeader}
@@ -1266,23 +1254,7 @@ function ChatPage() {
           the thread (Apple hidesBottomBarWhenPushed: the composer owns the bottom). */}
       {phone.showsBottomBar && <MobileTabBar showing={phoneConsoles.shown ? 'consoles' : undefined} />}
 
-      {/* D8: clear the floating pills/scrim by padding the scroll container itself
-          and aligning scroll anchoring to the same offset. Driven by the shared
-          token (pill height + gap + safe-area) so it auto-tracks notched devices —
-          no fragile `:first-child` coupling or magic number. Content still scrolls
-          beneath the fading scrim. A CLI or terminal view cannot scroll
-          under it, so it starts below both (JIN-2): where the transcript's first
-          message sits — this clearance plus its --chat-header-band — or the
-          scrim's foot, whichever is lower (below lg the scrim outruns the band). */}
-      <style>{`
-        .chat-pills-layout .chat-messages-scroll {
-          padding-top: var(--chat-top-clearance);
-          scroll-padding-top: var(--chat-top-clearance);
-        }
-        .chat-pills-layout[data-floating-header] {
-          --cli-terminal-top-inset: max(calc(var(--chat-top-clearance) + var(--chat-header-band)), var(--chat-top-scrim));
-        }
-      `}</style>
+      <ChatClearanceStyle />
     </PageLayout>
     </NavSurfaceProvider>
     </LayoutTabActionsContext.Provider>

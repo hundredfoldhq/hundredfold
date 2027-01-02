@@ -8,7 +8,7 @@
  */
 
 import { isTodoId } from './todo-id'
-import { gatewayFileRef, type GatewayFileRef } from './gateway-file'
+import { gatewayFileRef, viewHref, type GatewayFileRef } from './gateway-file'
 
 export const OPEN_PARAM = 'open'
 const OPEN_TODOS = 'todos'
@@ -79,6 +79,20 @@ export function viewOpenIntent(search: string): GatewayFileRef | null {
   const params = new URLSearchParams(search)
   const src = params.get('src')
   return src ? gatewayFileRef(src, params.get('name') ?? undefined) : null
+}
+
+/**
+ * Where a link asking the chat page to open a tab leads on a phone, which has no tabs: the screen's own address. A
+ * link that names nothing leads to the chat list. Null for a query that asks for no tab.
+ */
+export function intentAddress(search: string): string | null {
+  if (!new URLSearchParams(search).has(OPEN_PARAM)) return null
+  if (hasTodosOpenIntent(search)) return '/todos'
+  if (hasCalendarOpenIntent(search)) return '/calendar'
+  const board = todoBoardOpenIntent(search)
+  if (board) return `/todos/${encodeURIComponent(board)}?view=board`
+  const file = viewOpenIntent(search)
+  return file ? viewHref(file) : '/'
 }
 
 /** The query string once a view intent is consumed: its three parameters go, everything else stays. */

@@ -15,6 +15,9 @@ import { AriaRouter } from './components/ui/aria-router'
 import { OpenInAppBar } from './components/open-in-app-bar'
 import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
 import { WorkspaceShell } from './components/shell/workspace-shell'
+import { phoneStage } from './components/phone-stack/back-driver'
+import { isTabLayoutWidth } from './lib/tab-layout-width'
+import { intentAddress } from './lib/todos-tab-entry'
 import { opensOnCalendar } from './components/shell/shell-section'
 import { CronPage, LimitsPage, MemoryPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, WorkPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
 import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
@@ -32,10 +35,11 @@ let PairingScreen: ComponentType<Record<string, never>> | undefined
 let SwitchingScreen: ComponentType<Record<string, never>> | undefined
 
 const ChatPage = lazyRoute(() => import('./routes/chat/page'), 'chat')
+const PhoneApp = lazyRoute(() => import('./routes/phone/phone-app'), 'phone')
 const InvitePage = lazyRoute(() => import('./routes/auth/invite-page'), 'invite')
 const ResetPage = lazyRoute(() => import('./routes/auth/reset-page'), 'reset')
 
-registerRoutePrefetch('/', ChatPage.prefetch)
+registerRoutePrefetch('/', () => (isTabLayoutWidth(window.innerWidth) ? ChatPage : PhoneApp).prefetch())
 registerRoutePrefetch('/cron', CronPage.prefetch)
 // The board is a tab of the chat route, which a link to it opens: the route's chunk and the tab's own.
 registerRoutePrefetch('/todos', async () => {
@@ -101,6 +105,14 @@ function AppShell() {
 // carries the same wait straight on, so the reader sees one loading state instead of "loading page" and then,
 // a beat later, "loading chat".
 const workspace = <Suspense fallback={<RouteLoading label="Loading chat" />}><ChatPage /></Suspense>
+// The same at phone width, where the app is a stack of screens.
+const phoneApp = <Suspense fallback={<RouteLoading />}><PhoneApp /></Suspense>
+
+/** A phone has no tabs: a link asking the chat page to open one leads to its screen, before anything is drawn. */
+function chatRouteLoader({ request }: { request: Request }) {
+  const to = isTabLayoutWidth(window.innerWidth) ? null : intentAddress(new URL(request.url).search)
+  return to ? redirect(to) : null
+}
 
 // Redirect routes resolve at the ROUTER level so they never commit an
 // intermediate frame (see todosIndexLoader). An element-level <Navigate>
@@ -116,7 +128,7 @@ const routeLoaders: Partial<Record<AppRouteId, RouteObject["loader"]>> = {
 // workspace there. Every other keeps its page, which the router shows where the workspace does not take the
 // address (WorkspaceShell); where it does, the page is drawn as a tab of the workspace.
 const appRoutes: RouteObject[] = APP_ROUTES.flatMap((route): RouteObject[] => {
-  if (route.id === "chat") return [{ path: route.path, element: null }]
+  if (route.id === "chat") return [{ path: route.path, element: null, loader: chatRouteLoader }]
   const element = PAGE_ROUTE_ELEMENTS[route.id]
   const loader = routeLoaders[route.id]
   return element ? [{ path: route.path, element, ...(loader ? { loader } : {}) }] : []
@@ -131,7 +143,7 @@ const createAppRouter = () => createBrowserRouter([
     errorElement: <AriaRouter><RouteFailure /></AriaRouter>,
     children: [
       {
-        element: <WorkspaceShell workspace={workspace} />,
+        element: <WorkspaceShell workspace={workspace} phone={phoneApp} />,
         children: [
           ...appRoutes,
           // A bookmark of the Settings section Apps took over from.
@@ -224,6 +236,15 @@ restorePressAfterDrag()
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('Root element #root not found')
 
+/** Where a link the app was opened with, or handed while running, takes the page. */
+function openLink(path: string, options: { replace: boolean }): void {
+  // A phone starting on a link is put on its address before the router is made, with the screens under it.
+  if (!router && !isTabLayoutWidth(window.innerWidth)) return window.history.replaceState(window.history.state, '', path)
+  const stage = phoneStage()
+  if (stage && !options.replace) return stage.openOutside(path)
+  void appRouter().navigate(path, options)
+}
+
 async function mount(): Promise<void> {
   // Before the first render: the insets the stylesheet reads from <html> must be there for the first paint.
   startWindowChrome()
@@ -241,12 +262,14 @@ async function mount(): Promise<void> {
     PairingScreen = pairing.NativePairingScreen
     SwitchingScreen = pairing.NativeSwitchingScreen
     // Before the first render, so the app opens on the page a link named rather than passing through its root.
-    await links.followAppLinks((path, options) => void appRouter().navigate(path, options))
+    await links.followAppLinks(openLink)
     // Synchronous up to its first await, so the first paint is already the
     // connecting state rather than a router mounted on an origin nobody proved.
     // A link to another gateway has already left this page's one.
     if (!profiles?.leavingPage()) void profiles?.verifyActive()
   }
+  // Before the router is made, so that no screen under the address is seen on the way.
+  if (!isTabLayoutWidth(window.innerWidth)) (await import('./routes/phone/start')).preparePhoneStart()
   appRouter()
   createRoot(rootEl!).render(<App />)
 }

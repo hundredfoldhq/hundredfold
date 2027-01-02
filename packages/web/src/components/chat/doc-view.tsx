@@ -5,6 +5,7 @@ import { isCustomAppTabId } from '@/apps/app-tabs'
 import { isInstalledApp } from '@/lib/app-shell'
 import { browserHref, type GatewayFileRef } from '@/lib/gateway-file'
 import { CalendarView } from '@/routes/calendar/chunks'
+import { usePhoneScreen } from '@/components/phone-stack/phone-screen'
 import { docKey } from './doc-key'
 import { TabScroll } from './tab-scroll'
 
@@ -29,6 +30,8 @@ const AppDocView = lazy(() => import('@/apps/app-doc-view'))
  *  is the full Todo, as its page shows it, and a page tab the page its address shows. */
 export function DocView({ doc }: { doc: DocTabRef }) {
   const key = docKey(doc)
+  // On a phone a Todo is a screen of its own, which navigates and goes back as its page does.
+  const screen = usePhoneScreen()
   return (
     // Keyed, so the next document shown here starts clean rather than inheriting a failure.
     <DocErrorBoundary key={key} kind={doc.kind}>
@@ -36,7 +39,7 @@ export function DocView({ doc }: { doc: DocTabRef }) {
         <Suspense fallback={<div className="flex-1" />}>
           <BoardDoc doc={doc} />
           {doc.kind === 'calendar' ? <CalendarView /> : null}
-          {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
+          {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded={!screen} /> : null}
           {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
           {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
           {doc.kind === 'app' ? (isCustomAppTabId(doc.tabId) ? <AppDocView tabId={doc.tabId} /> : <AppTabView tabId={doc.tabId} />) : null}

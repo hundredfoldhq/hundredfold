@@ -15,6 +15,7 @@ import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
 import { useIsDark } from "@/hooks/use-is-dark"
+import { usePhoneScreen } from "@/components/phone-stack/phone-screen"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
@@ -258,6 +259,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     : board.kind === "project" ? boardProject?.name ?? "Project"
     : board.kind === "attention" ? "Attention"
     : "Everything")
+  // A screen of the phone's stack goes back as every screen does, and names what it goes back to.
+  const screen = usePhoneScreen()
   const goBack = useCallback(() => {
     // Arriving from a board leaves it one POP away — going back that way
     // restores the board's cached scroll position. Otherwise push its path.
@@ -267,6 +270,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     else if (mobile && routeState.returnBack) navigate(-1)
     else navigate(boardPath(board))
   }, [routeState.fromBoard, routeState.returnBack, mobile, navigate, board])
+  const back = screen ? screen.back : goBack
+  const backLabel = screen ? screen.backLabel : routeState.returnBack ? "Back" : "Todos"
 
   const openTodo = useOpenTodoInPlace(embedded, useCallback(
     (nextId: string) => navigate(todoPath(nextId), { state: { fromBoard: subBoardRoot ? routeState.fromBoard : boardKey(board) } }),
@@ -350,7 +355,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
           <div ref={scrollerRef} className={scrollClass} data-testid="task-page-scroll">
             <CrumbBar
               boardLabel={boardLabel}
-              onBack={goBack}
+              onBack={back}
               ancestors={[]}
               id={id}
               title=""
@@ -358,7 +363,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               onCopyId={copyId}
               mobile={mobile}
               sidePadding={sidePadding}
-              mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
+              mobileBackLabel={backLabel}
             />
             <div
               data-testid="task-page-grid"
@@ -391,7 +396,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
         <div ref={scrollerRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
           <CrumbBar
             boardLabel={boardLabel}
-            onBack={goBack}
+            onBack={back}
             kept={caps.operatorControls ? detail?.kept : undefined}
             onKeep={caps.operatorControls ? keep.mutate : undefined}
             ancestors={ancestors}
@@ -403,7 +408,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             onAddRelation={relations.startAdding}
             mobile={mobile}
             sidePadding={sidePadding}
-            mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
+            mobileBackLabel={backLabel}
           />
 
           <div

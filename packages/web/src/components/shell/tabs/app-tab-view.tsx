@@ -11,6 +11,7 @@ import {
   type Location,
 } from 'react-router-dom'
 import { APP_ROUTES, type AppRouteId } from '@/lib/app-routes'
+import { usePhoneScreen } from '@/components/phone-stack/phone-screen'
 import { InTab } from '../in-tab'
 import { PAGE_ROUTE_ELEMENTS } from '../page-routes'
 import { tabPath } from './registry'
@@ -81,13 +82,24 @@ function useTabNavigation(tabId: string, focused: boolean, host: TabHost | null)
   }, [navigation, tabId])
 }
 
+const pageRoutes = TAB_ROUTES.map((route) => <Route key={route.id} path={route.path} element={PAGE_ROUTE_ELEMENTS[route.id]} />)
+
+/**
+ * A page tab's view. On a phone a page is a screen, which already renders against its own address and navigates with
+ * its own navigator, so the page's routes are drawn as they are.
+ */
+export default function AppTabView({ tabId }: { tabId: string }) {
+  const screen = usePhoneScreen()
+  return screen ? <InTab><Routes>{pageRoutes}</Routes></InTab> : <PageTab tabId={tabId} />
+}
+
 /**
  * A page drawn as a tab (plan D5, D9). The page is the one its own address shows, rendered against the tab's
  * address rather than the window's: its params, its query and its links are the tab's, so a page in a pane
  * behind keeps showing what it showed, and a link inside it moves the window to the address it names (which
  * the workspace turns back into this tab, in its new state). Inside the tab the page draws no frame (in-tab.tsx).
  */
-export default function AppTabView({ tabId }: { tabId: string }) {
+function PageTab({ tabId }: { tabId: string }) {
   const host = useContext(TabHostContext)
   const focused = !host || host.focusedTabId === tabId
   // How the page was reached: the window's own navigation while its tab is in front (a rail click is a push, a
@@ -112,7 +124,7 @@ export default function AppTabView({ tabId }: { tabId: string }) {
         <UNSAFE_LocationContext.Provider value={locationContext}>
           <UNSAFE_RouteContext.Provider value={TOP_ROUTE_CONTEXT}>
             <Routes>
-              {TAB_ROUTES.map((route) => <Route key={route.id} path={route.path} element={PAGE_ROUTE_ELEMENTS[route.id]} />)}
+              {pageRoutes}
             </Routes>
           </UNSAFE_RouteContext.Provider>
         </UNSAFE_LocationContext.Provider>

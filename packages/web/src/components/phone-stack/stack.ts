@@ -218,8 +218,27 @@ export function screenLocation(screen: Screen): Location {
   return shownEntry(screen)?.location ?? locationOf('/', null, screen.entries[0]!.key)
 }
 
-/** How many history entries to go back by to reach the next live screen; 0 at the bottom. */
+/**
+ * How many entries a back takes inside the custom app on top: one, while the entry under its current one is at
+ * another path of that app. An app is one screen whatever its path, so its pages are only entries of that screen.
+ */
+export function stepsWithin(stack: Stack): number {
+  const top = stack.at(-1)
+  if (!top || !top.view.startsWith('apps:')) return 0
+  const entries = top.entries.filter((entry) => !entry.sheet)
+  const current = top.entries.at(-1)
+  const under = entries.at(-2)
+  if (!current || current.sheet || !under) return 0
+  return under.location.pathname === current.location.pathname ? 0 : current.index - under.index
+}
+
+/**
+ * How many history entries a back takes: inside a custom app to its page before, else to the next live screen;
+ * 0 at the bottom.
+ */
 export function stepsBack(stack: Stack): number {
+  const within = stepsWithin(stack)
+  if (within) return within
   const target = beneath(stack)
   const current = stack.at(-1)?.entries.at(-1)
   if (!target || !current) return 0
