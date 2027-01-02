@@ -1,6 +1,7 @@
 import * as React from "react"
 import { ChevronRightIcon } from "@/components/ui/icon"
 import { Header } from "react-aria-components/Header"
+import { OverlayTriggerStateContext } from "react-aria-components/Dialog"
 import { Menu, MenuItem, MenuSection, RootMenuTriggerStateContext, SubmenuTrigger } from "react-aria-components/Menu"
 import { Popover as AriaPopover, PopoverContext } from "react-aria-components/Popover"
 import { Separator } from "react-aria-components/Separator"
@@ -9,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { placementOf, type Align, type OverlayDomProps, type Side } from "./overlay-placement"
 import { useMenuRoot } from "./menu-root"
 import { useClosesOnOutsidePress } from "./use-closes-on-outside-press"
+import { returnFocusTo } from "./menu-focus"
 import { SearchBody, type MenuSearch } from "./menu-search"
 
 /**
@@ -54,6 +56,9 @@ export function MenuSurface({
   const isSubmenu = popover?.trigger === "SubmenuTrigger"
   const anchor = useTriggerRef()
   useClosesWithMenu(isSubmenu, anchor)
+  const isOpen = React.useContext(OverlayTriggerStateContext)?.isOpen ?? false
+  const reopenings = useReopenings(isOpen)
+  useSubmenuReturnsFocus(isSubmenu, isOpen, anchor)
   // A submenu is placed by its trigger item, and closes with its parent.
   const placed = isSubmenu
     ? {}
@@ -74,9 +79,32 @@ export function MenuSurface({
       className={cn("popover min-w-[8rem] overflow-y-auto overscroll-contain p-1 text-sm", className)}
       {...props}
     >
-      {children}
+      <React.Fragment key={reopenings}>{children}</React.Fragment>
     </AriaPopover>
   )
+}
+
+/** How often the menu has been opened again. One asked for while it is still fading out is the same mounted menu, and
+ *  React Aria gives a menu the focus only as it mounts: keyed on this, what the surface holds mounts afresh, and the
+ *  surface itself stays, so nothing looks different. */
+function useReopenings(isOpen: boolean) {
+  const [seen, setSeen] = React.useState({ isOpen, count: 0 })
+  if (seen.isOpen !== isOpen) setSeen({ isOpen, count: seen.count + (isOpen ? 1 : 0) })
+  return seen.count
+}
+
+/** A closing submenu holds the focus in itself until it has faded out. Give it back to the item that opened it at
+ *  once, so that the next key is heard and can open it again. */
+function useSubmenuReturnsFocus(isSubmenu: boolean, isOpen: boolean, anchor: React.RefObject<Element | null> | undefined) {
+  const wasOpen = React.useRef(isOpen)
+  React.useEffect(() => {
+    const closed = wasOpen.current && !isOpen
+    wasOpen.current = isOpen
+    const item = anchor?.current as HTMLElement | null | undefined
+    const held = document.activeElement?.closest(`[${MENU_SURFACE_ATTR}]`)
+    // Only focus that is still in the submenu: a pointer moving on has already put it on another item.
+    if (isSubmenu && closed && item && held && !held.contains(item)) returnFocusTo(item, { atOnce: true })
+  }, [isSubmenu, isOpen, anchor])
 }
 
 /** The menu closes on a press outside all of its surfaces (a submenu's is inside it) and its trigger. */

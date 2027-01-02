@@ -120,14 +120,14 @@ test('desktop: clicks, ⌘⌥number and ⌘⇧[ ] switch tabs instantly, while o
   expect(await motionDuring(page, () => tab(c).click())).toEqual(INSTANT)
   await shown(c)
 
-  expect(await motionDuring(page, () => page.keyboard.press('Meta+Alt+2'))).toEqual(INSTANT)
+  expect(await motionDuring(page, () => page.keyboard.press('ControlOrMeta+Alt+2'))).toEqual(INSTANT)
   await shown(b)
-  expect(await motionDuring(page, () => page.keyboard.press('Meta+Alt+1'))).toEqual(INSTANT)
+  expect(await motionDuring(page, () => page.keyboard.press('ControlOrMeta+Alt+1'))).toEqual(INSTANT)
   await shown(a)
 
-  const chord = (key: string) => page.evaluate((chordKey) => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: chordKey, metaKey: true, shiftKey: true, bubbles: true }))
-  }, key)
+  const chord = (key: string) => page.evaluate(([chordKey, mac]) => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: chordKey, metaKey: mac, ctrlKey: !mac, shiftKey: true, bubbles: true }))
+  }, [key, process.platform === 'darwin'] as const)
   expect(await motionDuring(page, () => chord(']'))).toEqual(INSTANT)
   await shown(b)
   expect(await motionDuring(page, () => chord('['))).toEqual(INSTANT)

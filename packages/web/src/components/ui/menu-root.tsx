@@ -70,7 +70,7 @@ function useMenuRootState({ open, defaultOpen = false, onOpenChange, openedBy: f
     }
     setUncontrolled(next)
     onChange.current?.(next)
-    if (!next && returnFocus) returnFocusTo(triggerRef.current)
+    if (!next && returnFocus) returnFocusTo(triggerRef.current, { atOnce: true })
   }, [returnFocus])
   const open_ = React.useCallback((by: OpenedBy) => { setOpenedBy(by); change(true) }, [change])
   const toggle = React.useCallback((by: OpenedBy) => { if (isOpen) change(false); else open_(by) }, [isOpen, change, open_])
