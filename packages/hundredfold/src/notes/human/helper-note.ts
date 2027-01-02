@@ -243,6 +243,7 @@ export interface PageUpdate {
   update: Uint8Array
   by: Author
   oneAction: boolean
+  returning?: boolean
   watch?: Watched[]
   room: number
   heavy: boolean
@@ -600,13 +601,13 @@ export class NoteDoc {
   }
 
   private moveLate(
-    { update: sent, by, oneAction, watch }: PageUpdate, added: Span[], late: Late, afterUpdate: AfterUpdate,
+    { update: sent, by, oneAction, returning, watch }: PageUpdate, added: Span[], late: Late, afterUpdate: AfterUpdate,
     into: Moved,
   ): void {
     const { update, taken, recorder, recording } = late
     const records = (): Recorded[] => [...(recording?.earlier() ?? []), { by, record: recorder.standing() }]
     const aftermath: Aftermath | undefined = afterUpdate(
-      { noteId: this.id, doc: this.doc, update, sent, added, taken, by, watch, oneAction, records })
+      { noteId: this.id, doc: this.doc, update, sent, added, taken, by, watch, oneAction, returning, records })
     if (!aftermath) return
     const { writes, complete, found } = aftermath
     const failed: Unplaced[] = []
@@ -614,7 +615,7 @@ export class NoteDoc {
     const drafts: Drafts = {}
     for (const one of writes) {
       const written = this.writeLate(one, late, drafts)
-      if (written) into.late.push({ by: one.by, otherwise: one.otherwise, ...written })
+      if (written) into.late.push({ by: one.by, otherwise: one.otherwise, then: one.then, ...written })
       else append(failed, one.otherwise ?? [])
     }
     if (complete) recorder.complete(complete(this.doc))

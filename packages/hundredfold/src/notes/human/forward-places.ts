@@ -84,6 +84,9 @@ export const FORWARD_LIMITS = { lookUps: 2_000_000 }
 /** How many clocks share a bucket: small enough to look through, large enough that a long range is in few. */
 const BUCKET = 128
 
+/** How much of a stretch is searched in both indexes before going on. */
+const LINKED_STRETCH = 1024
+
 /** Values kept by ranges of ids, found without going through them all: a long past has tens of thousands. */
 class Ranges<T> {
   private readonly buckets = new Map<string, { clock: number; length: number; value: T }[]>()
@@ -113,6 +116,16 @@ class Ranges<T> {
       if (offset >= 0 && offset < range.length) found.push({ value: range.value, offset, left: range.length - offset })
     }
     return found
+  }
+
+  /** How many of the `length` ids from `id` on come before the next range that starts after it. */
+  unstarted([client, clock]: UnitId, length: number): number {
+    for (let at = Math.floor(clock / BUCKET); at * BUCKET < clock + length; at++) {
+      for (const range of this.buckets.get(`${client}:${at}`) ?? []) {
+        if (range.clock > clock && range.clock < clock + length) length = range.clock - clock
+      }
+    }
+    return length
   }
 
   /** The first clock from `clock` on, short of `end`, that some range holds. */
@@ -348,6 +361,59 @@ export class Places {
       for (const { record } of this.records()) for (const [client, clock, length] of record.forwarded ?? []) this.ours.add([client, clock], length)
     }
     return this.ours
+  }
+
+  /** The characters that stayed where the gateway took the second copy of them out, at `since` or later. */
+  keptOfTwo(since: number): IdRanges {
+    const kept = new IdRanges()
+    const twins = this.records().flatMap(({ record }) => record.twins ?? [])
+    for (const { pairs } of twins.filter(({ at }) => at >= since)) {
+      for (const [, , client, clock, length] of pairs) kept.add([client, clock], length)
+    }
+    return kept
+  }
+
+  /** The first clock from `clock` on, short of `end`, of a character that anything was copied from or to. */
+  linked(client: number, clock: number, end: number): number | undefined {
+    this.indexLinks()
+    // A stretch at a time: the side that holds none of them would otherwise be searched to the end at every call.
+    for (let at = clock; at < end; ) {
+      const to = Math.min(end, at - (at % LINKED_STRETCH) + LINKED_STRETCH)
+      const from = this.links!.first(client, at, to)
+      const found = this.sources!.first(client, at, from ?? to) ?? from
+      if (found !== undefined) return found
+      at = to
+    }
+    return undefined
+  }
+
+  /**
+   * How many characters from `id` on are as it is: held in the same item, and copied from and to the same places one
+   * along. What is found of the first holds for all of them.
+   */
+  alike(id: UnitId): number {
+    if (isPlanned(id) || Y.getState(this.doc.store, id[0]) <= id[1]) return 1
+    // Whatever is held there, which may be no more than that something was.
+    const held = Y.getItem(this.doc.store, Y.createID(id[0], id[1]))
+    this.indexLinks()
+    let length = held.id.clock + held.length - id[1]
+    for (const { left } of this.links!.find(id)) length = Math.min(length, left)
+    for (const { left } of this.sources!.find(id)) length = Math.min(length, left)
+    return this.sources!.unstarted(id, this.links!.unstarted(id, length))
+  }
+
+  /** Whether `id`, or one it was copied from, is among `ids`. No, once there has been too much to look up. */
+  isFrom(ids: IdRanges, id: UnitId): boolean {
+    this.indexLinks()
+    const seen = new Set<string>()
+    for (const next = [id]; next.length && this.lookUps >= 0; this.lookUps--) {
+      const one = next.pop()!
+      if (ids.has(one)) return true
+      if (seen.has(unitKey(one))) continue
+      seen.add(unitKey(one))
+      for (const { value: { from }, offset } of this.sources!.find(one)) next.push([from[0], from[1] + offset])
+    }
+    return false
   }
 
   /** From now on these are known to be the same characters. */

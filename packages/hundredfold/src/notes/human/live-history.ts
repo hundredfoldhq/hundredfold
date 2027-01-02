@@ -204,6 +204,7 @@ export class HistoryNote extends Note {
     if (!retracted.length) return
     this.accept([], undefined, undefined, { retracted })
     this.flush()
+    this.tellPlaced(retracted)
   }
 
   /* ── Restoring a version ────────────────────────────────────────────────── */
