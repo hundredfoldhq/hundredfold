@@ -1,48 +1,112 @@
 import { act, cleanup, render } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { useState } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { findInNote } from "@/lib/find-in-note"
+import type { CanvasControls } from "@/lib/notes-editor/canvas"
 import { useAskedWords } from "../use-asked-words"
+
+const scrolled = vi.fn()
+const shown = vi.fn()
+const controls = { show: shown } as unknown as CanvasControls
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  Element.prototype.scrollIntoView = scrolled
+})
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.clearAllMocks()
 })
 
 const doc = new Y.Doc()
-for (const [id, words] of [["canvas-only", "a lantern"], ["line", "one lantern"]] as const) {
-  const made = new Y.Map<unknown>([["sys:flavour", "affine:paragraph"]])
-  made.set("prop:text", new Y.Text(words))
+function block(id: string, flavour: string, props: Record<string, unknown>, children: string[] = []): void {
+  const made = new Y.Map<unknown>([["sys:flavour", flavour], ...Object.entries(props)])
+  const held = new Y.Array<string>()
+  held.push(children)
+  made.set("sys:children", held)
   doc.getMap("blocks").set(id, made)
 }
+block("page", "affine:page", {}, ["note", "card"])
+block("note", "affine:note", { "prop:displayMode": "both" }, ["line"])
+block("line", "affine:paragraph", { "prop:text": new Y.Text("one lantern") })
+block("card", "affine:note", { "prop:displayMode": "edgeless" }, ["far"])
+block("far", "affine:paragraph", { "prop:text": new Y.Text("a lantern and a buoy") })
 
-/** A note's tab as the page draws it: the block on the canvas alone is not on the page. */
-function Page({ drawn }: { drawn: boolean }) {
-  useAskedWords("h1", doc, drawn)
-  return <div data-note-tab="h1"><div className="human-note"><div data-block-id="line">one lantern</div></div></div>
+/** A note's tab: its page draws the page's line, and its canvas the card's too. */
+function Tab({ drawn = true, startsOn = false }: { drawn?: boolean; startsOn?: boolean }) {
+  const [canvas, showCanvas] = useState(startsOn)
+  useAskedWords("h1", doc, drawn, { canvas, showCanvas, controls: canvas ? controls : undefined })
+  return (
+    <div data-note-tab="h1">
+      <div className="human-note" data-as={canvas ? "canvas" : "page"}>
+        <div data-block-id="line">one lantern</div>
+        {canvas && <div data-block-id="far">a lantern and a buoy</div>}
+      </div>
+      <button onClick={() => showCanvas(!canvas)}>other</button>
+    </div>
+  )
 }
+
+const pass = (ms = 1000) => act(() => void vi.advanceTimersByTime(ms))
+const drawnAs = (tab: ReturnType<typeof render>) => tab.container.querySelector("[data-as]")!.getAttribute("data-as")
+const line = (tab: ReturnType<typeof render>, id: string) => tab.container.querySelector(`[data-block-id="${id}"]`)!
 
 describe("a note opened from a search", () => {
   it("scrolls to the first block the page draws with the words, once it has drawn the note", () => {
-    vi.useFakeTimers()
-    const scrolled = vi.fn()
-    Element.prototype.scrollIntoView = scrolled
     findInNote("h1", "lantern")
-    const page = render(<Page drawn={false} />)
-    act(() => void vi.advanceTimersByTime(1000))
+    const tab = render(<Tab drawn={false} />)
+    pass()
     expect(scrolled).not.toHaveBeenCalled()
 
-    page.rerender(<Page drawn />)
-    act(() => void vi.advanceTimersByTime(1000))
-    const line = page.container.querySelector('[data-block-id="line"]')!
+    tab.rerender(<Tab />)
+    pass()
+    expect(drawnAs(tab)).toBe("page")
     expect(scrolled).toHaveBeenCalledTimes(1)
-    expect(line.hasAttribute("data-note-found")).toBe(true)
-    act(() => void vi.advanceTimersByTime(3000))
-    expect(line.hasAttribute("data-note-found")).toBe(false)
+    expect(line(tab, "line").hasAttribute("data-note-found")).toBe(true)
+    pass(3000)
+    expect(line(tab, "line").hasAttribute("data-note-found")).toBe(false)
 
     // Asked again while the note is open.
     act(() => findInNote("h1", "lantern"))
-    act(() => void vi.advanceTimersByTime(1000))
+    pass()
     expect(scrolled).toHaveBeenCalledTimes(2)
+    expect(shown).not.toHaveBeenCalled()
+  })
+
+  it("is shown as its canvas where only that has the words, and the canvas is moved to them", () => {
+    findInNote("h1", "buoy")
+    const tab = render(<Tab />)
+    pass()
+    expect(drawnAs(tab)).toBe("canvas")
+    expect(shown).toHaveBeenCalledWith("far")
+    expect(line(tab, "far").hasAttribute("data-note-found")).toBe(true)
+    expect(scrolled).not.toHaveBeenCalled()
+
+    // Gone to once: the person is left to look about, and to go back to the page.
+    const times = shown.mock.calls.length
+    act(() => tab.getByRole("button").click())
+    act(() => tab.getByRole("button").click())
+    pass()
+    expect(shown).toHaveBeenCalledTimes(times)
+  })
+
+  it("goes back to its page for words that are there", () => {
+    findInNote("h1", "lantern")
+    const tab = render(<Tab startsOn />)
+    pass()
+    expect(drawnAs(tab)).toBe("page")
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    expect(shown).not.toHaveBeenCalled()
+  })
+
+  it("is left as it is where the words are in no block", () => {
+    findInNote("h1", "harbour")
+    const tab = render(<Tab startsOn />)
+    pass()
+    expect(drawnAs(tab)).toBe("canvas")
+    expect(shown).not.toHaveBeenCalled()
   })
 })

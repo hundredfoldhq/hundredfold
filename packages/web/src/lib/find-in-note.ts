@@ -89,27 +89,69 @@ function wordsOf(block: Y.Map<unknown>): string[] {
   return words
 }
 
-/** Every block, in the order the page's tree has them, and then whatever hangs from nowhere. */
-function inReadingOrder(blocks: Y.Map<Y.Map<unknown>>): Array<[string, Y.Map<unknown>]> {
-  const root = [...blocks.keys()].sort().find((id) => blocks.get(id)!.get("sys:flavour") === "affine:page")
-  const order = new Map<string, Y.Map<unknown>>()
-  // A stack: what is put on last is read first.
-  const stack = [...[...blocks.keys()].reverse(), ...(root === undefined ? [] : [root])]
-  while (stack.length) {
-    const id = stack.pop()!
-    const block = blocks.get(id)
-    if (!block || order.has(id)) continue
-    order.set(id, block)
-    const children = block.get("sys:children")
-    if (children instanceof Y.Array) for (const child of children.toArray().reverse()) stack.push(child as string)
-  }
-  return [...order]
+/** Where the words are: in what the page draws, and in what only the canvas does. Each in reading order. */
+export interface Places {
+  page: string[]
+  canvas: string[]
 }
 
-/** The blocks any of the words is in, in reading order. */
-export function blocksWith(doc: Y.Doc, words: string): string[] {
+type Matches = (text: string) => boolean
+
+/** The things drawn on the canvas itself (shapes, loose text, arrows' labels) that have a word. */
+function elementsWith(surface: Y.Map<unknown>, matches: Matches): string[] {
+  const boxed = surface.get("prop:elements")
+  const elements = boxed instanceof Y.Map ? boxed.get("value") : undefined
+  if (!(elements instanceof Y.Map)) return []
+  return [...elements].flatMap(([id, element]) => {
+    const words: string[] = []
+    textsUnder(element, words)
+    return words.some(matches) ? [id] : []
+  })
+}
+
+interface Placed {
+  id: string
+  block: Y.Map<unknown>
+  /** On the surface, or on a card of the canvas alone, or under one of those. */
+  canvas: boolean
+}
+
+const onCanvasAlone = (block: Y.Map<unknown>): boolean => {
+  const flavour = block.get("sys:flavour")
+  return flavour === "affine:surface" || (flavour === "affine:note" && block.get("prop:displayMode") === "edgeless")
+}
+
+/** The blocks of the page's tree, in reading order. One that hangs from nowhere is drawn nowhere. */
+function inReadingOrder(blocks: Y.Map<Y.Map<unknown>>): Placed[] {
+  const root = [...blocks.keys()].sort().find((id) => blocks.get(id)!.get("sys:flavour") === "affine:page")
+  const order = new Map<string, Placed>()
+  // A stack: what is put on last is read first. With each, whether it is under something the page does not draw.
+  const stack: Array<[string, boolean]> = root === undefined ? [] : [[root, false]]
+  while (stack.length) {
+    const [id, under] = stack.pop()!
+    const block = blocks.get(id)
+    if (!block || order.has(id)) continue
+    const canvas = under || onCanvasAlone(block)
+    order.set(id, { id, block, canvas })
+    const children = block.get("sys:children")
+    if (children instanceof Y.Array) for (const child of children.toArray().reverse()) stack.push([child as string, canvas])
+  }
+  return [...order.values()]
+}
+
+/** What of a block has a word: itself, or for the surface each thing drawn on it. */
+function foundIn({ id, block }: Placed, matches: Matches): string[] {
+  if (block.get("sys:flavour") === "affine:surface") return elementsWith(block, matches)
+  return wordsOf(block).some(matches) ? [id] : []
+}
+
+/** The blocks and the things on the canvas that any of the words is in. */
+export function placesWith(doc: Y.Doc, words: string): Places {
+  const places: Places = { page: [], canvas: [] }
   const matches = matcher(words)
-  if (!matches) return []
-  return inReadingOrder(doc.getMap<Y.Map<unknown>>("blocks"))
-    .flatMap(([id, block]) => (wordsOf(block).some(matches) ? [id] : []))
+  if (!matches) return places
+  for (const placed of inReadingOrder(doc.getMap<Y.Map<unknown>>("blocks"))) {
+    places[placed.canvas ? "canvas" : "page"].push(...foundIn(placed, matches))
+  }
+  return places
 }
