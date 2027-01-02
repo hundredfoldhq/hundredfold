@@ -22,6 +22,7 @@ import type { HookRegistry, HookPayload } from "../gateway/hook-registry.js";
 import { BetweenTurns, type SpendLedger, type SpendSource } from "./claude-between-turns.js";
 import { applyTurnCost, betweenTurnsCost, holdsCompaction, transcriptLineTimestampMs } from "./claude-turn-cost.js";
 import { readRemoteTurnTranscripts, readTurnTranscripts, writtenSince, type TurnTranscripts, type TurnTranscriptsRead } from "./claude-turn-transcripts.js";
+import { ProgressNotes } from "./claude-progress-notes.js";
 import { SsePtyProxy, MAIN_AGENT_SENTINEL, type SseDataEvent, type UpstreamActivityInfo } from "./sse-pty-proxy.js";
 import { BackgroundTaskStore, launchedBackgroundTask, launchedSubagentId } from "./background-tasks.js";
 import { finishedTaskNotificationIds } from "./task-notifications.js";
@@ -644,14 +645,17 @@ function claudePreToolUseToDeltas(h: Record<string, unknown>): StreamDelta[] {
   if (!toolId) return [];
   const toolName = typeof h.tool_name === "string" && h.tool_name ? h.tool_name : "tool";
   const toolParts = toolStartParts(h.tool_input);
-  return [{
+  const call: StreamDelta = {
     type: "tool_use",
     content: toolName,
     toolName,
     toolId,
     ...toolParts,
     ...(typeof h.agent_id === "string" ? { sidechain: true } : {}),
-  }];
+  };
+  // Set by hook-relay.mjs for a session with no proxy to stream it: what the model wrote just ahead of this call.
+  const said = typeof h.preceding_text === "string" ? sanitizeAssistantText(h.preceding_text) : "";
+  return said ? [{ type: "text", content: said }, call] : [call];
 }
 
 /**
@@ -666,7 +670,8 @@ function claudePreToolUseToDeltas(h: Record<string, unknown>): StreamDelta[] {
  * PostToolUse hook supplies that completion marker, and the PreToolUse hook the
  * call's assembled input.
  *  - content_block_delta thinking_delta → `thinking` (the model's reasoning, when the
- *    stream carries it as text; a `signature_delta` or a redacted block has none).
+ *    stream carries it as text; a `signature_delta` or a redacted block has none). ProgressNotes
+ *    then turns the blocks that are notes for the user into `text`.
  * input_json_delta deltas are intentionally not surfaced to the chat pane.
  */
 export function sseEventToDeltas(e: SseDataEvent): StreamDelta[] {
@@ -1581,6 +1586,7 @@ interface ActiveTurn {
   boundProc?: pty.IPty;
   /** Suppresses auto-compaction summaries from leaking into the chat stream. */
   gate?: CompactionStreamGate;
+  notes?: ProgressNotes;
   /** Tool ids this turn has already reported as `tool_use`. A main-agent call
    *  is reported twice — by the SSE proxy and by its PreToolUse hook, in
    *  either order — and must be streamed (and recorded) once. */
@@ -3561,7 +3567,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // this turn's reply.
     if (entry.resolver.awaitingBackgroundRerun || entry.holdingPaste) return;
     entry.callsInMessage.onEvent(e);
-    if (!entry.producedOutput && sseEventToDeltas(e).some((d) => d.type === "text" || d.type === "tool_use")) {
+    const notes = entry.notes ?? (entry.notes = new ProgressNotes());
+    const deltas = notes.take(e, sseEventToDeltas(e));
+    if (!entry.producedOutput && deltas.some((d) => d.type === "text" || d.type === "tool_use")) {
       entry.producedOutput = true;
       this.notifyBoundaryWatchers(entry);
     }
@@ -3571,7 +3579,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // through the gate before reaching the transcript.
     const gate = entry.gate ?? (entry.gate = new CompactionStreamGate());
     if (e.type === "message_start") gate.reset();
-    for (const d of gate.accept(sseEventToDeltas(e))) this.forwardDelta(entry, d);
+    for (const d of gate.accept(deltas)) this.forwardDelta(entry, d);
     if (e.type === "message_stop") for (const d of gate.end()) this.forwardDelta(entry, d);
   }
 
@@ -3714,6 +3722,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // than at a `~/.hundredfold` that may not exist there, or at a home shared with
       // another session whose tunnel port is not this one's.
       HUNDREDFOLD_HOME: staging.sessionHome,
+      // No proxy streams this session's words, so hook-relay.mjs sends them with the tool calls they precede.
+      HUNDREDFOLD_RELAY_SAID: "1",
       CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1",
       CLAUDE_CODE_RESUME_TOKEN_THRESHOLD: "999999999",
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: claudeAutoCompactWindow(),

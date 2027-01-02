@@ -369,6 +369,87 @@ describe("InteractiveClaudeEngine — tool calls reach the registry", () => {
     expect(turn.deltas.filter((d) => d.type === "thinking").map((d) => d.content)).toEqual(["I should look at ", "the directory.", "It worked."]);
   });
 
+  const rows = (sid: string) => registry.getMessages(sid).map((m) => [m.role, m.content]);
+
+  /** One content block's words, as the API streams them: a text block, or a thinking block. */
+  const streamed = (index: number, kind: "text" | "thinking", words: string) => ({
+    type: "content_block_delta",
+    index,
+    delta: kind === "text" ? { type: "text_delta", text: words } : { type: "thinking_delta", thinking: words },
+  });
+  /** What ends a thinking block: a signature, which says whether it was a note for the user or reasoning. */
+  const signed = (index: number, kind: "narration" | "thinking") => ({
+    type: "content_block_delta",
+    index,
+    delta: { type: "signature_delta", signature: Buffer.from(`\x12\x0f\x08\x01${kind}\x18\x02`).toString("base64") },
+  });
+
+  it("a note the model writes between calls as a thinking block is stored as its own text row, ahead of the call", async () => {
+    const sid = "local-progress-note";
+    const turn = await startTurn(sid);
+    const sse = hoisted.sseSinks[0]!;
+    sse({ type: "message_start" });
+    // Reasoning and the note look the same until each is signed.
+    sse(streamed(0, "thinking", "Which file?"));
+    sse(signed(0, "thinking"));
+    sse(streamed(1, "thinking", "Reading the notes "));
+    sse({ type: "ping" });
+    sse(streamed(1, "thinking", "first."));
+    sse(signed(1, "narration"));
+    sse(sseToolStart("Read", "tu-n1"));
+    sse({ type: "message_stop" });
+    hooks.deliver(sid, postTool("Read", "tu-n1"));
+    await turn.finish("All done.");
+
+    expect(rows(sid)).toEqual([["thinking", "Which file?"], ["assistant", "Reading the notes first."], ["assistant", "Used Read"]]);
+    expect(turn.deltas.filter((d) => d.type === "text").map((d) => d.content)).toEqual(["Reading the notes ", "first."]);
+    expect(turn.deltas.filter((d) => d.type === "thinking").map((d) => d.content)).toEqual(["Which file?"]);
+  });
+
+  it("a note and a short remark of the same message are kept apart, and two text blocks are not", async () => {
+    const sid = "local-note-breaks";
+    const turn = await startTurn(sid);
+    const sse = hoisted.sseSinks[0]!;
+    sse({ type: "message_start" });
+    sse(streamed(0, "text", "Right."));
+    sse(streamed(1, "thinking", "Listing the files."));
+    sse(signed(1, "narration"));
+    sse(sseToolStart("Bash", "tu-b1"));
+    sse({ type: "message_stop" });
+    hooks.deliver(sid, postTool("Bash", "tu-b1"));
+    sse({ type: "message_start" });
+    // A cited answer comes as several text blocks, which run on from one another.
+    sse(streamed(0, "text", "The list is "));
+    sse(streamed(1, "text", "complete."));
+    sse(sseToolStart("Bash", "tu-b2"));
+    sse({ type: "message_stop" });
+    hooks.deliver(sid, postTool("Bash", "tu-b2"));
+    await turn.finish("done");
+
+    expect(rows(sid)).toEqual([
+      ["assistant", "Right.\n\nListing the files."],
+      ["assistant", "Used Bash"],
+      ["assistant", "The list is complete."],
+      ["assistant", "Used Bash"],
+    ]);
+  });
+
+  it("a remote session stores what its call's hook says was written ahead of the call", async () => {
+    const sid = "remote-said";
+    const turn = await startTurn(sid, REMOTE_TARGET);
+    hooks.deliver(sid, { ...preTool("Read", "tu-s1"), preceding_text: "I will read the notes first." });
+    hooks.deliver(sid, postTool("Read", "tu-s1"));
+    hooks.deliver(sid, preTool("Bash", "tu-s2"));
+    hooks.deliver(sid, postTool("Bash", "tu-s2"));
+    await turn.finish("All done.");
+
+    expect(rows(sid)).toEqual([
+      ["assistant", "I will read the notes first."],
+      ["assistant", "Used Read"],
+      ["assistant", "Used Bash"],
+    ]);
+  });
+
   it("a call that failed ends as an error row carrying the failure", async () => {
     const sid = "local-failed";
     const turn = await startTurn(sid);

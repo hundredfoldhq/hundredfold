@@ -20,6 +20,7 @@ import { withoutVoiceEnvelope } from "../voice/envelope.js";
 import { withoutToneTags } from "../shared/tone-tags.js";
 import { isCatchUpFraming } from "../sessions/turn/catch-up-framing.js";
 import { isRelayedMessage } from "../sessions/turn/sync-transcript.js";
+import { claudeSaidText } from "../engines/claude-progress-notes.js";
 
 /** Marks assistant rows this sync stored, so a voice attachment can tell the engine's own replies from a gateway turn's. */
 const EXTERNAL_META = { [EXTERNAL_TURN_META_KEY]: true };
@@ -137,8 +138,7 @@ function readTranscriptEntry(obj: any): TranscriptRead | null {
   let content = obj?.message?.content;
   if (Array.isArray(content)) {
     content = content
-      .filter((b: Record<string, unknown>) => b?.type === "text")
-      .map((b: Record<string, unknown>) => String(b.text ?? ""))
+      .map((b: Record<string, unknown> | null) => (b ? claudeSaidText(b) : ""))
       .join("");
   }
   if (typeof content !== "string" || !content.trim()) return null;

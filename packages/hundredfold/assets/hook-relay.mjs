@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// codename: __CODENAME__
+// codename: __CODENAME__ relay: __REVISION__
 // Hundredfold hook relay. Invoked by Claude Code hooks as: node hook-relay.mjs <sessionId>
 // Reads hook JSON on stdin, POSTs to the gateway's /api/internal/hook.
 // Most relay failures exit 0 so Claude is not interrupted; policy hard-blocks exit non-zero.
@@ -126,6 +126,80 @@ function refuse(reason) {
   process.exitCode = 2;
 }
 
+// A session on another host has no proxy the gateway could read the model's words from, so the hook of a tool call
+// carries what was written just ahead of it. Claude Code has that in the transcript by then, or puts it there shortly.
+const SAID_WAIT_MS = 1_500;
+const SAID_TAIL_BYTES = 1024 * 1024;
+const SAID_MAX_CHARS = 20_000;
+
+function tailLines(file) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const { size } = fs.fstatSync(fd);
+    const tail = Buffer.alloc(Math.min(size, SAID_TAIL_BYTES));
+    fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+    return tail.toString("utf-8").split("\n");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** A text block's words, or those of a note written as a `thinking` block, which its signature marks
+ *  (engines/claude-progress-notes.ts). */
+function wordsOf(block) {
+  if (block?.type === "text") return String(block.text ?? "").trim();
+  const note = block?.type === "thinking" && Buffer.from(String(block.signature ?? "").slice(0, 128), "base64").includes("narration");
+  return note ? String(block.thinking ?? "").trim() : "";
+}
+
+function assistantEntry(line) {
+  try {
+    const entry = JSON.parse(line);
+    return entry?.type === "assistant" && !entry.isSidechain && Array.isArray(entry.message?.content) ? entry : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the call's message said after its previous call and before this one. Undefined while the call is not written. */
+function saidBefore(lines, toolId) {
+  const said = [];
+  let messageId;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const entry = assistantEntry(lines[i]);
+    if (!entry) continue;
+    let blocks = entry.message.content;
+    if (messageId === undefined) {
+      const at = blocks.findIndex((block) => block?.type === "tool_use" && block.id === toolId);
+      if (at < 0) continue;
+      messageId = entry.message.id;
+      blocks = blocks.slice(0, at);
+    } else if (entry.message.id !== messageId) {
+      break;
+    }
+    const call = blocks.findLastIndex((block) => block?.type === "tool_use");
+    said.unshift(...blocks.slice(call + 1).map(wordsOf).filter(Boolean));
+    if (call >= 0) break;
+  }
+  return messageId === undefined ? undefined : said.join("\n\n");
+}
+
+async function addPrecedingText(payload) {
+  const { hook_event_name: event, agent_id: agent, tool_use_id: toolId, transcript_path: transcript } = payload;
+  if (!env("RELAY_SAID") || event !== "PreToolUse" || agent || !toolId || !transcript) return;
+  const until = Date.now() + SAID_WAIT_MS;
+  try {
+    let said = saidBefore(tailLines(transcript), toolId);
+    while (said === undefined && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      said = saidBefore(tailLines(transcript), toolId);
+    }
+    if (said) payload.preceding_text = said.slice(0, SAID_MAX_CHARS);
+  } catch (err) {
+    logBestEffort(err);
+  }
+}
+
 async function main() {
   let raw = "";
   for await (const chunk of process.stdin) raw += chunk;
@@ -135,6 +209,7 @@ async function main() {
   let info;
   try { info = JSON.parse(fs.readFileSync(path.join(HOME_DIR, "gateway.json"), "utf-8")); } catch (err) { logBestEffort(err); if (HOLD) refuse("the gateway cannot be reached"); return; }
 
+  await addPrecedingText(payload);
   const body = JSON.stringify({ [`${CODENAME}SessionId`]: sessionId, hook: payload, ...(env("HELD_PROCESS") ? { heldProcess: env("HELD_PROCESS") } : {}) });
   const response = await fetch(`http://127.0.0.1:${info.port}/api/internal/hook`, {
     method: "POST",

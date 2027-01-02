@@ -10,6 +10,10 @@ A model's reasoning is a `thinking` stream delta while it arrives (`{type: "thin
 
 - **Claude (local sessions):** read from the SSE proxy's `thinking_delta` events. Claude Code asks the API to omit the thinking text unless `showThinkingSummaries` is on, so the gateway turns it on in the per-session `--settings` file. Set `engines.claude.thinkingSummaries: false` to stop that; a session then streams no readable thinking. The setting is merged with whatever else the session's settings carry.
 - **Claude (remote hosts):** there is no SSE proxy, so there is no thinking, and the setting is not written.
+
+**Notes between tool calls.** Newer Claude models write some of them as `thinking` blocks, which Claude Code prints as text. A block's signature, which arrives at its end, carries the marker `narration` for such a note. `ProgressNotes` (`engines/claude-progress-notes.ts`) holds each thinking block until then and sends a note on as `text`; the transcript readers use the same test. The marker is not documented by the API: without it a note reads as reasoning.
+
+A remote session has no proxy to read any mid-turn text from. Its `PreToolUse` hook carries it instead: `hook-relay.mjs` reads what the transcript holds just ahead of the call and sends it as `preceding_text` (switched on by `HUNDREDFOLD_RELAY_SAID`). A remote host keeps its copy of the relay until `RELAY_REVISION` changes.
 - **opencode:** the server's `reasoning` parts (v1) and `session.reasoning.*` events (v2).
 
 `GET /api/sessions/:id?thinking=0` leaves thinking rows out; `read_session` uses it. Search, previews and "last answer" detection ignore thinking rows.
