@@ -317,6 +317,7 @@ import { checkAssignee } from "./todo-assignee.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
 import { archiveWorkItem } from "../work-items/archive.js";
+import { noteWriterDetail } from "../work-items/block-reason.js";
 import { postReviewNote } from "../work-items/review-handoff.js";
 import { resolveOrgRoot } from "./work-item-owner.js";
 import { orgRegistry } from "./org-registry.js";
@@ -3227,7 +3228,7 @@ export async function handleApiRequest(
       const actor = actingAsOperator ? "operator" : workItemActor(caller);
       const actorEmployee = actingAsOperator ? undefined : workItemActorEmployee(caller);
       const detail = writeDetail({
-        ...(note ? { note } : {}),
+        ...(note ? { note, ...noteWriterDetail(actor, marksSessionOf(caller)) } : {}),
         ...(actingAsOperator ? { asOperator: actingAsOperator } : {}),
         // An employee carrying out the operator's close in their chat: the actor is the operator, this names who did it.
         ...(lane.kind === "coordinator" && lane.employee ? { asOperatorEmployee: lane.employee } : {}),
@@ -3272,7 +3273,7 @@ export async function handleApiRequest(
           ? {
               // Cancellation keeps its dedicated archive path, with the human
               // authority every other operator-lane exit carries.
-              item: archiveWorkItem(params.id, actor, { human: true, ...(note ? { note } : {}) }),
+              item: archiveWorkItem(params.id, actor, { human: true, ...(note ? { note } : {}), marksOf: marksSessionOf(caller) }),
               escalated: false,
             }
           : transition(params.id, target as WorkItemStatus, actor, {
@@ -3429,6 +3430,7 @@ export async function handleApiRequest(
           human: true, ...(cascade ? { cascade: true } : {}),
           ...(caller.kind === "session" ? { callerSessionId: caller.callerId } : {}),
           ...(note ? { note } : {}),
+          marksOf: marksSessionOf(caller),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
         return json(res, withActivityReceipt({ workItem: writtenWorkItem(archived), archived: true }, activityReceiptId));

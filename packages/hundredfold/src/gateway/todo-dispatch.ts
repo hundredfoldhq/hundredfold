@@ -32,7 +32,7 @@ import { TODO_DISPATCHER_NAME } from "./system-employees.js";
 import { takeDispatchClaim, TODO_ALREADY_EXECUTING, type RouteTodoClaim } from "./todo-claim.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import { wakeEmployeeOnTodo } from "./todo-employee-session.js";
-import { storeMarked } from "./hand-over.js";
+import { storeMarked, type WordsFrom } from "./hand-over.js";
 import { dispatchAssigneeMeta, todoDispatcherSessionKey } from "./work-item-authority.js";
 import type { ApiContext } from "./api.js";
 
@@ -89,8 +89,8 @@ export interface StartTodoDispatcherOptions {
   by?: Starter;
   /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
   behind?: Behind;
-  /** The session whose words the start carries: its private marks go with them, to whichever chat is started or told (FR-078). */
-  wordsOf?: string;
+  /** The sessions whose words the start carries: their private marks go with them, to whichever chat is started or told (FR-078). */
+  wordsOf?: WordsFrom["wordsOf"];
   /** Who asked for the start (`operator`, `session:<id>`, `board-walk`), recorded
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
    *  a hook session made. */
