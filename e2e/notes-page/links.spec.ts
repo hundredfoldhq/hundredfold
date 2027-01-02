@@ -232,7 +232,11 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser, b
 
   // The arrows choose it as one thing, and Cmd or Ctrl and Enter opens it.
   await writer.keyboard.press('Home')
-  await arrows('ArrowRight', before + 1)
+  // No faster than a key that is held down.
+  for (let i = 0; i < before + 1; i++) {
+    await writer.keyboard.press('ArrowRight')
+    await writer.waitForTimeout(30)
+  }
   await expect.poll(chosen).toEqual([before, 1])
   await writer.keyboard.press('ControlOrMeta+Enter')
   await expect(writer).toHaveURL(new RegExp(`/notes/people/${target}$`))
