@@ -4,6 +4,8 @@
  * to have been given it, by a press in the frame, which the frame's own script reports (runtime/presses.ts), or by Tab.
  * A focus taken any other way is handed back, so an app cannot take what is being typed into the composer.
  */
+import { focusInEditor } from '@/lib/commands/keys'
+import type { Whose } from './protocol'
 
 /** Tab moves the focus as it is pressed, so only one arriving at once, with none in the dashboard before it, is Tab's. */
 const TAB_MS = 300
@@ -16,11 +18,15 @@ const PRESS_MS = 1000
 
 /** The frame the person last gave the focus to. One between them all: moving from frame to frame tells no one. */
 let holder: HTMLIFrameElement | null = null
+/** The field of the dashboard the person is in, if they are in one. */
+let field: Element | null = null
 /** The frame last pressed in, and the last Tab and where it was pressed, until the focus is next somewhere in the dashboard. */
 let pressedIn: { frame: HTMLIFrameElement; at: number } | null = null
 let tab: { at: number; from: HTMLIFrameElement | null; used(): boolean } | null = null
 /** What to do about the focus having arrived in each frame, how to ask one whether a frame inside it has the keyboard, and how to give it back. */
 const arrivals = new Map<Element, { arrived(): void; ask(): void; giveBack(): void }>()
+/** How to tell each frame whose the keyboard is, once it has a page to tell. */
+const pages = new Map<Element, (whose: Whose) => void>()
 /** The frames that say they have the keyboard. */
 const having = new Set<Element>()
 /** When the person's frame last had it back after losing it. */
@@ -60,9 +66,26 @@ export const claimKey = (changes: boolean): boolean => (changes ? claimChange() 
 /** Test hook. */
 export function resetPerson(): void {
   backOutHere()
+  field = null
   tab = null
   regainedAt = -Infinity
   for (const claim of [claimOpen, claimNavigation, claimChange, claimMove]) claim.reset()
+}
+
+/** Tells a frame whether the person is using something else. */
+function sayWhose(frame: Element): void {
+  const elsewhere = holder ? holder !== frame : field?.isConnected === true
+  pages.get(frame)?.(elsewhere ? 'elsewhere' : 'here')
+}
+
+function sayAll(): void {
+  for (const frame of pages.keys()) sayWhose(frame)
+}
+
+function hold(frame: HTMLIFrameElement | null): void {
+  holder = frame
+  if (frame) field = null
+  sayAll()
 }
 
 /** The person is in the dashboard: no frame has the focus from them, and none is owed it by a press before. */
@@ -109,7 +132,7 @@ function taker(): Element | null {
  */
 function giveToPressed(): void {
   if (!holder || !pressedIn || pressedIn.frame === holder || !pressedLately(pressedIn.frame) || !within(PRESS_MS, regainedAt)) return
-  holder = pressedIn.frame
+  hold(pressedIn.frame)
   setTimeout(() => settle(true), REPORT_MS)
 }
 
@@ -118,9 +141,14 @@ const isApp = (target: EventTarget | null, frame: HTMLIFrameElement) => target =
 
 /** Ends the frame's hold when the focus or a press is out in the dashboard: it is not what the person is using then. */
 function letGoOutHere(frame: HTMLIFrameElement, pressedHere: () => void): () => void {
+  const out = () => {
+    backOutHere()
+    if (!isApp(document.activeElement, frame)) field = focusInEditor() ? document.activeElement : null
+    sayWhose(frame)
+  }
   const focused = (event: Event) => {
     if (isApp(event.target, frame)) return
-    backOutHere()
+    out()
     tab = null
   }
   // A press on something that takes no focus moves it all the same, and says so nowhere else. One whose default is
@@ -128,7 +156,7 @@ function letGoOutHere(frame: HTMLIFrameElement, pressedHere: () => void): () => 
   const pressed = (event: Event) => {
     if (!isApp(event.target, frame)) pressedHere()
     setTimeout(() => {
-      if (!event.defaultPrevented && !isApp(event.target, frame)) backOutHere()
+      if (!event.defaultPrevented && !isApp(event.target, frame)) out()
     })
   }
   document.addEventListener('focusin', focused)
@@ -173,12 +201,24 @@ function watchTyping() {
   }
 }
 
+/** Tab may be on its way to any of these frames: the keys after it are then the frame's, which is told before they come. */
+function makeWay(frames: Iterable<Element>): void {
+  for (const frame of frames) {
+    pages.get(frame)?.('here')
+    setTimeout(() => sayWhose(frame), TAB_MS)
+  }
+}
+
 /** Hears Tab in the dashboard. Without a modifier: Ctrl+Tab is a key a frame can have the dashboard press. */
-function watchTab(): () => void {
+function watchTab(frame: HTMLIFrameElement): () => void {
   const pressed = (event: KeyboardEvent) => {
     if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return
     // One that took a suggestion moved nothing. Whether it did is known once every handler has had it.
     tab = { at: performance.now(), from: null, used: () => event.defaultPrevented }
+    makeWay([frame])
+    setTimeout(() => {
+      if (event.defaultPrevented) sayWhose(frame)
+    })
   }
   window.addEventListener('keydown', pressed, true)
   return () => window.removeEventListener('keydown', pressed, true)
@@ -255,7 +295,7 @@ function handBackTakenFocus(frame: HTMLIFrameElement, { grabbing, ask, giveBack 
     // Another app's frame, perhaps. What is typed there is not heard here, so something may have been.
     const from = holder
     close()
-    if (pressedLately(frame) || tabbedTo(frame)) return void (holder = frame)
+    if (pressedLately(frame) || tabbedTo(frame)) return hold(frame)
     having.delete(frame)
     refusedAt = performance.now()
     // Before the focus is handed back: a frame taken down takes it along in WebKit, for a moment.
@@ -274,7 +314,7 @@ function handBackTakenFocus(frame: HTMLIFrameElement, { grabbing, ask, giveBack 
       left = from ?? left
       setTimeout(settle)
     }),
-    watchTab(),
+    watchTab(frame),
     typing.stop,
   ]
   const press = (): void => {
@@ -284,11 +324,11 @@ function handBackTakenFocus(frame: HTMLIFrameElement, { grabbing, ask, giveBack 
     pressedIn = { frame, at: performance.now() }
     tab = null
     if (owed) giveBack()
-    if (document.activeElement === frame) holder = frame
+    if (document.activeElement === frame) hold(frame)
     giveToPressed()
   }
   const stop = () => {
-    for (const from of [arrivals, having]) from.delete(frame)
+    for (const from of [arrivals, having, pages]) from.delete(frame)
     for (const each of stops) each()
   }
   return { press, inner, stop }
@@ -310,7 +350,14 @@ interface PersonDeps {
 function giveFocusTo(frame: HTMLIFrameElement, refocus: () => void): () => void {
   const focus = frame.focus.bind(frame)
   const give = (options?: FocusOptions) => {
-    holder = frame
+    hold(frame)
+    // The others have it no longer, though they have still to say so. One that gets it again says that too.
+    for (const other of arrivals.keys()) if (other !== frame) having.delete(other)
+    // It may be named the active element still, with the keyboard in another, and is then given nothing as it is.
+    if (document.activeElement === frame && !having.has(frame)) {
+      window.focus()
+      frame.blur()
+    }
     focus(options)
     refocus()
   }
@@ -337,6 +384,12 @@ export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask }
     holds: () => pressedLately(frame) || (holder === frame && (having.has(frame) || document.activeElement === frame)),
     /** They pressed in the frame. A focus that came with it and was handed back is theirs, and given again. */
     press,
+    /** The frame has a page, which is told by `say` whose the keyboard is, from now on. */
+    hears(say: (whose: Whose) => void): void {
+      pages.set(frame, say)
+      if (!holder && !field?.isConnected && focusInEditor()) field = document.activeElement
+      sayWhose(frame)
+    },
     /** The frame got the keyboard, or lost it: of itself, or by Tab, which may have moved it to another. */
     came(): void {
       if (holder === frame && !having.has(frame)) regainedAt = performance.now()
@@ -348,15 +401,18 @@ export function watchPerson(frame: HTMLIFrameElement, { grabbing, refocus, ask }
     tabbed(): void {
       // A press in another frame, heard of just before, is what moved it.
       const byPress = pressedIn !== null && pressedIn.frame !== frame && pressedLately(pressedIn.frame)
-      if (holder === frame && !byPress) tab = { at: performance.now(), from: frame, used: () => false }
+      if (holder === frame && !byPress) {
+        tab = { at: performance.now(), from: frame, used: () => false }
+        makeWay([...pages.keys()].filter((each) => each !== frame))
+      }
       left()
     },
     /** A frame inside this one has the keyboard: taken, or after a press or a key somewhere in here, which may have been before. */
     inner: () => inner(false),
     innerUsed: () => inner(true),
     dispose(): void {
-      if (holder === frame) holder = null
       stop()
+      if (holder === frame) hold(null)
     },
   }
 }

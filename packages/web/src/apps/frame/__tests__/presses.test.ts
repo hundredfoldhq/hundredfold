@@ -20,6 +20,38 @@ const pointer = (type: string, pointerType = 'touch') => new PointerEvent(type, 
 const tab = (more: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key: 'Tab', cancelable: true, ...more })
 
 describe('what a frame tells of the person', () => {
+  it('goes with no frame inside it having the keyboard before it is known whose that is', () => {
+    const inside = document.body.appendChild(document.createElement('iframe'))
+    const say = (data: string) => port.onmessage!(new MessageEvent('message', { data }))
+    const goesInside = () => {
+      window.dispatchEvent(new FocusEvent('focus'))
+      inside.focus()
+      window.dispatchEvent(new FocusEvent('blur'))
+      return document.activeElement === inside
+    }
+    say('here')
+    expect(goesInside()).toBe(true)
+    inside.blur()
+    say('elsewhere')
+    expect(goesInside()).toBe(false)
+    inside.remove()
+    say('here')
+  })
+
+  it('goes with its keys being the app’s, unless the dashboard says the person is using something else', () => {
+    const say = (data: string) => port.onmessage!(new MessageEvent('message', { data }))
+    const typed = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', cancelable: true }))
+    window.dispatchEvent(new FocusEvent('focus'))
+    expect(typed()).toBe(true)
+    window.dispatchEvent(new FocusEvent('blur'))
+    say('elsewhere')
+    window.dispatchEvent(new FocusEvent('focus'))
+    expect(typed()).toBe(false)
+    expect(told(pointer('pointerdown', 'mouse'))).toEqual(['press'])
+    expect(typed()).toBe(true)
+    window.dispatchEvent(new FocusEvent('blur'))
+  })
+
   it('is a press as a mouse goes down, and as a touch is lifted or held for a menu, but not as one scrolls', () => {
     expect(told(pointer('pointerdown', 'mouse'), new MouseEvent('contextmenu'), pointer('pointerup', 'mouse'))).toEqual(['press'])
     expect(told(pointer('pointerdown'))).toEqual([])
@@ -66,7 +98,7 @@ describe('what a frame tells of the person', () => {
   it('is, when asked, that a frame inside it has the keyboard', () => {
     const ask = () => {
       tell.mockClear()
-      port.onmessage!({} as MessageEvent)
+      port.onmessage!(new MessageEvent('message', { data: 'inner' }))
       return tell.mock.calls.map(([report]) => report)
     }
     expect(ask()).toEqual([])

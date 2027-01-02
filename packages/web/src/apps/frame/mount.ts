@@ -10,7 +10,7 @@ import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { openAppStorage } from './app-storage'
 import { createAppBroker, type BrokerDeps } from './broker'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
-import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type PersonReport, type ToFrame } from './protocol'
+import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type PersonReport, type ToFrame, type ToReporter } from './protocol'
 import { watchStart } from './starting'
 
 export interface FrameSpec {
@@ -97,22 +97,25 @@ function depsFor(spec: FrameSpec, person: Person): Omit<BrokerDeps, 'store'> {
 }
 
 /** Gives the frame's document a port with a broker at the other end and one to tell of the person by, and the app to run. */
-function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 'store'>, task: FrameTask, heed: (report: PersonReport) => void) {
+function connectFrame(frame: HTMLIFrameElement, spec: FrameSpec, person: Person, task: FrameTask) {
   const channel = new MessageChannel()
   const reports = new MessageChannel()
+  const heed = heedPerson(frame, person)
   reports.port1.onmessage = (event: MessageEvent<PersonReport>) => heed(event.data)
+  const say = (what: ToReporter) => reports.port1.postMessage(what)
   const post = (message: ToFrame) => channel.port1.postMessage(message)
   const storage = openAppStorage(spec.appId, (change) => post({ type: 'storage', change }))
-  const broker = createAppBroker(spec.appId, post, { ...deps, store: storage.write })
+  const broker = createAppBroker(spec.appId, post, { ...depsFor(spec, person), store: storage.write })
   channel.port1.onmessage = (event) => broker.receive(event.data)
   // `*` because the frame's origin is its own and unnameable. The ports reach that one document and nothing else.
-  target.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2, reports.port2])
+  frame.contentWindow!.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2, reports.port2])
   post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook(), storage: storage.read() })
+  person.hears(say)
   const stopState = subscribeHostState((state) => post({ type: 'state', state }))
   const stopLook = watchLook((look) => post({ type: 'look', look }))
   return {
     post,
-    ask: () => reports.port1.postMessage('inner'),
+    ask: () => say('inner'),
     close(): void {
       stopState()
       stopLook()
@@ -169,7 +172,7 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
   const start = watchStart(frame, { again: () => putInAgain(frame, person, false), lost: () => stop('late') })
   const connect = () => {
     connects += 1
-    connected = connectFrame(frame.contentWindow!, spec, depsFor(spec, person), spec.task.kind === 'view' ? { ...spec.task, path } : spec.task, heedPerson(frame, person))
+    connected = connectFrame(frame, spec, person, spec.task.kind === 'view' ? { ...spec.task, path } : spec.task)
   }
   const restart = () => {
     const held = person.holds()
