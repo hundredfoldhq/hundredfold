@@ -361,7 +361,7 @@ test('an editor who is not the owner stops agents without a name, and no named o
 
   await asEditor()
   await tabOf(page).getByRole('button', { name: 'More' }).click()
-  await expect(page.getByRole('menuitem')).toHaveText(['Show as canvas', 'Let unnamed agents back'])
+  await expect(page.getByRole('menuitem')).toHaveText(['Show as canvas', 'History', 'Let unnamed agents back'])
   await page.getByRole('menuitem', { name: 'Let unnamed agents back' }).click()
   await expect(unnamed).not.toContainText('stopped')
   ownAgain(id)

@@ -78,6 +78,8 @@ export interface Touched {
   gone: number
   /** Something was changed that is no line: the title, or the canvas. */
   other: "title" | "canvas" | null
+  /** A block is gone of which it cannot be told whether it was a line, so no number of lines can be said. */
+  unsure?: true
 }
 
 type Block = Y.Map<unknown>
@@ -99,10 +101,44 @@ export function inOrder(doc: Y.Doc): string[] {
  * Who took out a block that is gone: the agent, somebody else, or either. A change says which blocks it altered and not
  * when, so one of somebody else's that was still open as the agent saved may have done it before or after.
  */
-function takenBy(block: string, agents: NoteChange, all: readonly NoteChange[]): "agent" | "other" | "either" {
-  const others = all.filter((one) => (!one.agent || one.by !== agents.by) && one.blocks.includes(block))
+function takenBy(block: string, agents: NoteChange, all: readonly NoteChange[], asked: ReadonlySet<string>): "agent" | "other" | "either" {
+  // A person's own changes are not somebody else's: asked of one, as the history does, it would blame itself.
+  const others = all.filter((one) => !asked.has(one.id) && (!one.agent || one.by !== agents.by) && one.blocks.includes(block))
   if (others.some((one) => one.startedAt > agents.startedAt)) return "other"
   return others.some((one) => one.endedAt === null || one.endedAt >= agents.startedAt) ? "either" : "agent"
+}
+
+/** A line with nothing written in it. */
+const blank = (block: Block | undefined): boolean =>
+  (block?.get("sys:flavour") === "affine:paragraph" || block?.get("sys:flavour") === "affine:list") && !(block.get("prop:text") as Y.Text | undefined)?.length
+
+const under = (block: Block | undefined): string[] => (block?.get("sys:children") as Y.Array<string> | undefined)?.toArray() ?? []
+
+/**
+ * Of the blocks named, those that are things on the canvas and no line of the note's: what stands straight on it, and the
+ * empty line of a card that was itself made or moved there.
+ */
+function notLines(blocks: Y.Map<Block>, named: readonly string[]): Set<string> {
+  const straight = [...blocks.values()].filter((block) => block.get("sys:flavour") === "affine:surface").flatMap(under)
+  const cards = named.map((id) => blocks.get(id)).filter((block) => block?.get("prop:displayMode") === "edgeless")
+  return new Set([...straight, ...cards.flatMap(under).filter((id) => blank(blocks.get(id)))])
+}
+
+/**
+ * The blocks of `named` that are no line of the note's. The change that names one says so, of what is gone too. One
+ * recorded before that was told is judged by the note as it now is, which cannot judge what is gone.
+ */
+function noLines(blocks: Y.Map<Block>, named: ReadonlyMap<string, NoteChange>): { things: Set<string>; unsure: boolean } {
+  const untold = [...named].filter(([, change]) => !change.things).map(([id]) => id)
+  const things = notLines(blocks, untold)
+  for (const [id, change] of named) if (change.things?.includes(id)) things.add(id)
+  return { things, unsure: untold.some((id) => !blocks.has(id)) }
+}
+
+/** What is said of lines goes by this and nothing else in the note: its blocks, their order, and which are empty lines. */
+export function wordedFrom(doc: Y.Doc, order: readonly string[] = inOrder(doc)): string {
+  const blocks = doc.getMap<Block>("blocks")
+  return order.map((id) => (blank(blocks.get(id)) ? `${id}-` : id)).join(" ")
 }
 
 /** What `changes`, of one agent, did to the note as it now is. `all` is the whole history, and `order` the note's blocks. */
@@ -111,11 +147,16 @@ export function touched(doc: Y.Doc, changes: readonly NoteChange[], all: readonl
   const flavour = (id: string) => blocks.get(id)?.get("sys:flavour") as string | undefined
   // By block, the last of the changes that names it.
   const named = new Map(changes.flatMap((change) => change.blocks.map((block) => [block, change] as const)))
-  const lines = order.filter((id) => named.has(id) && !FRAMES.has(flavour(id)!))
-  const taken = [...named].filter(([id]) => !blocks.has(id)).map(([id, change]) => takenBy(id, change, all))
+  const { things, unsure } = noLines(blocks, named)
+  const lines = order.filter((id) => named.has(id) && !FRAMES.has(flavour(id)!) && !things.has(id))
+  const asked = new Set(changes.map((change) => change.id))
+  const taken = [...named].filter(([id]) => !blocks.has(id) && !things.has(id)).map(([id, change]) => takenBy(id, change, all, asked))
   const flavours = new Set([...named.keys()].map(flavour))
-  const other = flavours.has("affine:surface") ? "canvas" : flavours.has("affine:page") ? "title" : null
-  return { lines, removed: taken.filter((by) => by === "agent").length, gone: taken.filter((by) => by === "either").length, other }
+  // A card is named beside its lines as they are written. Named with no line, it was made or moved on the canvas.
+  const drawn = flavours.has("affine:surface") || (named.size > 0 && [...named.keys()].every((id) => flavour(id) === "affine:note" || things.has(id)))
+  const other = drawn ? "canvas" : flavours.has("affine:page") ? "title" : null
+  const removed = taken.filter((by) => by === "agent").length
+  return { lines, removed, gone: taken.filter((by) => by === "either").length, other, ...(unsure && { unsure }) }
 }
 
 /** False where nothing is left to tell of: what it did, somebody else has since taken out. */
@@ -130,12 +171,24 @@ function goneLine(gone: number, said: string): string {
   return `${said}. ${gone} ${gone === 1 ? "line" : "lines"} it touched ${are} gone`
 }
 
-/** "changed 3 lines, removed 1". */
-export function did({ lines: changed, removed, gone, other }: Touched): string {
-  const parts = [changed.length && `changed ${lines(changed.length)}`, removed && `removed ${changed.length ? removed : lines(removed)}`].filter(Boolean)
-  const said = parts.join(", ") || (other ? `changed the ${other}` : "")
+/** What was altered where no line was: nothing, unless it was the title or the canvas. */
+const otherWords = (other: Touched["other"], altered: string): string =>
+  other ? `${other === "title" ? altered : "changed"} the ${other}` : ""
+
+/** "changed 3 lines, removed 1". With `takenOut`, nothing was put in: "took words out of 1 line". */
+export function did({ lines: changed, removed, gone, other, unsure }: Touched, takenOut = false): string {
+  if (unsure) return "changed the note"
+  const altered = takenOut ? "took words out of" : "changed"
+  const parts = [changed.length && `${altered} ${lines(changed.length)}`, removed && `removed ${changed.length ? removed : lines(removed)}`].filter(Boolean)
+  const said = parts.join(", ") || otherWords(other, altered)
   if (gone) return goneLine(gone, said)
   return said || "changed the note"
+}
+
+/** What changes since taken back had done. The lines they named are counted, gone or not: what they did is not in the note to be read. */
+export function hadDone(doc: Y.Doc, changes: readonly NoteChange[], order: readonly string[], takenOut: boolean): string {
+  const { lines: there, removed, other, unsure } = touched(doc, changes, changes, order)
+  return did({ lines: [...there, ...Array<string>(removed).fill("")], removed: 0, gone: 0, other, unsure }, takenOut)
 }
 
 const selector = (note: string, id: string) => `[data-note-tab="${CSS.escape(note)}"] .human-note [data-block-id="${CSS.escape(id)}"]`

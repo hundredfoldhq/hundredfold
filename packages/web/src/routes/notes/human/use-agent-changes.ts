@@ -43,9 +43,10 @@ function shownPart(block: Element) {
   }
 }
 
-/** Somebody can see it: the app is the window in front, and the block is where the words show. */
+/** Somebody can see it: the app is the window in front, and the block is where the words show, with nothing over them. */
 function onScreen(element: HTMLElement | null): boolean {
   if (!element || document.visibilityState !== "visible") return false
+  if (element.checkVisibility && !element.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) return false
   const { top, bottom, left, right, width } = element.getBoundingClientRect()
   const shown = shownPart(element)
   return width > 0 && bottom > shown.top && top < shown.bottom && right > shown.left && left < shown.right

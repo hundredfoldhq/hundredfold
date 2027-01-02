@@ -6,7 +6,6 @@ import type * as Y from "yjs"
 import type { CanvasControls } from "@/lib/notes-editor/canvas"
 import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { X } from "@/components/ui/icon"
 import { ApiError } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
@@ -14,7 +13,8 @@ import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { HUMAN_NOTES_KEY } from "../people"
 import { letAgentBack, noteVersions, restoreVersion, stopAgent } from "./api"
 import { did, markStyles, stopKey, stopWords, UNNAMED } from "./marks"
-import { outcomeLine, takeBack, versionTime, type Outcome } from "./undo-changes"
+import { RestoreDialog } from "./restore-dialog"
+import { outcomeLine, takeBack, type Outcome } from "./undo-changes"
 import { blockElement, useAgentChanges, type AgentChangesState, type WaitingChanges } from "./use-agent-changes"
 
 export interface AgentChangesProps {
@@ -26,6 +26,8 @@ export interface AgentChangesProps {
   canEdit: boolean
   /** The agents stopped in this note. */
   stopped: readonly string[]
+  /** The note's history is open, which says the same: the notices are out of sight, and not closed. */
+  quiet?: boolean
   /** On the canvas the notices are at the top, clear of its bar. */
   onCanvas?: boolean
   canvas?: CanvasControls
@@ -114,7 +116,7 @@ interface RestoreProps {
   onRestore(at: string): void
 }
 
-/** Going back to an earlier version takes everybody's later changes with it, so it says so and is asked about first. */
+/** The way to the version from before a refused change. */
 function Restore({ id, version, onRestore }: RestoreProps) {
   const [asking, setAsking] = useState(false)
   const listed = useQuery({ queryKey: [...HUMAN_NOTES_KEY, id, "versions"], queryFn: () => noteVersions(id), gcTime: 0 })
@@ -124,18 +126,7 @@ function Restore({ id, version, onRestore }: RestoreProps) {
   return (
     <>
       <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setAsking(true)}>Restore the version from before it…</Button>
-      <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent>
-          <DialogTitle>Restore the note as it was at {versionTime(at)}?</DialogTitle>
-          <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            Everything written since {versionTime(at)}, by everybody, is taken out of the note. You can take the restore back from the notice.
-          </p>
-          <DialogFooter>
-            <Button autoFocus variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
-            <Button variant="secondary" onClick={() => { setAsking(false); onRestore(at) }}>Restore</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RestoreDialog at={at} open={asking} takeBack="You can take the restore back from the notice." onClose={() => setAsking(false)} onRestore={() => onRestore(at)} />
     </>
   )
 }
@@ -272,7 +263,7 @@ function Notice(props: NoticeProps) {
   )
 }
 
-export function AgentChanges({ id, doc, account, ready, canEdit, stopped, onCanvas, canvas }: AgentChangesProps) {
+export function AgentChanges({ id, doc, account, ready, canEdit, stopped, quiet, onCanvas, canvas }: AgentChangesProps) {
   const state = useAgentChanges(id, doc, account, ready)
   const look = useAgentLook()
   const undo = useUndo(id, state)
@@ -285,9 +276,9 @@ export function AgentChanges({ id, doc, account, ready, canEdit, stopped, onCanv
       {/* There before there is anything to say: a screen reader does not read out a region that arrives with its words. */}
       <p data-note-agent-said aria-live="polite" className="sr-only">{spoken}</p>
       <style>{markStyles(id, state.order, state.agents.map((one) => ({ ids: one.marked, emoji: look.emoji(one.agent) })))}</style>
-      {/* Under the words, never over them: what is typed at the end of a note stays in sight. The canvas scrolls nowhere,
-          so there they lie over its top. */}
-      <div data-note-agent-notices className={`${onCanvas ? "pointer-events-none absolute inset-x-0 top-0 z-20" : "shrink-0"} flex max-h-[40%] flex-col items-center gap-2 overflow-y-auto p-3 empty:hidden`}>
+      {/* A row of its own under the words, never over them: what is typed at the end of a note stays in sight. The canvas
+          scrolls nowhere, so there they lie over its top. */}
+      <div data-note-agent-notices className={`${onCanvas ? "pointer-events-none absolute inset-x-0 top-0 z-20" : "shrink-0"} flex max-h-[40%] flex-col items-center gap-2 overflow-y-auto p-3 empty:hidden ${quiet ? "hidden" : ""}`}>
         {shown.map((agent) => (
           <Notice key={agent} id={id} agent={agent} waiting={waitingOf(agent)} undo={undo} stopping={stopping} state={state} canvas={canvas} canEdit={canEdit} stopped={stopped.includes(stopKey(agent))} look={look} />
         ))}
