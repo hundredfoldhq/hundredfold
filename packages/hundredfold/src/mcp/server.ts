@@ -311,6 +311,12 @@ export async function handleMcpRequest(
   return rpcError(id, -32601, `Method not found: ${String(method)}`);
 }
 
+/** What a server serves: the belt or its toolset, and for a held session only what its row names of that. */
+function servedTools(toolset: string | undefined, belt: () => HundredfoldMcpTool[], env: NodeJS.ProcessEnv = process.env): HundredfoldMcpTool[] {
+  const offered = toolsFor(toolset, belt, serverLog);
+  return toolset ? toolsHeldTo(offered, env[HELD_TOOLS_ENV]) : offered;
+}
+
 /**
  * Run the stdio MCP server: read newline-delimited JSON-RPC from stdin, dispatch,
  * write newline-delimited JSON-RPC responses to stdout. Blocks (keeps the process
@@ -335,8 +341,7 @@ export function runHundredfoldMcpServer(opts?: {
     sessionCapability: opts?.sessionCapability ?? process.env[HUNDREDFOLD_SESSION_CAPABILITY_ENV] ?? undefined,
   };
   const belt = () => departmentBelt(buildTools, { notesEnabled: notesEnabledFromConfig(), calendarEnabled: calendarEnabledFromConfig(), memoryEnabled: memoryEnabledFromConfig(), knowledge: knowledgeWordingFromConfig() });
-  const offered = toolsFor(opts?.toolset, belt, serverLog);
-  const tools = opts?.toolset ? toolsHeldTo(offered, process.env[HELD_TOOLS_ENV]) : offered;
+  const tools = servedTools(opts?.toolset, belt);
   const input = opts?.input ?? process.stdin;
   const output = opts?.output ?? process.stdout;
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
