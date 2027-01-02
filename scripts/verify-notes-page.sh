@@ -98,6 +98,14 @@ if [[ "$CONFIGURED_PORT" != "$PORT" ]]; then
   exit 2
 fi
 echo "Sandbox config.yaml declares gateway port $CONFIGURED_PORT before start"
+# A second account needs the gateway to ask for sign-in, which the other journeys are not written for. So it is asked for,
+# for history.spec.ts alone: HUNDREDFOLD_VERIFY_AUTH=on scripts/verify-notes-page.sh history.spec.ts
+if [[ "${HUNDREDFOLD_VERIFY_AUTH:-}" == "on" ]]; then
+  REPO="$REPO" CONFIG="$SANDBOX_HOME/config.yaml" "$NODE_BIN" --input-type=module -e '
+    const { pathToFileURL } = await import("node:url")
+    const { patchConfigFile } = await import(pathToFileURL(process.env.REPO + "/packages/hundredfold/dist/src/shared/config-document.js").href)
+    patchConfigFile(process.env.CONFIG, [{ path: ["gateway", "authRequired"], value: true }])'
+fi
 
 STARTED=1
 env HOME="$HOST_HOME" HUNDREDFOLD_REPO="$REPO" "$HELPER" start "$INSTANCE"
