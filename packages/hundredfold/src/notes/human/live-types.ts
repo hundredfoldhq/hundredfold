@@ -108,6 +108,8 @@ export interface Written<T> {
 export interface Arrival {
   /** The page's mark: the update holds what one thing a person did made, and nothing else (P5). */
   oneAction?: boolean
+  /** It is what a page had on connecting: what it kept while away, and its answer to the gateway's sync. */
+  returning?: boolean
   /**
    * The listener of the connection it came on. Handed back with the change, so that a connection is not sent its own,
    * and what waits from a connection is dropped when its listener goes.
@@ -159,6 +161,11 @@ export type Applied =
  */
 export type Refusal = "id" | "large" | "worn" | "unreadable" | "gone" | "busy" | "denied" | "spent" | "closed"
 
+export interface Placed {
+  id: string
+  text: string
+}
+
 export interface Listener {
   /**
    * A change to the document, at once: a page's update, code's, a repair's, an undo's, forwarded words. It is what the
@@ -176,6 +183,13 @@ export interface Listener {
    * connections is listening, nobody is told.
    */
   unplaced?(items: readonly Unplaced[]): void
+  /**
+   * Words told in `unplaced` that are now in the note, wholly or in part: what is still not, by the id they were told
+   * under, and "" where that is nothing. To their typist, and to nobody else.
+   */
+  placed?(items: readonly Placed[]): void
+  /** Every name their words may be stored under, where `placed` is to go by more than the one they listen as. */
+  names?(): readonly string[]
   /** The note has been discarded. Nothing more will be heard. */
   gone?(): void
   /** An agent's save has changed the note and is committed, for a page to show that it was here and in which blocks. */
@@ -202,9 +216,9 @@ export interface Aftermath {
   /**
    * In order. Each is its writer's: not always whoever sent the update, as the late one can be the replacement. One that
    * throws or is refused is left out and logged, the rest are made, and what it says `otherwise` is reported with
-   * `unplaced`.
+   * `unplaced`. What it says `then` is reported only if the write is in the note.
    */
-  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[]; own?: true }[]
+  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[]; then?: Unplaced[]; own?: true }[]
   unplaced: Unplaced[]
   /** What to add to the record of the update, asked once the writes are in, of the note as it is then. */
   complete?: (note: Y.Doc) => Completion
@@ -252,6 +266,8 @@ export interface Arrived {
   watch?: readonly Watched[]
   /** The update holds what one thing a person did made, and nothing else. */
   oneAction?: boolean
+  /** It is what a page had on connecting (`Arrival`). */
+  returning?: boolean
   /**
    * What has been done to the note and is still kept, oldest first, the changes still being made included, each with who
    * made it. The last is the change the arrived update is part of, with what that has put in the note and taken out so

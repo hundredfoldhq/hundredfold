@@ -26,6 +26,9 @@
  * that it names the word. What goes by such an answer is offered to whoever typed it. In all else the note is left as it is:
  * a word can be there twice by that, and is not lost.
  *
+ * What else is offered back of an erasure, as where somebody saw a word twice and erases what is left of it, is in
+ * `forward-offers.ts`.
+ *
  * Late words have the marks their typist saw on them (`forward-marks.ts`).
  *
  * A word is written once. A split, a join or a change of kind takes characters out and writes them again under new ids,
@@ -69,6 +72,7 @@ import { addCopy, addSpan, append, spanIds, unitKey } from "./change-values.js"
 import { giveMarks, marksSeen, type Given } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
 import { movedIn } from "./forward-moves.js"
+import { leftOfTwo, pairsIn, toOffer, unitAt, within, type Erasing } from "./forward-offers.js"
 import { seenBy } from "./forward-seen.js"
 import { IdRanges, type Range } from "./id-ranges.js"
 import { isPlainId } from "./live-refs.js"
@@ -531,9 +535,6 @@ function writeRun(tr: Y.Transaction, planned: Planned, made: Made, marked: Map<Y
   given.push({ clock, length: copy.length, marks: planned.marks })
 }
 
-const within = (spans: Span[], [client, clock]: UnitId): boolean =>
-  spans.some(([by, start, length]) => by === client && clock >= start && clock < start + length)
-
 /**
  * The copies of `first` that can still be seen, or are about to be written. Not by a link that brought something back,
  * and no further than a copy that is known to have been erased.
@@ -619,10 +620,8 @@ function standIns(places: Places, added: Span[]): UnitId[] {
   return found
 }
 
-type Erasing = Pick<Arrived, "added" | "sent" | "oneAction" | "taken"> & { deletes: Deletes }
-
 /** Whether the update can be the move of something: it takes words out, or brings a block back, and writes. */
-const mayMove = ({ oneAction, added, deletes, taken: { brought } }: Omit<Erasing, "sent">): boolean =>
+const mayMove = ({ oneAction, added, deletes, taken: { brought } }: Omit<Erasing, "sent" | "returning">): boolean =>
   !!oneAction && added.length > 0 && (deletes.size > 0 || !!brought?.length)
 
 /** Whether all that an action took out is among the ids named, as it is for whoever has seen that action. */
@@ -653,8 +652,10 @@ interface Leaving {
   again: UnitId[]
   /** Its sender erased it. */
   erased: UnitId[]
-  /** Of those, what is offered to its typist, as only an answer to a sync says that it was erased. */
-  told: Unit[]
+  /** What is offered to its typist whatever becomes of the write that takes the copies out. */
+  offered: Unit[]
+  /** What is offered once that write is in the note: if it is not, these are still there. */
+  onceOut: Unit[]
 }
 
 /** For each character the update names whose sender had not seen it moved: the copies still to be seen, but for its own. */
@@ -696,11 +697,11 @@ function leaving(plan: Plan, given: Erasing): Leaving {
   const found: Found = { again: new Map(replaced.map((id) => [unitKey(id), id])), erased: new Map(), first: new Map() }
   if (given.deletes.size && !sentAgain(given)) addUnseen(found, plan, given)
   const goes = (id: UnitId): boolean => found.erased.has(unitKey(id)) && !found.again.has(unitKey(id))
-  return {
-    again: [...found.again.values()],
-    erased: [...found.erased.values()].filter(goes),
-    told: given.oneAction ? [] : notBrought(given, goneFrom(places, [...found.first.values()], goes)),
-  }
+  const again = [...found.again.values()]
+  const erased = [...found.erased.values()].filter(goes)
+  // Only an answer to a sync says of what that it was erased: an action's sender saw it.
+  const told = given.oneAction ? [] : goneFrom(places, [...found.first.values()], goes)
+  return { again, erased, ...toOffer(places, given, { again, erased }, told) }
 }
 
 /** Those of `ids` that `goes` holds for and that are nowhere else in the note. */
@@ -708,23 +709,6 @@ const goneFrom = (places: Places, ids: UnitId[], goes: (id: UnitId) => boolean):
   ids.filter((id) => goes(id) && !places.other(id, (other) => !goes(other) && !!places.inView(other))).map((id) => unitAt(places, id))
     // What an embed is compared by is nothing to offer anybody.
     .filter(({ char }) => char?.length === 1)
-
-/** Without the letters the update brings as well, one for one: nothing ties those to these, and they may be the same. */
-function notBrought({ added, sent }: Erasing, units: Unit[]): Unit[] {
-  const brought = new Map<string, number>()
-  for (const one of added.length && units.length ? decodedOnce(sent).structs : []) {
-    if (!(one instanceof Y.Item && one.content instanceof Y.ContentString && within(added, [one.id.client, one.id.clock]))) continue
-    for (const char of one.content.str.split("")) brought.set(char, (brought.get(char) ?? 0) + 1)
-  }
-  return units.filter(({ char }) => {
-    const left = brought.get(char!) ?? 0
-    brought.set(char!, left - 1)
-    return left <= 0
-  })
-}
-
-const unitAt = (places: Places, id: UnitId): Unit =>
-  ({ id, origin: null, right: null, parent: null, char: places.charOf(id, () => undefined), erased: false })
 
 /** Whether a run is a mark, which is nobody's words. */
 const isMark = ({ units }: Planned): boolean => !!units[0].format
@@ -768,22 +752,33 @@ function forwardingWrite(group: Planned[], made: Made): (copy: Y.Doc) => Stated 
   }
 }
 
-/** Whether the character `id` can be seen in `after` under another id that does not go as well, and is the same there. */
-function staysElsewhere(places: Places, after: Places, id: UnitId, goes: ReadonlySet<string>, made: Made): boolean {
+/** Another id under which `after` shows the character `id`, which does not go as well and is the same there. */
+function staysElsewhere(
+  places: Places, after: Places, id: UnitId, goes: ReadonlySet<string>, made: Made,
+): UnitId | undefined {
   const char = after.charAt(id)
-  return char !== undefined && !!places.other(id, (other) => {
+  if (char === undefined) return undefined
+  const found = places.other(id, (other) => {
     const at = real(made, other)
     return !!at && !goes.has(unitKey(at)) && !!after.inView(at) && after.charAt(at) === char
   })
+  return found && real(made, found)
 }
 
-/** Takes the copies out, asked of the note as the writes before this one have left it. */
-function erasingWrite(places: Places, { again, erased }: Leaving, made: Made): (copy: Y.Doc) => Stated {
+/**
+ * Takes the copies out, asked of the note as the writes before this one have left it. `pairs` is told of each second copy
+ * it takes, and of the one that stays.
+ */
+function erasingWrite(places: Places, { again, erased }: Leaving, made: Made, pairs: Copy[]): (copy: Y.Doc) => Stated {
   return (copy) => {
     const ids = (from: UnitId[]): UnitId[] => from.map((id) => real(made, id)).filter((id) => !!id)
     const after = new Places(copy, () => [])
     const goes = new Set(ids([...again, ...erased]).map(unitKey))
-    const twice = ids(again).filter((id) => staysElsewhere(places, after, id, goes, made))
+    const twice = ids(again).filter((id) => {
+      const stays = staysElsewhere(places, after, id, goes, made)
+      if (stays) addCopy(pairs, id, stays)
+      return !!stays
+    })
     copy.transact((tr) => [...twice, ...ids(erased)].forEach((id) => takeOut(tr, id)))
     return { copies: [], replaced: [] }
   }
@@ -906,7 +901,16 @@ function leavingIfRead(...given: Parameters<typeof leaving>): Leaving {
   try {
     return leaving(...given)
   } catch {
-    return { again: [], erased: [], told: [] }
+    return { again: [], erased: [], offered: [], onceOut: [] }
+  }
+}
+
+/** `leftOfTwo`, or no pairs where a record cannot be read: that costs an offer later, and nothing of this update. */
+function pairsIfRead(...given: Parameters<typeof leftOfTwo>): Copy[] {
+  try {
+    return leftOfTwo(...given)
+  } catch {
+    return []
   }
 }
 
@@ -989,7 +993,7 @@ function decide(
 
 /** The step the live document runs after a page's update that changed something, or names something deleted. */
 export function forwardLate(arrived: Arrived): Aftermath | undefined {
-  const { doc, update, sent, added, taken, by, oneAction, records } = arrived
+  const { doc, update, sent, added, taken, by, oneAction, returning, records } = arrived
   const recorded = once(records)
   const places = new Places(doc, recorded)
   const deletes = deletesIn(update)
@@ -1003,24 +1007,31 @@ export function forwardLate(arrived: Arrived): Aftermath | undefined {
     spare: new Set(),
   }
   const done = decide(plan, arrived, units, deletes, recorded)
-  const goes = leavingIfRead(done, { deletes, added, sent, oneAction, taken })
-  report(done.unplaced, done.authors, goes.told, null)
+  const goes = leavingIfRead(done, { deletes, added, sent, oneAction, returning, taken })
+  report(done.unplaced, done.authors, goes.offered, null)
   accountFor(done, [...(taken.late as Unit[]), ...units.values()], goes)
   append(done.unplaced, stranded(doc, { added, taken }, done.authors))
+  // Last, so that what it looks up leaves the rest its share.
+  const pairs = pairsIfRead(done.places, { deletes, added, sent, oneAction, returning, taken }, [...goes.again, ...goes.erased])
 
   const made: Made = new Map()
   const writes: Aftermath["writes"] = byWriter(done.writes).map((group) => {
     const { by, own } = leading(group)
     return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group, done.authors), ...(own && { own }) }
   })
-  if (goes.again.length || goes.erased.length) writes.push({ by, write: erasingWrite(done.places, goes, made), own: true })
-  if (![writes, done.unplaced, done.gone, done.moved, done.same].some((list) => list.length)) return undefined
+  if (goes.again.length || goes.erased.length) {
+    const onceWritten: Unplaced[] = []
+    report(onceWritten, done.authors, goes.onceOut, null)
+    writes.push({ by, write: erasingWrite(done.places, goes, made, pairs), own: true, ...(onceWritten.length && { then: onceWritten }) })
+  }
+  if (![writes, done.unplaced, done.gone, done.moved, done.same, pairs].some((list) => list.length)) return undefined
   return {
     writes,
     unplaced: done.unplaced,
     complete: (note) => ({
       copies: carried(note, done.writes, made, taken.unseen), gone: done.gone, moved: done.moved.length ? [done.moved] : [], same: done.same,
       forwarded: forwardedIn(note, made),
+      ...(pairs.length && { twins: [{ at: Date.now(), pairs: pairsIn(pairs, (id) => real(made, id)) }] }),
     }),
     found: (watch) => foundIn(done.places, watch, made),
   }

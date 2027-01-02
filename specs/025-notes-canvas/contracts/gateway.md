@@ -132,13 +132,18 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 - **Frames**: binary, one byte for the kind and then `y-protocols` sync, a marked update or a notice, holding an update of
   8 MB at most. The gateway sends the document's state, never stored changes. The frames, the notices and the close codes
   are written once, in `packages/gateway-events/src/human-note-frames.ts`, which both ends build on.
-- **One action**: the page marks an update that holds what one input event did, and only that (P5). The updates it kept
+- **One action**: the page marks an update that holds what one input event did, or on the canvas one press from down to
+  up, as what is drawn by dragging is written on the way, and only that (P5). The updates it kept
   while offline go each with its mark. The usual sync that follows them is never marked.
 - **Saved**: the gateway says how many of the connection's updates are committed. Sync alone cannot say it, since a deletion
   moves no state vector. Before a close of its own it commits what it had accepted and says so.
 - **Words with no place**: told in `unplaced` before the `saved` that covers the update they came in. The page offers
   nothing of a saved update by itself, so that no word is offered twice. The exception is a caption or a name, which
   `unplaced` does not carry: the page offers one the note does not hold when its `saved` arrives.
+- **Words that found a place**: some or all of an `unplaced` item can turn out to be in the note, as where its typist's
+  own split was on its way, or an undo brings it back. Their open pages are told in `placed`, by the item's id, what is
+  still unplaced of it, and "" where that is nothing. The `unplaced` items sent on connecting are all that the gateway
+  holds for the person: a page drops the others it was handed, and keeps those it made itself.
 - **Who is here**: no awareness goes over. The gateway knows who is connected, and sends the whole list when the page opens
   and at each change. An agent's save shows there with the agent's name and the blocks it touched, for 6 seconds. The marks
   in the note come from the change itself.

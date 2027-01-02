@@ -212,7 +212,7 @@ Nothing shows a note until this stage is reviewed.
 
 ## Stage 5: the canvas (US4; FR-010)
 
-- [ ] T040 Page and canvas of one note, cards, shapes, arrows, pen, frames; view-only on a phone. Deleting a frame takes
+- [x] T040 Page and canvas of one note, cards, shapes, arrows, pen, frames; view-only on a phone. Deleting a frame takes
       out the connectors on what was in it, which the editor leaves pointing at nothing. Test: delete such a frame, undo,
       redo: the note is as after the delete.
 - [x] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing;

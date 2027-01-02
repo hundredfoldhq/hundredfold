@@ -44,7 +44,7 @@ export const NOTE_QUERY = { version: "version", document: "document" } as const
 export const NOTE_FRAME = {
   /** Both ways. The payload is one message as `y-protocols/sync` writes it. Never marked. */
   sync: 0,
-  /** Page to gateway. The payload is one Yjs update that holds what one input event did, and nothing else. */
+  /** Page to gateway. One Yjs update that holds what one input event did, or one press on a canvas, and nothing else. */
   update: 1,
   /** Gateway to page. The payload is a `NoteNotice` as UTF-8 JSON. */
   notice: 2,
@@ -74,6 +74,12 @@ export type NoteNotice =
    * opens. `id` is what the person dismisses one by. `block` is where they were typed, if that is known.
    */
   | { type: "unplaced"; items: NoteUnplaced[] }
+  /**
+   * Of words told in `unplaced`, some are now in the note, as where the person's own split of them was on its way. By the
+   * id they were told under: `text` is what is still unplaced, and "" means the offer goes. It may name an id the page
+   * never had or has dismissed.
+   */
+  | { type: "placed"; items: { id: string; text: string }[] }
   /**
    * Why what the page just sent was not taken, where the page has to say why. `NOTE_CLOSE.refused` follows. Any other
    * refusal is that close alone.

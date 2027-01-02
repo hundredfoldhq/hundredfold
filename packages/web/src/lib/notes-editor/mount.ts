@@ -13,11 +13,13 @@ import { clipboardOverHttp } from '@/platform/clipboard-over-http'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
 import type { BlobSource } from '@blocksuite/affine/sync'
+import type { CanvasControls } from './canvas'
+import type * as CanvasModule from './canvas-parts'
 import { NoteAppsIdentifier, type NoteApps } from './app-block/apps'
 import { watchDrops, type NoteAppDrop } from './app-block/drop'
 import { plainAppsOnly } from './app-block/text'
 import { keepCaret } from './caret'
-import { storeExtensions, viewExtensions } from './extensions'
+import { storeExtensions, viewsFor } from './extensions'
 import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
 import { keepPastedAddresses } from './pasted-address'
@@ -27,6 +29,7 @@ import { textChange } from './text-change'
 import { MoveKeys } from './move-keys'
 import { placeNow, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
+import { putAway, takeHeld } from './held'
 import { useHeldStyles } from './styles/registry'
 import { TypedKeys } from './typed-keys'
 import { openWorkspace } from './workspace'
@@ -36,6 +39,11 @@ export interface NoteEditorOptions {
   doc: Y.Doc
   mode: 'page' | 'canvas'
   readOnly: boolean
+  /**
+   * The canvas is only for looking at here, as on a phone: it pans and zooms and nothing else. The page is typed in as
+   * ever, so this is not `readOnly`. What is drawn inside the editor reads it off `.human-note[data-canvas-view-only]`.
+   */
+  canvasViewOnly?: boolean
   dark: boolean
   /**
    * Told of words that were being typed with an input method when their place went: the block was removed or turned
@@ -48,6 +56,8 @@ export interface NoteEditorOptions {
   apps?: NoteApps
   /** Shown above the page, and scrolled with it: the screen's title. Not used on the canvas. */
   header?: HTMLElement
+  /** The same below the page: what the screen ends it with. */
+  footer?: HTMLElement
 }
 
 export interface NoteEditor {
@@ -72,6 +82,8 @@ export interface NoteEditor {
   appDrop: NoteAppDrop | null
   /** Writes a word still being composed into the note, ahead of the page being left. */
   finish(): void
+  /** What the screen's canvas bar works, on a canvas alone. */
+  canvas?: CanvasControls
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
   unmount(): void
 }
@@ -89,7 +101,13 @@ function textUndoManagers(host: HTMLElement, store: Store): Y.UndoManager[] {
   return [...texts].map((text) => text.undoManager).filter((manager) => manager !== undefined && manager !== store.history.undoManager) as Y.UndoManager[]
 }
 
-function editorExtensions(mode: 'page' | 'edgeless', { dark, apps }: NoteEditorOptions): ExtensionType[] {
+const pageViews = viewsFor()
+
+/** What a canvas is mounted with, beside the page's own. */
+export type CanvasParts = typeof CanvasModule
+
+function editorExtensions(parts: CanvasParts | undefined, { dark, apps }: NoteEditorOptions): ExtensionType[] {
+  const mode = parts ? 'edgeless' : 'page'
   const changes = new Subject<'page' | 'edgeless'>()
   const modes: DocModeProvider = {
     getEditorMode: () => mode,
@@ -101,7 +119,7 @@ function editorExtensions(mode: 'page' | 'edgeless', { dark, apps }: NoteEditorO
   }
   const theme = signal(dark ? ColorScheme.Dark : ColorScheme.Light)
   return [
-    ...viewExtensions.get(mode),
+    ...(parts?.canvasViews ?? pageViews).get(mode),
     DocModeExtension(modes),
     TypedKeys,
     MoveKeys,
@@ -124,6 +142,12 @@ function frame(mode: 'page' | 'edgeless', dark: boolean) {
   viewport.append(container)
   host.append(viewport)
   return { host, container }
+}
+
+/** What the screen draws above and below the page, and is scrolled with it. */
+function around(container: HTMLElement, { header, footer }: NoteEditorOptions): void {
+  if (header) container.before(header)
+  if (footer) container.after(footer)
 }
 
 /** Puts the editor in the page, with what a phone's keyboard and clipboard need of it. */
@@ -225,11 +249,14 @@ function retitle(store: Store, next: string): void {
   })
 }
 
+/** Whether nothing may be written through this editor. */
+const still = ({ readOnly, mode, canvasViewOnly }: NoteEditorOptions): boolean => readOnly || (mode === 'canvas' && !!canvasViewOnly)
+
 /** The note as the editor's own, ready to be drawn. */
 function openNote(options: NoteEditorOptions) {
-  const workspace = openWorkspace(options.doc, storeExtensions, options.files)
+  const workspace = takeHeld(options.doc) ?? openWorkspace(options.doc, storeExtensions, options.files)
   forgetImageProxy(workspace.store)
-  workspace.store.readonly = options.readOnly
+  workspace.store.readonly = still(options)
   if (!workspace.store.root) {
     workspace.close()
     throw new Error('This document holds no page to edit')
@@ -244,13 +271,21 @@ function placeOf(std: BlockStdScope, host: HTMLElement, mounted: () => boolean):
   }
 }
 
-export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
+/** What runs beside the editor while it stands: the caret's keeping, and on a canvas what its bar works. */
+function keeping(std: BlockStdScope, host: HTMLElement, store: Store, { canvasViewOnly }: NoteEditorOptions, parts: CanvasParts | undefined) {
+  const stopCaret = keepCaret(std, store.history.undoManager)
+  const canvas = parts?.canvasOf(std, host, !!canvasViewOnly)
+  return { controls: canvas?.controls, stop: () => { stopCaret(); canvas?.stop() } }
+}
+
+/** `parts` is given for a canvas and for nothing else: `loadNoteEditor` sees to it. */
+export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions, parts?: CanvasParts): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
   installPdfPolyfills()
   // Before the editor's widgets mount: each looks for it once.
   clipboardOverHttp()
-  const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
+  const mode = parts ? 'edgeless' : 'page'
   const workspace = openNote(options)
   const { store } = workspace
 
@@ -258,25 +293,25 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   const releaseStyles = useHeldStyles(themeStyleSheet())
   const { host, container } = frame(mode, options.dark)
   element.append(host)
-  if (options.header && mode === 'page') container.before(options.header)
+  if (mode === 'page') around(container, options)
 
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
   // either here would do it twice, and every tool would then act twice.
-  const std = new BlockStdScope({ store, extensions: editorExtensions(mode, options) })
+  const std = new BlockStdScope({ store, extensions: editorExtensions(parts, options) })
   watchPaste(std, mode)
   // After the above, so that a read-only note is asked first.
-  if (options.readOnly) holdStill(std, host)
+  if (still(options)) holdStill(std, host)
   render(std, host, container)
 
-  const history = historyOf(store, host, options.readOnly, () => mounted)
-  const drops = watchDrops(std, host, mode === 'page' && !options.readOnly)
-  const stops = [unplacedWords(options.doc, options.onUnplaced), keepCaret(std, store.history.undoManager), drops.stop]
-
+  const history = historyOf(store, host, still(options), () => mounted), held = keeping(std, host, store, options, parts)
+  const drops = watchDrops(std, host, mode === 'page' && !still(options))
+  const stops = [unplacedWords(options.doc, options.onUnplaced), held.stop, drops.stop]
   let mounted = true
   return {
     ...history,
     setTitle: (title) => { if (mounted) retitle(store, title) },
     ...placeOf(std, host, () => mounted),
+    canvas: held.controls,
     appDrop: drops.apps,
     finish: () => writeComposed(options.doc),
     unmount() {
@@ -289,7 +324,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       host.remove()
       for (const stop of stops) stop()
       for (const manager of textUndo) manager.destroy()
-      workspace.close()
+      putAway(options.doc, workspace)
       releaseStyles()
     },
   }

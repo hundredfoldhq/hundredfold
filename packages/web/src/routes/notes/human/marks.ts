@@ -145,6 +145,9 @@ export function runStarts(order: readonly string[], marked: ReadonlySet<string>)
   return order.filter((id, index) => marked.has(id) && !marked.has(order[index - 1]!))
 }
 
+/** Where the editor draws its page with the narrow margin. */
+const NARROW_PAGE = 640
+
 export interface Marked {
   ids: string[]
   emoji: string
@@ -163,6 +166,9 @@ export function markStyles(note: string, order: readonly string[], agents: reado
       `${ids.map(of).join(",")}{position:relative}`,
       `${ids.map((id) => `${of(id)}::before`).join(",")}{content:"";position:absolute;left:-10px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--accent);pointer-events:none}`,
       `${starts.map((id) => `${of(id)}::after`).join(",")}{content:${JSON.stringify(emoji)};position:absolute;left:-25px;top:2px;font-size:12px;line-height:18px;pointer-events:none}`,
+      // The margin of a card, or of a narrow page, is too thin for the picture beside the line, so there it sits on it.
+      `${starts.map((id) => `${of(id).replace(".human-note ", ".human-note .affine-edgeless-viewport ")}::after`).join(",")}{left:-16px}`,
+      `@container viewport (width <= ${NARROW_PAGE}px){${starts.map((id) => `${of(id)}::after`).join(",")}{left:-16px}}`,
     ]
   }).join("\n")
 }
@@ -177,5 +183,5 @@ export const stopKey = (agent: string): string => (agent === UNNAMED ? UNNAMED_S
 /** A stop for a chat with no name holds every such chat, so it says so. */
 export const stopWords = (stop: string, named: (agent: string) => string): { stop: string; letBack: string; stopped: string } =>
   stop === UNNAMED_STOP
-    ? { stop: "Stop agents without a name in this note", letBack: "Let agents without a name in this note back", stopped: "Agents without a name, and any they start, are stopped in this note." }
+    ? { stop: "Stop unnamed agents", letBack: "Let unnamed agents back", stopped: "Agents without a name, and any they start, are stopped in this note." }
     : { stop: `Stop ${named(stop)}`, letBack: `Let ${named(stop)} back`, stopped: "It, and any agent it starts, is stopped in this note." }
