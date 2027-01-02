@@ -146,7 +146,8 @@ export function setUserPasswordHash(db: DatabaseType, id: string, passwordHash: 
 
 /**
  * Removes the user and what hangs off them: grants and sessions (also by cascade), any token naming them, what is theirs
- * in notes, and their rows as the person responsible, each Todo told with a `person_changed` event. `onPeopleCleared` hears which Todos those were.
+ * in notes, and their rows as the person responsible, each Todo told with a `person_changed` event. `onPeopleCleared`
+ * hears which Todos those were.
  */
 export function deleteUser(db: DatabaseType, id: string, onPeopleCleared?: (todoIds: string[]) => void): boolean {
   return accessWrite(db, () => removeUser(db, id, onPeopleCleared));

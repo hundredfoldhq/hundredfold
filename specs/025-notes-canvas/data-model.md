@@ -332,8 +332,8 @@ live ──delete──> deleted ──30 days, or "delete for good"──> purg
   └────restore──────┘
 ```
 
-**An account is removed**: its unshared notes are purged. A shared note loses its owner, stays with its people, and is purged
-when the last of them goes. **An account is disabled**: nothing changes here; the access module stops answering for it.
+**An account is removed**: its unshared notes are purged, and so are those in Deleted, which only it could open or restore. A
+shared note loses its owner, stays with its people, and is purged when the last of them goes. **An account is disabled**: nothing changes here; the access module stops answering for it.
 **The operator's account is confirmed or handed over**: the notes do not change either, because `@operator` is worked out when
 asked, as for private boards. Presses on Start from before it do not count after it (`human_note_app_starts`).
 **An owner is made a board member**: `open_to_company` becomes 0 and department rows go.

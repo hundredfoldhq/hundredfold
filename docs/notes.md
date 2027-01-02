@@ -81,6 +81,16 @@ What none of this stops:
 
 Sharing a note shows which custom apps are in it.
 
+### When an account changes
+
+Removing a person deletes their notes for good, those in **Deleted** included. A note they had shared stays with the people
+who have it, listed as a former member's and closed to the company's agents. Nobody can share it on or delete it, and it is
+deleted when the last of those people is removed. Before you remove somebody, the dialog says how many notes will be deleted and
+how many stay.
+
+Disabling a person changes nothing in any note. An owner who is made a board member has their notes closed to the company's
+agents and to departments, and they stay closed if the person is made an owner again.
+
 ## Jobs, hooks and Todos that can't use your notes
 
 This is for the operator. An agent working from words that somebody else wrote can't use your notes. Once your account is

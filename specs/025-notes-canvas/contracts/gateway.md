@@ -78,6 +78,14 @@ otherwise that it is an owner of this workspace or shares a note with them. Wher
 both are sent `alike: true`: the screen shows them and does not let them be picked, and the `PUT` answers 409. What
 somebody who has the note may do can still be changed, and it can still be taken back.
 
+## Removing an account
+
+`GET /api/people/:id/removal` answers `{ notes: { deleted, stays } }`: how many notes removing the account would delete for
+good, and how many of theirs would stay with other people. It is the operator's, as removing is.
+`DELETE /api/people/:id?deletingNotes=N` removes nothing, and answers 409 with `code: "notes_changed"`, where more than `N`
+would now be deleted. Without `deletingNotes` nothing is asked about notes. A note whose owner's account has been removed is
+listed with `owner: { id: "", name: "Former member" }`.
+
 ## History
 
 - `changes`: `{ changes }`, oldest first, each `{ id, by, agent, sessionId?, startedAt, endedAt, kind, blocks, undoneBy,
