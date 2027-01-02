@@ -224,11 +224,12 @@ test('its use ends when somebody else moves, resizes or changes it, or covers it
   const { context, page, gateway, ids, doc, ...app } = await canvas(browser)
   const id = ids[0]!
   const [x, y, width, height] = xywh(gateway, id) as [number, number, number, number]
-  const beside = putCard(gateway, [x + 600, y, 200, 120])
+  // Cards as high as the editor makes one with nothing in it.
+  const beside = putCard(gateway, [x + 600, y, 200, 48])
   await page.waitForTimeout(300)
   await use(page, app)
   await type(page, app.field, 'a', browserName)
-  setProp(gateway, beside, 'xywh', `[${x + 620},${y},200,120]`)
+  setProp(gateway, beside, 'xywh', `[${x + 620},${y},200,48]`)
   drawShape(gateway, [x + 600, y + 200, 100, 100])
   drawShape(gateway, [x + 50, y + 50, 100, 100], 'Zz')
   await page.waitForTimeout(400)
@@ -237,7 +238,7 @@ test('its use ends when somebody else moves, resizes or changes it, or covers it
     moved: () => setProp(gateway, id, 'xywh', `[${x + 10},${y},${width},${height}]`),
     resized: () => setProp(gateway, id, 'xywh', `[${x + 10},${y},${width},${height + 20}]`),
     covered_by_a_shape: () => void drawShape(gateway, [x + 400, y + 300, 200, 200]),
-    covered_by_a_card: () => void putCard(gateway, [x + 440, y + 20, 200, 120]),
+    covered_by_a_card: () => void putCard(gateway, [x + 440, y + 20, 200, 48]),
     another_app: () => setProp(gateway, id, 'part', 'panel'),
   }
   for (const [what, act] of Object.entries(ends)) {
@@ -563,3 +564,20 @@ for (const which of ['the canvas', 'the page\'s card'] as const) {
     await context.close()
   })
 }
+
+test('on a phone a finger moves the canvas from wherever it starts, on a card or an app as well, and opens nothing', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium takes a finger that moves from a test.')
+  const { context, page, note, appOf, ids, inPage } = await canvas(browser, { phone: true, at: [[-700, 500, 480, 360]], onPage: true })
+  const touch = await context.newCDPSession(page)
+  for (const start of [note.getByText('Order seed potatoes'), appOf(inPage).block, appOf(ids[0]!).block]) {
+    const at = await box(start)
+    const from = { x: at.x + at.width / 2, y: at.y + at.height * 0.7 }
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', by = 0) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: from.x + by / 2, y: from.y + by }] })
+    await finger('touchStart')
+    for (const by of [10, 20, 30, 40, 50, 60]) await finger('touchMove', by)
+    await finger('touchEnd')
+    await expect.poll(async () => Math.round((await box(start)).y - at.y)).toBe(60)
+  }
+  await expect(page).toHaveURL(new RegExp(`/notes/people/${ID}`))
+  await context.close()
+})

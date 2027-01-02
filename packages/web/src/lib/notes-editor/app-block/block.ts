@@ -186,8 +186,10 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
   /** On a canvas where nothing can be changed a press uses the app at once, and a drag that starts on it is the canvas's. */
   protected pressedOnStill(event: Event): boolean {
     if (!this.store.readonly || this.closest<HTMLElement>('.human-note')?.dataset[STILL] === undefined) return false
-    if (onControl(event)) event.stopPropagation()
-    else if (event.type === 'click') this.goIn()
+    if (onControl(event)) {
+      // On a phone its one button fills it, and a finger that starts there may be about to move the canvas.
+      if (event.type === 'click' || !this.closest(LOOKED_AT)) event.stopPropagation()
+    } else if (event.type === 'click') this.goIn()
     return true
   }
 

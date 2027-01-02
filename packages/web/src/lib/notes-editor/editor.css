@@ -127,8 +127,9 @@
   pointer-events: none;
 }
 
-/* Where nothing can be changed no card is opened to be written in, so an app in one is pressed through what covers the card. */
-.human-note[data-canvas-still] :is(.affine-note-mask, .edgeless-note-page-content) {
+/* Where nothing can be changed no card is opened to be written in, so an app in one is pressed through what covers the card.
+   The card's ground lets a press by as well, as it would keep a drag from the canvas. */
+.human-note[data-canvas-still] :is(.affine-note-mask, .edgeless-note-page-content, edgeless-note-background) {
   pointer-events: none !important;
 }
 
