@@ -78,7 +78,7 @@ export const LINK_CLASSES = {
   link: "cursor-pointer select-none whitespace-normal break-words rounded-[4px] py-px pr-0.5 text-[var(--text-primary)] no-underline hover:bg-[var(--fill-tertiary)] data-[selected=true]:bg-[var(--accent-fill)]",
   muted: "!text-[var(--text-secondary)]",
   icon: "mr-1 inline-block size-[1.05em] align-[-0.16em] text-[var(--text-secondary)]",
-  words: "border-b border-[var(--separator)]",
+  words: "border-b border-[color-mix(in_oklab,var(--muted)_65%,var(--surface))]",
 }
 
 /** The key, with a press, that opens a link beside the note instead of over it. */
