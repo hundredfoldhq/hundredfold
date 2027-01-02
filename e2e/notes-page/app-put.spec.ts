@@ -327,3 +327,22 @@ export default Page
   expect(errors.filter((error) => !error.includes('sandboxed') && !/^\S*\/api\/\S+ due to access control checks\.$/.test(error))).toEqual([])
   await context.close()
 })
+
+test('a note with an app on its page opens its canvas and comes back with the app there', async ({ browser }) => {
+  const { context, page, gateway, tab } = await note(browser, { at: 1 })
+  const frame = tab.locator('iframe[data-app-frame]')
+  await expect(frame).toHaveCount(1)
+  await expect(tab.locator('[data-note-canvas-row]')).toHaveCount(0)
+  const before = order(gateway)
+  await tab.getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(tab.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
+  // On the canvas it keeps its room in the page's card, and runs on the page alone.
+  await expect(tab.locator('affine-edgeless-note note-app')).toHaveCount(1)
+  await expect(frame).toHaveCount(0)
+  if (process.env.HUNDREDFOLD_VERIFY_SHOTS) await page.screenshot({ path: `${process.env.HUNDREDFOLD_VERIFY_SHOTS}/canvas-app-in-card.png` })
+  await tab.getByRole('button', { name: 'Show as page' }).click()
+  await expect(frame).toHaveCount(1)
+  await expect(frame.contentFrame().locator('iframe').contentFrame().getByLabel('Field')).toBeVisible()
+  expect(order(gateway)).toEqual(before)
+  await context.close()
+})
