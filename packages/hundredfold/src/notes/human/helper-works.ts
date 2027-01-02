@@ -11,6 +11,7 @@ import { copyContent } from "./live-copy.js"
 import type { Written } from "./live-types.js"
 import { blocksOf, cardNotes, childrenOf, flavourOf, hasBlocksNotShown, idOf, pageNotes, rootOf, surfaceOf, type YBlock } from "./markdown/note.js"
 import { appendToNote, CanvasLineError, saveNote, writeNote, type Saved } from "./markdown/index.js"
+import { agentText, sentText, type AgentText } from "./markdown/agent-text.js"
 import { APP_HEIGHT, ensureRoot } from "./markdown/build.js"
 import { readNote, type NoteRead } from "./markdown/read.js"
 import { canvasApps, elementsOf } from "./markdown/surface.js"
@@ -43,13 +44,16 @@ function retitle(doc: Y.Doc, title: string): void {
 
 /**
  * A read with the title the document has, so that title and text are of one moment. The row a list shows of a note can be
- * behind its document.
+ * behind its document. `text` is the note's Markdown as an agent is given it.
  */
-export type AgentRead = NoteRead & { title: string }
+export type AgentRead = NoteRead & { title: string; text: AgentText }
 
 const titleIn = (doc: Y.Doc): string => String(rootOf(doc)?.get("prop:title") ?? "")
 
-const agentRead = (doc: Y.Doc, noteId: string): AgentRead => ({ ...readNote(doc, filesOf(noteId)), title: titleIn(doc) })
+function agentRead(doc: Y.Doc, noteId: string): AgentRead {
+  const read = readNote(doc, filesOf(noteId))
+  return { ...read, title: titleIn(doc), text: agentText(read.markdown) }
+}
 
 export interface AppBox {
   /** 0 is as wide as the note. */
@@ -117,6 +121,8 @@ export interface AgentSave {
   titleWas?: string
   body?: string
   append?: string
+  /** The titles words linked to a note may be taken for (`sentText`). */
+  titles?: Record<string, string>
 }
 
 /** What came of an agent's save or its new note: the note as it then is, or why nothing was made of it. */
@@ -140,23 +146,31 @@ function unlessALineIsWrong(doc: Y.Doc, noteId: string, work: () => Saved): Writ
 
 const NOTHING_SAVED: Saved = { broughtBack: [], removed: [] }
 
-function agentSave(doc: Y.Doc, { noteId, read, title, titleWas, body, append }: AgentSave): Written<AgentWrote> {
+function agentSave(doc: Y.Doc, { noteId, read, title, titleWas, body, append, titles = {} }: AgentSave): Written<AgentWrote> {
   // A new title over one somebody has changed since would lose theirs: asked before anything is written.
   if (title !== undefined && titleIn(doc) !== titleWas && titleIn(doc) !== title) return { result: { renamed: true } }
   const files = filesOf(noteId)
   // A save that rewrites too much throws part of the way through. It is left to leave the work: only then is the copy the
   // work writes dropped, with what was half written.
   return unlessALineIsWrong(doc, noteId, () => {
-    const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, body, files)
-    if (append !== undefined) appendToNote(doc, append, files)
+    const saved = body === undefined ? NOTHING_SAVED : saveNote(doc, read, sentText(body, read.markdown, titles), files)
+    if (append !== undefined) appendToNote(doc, sentText(append, "", titles), files)
     if (title !== undefined) retitle(doc, title)
     return saved
   })
 }
 
-function agentStart(doc: Y.Doc, { noteId, title, markdown }: { noteId: string; title: string; markdown: string }): Written<AgentStarted> {
+/** A new note of an agent's. */
+interface AgentStart {
+  noteId: string
+  title: string
+  markdown: string
+  titles: Record<string, string>
+}
+
+function agentStart(doc: Y.Doc, { noteId, title, markdown, titles }: AgentStart): Written<AgentStarted> {
   return unlessALineIsWrong(doc, noteId, () => {
-    writeNote(doc, { title, markdown }, filesOf(noteId))
+    writeNote(doc, { title, markdown: sentText(markdown, "", titles) }, filesOf(noteId))
     return NOTHING_SAVED
   })
 }
@@ -173,7 +187,7 @@ export const WORKS: Works = {
   },
   writes: {
     agentSave: (doc, data) => agentSave(doc, data as AgentSave),
-    agentStart: (doc, data) => agentStart(doc, data as Parameters<typeof agentStart>[1]),
+    agentStart: (doc, data) => agentStart(doc, data as AgentStart),
     /** A new note: its page, its canvas and a line to type on. */
     start: (doc, data) => {
       const { noteId, title } = data as { noteId: string; title: string }
@@ -209,8 +223,9 @@ export const copyOfNote = (): NamedRead<NoteContent> => ({ name: "copy" })
 export const markdownOfNote = (noteId: string): NamedRead<DrawnNote> => ({ name: "markdown", data: noteId })
 export const agentReadOfNote = (noteId: string): NamedRead<AgentRead> => ({ name: "agentRead", data: noteId })
 export const agentSaveOfNote = (save: AgentSave): NamedWrite<AgentWrote> => ({ name: "agentSave", data: save })
-export const agentStartOfNote = (noteId: string, title: string, markdown: string): NamedWrite<AgentStarted> =>
-  ({ name: "agentStart", data: { noteId, title, markdown } })
+export const agentStartOfNote = (
+  noteId: string, title: string, markdown: string, titles: Record<string, string> = {},
+): NamedWrite<AgentStarted> => ({ name: "agentStart", data: { noteId, title, markdown, titles } })
 export const startOfNote = (noteId: string, title: string): NamedWrite<undefined> => ({ name: "start", data: { noteId, title } })
 export const titleOfNote = (title: string): NamedWrite<undefined> => ({ name: "title", data: title })
 export const contentOfNote = (state: Uint8Array): NamedWrite<undefined> => ({ name: "fill", data: state })

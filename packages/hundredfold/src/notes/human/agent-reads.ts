@@ -19,7 +19,7 @@ const since = (ms: number): string => new Date(Date.now() - ms).toISOString()
  * by chat is kept by chat: the title it was last given with the text, which the revision does not cover, and the saves it
  * has made against it.
  */
-export type HeldRead = AgentRead & {
+export type HeldRead = Omit<AgentRead, "text"> & {
   /** Chat to the title it was given. */
   given?: Record<string, string>
   /** A save that was made, as `saveOf` names it, to the chat that made it. */
@@ -47,7 +47,8 @@ export function keepRead(db: Database, noteId: string, { sessionId, read, save }
   const held = heldRead(db, noteId, read.revision)
   const saved = Object.fromEntries(Object.entries(held?.saved ?? {})
     .filter(([made, by]) => by !== sessionId || (save !== undefined && made === save)))
-  const record: HeldRead = { ...read, given: { ...held?.given, [sessionId]: read.title }, saved }
+  const { text: _, ...kept } = read
+  const record: HeldRead = { ...kept, given: { ...held?.given, [sessionId]: read.title }, saved }
   db.prepare("INSERT OR REPLACE INTO human_note_reads (note_id, revision, blocks, at) VALUES (?, ?, ?, ?)")
     .run(noteId, read.revision, JSON.stringify(record), new Date().toISOString())
   db.prepare(`DELETE FROM human_note_reads WHERE note_id = @noteId AND (at < @oldest OR revision NOT IN

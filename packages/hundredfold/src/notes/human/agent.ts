@@ -21,7 +21,7 @@ import {
 import { BLOCKS_TOO_DEEP } from "./block-depth.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
-import { linksGiven, linksSent } from "./link-titles.js"
+import { comparable, linksGiven, titlesHeld } from "./link-titles.js"
 import {
   agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentRead, type AgentStarted, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
 } from "./live.js"
@@ -135,7 +135,7 @@ function give(res: ServerResponse, at: AgentNotes, noteId: string, { read, extra
   const body = at.db.transaction(() => {
     recordNoteMarks(at.db, at.sessionId, [noteId])
     keepRead(at.db, noteId, { sessionId: at.sessionId, read, save })
-    return linksGiven(at.db, at.sessionId, read.markdown)
+    return linksGiven(at.db, at.sessionId, read.text)
   }).immediate()
   const row = at.db.prepare("SELECT updated_at AS updatedAt, locked FROM human_notes WHERE id = ?").get(noteId) as
     { updatedAt: string; locked: number }
@@ -219,7 +219,8 @@ const mayEdit = (at: AgentNotes, noteId: string) => (): boolean => accessTo(at, 
 const start = (at: AgentNotes, noteId: string, title: string, markdown: string) =>
   holding<AgentStarted | Refusal | { unsaved: string }>(at, noteId, async (note) => {
     const by = author(at)
-    const written = await note.write(by, agentStartOfNote(noteId, title, markdown), mayEdit(at, noteId), "made").catch(gaveUp)
+    const work = agentStartOfNote(noteId, title, markdown, titlesHeld(at.db, at.sessionId, [markdown]))
+    const written = await note.write(by, work, mayEdit(at, noteId), "made").catch(gaveUp)
     if ("unsaved" in written) return written
     if ("refused" in written) return written.refused
     // The title and words a list shows of it. If they cannot be read now they are when the note is next open.
@@ -246,7 +247,7 @@ export async function createForAgent(
   const noteId = addNote(at.db, { owner, title, folder: "" })
   let read: AgentRead | undefined
   try {
-    const wrote = await start(at, noteId, title, linksSent(at.db, at.sessionId, given.body))
+    const wrote = await start(at, noteId, title, given.body)
     if (wrote === "denied") return json(res, { error: NOBODY }, 403)
     if (typeof wrote === "string") return refused(res, pathOf(noteId), wrote)
     if (!("read" in wrote)) return notMade(res, wrote)
@@ -310,12 +311,11 @@ function gaveUp(error: unknown): { unsaved: string } {
 /** Writes the save into the note. Nothing has been changed where it answers with a refusal. */
 const save = (at: AgentNotes, asked: Save, sent: string): Promise<SaveOutcome> =>
   holding<SaveOutcome>(at, asked.noteId, async (note) => {
-    const { noteId, read, title, titleWas } = asked
-    const body = asked.body === undefined ? undefined : linksSent(at.db, at.sessionId, asked.body, read.markdown)
-    const append = asked.append === undefined ? undefined : linksSent(at.db, at.sessionId, asked.append)
+    const { noteId, read, title, titleWas, body, append } = asked
     const by = author(at)
-    const written = await note.write(by, agentSaveOfNote({ noteId, read, title, titleWas, body, append }), mayEdit(at, noteId))
-      .catch(gaveUp)
+    const titles = titlesHeld(at.db, at.sessionId, [body, append])
+    const work = agentSaveOfNote({ noteId, read, title, titleWas, body, append, titles })
+    const written = await note.write(by, work, mayEdit(at, noteId)).catch(gaveUp)
     if ("unsaved" in written) return written
     if ("refused" in written) return written.refused
     const wrote = written.result!
@@ -351,7 +351,7 @@ function tooMuch(text: string, had = ""): string | undefined {
 
 /** Whether what the save adds is no more than one save may: appended text is all new, a body only where it differs. */
 function fits(res: ServerResponse, { append, body }: AgentUpdate, had: string): boolean {
-  const over = append === undefined ? tooMuch(body ?? "", had) : tooMuch(append)
+  const over = append === undefined ? tooMuch(comparable(body ?? ""), comparable(had)) : tooMuch(comparable(append))
   if (over) json(res, { error: over }, 413)
   return !over
 }

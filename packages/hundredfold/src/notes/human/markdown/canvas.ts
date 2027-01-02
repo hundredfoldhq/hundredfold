@@ -55,7 +55,8 @@ const PLAIN_NAME = new RegExp(`^${NAME}$`)
 const WORDS = new RegExp(`^\\s*(card|text|app)\\s+(${NAME})\\s*:(?: ([\\s\\S]*))?$`)
 const ARROW = new RegExp(`^\\s*arrow\\s+(${NAME})\\s*->\\s*(${NAME})\\s*(?::(?: ([\\s\\S]*?))?)?\\s*$`)
 
-const escapeLine = (text: string): string =>
+/** A card's or a label's words as its one line holds them. */
+export const escapeLine = (text: string): string =>
   text.replace(/\\/g, "\\\\").replace(/\r\n?|\n/g, "\\n").replaceAll("\0", "\uFFFD")
 
 const unescapeLine = (line: string): string =>

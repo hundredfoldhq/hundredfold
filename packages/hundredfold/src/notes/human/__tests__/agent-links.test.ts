@@ -255,3 +255,98 @@ describe("what an agent sends back between a link's brackets", () => {
     expect(await stored(id)).toEqual([bare(there)])
   })
 })
+
+describe("a link whose title or words are awkward", () => {
+  const bare = (id: string) => ({ insert: " ", attributes: { link: `/notes/people/${id}` } })
+
+  it.each(["Costs $5", "Costs $$", "a *b* _c_ ~~d~~ &amp; e"])("stays a link when a line with it is sent back (%#)", async (title) => {
+    const there = await note({ title, shared: true })
+    const from = await note({ title: "Index", body: `${linking(there)} and then $6 more`, shared: true })
+    const asked = await chat()
+    const got = await read(asked, from)
+
+    const saved = await call(asked, "update_note", {
+      path: pathOf(from), expectedRevision: got.note.revision, body: `${got.note.body}\n\nNext line`,
+    })
+
+    expect(saved.refused).toBeUndefined()
+    const text = await stored(from)
+    expect(text.slice(0, 3)).toEqual([{ insert: "See " }, bare(there), { insert: " first and then $6 more" }])
+    expect(JSON.stringify(text)).not.toContain(title)
+  })
+
+  it.each(["body", "append", "new note"])("is taken as the agent's own words in a %s once the chat may not read the note", async (how) => {
+    const there = await note({ title: "Their plan", owner: eve })
+    w.h.db.prepare("INSERT INTO human_note_people (note_id, person, role, since) VALUES (?, '@operator', 'read', ?)")
+      .run(there, new Date().toISOString())
+    const from = await note({ title: "Index", body: linking(there) })
+    const asked = await chat()
+    const got = await read(asked, from)
+    w.h.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(there)
+    w.h.db.prepare("UPDATE human_notes SET title = 'Secret name' WHERE id = ?").run(there)
+
+    // The title as it now is, and one it never had: the same happens to both.
+    for (const words of ["Secret name", "Another name"]) {
+      const sent = `[${words}](people/${there}.md)`
+      const saved = how === "new note"
+        ? await call(asked, "create_note", { title: "Fresh", folder: "people:", body: sent })
+        : await call(asked, "update_note", {
+            path: pathOf(from), expectedRevision: got.note.revision, [how]: sent,
+          })
+      expect(saved.refused).toBeUndefined()
+      const id = how === "new note" ? /people\/([A-Za-z0-9_-]+)\.md/.exec(saved.note.path)![1]! : from
+      expect(await stored(id)).toContainEqual({ insert: words, attributes: { link: `/notes/people/${there}` } })
+      expect(saved.note.body).toContain(sent)
+    }
+  })
+
+  it.each(["knowledge/team/release-1.2.md", "/notes/all/n/team/release-1.2"])("leads to an agents' note written as %s", async (written) => {
+    const asked = await chat()
+
+    const got = await call(asked, "create_note", { title: "Fresh", folder: "people:", body: `[team plan](${written})` })
+
+    const id = /people\/([A-Za-z0-9_-]+)\.md/.exec(got.note.path)![1]!
+    expect(await stored(id)).toEqual([{ insert: "team plan", attributes: { link: "/notes/all/n/team/release-1%2E2" } }])
+    expect(got.note.body).toBe("[team plan](knowledge/team/release-1.2.md)")
+  })
+
+  it("keeps a picture that stands between a link's brackets", async () => {
+    const there = await note({ title: "Launch plan" })
+    const asked = await chat()
+    const picture = "https://example.com/diagram.png"
+
+    const got = await call(asked, "create_note", {
+      title: "Pictured", folder: "people:", body: `[![diagram](${picture})](people/${there}.md)`,
+    })
+
+    const id = /people\/([A-Za-z0-9_-]+)\.md/.exec(got.note.path)![1]!
+    expect(JSON.stringify(await stored(id))).toContain(picture)
+  })
+})
+
+describe("the size of a save to a note with many links", () => {
+  it("is counted as what is new, not as every line with a link in it", async () => {
+    const { addsTooMuch } = await import("../agent-limits.js")
+    const { comparable } = await import("../link-titles.js")
+    const row = (cell: string) => `| ${Array(9).fill(cell).join(" | ")} |`
+    const table = (cell: string) => [row("h"), row("---"), ...Array(600).fill(row(cell))].join("\n")
+    const had = table("[](/notes/people/abcdefgh12345678 \"note\") [plan](/notes/all/n/team/plan)")
+    const sent = `${table("[A \\[long\\] title](people/abcdefgh12345678.md \"note\") [plan](knowledge/team/plan.md)")}\nword`
+
+    expect(addsTooMuch(sent, had)).toBe(true)
+    expect(addsTooMuch(comparable(sent), comparable(had))).toBe(false)
+    expect(addsTooMuch(comparable(`${sent}\n${"new line\n".repeat(2500)}`), comparable(had))).toBe(true)
+  })
+})
+
+describe("a note with more links than are given titles", () => {
+  it("says only that the rest are linked", async () => {
+    const { linksGiven, TITLES_AT_MOST } = await import("../link-titles.js")
+    const { agentText } = await import("../markdown/agent-text.js")
+    const ids = Array.from({ length: TITLES_AT_MOST + 2 }, (_, at) => `m${String(at).padStart(15, "0")}`)
+
+    const given = linksGiven(w.h.db, await chat(), agentText(ids.map((id) => `[](/notes/people/${id} "note")`).join("\n\n")))
+
+    expect(given.split("\n\n")).toEqual(ids.map((id, at) => chip(at < TITLES_AT_MOST ? "Private note" : "Linked note", id)))
+  })
+})

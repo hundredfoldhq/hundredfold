@@ -1,7 +1,7 @@
 /** What is read off a note's document as it is stored: its title and words for search, and the files it names. */
 import * as Y from "yjs"
 import { fileSources } from "./file-sources.js"
-import { isNoteChip } from "./markdown/addresses.js"
+import { chipRuns } from "./markdown/addresses.js"
 import { cardNotes } from "./markdown/note.js"
 import { appBlocks, elementsOf } from "./markdown/surface.js"
 
@@ -24,10 +24,11 @@ export const LINK_SHOWN = "↗"
 function textWords(text: Y.Text): string {
   const plain = text.toString()
   if (!plain.includes(" ")) return plain
-  return (text.toDelta() as Array<{ insert: unknown; attributes?: { link?: string } }>).map(({ insert, attributes }) => {
+  const runs = text.toDelta() as Array<{ insert: unknown; attributes?: { link?: string } }>
+  const chips = chipRuns(runs)
+  return runs.map(({ insert }, at) => {
     if (typeof insert !== "string") return ""
-    const link = attributes?.link
-    return link && isNoteChip(insert, link) ? LINK_SHOWN.repeat(insert.length) : insert
+    return chips[at] ? LINK_SHOWN.repeat(insert.length) : insert
   }).join("")
 }
 

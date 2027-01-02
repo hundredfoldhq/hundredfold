@@ -46,6 +46,8 @@ function noteLink(markdown: string, node: Link): NoteLink | undefined {
 /** What could name a note, and so is worth a reading of the Markdown. */
 const MAY_NAME_A_NOTE = /\/notes\/|people\/|knowledge\//
 
+type Rewrite = (link: NoteLink, inCard: boolean) => string | undefined
+
 function inOneText(markdown: string, rewrite: (link: NoteLink) => string | undefined): string {
   if (!MAY_NAME_A_NOTE.test(markdown)) return markdown
   const root = fromMarkdown(markdown, {
@@ -66,10 +68,12 @@ function inOneText(markdown: string, rewrite: (link: NoteLink) => string | undef
 
 /**
  * A note's Markdown with each link to a note as `rewrite` would have it, or as it was where that answers with nothing.
- * The cards of the canvas block are read as the texts they are; a link written as code is not one.
+ * The cards of the canvas block are read as the texts they are, and `rewrite` is told when a link is in one; a link
+ * written as code is not one.
  */
-export function rewriteNoteLinks(markdown: string, rewrite: (link: NoteLink) => string | undefined): string {
-  return mapCards(inOneText(markdown, rewrite), (card) => inOneText(card, rewrite))
+export function rewriteNoteLinks(markdown: string, rewrite: Rewrite): string {
+  const page = inOneText(markdown, (link) => rewrite(link, false))
+  return mapCards(page, (card) => inOneText(card, (link) => rewrite(link, true)))
 }
 
 export function noteLinks(markdown: string): NoteLink[] {
