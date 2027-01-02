@@ -24,41 +24,70 @@ interface Change { person: string; name: string; role: ShareRole | null; added?:
 /** The gateway's own words where it refused, which say what to do. */
 const why = (error: Error): string => (error instanceof ApiError && error.status < 500 ? error.message : FAILED)
 
-/** Whether they are not somebody this note can be given to, which is answered as for somebody who is not there. */
-const notOffered = (error: Error): boolean => error instanceof ApiError && error.status === 404
-const whyNot = (error: Error, name: string): string => (notOffered(error) ? `This note can't be shared with ${name}.` : why(error))
+/** Why the change asked about one person was not made, naming them. */
+const notMade = (error: Error, name: string): string =>
+  // Somebody who is not offered is answered as somebody who is not there, which reads oddly under a name just picked.
+  error instanceof ApiError && error.status === 404 ? `This note can't be shared with ${name}.` : `${name}: ${why(error)}`
 
 /** Whether the note holds custom apps, on the page or the canvas. */
 const holdsApps = (doc: Y.Doc): boolean =>
   [...doc.getMap<Y.Map<unknown>>("blocks").values()].some((block) => block.get("sys:flavour") === APP_BLOCK)
 
-function useSharing(noteId: string) {
-  const client = useQueryClient()
+function useHere() {
   const here = useRef(true)
   useEffect(() => {
     here.current = true
     return () => { here.current = false }
   }, [])
-  const key = [...HUMAN_NOTES_KEY, noteId, "people"]
-  // Kept no longer than it is looked at, as the note is.
-  const held = useQuery({ queryKey: key, queryFn: () => noteSharing(noteId), gcTime: 0, retry: false })
-  const change = useMutation({
-    mutationFn: ({ person, role }: Change) => (role ? shareNote(noteId, person, role) : unshareNote(noteId, person)),
-    // Whether or not it was made: a refusal can mean that what is shown is no longer so.
-    onSettled: () => client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY }),
-    onError: (error, { name }) => {
-      // Said where it can be seen, should the dialog have been closed while this waited.
-      const title = notOffered(error) ? whyNot(error, name) : `Sharing with ${name} was not changed. ${why(error)}`
-      if (!here.current) raiseNotice({ key: "note-share", level: "error", title })
-    },
-  })
-  return { held, change }
+  return here
 }
 
-type Changing = ReturnType<typeof useSharing>["change"]
+/**
+ * The changes asked for. Several can be out at once and each answers for itself: what failed is kept by person, and said
+ * in the dialog, or as a notice once that is closed.
+ */
+function useChanges(noteId: string) {
+  const client = useQueryClient()
+  const here = useHere()
+  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map())
+  const [adding, setAdding] = useState(0)
+  const failed = (person: string, said?: string) => setFailures((before) => {
+    const after = new Map(before)
+    if (said) after.set(person, said)
+    else after.delete(person)
+    return after
+  })
+  const change = useMutation({
+    mutationFn: ({ person, role }: Change) => (role ? shareNote(noteId, person, role) : unshareNote(noteId, person)),
+    onMutate: ({ person, added }) => {
+      failed(person)
+      if (added) setAdding((out) => out + 1)
+    },
+    onError: (error, { person, name }) => {
+      if (here.current) failed(person, notMade(error, name))
+      else raiseNotice({ key: `note-share:${person}`, level: "error", title: notMade(error, name) })
+    },
+    // Whether or not it was made: a refusal can mean that what is shown is no longer so.
+    onSettled: async (_data, _error, { added }) => {
+      await client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+      if (added) setAdding((out) => out - 1)
+    },
+  })
+  /** Whether it was made. */
+  const ask = (one: Change): Promise<boolean> => change.mutateAsync(one).then(() => true, () => false)
+  return { ask, failures, adding: adding > 0 }
+}
 
-function Right({ one, change }: { one: Sharing["people"][number]; change: Changing }) {
-  const ask = (role: ShareRole | null) => change.mutate({ person: one.id, name: one.name, role })
+function useSharing(noteId: string) {
+  // Kept no longer than it is looked at, as the note is.
+  const held = useQuery({ queryKey: [...HUMAN_NOTES_KEY, noteId, "people"], queryFn: () => noteSharing(noteId), gcTime: 0, retry: false })
+  return { held, ...useChanges(noteId) }
+}
+
+type Ask = ReturnType<typeof useChanges>["ask"]
+
+function Right({ one, ask }: { one: Sharing["people"][number]; ask: Ask }) {
+  const give = (role: ShareRole | null) => void ask({ person: one.id, name: one.name, role })
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -67,30 +96,37 @@ function Right({ one, change }: { one: Sharing["people"][number]; change: Changi
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuRadioGroup value={one.role} onValueChange={(role) => ask(role as ShareRole)}>
+        <DropdownMenuRadioGroup value={one.role} onValueChange={(role) => give(role as ShareRole)}>
           <DropdownMenuRadioItem className="min-h-11" value="edit">{MAY.edit}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem className="min-h-11" value="read">{MAY.read}</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => ask(null)}>Remove</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" variant="destructive" onClick={() => give(null)}>Remove</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
 /** One more to give it to: who, what they may do, and the one press that does it. */
-function Add({ others, change, waiting }: { others: Sharing["others"]; change: Changing; waiting: boolean }) {
+function Add({ others, ask, adding, waiting }: { others: Sharing["others"]; ask: Ask; adding: boolean; waiting: boolean }) {
   const [person, setPerson] = useState("")
   const [role, setRole] = useState<ShareRole>("edit")
+  const picker = useRef<HTMLButtonElement>(null)
   const chosen = others.find((one) => one.id === person)
-  const adding = change.isPending && change.variables?.added === true
+  const add = async () => {
+    if (!chosen || !(await ask({ person: chosen.id, name: chosen.name, role, added: true }))) return
+    // What was chosen is cleared by its own share alone, and the next one starts where this one did.
+    setPerson("")
+    setRole("edit")
+    picker.current?.focus()
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
       {/* On a line of its own where the dialog is narrow, so that a name has room. */}
       <div className="basis-full sm:min-w-40 sm:flex-1 sm:basis-0">
         <Select value={chosen?.id ?? ""} onValueChange={setPerson}>
           {/* The focus starts here and not on the button that closes: focusing it opens nothing. */}
-          <SelectTrigger autoFocus aria-label="Person" className="min-h-11"><SelectValue placeholder="Choose a person" /></SelectTrigger>
+          <SelectTrigger ref={picker} autoFocus aria-label="Person" className="min-h-11"><SelectValue placeholder="Choose a person" /></SelectTrigger>
           <SelectContent>
             {others.map((one) => <SelectItem key={one.id} value={one.id}>{one.name}</SelectItem>)}
           </SelectContent>
@@ -105,18 +141,24 @@ function Add({ others, change, waiting }: { others: Sharing["others"]; change: C
           </SelectContent>
         </Select>
       </div>
-      <Button className="min-h-11" disabled={!chosen || waiting || adding} onClick={() => chosen && change.mutate({ person: chosen.id, name: chosen.name, role, added: true })}>
+      <Button className="min-h-11" disabled={!chosen || waiting || adding} onClick={() => void add()}>
         {adding ? "Sharing…" : "Share"}
       </Button>
     </div>
   )
 }
 
-/** One more to add, where there is anybody, and everybody who has it. */
-function Who({ sharing: { people, others }, change, waiting }: { sharing: Sharing; change: Changing; waiting: boolean }) {
+const Failure = ({ said }: { said: string }) => <InlineMessage level="error" role="alert">{said}</InlineMessage>
+
+type Changes = ReturnType<typeof useChanges>
+
+/** One more to add, where there is anybody, and everybody who has it. What failed is said beside what it was asked of. */
+function Who({ sharing: { people, others }, changes: { ask, failures, adding }, waiting }: { sharing: Sharing; changes: Changes; waiting: boolean }) {
+  const listed = new Set(people.map((one) => one.id))
   return (
     <>
-      {others.length > 0 ? <Add key={others.length} others={others} change={change} waiting={waiting} /> : (
+      {[...failures].filter(([person]) => !listed.has(person)).map(([person, said]) => <Failure key={person} said={said} />)}
+      {others.length > 0 ? <Add others={others} ask={ask} adding={adding} waiting={waiting} /> : (
         <p className="m-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
           {people.length > 0 ? "There is nobody else to share with." : "There is nobody here to share with yet."}
         </p>
@@ -124,9 +166,12 @@ function Who({ sharing: { people, others }, change, waiting }: { sharing: Sharin
       {people.length > 0 && (
         <ul aria-label="Shared with" className="m-0 flex list-none flex-col p-0">
           {people.map((one) => (
-            <li key={one.id} className="flex items-center justify-between gap-3">
-              <span className="min-w-0 truncate text-[length:var(--text-body)] text-[var(--text-primary)]">{one.name}</span>
-              <Right one={one} change={change} />
+            <li key={one.id}>
+              <div className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate text-[length:var(--text-body)] text-[var(--text-primary)]">{one.name}</span>
+                <Right one={one} ask={ask} />
+              </div>
+              {failures.has(one.id) && <Failure said={failures.get(one.id)!} />}
             </li>
           ))}
         </ul>
@@ -146,7 +191,7 @@ export interface ShareDialogProps {
 }
 
 export function ShareDialog({ noteId, doc, drawnApps, waiting, onClose }: ShareDialogProps) {
-  const { held, change } = useSharing(noteId)
+  const { held, ...changes } = useSharing(noteId)
   const data = held.data
   const apps = drawnApps > 0 || holdsApps(doc)
   return (
@@ -158,8 +203,7 @@ export function ShareDialog({ noteId, doc, drawnApps, waiting, onClose }: ShareD
           {apps && <p className="m-0">They can also tell which apps are in it, even ones they can't open.</p>}
         </div>
         {held.isError && <InlineMessage level="error">{why(held.error)}</InlineMessage>}
-        {change.isError && <InlineMessage level="error" role="alert">{whyNot(change.error, change.variables.name)}</InlineMessage>}
-        {data && <Who sharing={data} change={change} waiting={waiting} />}
+        {data && <Who sharing={data} changes={changes} waiting={waiting} />}
       </DialogContent>
     </Dialog>
   )

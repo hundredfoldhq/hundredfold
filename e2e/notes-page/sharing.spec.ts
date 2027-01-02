@@ -141,7 +141,7 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await expect(dialog(first).getByRole('combobox', { name: 'Person' })).toBeVisible()
 
   // On a phone it is in the note's one menu.
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', storageState: await first.context().storageState() })
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: browser.browserType().name() === 'chromium', serviceWorkers: 'block', storageState: await first.context().storageState() })
   const small = await phone.newPage()
   await small.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
   await small.goto(address, { waitUntil: 'networkidle' })
