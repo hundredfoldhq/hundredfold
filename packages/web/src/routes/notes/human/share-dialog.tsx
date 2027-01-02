@@ -91,8 +91,13 @@ function useChanges(noteId: string) {
 }
 
 function useSharing(noteId: string) {
-  // Kept no longer than it is looked at, as the note is.
-  const held = useQuery({ queryKey: [...HUMAN_NOTES_KEY, noteId, "people"], queryFn: () => noteSharing(noteId), gcTime: 0, retry: false })
+  // Kept no longer than it is looked at, as the note is. Held as null until the first answer, and not as nothing: a
+  // change told while that answer is out then drops it and asks again, where the library would otherwise wait for it and
+  // show what was so before the change.
+  const held = useQuery<Sharing | null>({
+    queryKey: [...HUMAN_NOTES_KEY, noteId, "people"], queryFn: () => noteSharing(noteId),
+    initialData: null, refetchOnMount: "always", gcTime: 0, retry: false,
+  })
   return { held, ...useChanges(noteId) }
 }
 

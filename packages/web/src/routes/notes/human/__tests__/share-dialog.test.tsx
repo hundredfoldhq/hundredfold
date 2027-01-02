@@ -16,6 +16,7 @@ vi.mock("@/lib/notices", async (importOriginal) => ({ ...await importOriginal<ty
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { ApiError } from "@/lib/api"
 import type { Sharing } from "../api"
+import { HUMAN_NOTES_KEY } from "../../people"
 import { ShareDialog } from "../share-dialog"
 
 const ANA = { id: "ana", name: "Ana" }
@@ -41,8 +42,7 @@ function heldShare() {
   return () => answer
 }
 
-const draw = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+const draw = (client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) => {
   return render(<QueryClientProvider client={client}><ShareDialog noteId="n1" doc={new Doc()} drawnApps={0} waiting={false} onClose={() => {}} /></QueryClientProvider>)
 }
 
@@ -184,5 +184,83 @@ describe("two of one name", () => {
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
     expect(combobox("Person").textContent).toContain("Choose a person")
     expect(add()).toHaveProperty("disabled", true)
+  })
+})
+
+/** The next list asked for is answered when the test says, with what was so when it was asked. */
+function heldList() {
+  let release!: () => void
+  mocks.noteSharing.mockImplementationOnce(() => {
+    const then = held
+    return new Promise<Sharing>((resolve) => { release = () => resolve(then) })
+  })
+  return () => release()
+}
+
+describe("a list asked for before a change and answered after it", () => {
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  /** As the gateway telling of a change does. */
+  const told = (to: QueryClient) => void to.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+  const gone = (): Sharing => ({ people: [], others: [ANA, BEN, CAL] })
+
+  /** The dialog drawn, with a list on its way since a change made elsewhere. */
+  async function drawnAndAsking() {
+    const asking = client()
+    draw(asking)
+    await screen.findByRole("button", { name: "Ben: Can read" })
+    const release = heldList()
+    told(asking)
+    return { asking, release }
+  }
+
+  /** What is shown once the old answer is let through and has had its chance. */
+  async function afterwards(release: () => void) {
+    release()
+    await new Promise((done) => setTimeout(done, 20))
+    return screen.queryAllByRole("button", { name: /: Can (edit|read)$/ }).map((one) => one.getAttribute("aria-label"))
+  }
+
+  it("does not bring back somebody removed here", async () => {
+    const { release } = await drawnAndAsking()
+    mocks.unshareNote.mockImplementationOnce(async () => { held = gone() })
+    await onRow("Ben: Can read", "Remove")
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Ben:/ })).toBeNull())
+    expect(await afterwards(release)).toEqual([])
+  })
+
+  it("does not lose somebody added here", async () => {
+    const { release } = await drawnAndAsking()
+    mocks.shareNote.mockImplementationOnce(async () => { held = { people: [...held.people, { ...ANA, role: "edit" }], others: [CAL] } })
+    await pick("Person", "Ana")
+    await userEvent.click(add())
+    await screen.findByRole("button", { name: "Ana: Can edit" })
+    expect(await afterwards(release)).toEqual(["Ben: Can read", "Ana: Can edit"])
+  })
+
+  it("does not put back a right changed here", async () => {
+    const { release } = await drawnAndAsking()
+    mocks.shareNote.mockImplementationOnce(async () => { held = { ...held, people: [{ ...BEN, role: "edit" }] } })
+    await onRow("Ben: Can read", "Can edit")
+    await screen.findByRole("button", { name: "Ben: Can edit" })
+    expect(await afterwards(release)).toEqual(["Ben: Can edit"])
+  })
+
+  it("does not bring back somebody removed in another window", async () => {
+    const { asking, release } = await drawnAndAsking()
+    held = gone()
+    told(asking)
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Ben:/ })).toBeNull())
+    expect(await afterwards(release)).toEqual([])
+  })
+
+  it("does not show it where it was the first, and the change was told before it came", async () => {
+    const asking = client()
+    const release = heldList()
+    draw(asking)
+    await waitFor(() => expect(mocks.noteSharing).toHaveBeenCalledTimes(1))
+    held = gone()
+    told(asking)
+    await screen.findByRole("combobox", { name: "Person" })
+    expect(await afterwards(release)).toEqual([])
   })
 })
