@@ -89,6 +89,14 @@ async function closeShare(page: Page): Promise<void> {
   await expect(dialog(page)).toHaveCount(0)
 }
 
+/** The operator switches Notes off and on, as Settings does. */
+async function switchNotes(operator: Page, notesEnabled: boolean): Promise<void> {
+  const status = await operator.evaluate(async (on) => (await fetch('/api/config', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ gateway: { notesEnabled: on } }),
+  })).status, notesEnabled)
+  expect(status).toBe(200)
+}
+
 /** Each thing named holds within 5 seconds of `from`; how long each took is printed. */
 async function within(when: string, from: number, checks: Record<string, () => Promise<boolean>>): Promise<void> {
   const took = await Promise.all(Object.entries(checks).map(async ([name, holds]) => {
@@ -432,6 +440,19 @@ test('a member has their own notes and those shared with them, and nothing else'
   await expect(tabOf(small).getByText('Beans and peas.')).toBeVisible()
   await shot(small, 'phone-note')
   await phone.close()
+
+  // Notes switched off on the gateway: said where their note was, nothing closed or forgotten, and the tab is there after.
+  await tab(member, own).click()
+  await ready(member)
+  await switchNotes(operator, false)
+  await expect(member.getByText('Notes are turned off.')).toBeVisible()
+  await expect(member.getByText(LOST)).toHaveCount(0)
+  expect(await kept(member)).toContain(own)
+  await switchNotes(operator, true)
+  await member.goto('/notes', { waitUntil: 'networkidle' })
+  await expect(tab(member, own)).toBeVisible()
+  await tab(member, own).click()
+  await expect(tabOf(member).getByText('Beans and peas.')).toBeVisible()
 
   // No sessions, roster, agents' notes or apps: a part of the shared screens left on for a member would show here.
   expect([...asked].filter((one) => !THEIRS.some((allowed) => allowed.test(one))), 'asked with Notes open and not on the members’ list').toEqual([])
