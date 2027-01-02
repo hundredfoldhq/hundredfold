@@ -204,6 +204,26 @@ describe.each([['tablet', 720], ['phone', 390]])('the header over a page in fron
   })
 })
 
+// The picker is drawn in the grid, which a note covers below its breakpoint.
+describe.each([['tablet', 720], ['phone', 390]])('the header over a note in a %s window', (_name, width) => {
+  beforeEach(() => setUp(width))
+
+  it('offers no Open beside, which would show nothing', async () => {
+    const tab = 'note:people/n_1'
+    persistSplitLayout(localStorage, { ...createSplitLayout([], null), root: { type: 'group', id: 'g1', tabs: [tab, 'a'], activeTab: 'a' }, focusedGroupId: 'g1', nextId: 9 })
+    renderRoute('/?session=a')
+    await settle()
+    await act(() => { void testNavigate.current!('/notes/people/n_1') })
+    await settle()
+    expect(shown()).toBe(tab)
+
+    await openMoreMenu()
+
+    expect(menuItems().join()).toContain('Search…')
+    expect(menuItems()).not.toContain('Open beside')
+  })
+})
+
 describe('the copy-chat key with another tab focused in a wide window', () => {
   beforeEach(() => setUp(1400))
 
