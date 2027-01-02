@@ -52,6 +52,19 @@ async function warm(h: Harness): Promise<void> {
   await searchApps(h.runtime, "warm-up", 1_000);
 }
 
+/**
+ * A search's budget also covers reading the app's files before it is asked, and a busy machine can outlast a short
+ * budget there. So a search cut off that early proves nothing: ask with a budget below a call's deadline, which ends
+ * nothing, until one search has reached the app; only then test what the short budgets do.
+ */
+async function untilAsked(h: Harness): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    if ((await h.call("slow", "seen")).started > 0) return;
+    if (attempt === 50) throw new Error("the slow app was never asked a search");
+    await searchApps(h.runtime, "x", 200);
+  }
+}
+
 const byApp = async (h: Harness, query: string, budgetMs?: number) => Object.fromEntries((await searchApps(h.runtime, query, budgetMs)).map((group) => [group.appId, group]));
 
 describe("searching apps", () => {
@@ -91,12 +104,17 @@ describe("searching apps", () => {
 
   it("never ends the worker or counts against the app, however often its search is too slow", { timeout: 20_000 }, async () => {
     const failures: unknown[] = [];
-    const h = harness({ callTimeoutMs: 500 });
+    // A cold start on a busy machine can outlast a short deadline, and a deadline that passes counts against the app, so
+    // the deadline here leaves room for the worker to load. The searches below are cut off by their budgets, not by it.
+    const CALL_MS = 3_000;
+    const h = harness({ callTimeoutMs: CALL_MS });
     h.put("slow", { "app.ts": SLOW });
-    await warm(h);
+    await h.runtime.start();
+    await h.call("slow", "seen");
+    await untilAsked(h);
     for (let i = 0; i < 8; i++) failures.push(...(await searchApps(h.runtime, "x", 20)));
     // Longer than a call is allowed: a search has no deadline that ends the worker.
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, CALL_MS + 200));
     expect(failures).toEqual([]);
     expect(h.runtime.searchable()).toEqual([{ id: "slow", name: "Slow" }]);
     const seen = await h.call("slow", "seen");
