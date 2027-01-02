@@ -32,11 +32,14 @@ interface Open {
 export function useHistoryShown() {
   const [shown, setShown] = useState<Open | null>(null)
   const mark = useCallback((marked: Marked | null) => setShown((was) => was && { ...was, marked }), [])
+  /** Something in the note is to be seen: a version is left, and a history that `covers` the note is closed. */
+  const makeWay = useCallback((covers: boolean) => setShown((was) => (was && !covers ? { ...was, viewing: null } : null)), [])
   return {
     open: !!shown,
     viewing: shown?.viewing ?? null,
     marked: shown?.marked ?? null,
     mark,
+    makeWay,
     show: () => setShown({ viewing: null, marked: null }),
     view: (viewing: Version | null) => setShown((was) => ({ marked: was?.marked ?? null, viewing })),
     close: () => setShown(null),
@@ -44,6 +47,9 @@ export function useHistoryShown() {
 }
 
 export type HistoryShown = ReturnType<typeof useHistoryShown>
+
+/** Where the note's row is narrower than this, its history covers the note: the `max-[720px]/row` of the styles here. */
+export const COVERS_UNDER = 720
 
 interface NoteHistoryProps {
   id: string

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api"
 import type { NoteEditor } from "@/lib/notes-editor"
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import type { NoteChange } from "../api"
-import { NoteHistory, type HistoryShown } from "../history"
+import { NoteHistory, useHistoryShown, type HistoryShown } from "../history"
 
 const asked = vi.hoisted(() => ({
   noteChanges: vi.fn(), noteVersions: vi.fn(), noteVersion: vi.fn(), undoChange: vi.fn(), restoreVersion: vi.fn(),
@@ -39,7 +39,7 @@ const mark = vi.fn()
 
 function open(canEdit: boolean, viewing: HistoryShown["viewing"] = null, marked: HistoryShown["marked"] = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const shown: HistoryShown = { open: true, viewing, marked, mark, show: () => {}, view, close }
+  const shown: HistoryShown = { open: true, viewing, marked, mark, makeWay: () => {}, show: () => {}, view, close }
   const doc = new Y.Doc()
   const page = (synced: boolean, canvas = false, editor: NoteEditor | null = null) => (
     <QueryClientProvider client={client}>
@@ -211,6 +211,21 @@ describe("a note's history", () => {
     history.as(true, drawn())
     await waitFor(() => expect(show).toHaveBeenCalledTimes(2))
     note.remove()
+  })
+
+  it("gets out of the way of something in the note that is to be seen", () => {
+    const { result } = renderHook(() => useHistoryShown())
+    // Closed, it stays so.
+    act(() => result.current.makeWay(false))
+    expect(result.current.open).toBe(false)
+    act(() => result.current.show())
+    act(() => result.current.view({ id: "v1", at: AT }))
+    // Beside the note, only the version in its place is left.
+    act(() => result.current.makeWay(false))
+    expect([result.current.open, result.current.viewing]).toEqual([true, null])
+    // Over it, the history goes.
+    act(() => result.current.makeWay(true))
+    expect(result.current.open).toBe(false)
   })
 
   it("shows what a version's text leaves out, and restores only once asked", async () => {

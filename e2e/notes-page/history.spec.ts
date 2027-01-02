@@ -154,6 +154,13 @@ async function openHistory(page: Page) {
   await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
+/** Opens the search by `ask`, and presses the result that is this note's words. */
+async function search(page: Page, note: string, sought: string, ask: () => Promise<void>) {
+  await ask()
+  await page.getByPlaceholder('Search Todos, chats, notes').fill(sought)
+  await page.getByTestId(`search-row-note:${note}`).click({ timeout: 30_000 })
+}
+
 /** An instance owner, made by an invitation and signed in on a browser of their own. */
 async function newOwner(browser: Browser, inviter: Page, name: string) {
   const email = `${name.split(' ')[0]!.toLowerCase()}@example.test`
@@ -252,6 +259,15 @@ test('the history says who changed what, takes one change back, shows a version 
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-restore-refused.png` })
   await page.unroute('**/api/human-notes/*/versions/*/restore')
   await version(page).getByRole('button', { name: 'Back' }).click()
+
+  // A search for words of the note leaves the version that is in front of them.
+  await before.click()
+  await expect(version(page)).toBeVisible()
+  await search(page, note, 'florist', () => page.keyboard.press('Control+k'))
+  await expect(version(page)).toHaveCount(0)
+  await expect(panel(page)).toBeVisible()
+  await expect(words(page).locator('[data-note-found]')).toContainText('Ring the florist.')
+  await expect(words(page).locator('[data-note-found]')).toBeInViewport()
 
   // Restoring asks first, says what goes, and is itself a change that can be taken back.
   await before.click()
@@ -485,6 +501,14 @@ test('on the canvas the history stands beside it, goes to a card, and a version 
     return shown!.y + shown!.height <= list!.y
   }).toBe(true)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-canvas-phone.png` })
+  // Where the history covers the note, a search for words of the note closes it.
+  await search(page, note, 'south wall', async () => {
+    await tabOf(page).locator('[data-note-more]').click()
+    await page.getByRole('menuitem', { name: 'Search…' }).click()
+  })
+  await expect(panel(page)).toHaveCount(0)
+  await expect(words(page).locator('[data-note-found]')).toContainText('Beds along the south wall.')
+  await expect(words(page).locator('[data-note-found]')).toBeInViewport()
   await first.context.close()
 })
 

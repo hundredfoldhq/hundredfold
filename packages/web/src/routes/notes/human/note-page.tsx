@@ -23,7 +23,7 @@ import { useAppDrop } from "./apps/use-app-drop"
 import { useNoteApps } from "./apps/use-note-apps"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
-import { NoteHistory, useHistoryShown, type HistoryShown } from "./history"
+import { COVERS_UNDER, NoteHistory, useHistoryShown, type HistoryShown } from "./history"
 import { useAskedWords } from "./use-asked-words"
 import { NoteMessages, savingLine } from "./messages"
 import { CanvasRow } from "./canvas-row"
@@ -455,6 +455,19 @@ function useShownTitle(doc: SessionView["doc"], data: BodyProps["data"]): string
   return useDocTitle(doc) || data?.note.title || "Untitled"
 }
 
+/**
+ * The words a search asks for are shown as their page or their canvas, which it says as it finds them: the history then
+ * stops being in front of them. `row` is what holds the note and its history.
+ */
+function useUncovered(makeWay: (covers: boolean) => void, setCanvas: (canvas: boolean) => void) {
+  const row = useRef<HTMLDivElement>(null)
+  const showFound = useCallback((canvas: boolean) => {
+    makeWay((row.current?.clientWidth ?? 0) < COVERS_UNDER)
+    setCanvas(canvas)
+  }, [makeWay, setCanvas])
+  return { row, showFound }
+}
+
 function Note({ id, tabId, session, view, data }: NoteProps) {
   const host = useContext(TabHostContext)
   const state = useEditor(session, view)
@@ -467,13 +480,14 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const title = useShownTitle(view.doc, data)
   const status = waiting.active && !state.ready ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)
   const history = useHistoryShown()
-  useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: setCanvas, controls: state.editor?.canvas })
+  const { row, showFound } = useUncovered(history.makeWay, setCanvas)
+  useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: showFound, controls: state.editor?.canvas })
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
       <Bar data={data} link={view.link} editor={state.drawn && !history.viewing ? state.editor : null} status={status} canvas={canvas} onCanvas={onCanvas} onHistory={history.show} title={title} />
       <Messages id={id} session={session} view={view} failed={state.failed} closedToAgents={data?.note.closedToAgents === true} />
       {/* Measured only while the history is up: the editor is left as it is the rest of the time. */}
-      <div className={`relative flex min-h-0 flex-1 ${history.open ? "@container/row" : ""}`}>
+      <div ref={row} className={`relative flex min-h-0 flex-1 ${history.open ? "@container/row" : ""}`}>
         {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
         <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${underHistory(history)}`}>
           <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
