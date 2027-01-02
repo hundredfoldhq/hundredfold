@@ -8,10 +8,12 @@ export interface FrameGuest {
   moved(path: string): void
   /** The person pressed in the frame. Nothing is raised on it, as the note would take that for a press on its words. */
   pressed(): void
+  /** The person began to use the app, and has the keyboard in it, or is no longer using it. */
+  using(inUse: boolean): void
   /** The person is done with the app, by Escape: the keyboard is the note's again. */
   left(): void
-  /** The frame was taken down. What stands in its place is the note's to draw. */
-  stopped(reason: StopReason): void
+  /** The frame was taken down, or the app could not be read and there is none, with why. What stands in its place is the note's to draw. */
+  stopped(reason: StopReason, why?: string): void
 }
 
 export type NoteLink = { kind: 'own'; path: string } | { kind: 'app' } | { kind: 'page'; address: string }

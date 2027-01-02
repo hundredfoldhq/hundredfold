@@ -164,11 +164,13 @@ describe("where a person's note is made", () => {
 
   it.each([
     ["New note", <NewNote key="new" />, "New", () => mocks.makeNote],
-    ["a copy", <Messages key="copy" id="n9" session={session} view={worn} failed={false} closedToAgents={false} />, "Make a copy", () => mocks.copyNote],
+    ["a copy", <Messages key="copy" id="n9" session={session} view={worn} failed={false} closedToAgents />, "Make a copy", () => mocks.copyNote],
   ])("is warned of first by %s", async (_way, screenOf, name, made) => {
     within(screenOf)
     fireEvent.click(screen.getByRole("button", { name }))
     await screen.findByText(TITLE)
+    // A copy of a note closed to agents is closed too, and is not said to start open.
+    expect(screen.queryByText(/this copy stays closed/) !== null).toBe(name === "Make a copy")
     await sending()
     expect(made()).not.toHaveBeenCalled()
     settle()

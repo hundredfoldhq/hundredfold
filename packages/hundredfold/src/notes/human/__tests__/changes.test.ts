@@ -794,13 +794,15 @@ describe("repair by kind", () => {
       block("affine:frame", "frame"),
       block("affine:image", "picture", [], { xywh: "[10,10,200,100]" }),
       block("affine:image", "inline", [], { xywh: "[0,0,0,0]" }),
+      block("affine:embed-app", "app", [], { xywh: "[0,0,0,0]" }),
+      block("affine:embed-app", "canvas-app", [], { xywh: "[10,10,480,360]" }),
       block("affine:paragraph", "words"),
     )
     repairTree(doc)
     expect(findBreaks(doc)).toEqual([])
     expect(listed(doc, "page")).toEqual(["surface", "note", "lost-note"])
-    expect(listed(doc, "surface")).toEqual(["frame", "picture"])
-    expect(listed(doc, "note")).toEqual(["inline", "words"])
+    expect(listed(doc, "surface")).toEqual(["canvas-app", "frame", "picture"])
+    expect(listed(doc, "note")).toEqual(["app", "inline", "words"])
   })
 
   it("makes a note for content when there is none", () => {

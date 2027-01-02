@@ -10,6 +10,7 @@ import { AppBody, findCommand, Notice } from '../../view-parts'
 import type { FrameKeys, ToFrame } from '../protocol'
 import { showAssets } from './assets'
 import { nameDialogs } from './dialogs'
+import { fillBox } from './fill'
 import { createLink, type FrameLink } from './link'
 import { applyLook, followFocus, joinDashboard } from './page'
 import { frameSdk } from './sdk'
@@ -42,7 +43,7 @@ function View({ load, module }: { load: Load; module: AppModule }) {
   if (load.task.kind !== 'view') return null
   const part = load.task.part
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={load.inNote ? fillBox : undefined} className="flex min-h-0 flex-1 flex-col">
       <AppBody appId={load.appId} part={part} path={below} loaded={{ module }} name={load.name} />
     </div>
   )
@@ -83,6 +84,7 @@ export function start(port: MessagePort): void {
   registerHostNavigator((to) => link.send({ type: 'navigate', path: to }))
   registerHostNotificationSink((notice) => link.send({ type: 'notify', notice }))
   joinDashboard(link, page, () => keys)
+  const refocus = followFocus()
   let stored: ReturnType<typeof giveStorage> | undefined
 
   const handlers: { [Type in ToFrame['type']]: (message: Extract<ToFrame, { type: Type }>) => void } = {
@@ -97,7 +99,7 @@ export function start(port: MessagePort): void {
       void run(link, message)
     },
     path: (message) => setPath(message.path),
-    refocus: followFocus(),
+    refocus: ({ since }) => refocus(since),
     look: (message) => applyLook(message.look),
     state: (message) => publishHostState(message.state),
     storage: (message) => stored?.(message.change),
