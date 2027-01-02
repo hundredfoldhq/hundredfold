@@ -182,6 +182,7 @@ An app can stand among the words of one of [your own notes](notes.md), and it wo
   the sides or the foot of the note, it opens beside the note instead. Or type `/` in the note and pick the app by its name, which
   is the way on a phone. You can also ask an agent to put it there.
 - **Use it:** press in it. Your keys are then the app's, and nothing in the note changes. **Escape** brings you back to the note.
+  With the keyboard, go to the app with the arrow keys and press **Enter**. A ring shows that it is selected.
 - **Resize it:** drag its right or bottom edge, or the corner. Its menu has **Small**, **Medium** and **Large**.
 - **Move it:** point at it and drag the handle at its left, or choose **Move up** or **Move down** in its menu. A moved app starts
   again, so what was typed in it and not saved is gone.

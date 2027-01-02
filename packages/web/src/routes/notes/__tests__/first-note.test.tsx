@@ -20,7 +20,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 vi.mock("../human/api", async (importOriginal) => ({ ...await importOriginal<typeof import("../human/api")>(), copyNote: mocks.copyNote, makeNote: mocks.makeNote, openNote: mocks.openNote }))
 vi.mock("../human/sessions", () => ({ holdNote: () => ({ session: mocks.session, release: () => {} }) }))
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
-vi.mock("../note-shell", () => ({ useNotesShell: () => ({ stacked: false }), useIsDark: () => false }))
+vi.mock("../note-shell", () => ({ useNotesShell: () => ({ stacked: false }), useIsDark: () => false, isPhone: () => false }))
 
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { ApiError } from "@/lib/api"

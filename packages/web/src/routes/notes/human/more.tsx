@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Clock, EyeOff, FileText, Folder, Lock, MoreHorizontal, Play, Shapes, Trash2 } from "@/components/ui/icon"
+import { Clock, EyeOff, FileText, Folder, Lock, MoreHorizontal, Play, Shapes, Trash2, Users } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { useMember } from "@/hooks/use-principal"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
@@ -103,6 +103,8 @@ interface MoreProps {
   data: OpenedNote
   canvas: boolean
   onCanvas(): void
+  /** Sharing, where the bar has no button for it. */
+  onShare?: () => void
   onHistory(): void
 }
 
@@ -111,7 +113,7 @@ interface MoreProps {
  * with it. Whoever may edit is told which agents are stopped here, and can let each back. Only an instance owner's note
  * can be opened to agents.
  */
-export function NoteMore({ data, canvas, onCanvas, onHistory }: MoreProps) {
+export function NoteMore({ data, canvas, onCanvas, onShare, onHistory }: MoreProps) {
   const { note } = data
   const stopped = data.stopped ?? []
   const [readers, setReaders] = useState(false)
@@ -130,6 +132,7 @@ export function NoteMore({ data, canvas, onCanvas, onHistory }: MoreProps) {
         <DropdownMenuContent align="end">
           <PageMenuItems />
           {canvas && <ReadersItem data={data} onOpen={() => setReaders(true)} />}
+          {onShare && <DropdownMenuItem className="min-h-11" onClick={onShare}><Users aria-hidden />Share…</DropdownMenuItem>}
           <DropdownMenuItem className="min-h-11" onClick={onCanvas}>
             {canvas ? <FileText aria-hidden /> : <Shapes aria-hidden />}{canvas ? "Show as page" : "Show as canvas"}
           </DropdownMenuItem>

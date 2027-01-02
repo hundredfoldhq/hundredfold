@@ -70,24 +70,38 @@ const OFF_TOOLBARS: Record<string, { id: string; actions?: string[] }[]> = {
 
 const off = (id: string) => ({ id, when: false, run: () => {} })
 
+type Ink = { light: string; dark: string }
+
+/** What a picked ink sets on one element. */
+type Painted = (model: object) => Record<string, unknown>
+
+const sets = (prop: string) => (ink: Ink): Painted => () => ({ [prop]: ink })
+
+/** An arrow's words have their look kept together, so the colour is set among the rest. */
+const labelInk = (ink: Ink): Painted => (model) => ({ labelStyle: { ...(model as { labelStyle: object }).labelStyle, color: ink } })
+
+type ColourAction = { id: string; name: string; paint: (ink: Ink) => Painted }
+
 /** Where the editor's bar picks a colour from its own many, ours picks from the few: the action, and what it sets. */
-const COLOUR_ACTIONS: Record<string, { id: string; prop: string }> = {
-  'affine:surface:shape': { id: 'e.color', prop: 'strokeColor' },
-  'affine:surface:connector': { id: 'a.stroke-color', prop: 'stroke' },
-  'affine:surface:brush': { id: 'b.color-picker', prop: 'color' },
+const COLOUR_ACTIONS: Record<string, ColourAction[]> = {
+  'affine:surface:shape': [{ id: 'e.color', name: 'Colour', paint: sets('strokeColor') }, { id: 'g.text-b.text-color', name: 'Text colour', paint: sets('color') }],
+  'affine:surface:connector': [{ id: 'a.stroke-color', name: 'Colour', paint: sets('stroke') }, { id: 'g.text-b.text-color', name: 'Text colour', paint: labelInk }],
+  'affine:surface:brush': [{ id: 'b.color-picker', name: 'Colour', paint: sets('color') }],
 }
 
-function paint(ctx: ToolbarContext, prop: string, ink: { light: string; dark: string }): void {
+function paint(ctx: ToolbarContext, painted: Painted): void {
   const crud = ctx.std.get(EdgelessCRUDIdentifier)
   ctx.std.store.captureSync()
-  for (const { id } of ctx.getSurfaceModels()) crud.updateElement(id, { [prop]: ink })
+  for (const model of ctx.getSurfaceModels()) crud.updateElement(model.id, painted(model))
 }
 
-const swatches = (ctx: ToolbarContext, prop: string) => {
+const swatches = (ctx: ToolbarContext, action: ColourAction) => {
   const theme = ctx.std.get(ThemeProvider).theme === 'dark' ? 'dark' : 'light'
-  return html`<div role="group" aria-label="Colour" style="display:flex">${Object.entries(CANVAS_INKS).map(
-    ([name, ink]) => html`<editor-icon-button aria-label=${name.charAt(0).toUpperCase() + name.slice(1)} .tooltip=${name.charAt(0).toUpperCase() + name.slice(1)} @click=${() => paint(ctx, prop, ink)}>
-      <span style="display:block;width:16px;height:16px;border-radius:50%;background:${ink[theme]}"></span>
+  return html`<div role="group" aria-label=${action.name} style="display:flex">${Object.entries(CANVAS_INKS).map(
+    ([name, ink]) => html`<editor-icon-button aria-label=${name.charAt(0).toUpperCase() + name.slice(1)} .tooltip=${name.charAt(0).toUpperCase() + name.slice(1)} @click=${() => paint(ctx, action.paint(ink))}>
+      ${action.name === 'Text colour'
+        ? html`<span aria-hidden="true" style="display:block;width:16px;font-weight:600;text-align:center;color:${ink[theme]}">A</span>`
+        : html`<span style="display:block;width:16px;height:16px;border-radius:50%;background:${ink[theme]}"></span>`}
     </editor-icon-button>`,
   )}</div>`
 }
@@ -95,13 +109,13 @@ const swatches = (ctx: ToolbarContext, prop: string) => {
 const toolbarFlavours = [...new Set([...Object.keys(OFF_TOOLBARS), ...Object.keys(COLOUR_ACTIONS)])]
 
 const toolbarsWithoutThem: ExtensionType[] = toolbarFlavours.map((flavour) => {
-  const colour = COLOUR_ACTIONS[flavour]
+  const colours = COLOUR_ACTIONS[flavour] ?? []
   return ToolbarModuleExtension({
     id: BlockFlavourIdentifier(`custom:${flavour}`),
     config: {
       actions: [
         ...(OFF_TOOLBARS[flavour] ?? []).map(({ id, actions }) => (actions ? { id, actions: actions.map(off) } : off(id))),
-        ...(colour ? [{ id: colour.id, content: (ctx: ToolbarContext) => swatches(ctx, colour.prop) }] : []),
+        ...colours.map((colour) => ({ id: colour.id, content: (ctx: ToolbarContext) => swatches(ctx, colour) })),
       ],
     },
   })

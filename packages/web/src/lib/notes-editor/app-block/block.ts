@@ -254,7 +254,9 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
     const held = this.dragged$.value
     const { width, height } = drawnSize(held?.width ?? width$.value, held?.height ?? height$.value)
     const edge = (name: Edge) => html`<div class="note-app-edge" data-edge=${name} @pointerdown=${(event: PointerEvent) => this.resize(name, event)}></div>`
-    return html`<div class="note-app-room" ?data-in-use=${this.inUse$.value} style=${styleMap({ width: width ? `${width}px` : '100%', height: `${height}px` })}>
+    // The editor's own ring round a selected block. In use it has another.
+    const look = `note-app-room${this.selected$.value && !this.inUse$.value ? ' selected-style' : ''}`
+    return html`<div class=${look} ?data-in-use=${this.inUse$.value} style=${styleMap({ width: width ? `${width}px` : '100%', height: `${height}px` })}>
       ${this.place}
       ${this.store.readonly$.value ? nothing : EDGES.map(edge)}
     </div>`
