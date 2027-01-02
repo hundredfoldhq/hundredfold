@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Attributes, UnitId } from "./change-types.js"
-import { bare, formatted, markOn, unitKey } from "./change-values.js"
+import { bare, InForce, markOn, unitKey } from "./change-values.js"
 import type { Places } from "./forward-places.js"
 import type { Marks, Unit } from "./taken-out.js"
 
@@ -61,18 +61,18 @@ function toGive(changes: Change[], at: number, length: number, now: Attributes, 
  */
 function wanting(text: Y.Text, client: number, given: Given[]): Change[] {
   const changes: Change[] = []
-  let now: Attributes = {}
+  const force = new InForce()
   let at = 0
   for (let item = text._start; item; item = item.right) {
     if (item.deleted) continue
-    if (item.content instanceof Y.ContentFormat) now = formatted(now, item.content)
+    if (item.content instanceof Y.ContentFormat) force.apply(item.content)
     if (!item.countable) continue
     const { client: by, clock } = item.id
     for (let i = by === client ? reaching(given, clock) : given.length; i < given.length; i++) {
       const from = Math.max(clock, given[i].clock)
       const to = Math.min(clock + item.length, given[i].clock + given[i].length)
       if (from >= to) break
-      toGive(changes, at + from - clock, to - from, now, given[i].marks)
+      toGive(changes, at + from - clock, to - from, force.attributes, given[i].marks)
     }
     at += item.length
   }
