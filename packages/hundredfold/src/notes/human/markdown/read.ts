@@ -119,10 +119,19 @@ export function listings(doc: Y.Doc): NoteRead["listed"] {
   return found
 }
 
+/** How a reader that wants other addresses than the note's changes what is written. */
+export interface Rewrite {
+  /** A container's blocks as they are to be written. */
+  blocks: (blocks: Block[]) => Block[]
+  /** Whether a link to this is to stay a link. */
+  isLinked: (address: string) => boolean
+}
+
 /** One container's blocks as Markdown, with their texts noted. */
-function part(doc: Y.Doc, blocks: Block[], into: NoteRead): Written {
+function part(doc: Y.Doc, blocks: Block[], into: NoteRead, rewrite?: Rewrite): Written {
   for (const { block } of flatten(blocks)) blockTexts(doc, block, into)
-  return write(blocks, { isNoteFile: (address) => eitherForm((one) => Object.hasOwn(into.files, one), address) })
+  const own = (address: string): boolean => eitherForm((one) => Object.hasOwn(into.files, one), address)
+  return write(rewrite ? rewrite.blocks(blocks) : blocks, { isNoteFile: (address) => own(address) || !!rewrite?.isLinked(address) })
 }
 
 /** Whether the note has anything the canvas block lists. */
@@ -156,13 +165,13 @@ export function namedArrows(doc: Y.Doc, order = canvasOrder(doc)): (ReadArrow & 
     .map(({ places: _places, ...arrow }) => arrow)
 }
 
-function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlock {
+function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead, rewrite?: Rewrite): CanvasBlock {
   const order = canvasOrder(doc)
   /** What says nowhere it is comes last, as it was found. */
   const at = (id: string): number => order.get(id) ?? order.size
   const cards = cardNotes(doc).map((card) => {
     const name = nameOf(idOf(card))
-    const written = part(doc, readBlocks(doc, card, files), into)
+    const written = part(doc, readBlocks(doc, card, files), into, rewrite)
     into.cards[name] = written.owners
     return { name, text: written.markdown, line: at(idOf(card)) }
   })
@@ -180,7 +189,7 @@ function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlo
   return { cards, texts, apps, arrows: into.arrows.map((arrow) => ({ ...arrow, line: 0 })) }
 }
 
-export function readNote(doc: Y.Doc, files: FileAddresses): NoteRead {
+export function readNote(doc: Y.Doc, files: FileAddresses, rewrite?: Rewrite): NoteRead {
   assertSound(doc)
   const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], files: {}, titles: {}, listed: {}, arrows: [] }
   read.blocks = [...blocksOf(doc).keys()]
@@ -192,9 +201,9 @@ export function readNote(doc: Y.Doc, files: FileAddresses): NoteRead {
       return title === null ? [] : [[id, title]]
     }),
   )
-  const page = part(doc, readPage(doc, files), read)
+  const page = part(doc, readPage(doc, files), read, rewrite)
   read.page = page.owners
-  const canvas = canvasPart(doc, files, read)
+  const canvas = canvasPart(doc, files, read, rewrite)
   const drawn = canvas.cards.length + canvas.texts.length + canvas.apps.length + canvas.arrows.length > 0
   // Page code that would be taken for the canvas block is followed by the block itself, empty.
   const looksLikeCanvas = /(^|\n)(`{3,}|~{3,})canvas[ \t]*\n([^\n]*\n)*\2$/.test(page.markdown)
