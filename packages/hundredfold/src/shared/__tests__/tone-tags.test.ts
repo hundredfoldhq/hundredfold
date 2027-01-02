@@ -66,6 +66,20 @@ describe("tone tags", () => {
     for (const size of [1, 5, 100]) expect(stream("Well. [tone:sad] It broke. [tone:happy] Fixed!", size).order).toEqual(["Well. ", "<sad>", "It broke. ", "<happy>", "Fixed!"]);
   });
 
+  it("let go of text held back where a new row starts, and mark only its first chunk", () => {
+    const got: StreamDelta[] = [];
+    const { opts } = hidingToneTags({ prompt: "", cwd: "", onStream: (d) => got.push(d) } as EngineRunOpts);
+    opts.onStream!({ type: "text", content: "See [" });
+    opts.onStream!({ type: "text", content: "\n\n[tone:happy] Done.", startsBlock: true });
+    expect(got.map((d) => [d.type, d.content, d.startsBlock ?? false])).toEqual([
+      ["text", "See ", false],
+      ["text", "[", false],
+      ["text", "\n\n", true],
+      ["tone", "happy", false],
+      ["text", "Done.", false],
+    ]);
+  });
+
   it("come out of a snapshot and a late answer too, and a tool call lets go of text held back", () => {
     const got: StreamDelta[] = [];
     const late: string[] = [];

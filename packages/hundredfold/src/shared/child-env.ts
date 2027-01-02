@@ -27,6 +27,9 @@ const ENGINE_CHILD_ENV_DENY_EXACT: ReadonlySet<string> = new Set(envNamesFor([
   // The same of the session's identity: the id and the proof of it, never one without the other.
   "SESSION_ID",
   "SESSION_CAPABILITY",
+  // Set for a session on a remote host. A gateway started from inside one must not have its local sessions relay
+  // what its proxy already streams.
+  "RELAY_SAID",
 ]));
 
 /** The key variables of the declared opencode accounts (engines.opencode.accounts.*.keyEnv). A key reaches only the opencode

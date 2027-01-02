@@ -77,6 +77,17 @@ describe("hook relay: what was written ahead of a tool call", () => {
     expect((await relayed(preTool("t2"))).preceding_text).toBe("Now the second file.");
   });
 
+  it("runs a cited answer's text blocks on, and keeps a note apart", async () => {
+    fs.writeFileSync(transcript, [text("m1", "The list is "), text("m1", "complete."), note("m1", "Checking it."), call("m1", "t1")].join(""));
+    expect((await relayed(preTool("t1"))).preceding_text).toBe("The list is complete.\n\nChecking it.");
+  });
+
+  it("finds a call whose input makes its line very long", async () => {
+    const long = entry("m1", { type: "tool_use", id: "t1", name: "Write", input: { content: "é".repeat(2 * 1024 * 1024) } });
+    fs.writeFileSync(transcript, [text("m0", "Before."), call("m0", "t0"), text("m1", "Writing the file."), long].join(""));
+    expect((await relayed(preTool("t1"))).preceding_text).toBe("Writing the file.");
+  });
+
   it("leaves reasoning out", async () => {
     fs.writeFileSync(transcript, [thinking("m1", "thinking", "Hmm."), call("m1", "t1")].join(""));
     expect(await relayed(preTool("t1"))).not.toHaveProperty("preceding_text");

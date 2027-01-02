@@ -3044,7 +3044,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         // was reported by the turn that made it.
         const toolHook = endsToolCall(h.hook_event_name) || (h.hook_event_name === "PreToolUse" && !replaying);
         if (toolHook && !foreign && !held) {
-          for (const delta of claudeHookToDeltas(h as Record<string, unknown>)) {
+          // Words a hook carries are a remote session's alone: a local one's proxy has streamed them already.
+          for (const delta of claudeHookToDeltas(h as Record<string, unknown>).filter((d) => d.type !== "text" || entry.remote)) {
             entry.saidByHook ||= delta.type === "text";
             this.forwardDelta(entry, delta);
           }

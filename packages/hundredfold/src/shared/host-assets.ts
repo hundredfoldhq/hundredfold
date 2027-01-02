@@ -16,7 +16,7 @@ const REVISION_PLACEHOLDER = /__REVISION__/g;
  * Which relay this build ships. A remote host keeps the copy it has until the stamp differs, so this changes with the
  * asset: host-assets.test.ts holds it to the asset's content.
  */
-export const RELAY_REVISION = "308a32cb6f06";
+export const RELAY_REVISION = "1252e79e8034";
 
 /** `// codename: hundredfold relay: <revision>`, the line a rendered relay carries. */
 export function hostAssetStamp(names: Names = NAMES): string {

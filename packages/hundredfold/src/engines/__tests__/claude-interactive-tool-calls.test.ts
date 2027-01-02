@@ -427,11 +427,39 @@ describe("InteractiveClaudeEngine — tool calls reach the registry", () => {
     await turn.finish("done");
 
     expect(rows(sid)).toEqual([
-      ["assistant", "Right.\n\nListing the files."],
+      ["assistant", "Right."],
+      ["assistant", "\n\nListing the files."],
       ["assistant", "Used Bash"],
       ["assistant", "The list is complete."],
       ["assistant", "Used Bash"],
     ]);
+  });
+
+  it("a note and the answer in one final message leave the note, and the answer once", async () => {
+    const sid = "local-note-answer";
+    const turn = await startTurn(sid);
+    const sse = hoisted.sseSinks[0]!;
+    sse({ type: "message_start" });
+    sse(streamed(0, "thinking", "Checks pass."));
+    sse(signed(0, "narration"));
+    sse(streamed(1, "text", "The fix is in."));
+    sse({ type: "message_stop" });
+    await turn.finish("The fix is in.");
+
+    // The streamed copy of the answer goes, for the final row the turn runner writes.
+    expect(rows(sid)).toEqual([["assistant", "Checks pass."]]);
+    // The break stays in the stream, for a view or a voice that runs the words on.
+    expect(turn.deltas.filter((d) => d.type === "text").map((d) => d.content)).toEqual(["Checks pass.", "\n\nThe fix is in."]);
+  });
+
+  it("a local session takes no words from its hooks, which its proxy has streamed", async () => {
+    const sid = "local-said";
+    const turn = await startTurn(sid);
+    hooks.deliver(sid, { ...preTool("Read", "tu-l1"), preceding_text: "I will read the notes first." });
+    hooks.deliver(sid, postTool("Read", "tu-l1"));
+    await turn.finish("All done.");
+
+    expect(turn.deltas.filter((d) => d.type === "text")).toEqual([]);
   });
 
   it("a remote session stores what its call's hook says was written ahead of the call", async () => {

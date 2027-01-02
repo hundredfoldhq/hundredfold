@@ -25,8 +25,9 @@ interface StreamEvent {
 
 /**
  * One session's stream, with its notes as text. A `thinking` block is held until its signature says whether it is one.
- * Text streamed since the last tool call is stored as one run, in which a note is a paragraph of its own; the text
- * blocks of a cited answer run on from one another, so only a note's edges get a break.
+ * A note and the text beside it are paragraphs, and rows, of their own: the answer may follow a note in one message,
+ * and its streamed copy has to match the final row exactly to be dropped for it. The text blocks of a cited answer
+ * run on from one another, so only a note's edges get a break.
  */
 export class ProgressNotes {
   private held: StreamDelta[] = [];
@@ -61,7 +62,7 @@ export class ProgressNotes {
       if (delta.type !== "text") return delta;
       const meets = this.last !== undefined && this.last.index !== index && (this.last.note || note);
       this.last = { index, note };
-      return meets ? { ...delta, content: `\n\n${delta.content}` } : delta;
+      return meets ? { ...delta, content: `\n\n${delta.content}`, startsBlock: true } : delta;
     });
   }
 }

@@ -129,16 +129,32 @@ function refuse(reason) {
 // A session on another host has no proxy the gateway could read the model's words from, so the hook of a tool call
 // carries what was written just ahead of it. Claude Code has that in the transcript by then, or puts it there shortly.
 const SAID_WAIT_MS = 1_500;
-const SAID_TAIL_BYTES = 1024 * 1024;
+const SAID_CHUNK_BYTES = 256 * 1024;
+const SAID_MAX_BYTES = 32 * 1024 * 1024;
+const SAID_MAX_LINES = 100;
 const SAID_MAX_CHARS = 20_000;
 
-function tailLines(file) {
+/** The file's lines, last first, read only as far back as asked. A call's line holds its whole input, so it may be long. */
+function* linesFromEnd(file) {
   const fd = fs.openSync(file, "r");
   try {
-    const { size } = fs.fstatSync(fd);
-    const tail = Buffer.alloc(Math.min(size, SAID_TAIL_BYTES));
-    fs.readSync(fd, tail, 0, tail.length, size - tail.length);
-    return tail.toString("utf-8").split("\n");
+    let at = fs.fstatSync(fd).size;
+    const stop = Math.max(0, at - SAID_MAX_BYTES);
+    let rest = [];
+    while (at > stop) {
+      const chunk = Buffer.alloc(Math.min(at - stop, SAID_CHUNK_BYTES));
+      at -= chunk.length;
+      fs.readSync(fd, chunk, 0, chunk.length, at);
+      let end = chunk.length;
+      for (let i = chunk.length - 1; i >= 0; i--) {
+        if (chunk[i] !== 10) continue;
+        yield Buffer.concat([chunk.subarray(i + 1, end), ...rest]).toString("utf-8");
+        rest = [];
+        end = i;
+      }
+      rest.unshift(chunk.subarray(0, end));
+    }
+    if (at === 0) yield Buffer.concat(rest).toString("utf-8");
   } finally {
     fs.closeSync(fd);
   }
@@ -147,9 +163,15 @@ function tailLines(file) {
 /** A text block's words, or those of a note written as a `thinking` block, which its signature marks
  *  (engines/claude-progress-notes.ts). */
 function wordsOf(block) {
-  if (block?.type === "text") return String(block.text ?? "").trim();
+  if (block?.type === "text") return { words: String(block.text ?? ""), note: false };
   const note = block?.type === "thinking" && Buffer.from(String(block.signature ?? "").slice(0, 128), "base64").includes("narration");
-  return note ? String(block.thinking ?? "").trim() : "";
+  return { words: note ? String(block.thinking ?? "").trim() : "", note };
+}
+
+/** As the gateway joins them for a session it streams: a note is a paragraph of its own, and text blocks run on. */
+function joined(said) {
+  const apart = (i) => said[i].note || said[i - 1].note;
+  return said.map(({ words }, i) => (i > 0 && apart(i) ? `\n\n${words}` : words)).join("").trim();
 }
 
 function assistantEntry(line) {
@@ -165,8 +187,10 @@ function assistantEntry(line) {
 function saidBefore(lines, toolId) {
   const said = [];
   let messageId;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const entry = assistantEntry(lines[i]);
+  let seen = 0;
+  for (const line of lines) {
+    if (messageId === undefined && seen++ >= SAID_MAX_LINES) break;
+    const entry = assistantEntry(line);
     if (!entry) continue;
     let blocks = entry.message.content;
     if (messageId === undefined) {
@@ -178,10 +202,10 @@ function saidBefore(lines, toolId) {
       break;
     }
     const call = blocks.findLastIndex((block) => block?.type === "tool_use");
-    said.unshift(...blocks.slice(call + 1).map(wordsOf).filter(Boolean));
+    said.unshift(...blocks.slice(call + 1).map(wordsOf).filter(({ words }) => words.trim()));
     if (call >= 0) break;
   }
-  return messageId === undefined ? undefined : said.join("\n\n");
+  return messageId === undefined ? undefined : joined(said);
 }
 
 async function addPrecedingText(payload) {
@@ -189,10 +213,10 @@ async function addPrecedingText(payload) {
   if (!env("RELAY_SAID") || event !== "PreToolUse" || agent || !toolId || !transcript) return;
   const until = Date.now() + SAID_WAIT_MS;
   try {
-    let said = saidBefore(tailLines(transcript), toolId);
+    let said = saidBefore(linesFromEnd(transcript), toolId);
     while (said === undefined && Date.now() < until) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      said = saidBefore(tailLines(transcript), toolId);
+      said = saidBefore(linesFromEnd(transcript), toolId);
     }
     if (said) payload.preceding_text = said.slice(0, SAID_MAX_CHARS);
   } catch (err) {
