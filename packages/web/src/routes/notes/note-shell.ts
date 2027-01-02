@@ -38,6 +38,13 @@ export function useNotesShell() {
   return { stacked, showList }
 }
 
+/**
+ * A phone, held either way: fingers, on a screen whose short side is narrow. A tablet is not one, and neither is a
+ * narrow window on a computer.
+ */
+export const isPhone = (): boolean =>
+  window.matchMedia?.("(pointer: coarse)").matches === true && Math.min(window.screen.width, window.screen.height) < 600
+
 export function useIsDark(): boolean {
   const { theme } = useTheme()
   return useMemo(() => {

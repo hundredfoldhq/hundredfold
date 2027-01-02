@@ -228,8 +228,8 @@ Each change stores which characters it put in, what it took out and from where, 
   other people may have edited everything else, down to the next cell of a table or the next shape of the canvas), undo
   writes what was there before, into the same text objects. It is exact, needs no mark, and so is the undo of that undo.
   So one person alone on a note gets exactly the note back, as long as its block tree is sound and nothing they altered
-  holds a list of maps or texts. Undoing that undo has one exception on a canvas: the editor deletes a frame without the
-  connectors on the shapes in it, and such a shape then stays, reported (T040 has our page take the connectors too).
+  holds a list of maps or texts. On a canvas that needs our page to take the connectors on the shapes
+  of a frame it deletes, which the editor leaves, and with which such a shape would stay, reported.
 - **By the rules.** Where somebody else has touched any of it, undo removes the characters that are still there, puts back
   what was taken out, and restores a value only if it is still the one that change set. Others' later typing is untouched.
   The rules are written at the top of `changes.ts`, and checked against a plain model, 2,000 random rounds for each kind.
