@@ -27,7 +27,7 @@ export function DisclosureLine({ icon: Icon, open, busy, chevronStyle, className
       {...rest}
       className={cn(
         LEDGER_LINE,
-        '-ml-1.5 cursor-pointer rounded-[var(--radius-sm)] border-none bg-transparent px-1.5 font-[inherit] max-md:min-h-11',
+        '-ml-1.5 cursor-pointer whitespace-nowrap rounded-[var(--radius-sm)] border-none bg-transparent px-1.5 [font-family:inherit] max-md:min-h-11',
         'transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]',
         'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]',
         className,

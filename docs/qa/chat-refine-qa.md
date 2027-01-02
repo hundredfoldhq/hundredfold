@@ -133,7 +133,7 @@ background-color   rgba(224, 103, 90, 0.14)     --danger-fill
 box-shadow         none
 bubble text        preserved  ("QA probe: forced send failure")
 failure row        "Not delivered·Retry",  title="Failed to fetch"
-retry button       .send-failure-row .send-retry-btn, text "Retry", enabled
+retry button       .send-failure-row button, text "Retry", enabled
 user bubbles       1
 ```
 

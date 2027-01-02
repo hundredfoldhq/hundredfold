@@ -62,9 +62,9 @@ export function todoState(block: ChatBlock): ReceiptState {
 
 export function StateBadge({ state }: { state: ReceiptState }) {
   return (
-    <Badge variant={BADGES[state.tone]} data-activity-state={state.tone}>
+    <Badge variant={BADGES[state.tone]} data-activity-state={state.tone} title={state.label} className="min-w-0 max-w-full shrink">
       {state.tone === 'error' && <AlertTriangle size={12} aria-hidden="true" />}
-      <span className="chip__label">{state.label}</span>
+      <span className="chip__label min-w-0 truncate">{state.label}</span>
     </Badge>
   )
 }
@@ -101,10 +101,11 @@ export function ReceiptTab({ mark, title, openLabel, onOpen }: {
   )
 }
 
-/** What follows the tab on the band: the state, and the kind and id at its end. It wraps under the tab as one piece. */
+/** What follows the tab on the band: the state, and the kind and id at its end. It wraps under the tab as one piece, and where
+ *  the pane is narrower still the kind goes under the state. */
 export function ReceiptFacts({ kind, children }: { kind: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-6 min-w-0 flex-auto items-center gap-2">
+    <div className="flex min-h-6 min-w-0 flex-auto flex-wrap items-center gap-x-2 gap-y-1">
       {children}
       <span className="ml-auto shrink-0 text-[length:var(--text-caption1)] text-[var(--text-secondary)] [font-variant-numeric:tabular-nums]">{kind}</span>
     </div>

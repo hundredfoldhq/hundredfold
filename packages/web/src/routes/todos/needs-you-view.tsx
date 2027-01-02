@@ -217,7 +217,7 @@ function NeedsYouCard({
           )}
           <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{formatRelativeTime(item.updatedAt)}</span>
         </div>
-        <p className="mt-1 max-w-[62ch] text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[var(--text-primary)]"><QuoteText text={quote} /></p>
+        <p className="mt-1 max-w-[62ch] text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[var(--text-primary)] [overflow-wrap:anywhere]"><QuoteText text={quote} /></p>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {kind !== "deadline" && kind !== "held" && (

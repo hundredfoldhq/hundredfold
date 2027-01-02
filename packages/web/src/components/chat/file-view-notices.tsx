@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { authFetch } from "@/lib/auth";
+import { Banner } from "@/components/ui/banner";
 import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle } from "@/components/ui/image-viewer";
 
 /** Human-readable byte size. */
@@ -9,19 +10,9 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** The red box FileView uses for "not found" and read errors. */
+/** What FileView says when a file is not found or cannot be read. */
 export function FileErrorNotice({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      className="rounded-[var(--radius-md,12px)] py-[var(--space-4)] px-[var(--space-4)] text-[length:var(--text-body)] text-[var(--system-red)]"
-      style={{
-        background: "color-mix(in srgb, var(--system-red) 10%, transparent)",
-        border: "1px solid color-mix(in srgb, var(--system-red) 30%, transparent)",
-      }}
-    >
-      {children}
-    </div>
-  );
+  return <Banner level="error" className="[overflow-wrap:anywhere]">{children}</Banner>;
 }
 
 /**

@@ -14,7 +14,11 @@ const NOTICE_ROWS = [
   ['notification', '⏸ SAN-5 quiet for 20 min: asked to carry on'],
   ['notification', '⚠️ SAN-5 stalled: quiet after a nudge'],
   ['notification', 'Decision answered: Ship it on Thursday'],
-  ['notification', 'Context compacted: 168k tokens down to 21k.'],
+  ['notification', '🗜️ Auto-compacted this session before the next message (168k tokens, past its budget of 160k).'],
+  ['notification', '🔀 Switched from Claude Opus to Claude Sonnet (from the next message)'],
+  ['notification', '⏳ Claude usage limit reached. This chat resumes at 16:00.'],
+  ['notification', '✅ Claude usage limit has reset.'],
+  ['notification', 'This chat was renamed.'],
   ['notification', 'Fell back to another model', { fallbackHop: {
     from: 'claude||opus', fromLabel: 'Claude Opus', to: 'claude||sonnet', toLabel: 'Claude Sonnet', reason: 'rate-limit',
     skipped: [{ key: 'codex||gpt-5', reason: 'unavailable' }],
@@ -35,7 +39,7 @@ const created = (id, title, parentId) => ({
 })
 const workflow = (id, title, runStatus, extra) => ({
   id: `rows-${id}`, type: 'workflow-run', version: 1, status: BLOCK_STATUS[runStatus], title,
-  payload: { workflowId: 'release', runId: id, action: 'run', runStatus, startedAt: '2026-03-02T09:30:00.000Z', completedSteps: 2, totalSteps: 5, ...extra },
+  payload: { workflowId: 'release', runId: id, action: 'run', runStatus, startedAt: '2026-03-02T09:30:00.000Z', completedSteps: 12, totalSteps: 25, ...extra },
 })
 
 const RECEIPTS = [

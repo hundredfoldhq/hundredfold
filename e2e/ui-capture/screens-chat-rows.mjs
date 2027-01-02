@@ -18,9 +18,9 @@ export const CHAT_ROW_SCREENS = [
     name: 'chat-rows-notices',
     title: 'Chat notices: a mention, a comment, settled children, reminders, a fallback',
     url: (f) => `/?session=${f.chatNoticesSession}`,
-    ready: 'Context compacted',
+    ready: 'Auto-compacted this session',
     prepare: settle,
-    ...tall(1300, 1500),
+    ...tall(1450, 1700),
   },
   {
     name: 'chat-rows-receipts',

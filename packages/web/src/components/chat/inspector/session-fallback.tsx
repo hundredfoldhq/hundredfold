@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import type { FallbackChainOrigin } from '@hundredfold/fallback-chain-wire'
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ArrowRightLeftIcon, Pencil } from '@/components/ui/icon'
+import { ArrowRightLeftIcon, ChevronDown, Pencil } from '@/components/ui/icon'
 import type { PopoverTrigger } from '@/components/ui/popover'
 import { FallbackMenu, useFallbackMenu } from '@/components/chat/fallback-menu'
 import { fallbackChipTitle, type SessionFallbackMode, type SessionFallbackView } from '@/components/chat/fallback-mode-model'
@@ -73,7 +73,7 @@ function ModeButton({ local, trigger: Trigger }: { local: SessionFallbackView; t
       >
         <ArrowRightLeftIcon aria-hidden className="size-3 shrink-0 text-[var(--text-tertiary)]" />
         <span className="min-w-0">{MODE_TEXT[local.mode]}</span>
-        <span aria-hidden className="shrink-0 text-[8px] leading-none text-[var(--text-quaternary)] group-hover:text-[var(--text-tertiary)]">▾</span>
+        <ChevronDown size={10} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />
       </button>
     </Trigger>
   )

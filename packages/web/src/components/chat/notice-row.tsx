@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
-import { AlertTriangle, Bell, Ban, Clock, ListTodo, ListTree, Mail, MessageCircle, Pause, Puzzle, Tag, type IconComponent } from '@/components/ui/icon'
+import {
+  AlertTriangle, ArrowRightLeft, Ban, Bell, CheckCircle, Clock, CornerDownLeft, Eye, Inbox, KeyRound, ListTodo, ListTree, Mail, MessageCircle, Minimize2,
+  Pause, PlugZap, Puzzle, RefreshCw, Tag, X, type IconComponent,
+} from '@/components/ui/icon'
 import { cn } from '@/lib/utils'
 import { LEDGER_LINE } from './disclosure-line'
 import { formatMessage } from './message-markdown'
@@ -12,22 +15,37 @@ import { ThreadCardBand, threadCardClass } from './thread-card-frame'
 
 type NoticeTone = 'default' | 'warning' | 'danger'
 
-/** The gateway leads a notice with an emoji for its kind, because a connector shows it as plain text. Here that is the icon. */
+/** Every mark the gateway leads a notice with (a connector shows it as plain text). Here that is the icon. A new one is
+ *  added here with the notice that brings it: a mark this list does not have stays in the words, beside a bell. */
 const KINDS: ReadonlyArray<{ mark: string; Icon: IconComponent; tone?: NoticeTone }> = [
   { mark: '🏷', Icon: Tag },
   { mark: '💬', Icon: MessageCircle },
   { mark: '🌿', Icon: ListTree },
   { mark: '📋', Icon: ListTodo },
   { mark: '⏰', Icon: Clock },
+  { mark: '⏳', Icon: Clock },
   { mark: '📦', Icon: Puzzle },
   { mark: '⏸', Icon: Pause },
   { mark: '📨', Icon: Mail },
   { mark: '📩', Icon: Mail },
+  { mark: '📬', Icon: Inbox },
+  { mark: '👀', Icon: Eye },
+  { mark: '🔀', Icon: ArrowRightLeft },
+  { mark: '↩', Icon: CornerDownLeft },
+  { mark: '🔄', Icon: RefreshCw },
+  { mark: '🗜', Icon: Minimize2 },
+  { mark: '✅', Icon: CheckCircle },
+  { mark: '🔌', Icon: PlugZap },
+  { mark: '🔐', Icon: KeyRound, tone: 'warning' },
+  { mark: '🐢', Icon: AlertTriangle, tone: 'warning' },
   { mark: '⚠', Icon: AlertTriangle, tone: 'warning' },
   { mark: '⛔', Icon: Ban, tone: 'danger' },
+  { mark: '🛑', Icon: Ban, tone: 'danger' },
+  { mark: '❌', Icon: X, tone: 'danger' },
 ]
 
-const VARIATION_SELECTOR = '\uFE0F'
+/** An emoji is often its character and a variation selector: the selector goes with the mark. */
+const AFTER_MARK = /^\uFE0F?\s*/
 
 /** A first line that is the start of a block (a fence, a table, a list, a heading, a tag) rather than a heading of its own. */
 const BLOCK_START = /^(```|\||#{1,3} |[-*] |\d+\. |<)/
@@ -42,7 +60,7 @@ export interface ChatNotice {
 export function parseNotice(content: string): ChatNotice {
   const text = content.trim()
   const kind = KINDS.find(({ mark }) => text.startsWith(mark))
-  const rest = kind ? text.slice(kind.mark.length).replace(VARIATION_SELECTOR, '').trimStart() : text
+  const rest = kind ? text.slice(kind.mark.length).replace(AFTER_MARK, '') : text
   const look = { Icon: kind?.Icon ?? Bell, tone: kind?.tone ?? 'default' as const }
   const end = rest.indexOf('\n')
   if (end < 0 || BLOCK_START.test(rest)) return { ...look, title: rest, body: '' }

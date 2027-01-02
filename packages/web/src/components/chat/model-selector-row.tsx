@@ -1,3 +1,4 @@
+import { ChevronDown } from '@/components/ui/icon'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { useState } from 'react'
 import type { EnginesResponse } from '@/lib/api'
@@ -78,7 +79,7 @@ export function selectionLine(registry: EnginesResponse | undefined, value: Sele
   return effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel
 }
 
-/** The chip: `✦ Model · Effort ▾`. */
+/** The chip: `✦ Model · Effort` and a chevron. */
 interface TriggerProps { engineLabel?: string; profileLabel?: string; modelLabel: string; effortLabel: string | undefined; disabled?: boolean }
 
 function triggerName({ engineLabel, profileLabel, modelLabel, effortLabel }: TriggerProps): string {
@@ -101,7 +102,7 @@ function TwoLineTrigger(props: TriggerProps) {
           <span className="[overflow-wrap:anywhere] text-[var(--text-tertiary)]">
             <span className="font-[var(--weight-semibold)] text-[var(--text-primary)]">{modelLabel}</span>
             {effortLabel && ` · ${effortLabel}`}
-            <span aria-hidden className="ml-1.5 text-[8px] text-[var(--text-quaternary)] group-hover:text-[var(--text-tertiary)]">▾</span>
+            <ChevronDown size={10} aria-hidden="true" className="ml-1 inline-block align-middle text-[var(--text-tertiary)]" />
           </span>
           <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{[engineLabel, profileLabel].filter(Boolean).join(' · ')}</span>
         </span>
@@ -131,7 +132,7 @@ function SelectorTrigger(props: TriggerProps) {
           // First thing to drop on a narrow composer (the chip shares a slot with the fallback chip and the context ring, so it gets about a third of the row) — measured against the composer container, so a narrow PANE drops it too, not just a narrow viewport.
           <span className="shrink-0 text-[var(--text-tertiary)] @max-[760px]/composer:hidden">· {effortLabel}</span>
         )}
-        <span aria-hidden className="shrink-0 text-[8px] leading-none text-[var(--text-quaternary)] group-hover:text-[var(--text-tertiary)]">▾</span>
+        <ChevronDown size={10} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />
       </button>
     </PopoverTrigger>
   )
@@ -261,7 +262,7 @@ function chipProfileLabel(o: { engine: string; modelId: string; accounts: Openco
 
 /**
  * Engine / Model / Effort selector for the chat composer, rendered as a single
- * "chip" trigger (`✦ Opus 4.8 · High ▾`) that opens one consolidated dropdown (a phone's bottom sheet):
+ * "chip" trigger (`✦ Opus 4.8 · High` and a chevron) that opens one consolidated dropdown (a phone's bottom sheet):
  * engine header, model radio list, effort pill row, a context-usage footer, and
  * a "Switch engine" affordance. All options come from the live registry
  * (GET /api/engines); nothing is hardcoded.

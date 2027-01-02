@@ -253,8 +253,7 @@ function StallChip({ stall }: { stall: { stalledForMs: number; awaitingSubmit: b
           ? "The engine never accepted this prompt. Open the CLI view to resend it, or interrupt the session."
           : `The turn is still in flight but has produced no output for ${formatStallAge(stall.stalledForMs)}.`
       }
-      style={{ background: "color-mix(in srgb, var(--system-orange) 14%, transparent)" }}
-      className="shrink-0 rounded px-1 text-caption2 font-medium tabular-nums text-[var(--system-orange)]"
+      className="shrink-0 rounded bg-warning-soft px-1 text-caption2 font-medium tabular-nums text-[var(--warning-soft-foreground)]"
     >
       {stall.awaitingSubmit ? "not accepted" : `stalled ${formatStallAge(stall.stalledForMs)}`}
     </span>
