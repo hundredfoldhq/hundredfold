@@ -189,6 +189,19 @@ An app can stand among the words of one of [your own notes](notes.md), and it wo
 
 Putting an app in, moving it, resizing it and taking it out can each be undone, and everybody with the note open sees them.
 
+An app can stand on the note's canvas as well. Press **Show as canvas** first, and then:
+
+- **Put it there:** drag the app's icon from the sidebar on to the canvas. An outline shows where it will go. Or open the card an app is
+  in, and drag the app out by the handle at its left. Near the sides or the foot it opens beside the note, as on the page.
+- **Use it:** press it once to select it, and press it again to use it. It then stands in front of everything else. **Escape** brings you back to
+  the canvas, with the app selected, and **Enter** takes you in again.
+- **Move and resize it:** select it, then drag it by its bar or its middle, or by a corner. The arrow keys move it too, and its menu has
+  **Small**, **Medium** and **Large**.
+
+If somebody else or an agent moves, resizes, changes or covers an app while you use it, you have to press it again. An app that is in the
+text of the note is in the note's card on the canvas, and works there once you have opened the card. On a phone, where a
+canvas is only looked at, an app shows its name and **Open**, which opens it in its own tab.
+
 An app in a note opens at its first page. To have it open at another, go there in the app and choose **Always open here** in its
 menu. Other readers then press **Start** once, and after that it starts by itself for them in that note. When somebody changes the page, it
 waits for them again.

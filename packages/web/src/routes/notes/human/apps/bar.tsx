@@ -1,5 +1,5 @@
 // The bar of a custom app in a note: which app it is, the way to its own tab, and what somebody who can edit the note may do with it.
-import { useMemo, useRef } from "react"
+import { useMemo, useRef, useState } from "react"
 import { appIconComponent } from "@/apps/app-icon"
 import type { AppRow } from "@/apps/types"
 import { Button } from "@/components/ui/button"
@@ -8,7 +8,11 @@ import { ExternalLink, MoreHorizontal, Puzzle } from "@/components/ui/icon"
 import type { NoteAppActions } from "@/lib/notes-editor/app-block/apps"
 import type { AppPart } from "@hundredfold/gateway-events"
 
-const SIZES = [["Small", 320, 240], ["Medium", 480, 360], ["Large", 0, 560]] as const
+const SIZES = {
+  page: [["Small", 320, 240], ["Medium", 480, 360], ["Large", 0, 560]],
+  // There is no edge of the note to reach.
+  canvas: [["Small", 320, 240], ["Medium", 480, 360], ["Large", 960, 640]],
+} as const
 
 interface AppBarProps {
   row: AppRow | undefined
@@ -17,16 +21,49 @@ interface AppBarProps {
   /** Makes where the reader has gone to in the app the page it opens at, if a note can hold that and does not. */
   onKeep?: () => void
   onOpen?: () => void
+  /** On the canvas itself, which moves and resizes it. */
+  onCanvas?: boolean
   /** What may be changed, where the note may be. */
   actions: NoteAppActions | null
 }
 
-function More({ row, name, part, onKeep, actions }: AppBarProps & { actions: NoteAppActions }) {
+interface Choices {
+  actions: NoteAppActions
+  /** What can be done with it as the menu is opened. */
+  can: { move: readonly [up: boolean, down: boolean]; change: boolean }
+  choose(act: () => void): () => void
+}
+
+const whatCan = (actions: NoteAppActions): Choices["can"] => ({ move: [actions.canMove(-1), actions.canMove(1)], change: !actions.isLocked() })
+
+/** How large it is, and on the page where it stands, for somebody who cannot drag. The arrow keys move what is selected on the canvas. */
+function SizeAndPlace({ actions, can, onCanvas, choose }: Choices & { onCanvas?: boolean }) {
+  return (
+    <>
+      {SIZES[onCanvas ? "canvas" : "page"].map(([label, width, height]) => <DropdownMenuItem key={label} disabled={!can.change} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
+      {!onCanvas && <>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!can.move[0]} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
+        <DropdownMenuItem disabled={!can.move[1]} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
+      </>}
+    </>
+  )
+}
+
+/** Not while it is locked on the canvas, where no key removes it either. */
+function Remove({ actions, can, choose }: Choices) {
+  return <DropdownMenuItem disabled={!can.change} onClick={choose(actions.remove)}>Remove from the note</DropdownMenuItem>
+}
+
+function More({ row, name, part, onKeep, onCanvas, actions }: AppBarProps & { actions: NoteAppActions }) {
   const other = part === "page" ? "panel" : "page"
   const chose = useRef(false)
+  const [can, setCan] = useState<Choices["can"]>({ move: [false, false], change: true })
   const choose = (act: () => void) => () => {
     chose.current = true
     act()
+    // At once, and not when the menu has closed: a key pressed meanwhile is the note's.
+    actions.leave()
   }
   /** The menu gives the focus back to its button, where the note would not hear the keys that undo what was chosen. */
   const focused = () => {
@@ -35,19 +72,16 @@ function More({ row, name, part, onKeep, actions }: AppBarProps & { actions: Not
     actions.leave()
   }
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => { if (open) setCan(whatCan(actions)) }}>
       <DropdownMenuTrigger asChild onFocus={focused}>
         <Button variant="ghost" size="icon-xs" aria-label={`More for ${name}`}><MoreHorizontal size={16} className="size-4" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {row?.hasPage && row.hasPanel && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
         {onKeep && <DropdownMenuItem onClick={choose(onKeep)}>Always open here</DropdownMenuItem>}
-        {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
+        <SizeAndPlace actions={actions} can={can} onCanvas={onCanvas} choose={choose} />
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
-        <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={choose(actions.remove)}>Remove from the note</DropdownMenuItem>
+        <Remove actions={actions} can={can} choose={choose} />
       </DropdownMenuContent>
     </DropdownMenu>
   )

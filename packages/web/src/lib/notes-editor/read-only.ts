@@ -4,7 +4,7 @@
  * the events that lead to an edit are refused before any part of the editor sees them.
  */
 import { InteractivityIdentifier } from '@blocksuite/affine/std/gfx'
-import { BlockSelection, type BlockStdScope } from '@blocksuite/affine/std'
+import { BlockSelection, CursorSelection, SurfaceSelection, type BlockStdScope } from '@blocksuite/affine/std'
 import { APP_BLOCK } from '@hundredfold/gateway-events'
 
 /** What leads to an edit. Selecting, copying and scrolling do not pass this way, or are let through below. */
@@ -19,8 +19,12 @@ const harmless = (event: Event): boolean =>
 
 /** Enter on a selected app goes into it, which changes nothing. */
 const entersApp = (std: BlockStdScope, event: Event): boolean => {
-  const { value } = std.selection
-  return event instanceof KeyboardEvent && event.key === 'Enter' && value.length === 1 && value[0]!.is(BlockSelection) && std.store.getBlock(value[0]!.blockId)?.flavour === APP_BLOCK
+  if (!(event instanceof KeyboardEvent) || event.key !== 'Enter') return false
+  // On a canvas, where the pointer is counts as a selection too.
+  const [one, ...others] = std.selection.value.filter((each) => !each.is(CursorSelection))
+  if (!one || others.length) return false
+  const chosen = one.is(SurfaceSelection) ? one.elements : one.is(BlockSelection) ? [one.blockId] : []
+  return chosen.length === 1 && std.store.getBlock(chosen[0]!)?.flavour === APP_BLOCK
 }
 
 export function holdStill(std: BlockStdScope, host: HTMLElement): void {
