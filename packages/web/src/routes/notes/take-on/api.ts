@@ -82,8 +82,15 @@ export function useTodoAuthors(id: string) {
   const member = useMember() !== null
   const provided = useContext(QueryClientContext)
   const client = provided ?? NO_CLIENT
-  const query = useQuery({ queryKey: todoAuthorsKey(id), queryFn: () => fetchTodoAuthors(id), enabled: !member && provided !== undefined }, client)
+  const enabled = !member && provided !== undefined
+  const query = useQuery({ queryKey: todoAuthorsKey(id), queryFn: () => fetchTodoAuthors(id), enabled, staleTime: 0, refetchOnMount: "always" }, client)
   return { data: query.data, replace: (next: TodoAuthors) => client.setQueryData(todoAuthorsKey(id), next), reread: () => client.invalidateQueries({ queryKey: todoAuthorsKey(id) }) }
+}
+
+/** Read again all that says who is kept from the operator's notes: the list, and every Todo's line. */
+export function refreshKeptOut(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: KEPT_OUT_KEY })
+  void client.invalidateQueries({ queryKey: ["work-item"], predicate: (query) => query.queryKey[2] === "instruction-authors" })
 }
 
 export async function takeTodoOn(id: string, fingerprint: string): Promise<{ taken: true } | { changed: TodoAuthors }> {

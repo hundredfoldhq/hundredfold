@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { InlineMessage } from "@/components/ui/inline-message"
 import { raiseNotice } from "@/lib/notices"
 import { takeTodoOn, useTodoAuthors, type TodoAuthors, type TodoWords } from "./api"
+import { CHANGED, ReadBox, useRead, useSettled } from "./read-first"
 import { KEPT, todoWhy } from "./words"
 
 const heading = ({ kind, name }: TodoWords): string =>
@@ -37,13 +38,13 @@ interface ReviewProps {
 }
 
 function Review({ todoId, phone, held, replace, reread, onClose }: ReviewProps) {
-  // The text first drawn. Any other since, by a refused press or a fresh read, is said to be new.
-  const [first] = useState(held.fingerprint)
+  const read = useRead(held.fingerprint)
+  const settled = useSettled(held.fingerprint)
   const take = useMutation({
-    mutationFn: () => takeTodoOn(todoId, held.fingerprint),
+    mutationFn: (fingerprint: string) => takeTodoOn(todoId, fingerprint),
     onSuccess: async (answer) => {
       if ("changed" in answer) return replace(answer.changed)
-      raiseNotice({ key: `taken-on:todo:${todoId}`, level: "success", title: "This Todo’s agents can use your notes now." })
+      raiseNotice({ key: `taken-on:todo:${todoId}`, level: "success", title: "You let this Todo’s agents use your notes." })
       onClose()
       await reread()
     },
@@ -56,13 +57,14 @@ function Review({ todoId, phone, held, replace, reread, onClose }: ReviewProps) 
           Nobody is recorded as having written this. Read it first. If somebody changes it later, you may have to allow it again, and chats already started on it stay kept out.
         </DialogDescription>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {held.fingerprint !== first && <InlineMessage level="warning" className="mb-2">It changed while you were reading. This is the new text.</InlineMessage>}
+          {read.changed && <InlineMessage level="warning" className="mb-2">{CHANGED}</InlineMessage>}
           <Words texts={held.texts} />
         </div>
         {take.isError && <InlineMessage level="error">That did not work. Try again.</InlineMessage>}
+        {read.changed && <ReadBox read={read} settled={settled} />}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="ghost" className="min-h-11 w-full sm:w-auto" onClick={onClose}>Cancel</Button>
-          <Button className="h-auto min-h-11 w-full whitespace-normal sm:w-auto" disabled={take.isPending} onClick={() => take.mutate()}>Let its agents use my notes</Button>
+          <Button className="h-auto min-h-11 w-full whitespace-normal sm:w-auto" disabled={take.isPending || read.unread} onClick={() => { if (settled()) take.mutate(held.fingerprint) }}>Let its agents use my notes</Button>
         </div>
       </DialogContent>
     </Dialog>

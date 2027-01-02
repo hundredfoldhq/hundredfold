@@ -6,7 +6,7 @@ import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
 import { HUMAN_NOTES_KEY } from '@/routes/notes/people'
-import { KEPT_OUT_KEY } from '@/routes/notes/take-on/api'
+import { refreshKeptOut } from '@/routes/notes/take-on/api'
 import { GLOBAL_SEARCH_KEY } from '@/components/global-search/use-global-search'
 import type { GlobalSearchWire } from '@/lib/search-api'
 import type { HumanNote } from '@/routes/notes/types'
@@ -204,7 +204,7 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: ['departments'] })
             break
           case 'kept-out':
-            qc.invalidateQueries({ queryKey: KEPT_OUT_KEY })
+            refreshKeptOut(qc)
             break
           case 'memory':
             // 'memory-access' in the same flush reads everything this would.
@@ -419,7 +419,7 @@ export function useQueryInvalidation() {
     // Who can read a note, and which notes there are.
     qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
     qc.invalidateQueries({ queryKey: GLOBAL_SEARCH_KEY })
-    qc.invalidateQueries({ queryKey: KEPT_OUT_KEY })
+    refreshKeptOut(qc)
     scheduleFlushRef.current()
   }, [connectionSeq, qc])
 }

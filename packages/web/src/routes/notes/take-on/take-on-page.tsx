@@ -2,18 +2,15 @@
 // for all of them: each prompt has to be seen. So a press counts only for words that have been under it: an entry keeps
 // its place until the page is left, new words leave the button off until they are said to be read, and nothing is counted
 // just after the words on the page changed.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { ChevronLeft } from "@/components/ui/icon"
 import { InlineMessage } from "@/components/ui/inline-message"
 import { KEPT_OUT_KEY, takeOn, useKeptOut, type JobOrHook, type JobOrHookKind } from "./api"
+import { CHANGED, ReadBox, useRead, useSettled } from "./read-first"
 import { KIND_NAMES, TITLE, whoWrote } from "./words"
-
-/** How long after the words on the page change before a press counts: it may have been meant for what was there. */
-export const SETTLE_MS = 800
 
 const keyOf = (item: JobOrHook): string => `${item.kind}/${item.ref}`
 
@@ -30,13 +27,6 @@ function standing(before: readonly Standing[], data: readonly JobOrHook[]): Stan
   return [...held, ...[...now.values()].map((item) => ({ item, left: false }))]
 }
 
-/** Whether these words have been on the page long enough for a press to be about them. */
-function useSettled(words: string): () => boolean {
-  const since = useRef(0)
-  useLayoutEffect(() => { since.current = Date.now() }, [words])
-  return () => Date.now() - since.current >= SETTLE_MS
-}
-
 function useTakeOn() {
   const client = useQueryClient()
   return useMutation({
@@ -51,13 +41,6 @@ function useTakeOn() {
   })
 }
 
-/** Whether these words are new since the entry was drawn, and since they were last said to be read. */
-function useRead(words: string) {
-  const [first] = useState(words)
-  const [read, setRead] = useState(first)
-  return { unread: words !== read, changed: words !== read || words !== first, setRead }
-}
-
 type Read = ReturnType<typeof useRead>
 
 const Done = ({ words }: { words: string }) => <p role="status" className="mt-3 flex min-h-11 items-center text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{words}</p>
@@ -69,12 +52,7 @@ function Allow({ item, left, settled, read }: Standing & { settled: () => boolea
   if (left) return <Done words="It is no longer on this list." />
   return (
     <>
-      {read.changed && (
-        <label className="mt-3 flex min-h-11 items-center gap-2 text-[length:var(--text-footnote)]">
-          <Checkbox checked={!read.unread} onChange={(event) => { if (settled()) read.setRead(event.target.checked ? item.fingerprint : "") }} />
-          I’ve read the new version
-        </label>
-      )}
+      {read.changed && <ReadBox read={read} settled={settled} className="mt-3" />}
       <Button variant="secondary" className="mt-3 h-auto min-h-11 whitespace-normal" disabled={take.isPending || read.unread} onClick={() => { if (settled()) take.mutate(item) }}>
         Let its agents use my notes
       </Button>
@@ -99,7 +77,7 @@ function Entry({ item, left, named, settled }: Standing & { named: boolean; sett
         <h2 id={heading} className="m-0 min-w-0 break-words text-[length:var(--text-subheadline)] font-[var(--weight-semibold)]">{item.name}</h2>
         <span className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{KIND_NAMES[item.kind]}</span>
       </div>
-      {read.changed && <InlineMessage level="warning" className="mt-2">This changed while you were reading. Here it is as it is now.</InlineMessage>}
+      {read.changed && <InlineMessage level="warning" className="mt-2">{CHANGED}</InlineMessage>}
       <Prompt text={item.prompt} />
       {item.writers.length > 0 && <p className="mt-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{whoWrote(item)}</p>}
       <Allow item={item} left={left} settled={settled} read={read} />

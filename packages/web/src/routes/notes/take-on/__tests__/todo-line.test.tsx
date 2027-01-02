@@ -23,6 +23,9 @@ const unrecorded = (body: string, fingerprint: string): TodoAuthors => ({
 })
 let state: TodoAuthors = { state: "clear" }
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+/** Time passes, so that the words in the dialog have settled. */
+let skipped = 0
+const settle = () => { skipped += 1000 }
 const line = () => document.querySelector<HTMLElement>("[data-kept-out-todo]")
 
 beforeEach(() => {
@@ -30,10 +33,15 @@ beforeEach(() => {
   state = unrecorded("Bring tape", "print-1")
   mocks.get.mockReset().mockImplementation(async () => state)
   mocks.authFetch.mockReset()
+  const now = Date.now.bind(Date)
+  vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
 })
 // The dialog is a chunk of its own: fetched before the first test, which would otherwise wait on it.
 beforeAll(async () => { await preloadDialogPopup() }, 60_000)
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.mocked(Date.now).mockRestore()
+})
 
 const draw = () =>
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TodoNotesLine todoId="OPS-1" phone={false} /></QueryClientProvider>)
@@ -56,6 +64,10 @@ describe("the line on a Todo", () => {
     for (const words of ["Title and description: Move the desks", "Bring tape", "Comment", "Mind the stairs", "Project: Office", "No description."]) {
       expect(await screen.findByText(words)).toBeTruthy()
     }
+    // A press just after the words appeared counts for nothing.
+    fireEvent.click(allow())
+    expect(mocks.authFetch).not.toHaveBeenCalled()
+    settle()
     fireEvent.click(allow())
     await waitFor(() => expect(line()).toBeNull())
     const [url, init] = mocks.authFetch.mock.calls[0]!
@@ -63,22 +75,31 @@ describe("the line on a Todo", () => {
     expect(screen.queryByText("Bring tape")).toBeNull()
   })
 
-  it("shows the new text where it changed meanwhile, and says so", async () => {
+  it("shows the new text where it changed meanwhile, and leaves the button off until it is said to be read", async () => {
     mocks.authFetch.mockImplementationOnce(async () => answer(409, { error: "changed", todo: unrecorded("Bring paint", "print-2") }))
     draw()
     fireEvent.click(await screen.findByRole("button", { name: "Review" }))
     await screen.findByText("Bring tape")
+    settle()
     fireEvent.click(allow())
     await screen.findByText("Bring paint")
-    expect(screen.getByText("It changed while you were reading. This is the new text.")).toBeTruthy()
-    expect(allow()).toBeTruthy()
+    expect(screen.getByText("This changed while you were reading. Here it is as it is now.")).toBeTruthy()
+    expect((allow() as HTMLButtonElement).disabled).toBe(true)
+    mocks.authFetch.mockImplementationOnce(async () => answer(200, { taken: true }))
+    settle()
+    fireEvent.click(screen.getByRole("checkbox", { name: "I’ve read the new version" }))
+    fireEvent.click(allow())
+    await waitFor(() => expect(mocks.authFetch).toHaveBeenCalledTimes(2))
+    expect(mocks.authFetch.mock.calls[1]![1].body).toBe(JSON.stringify({ fingerprint: "print-2" }))
   })
 
   it("closes the review where somebody else has written meanwhile", async () => {
     mocks.authFetch.mockImplementationOnce(async () => answer(409, { error: "somebody", todo: { state: "somebody_else" } }))
     draw()
     fireEvent.click(await screen.findByRole("button", { name: "Review" }))
-    fireEvent.click(await screen.findByRole("button", { name: "Let its agents use my notes" }))
+    await screen.findByRole("button", { name: "Let its agents use my notes" })
+    settle()
+    fireEvent.click(allow())
     await waitFor(() => expect(line()?.textContent).toContain("Somebody else wrote on it"))
     expect(screen.queryByText("Bring tape")).toBeNull()
   })
