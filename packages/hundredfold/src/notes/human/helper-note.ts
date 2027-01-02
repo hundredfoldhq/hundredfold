@@ -6,6 +6,7 @@
  * came in: an update sent again can hold words removed since.
  */
 import * as Y from "yjs"
+import { blocksOf, type Blocks } from "./change-tree.js"
 import type { AppliedUpdate, Kept, Part, Seen } from "./helper-protocol.js"
 import { ChangeRecorder, NotRecorded, type Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, Span } from "./change-types.js"
@@ -282,6 +283,11 @@ export class NoteDoc {
     if (!documentIsSound(this.doc)) throw new Error(`Note ${id} holds something a note may not`)
     this.deep = tooDeep(this.doc)
     this.measureDoc(lengthOf(parts))
+  }
+
+  /** Its blocks as they stand. */
+  blocks(): Blocks {
+    return blocksOf(this.doc)
   }
 
   private measureDoc(bytes: number): void {

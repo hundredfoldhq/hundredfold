@@ -70,6 +70,10 @@ their page is still sent the ids, as they are in the document. That is accepted.
   left off a change made as the operator while more than one account stands for the operator. `sessionId` is
   the agent's chat, given only to somebody who may open it. `removedOnly: true` is added to an edit all it did was take
   away: words, lines, blocks, shapes, a table's rows. One that also put in, set or moved anything does not have it.
+  `things` are those of `blocks` that are no line of the note's, as each was when the change was made, whether or not it
+  is still there: the canvas, a card, what stands straight on the canvas, and an empty line that came or went with its
+  card, where that card is on the canvas alone. A line with words is never one, and one typed into leaves the list. A
+  change recorded before they were told apart has no `things`, which is not an empty list.
 - `versions`: `{ versions: [{ id, at }] }`.
 - One version: `{ id, at, title, markdown, apps, canvas, omitted }`, sent `no-store`, with nothing of the note changed.
   `markdown` and `apps` are as the first draw's. `canvas`: something is on its canvas, whose words are in `markdown` and
