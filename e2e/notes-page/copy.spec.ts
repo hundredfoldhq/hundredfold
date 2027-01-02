@@ -2,7 +2,8 @@
 // of its own, on a desktop and on a phone. Every word is made up.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { crc32, deflateSync } from 'node:zlib'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 import { intoNotes, open, PHONE, sidebar, writeNote } from '../notes-tabs/notes-app'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
@@ -171,5 +172,88 @@ test('a file that changes after it was seen is shown again, and not copied unsee
   await expect(preview).toContainText('Only the barrels are left to order.', { timeout: 30_000 })
   expect((await send(page, 'GET', '/api/human-notes')).notes.filter((note: { role: string }) => note.role === 'owner')).toEqual([])
   expect(errors).toEqual([])
+  await context.close()
+})
+
+/** A picture with something to see: three made-up bands of colour. */
+function picture(width = 240, height = 90): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(width, 0)
+  head.writeUInt32BE(height, 4)
+  head.set([8, 2, 0, 0, 0], 8)
+  const bands = [[200, 90, 70], [120, 170, 90], [150, 110, 70]]
+  const rows = Array.from({ length: height }, (_, y) => [0, ...Array.from({ length: width }, () => bands[Math.floor((y * bands.length) / height)]!).flat()])
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head),
+    chunk('IDAT', deflateSync(Buffer.from(rows.flat()))), chunk('IEND', Buffer.alloc(0))])
+}
+
+/** Opens the agents' note as somebody with no note of their own, with the preview of its copy up. */
+async function previews(browser: Browser, body: string | ((page: Page) => Promise<string>)) {
+  const opened = await open(browser, { person: true })
+  const { page } = opened
+  writeNote(FILE, TITLE, typeof body === 'string' ? body : await body(page))
+  await clearOwn(page)
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await openAgentNote(page)
+  await tabOf(page).getByRole('button', { name: 'Copy to my notes' }).click()
+  const preview = dialog(page).getByRole('region', { name: 'The note as it will look' })
+  await expect(preview).toBeVisible({ timeout: 30_000 })
+  return { ...opened, preview, copy: dialog(page).getByRole('button', { name: 'Copy', exact: true }) }
+}
+
+test('the preview shows the pictures the copy will hold', async ({ browser }) => {
+  const { page, context, errors, preview } = await previews(browser, async (page) => {
+    const { id } = await page.evaluate(async (content) => (await fetch('/api/files', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filename: 'yard.png', content }),
+    })).json() as Promise<{ id: string }>, picture().toString('base64'))
+    return `The yard in spring.\n\n![The red yard](/api/files/${id})`
+  })
+  const shown = preview.getByRole('img', { name: 'The red yard' })
+  await expect.poll(() => shown.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(240)
+  await shot(page, 'copy-picture')
+  expect(errors).toEqual([])
+  await context.close()
+})
+
+test('a second look that fails says why, and shows nothing as if it still stood', async ({ browser }) => {
+  const { page, context, preview, copy } = await previews(browser, BODY)
+  writeNote(FILE, TITLE, 'One more line.\n\n'.repeat(4_000))
+  await copy.click()
+  await agree(page)
+  await expect(dialog(page)).toContainText('This note is too long to copy', { timeout: 30_000 })
+  await expect(preview).toHaveCount(0)
+  await expect(dialog(page)).not.toContainText('This is how it looks now.')
+  await expect(copy).toBeDisabled()
+  await context.close()
+})
+
+test('the dialog stays while the copy is made', async ({ browser }) => {
+  const { page, context, errors, copy } = await previews(browser, BODY)
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/human-notes', async (route) => {
+    if (route.request().method() === 'POST') await held
+    await route.continue()
+  })
+  await copy.click()
+  await agree(page)
+  await expect(copy).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toBeVisible()
+  await expect(dialog(page).getByRole('button', { name: 'Close' })).toHaveCount(0)
+  release()
+  await expect(dialog(page)).toHaveCount(0, { timeout: 30_000 })
+  await expect(page).toHaveURL(/\/notes\/people\//)
+  expect(errors).toEqual([])
+  await clearOwn(page)
   await context.close()
 })

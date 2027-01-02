@@ -22,6 +22,8 @@ export interface CopyRequest {
 }
 
 export interface Composed extends DrawnNote {
+  /** The addresses in `markdown` that are pictures the copy will hold: where each is now, as there is no copy yet. */
+  pictures: string[]
   /** The new note's document. */
   state: Uint8Array
   /** The sources of the files it holds. */
@@ -43,13 +45,26 @@ function picturesOf(pictures: readonly PictureAt[]) {
   return { taken, why }
 }
 
+/** What is drawn, with each picture the copy will hold shown from where it is now. */
+function shownFromHere(drawn: DrawnNote, noteId: string, taken: ReadonlyMap<string, string>): DrawnNote & { pictures: string[] } {
+  let { markdown } = drawn
+  const pictures: string[] = []
+  for (const [address, source] of taken) {
+    const parts = markdown.split(filesOf(noteId).fileAddress(source))
+    if (parts.length === 1) continue
+    markdown = parts.join(address)
+    pictures.push(address)
+  }
+  return { ...drawn, markdown, pictures }
+}
+
 export function composeNote(noteId: string, { title, markdown, pictures }: CopyRequest, log: Log): ComposeResult {
   const doc = new NoteDoc(noteId, [], log)
   const { taken, why } = picturesOf(pictures)
   const met = new Set<Difference>()
   const write = (canvasAsCode: boolean) => doc.commit({}, (copy) => {
     const options = { ...filesOf(noteId), differs: (what: Difference) => void met.add(what), whyNotTaken: (address: string) => why.get(address) }
-    writeNote(copy, { title, markdown }, options, { pictures: taken, canvasAsCode })
+    writeNote(copy, { title, markdown }, options, { pictures: taken, canvasAsCode, wholeFile: true })
     return tooDeep(copy) > 0
   })
   let written
@@ -68,5 +83,6 @@ export function composeNote(noteId: string, { title, markdown, pictures }: CopyR
   const made = doc.copy()
   const afresh = new Y.Doc()
   copyContent(made, afresh)
-  return { ...drawnNote(made, noteId), state: Y.encodeStateAsUpdate(afresh), files: fileSources(afresh).filter((source) => fileKey(source) !== undefined), differences: sentences(met) }
+  const files = fileSources(afresh).filter((source) => fileKey(source) !== undefined)
+  return { ...shownFromHere(drawnNote(made, noteId), noteId, taken), state: Y.encodeStateAsUpdate(afresh), files, differences: sentences(met) }
 }

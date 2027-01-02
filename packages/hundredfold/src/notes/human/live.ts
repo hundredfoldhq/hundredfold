@@ -212,12 +212,37 @@ async function closeAll(notes: ReadonlyMap<string, Note>, host: HelperHost): Pro
   host.mayStart = true
 }
 
+/** With no note open and nothing being composed, the helper is stopped in a little while. */
+function resting(host: HelperHost, notes: ReadonlyMap<string, unknown>) {
+  let idle: NodeJS.Timeout | undefined
+  let composing = 0
+  const wake = (): void => clearTimeout(idle)
+  const soon = (): void => {
+    if (notes.size || composing) return
+    wake()
+    idle = setTimeout(() => host.stop(), IDLE_MS)
+    idle.unref()
+  }
+  /** Work that needs the helper and opens no note. */
+  const after = async <T>(work: () => Promise<T>): Promise<T> => {
+    wake()
+    composing++
+    try {
+      return await work()
+    } finally {
+      composing--
+      soon()
+    }
+  }
+  return { wake, soon, after }
+}
+
 export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
   const notes = new Map<string, HistoryNote>()
   const log = (message: string): void => void logger.warn(message)
   const host = new HelperHost(options.helper ?? forkHelper(), log)
   const stopSweeping = sweeping(db, log)
-  let idle: NodeJS.Timeout | undefined
+  const rest = resting(host, notes)
   const shared: Shared = {
     db,
     host,
@@ -230,20 +255,17 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     roomToOpen: (person, asked) => roomBeside([...notes.values()], person, asked),
     forget(noteId) {
       notes.delete(noteId)
-      if (notes.size) return
-      clearTimeout(idle)
-      idle = setTimeout(() => host.stop(), IDLE_MS)
-      idle.unref()
+      rest.soon()
     },
   }
   const composing = composer(shared)
   return {
-    compose: (by, request) => composing(countedAs(by), request),
+    compose: (by, request) => rest.after(() => composing(countedAs(by), request)),
     open(noteId) {
       let note = notes.get(noteId)
       if (!note) {
         if (!noteExists(db, noteId)) throw new Error(`There is no note ${noteId}`)
-        clearTimeout(idle)
+        rest.wake()
         note = new HistoryNote(shared, noteId)
         notes.set(noteId, note)
       }
@@ -255,7 +277,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     },
     async close() {
       await closeAll(notes, host)
-      clearTimeout(idle)
+      rest.wake()
       stopSweeping()
     },
   }

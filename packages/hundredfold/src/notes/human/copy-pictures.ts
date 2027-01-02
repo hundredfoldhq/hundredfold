@@ -2,6 +2,9 @@
  * The pictures of an agents' note that its copy takes in: those the gateway serves as stored files, which the company's
  * agents and whoever copies could each open as they are. The copy is open to agents as the note's new owner's notes are,
  * so a file only one person may open must not become part of it. No other address is opened, and nothing is fetched.
+ *
+ * Whatever is open to a reader acting for nobody is open to every person. The one copying is asked as well, so that a
+ * change to that rule opens nothing here.
  */
 import type { Database } from "better-sqlite3"
 import { createHash } from "node:crypto"
@@ -70,12 +73,17 @@ export async function picturesIn(db: Database, text: string, slots: readonly str
   for (const [address, id] of text.matchAll(ADDRESS)) {
     if (seen.has(address)) continue
     seen.add(address)
+    // Past what one copy takes in, nothing more is looked up.
+    if (seen.size > COPY_PICTURES_MAX.files) {
+      found.push({ address, as: { why: "pictureNotTaken" } })
+      continue
+    }
     const meta = getFile(id!)
     const where = meta && [path.join(FILES_DIR, meta.id, meta.filename), meta.path]
       .flatMap((one) => (one ? storedAt(one) ?? [] : []))[0]
     let as: Picture["as"] = { why: "pictureNotTaken" }
     if (meta && !access.every((one) => one.canRead(meta))) as = { why: "picturePrivate" }
-    else if (meta && where && seen.size <= COPY_PICTURES_MAX.files) as = await taken(where, meta.filename, room)
+    else if (meta && where) as = await taken(where, meta.filename, room)
     found.push({ address, as })
   }
   return found

@@ -13,6 +13,7 @@ import { picturesIn, type Picture, type TakenPicture } from "./copy-pictures.js"
 import { makeWhole } from "./copy-routes.js"
 import { addNoteFile } from "./files.js"
 import type { Composed, PictureAt } from "./helper-compose.js"
+import { plainWords } from "./markdown/parse.js"
 import { addNote } from "./note-rows.js"
 import { offeredNote } from "./offered.js"
 import { fields, refused, writer, type Ask } from "./route-ask.js"
@@ -26,7 +27,7 @@ const DEEP = "Its blocks stand further under one another than a note's go, so it
 const CHANGED = "The file has changed since you saw it"
 
 const titleOf = (source: NoteSource): string =>
-  Array.from(source.note.title.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")).slice(0, TITLE_MAX).join("")
+  Array.from(plainWords(source.note.title.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " "))).slice(0, TITLE_MAX).join("")
 
 /** The note asked for, if this asker may copy it now. */
 function offered({ gateway, slots }: Ask, fromNote: unknown): NoteSource | undefined {
@@ -52,11 +53,16 @@ const revisionFor = (source: NoteSource, pictures: readonly Picture[]): string =
   .update(JSON.stringify([source.note.revision, takenOf(pictures).map(([address, { source: held }]) => [address, held])]))
   .digest("hex")
 
+/** Asked of the text's own lines, before anything is made of it or any file it names is looked for. */
+function withinBounds(ask: Ask, { text }: NoteSource): boolean {
+  if (addsTooMuch(text, "", COPY_SAVES)) json(ask.res, { error: LARGE }, 413)
+  else if (startsTooDeep(text)) json(ask.res, { error: DEEP }, 413)
+  else return true
+  return false
+}
+
 /** What the copy would be, or undefined once the asker has been told why there is none. */
 async function compose(ask: Ask, source: NoteSource, pictures: readonly Picture[]): Promise<Composed | undefined> {
-  // Asked of the text's own lines, before anything is made of it.
-  if (addsTooMuch(source.text, "", COPY_SAVES)) return void json(ask.res, { error: LARGE }, 413)
-  if (startsTooDeep(source.text)) return void json(ask.res, { error: DEEP }, 413)
   const request = {
     title: titleOf(source), markdown: source.text.replace(/^\uFEFF/, ""),
     pictures: pictures.map(({ address, as }): PictureAt => [address, "source" in as ? { source: as.source } : as]),
@@ -72,53 +78,62 @@ export async function preview(ask: Ask): Promise<void> {
   if (!body) return
   const source = offered(ask, body.fromNote)
   if (!source) return notFound(ask.res)
+  if (!withinBounds(ask, source)) return
   const pictures = await picturesIn(ask.gateway.db, source.text, ask.slots())
   const made = await compose(ask, source, pictures)
   if (!made) return
   // Asked again after the wait.
   if (!offered(ask, body.fromNote)) return notFound(ask.res)
-  const { markdown, apps, differences } = made
+  const { markdown, apps, differences, pictures: shown } = made
   json(ask.res, {
     title: titleOf(source), folder: folderFor(ask, source.note.folder), revision: revisionFor(source, pictures),
-    markdown, apps, differences,
+    markdown, apps, pictures: shown, differences,
   })
 }
 
-/** Gives the new note the pictures its document holds, each the bytes it was named for. */
-function give(ask: Ask, noteId: string, made: Composed, pictures: readonly Picture[]): void {
+/** Gives the new note the pictures its document holds, each the bytes it was named for, one at a time. */
+async function give(ask: Ask, noteId: string, made: Composed, pictures: readonly Picture[]): Promise<void> {
   const held = new Map(takenOf(pictures).map(([, picture]) => [picture.source, picture]))
   for (const source of made.files) {
     const picture = held.get(source)
     if (!picture) continue
-    const bytes = fs.readFileSync(picture.path)
-    if (!addNoteFile(ask.gateway.db, ask.gateway.home, noteId, { source, name: picture.name, bytes })) {
+    const bytes = await fs.promises.readFile(picture.path)
+    if (!(await addNoteFile(ask.gateway.db, ask.gateway.home, noteId, { source, name: picture.name, bytes }))) {
       throw new Error("A stored picture changed while it was being copied")
     }
   }
+}
+
+/** What the request itself has to carry, or undefined once the asker has been told what is wrong with it. */
+function seenRevision(ask: Ask, body: Record<string, unknown>): string | undefined {
+  if (body.title !== undefined || body.folder !== undefined) return void badRequest(ask.res, "A copy takes its title and folder from the note it is made from")
+  if (typeof body.revision !== "string") return void badRequest(ask.res, "Send the revision the preview gave")
+  return body.revision
 }
 
 /** `POST /api/human-notes` with `fromNote`. */
 export async function copyAgentNote(ask: Ask, body: Record<string, unknown>): Promise<void> {
   const source = offered(ask, body.fromNote)
   if (!source) return notFound(ask.res)
-  if (body.title !== undefined || body.folder !== undefined) return badRequest(ask.res, "A copy takes its title and folder from the note it is made from")
-  if (typeof body.revision !== "string") return badRequest(ask.res, "Send the revision the preview gave")
+  const seen = seenRevision(ask, body)
+  if (seen === undefined) return
   const changed = (): void => json(ask.res, { error: CHANGED, refused: "changed" }, 409)
+  if (!withinBounds(ask, source)) return
   const pictures = await picturesIn(ask.gateway.db, source.text, ask.slots())
-  if (body.revision !== revisionFor(source, pictures)) return changed()
+  if (seen !== revisionFor(source, pictures)) return changed()
   const made = await compose(ask, source, pictures)
   if (!made) return
   // Making it takes a while: who is asking, and what they may take in, are asked again as things now are.
   const now = offered(ask, body.fromNote)
   if (!now) return notFound(ask.res)
-  if (body.revision !== revisionFor(now, await picturesIn(ask.gateway.db, now.text, ask.slots()))) return changed()
+  if (seen !== revisionFor(now, await picturesIn(ask.gateway.db, now.text, ask.slots()))) return changed()
   if (ask.slots().length === 0) return notFound(ask.res)
   const { db } = ask.gateway
   return makeWhole(ask, {
     row: () => addNote(db, {
       owner: ownerAmong(ask), title: titleOf(source), folder: folderFor(ask, source.note.folder), madeFrom: source.note.path,
     }),
-    files: async (to) => give(ask, to, made, pictures),
+    files: (to) => give(ask, to, made, pictures),
     state: made.state,
     may: () => offered(ask, body.fromNote) !== undefined,
   })

@@ -99,7 +99,9 @@ describe("the note an agents' note would make", () => {
       ["/api/files/three", { why: "pictureNotTaken" }],
     ])
     expect(made.files).toEqual([SOURCE])
-    expect(made.markdown).toContain(`![plum](/api/human-notes/copyofnote000001/files/${encodeURIComponent(SOURCE)})`)
+    // The document holds the file; what is drawn shows it from where it is until there is a note.
+    expect(made.markdown).toContain("![plum](/api/files/one)")
+    expect(made.pictures).toEqual(["/api/files/one"])
     expect(missing("sloe /api/files/two haw /api/files/three", made.markdown)).toEqual([])
     expect(made.differences).toEqual(said("pictureNotTaken", "picturePrivate"))
     expect(made.differences).toContain("A picture that not everyone may open is kept as text.")

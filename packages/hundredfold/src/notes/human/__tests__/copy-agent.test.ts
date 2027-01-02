@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { createHash } from "node:crypto"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld } from "./access-world.js"
 
@@ -118,6 +118,39 @@ describe("the copy of an agents' note", () => {
     // Another owner has no such folder of their own.
     const theirs = await preview(from, w.eve.cookie)
     expect(theirs.body.folder).toBe("")
+  })
+
+  it("has plain words for its title, and does not say them again under it", async () => {
+    const note = agentNote("product/yard.md", "---\nowner: gardeners\n---\n# Yard **plan**\n\nRake it.\n")
+    const { id, seen } = await copied(note)
+    expect(seen.title).toBe("Yard plan")
+    expect(row(id).title).toBe("Yard plan")
+    expect(await drawn(id)).not.toContain("# Yard")
+    expect(await drawn(id)).toContain("Rake it.")
+  })
+
+  it("keeps a first heading that holds an address, under the title", async () => {
+    const note = agentNote("product/map.md", "# [Map](https://example.test/map)\n\nRake it.\n")
+    const { id, seen } = await copied(note)
+    expect(seen.title).toBe("Map")
+    expect(await drawn(id)).toContain("# [Map](https://example.test/map)")
+  })
+
+  it("does not leave the helper running once composing is all that was asked of it", async () => {
+    const started: Parameters<typeof helper.testNotes>[2] = []
+    const notes = helper.testNotes(w.h.db, {}, started)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      await notes.compose({ person: "@operator" }, { title: "Rest", markdown: "Words.", pictures: [] })
+      const stopped = vi.spyOn(started[0]!, "kill")
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(stopped).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(stopped).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      await notes.close()
+    }
   })
 
   it("does not tell whoever a copy is shared with where it came from", async () => {
@@ -295,6 +328,38 @@ describe("the pictures of a copy", () => {
     const source = Buffer.from(key(open), "hex").toString("base64url") + "="
     const got = await ask("GET", `/api/human-notes/${id}/files/${encodeURIComponent(source)}`, w.op.cookie)
     expect([got.status, got.bytes]).toEqual([200, open])
+  })
+
+  it("shows in the preview each picture the copy will hold, from where it is now", async () => {
+    const at = stored("seen-pic", png("seen"))
+    const seen = await preview(agentNote("seen.md", `# Seen\n\n![the red yard](${at})\n`))
+    expect(seen.body.pictures).toEqual([at])
+    expect(seen.body.markdown).toContain(`![the red yard](${at})`)
+    expect(seen.body.markdown).not.toContain("/api/human-notes/")
+  })
+
+  it("keeps the address of every link to a stored picture, as text, and says so", async () => {
+    const at = stored("linked-pic", png("linked"))
+    const note = agentNote("links.md", [
+      "# Links", "", `![shown](${at})`, "", `See [the plan](${at}) here, and [once more][ref].`, "",
+      "| where |", "| --- |", `| [in a cell](${at}) |`, "",
+      "```canvas", `card a1: [on a card](${at})`, "```", "", `[ref]: ${at}`, "",
+    ].join("\n"))
+    const { id, seen } = await copied(note)
+    expect(seen.differences).toContain("A link that the note cannot follow is kept as text.")
+    const words = (await drawn(id)).replaceAll("\\", "")
+    for (const name of ["the plan", "in a cell", "on a card"]) expect(words).toContain(`[${name}](${at})`)
+    expect(words).toContain("[once more][ref]")
+    expect(words).toContain(`[ref]: ${at}`)
+    expect(words).toContain("![shown](/api/human-notes/")
+  })
+
+  it("takes in no picture past the number a copy may hold", async () => {
+    const at = stored("past-pic", png("past"))
+    const many = Array.from({ length: 200 }, (_, n) => `![n](/api/files/none-${n})`).join("\n\n")
+    const seen = await preview(agentNote("many.md", `# Many\n\n${many}\n\n![past](${at})\n`))
+    expect(seen.body.pictures).toEqual([])
+    expect(seen.body.differences).toEqual(["A picture that cannot be taken in is kept as text."])
   })
 
   it("asks again at the press, and shows anew what may no longer be taken", async () => {

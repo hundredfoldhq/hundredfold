@@ -251,6 +251,13 @@ export function codeBlocks(markdown: string, language: string): CodeBlock[] {
   return found
 }
 
+/** A heading's Markdown as the words it shows, which is what a title is. */
+export function plainWords(line: string): string {
+  const words = (node: { value?: string; alt?: string | null; children?: unknown[] }): string =>
+    node.value ?? node.alt ?? (node.children ?? []).map((child) => words(child as Parameters<typeof words>[0])).join("")
+  return words(tree(`# ${line}`)).trim() || line
+}
+
 /** Front matter is data about a file. It is kept as it was written. */
 function frontMatter(markdown: string): { block: Block[]; rest: string } {
   const found = FRONT_MATTER.exec(markdown)

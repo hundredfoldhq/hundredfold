@@ -50,6 +50,8 @@ export interface CopyPreview {
   revision: string
   markdown: string
   apps?: OpenedNote["apps"]
+  /** The addresses in `markdown` of the pictures the copy will hold. */
+  pictures: string[]
   /** What will look different, in words. */
   differences: string[]
 }

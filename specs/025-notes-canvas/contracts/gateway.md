@@ -114,8 +114,9 @@ For a person at the app who may read agent notes: the operator's gateway, and no
 
 - `GET /api/notes/read` adds `note.copy: true` where this reader may copy the file. An agent is answered as before, to the
   byte.
-- `preview` answers `{ title, folder, revision, markdown, apps, differences }`. `markdown` and `apps` are the first draw's,
-  of the note as it would be made: built in the helper and stored nowhere. `folder` is where it will go. `differences` is
+- `preview` answers `{ title, folder, revision, markdown, apps, pictures, differences }`. `markdown` and `apps` are the first draw's,
+  of the note as it would be made: built in the helper and stored nowhere. A picture the copy will hold is at
+  the address it has now, and `pictures` lists those. `folder` is where it will go. `differences` is
   plain sentences from a fixed list, each once, `[]` where nothing will look different; none quotes the note. `revision`
   stands for what was seen, the file and which pictures are taken in, and is sent back as it is.
 - `POST /api/human-notes` with `fromNote` and that `revision` answers 201 `{ note }`. A `title` or `folder` beside them is
