@@ -25,7 +25,7 @@ export interface Works {
 }
 
 /** Where a page reads a picture or file of a note (file-routes.ts). */
-const filesOf = (noteId: string) => ({
+export const filesOf = (noteId: string) => ({
   fileAddress: (source: string) => `/api/human-notes/${noteId}/files/${encodeURIComponent(source)}`,
 })
 
@@ -68,7 +68,7 @@ const appBox = (block: YBlock): AppBox => {
   return { width: isAppSize(width) ? width : 0, height: isAppSize(height) ? height : APP_HEIGHT }
 }
 
-function drawnNote(doc: Y.Doc, noteId: string): DrawnNote {
+export function drawnNote(doc: Y.Doc, noteId: string): DrawnNote {
   const { markdown, page } = readNote(doc, filesOf(noteId))
   // By line number, which an object keeps in order: what is in the text, and on the page.
   const blocks = Object.values(page).map((id) => blocksOf(doc).get(id)!)

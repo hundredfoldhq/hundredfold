@@ -428,6 +428,20 @@ export function listNotes(
   return { notes, folders };
 }
 
+/** A note with its file as it is on disk, and which file that was: what was read, not what stands at the path now. */
+export interface NoteSource {
+  note: NoteDocument;
+  text: string;
+  stat: fs.Stats;
+}
+
+export function readNoteSource(notePath: string, home: string = HUNDREDFOLD_HOME): NoteStoreResult<NoteSource> {
+  const result = readValidated(notePath, home);
+  if (!result.ok) return result;
+  const { document, file } = result.value;
+  return { ok: true, value: { note: document, text: file.bytes.toString("utf-8"), stat: file.stat } };
+}
+
 export function readNote(notePath: string, home: string = HUNDREDFOLD_HOME): NoteStoreResult<NoteDocument> {
   const result = readValidated(notePath, home);
   return result.ok ? { ok: true, value: result.value.document } : result;

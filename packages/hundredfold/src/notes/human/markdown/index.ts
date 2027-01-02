@@ -32,8 +32,11 @@ export interface WriteOptions extends FileAddresses {
   origin?: unknown
 }
 
+/** What a reader of Markdown is told of what the note will not show as it was written. */
+type Telling = Pick<ParseOptions, "differs" | "whyNotTaken">
+
 /** The pictures and files the note has, and had when it was read: one taken out since can come back. */
-function filesOf(doc: Y.Doc, options: FileAddresses, was: NoteRead["files"] = {}): { sources: Sources; parsing: ParseOptions } {
+function filesOf(doc: Y.Doc, options: FileAddresses & Telling, was: NoteRead["files"] = {}): { sources: Sources; parsing: ParseOptions } {
   const known = new Map(Object.entries({ ...was, ...noteFiles(doc, options) }))
   return {
     sources: { sourceOf: (address) => known.get(address)?.source ?? address },
@@ -41,6 +44,8 @@ function filesOf(doc: Y.Doc, options: FileAddresses, was: NoteRead["files"] = {}
       isNoteFile: (address) => eitherForm((one) => known.has(one), address),
       isPicture: (address) => known.get(address)?.attachment === false,
       isAttachment: (address) => known.get(address)?.attachment === true,
+      differs: options.differs,
+      whyNotTaken: options.whyNotTaken,
     },
   }
 }
@@ -84,7 +89,7 @@ export interface Saved {
 }
 
 /** Makes a change in one transaction, after making sure that all of it can be made. */
-function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markdown }: Change, options: WriteOptions): Saved {
+function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markdown }: Change, options: WriteOptions & Telling): Saved {
   const { sources, parsing } = filesOf(doc, options, read.files)
   const tree = new Tree(doc)
   const context: MergeContext = {
@@ -145,23 +150,35 @@ export function appendToNote(doc: Y.Doc, markdown: string, options: WriteOptions
 const repeats = (block: Block | undefined, title: string): boolean =>
   block?.kind === "paragraph" && block.type === "h1" && plain(block.text).trim() === title.trim()
 
+/** What Markdown from elsewhere than this note needs to become one: what a copy of an agents' note is made with. */
+export interface Brought {
+  /** The source each picture address is to have, for one that becomes a file of the note. */
+  pictures?: ReadonlyMap<string, string>
+  /** The canvas block is to stay the code it is, as one that cannot be read does. */
+  canvasAsCode?: boolean
+}
+
 /** Fills an empty document with a new note: a page, its canvas, and what the Markdown says. */
-export function writeNote(doc: Y.Doc, note: { title: string; markdown: string }, options: WriteOptions): void {
-  assertOneCanvas(note.markdown, "", false)
-  const sent = splitCanvas(note.markdown)
-  const parsed = parse(sent.page, filesOf(doc, options).parsing)
+export function writeNote(
+  doc: Y.Doc, note: { title: string; markdown: string }, options: WriteOptions & Telling, brought: Brought = {},
+): void {
+  if (!brought.canvasAsCode) assertOneCanvas(note.markdown, "", false)
+  const sent = brought.canvasAsCode ? { page: note.markdown, canvas: null } : splitCanvas(note.markdown)
+  const files = Object.fromEntries([...(brought.pictures ?? [])].map(([address, source]) => [address, { source, attachment: false, name: "" }]))
+  const read: NoteRead = { ...NOTHING_READ, files }
+  const parsed = parse(sent.page, filesOf(doc, options, files).parsing)
   const blocks = repeats(parsed[0], note.title) ? parsed.slice(1) : parsed
   // A canvas line that names nothing refuses the note before anything is made of it.
   if (sent.canvas) {
-    const context = { tree: new Tree(doc), read: NOTHING_READ } as MergeContext
-    const { parsing } = filesOf(doc, options)
+    const context = { tree: new Tree(doc), read } as MergeContext
+    const { parsing } = filesOf(doc, options, files)
     checkCanvas({ context, before: null, after: sent.canvas, parsing, addOnly: true })
   }
   doc.transact(() => {
     ensureRoot(doc, note.title)
     const card = ensurePageNote(doc)
     const nothing = { page: "", canvas: null }
-    change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, blocks, markdown: note.markdown }, options)
+    change(doc, { read, before: nothing, after: sent, addOnly: true, blocks, markdown: note.markdown }, options)
     // The editor needs a line to type on.
     if (!blocks.length) {
       const line = { kind: "paragraph" as const, type: "text" as const, text: [], children: [] }

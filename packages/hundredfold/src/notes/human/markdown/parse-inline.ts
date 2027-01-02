@@ -16,6 +16,8 @@ export interface Source {
   isNoteFile?: (address: string) => boolean
   /** Where each reference definition points, by its identifier. */
   definitions: Map<string, Definition>
+  /** Told of each node that stays the characters it was written as. */
+  asWritten?: (node: PhrasingContent) => void
   /** The definitions that live on in a link or a picture, and those something still points at in its characters. */
   consumed: Set<Definition>
   quoted: Set<Definition>
@@ -78,7 +80,9 @@ function link(source: Source, node: PhrasingContent, marks: Marks): Delta {
     return unpiped(source, node, linked)
   }
   // A bare address the reader made a link of by itself has no place of its own: its words are all there is of it.
-  return node.position ? run(characters(source, node), marks) : inline(source, node.children, marks)
+  if (!node.position) return inline(source, node.children, marks)
+  source.asWritten?.(node)
+  return run(characters(source, node), marks)
 }
 
 const WRAPPERS = { strong: "bold", emphasis: "italic", delete: "strike" } as const
@@ -100,6 +104,7 @@ function one(source: Source, node: PhrasingContent, marks: Marks): Delta {
       return link(source, node, marks)
     default:
       // A picture inside a sentence, a footnote's mark, maths, a tag: the same characters, where they were.
+      source.asWritten?.(node)
       return run(characters(source, node), marks)
   }
 }

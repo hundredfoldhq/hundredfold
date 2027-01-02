@@ -14,6 +14,7 @@ import { appReader, audienceOf, mayActOnNote, reachableNotes, UNNAMED_AGENT, typ
 import { appStart, appStartsOf } from "./app-starts.js"
 import { copy } from "./copy-routes.js"
 import { tellNoteChanged } from "./events.js"
+import { copyAgentNote, preview } from "./from-agent.js"
 import { changes, dismiss, restoreVersion, undo, version, versions } from "./history-routes.js"
 import { markdownOfNote, startOfNote, titleOfNote, type DrawnNote, type Refusal } from "./live.js"
 import {
@@ -41,6 +42,7 @@ type OnPart = "stop" | "letBack" | "share" | "unshare" | "undo" | "version" | "r
 export type NoteRoute =
   | { kind: "list" }
   | { kind: "make" }
+  | { kind: "preview" }
   | { kind: OnNote; id: string }
   | { kind: OnPart; id: string; part: string }
 
@@ -84,6 +86,7 @@ export function noteRoute(method: string, pathname: string): NoteRoute | undefin
     if (method === "GET") return { kind: "list" }
     return method === "POST" ? { kind: "make" } : undefined
   }
+  if (method === "POST" && pathname === "/api/human-notes/preview") return { kind: "preview" }
   const one = ON_ONE[method] ? matchRoute("/api/human-notes/:id", pathname) : null
   return one ? { kind: ON_ONE[method]!, id: one.id! } : partRoute(method, pathname)
 }
@@ -132,7 +135,6 @@ function start(ask: NoteAsk, title: string): Promise<Refusal | undefined> {
 
 /** What a new note is asked to be, or undefined once it has been told why not. */
 function newNoteFrom(res: ServerResponse, body: Record<string, unknown>): { title: string; folder: string } | undefined {
-  if (body.fromNote !== undefined) return void badRequest(res, "Copying an agents' note is not available yet")
   const title = given(body.title, titleFrom)
   const folder = given(body.folder, folderFrom)
   if (title === null) return void badRequest(res, `A title is text of at most ${TITLE_MAX} characters`)
@@ -142,6 +144,7 @@ function newNoteFrom(res: ServerResponse, body: Record<string, unknown>): { titl
 
 async function make(ask: Ask): Promise<void> {
   const body = await fields(ask)
+  if (body?.fromNote !== undefined) return copyAgentNote(ask, body)
   const asked = body && newNoteFrom(ask.res, body)
   if (!asked) return
   // Reading the body takes a while, and who is asking is judged as they now are.
@@ -351,6 +354,7 @@ export async function answerNoteRoute(req: IncomingMessage, res: ServerResponse,
   const ask: Ask = { req, res, gateway, slots }
   if (route.kind === "list") return list(ask)
   if (route.kind === "make") return make(ask)
+  if (route.kind === "preview") return preview(ask)
   const one: NoteAsk = { ...ask, noteId: route.id }
   // Before anything else about the request is looked at.
   if (access(one) === "none") return notFound(res)

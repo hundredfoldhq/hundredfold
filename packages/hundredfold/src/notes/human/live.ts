@@ -18,6 +18,7 @@ import type { Database } from "better-sqlite3"
 import { logger } from "../../shared/logger.js"
 import { forkHelper, HelperHost, type StartHelper } from "./helper-host.js"
 import { purgeHistory, sweepHistory } from "./history-store.js"
+import { composer } from "./live-compose.js"
 import { Guard } from "./live-guard.js"
 import { HistoryNote } from "./live-history.js"
 import { countedAs, type Note, type Shared } from "./live-note.js"
@@ -235,7 +236,9 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
       idle.unref()
     },
   }
+  const composing = composer(shared)
   return {
+    compose: (by, request) => composing(countedAs(by), request),
     open(noteId) {
       let note = notes.get(noteId)
       if (!note) {

@@ -18,6 +18,7 @@ import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.
 import { notesOn } from "../shared/notes-config.js";
 import { appReader } from "../notes/human/access.js";
 import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
+import { mayCopyToOwn } from "../notes/human/offered.js";
 import { answerTakeOnRoute, takeOnRoute } from "../notes/human/take-on-routes.js";
 import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
@@ -1790,6 +1791,7 @@ export async function handleApiRequest(
       const gateway = {
         db: initDb(), notesEnabled: notesOn(config), ...noteSignIn(req, context, config),
         notes: () => liveNotesOf(context), emit: context.emit, operatorName: config.portal?.operatorName ?? "Operator",
+        agentNotes: { alwaysInclude: config.context?.alwaysInclude },
       };
       if (humanNotes) return await humanNotes(req, res, gateway);
       return await answerTakeOnRoute(req, res, takeOn!, {
@@ -2257,7 +2259,10 @@ export async function handleApiRequest(
       if (chat && isPeoplePath(rawPath)) return await readForAgent(res, chat, rawPath);
       const result = readNote(rawPath, hundredfoldHome);
       if (!result.ok) return noteStoreFailureResponse(res, result);
-      return json(res, { note: result.value });
+      // A person who may copy this one is told so. What an agent is answered is the same as ever.
+      const config = context.getConfig();
+      const copy = mayCopyToOwn(initDb(), { ...noteSignIn(req, context, config), req }, config.context?.alwaysInclude, result.value.path);
+      return json(res, { note: copy ? { ...result.value, copy: true } : result.value });
     }
 
     if (method === "POST" && pathname === "/api/notes") {

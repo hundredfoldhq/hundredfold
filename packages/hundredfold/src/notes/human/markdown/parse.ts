@@ -9,7 +9,8 @@ import { mathFromMarkdown } from "mdast-util-math"
 import { gfm } from "micromark-extension-gfm"
 import { math } from "micromark-extension-math"
 import { type AppPlace, readAppLine } from "../../../shared/gateway-events.js"
-import { isRemotePicture } from "./addresses.js"
+import { isRemotePicture, linkAddress } from "./addresses.js"
+import type { Difference } from "./differences.js"
 import { characters, type Definition, inline, type Source } from "./parse-inline.js"
 import { type Block, type Delta, type ListType, plain } from "./types.js"
 
@@ -23,6 +24,10 @@ export interface ParseOptions {
   isPicture?: (address: string) => boolean
   /** Whether it is one of the note's attached files, which is written as a picture is. */
   isAttachment?: (address: string) => boolean
+  /** Told of whatever has no rich form here, or will not look as its Markdown did. */
+  differs?: (what: Difference) => void
+  /** Why a picture's address, which nothing above takes, is not one the note can show. */
+  whyNotTaken?: (address: string) => Difference | undefined
 }
 
 interface Context extends Source, ParseOptions {
@@ -34,13 +39,10 @@ const FRONT_MATTER = /^---\n(?=[A-Za-z0-9_-]+:(?: |\n))[\s\S]*?\n(?:---|\.\.\.)(
 
 const lineOf = (node: RootContent): number => node.position!.start.line
 
-const kept = (context: Context, node: RootContent, language: string | null = null): Block => ({
-  kind: "code",
-  code: characters(context, node),
-  language,
-  line: lineOf(node),
-  children: [],
-})
+function kept(context: Context, node: RootContent, language: string | null = null, why?: Difference): Block {
+  if (why) context.differs?.(why)
+  return { kind: "code", code: characters(context, node), language, line: lineOf(node), children: [] }
+}
 
 const words = (delta: Delta): Delta => (plain(delta) === NOTHING ? [] : delta)
 
@@ -86,7 +88,10 @@ const blank = (child: PhrasingContent): boolean => (child.type === "text" && chi
 /** A paragraph that is nothing but pictures and files, one to a line or side by side, or null. */
 function pictures(context: Context, node: Paragraph): Block[] | null {
   const found = node.children.filter((child) => !blank(child)).map((child) => picture(context, child))
-  return found.length && found.every((one) => one !== null) ? (found as Block[]) : null
+  if (!found.length || !found.every((one) => one !== null)) return null
+  const fromInternet = (one: Block): boolean => one.kind === "image" && isRemotePicture(one.address) && !context.isNoteFile?.(one.address)
+  if ((found as Block[]).some(fromInternet)) context.differs?.("pictureInternet")
+  return found as Block[]
 }
 
 function paragraph(context: Context, node: Paragraph, type: "text" | "quote"): Block[] {
@@ -95,12 +100,25 @@ function paragraph(context: Context, node: Paragraph, type: "text" | "quote"): B
   return [{ kind: "paragraph", type, text: words(inline(context, node.children)), line: lineOf(node), children: [] }]
 }
 
+/** What a node that stays characters within a sentence is said to be. */
+function asCharacters(context: Context, node: PhrasingContent): Difference {
+  const target = imageTarget(context, node)
+  if (target) {
+    // One that a note could show is here only because it does not stand alone, or has a title.
+    if (shownAs(context, target.url)) return "pictureWithin"
+    return context.whyNotTaken?.(target.url) ?? (linkAddress(target.url) === null ? "picturePath" : "pictureWithin")
+  }
+  const named: Partial<Record<PhrasingContent["type"], Difference>> =
+    { html: "tag", footnoteReference: "footnote", inlineMath: "maths", link: "link", linkReference: "link" }
+  return named[node.type] ?? "other"
+}
+
 const holdsTable = (node: RootContent): boolean =>
   node.type === "table" || ("children" in node && (node.children as RootContent[]).some(holdsTable))
 
 /** A quote is a paragraph for each paragraph in it. Anything else in it belongs to the paragraph before. */
 function quote(context: Context, node: Blockquote): Block[] {
-  if (holdsTable(node)) return [kept(context, node)]
+  if (holdsTable(node)) return [kept(context, node, null, "tableInside")]
   const out: Block[] = []
   const open = (line: number): Block => {
     const block: Block = { kind: "paragraph", type: "quote", text: [], line, children: [] }
@@ -121,7 +139,7 @@ const listType = (list: List, node: ListItem): ListType => {
 }
 
 function item(context: Context, list: List, node: ListItem, index: number): Block {
-  if (holdsTable(node)) return kept(context, node)
+  if (holdsTable(node)) return kept(context, node, null, "tableInside")
   const [first, ...rest] = node.children
   const own = first?.type === "paragraph" && !pictures(context, first) ? first : null
   const type = listType(list, node)
@@ -157,7 +175,7 @@ const READERS: { [T in RootContent["type"]]?: Reader<T> } = {
   code: (_context, node) => [fencedBlock([node.lang, node.meta].filter(Boolean).join(" ") || null, node.value, lineOf(node))],
   thematicBreak: (_context, node) => [{ kind: "divider", line: lineOf(node), children: [] }],
   table: (context, node) => [table(context, node)],
-  html: (context, node) => [kept(context, node, "html")],
+  html: (context, node) => [kept(context, node, "html", "html")],
   definition: (context, node) => {
     const block = kept(context, node)
     context.defined.set(block, node)
@@ -168,7 +186,9 @@ const READERS: { [T in RootContent["type"]]?: Reader<T> } = {
 /** Anything with no reader has no rich form. */
 function block(context: Context, node: RootContent): Block[] {
   const reader = READERS[node.type] as Reader<typeof node.type> | undefined
-  return reader ? reader(context, node) : [kept(context, node)]
+  if (reader) return reader(context, node)
+  const why: Partial<Record<string, Difference>> = { math: "maths", footnoteDefinition: "footnote" }
+  return [kept(context, node, null, why[node.type] ?? "other")]
 }
 
 /** Every definition counts for the whole text, wherever it stands, and of two of one name the first. */
@@ -186,7 +206,9 @@ function needed(context: Context, blocks: Block[]): Block[] {
   return blocks.flatMap((block) => {
     const definition = context.defined.get(block)
     const carried = definition && context.consumed.has(definition) && !context.quoted.has(definition) && !definition.title
-    return carried ? [] : [{ ...block, children: needed(context, block.children) }]
+    if (carried) return []
+    if (definition) context.differs?.("definition")
+    return [{ ...block, children: needed(context, block.children) }]
   })
 }
 
@@ -250,6 +272,8 @@ export function parse(markdown: string, options: ParseOptions = {}): Block[] {
     defined: new Map(),
     ...options,
   }
+  if (options.differs) context.asWritten = (node) => options.differs!(asCharacters(context, node))
+  if (front.block.length) options.differs?.("frontMatter")
   const blocks = root.children.flatMap((node) => block(context, node))
   return [...front.block, ...needed(context, blocks)]
 }

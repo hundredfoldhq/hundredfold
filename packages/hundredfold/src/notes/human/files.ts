@@ -175,6 +175,20 @@ export function openNoteFile(db: Database, home: string, noteId: string, source:
   return { source, ...row, path: file }
 }
 
+/** Gives a new note a file from elsewhere on this machine, listed as in it. False if those are not the bytes named. */
+export function addNoteFile(db: Database, home: string, noteId: string, { source, name, bytes }: { source: string; name: string; bytes: Buffer }): boolean {
+  const hash = createHash("sha256").update(bytes).digest()
+  if (sourceOfHash(hash) !== source) return false
+  const key = hash.toString("hex")
+  db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)")
+      .run(noteId, key, name, kindOf(bytes), bytes.length)
+    db.prepare("INSERT OR IGNORE INTO human_note_sources (note_id, sha256, present) VALUES (?, ?, 1)").run(noteId, key)
+  }).immediate()
+  writeBytes(pathOf(home, noteId, key), bytes)
+  return true
+}
+
 export interface FileCopy {
   from: string
   to: string

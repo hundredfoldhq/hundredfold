@@ -27,7 +27,9 @@ export function notesAnswer(method: string, pathname: string): NotesAnswer | und
 
 /** As `notesAnswer`, for a board member's router: members have no custom apps, so nothing of a press on Start. */
 export function memberNotesAnswer(method: string, pathname: string): NotesAnswer | undefined {
-  return noteRoute(method, pathname)?.kind === "appStart" ? undefined : notesAnswer(method, pathname)
+  const kind = noteRoute(method, pathname)?.kind
+  // Nor agents' notes, so nothing to preview a copy of.
+  return kind === "appStart" || kind === "preview" ? undefined : notesAnswer(method, pathname)
 }
 
 /** The gateway's one set of live notes, made when a note is first asked for. */
