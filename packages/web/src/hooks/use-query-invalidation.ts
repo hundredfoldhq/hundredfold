@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
+import { noteGone } from '@/lib/kept-answer'
 import { HUMAN_NOTES_KEY, HUMAN_SEARCH_KEY } from '@/routes/notes/people'
 import { refreshKeptOut } from '@/routes/notes/take-on/api'
 import { GLOBAL_SEARCH_KEY } from '@/components/global-search/use-global-search'
@@ -267,6 +268,7 @@ export function useQueryInvalidation() {
             const without = (notes: HumanNote[] | undefined) => notes?.filter((note) => note.id !== p.id)
             qc.setQueryData<HumanNote[]>(HUMAN_NOTES_KEY, without)
             qc.setQueriesData<HumanNote[]>({ queryKey: HUMAN_SEARCH_KEY }, without)
+            noteGone(p.id)
           }
           void qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
           // A search that is showing can name it, and may now find other words in it.

@@ -99,14 +99,14 @@ async function regatta(page: Page, chat: string) {
   const filler = Array.from({ length: 60 }, (_, line) => `Tide ${line + 1} is as the table says.`).join('\n\n')
   const saved = await agent.call('update_note', {
     path, expectedRevision: JSON.parse(read.text).note.revision,
-    append: `Meet at the jetty.\n\n${filler}\n\nPack the thermos flask.\n\n\`\`\`canvas\ncard a1: Borrow the marzipan buoys\n\`\`\``,
+    append: `Meet at the jetty.\n\n${filler}\n\nPack the thermos flask.\n\nLast, the kumquat jar.\n\n\`\`\`canvas\ncard a1: Borrow the marzipan buoys\n\`\`\``,
   })
   expect(saved.refused, saved.text).toBe(false)
   return { id, path, agent }
 }
 
 test('a word on a canvas card is found from all three places, and a result opens where the words are', async ({ browser }) => {
-  test.setTimeout(240_000)
+  test.setTimeout(360_000)
   const { page, chat, context, errors } = await open(browser, { person: true })
   const { id, path, agent } = await regatta(page, chat)
 
@@ -169,13 +169,52 @@ test('a word on a canvas card is found from all three places, and a result opens
   expect(await shapeInView(page)).toBe(true)
   await shot(page, 'search-opened-shape')
 
+  // A fold is passed over for a line that shows, and where every match is folded away the fold itself is gone to.
+  await tabOf(page).getByRole('button', { name: 'Show as page' }).click()
+  const words = tabOf(page).locator('affine-page-root')
+  const first = words.getByText('Meet at the jetty.')
+  const box1 = (await first.boundingBox())!
+  await first.click({ position: { x: box1.width - 2, y: box1.height / 2 } })
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('- Stores')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('Persimmon and kumquat.')
+  const fold = words.locator('affine-list').filter({ hasText: 'Stores' }).first()
+  await fold.getByText('Stores').hover()
+  await fold.locator('.toggle-icon').first().click()
+  await expect(words.getByText('Persimmon and kumquat.')).toBeHidden()
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  await pick('kumquat')
+  await opensAt(page, 'Last, the kumquat jar.')
+  await expect(words.locator('[data-note-found]')).toContainText('Last, the kumquat jar.')
+  await pick('Persimmon')
+  await expect(words.locator('[data-note-found]').filter({ hasText: 'Stores' })).toBeInViewport({ timeout: 30_000 })
+  await expect(words.getByText('Stores')).toBeInViewport()
+  await expect(words.getByText('Persimmon and kumquat.')).toBeHidden()
+
   // The browser keeps the address and no title, and the palette asks for the title.
   expect(await stored(page)).not.toContain(TITLE)
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('option', { name: new RegExp(TITLE) })).toBeVisible()
   await closePalette(page)
 
+  // A note deleted between two searches is in neither what is kept nor what is shown while the next answer is on its way.
+  await box.fill('thermos')
+  await expect(found).toBeVisible()
+  await box.fill('')
   await send(page, 'DELETE', `/api/human-notes/${id}`)
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => { answer = resolve })
+  await page.route('**/api/notes?*', async (route) => { await held; await route.continue() })
+  await page.route('**/api/human-notes?*', async (route) => { await held; await route.continue() })
+  await box.fill('zebra')
+  await page.waitForTimeout(1500)
+  await expect(found).toHaveCount(0)
+  expect(await sidebar(page).innerText()).not.toContain('thermos')
+  answer()
+  await page.unrouteAll({ behavior: 'wait' })
   await page.reload({ waitUntil: 'networkidle' })
   await page.keyboard.press('Control+k')
   await expect(field(page)).toBeVisible()

@@ -10,6 +10,7 @@ vi.mock("@/lib/search-api", async (importOriginal) => {
   return { ...actual, searchGlobal: mocks.searchGlobal }
 })
 
+import { noteGone } from "@/lib/kept-answer"
 import { useGlobalSearch } from "../use-global-search"
 import { searchResponse } from "./fixtures"
 
@@ -70,5 +71,29 @@ describe("useGlobalSearch", () => {
 
     await waitFor(() => expect(mocks.searchGlobal).toHaveBeenCalledTimes(1))
     expect(mocks.searchGlobal.mock.calls[0][0]).toMatchObject({ q: "blocked", scope: "todo", literal: true })
+  })
+
+  it("keeps the last answer only from one search to the next, without a note that has since gone", async () => {
+    const found = searchResponse()
+    const note = { ...found.results[0]!, kind: "note" as const, id: "h1" }
+    mocks.searchGlobal.mockResolvedValueOnce({ ...found, results: [note, { ...note, id: "h2" }] })
+    mocks.searchGlobal.mockReturnValue(new Promise(() => {}))
+    const { result, rerender } = renderSearch("marzipan")
+    const ids = () => result.current.data?.results.map((one) => one.id)
+    const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    await waitFor(() => expect(ids()).toEqual(["h1", "h2"]))
+
+    rerender({ q: "zebra" })
+    await settle()
+    expect(ids()).toEqual(["h1", "h2"])
+    act(() => noteGone("h1"))
+    expect(ids()).toEqual(["h2"])
+
+    rerender({ q: "" })
+    await settle()
+    expect(ids()).toBeUndefined()
+    rerender({ q: "heron" })
+    await settle()
+    expect(ids()).toBeUndefined()
   })
 })

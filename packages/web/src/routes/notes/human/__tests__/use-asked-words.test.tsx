@@ -13,11 +13,16 @@ const controls = { show: shown } as unknown as CanvasControls
 beforeEach(() => {
   vi.useFakeTimers()
   Element.prototype.scrollIntoView = scrolled
+  // There is no layout here: a block has a place unless it is folded away.
+  vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+    return (this.closest("[data-folded]") ? [] : [{}]) as unknown as DOMRectList
+  })
 })
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
 
@@ -100,6 +105,38 @@ describe("a note opened from a search", () => {
     expect(drawnAs(tab)).toBe("page")
     expect(scrolled).toHaveBeenCalledTimes(1)
     expect(shown).not.toHaveBeenCalled()
+  })
+
+  it("passes over what is folded away, and where all of it is, points at what it is folded under", () => {
+    function Folding({ both }: { both: boolean }) {
+      useAskedWords("h1", doc, true, { canvas: false, showCanvas: () => {}, controls: undefined })
+      return (
+        <div data-note-tab="h1">
+          <div className="human-note">
+            <div data-block-id="above">a fold</div>
+            <div data-folded><div data-block-id="line">one lantern</div></div>
+            {both && <div data-block-id="again">another lantern</div>}
+          </div>
+        </div>
+      )
+    }
+    block("again", "affine:paragraph", { "prop:text": new Y.Text("another lantern") })
+    const note = doc.getMap<Y.Map<unknown>>("blocks").get("note")!.get("sys:children") as Y.Array<string>
+    note.push(["again"])
+
+    findInNote("h1", "lantern")
+    const shownAgain = render(<Folding both />)
+    pass()
+    expect(line(shownAgain, "again").hasAttribute("data-note-found")).toBe(true)
+    expect(line(shownAgain, "line").hasAttribute("data-note-found")).toBe(false)
+    cleanup()
+
+    note.delete(note.length - 1)
+    findInNote("h1", "lantern")
+    const folded = render(<Folding both={false} />)
+    pass()
+    expect(line(folded, "above").hasAttribute("data-note-found")).toBe(true)
+    expect(line(folded, "line").hasAttribute("data-note-found")).toBe(false)
   })
 
   it("is left as it is where the words are in no block", () => {

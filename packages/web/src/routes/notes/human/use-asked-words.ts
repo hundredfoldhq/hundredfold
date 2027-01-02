@@ -32,15 +32,35 @@ function whenStill(find: () => HTMLElement | null, then: (element: HTMLElement |
   return () => cancelAnimationFrame(frame)
 }
 
+/** Whether the editor gives it a place: what is folded away has none. */
+const boxed = (element: Element): boolean => element.getClientRects().length > 0
+
+/** The nearest block above it that has a place, which is what it is folded under. */
+function boxedAbove(note: string, element: Element): HTMLElement | null {
+  const all = [...document.querySelectorAll<HTMLElement>(`[data-note-tab="${CSS.escape(note)}"] .human-note [data-block-id]`)]
+  return all.slice(0, all.indexOf(element as HTMLElement)).reverse().find(boxed) ?? null
+}
+
+/** The first of these blocks that has a place or, where each is folded away, the block above the first. */
+function shownBlock(note: string, blocks: readonly string[]): HTMLElement | null {
+  let above: HTMLElement | null = null
+  for (const block of blocks) {
+    const element = blockElement(note, block)
+    if (!element) continue
+    if (boxed(element)) return element
+    above ??= boxedAbove(note, element)
+  }
+  return above
+}
+
 function point(element: HTMLElement): void {
   element.setAttribute("data-note-found", "")
   window.setTimeout(() => element.removeAttribute("data-note-found"), POINTED_MS)
 }
 
-/** Scrolls to the first of these blocks that the page draws, and points it out. */
+/** Scrolls to the first of these blocks that the page shows, and points it out. */
 function goOnPage(note: string, blocks: readonly string[], done: () => void): () => void {
-  const drawn = () => blocks.reduce<HTMLElement | null>((found, block) => found ?? blockElement(note, block), null)
-  return whenStill(drawn, (element) => {
+  return whenStill(() => shownBlock(note, blocks), (element) => {
     element?.scrollIntoView({ block: "center" })
     if (element) point(element)
     done()
@@ -60,9 +80,9 @@ function goOnCanvas(note: string, thing: string, canvas: CanvasControls, done: (
     }
     canvas.show(thing)
     // A line is drawn once the view is at its card, and the view is then put on the line itself.
-    stop = whenStill(() => blockElement(note, thing), (element) => {
+    stop = whenStill(() => shownBlock(note, [thing]), (element) => {
       if (element) {
-        canvas.show(thing)
+        canvas.show(element.getAttribute("data-block-id")!)
         point(element)
       }
       done()

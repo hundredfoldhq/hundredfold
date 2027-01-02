@@ -410,6 +410,11 @@ describe("what a search finds", () => {
     search("budget")
     const row = await within_().findByRole("link", { name: /Launch budget/ })
     expect(row.querySelector("[data-note-snippet] mark")!.textContent).toBe("budget")
+    // A click for another window or tab leaves the words with nobody.
+    for (const held of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      fireEvent.click(row, held)
+      expect(takeAsked("h4")).toBeUndefined()
+    }
     fireEvent.click(row)
 
     expect(takeAsked("h4")).toBe("budget")

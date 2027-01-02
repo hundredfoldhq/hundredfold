@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { MatchSnippet } from "@/components/global-search/match-snippet"
 import { findInNote } from "@/lib/find-in-note"
@@ -88,8 +88,9 @@ interface RowContext {
   touch: boolean
 }
 
-/** A person's note that a search found opens where the words are. */
-function handOn(note: ShelfNote): void {
+/** A person's note that a search found opens where the words are. A click for another window or tab leaves this one be. */
+function handOn(note: ShelfNote, click: MouseEvent): void {
+  if (click.button !== 0 || click.ctrlKey || click.metaKey || click.shiftKey || click.altKey) return
   if (note.found?.words && note.ref.kind === "human") findInNote(note.ref.id, note.found.words)
 }
 
@@ -126,7 +127,7 @@ function NoteRow({ note, depth, openId, touch }: RowContext & { note: ShelfNote;
       aria-current={current ? "page" : undefined}
       data-note-row={note.ref.kind === "agent" ? note.ref.path : `people/${note.ref.id}`}
       {...(touch ? null : openTabDragProps(tabId))}
-      onClick={() => handOn(note)}
+      onClick={(click) => handOn(note, click)}
       style={indent(depth)}
       className={cn(
         "focus-outline flex w-full items-center gap-2 rounded-[var(--radius-md)] pr-2.5 outline-none transition-[background-color] duration-150",
