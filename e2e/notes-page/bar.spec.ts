@@ -238,7 +238,7 @@ test('More holds the history and the canvas for anybody, and what the owner can 
   await more.focus()
   await owner.page.keyboard.press('Enter')
   const menu = owner.page.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveText(['Show as canvas', 'History', 'Lock against agents’ changes', 'Close to the company’s agents', 'Move to folder…', 'Delete'])
+  await expect(menu.getByRole('menuitem')).toHaveText(['Show as canvas', 'History', 'Lock against agents’ changes', 'Close to the company’s agents', 'Move to folder…', 'Export', 'Delete'])
   await shot(owner.page, 'more-open')
   await menu.getByRole('menuitem', { name: 'Lock against agents’ changes' }).press('Enter')
   await expect.poll(() => owner.gateway.asked).toContain(`PUT /${ID}/access`)
@@ -251,7 +251,7 @@ test('More holds the history and the canvas for anybody, and what the owner can 
 
   const reader = await shown(browser, { sample: { role: 'viewer' } })
   await reader.note.getByRole('button', { name: 'More' }).click()
-  await expect(reader.page.getByRole('menuitem')).toHaveText(['Show as canvas', 'History'])
+  await expect(reader.page.getByRole('menuitem')).toHaveText(['Show as canvas', 'History', 'Export'])
   await reader.context.close()
 })
 

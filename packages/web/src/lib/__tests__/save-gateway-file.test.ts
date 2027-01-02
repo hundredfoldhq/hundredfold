@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { canSaveFiles, saveGatewayFile } from "../save-gateway-file"
+import { canSaveFiles, saveGatewayFile, saveGatewayFileReport } from "../save-gateway-file"
 import { installGatewayTransport, type GatewayTransport } from "../gateway-transport"
 
 const file = { url: "/api/files/doc-1", name: "spec.pdf" }
@@ -186,6 +186,46 @@ describe("saving a gateway file", () => {
     expect(canSaveFiles()).toBe(false)
     expect(await saveGatewayFile(file)).toBe("unavailable")
     expect(click).not.toHaveBeenCalled()
+  })
+
+  it("holds the bytes of a file that changes only for the same state of it, and not for long", async () => {
+    matchMedia({ standalone: true })
+    const denied = () => new DOMException("activation lapsed", "NotAllowedError")
+    stubShare(vi.fn().mockRejectedValueOnce(denied()).mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(denied()).mockRejectedValueOnce(denied()).mockRejectedValueOnce(denied()).mockResolvedValue(undefined))
+    const url = "/api/human-notes/n1/export"
+    const first = { url, name: "note.zip", version: "1" }
+    vi.useFakeTimers()
+    try {
+      // The second tap, soon after, has the bytes already.
+      expect(await saveGatewayFile(first)).toBe("retry")
+      expect(await saveGatewayFile(first)).toBe("shared")
+      expect(requests).toEqual([url])
+      // Another state of it is asked for afresh.
+      expect(await saveGatewayFile(first)).toBe("retry")
+      expect(await saveGatewayFile({ ...first, version: "2" })).toBe("retry")
+      expect(requests).toEqual([url, url, url])
+      // And so is the same state, later on.
+      vi.advanceTimersByTime(30_000)
+      expect(await saveGatewayFile({ ...first, version: "2" })).toBe("retry")
+      expect(requests).toEqual([url, url, url, url])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("asks about the type of file it is to save, which a share sheet may not take", () => {
+    matchMedia({ standalone: true })
+    stubShare(vi.fn(async () => {}), ({ files }) => files?.[0]?.type !== "application/zip")
+    expect(canSaveFiles()).toBe(true)
+    expect(canSaveFiles("note.zip", "application/zip")).toBe(false)
+  })
+
+  it("says so where the answer is more than the shell fetches", async () => {
+    matchMedia({})
+    restore?.()
+    restore = installGatewayTransport({ ...transport(), request: async () => { throw { code: "response-too-large" } } })
+    expect(await saveGatewayFileReport(file)).toEqual({ outcome: "failed", message: "This is too large to save here", tooLarge: true })
   })
 
   it("fails without side effects when the gateway refuses the file", async () => {

@@ -85,7 +85,7 @@ Lines verified against `origin/main` at `f993af87d`. `G/` = `packages/hundredfol
 
 **New dependencies**: web: `@blocksuite/affine` 0.22.4 exactly (MIT), `@vanilla-extract/vite-plugin` to build it. Gateway:
 `yjs`, `y-protocols`, `lib0`, `mdast-util-from-markdown`, `mdast-util-gfm`, `micromark-extension-gfm` (all MIT, no native
-parts).
+parts). For export, `yazl` 3.3.1 exactly, with its one dependency `buffer-crc32` (both MIT).
 
 **Storage**: new tables in `registry.db`; pictures as files in `<home>/human-notes/`.
 
