@@ -45,8 +45,8 @@ function Warning({ closed, onCancel, onMake }: { closed: boolean; onCancel: () =
           {WORDS.map((words) => <p key={words} className="m-0 mt-1">{words}</p>)}
         </details>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-          <Button className="min-h-11" onClick={onMake}>Make note</Button>
+          <Button variant="ghost" className="min-h-11 w-full sm:w-auto" onClick={onCancel}>Cancel</Button>
+          <Button className="min-h-11 w-full sm:w-auto" onClick={onMake}>Make note</Button>
         </div>
       </DialogContent>
     </Dialog>

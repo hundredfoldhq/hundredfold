@@ -61,8 +61,8 @@ function Review({ todoId, phone, held, replace, reread, onClose }: ReviewProps) 
         </div>
         {take.isError && <InlineMessage level="error">That did not work. Try again.</InlineMessage>}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="ghost" className="min-h-11" onClick={onClose}>Cancel</Button>
-          <Button className="h-auto min-h-11 whitespace-normal" disabled={take.isPending} onClick={() => take.mutate()}>Let its agents use my notes</Button>
+          <Button variant="ghost" className="min-h-11 w-full sm:w-auto" onClick={onClose}>Cancel</Button>
+          <Button className="h-auto min-h-11 w-full whitespace-normal sm:w-auto" disabled={take.isPending} onClick={() => take.mutate()}>Let its agents use my notes</Button>
         </div>
       </DialogContent>
     </Dialog>
