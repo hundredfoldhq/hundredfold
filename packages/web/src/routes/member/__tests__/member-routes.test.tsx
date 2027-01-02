@@ -129,6 +129,15 @@ describe("the member app's routes", () => {
     expect(await screen.findByTestId("member-no-boards")).toBeTruthy()
   })
 
+  it("says at every address of Notes that they are off, where they are, and leaves nobody's address", async () => {
+    for (const path of ["/notes", "/notes/people/abcdefghijklmnop"]) {
+      const view = renderAt(path)
+      expect((await screen.findByRole("status")).textContent).toBe("Notes are turned off.")
+      expect(screen.getByTestId("where").textContent).toBe(path)
+      view.unmount()
+    }
+  })
+
   it("has memory at /memory where it is on, and goes home from it where it is off", async () => {
     const off = renderAt("/memory")
     expect(await screen.findByTestId("member-home")).toBeTruthy()

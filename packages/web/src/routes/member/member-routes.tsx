@@ -8,6 +8,7 @@ import { useFeatures } from "@/hooks/use-features"
 import { RouteLoading } from "@/components/route-loading"
 import { MemberHome } from "./member-home"
 import { BoardNotShared } from "./board-not-shared"
+import { NotesOff } from "@/routes/notes/notes-off"
 
 const BoardPage = lazyRoute(() => import("@/routes/todos/board/board-page"), "member-board")
 const SubBoardPage = lazyRoute(() => import("./member-sub-board"), "member-sub-board")
@@ -43,9 +44,11 @@ function MemberCalendarRoute({ settings = false }: { settings?: boolean }) {
 
 /** Notes, only where they are on, likewise. */
 function MemberNotesRoute() {
-  const { data: features, isPending } = useFeatures()
+  const { data: features, isPending, failed } = useFeatures()
   if (isPending) return <RouteLoading />
-  if (features?.notesEnabled !== true) return <Navigate to="/" replace />
+  if (failed) return <Navigate to="/" replace />
+  // Said and not left: their tabs are kept as they are until Notes is on again.
+  if (features?.notesEnabled !== true) return <NotesOff />
   return <NotesWorkspace />
 }
 

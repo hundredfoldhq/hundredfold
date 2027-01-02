@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
+import { announceFeaturesChanged } from "@/hooks/use-features"
 import { FileText, Shapes } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
@@ -148,6 +149,8 @@ function goneBecause(view: SessionView, opened: Opened): string | undefined {
 function Held({ id, tabId, session, opened }: NotePageProps & { session: NoteSession; opened: Opened }) {
   const view = useSyncExternalStore(session.subscribe, () => session.snapshot)
   useEffect(() => markInput(session.actions), [session])
+  // A connection is refused with Notes switched off as well, which a member's app learns only by asking.
+  useEffect(() => { if (view.link.end === "denied") announceFeaturesChanged() }, [view.link.end])
   const gone = without(id, session, view, opened)
   return gone ?? <Note id={id} tabId={tabId} session={session} view={view} data={opened.data} />
 }

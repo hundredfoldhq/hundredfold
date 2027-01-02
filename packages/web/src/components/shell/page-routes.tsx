@@ -7,6 +7,7 @@ import { useInTab } from '@/components/shell/in-tab'
 import { TodosBoardRedirect, TodosIndexRedirect } from '@/routes/todos/board/todos-index-redirect'
 import { LegacyChatRedirect } from '@/routes/chat/legacy-chat-redirect'
 import type { AppRouteId } from '@/lib/app-routes'
+import { NotesOff } from '@/routes/notes/notes-off'
 
 /**
  * The page bodies behind the app's addresses. One list serves twice: the router renders a page at its own
@@ -43,11 +44,7 @@ function NotesFeatureRoute() {
   if (features?.notesEnabled === true) return <NotesPage />
   // A tab cannot redirect: the workspace puts the address of the tab in front back, and the tab is left blank.
   if (!inTab) return <Navigate to="/" replace />
-  return (
-    <div role="status" className="flex flex-1 items-center justify-center p-8 text-center text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
-      Notes are turned off.
-    </div>
-  )
+  return <NotesOff />
 }
 
 /** The Memory page, only where memory is on: otherwise its address says that it is off. */

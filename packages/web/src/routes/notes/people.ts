@@ -4,6 +4,7 @@
 import { useContext } from "react"
 import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
+import { announceFeaturesChanged } from "@/hooks/use-features"
 import { useKeptAnswer } from "@/lib/kept-answer"
 import type { HumanNote } from "./types"
 
@@ -18,8 +19,12 @@ async function notesFrom<Note extends HumanNote>(asking: () => Promise<{ notes: 
     const { notes } = await asking()
     return Array.isArray(notes) ? notes : []
   } catch (error) {
-    // 404: a gateway without the route. 403: a session the route is not for.
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return []
+    // 404: a gateway without the route, or with Notes switched off. 403: a session the route is not for.
+    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+      // A member's app is told of no switch, so it asks what is on again, and says that Notes is off where it is.
+      if (error.status === 404) announceFeaturesChanged()
+      return []
+    }
     throw error
   }
 }
