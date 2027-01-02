@@ -4,7 +4,7 @@ import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from
 import { kept, order, places, putApp, serveApps, setProp, takeOut } from './app-notes'
 import { ID, open, standIn, type Sample } from './notes-page'
 
-async function noteWithApp(browser: Browser, { props = {}, drawn = true, ...sample }: Partial<Sample> & { props?: Record<string, unknown>; drawn?: boolean } = {}) {
+async function noteWithApp(browser: Browser, { props = {}, drawn = true, source, ...sample }: Partial<Sample> & { props?: Record<string, unknown>; drawn?: boolean; source?: string } = {}) {
   const { context, page } = await open(browser)
   // What the editor puts on the clipboard, which no engine lets a test read in the same way.
   await page.addInitScript(() => {
@@ -15,7 +15,7 @@ async function noteWithApp(browser: Browser, { props = {}, drawn = true, ...samp
     }
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText: async (text: string) => void (copied['text/plain'] = text) } })
   })
-  await serveApps(page)
+  await serveApps(page, undefined, source)
   const gateway = await standIn(page, sample)
   const id = putApp(gateway, props)
   await page.goto(`/notes/people/${ID}`, { waitUntil: 'networkidle' })
@@ -29,6 +29,24 @@ async function noteWithApp(browser: Browser, { props = {}, drawn = true, ...samp
   const doc = () => JSON.stringify(gateway.live.doc.getMap('blocks').toJSON())
   return { context, page, gateway, id, note, block, frames, app, field, doc }
 }
+
+/** An app that uses Tab and Escape itself, and lets nobody else have them. */
+const KEEPS_KEYS = `import { React } from '@hundredfold/app'
+export const Page = () => {
+  const field = React.useRef(null)
+  React.useEffect(() => {
+    const keep = (event) => {
+      if (event.key !== 'Tab' && event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (event.type === 'keydown') field.current.value += event.key === 'Tab' ? '>' : '!'
+    }
+    for (const type of ['keydown', 'keyup']) window.addEventListener(type, keep, true)
+    window.addEventListener('focus', () => field.current.focus())
+  }, [])
+  return React.createElement('input', { ref: field, 'aria-label': 'Field' })
+}
+export default Page`
 
 const box = async (at: ReturnType<Page['locator']>) => (await at.boundingBox())!
 
@@ -103,6 +121,44 @@ test('Escape comes out with the block selected, Enter goes back to where the foc
   await page.keyboard.press('Control+z')
   await expect(field).toBeVisible()
   expect(kept(gateway, id)).toMatchObject({ 'prop:app': 'seed-box' })
+  await context.close()
+})
+
+test('with the keyboard alone somebody goes into an app that keeps Tab and Escape, uses it, comes out and types in the note', async ({ browser }) => {
+  const { context, page, note, block, field, doc } = await noteWithApp(browser, { source: KEEPS_KEYS })
+  const title = note.getByRole('textbox', { name: 'Title' })
+  for (let presses = 0; presses < 60 && !(await title.evaluate((element) => element === document.activeElement)); presses += 1) await page.keyboard.press('Tab')
+  await expect(title).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('First. ')
+  await expect.poll(doc).toContain('First. ')
+  const room = block.locator('.note-app-room')
+  const selected = block.locator('.selected-style')
+  for (let presses = 0; presses < 4 && !(await selected.isVisible()); presses += 1) {
+    await page.keyboard.press('ArrowDown')
+    await page.waitForTimeout(250)
+  }
+  await expect(selected).toBeVisible()
+  expect(await selected.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('0px 0px 0px 1px')
+  await page.keyboard.press('Enter')
+  await expect(room).toHaveAttribute('data-in-use', '')
+  await expect(selected).toHaveCount(0)
+  await page.waitForTimeout(150)
+  const before = doc()
+  await page.keyboard.type('a')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('b')
+  await expect(field).toHaveValue('a>b')
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveValue('a>b!')
+  await expect(room).toHaveAttribute('data-in-use', '')
+  await page.keyboard.press('Escape')
+  await expect(room).not.toHaveAttribute('data-in-use', '')
+  await expect(selected).toBeVisible()
+  expect(doc()).toBe(before)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.type('Then. ')
+  await expect.poll(doc).toContain('Then. ')
   await context.close()
 })
 
@@ -444,6 +500,7 @@ test('somebody who can only read the note uses the app, by the keyboard as well,
   await page.keyboard.type('mi')
   await page.keyboard.press('Escape')
   await expect(block.locator('.note-app-room')).not.toHaveAttribute('data-in-use', '')
+  await expect(block.locator('.selected-style')).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(block.locator('.note-app-room')).toHaveAttribute('data-in-use', '')
   await page.waitForTimeout(100)
