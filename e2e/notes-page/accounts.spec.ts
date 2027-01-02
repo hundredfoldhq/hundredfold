@@ -1,0 +1,102 @@
+// What an account change does to a note somebody else has open, on a real gateway that asks who is there: its owner is
+// made a member and then removed while the other person types in it. The operator's account is confirmed, so that the
+// other owner's note is nobody else's until it is shared. Every word is made up.
+import { expect, test, type Page } from '@playwright/test'
+import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
+import { confirmOperator, invited, owner, ready, restart, saving, tabOf, unconfirmOperator } from './two-people'
+
+const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
+const THEME = process.env.HUNDREDFOLD_VERIFY_THEME ?? 'dark'
+const line = (page: Page) => tabOf(page).locator('[data-note-readers]')
+const shot = async (page: Page, name: string) => {
+  if (!SHOTS) return
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${SHOTS}/account-${name}-${THEME}.png` })
+}
+
+test.beforeAll(() => restart(true))
+let confirmed: Page | undefined
+test.afterAll(async () => {
+  if (confirmed) await unconfirmOperator(confirmed)
+  restart(false)
+})
+
+const accountOf = async (page: Page): Promise<string> =>
+  ((await (await page.request.get('/api/auth/state')).json()) as { principal: { user: { id: string } } }).principal.user.id
+
+const words = (page: Page) => tabOf(page).locator('affine-paragraph').first()
+
+/** Types at the end of the first line, and answers once it is saved. */
+async function types(page: Page, more: string): Promise<void> {
+  await words(page).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(more, { delay: 20 })
+  await expect(saving(page)).toHaveText('Saved')
+}
+
+test('an owner is made a member and then removed while somebody else types in their note', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const errors: string[] = []
+  const paired = await owner(browser)
+  const first = await invited(browser, paired, 'Ivy Marsh')
+  await confirmOperator(first)
+  confirmed = first
+  // An account of this run's own, which is gone by the end of it.
+  const leaver = await invited(browser, paired, 'Rowan Hale', 'owner', `rowan-${Date.now()}`)
+  first.on('pageerror', (error) => errors.push(error.message))
+
+  await leaver.goto('/notes', { waitUntil: 'networkidle' })
+  await intoNotes(leaver)
+  await newOwnNote(leaver)
+  await ready(leaver)
+  await tabOf(leaver).getByRole('textbox', { name: 'Title' }).click()
+  await leaver.keyboard.type('Harvest supper')
+  await leaver.keyboard.press('Enter')
+  await leaver.keyboard.type('Bring a dish.')
+  await expect(saving(leaver)).toHaveText('Saved')
+  const address = new URL(leaver.url()).pathname
+  const id = address.split('/').at(-1)!
+  const person = await accountOf(leaver)
+  const given = await leaver.request.put(`/api/human-notes/${id}/people/${await accountOf(first)}`, { data: { role: 'edit' } })
+  expect(given.status(), await given.text()).toBe(200)
+  const opened = await leaver.request.put(`/api/human-notes/${id}/access`, { data: { openToCompany: true } })
+  expect(opened.status(), await opened.text()).toBe(200)
+
+  await first.goto(address, { waitUntil: 'networkidle' })
+  await ready(first)
+  await expect(line(first)).toContainText('company’s agents')
+  await types(first, ' Plates too.')
+  await shot(first, 'shared')
+
+  // Made a member: the company's agents lose the note, and the line under the title says so without a reload.
+  await words(first).click()
+  await first.keyboard.press('End')
+  await first.keyboard.type(' And')
+  const demoted = await first.request.patch(`/api/people/${person}`, { data: { instanceRole: 'member' } })
+  expect(demoted.status(), await demoted.text()).toBe(200)
+  await first.keyboard.type(' cups.', { delay: 20 })
+  await expect(line(first)).not.toContainText('company’s agents')
+  await expect(saving(first)).toHaveText('Saved')
+
+  // Removed: the note stays with whoever it was shared with, and they type on.
+  await first.keyboard.type(' Come', { delay: 20 })
+  const removed = await first.request.delete(`/api/people/${person}`)
+  expect(removed.status(), await removed.text()).toBe(200)
+  await first.keyboard.type(' at six.', { delay: 20 })
+  await expect(line(first)).toContainText('A note shared with you')
+  await expect(saving(first)).toHaveText('Saved')
+  const whole = 'Bring a dish. Plates too. And cups. Come at six.'
+  await expect(words(first)).toContainText(whole)
+  await shot(first, 'owner-removed')
+
+  // Listed as somebody else's still, and it is all there when it is opened again.
+  await first.reload({ waitUntil: 'networkidle' })
+  await ready(first)
+  await expect(words(first)).toContainText(whole)
+  await first.goto('/notes', { waitUntil: 'networkidle' })
+  await intoNotes(first)
+  await expect(first.locator(`section[aria-label="Shared with me"] [data-note-row="people/${id}"]`).first()).toBeVisible()
+  await expect(first.locator(`section[aria-label="My notes"] [data-note-row="people/${id}"]`)).toHaveCount(0)
+  await shot(first, 'listed')
+  expect(errors).toEqual([])
+})
