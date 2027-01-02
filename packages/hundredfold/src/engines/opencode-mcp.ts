@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { McpServerStdioConfig, McpServerUrlConfig, ResolvedMcpConfig } from "../shared/types.js";
 import { MCP_TOOLSET_ARG } from "../mcp/identity.js";
-import { toolsFor } from "../mcp/toolsets.js";
+import { HELD_TOOLS_ENV, toolsFor, toolsHeldTo } from "../mcp/toolsets.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { findBuiltinMcp } from "../mcp/builtin-name.js";
 import { NAMES } from "../shared/codename.js";
@@ -65,8 +65,8 @@ export const OPENCODE_WALK_AGENT = "hundredfold-walk";
 /** The opencode tool names a purpose-built toolset exposes: the built-in server's
  *  registered name joined to each tool the toolset serves. Read from the toolset, never
  *  hand-typed, so a new tool joins the allowlist on its own. */
-export function toolsetOpencodeTools(toolset: string, serverName: string = NAMES.codename): string[] {
-  return toolsFor(toolset, () => []).map((tool) => `${serverName}_${tool.name}`);
+export function toolsetOpencodeTools(toolset: string, serverName: string = NAMES.codename, held?: string): string[] {
+  return toolsHeldTo(toolsFor(toolset, () => []), held).map((tool) => `${serverName}_${tool.name}`);
 }
 
 /** The board walk's own tool names, as opencode has them. */
@@ -76,9 +76,9 @@ export function boardWalkOpencodeTools(serverName: string = NAMES.codename): str
 
 /** The confined agent's permission map: deny by default, then allow each of the
  *  toolset's own tool names exactly. */
-export function toolsetAgentPermission(toolset: string, serverName: string = NAMES.codename): Record<string, string> {
+export function toolsetAgentPermission(toolset: string, serverName: string = NAMES.codename, held?: string): Record<string, string> {
   const permission: Record<string, string> = { "*": "deny" };
-  for (const name of toolsetOpencodeTools(toolset, serverName)) permission[name] = "allow";
+  for (const name of toolsetOpencodeTools(toolset, serverName, held)) permission[name] = "allow";
   return permission;
 }
 
@@ -186,12 +186,12 @@ export function projectMcpForOpencode(resolvedMcp: ResolvedMcpConfig | undefined
 
 /** The built-in server's name and toolset when the resolved set is a purpose-built one: that
  *  server, built with `--hundredfold-toolset`, is the session's entire MCP surface. */
-function purposeBuiltToolset(resolvedMcp: ResolvedMcpConfig | undefined): { server: string; toolset: string } | undefined {
+function purposeBuiltToolset(resolvedMcp: ResolvedMcpConfig | undefined): { server: string; toolset: string; held?: string } | undefined {
   const builtin = findBuiltinMcp(resolvedMcp?.mcpServers);
-  const args = (builtin?.spec as { args?: unknown } | undefined)?.args;
+  const { args, env } = (builtin?.spec ?? {}) as { args?: unknown; env?: Record<string, string> };
   if (!builtin || !Array.isArray(args)) return undefined;
   const flag = args.indexOf(MCP_TOOLSET_ARG);
-  return flag < 0 ? undefined : { server: builtin.name, toolset: String(args[flag + 1]) };
+  return flag < 0 ? undefined : { server: builtin.name, toolset: String(args[flag + 1]), held: env?.[HELD_TOOLS_ENV] };
 }
 
 /** The config file's contents for a session, or undefined when it carries no
@@ -205,7 +205,7 @@ export function buildOpencodeSessionConfig(resolvedMcp: ResolvedMcpConfig | unde
     $schema: OPENCODE_CONFIG_SCHEMA,
     mcp,
     ...(confined
-      ? { agent: { [OPENCODE_WALK_AGENT]: { mode: "primary" as const, permission: toolsetAgentPermission(confined.toolset, confined.server) } } }
+      ? { agent: { [OPENCODE_WALK_AGENT]: { mode: "primary" as const, permission: toolsetAgentPermission(confined.toolset, confined.server, confined.held) } } }
       : {}),
   };
 }

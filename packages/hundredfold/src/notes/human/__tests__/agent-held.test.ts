@@ -170,3 +170,21 @@ describe("a board member's own agent and notes", () => {
     expect(marked).not.toContain(notes.eves)
   })
 })
+
+describe("a chat made before Notes", () => {
+  it("is refused at the gateway for a note tool its row does not name, should a call of one arrive", async () => {
+    const { heldToolNames } = await import("../../../sessions/held/tools.js")
+    const old = (await import("../../../sessions/registry.js")).createSession({
+      engine: "claude", source: "web", sourceRef: "older", sessionKey: "older", employee: "mos-aide",
+      held: { person: w.moSlot, toolset: "held-chat", tools: heldToolNames("held-chat").filter((name) => !name.endsWith("_note") && name !== "list_notes") },
+      people: [w.moSlot], noteBehind: [w.moSlot],
+    } as never).id
+    const path = pathOf(notes.own)
+    for (const [name, args] of [["list_notes", { query: "people:" }], ["read_note", { path }], ["create_note", { title: "x", folder: "people:" }],
+      ["update_note", { path, expectedRevision: "0".repeat(64), append: "no" }]] as const) {
+      const answered = await call(name, args, old)
+      expect(answered.refused, name).toContain("404")
+      expect(JSON.stringify(answered), name).not.toContain("Mine")
+    }
+  })
+})

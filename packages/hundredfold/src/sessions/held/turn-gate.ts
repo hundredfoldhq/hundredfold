@@ -11,6 +11,7 @@ import type { Employee, HundredfoldConfig, Session } from "../../shared/types.js
 import { getHold, HOLD_CHECK_PERSON } from "./held-sessions.js";
 import { isHeldEngine } from "./flags.js";
 import { holdStillApplies } from "./standing.js";
+import { heldToolNames } from "./tools.js";
 import type { HeldTurn } from "./turn.js";
 import { gateVerdict, NOT_AVAILABLE, readGate, waitLeftMs, type GateVerdict } from "./version-gate.js";
 
@@ -134,9 +135,12 @@ export function heldTurnGate(
   const version = facts.version;
   const verdict = versionVerdict(hold, session.engine, version);
   if (!verdict.ok) return refuse(verdict.message, verdict.waits);
+  // As its server serves them (mcp/toolsets.ts): a tool on the row that the gateway no longer has is not there.
+  const served = new Set(heldToolNames(hold.toolset));
+  const tools = hold.tools.filter((name) => served.has(name));
   return {
     held: true,
     ok: true,
-    turn: { sessionId: session.id, engine: session.engine as HeldTurn["engine"], toolset: hold.toolset, tools: hold.tools, serverName: builtinMcpServerName(config), version },
+    turn: { sessionId: session.id, engine: session.engine as HeldTurn["engine"], toolset: hold.toolset, tools, serverName: builtinMcpServerName(config), version },
   };
 }

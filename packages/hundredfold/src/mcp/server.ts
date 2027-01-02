@@ -23,7 +23,7 @@ import { buildMemoryTools } from "./memory-tools.js";
 import { MEMORY_TOOL_ENV, memoryConfigured } from "../shared/memory-config.js";
 import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
-import { toolsFor } from "./toolsets.js";
+import { HELD_TOOLS_ENV, toolsFor, toolsHeldTo } from "./toolsets.js";
 import { announceToolsServed, ANNOUNCE_TOOLS_ENV } from "./held-handover.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
@@ -335,7 +335,8 @@ export function runHundredfoldMcpServer(opts?: {
     sessionCapability: opts?.sessionCapability ?? process.env[HUNDREDFOLD_SESSION_CAPABILITY_ENV] ?? undefined,
   };
   const belt = () => departmentBelt(buildTools, { notesEnabled: notesEnabledFromConfig(), calendarEnabled: calendarEnabledFromConfig(), memoryEnabled: memoryEnabledFromConfig(), knowledge: knowledgeWordingFromConfig() });
-  const tools = toolsFor(opts?.toolset, belt, serverLog);
+  const offered = toolsFor(opts?.toolset, belt, serverLog);
+  const tools = opts?.toolset ? toolsHeldTo(offered, process.env[HELD_TOOLS_ENV]) : offered;
   const input = opts?.input ?? process.stdin;
   const output = opts?.output ?? process.stdout;
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
