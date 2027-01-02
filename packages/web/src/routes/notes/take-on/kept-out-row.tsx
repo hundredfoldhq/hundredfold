@@ -69,7 +69,7 @@ export function KeptOutMenu({ className }: { className?: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-lg" aria-label="More" className={cn("shrink-0 text-[var(--text-tertiary)]", className)}>
+        <Button variant="ghost" size="icon-lg" aria-label="Notes menu" className={cn("shrink-0 text-[var(--text-tertiary)]", className)}>
           <MoreHorizontal size={18} aria-hidden />
         </Button>
       </DropdownMenuTrigger>
