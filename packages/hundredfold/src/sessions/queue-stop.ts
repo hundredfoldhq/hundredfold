@@ -1,11 +1,25 @@
-// What a stop does to the messages parked behind a session's turn. Split out of
-// `queue-item-registry.ts`, which owns the rows and is at its size limit.
+// What a stop, or a reset, does to the messages parked behind a session's turn. Split
+// out of `queue-item-registry.ts`, which owns the rows and is at its size limit.
 import { initDb } from "../shared/db.js";
 import {
-  cancelQueueItem, listPendingQueueItemIdsForSession, markRunningQueueItemsCompletedForSession, withdrawPendingQueueItem, type QueueItem,
+  cancelQueueItem, getQueueItem, listPendingQueueItemIdsForSession, markRunningQueueItemsCompletedForSession, withdrawPendingQueueItem, type QueueItem,
 } from "./queue-item-registry.js";
 import { getSessionDeliveryByQueueItemId } from "./registry.js";
 import { removeUnrunNoticeBubbles } from "./lateral-notice-staleness.js";
+
+/**
+ * Close a reset session's rows, so that no later restart runs them: those waiting, and the running one, which a
+ * gateway killed before the ended run returns would put back to waiting. The messages stay in the transcript.
+ * Returns the waiting rows it cancelled.
+ */
+export function closeQueueRows(sessionId: string): QueueItem[] {
+  return initDb().transaction(() => {
+    const cancelled = listPendingQueueItemIdsForSession(sessionId)
+      .flatMap((itemId) => (cancelQueueItem(itemId) ? [getQueueItem(itemId)!] : []));
+    markRunningQueueItemsCompletedForSession(sessionId);
+    return cancelled;
+  }).immediate();
+}
 
 /**
  * Withdraw every message still parked for `sessionId`, bubbles and all, so that

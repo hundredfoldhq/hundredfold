@@ -7,6 +7,7 @@ import { isInterruptibleEngine, mayHaveSessionServer, mayHaveTypedTurn } from ".
 import { isBackgroundTasksSource, type BackgroundTaskWait } from "../shared/session-waits.js";
 import { updateSession } from "../sessions/registry.js";
 import { notifySessionSettled } from "../sessions/settled-listeners.js";
+import { closeQueueRows } from "../sessions/queue-stop.js";
 import type { ApiContext } from "./api.js";
 
 /** Every engine that may hold a process for the session: its own, and any it ran on before. */
@@ -55,12 +56,19 @@ export function killSessionEngines(context: ApiContext, session: Session, reason
   appSessionFailed(session, reason);
 }
 
-/** Stop a session's turn the way `POST /api/sessions/:id/stop` does: kill its
- *  engines, clear its queue, and leave the record interrupted (recoverable).
- *  Shared with the board walk, which stops its own turn when it times out. */
-export function interruptSessionTurn(context: ApiContext, session: Session, reason: string, lastError: string): void {
+/** Kill a session's turn and drop what waits behind it. The queue rows are closed too: clearing the live lane
+ *  alone would leave them for a later restart, or the next message, to run. The messages stay in the transcript. */
+export function discardSessionTurns(context: ApiContext, session: Session, reason: string): void {
   killSessionEngines(context, session, reason);
   context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
+  closeQueueRows(session.id);
+}
+
+/** Stop a session's turn the way `POST /api/sessions/:id/stop` does: discard
+ *  its turns and leave the record interrupted (recoverable).
+ *  Shared with the board walk and the calendar, which stop their own turns. */
+export function interruptSessionTurn(context: ApiContext, session: Session, reason: string, lastError: string): void {
+  discardSessionTurns(context, session, reason);
   const stopped = updateSession(session.id, { status: "interrupted", attemptOutcome: "interrupted", lastActivity: new Date().toISOString(), lastError });
   context.emit("session:stopped", { sessionId: session.id });
   // A stop writes no settle receipt, so whatever waited for this session to be at rest is told here.
