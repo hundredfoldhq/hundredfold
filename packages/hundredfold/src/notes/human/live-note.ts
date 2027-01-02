@@ -345,7 +345,8 @@ export class Note {
 
   private blame(kind: Sent | "load", person: string | undefined, attempt: number): void {
     this.reloadBy = person
-    const verdict = this.shared.guard.died(person, this.id, kind === "load", false, CHANGES.has(kind))
+    // Asking for a version back is an ordinary thing to do: what comes of it counts against nobody, and closes nothing.
+    const verdict = kind === "restore" ? "counted" : this.shared.guard.died(person, this.id, kind === "load", false, CHANGES.has(kind))
     this.spent(person, { ms: GUARD.restartMs, heap: 0 })
     if (kind === "repair") this.repairsFailed++
     if (person !== undefined && this.shared.guard.isBarred(person)) this.bar(person)

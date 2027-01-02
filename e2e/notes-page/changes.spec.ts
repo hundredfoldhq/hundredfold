@@ -219,6 +219,15 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await shot(page, 'changes-refused')
   await page.unroute('**/api/human-notes/*/changes/*/undo')
 
+  // A version that is not to be put back is said to be so, in the gateway's words, and can still be asked for.
+  await page.route('**/api/human-notes/*/versions/*/restore', (request) =>
+    request.fulfill({ status: 422, json: { code: 'version_too_large', error: 'This version is too large to put back.' } }))
+  await notice(page).getByRole('button', { name: 'Restore the version from before it…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click()
+  await expect(page.getByText('This version is too large to put back.').first()).toBeVisible()
+  await shot(page, 'changes-restore-too-large')
+  await page.unroute('**/api/human-notes/*/versions/*/restore')
+
   // The confirmation says what goes and from when, with Cancel under the keyboard. The restore can be taken back.
   const before = await words(page).locator('v-line').allTextContents()
   await notice(page).getByRole('button', { name: 'Restore the version from before it…' }).click()

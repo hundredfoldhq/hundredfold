@@ -7,6 +7,7 @@ import { useAgentEmoji } from "@/components/ui/agent-emoji"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { X } from "@/components/ui/icon"
+import { ApiError } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { HUMAN_NOTES_KEY } from "../people"
@@ -76,8 +77,10 @@ function useUndo(id: string, state: AgentChangesState) {
     try {
       const { changeId } = await restoreVersion(id, version)
       keep(agent, { taken: [], total: 0, notes: [], restored: { changeId, at } })
-    } catch {
-      raiseNotice({ key: "note-restore", level: "error", title: "The version was not restored. Try again." })
+    } catch (error) {
+      // A refusal with a code says itself what became of the version. Anything else may pass.
+      const said = error instanceof ApiError && error.code ? error.message : "The version was not restored. Try again."
+      raiseNotice({ key: "note-restore", level: "error", title: said })
     }
   })
   const unrestore = (agent: string) => alone(async () => {

@@ -200,8 +200,8 @@ In each of these nobody's words are lost and only the warning is missing:
   cut, and their typist is not told.
 
 **Large changes.** A change too large to record is kept, and history says it cannot be undone by itself. Taking back a
-change that is too large is refused, with nothing written. Words that arrive late for a block that such a change removed
-are reported to their typist.
+change that is too large is refused, with nothing written. A version too large to put back is refused, with nothing
+changed. Words that arrive late for a block that such a change removed are reported to their typist.
 
 **`human_note_versions`** (`id`, `note_id`, `at`, `state`, `parts`, `files`): compressed. One is kept before a restore, when access
 is given (after the tidying, below), before the first change once the newest is 10 minutes old and the note has changed

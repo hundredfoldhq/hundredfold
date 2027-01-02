@@ -69,6 +69,12 @@ const WHY_NOT: Record<NotUndone["refused"], string> = {
   unrecorded: "This change cannot be taken back, because part of the note's history since then was not recorded.",
 }
 
+/** Each with a code of its own. "large" is what a restore is refused with where the helper ended at it. */
+const NOT_PUT_BACK: Partial<Record<Refusal, { code: string; error: string }>> = {
+  large: { code: "version_not_restored", error: "This version could not be put back. Nothing was changed." },
+  oversize: { code: "version_too_large", error: "This version is too large to put back." },
+}
+
 function answerTaken({ res }: NoteAsk, done: Undid | { refused: Refusal } | NotUndone | undefined): void {
   if (!done) return notFound(res)
   // A version is the way back instead, where there is one for this reader.
@@ -91,7 +97,10 @@ export async function restoreVersion(ask: NoteAsk, versionId: string): Promise<v
   if (mayNotWrite(ask)) return
   const from = since(ask)
   if (from === undefined) return notFound(ask.res)
-  answerTaken(ask, await holding(ask, (note) => note.restore(versionId, { person: writer(ask) }, still(ask, from, mayWrite(ask)), from)))
+  const done = await holding(ask, (note) => note.restore(versionId, { person: writer(ask) }, still(ask, from, mayWrite(ask)), from))
+  const why = done && "refused" in done ? NOT_PUT_BACK[done.refused] : undefined
+  if (why) return json(ask.res, why, 422)
+  answerTaken(ask, done)
 }
 
 /** Only whoever typed them: to anybody else they are an id that names nothing. */

@@ -23,6 +23,7 @@ let access: typeof import("../access.js")
 let events: typeof import("../events.js")
 let purging: typeof import("../purge.js")
 let feed: typeof import("../../../calendar/privacy/feed.js")
+let restoring: typeof import("../restore.js")
 
 /** What the helper is made to do, for the one test that needs it to fail. */
 const faults: Faults = {}
@@ -36,6 +37,7 @@ beforeAll(async () => {
   events = await import("../events.js")
   purging = await import("../purge.js")
   feed = await import("../../../calendar/privacy/feed.js")
+  restoring = await import("../restore.js")
   w.h.context.humanNotes = helper.testNotes(w.h.db, {
     dies: (message) => faults.dies?.(message),
     changed: (id) => events.tellNoteChanged(w.h.context.emit, id, "updated"),
@@ -194,6 +196,28 @@ describe("making and reading a note", () => {
     const before = w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get()
     expect((await ask(w.op.cookie, "POST", "/api/human-notes", body)).status).toBe(400)
     expect(w.h.db.prepare("SELECT count(*) FROM human_notes").pluck().get()).toBe(before)
+  })
+})
+
+describe("putting a version back", () => {
+  it("says why one was not put back", async () => {
+    const id = await make(w.op.cookie)
+    await write(id, (doc) => void paragraph(doc).insert(0, "words"))
+    const versions = await ask(w.op.cookie, "GET", `/api/human-notes/${id}/versions`)
+    const restore = () => ask(w.op.cookie, "POST", `/api/human-notes/${id}/versions/${versions.body.versions[0].id}/restore`)
+    const most = restoring.MOST_RESTORED.marks
+    restoring.MOST_RESTORED.marks = -1
+    try {
+      expect(await restore()).toMatchObject({ status: 422, body: { code: "version_too_large", error: "This version is too large to put back." } })
+    } finally {
+      restoring.MOST_RESTORED.marks = most
+    }
+    faults.dies = (message) => (message.kind === "restore" ? { how: "cpu" } : undefined)
+    try {
+      expect(await restore()).toMatchObject({ status: 422, body: { code: "version_not_restored", error: "This version could not be put back. Nothing was changed." } })
+    } finally {
+      delete faults.dies
+    }
   })
 })
 
