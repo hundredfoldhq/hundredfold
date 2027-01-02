@@ -8,9 +8,11 @@ import { IssuedLink } from "@/components/people/issued-link"
 import { accountsErrorText, formatWhen } from "@/components/people/errors"
 import {
   accountsApi,
+  AccountsError,
   BOARD_ROLE_LABEL,
   validatePassword,
   type PersonWire,
+  type RemovalNotesWire,
   type UserSessionWire,
 } from "@/lib/accounts-api"
 import { useAuthOptional } from "@/routes/auth-provider"
@@ -126,7 +128,6 @@ function usePersonWrites(person: PersonWire, onError: (message: string) => void,
       onSuccess: async () => { onRenamed(); await refresh() },
       onError: fail,
     }),
-    remove: useMutation({ mutationFn: () => accountsApi.deletePerson(person.id), onSuccess: refresh, onError: fail }),
   }
 }
 
@@ -159,9 +160,7 @@ function PersonRow({ person }: { person: PersonWire }) {
       {panel === "rename" && (
         <RenameForm current={person.displayName} pending={writes.rename.isPending} onSave={(name) => run(() => writes.rename.mutate(name))} onCancel={() => setPanel("none")} />
       )}
-      {panel === "remove" && (
-        <RemoveConfirm name={person.displayName} pending={writes.remove.isPending} onConfirm={() => run(() => writes.remove.mutate())} onCancel={() => setPanel("none")} />
-      )}
+      {panel === "remove" && <RemoveConfirm person={person} onStart={() => setError(null)} onError={setError} onCancel={() => setPanel("none")} />}
       <OpenPanel panel={panel} person={person} onError={(e) => setError(accountsErrorText(e))} />
     </li>
   )
@@ -233,12 +232,52 @@ function RenameForm({ current, pending, onSave, onCancel }: { current: string; p
   )
 }
 
-function RemoveConfirm({ name, pending, onConfirm, onCancel }: { name: string; pending: boolean; onConfirm: () => void; onCancel: () => void }) {
+/** What is said of their notes, or nothing where removing them deletes none and leaves none behind. */
+function removalLine({ deleted, stays }: RemovalNotesWire): string {
+  const gone = deleted > 0 ? `Removing them also deletes ${deleted} ${deleted === 1 ? "note" : "notes"} for good.` : ""
+  const kept = stays === 1 ? "1 note they shared stays with the people who have it."
+    : stays > 1 ? `${stays} notes they shared stay with the people who have them.` : ""
+  return [gone, kept].filter(Boolean).join(" ")
+}
+
+/** The gateway's own reason where it gives one, as for an account that may not be removed at all. */
+const uncounted = (error: unknown): string => error instanceof AccountsError && error.code
+  ? accountsErrorText(error) : "Their notes could not be counted. Close this and try again."
+
+const notesChanged = (error: unknown): boolean => error instanceof AccountsError && error.code === "notes_changed"
+
+/**
+ * Asks before an account is removed, having said how many notes go with it. Nothing is confirmed before that is known, and
+ * a removal that would delete more than was said is not made: the new numbers are shown, to be confirmed again.
+ */
+function RemoveConfirm({ person, onStart, onError, onCancel }: {
+  person: PersonWire
+  onStart: () => void
+  onError: (message: string) => void
+  onCancel: () => void
+}) {
+  const refresh = useRefreshPeople()
+  const counted = useQuery({
+    queryKey: ["people", person.id, "removal"], queryFn: () => accountsApi.personRemoval(person.id),
+    // Asked each time this opens, and not again under the reader's eyes.
+    gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  })
+  const remove = useMutation({
+    mutationFn: (deleting: number) => accountsApi.deletePerson(person.id, deleting),
+    onSuccess: refresh,
+    onError: (error) => (notesChanged(error) ? void counted.refetch() : onError(accountsErrorText(error))),
+  })
+  const notes = counted.isError ? undefined : counted.data?.notes
+  const line = notes ? removalLine(notes) : ""
   return (
     <div role="alert" className="mt-3 flex flex-col gap-2 rounded-[var(--radius-md)] bg-danger-soft p-3">
-      <p className={NOTE}>Remove {name}? They are signed out everywhere and lose access to every board. Their Todos and comments stay, shown as a former member, and any Todo naming them as the person responsible loses its person.</p>
+      <p className={NOTE}>Remove {person.displayName}? They are signed out everywhere and lose access to every board. Their Todos and comments stay, shown as a former member, and any Todo naming them as the person responsible loses its person.</p>
+      {notesChanged(remove.error) && <p className={NOTE}>This has changed since you opened it.</p>}
+      {line && <p className={NOTE}>{line}</p>}
+      {counted.isError && <p className={NOTE}>{uncounted(counted.error)}</p>}
       <div className="flex gap-2">
-        <Button size="sm" variant="destructive" disabled={pending} onClick={onConfirm}>Remove person</Button>
+        <Button size="sm" variant="destructive" disabled={!notes || counted.isFetching || remove.isPending}
+          onClick={() => { onStart(); remove.mutate(notes!.deleted) }}>Remove person</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>

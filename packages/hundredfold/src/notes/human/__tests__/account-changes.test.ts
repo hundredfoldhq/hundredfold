@@ -226,6 +226,7 @@ describe("an account is removed", () => {
     const page = await w.open(w.mo, shared)
     await types(page, " before")
     const mos = await told(w.mo)
+    expect((await ok(op(), "GET", `${person(sam.id)}/removal`))).toEqual({ notes: { deleted: 3, stays: 1 } })
     await removes(sam)
 
     for (const id of [alone, binned, orphan]) {
@@ -262,6 +263,31 @@ describe("an account is removed", () => {
     expect(await page.closed).toBeGreaterThan(0)
     w.mo = await w.join("mo-again@example.test", "member")
   }, 120_000)
+
+  it("tells whoever removes it how many notes go and stay, and removes nothing where more would go than that", async () => {
+    const uma = await w.join("uma@example.test", "member")
+    const alone = await noteWith(uma, "lovage")
+    const shared = await noteWith(uma, "sorrel")
+    await give(uma, shared, w.mo, "edit")
+    const remove = (told: string) => w.request(op(), "DELETE", `${person(uma.id)}?deletingNotes=${told}`)
+    expect(await ok(op(), "GET", `${person(uma.id)}/removal`)).toEqual({ notes: { deleted: 1, stays: 1 } })
+    expect(await status(w.mo, `${person(uma.id)}/removal`)).toBeGreaterThanOrEqual(403)
+    const second = await noteWith(uma, "chervil")
+
+    expect(await remove("1")).toMatchObject({ status: 409, body: { code: "notes_changed" } })
+    expect((await remove("many")).status).toBe(400)
+    // Nothing of it was begun: they are still signed in, and every note is there.
+    for (const id of [alone, shared, second]) {
+      expect(await status(uma, at(id))).toBe(200)
+      expect(rowOf(id)).toMatchObject({ owner: uma.slot, purgedAt: null })
+    }
+
+    // Fewer than was said is no reason to ask again.
+    expect((await remove("5")).status).toBe(200)
+    expect(rowOf(alone).purgedAt).not.toBeNull()
+    expect(rowOf(shared)).toMatchObject({ owner: null, purgedAt: null })
+    expect((await w.request(op(), "GET", `${person(uma.id)}/removal`)).status).toBe(404)
+  }, 60_000)
 
   it("that fails leaves every note as it was", async () => {
     const ada = await w.join("ada@example.test", "member")

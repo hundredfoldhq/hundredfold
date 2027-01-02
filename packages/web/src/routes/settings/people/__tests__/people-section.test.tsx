@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   updatePerson: vi.fn(),
   setBoardRole: vi.fn(),
   deletePerson: vi.fn(),
+  personRemoval: vi.fn(),
   inviteToInstance: vi.fn(),
   revokeInvite: vi.fn(),
   setupOwnSignIn: vi.fn(),
@@ -182,6 +183,7 @@ describe("People list", () => {
   it("renames a person and removes one only after confirming", async () => {
     api.updatePerson.mockResolvedValue({ person: member })
     api.deletePerson.mockResolvedValue(undefined)
+    api.personRemoval.mockResolvedValue({ notes: { deleted: 0, stays: 0 } })
     renderEntry()
     fireEvent.click(await screen.findByRole("button", { name: "Rename Sam Member" }))
     fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Samantha" } })
@@ -192,8 +194,11 @@ describe("People list", () => {
     expect(api.deletePerson).not.toHaveBeenCalled()
     // Before the choice: what removing them clears on Todos that named them as the person.
     expect(screen.getByRole("alert").textContent).toContain("any Todo naming them as the person responsible loses its person")
+    await waitFor(() => expect((screen.getByRole("button", { name: "Remove person" }) as HTMLButtonElement).disabled).toBe(false))
+    // Nobody to delete for, no line.
+    expect(screen.getByRole("alert").textContent).not.toMatch(/notes? /)
     fireEvent.click(screen.getByRole("button", { name: "Remove person" }))
-    await waitFor(() => expect(api.deletePerson).toHaveBeenCalledWith("usr_mem"))
+    await waitFor(() => expect(api.deletePerson).toHaveBeenCalledWith("usr_mem", 0))
   })
 
   it("words a 429 with the wait the gateway asked for", async () => {
@@ -202,6 +207,63 @@ describe("People list", () => {
     renderEntry()
     fireEvent.click(await screen.findByRole("button", { name: "Issue reset link for Sam Member" }))
     expect((await screen.findByTestId("person-error-usr_mem")).textContent).toBe("Too many attempts. Try again in 2 minutes.")
+  })
+})
+
+describe("Removing somebody who has notes", () => {
+  const askToRemove = async () => {
+    renderEntry()
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Sam Member" }))
+    return screen.getByRole("alert")
+  }
+  const confirm = () => screen.getByRole("button", { name: "Remove person" }) as HTMLButtonElement
+  const counted = () => waitFor(() => expect(confirm().disabled).toBe(false))
+
+  it.each([
+    [3, 2, "Removing them also deletes 3 notes for good. 2 notes they shared stay with the people who have them."],
+    [1, 1, "Removing them also deletes 1 note for good. 1 note they shared stays with the people who have it."],
+    [4, 0, "Removing them also deletes 4 notes for good."],
+    [0, 5, "5 notes they shared stay with the people who have them."],
+  ])("says how many of %i are deleted and %i stay before it can be confirmed", async (deleted, stays, line) => {
+    api.personRemoval.mockResolvedValue({ notes: { deleted, stays } })
+    const dialog = await askToRemove()
+    expect(confirm().disabled).toBe(true)
+    await counted()
+    expect(within(dialog).getByText(line)).toBeTruthy()
+    expect(api.personRemoval).toHaveBeenCalledWith("usr_mem")
+  })
+
+  it("cannot be confirmed where the notes could not be counted", async () => {
+    api.personRemoval.mockRejectedValue(new Error("offline"))
+    const dialog = await askToRemove()
+    expect(await within(dialog).findByText("Their notes could not be counted. Close this and try again.")).toBeTruthy()
+    expect(confirm().disabled).toBe(true)
+  })
+
+  it("gives the gateway's reason where the account may not be removed", async () => {
+    const { AccountsError } = await import("@/lib/accounts-api")
+    api.personRemoval.mockRejectedValue(new AccountsError(403, "This is the operator's account.", undefined, "operator_account"))
+    const dialog = await askToRemove()
+    expect(await within(dialog).findByText("This is the operator's account.")).toBeTruthy()
+    expect(confirm().disabled).toBe(true)
+  })
+
+  it("shows the new numbers and asks again where there is now more to delete than was said", async () => {
+    const { AccountsError } = await import("@/lib/accounts-api")
+    api.personRemoval.mockResolvedValueOnce({ notes: { deleted: 3, stays: 0 } }).mockResolvedValue({ notes: { deleted: 30, stays: 0 } })
+    api.deletePerson.mockRejectedValueOnce(new AccountsError(409, "This has changed since you opened it.", undefined, "notes_changed"))
+      .mockResolvedValue(undefined)
+    const dialog = await askToRemove()
+    await counted()
+    fireEvent.click(confirm())
+
+    expect(await within(dialog).findByText("Removing them also deletes 30 notes for good.")).toBeTruthy()
+    expect(within(dialog).getByText("This has changed since you opened it.")).toBeTruthy()
+    expect(screen.queryByTestId("person-error-usr_mem")).toBeNull()
+    expect(api.deletePerson).toHaveBeenLastCalledWith("usr_mem", 3)
+    await counted()
+    fireEvent.click(confirm())
+    await waitFor(() => expect(api.deletePerson).toHaveBeenLastCalledWith("usr_mem", 30))
   })
 })
 

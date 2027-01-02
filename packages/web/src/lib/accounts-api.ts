@@ -43,6 +43,12 @@ export type PrincipalWire =
   | { kind: "member"; user: MemberUserWire; boards: BoardGrantWire[] }
   | null
 
+/** The notes an account's removal would delete for good, and those of theirs that would stay with other people. */
+export interface RemovalNotesWire {
+  deleted: number
+  stays: number
+}
+
 /** One user as People lists them. Reading: `GET /api/people` answers `{ people: PersonWire[] }`. */
 export interface PersonWire {
   id: string
@@ -482,7 +488,11 @@ export const accountsApi = {
   listPeople: async () => (await send<{ people: PersonWire[] }>("GET", "/api/people")).people,
   updatePerson: (id: string, patch: { displayName?: string; status?: UserStatus; instanceRole?: InstanceRole }) =>
     send<{ person: PersonWire }>("PATCH", `/api/people/${enc(id)}`, patch),
-  deletePerson: (id: string) => send<void>("DELETE", `/api/people/${enc(id)}`),
+  /** What removing them does to notes, in numbers alone. */
+  personRemoval: (id: string) => send<{ notes: RemovalNotesWire }>("GET", `/api/people/${enc(id)}/removal`),
+  /** `deletingNotes` is the number of notes it was said would be deleted: more than that and nothing is removed. */
+  deletePerson: (id: string, deletingNotes: number) =>
+    send<void>("DELETE", `/api/people/${enc(id)}?deletingNotes=${deletingNotes}`),
   issueResetLink: (id: string) => send<IssuedLinkWire>("POST", `/api/people/${enc(id)}/reset-link`, {}),
   listPersonSessions: async (id: string) =>
     (await send<{ sessions: UserSessionWire[] }>("GET", `/api/people/${enc(id)}/sessions`)).sessions,

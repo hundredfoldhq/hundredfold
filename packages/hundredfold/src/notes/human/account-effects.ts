@@ -32,6 +32,12 @@ export function notesAtRemoval(db: Database, userId: string): NotesAtRemoval {
   }
 }
 
+/** How many notes removing the account would delete, and how many of theirs would stay with other people. */
+export function removalNumbers(db: Database, userId: string): { deleted: number; stays: number } {
+  const { purged, kept } = notesAtRemoval(db, userId)
+  return { deleted: purged.length, stays: kept.length }
+}
+
 /** A note that belongs to nobody is open to no agent but those that work for its people. */
 function closeToAgents(db: Database, noteId: string): void {
   db.prepare("UPDATE human_notes SET open_to_company = 0 WHERE id = ?").run(noteId)

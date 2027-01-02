@@ -10,6 +10,7 @@ import { operatorMode } from "../../calendar/operator-mode.js"
 import { personSlots } from "../../calendar/privacy/readable.js"
 import type { GatewayEmit } from "../../shared/gateway-events.js"
 import { memberIdentity } from "../../work-items/member-identity.js"
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import { isInstanceOwner, reachableNotes } from "./access.js"
 import { tellNoteChanged } from "./events.js"
 import type { LiveNotes } from "./live-types.js"
@@ -32,9 +33,12 @@ function standing(db: Database): Map<string, Standing> {
     if (is === undefined) owners.set(owner, is = isInstanceOwner(db, owner))
     return is
   }
+  // Until somebody is confirmed, a browser with no account opens the operator's notes, and their readers are told so.
   const confirmed = String(operatorMode(db).closed)
-  const held = new Map<string, Standing>(notes.map(({ id, owner, open }) =>
-    [id, { readers: [], told: [confirmed, String(owner), String(open === 1 && ofOwner(owner))] }]))
+  const held = new Map<string, Standing>(notes.map(({ id, owner, open }) => [id, {
+    readers: [],
+    told: [owner === OPERATOR_ASSIGNEE ? confirmed : "", String(owner), String(open === 1 && ofOwner(owner))],
+  }]))
   const accounts = db.prepare("SELECT id, display_name AS name FROM users ORDER BY id").all() as { id: string; name: string }[]
   for (const { id: userId, name } of accounts) {
     const slot = memberIdentity(userId)

@@ -1,3 +1,4 @@
+import { removalNumbers } from "../notes/human/account-effects.js";
 import { clearAuthCookieHeaders, currentAuthDeviceId, listAuthSessionsForUser, revokeAuthSession, revokeAuthSessionsForUser } from "../gateway/auth.js";
 import { json, notFound } from "../gateway/route-helpers.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
@@ -141,9 +142,33 @@ async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> 
   json(ctx.res, { person: personView(ctx, updated) });
 }
 
+/** What whoever is about to remove an account is told of its notes: numbers, and nothing of any note. */
+function showRemoval(ctx: AccountRouteContext, id: string): void {
+  if (refusedForOperatorAccount(ctx, id, "delete")) return;
+  json(ctx.res, { notes: removalNumbers(ctx.rt.getDb(), id) });
+}
+
+/**
+ * True, once it is answered, where the removal would delete more notes than whoever asks for it was told: `deletingNotes`
+ * is that number. A request without it is not asked about notes. Nothing may be awaited between this and the removal.
+ */
+function refusedForMoreNotes(ctx: AccountRouteContext, id: string): boolean {
+  const told = new URL(ctx.req.url ?? "/", "http://localhost").searchParams.get("deletingNotes");
+  if (told === null) return false;
+  if (!/^\d+$/.test(told)) {
+    json(ctx.res, { error: "deletingNotes is a number of notes" }, 400);
+    return true;
+  }
+  if (removalNumbers(ctx.rt.getDb(), id).deleted <= Number(told)) return false;
+  json(ctx.res, { error: "This has changed since you opened it.", code: "notes_changed" }, 409);
+  return true;
+}
+
 function removePerson(ctx: AccountRouteContext, id: string): void {
   if (!getUserById(ctx.rt.getDb(), id)) return notFound(ctx.res);
   if (refusedForOperatorAccount(ctx, id, "delete")) return;
+  // Before anything is done: signing them out and removing their agents cannot be taken back.
+  if (refusedForMoreNotes(ctx, id)) return;
   revokeAuthSessionsForUser(ctx.rt.home, id);
   // What runs of theirs stops, and their employees go; their chats stay stored, and nobody can open them (call C97).
   ctx.deps.endMemberChats?.(memberIdentity(id), "removed");
@@ -265,6 +290,7 @@ const ROUTES: readonly OperatorRoute[] = [
   { method: "GET", pattern: "/api/people/:id", run: showPerson },
   { method: "PATCH", pattern: "/api/people/:id", run: (ctx, params) => patchPerson(ctx, idOf(params)) },
   { method: "DELETE", pattern: "/api/people/:id", run: (ctx, params) => removePerson(ctx, idOf(params)) },
+  { method: "GET", pattern: "/api/people/:id/removal", run: forPerson((ctx, params) => showRemoval(ctx, idOf(params))) },
   { method: "POST", pattern: "/api/people/:id/reset-link", run: (ctx, params) => issueResetLink(ctx, idOf(params)) },
   { method: "GET", pattern: "/api/people/:id/sessions", run: forPerson((ctx, params) => json(ctx.res, { sessions: sessionViews(ctx, idOf(params)) })) },
   { method: "DELETE", pattern: "/api/people/:id/sessions", run: forPerson((ctx, params) => json(ctx.res, { status: "ok", revoked: revokeEverything(ctx, idOf(params)) })) },

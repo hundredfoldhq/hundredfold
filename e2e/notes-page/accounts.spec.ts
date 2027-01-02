@@ -57,6 +57,9 @@ test('an owner is made a member and then removed while somebody else types in th
   const address = new URL(leaver.url()).pathname
   const id = address.split('/').at(-1)!
   const person = await accountOf(leaver)
+  // And one nobody else has.
+  const own = await leaver.request.post('/api/human-notes', { data: { title: 'Shopping' } })
+  expect(own.status(), await own.text()).toBe(201)
   const given = await leaver.request.put(`/api/human-notes/${id}/people/${await accountOf(first)}`, { data: { role: 'edit' } })
   expect(given.status(), await given.text()).toBe(200)
   const opened = await leaver.request.put(`/api/human-notes/${id}/access`, { data: { openToCompany: true } })
@@ -78,10 +81,20 @@ test('an owner is made a member and then removed while somebody else types in th
   await expect(line(first)).not.toContainText('company’s agents')
   await expect(saving(first)).toHaveText('Saved')
 
-  // Removed: the note stays with whoever it was shared with, and they type on.
+  // Removed, from People in another tab, where the dialog says what goes and what stays. The note stays with whoever it was
+  // shared with, and they type on.
+  const settings = await first.context().newPage()
+  settings.on('pageerror', (error) => errors.push(error.message))
+  await settings.goto('/settings?section=people', { waitUntil: 'networkidle' })
+  const row = settings.getByTestId(`person-${person}`)
+  await row.getByRole('button', { name: 'Remove Rowan Hale' }).click()
+  await expect(row.getByRole('alert')).toContainText('Removing them also deletes 1 note for good. 1 note they shared stays with the people who have it.')
+  await row.scrollIntoViewIfNeeded()
+  await shot(settings, 'remove-dialog')
   await first.keyboard.type(' Come', { delay: 20 })
-  const removed = await first.request.delete(`/api/people/${person}`)
-  expect(removed.status(), await removed.text()).toBe(200)
+  await row.getByRole('button', { name: 'Remove person' }).click()
+  await expect(row).toHaveCount(0)
+  await settings.close()
   await first.keyboard.type(' at six.', { delay: 20 })
   await expect(line(first)).toContainText('A note shared with you')
   await expect(saving(first)).toHaveText('Saved')
