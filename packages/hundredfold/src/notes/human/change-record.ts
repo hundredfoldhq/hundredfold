@@ -319,6 +319,9 @@ export interface Completion {
   /** Copies made of words the change took out unseen. */
   copies?: Copy[]
   gone?: GoneText[]
+  moved?: Copy[][]
+  same?: Copy[]
+  forwarded?: Span[]
 }
 
 /** What a transaction's caller says of it. */
@@ -423,6 +426,9 @@ export class ChangeRecorder {
   private closed?: ChangeRecord
   private readonly gone: GoneText[] = []
   private readonly carried: Copy[] = []
+  private readonly moved: Copy[][] = []
+  private readonly same: Copy[] = []
+  private readonly forwarded: Span[] = []
   private readonly saw: Saw = new WeakMap()
   private size = 0
   /** Why there is no record of this change, if there is none. */
@@ -463,7 +469,7 @@ export class ChangeRecorder {
   private giveUp(why: string): never {
     this.lost = why
     this.watch.stop()
-    for (const list of [this.steps, this.copies, this.replaced, this.relinks, this.gone, this.carried, this.removed, this.added]) {
+    for (const list of [this.steps, this.copies, this.replaced, this.relinks, this.gone, this.carried, this.moved, this.same, this.forwarded, this.removed, this.added]) {
       list.length = 0
     }
     for (const held of [this.paired, this.sources, this.trails, this.atRemoval, this.lists, this.returnedBlocks]) {
@@ -511,11 +517,14 @@ export class ChangeRecorder {
    * Adds what was found out about the change since. It leaves `stated` as it was: these are not copies the change's own
    * code said it made. A record with nothing but this is kept like any other.
    */
-  complete({ copies = [], gone = [] }: Completion): void {
+  complete({ copies = [], gone = [], moved = [], same = [], forwarded = [] }: Completion): void {
     if (this.lost) return
     if (this.closed) throw new Error("This change is closed")
     append(this.carried, copies)
     append(this.gone, gone)
+    append(this.moved, moved)
+    append(this.same, same)
+    append(this.forwarded, forwarded)
   }
 
   /** The change as it stands, which may still be being made. Empty for one that was not recorded. */
@@ -547,6 +556,9 @@ export class ChangeRecorder {
   private tell(record: ChangeRecord): void {
     if (this.gone.length) record.gone = this.gone
     if (this.carried.length) record.carried = this.carried
+    if (this.moved.length) record.moved = this.moved
+    if (this.same.length) record.same = this.same
+    if (this.forwarded.length) record.forwarded = this.forwarded
     if (this.stated) record.stated = true
   }
 

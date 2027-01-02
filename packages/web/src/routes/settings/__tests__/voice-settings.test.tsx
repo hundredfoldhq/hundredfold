@@ -72,6 +72,35 @@ describe('the Voice section', () => {
     expect(screen.getByText('The listening model is going.')).not.toBeNull()
   })
 
+  it('changes what speaks without touching either setup', async () => {
+    const voice = { enabled: true, tts: { provider: 'openai-compatible', baseUrl: 'http://speech.example', voice: 'af_heart' }, ming: { baseUrl: 'http://gpu.example' } }
+    apiMocks.getConfig.mockResolvedValue({ config: { voice }, revision: 'rev-1' })
+    renderSettings()
+
+    const speaker = (await screen.findByRole('combobox', { name: 'What speaks in voice mode' })) as HTMLSelectElement
+    expect(speaker.selectedOptions[0].textContent).toBe('Your own speech server')
+    expect(screen.queryByRole('combobox', { name: 'Ming voice' })).toBeNull()
+    fireEvent.change(speaker, { target: { value: 'ming' } })
+    // Ming has a voice to choose, and no speed.
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Ming voice' }), { target: { value: 'UK_George' } })
+    expect(screen.queryByRole('combobox', { name: 'Spoken reply speed' })).toBeNull()
+    await waitFor(() =>
+      expect(apiMocks.updateConfig).toHaveBeenLastCalledWith(
+        expect.objectContaining({ voice: { ...voice, tts: { ...voice.tts, provider: 'ming' }, ming: { ...voice.ming, voice: 'UK_George' } } }),
+        expect.anything(),
+      ),
+    )
+    fireEvent.change(speaker, { target: { value: 'openai-compatible' } })
+    expect(await screen.findByRole('combobox', { name: 'Spoken reply speed' })).not.toBeNull()
+  })
+
+  it('offers Kokoro when no speech server is set up', async () => {
+    renderSettings()
+    const speaker = (await screen.findByRole('combobox', { name: 'What speaks in voice mode' })) as HTMLSelectElement
+    expect([...speaker.options].map((option) => option.value)).toEqual(['local', 'ming'])
+    expect(speaker.value).toBe('local')
+  })
+
   it('shows the voice-mode fields and none of the retired realtime or orb fields', async () => {
     renderSettings()
 

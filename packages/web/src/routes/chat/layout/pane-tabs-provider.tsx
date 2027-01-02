@@ -15,6 +15,8 @@ import { closeSession, findGroup, isRouteChat, keepsChatlessPane, focusedGroup, 
 import { isChatTabId, parseDocTabId } from './tab-kind'
 import { DocPane } from './doc-pane'
 import { canCloseTab, isPinned } from './pinned-tabs'
+import { markCallTab } from './call-pin'
+import { useLiveCallSessionId } from '@/lib/voice/live-call'
 import type { SplitLayoutControls } from './use-split-working-set'
 import { tabStatusOf } from './tab-status'
 import { LayoutMenu } from './layout-menu'
@@ -265,6 +267,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
   const named = useBoardTabNames(tabIds)
   // A note's tab takes its note's title and icon from the list the sidebar reads.
   const noteNamed = useNoteNames(tabIds)
+  const callChatId = useLiveCallSessionId()
   return useCallback((group: LayoutGroup) => {
     const ops = { layout, place: split.place, close: closeTab, select: selectTab, keep: split.keep, pin: split.pin, unpin: split.unpin, duplicate: split.duplicate, rename: renameChat }
     const snapPane = (kind: SnapId, columns: number) => {
@@ -274,7 +277,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
       const front = focusedGroup(after)?.activeTab
       if (front) selectTab(front, after)
     }
-    const tabs = paneTabItems(group, lookup, layout.pinned, layout.tabState).map(named).map(noteNamed)
+    const tabs = paneTabItems(group, lookup, layout.pinned, layout.tabState).map((item) => markCallTab(noteNamed(named(item)), callChatId))
     return (
       <PaneTabStrip
         groupId={group.id}
@@ -285,7 +288,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
         {...paneTabHandlers(group.id, ops, tabs)}
       />
     )
-  }, [apps, closeTab, layout, lookup, named, noteNamed, renameChat, selectTab, split])
+  }, [apps, callChatId, closeTab, layout, lookup, named, noteNamed, renameChat, selectTab, split])
 }
 
 /**

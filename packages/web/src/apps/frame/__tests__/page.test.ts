@@ -7,7 +7,7 @@ import type { FromFrame } from '../protocol'
 const sent: FromFrame[] = []
 const link = { send: (message: FromFrame) => void sent.push(message) } as unknown as FrameLink
 const click = HTMLAnchorElement.prototype.click
-joinDashboard(link, () => '/apps/meal-prep/recipes')
+joinDashboard(link, () => '/apps/meal-prep/recipes', () => ({ strokes: [{ key: 'k', modifiers: ['meta'] }, { key: 'F1' }], platform: 'linux' }))
 
 function clicked(attributes: Record<string, string>, inThePage = true): FromFrame[] {
   const anchor = document.createElement('a')
@@ -15,7 +15,7 @@ function clicked(attributes: Record<string, string>, inThePage = true): FromFram
   if (inThePage) document.body.appendChild(anchor)
   sent.length = 0
   anchor.click()
-  return sent.filter((message) => message.type !== 'pointer')
+  return [...sent]
 }
 
 beforeEach(() => document.body.replaceChildren())
@@ -23,6 +23,30 @@ afterAll(() => {
   HTMLAnchorElement.prototype.click = click
 })
 afterEach(() => vi.restoreAllMocks())
+
+describe('a key in a frame', () => {
+  /** What the dashboard is sent for it, and whether the browser does nothing of its own with it. */
+  const pressed = (key: string, more: KeyboardEventInit = {}) => {
+    sent.length = 0
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })
+    document.body.dispatchEvent(event)
+    return [sent.length, event.defaultPrevented]
+  }
+
+  it('goes to the dashboard when it is the dashboard’s, and only then', () => {
+    expect(pressed('k', { ctrlKey: true })).toEqual([1, true])
+    expect(sent).toEqual([{ type: 'key', key: 'k', code: '', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false }])
+    expect(pressed('F1')).toEqual([1, true])
+    for (const [key, more] of [['p', { ctrlKey: true }], ['c', { ctrlKey: true }], ['k', {}], ['k', { ctrlKey: true, shiftKey: true }]] as const) expect(pressed(key, more), key).toEqual([0, false])
+  })
+
+  it('stays the app’s when it has used it', () => {
+    const use = (event: Event) => event.preventDefault()
+    document.body.addEventListener('keydown', use)
+    expect(pressed('k', { ctrlKey: true })).toEqual([0, true])
+    document.body.removeEventListener('keydown', use)
+  })
+})
 
 describe('a link in a frame', () => {
   it('asks the dashboard to move or to open, reading a relative one as a browser would', () => {
@@ -32,12 +56,13 @@ describe('a link in a frame', () => {
     expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
   })
 
-  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which an installed app can’t do', (attributes) => {
-    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which a frame can’t do', (attributes) => {
+    const what = attributes.href!.startsWith('blob') || attributes.href!.startsWith('data') ? 'save' : 'open'
+    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'cannot', what })])
   })
 
   it('says so for a file saved by clicking a link that is in no page', () => {
-    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'notify' })])
+    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'cannot', what: 'save' })])
   })
 
   it('does nothing for a script link', () => {
@@ -47,19 +72,6 @@ describe('a link in a frame', () => {
 })
 
 describe('a press in a frame', () => {
-  const press = (type: string, pointerType: string) => {
-    sent.length = 0
-    document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
-    return sent.length
-  }
-
-  it('is told of as a mouse goes down, and as a touch becomes a click, when the dashboard can tell the frame is under it', () => {
-    expect([press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([1, 0])
-    expect([press('pointerdown', 'touch'), press('click', 'touch')]).toEqual([0, 1])
-    // A scroll, and then a click no touch made.
-    expect([press('pointerdown', 'touch'), press('pointercancel', 'touch'), press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([0, 0, 1, 0])
-  })
-
   it('has no mouse events when its pointerdown was prevented, as in a browser', () => {
     const button = document.body.appendChild(document.createElement('button'))
     const heard = vi.fn()
@@ -81,16 +93,38 @@ describe('the focus the dashboard gives back', () => {
     const refocus = followFocus()
     const [field, other] = [document.createElement('input'), document.createElement('input')]
     document.body.append(field, other)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     field.focus()
     field.blur()
+    window.dispatchEvent(new FocusEvent('blur'))
+    vi.runAllTimers()
     refocus()
     expect(document.activeElement).toBe(field)
+    field.blur()
+    vi.runAllTimers()
+    refocus()
+    expect(document.activeElement).toBe(document.body)
+    vi.useRealTimers()
     other.focus()
     refocus()
     expect(document.activeElement).toBe(other)
     other.remove()
     refocus()
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it('goes to the frame in here that had it, which is given it anew', () => {
+    const refocus = followFocus()
+    const inside = document.body.appendChild(document.createElement('iframe'))
+    inside.focus()
+    const given = vi.spyOn(inside, 'focus')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    window.dispatchEvent(new FocusEvent('blur'))
+    vi.runAllTimers()
+    vi.useRealTimers()
+    refocus()
+    expect(given).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(inside)
   })
 })
 

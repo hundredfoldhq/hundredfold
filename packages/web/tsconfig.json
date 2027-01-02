@@ -23,6 +23,9 @@
       "@hundredfold/app": [
         "./src/apps/sdk/app.ts"
       ],
+      "@hundredfold/app-frame-policy": [
+        "../hundredfold/src/shared/app-frame-policy.ts"
+      ],
       "@hundredfold/fallback-map-wire": [
         "../hundredfold/src/shared/fallback-map-wire.ts"
       ],

@@ -18,6 +18,8 @@ export interface ManagerVisibilityInput {
   childSession: Session;
   workItemId: string;
   title: string;
+  /** Whether the delegator may message a session: the notice is a message into it, and marks it as one. */
+  mayTell?(manager: Session): boolean;
 }
 
 export interface ManagerVisibilityFallback {
@@ -114,7 +116,7 @@ export function surfaceManagerVisibility(
     };
 
     const managerSession = deps.findManagerSession(manager);
-    if (managerSession && isEligibleManagerVisibilitySession(managerSession)) {
+    if (managerSession && isEligibleManagerVisibilitySession(managerSession) && (input.mayTell?.(managerSession) ?? true)) {
       deps.notifyManager(managerSession.id, details);
       return;
     }

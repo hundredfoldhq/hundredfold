@@ -94,6 +94,10 @@ new one: say "put it in my notes", or give it a note's link.
 
 - It gets only what the person it is working for may read or change. A locked note stays as it is.
 - You see its changes as it saves them, and what you type in the meantime is kept.
+- The lines it changed are marked in the margin, and a notice at the bottom names the agent, with **Show**, **Undo** and
+  **Stop**. **Undo** takes back what the notice counted. **Stop** keeps that agent from changing this note until somebody
+  lets it back, from the same notice or the note's **More** menu. The marks go once you have seen them; the notice stays
+  until you close it. Somebody who can only read the note has **Show**.
 - A chat that has read a note is from then on readable only by people who may read that note.
 
 ## When two of you edit at once
@@ -113,9 +117,12 @@ editor, and [backups](backups.md) include them. People's own notes are not files
 - There is no history of earlier versions. Keep the folder in git if you want one.
 - You can't delete or move a note in the app. Delete or move its file.
 - Agents in a [closed department](departments.md) have notes of their own and can't read the rest. This works even when Notes are off.
+- While [memory](memory.md) is on, the note tools refuse an agent's writes to another department's folder or another agent's file.
+  Editing the files directly is not refused.
 
 ## Related
 
 - [Skills](skills.md)
+- [Memory](memory.md)
 - [Agents](agents.md)
 - [Search and the command palette](search.md)

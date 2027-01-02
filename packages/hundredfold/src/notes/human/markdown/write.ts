@@ -1,7 +1,8 @@
 /** Note blocks as Markdown, with the block each line belongs to. */
 import { destination, type InlineOptions, writeInline, writeTitle } from "./write-inline.js"
-import { NOTHING } from "./parse.js"
+import { appNamed, NOTHING } from "./parse.js"
 import { type Block, type Delta, plain } from "./types.js"
+import { appLine } from "../../../shared/gateway-events.js"
 
 interface Line {
   text: string
@@ -113,11 +114,14 @@ function numbered(blocks: Block[]): { block: Block; number: number }[] {
 }
 
 function code(block: Block & { kind: "code" }): Line[] {
-  const info = (block.language ?? "").replace(/[\r\n]+/g, " ").trim()
+  const lines = block.code === "" ? [] : block.code.split(/\r\n|\r|\n/)
+  const said = (block.language ?? "").replace(/[\r\n]+/g, " ").trim()
+  // Somebody's own code that would be read back as a custom app.
+  const info = said === "app" && appNamed(lines.join("\n")) ? "app code" : said
   const tick = info.includes("`") ? "~" : "`"
   const runs = block.code.match(new RegExp(`^ {0,3}${tick}{3,}`, "gm")) ?? []
   const fence = tick.repeat(Math.max(3, ...runs.map((run) => run.trim().length + 1)))
-  return owned([fence + info, ...(block.code === "" ? [] : block.code.split(/\r\n|\r|\n/)), fence], block.id)
+  return owned([fence + info, ...lines, fence], block.id)
 }
 
 function row(cells: Delta[], files: InlineOptions): string {
@@ -138,6 +142,12 @@ function paragraph(block: Block & { kind: "paragraph" }, files: InlineOptions): 
   return owned([`${"#".repeat(Number(block.type[1]))} ${text}`.trimEnd()], block.id)
 }
 
+/** A file is written as a picture is, so that a link is never taken for one: the address says which it is. */
+function pictured(block: Block & { kind: "image" | "file" }): Line[] {
+  const title = block.kind === "image" ? block.caption : block.name
+  return owned([`![${writeTitle(title)}](${destination(block.address)})`], block.id)
+}
+
 function writeBlock(block: Block, files: InlineOptions, number = 0): Line[] {
   switch (block.kind) {
     case "paragraph":
@@ -150,12 +160,11 @@ function writeBlock(block: Block, files: InlineOptions, number = 0): Line[] {
       return table(block, files)
     case "divider":
       return owned(["---"], block.id)
-    // A file is written as a picture is, so that a link is never taken for one: the address says which it is.
+    case "app":
+      return owned(["```app", appLine(block), "```"], block.id)
     case "image":
-    case "file": {
-      const title = block.kind === "image" ? block.caption : block.name
-      return owned([`![${writeTitle(title)}](${destination(block.address)})`], block.id)
-    }
+    case "file":
+      return pictured(block)
   }
 }
 

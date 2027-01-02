@@ -1,5 +1,5 @@
 /**
- * What the dashboard and an app's frame say to each other in an installed app (docs/internals/app-frames.md).
+ * What the dashboard and an app's frame say to each other (docs/internals/app-frames.md).
  *
  * The frame holds code nobody has reviewed, so nothing it sends is trusted: every request names an operation, never a
  * gateway address, and the dashboard builds the address from the app the frame was made for (broker.ts).
@@ -7,7 +7,10 @@
 import type { HostEvent } from '../sdk/host-events'
 import type { HostNotice } from '../sdk/host-bridge'
 import type { HostState } from '../sdk/host-state'
+import type { KeyStroke } from '@/lib/commands/types'
+import type { ShortcutPlatform } from '@/lib/shortcut-platform'
 import type { AppPart } from '../view-parts'
+import type { FrameCannot } from './guest'
 
 /**
  * The two messages that cross by `window.postMessage`. The frame's script says it is ready as its document starts, and
@@ -48,13 +51,19 @@ export interface StorageChange {
 
 export type FrameTask = { kind: 'view'; part: AppPart; path: string } | { kind: 'command'; commandId: string }
 
+/** The keys that are the dashboard's, and the keyboard they are read under. */
+export interface FrameKeys {
+  strokes: KeyStroke[]
+  platform: ShortcutPlatform
+}
+
 export interface FrameError {
   name: string
   message: string
 }
 
 export type ToFrame =
-  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook; storage: FrameStorage }
+  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook; keys: FrameKeys; storage: FrameStorage }
   | { type: 'path'; path: string }
   /** The focus that was taken from the frame is its own again: what had it in there may have it back. */
   | { type: 'refocus' }
@@ -90,11 +99,24 @@ export type FromFrame =
   | { type: 'notify'; notice: HostNotice }
   | { type: 'navigate'; path: string }
   | { type: 'open'; url: string }
-  | { type: 'pointer' }
+  /** A link was followed that a frame can do nothing with. The dashboard says so, as it knows where the app is. */
+  | { type: 'cannot'; what: FrameCannot; address: string }
   | { type: 'storage'; change: StorageChange }
   | ({ type: 'key' } & FrameKey)
   | { type: 'loaded' }
   | { type: 'done'; error?: string }
+
+/**
+ * What the person did in a frame, said on a port of its own by the frame's script and by nothing else (runtime/presses.ts).
+ * `inner` is answered when asked for: a frame inside it has the keyboard, and `innerUsed` if it was used lately.
+ */
+export type PersonReport = 'press' | 'came' | 'left' | 'tabbed' | 'inner' | 'innerUsed'
+/**
+ * All that is said there. `leave`: they pressed Escape and the app had no use for it, or pressed it twice. Of the frame's page: it is
+ * going, or, when asked, that it is `here`.
+ */
+export type FrameReport = PersonReport | 'leave' | 'gone' | 'here'
+export type FrameAsk = 'inner' | 'here'
 
 /** What a `call` or a `write` answers: the gateway's status and body, as the page would have had them. */
 export interface FrameResponse {

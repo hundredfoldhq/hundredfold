@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import { MAX_BLOCK_DEPTH } from "../block-depth.js"
 import os from "node:os"
 import path from "node:path"
 import * as Y from "yjs"
@@ -719,7 +720,7 @@ describe("a save that meets something else", () => {
     }
     expect(landed).toBe(1)
     const note = w.h.context.humanNotes!.open(id)
-    expect(await note.read({ person: "@operator" }, markdownOfNote(id), () => true)).toEqual({ result: "Stays" })
+    expect(await note.read({ person: "@operator" }, markdownOfNote(id), () => true)).toEqual({ result: { markdown: "Stays", apps: [] } })
     note.release()
   })
 
@@ -766,26 +767,29 @@ describe("how much one save may add", () => {
     await (await import("./access-world.js")).writeEmployee("ops", employee)
     return chat("for the operator", employee)
   }
-  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 500 lines, or 2000 table cells, or 200 cards.*8000 formatting marks.*50 KB/
+  const REFUSED = /\(413 too large\).*Do not send the same again.*at most 2000 lines, or 5000 table cells, or 200 cards.*10000 formatting marks.*100 KB/
 
-  it("takes 500 new lines or 50 KB, and refuses more in words that say to send it in parts", async () => {
+  it("takes 2,000 new lines or 100 KB, and refuses more in words that say to send it in parts", async () => {
     const owner = await chat("for the operator")
     const made = (body: string) => call(owner, "create_note", { title: "Big", body, folder: "people:" })
     const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
     const before = notes()
 
-    expect((await made(lines(501))).refused).toMatch(REFUSED)
-    expect((await made("x".repeat(51 * 1024))).refused).toMatch(REFUSED)
+    expect((await made(lines(2001))).refused).toMatch(REFUSED)
+    expect((await made("x".repeat(101 * 1024))).refused).toMatch(REFUSED)
     const row = `|${" c |".repeat(50)}`
-    expect((await made([row, `|${" --- |".repeat(50)}`, ...Array.from({ length: 59 }, () => row)].join("\n"))).refused).toMatch(REFUSED)
+    expect((await made([row, `|${" --- |".repeat(50)}`, ...Array.from({ length: 100 }, () => row)].join("\n"))).refused).toMatch(REFUSED)
+    // A table may be written with no pipe before its first cell or after its last, and costs the same.
+    const bare = Array.from({ length: 50 }, () => "c").join(" | ")
+    expect((await made([bare, Array.from({ length: 50 }, () => "---").join(" | "), ...Array.from({ length: 100 }, () => bare)].join("\n"))).refused).toMatch(REFUSED)
     expect(notes()).toBe(before)
-    const note = (await made(lines(500))).note
+    const note = (await made(lines(2000))).note
     expect(note.path).toMatch(/^people\//)
 
-    expect((await save(owner, note.path, note.revision, { append: lines(501, "more") })).refused).toMatch(REFUSED)
-    expect((await save(owner, note.path, note.revision, { body: `${note.body}\n${lines(501, "more")}` })).refused).toMatch(REFUSED)
-    const longer = (await save(owner, note.path, note.revision, { append: lines(500, "more") })).note
-    expect(longer.body).toContain("more 499")
+    expect((await save(owner, note.path, note.revision, { append: lines(2001, "more") })).refused).toMatch(REFUSED)
+    expect((await save(owner, note.path, note.revision, { body: `${note.body}\n${lines(2001, "more")}` })).refused).toMatch(REFUSED)
+    const longer = (await save(owner, note.path, note.revision, { append: lines(2000, "more") })).note
+    expect(longer.body).toContain("more 1999")
     // A note longer than one save may add is still changed: only what differs counts.
     const changed = await save(owner, note.path, longer.revision, { body: longer.body.replace("item 7\n", "item seven\n") })
     expect(changed.note.body).toContain("item seven")
@@ -802,8 +806,8 @@ describe("how much one save may add", () => {
         ...Array.from({ length: 41 }, (_, i) => `text t${i}: words`)),
       // The canvas block's reader takes a bare carriage return for a line's end.
       canvas(...cards(201)).replaceAll("\n", "\r"),
-      canvas(`card long: ${"line\\n".repeat(500)}last`),
-      canvas(`card wide: |${" c |".repeat(50)}${`\\n|${" c |".repeat(50)}`.repeat(60)}`),
+      canvas(`card long: ${"line\\n".repeat(2000)}last`),
+      canvas(`card wide: |${" c |".repeat(50)}${`\\n|${" c |".repeat(50)}`.repeat(100)}`),
     ]
     for (const body of over) expect((await made(body)).refused, body.slice(0, 40)).toMatch(REFUSED)
 
@@ -824,13 +828,13 @@ describe("how much one save may add", () => {
     const marked = (n: number) => Array.from({ length: n }, () => `- ${"*a* ".repeat(20)}`).join("\n")
 
     for (const [what, body] of [
-      ["a whole table and a whole canvas", [table(200, 10), cards(200)]],
-      ["more than half of each", [table(100, 10), cards(110)]],
-      ["narrow rows, as so many cells more", [table(501, 1)]],
-      ["marks", [marked(201)]],
+      ["a whole table and a whole canvas", [table(500, 10), cards(200)]],
+      ["more than half of each", [table(260, 10), cards(110)]],
+      ["narrow rows, as so many cells more", [table(1251, 1)]],
+      ["marks", [marked(240)]],
       ["marks on a canvas", [cards(150), marked(60)]],
     ] as const) expect((await made(...body)).refused, what).toMatch(REFUSED)
-    expect((await made(table(100, 10), cards(99))).note.path).toMatch(/^people\//)
+    expect((await made(table(250, 10), cards(99))).note.path).toMatch(/^people\//)
   }, 60_000)
 
   it("does not make a save twice that was written before the gateway failed over its title", async () => {
@@ -850,29 +854,153 @@ describe("how much one save may add", () => {
     expect(again.note.body.match(/Once only/g)).toHaveLength(1)
   }, 60_000)
 
-  it.each([
-    ["a long note", lines(499), /\(413 too large\).*too long.*Do not send the same save again/, 2],
-    ["a short note", "Start", /HTTP 503.*Try again/, 0],
-  ])("says of a save that could not be made to %s whether to send it again", async (_which, body, answer, more) => {
-    const owner = await heavy()
-    let note = (await call(owner, "create_note", { title: "Slow", body, folder: "people:" })).note
-    for (let n = 0; n < more; n++) note = (await save(owner, note.path, note.revision, { append: lines(499, `part ${n}`) })).note
+  /** As the helper answers a save it ended itself over, and as it answers one that another's doing stopped. */
+  const answering = (why: "large" | "busy") => {
     const real = w.h.context.humanNotes!
     w.h.context.humanNotes = {
-      ...real, open: (noteId: string) => Object.assign(real.open(noteId), { write: async () => ({ refused: "busy" as const }) }),
+      ...real, open: (noteId: string) => Object.assign(real.open(noteId), { write: async () => ({ refused: why }) }),
     }
+    return () => void (w.h.context.humanNotes = real)
+  }
+  const cardsFrom = (from: number) =>
+    ["```canvas", ...Array.from({ length: 200 }, (_, i) => `card c${from + i}: words`), "```"].join("\n")
+
+  it.each([
+    ["a long note", lines(1001), 0],
+    ["a note of many cards", cardsFrom(0), 2],
+  ])("says of a save that was too much for %s not to send it again", async (_which, body, more) => {
+    const owner = await heavy()
+    let note = (await call(owner, "create_note", { title: "Long", body, folder: "people:" })).note
+    for (let n = 1; n <= more; n++) note = (await save(owner, note.path, note.revision, { append: cardsFrom(n * 200) })).note
+    const restore = answering("large")
     try {
       const appended = (await save(owner, note.path, note.revision, { append: "x" })).refused
-      expect(appended).toMatch(answer)
+      expect(appended).toMatch(/\(413 too large\).*too long.*Do not send the same save again/)
       // One whose append failed is never told to use append.
       expect(appended).not.toContain("with append")
       // A long note's text that cannot be changed can still be added to, and the answer says so.
       const changed = (await save(owner, note.path, note.revision, { body: `${note.body} x` })).refused
-      expect(changed).toMatch(more ? /\(413 too large\).*still add to its end with append.*Tell the person/ : answer)
+      expect(changed).toMatch(/\(413 too large\).*added with append may still be taken.*Tell the person/)
     } finally {
-      w.h.context.humanNotes = real
+      restore()
     }
   }, 60_000)
+
+  it("says of a save that was too much for a short note to send it in smaller parts", async () => {
+    const owner = await heavy()
+    const { note } = await call(owner, "create_note", { title: "Short", body: "Start", folder: "people:" })
+    const restore = answering("large")
+    try {
+      expect((await save(owner, note.path, note.revision, { append: "x" })).refused)
+        .toMatch(/\(413 too large\).*Do not send the same again.*smaller parts.*tell the person/)
+      // Text that was to be changed is not to be added below what is there.
+      expect((await save(owner, note.path, note.revision, { body: `${note.body} x` })).refused)
+        .toMatch(/\(413 too large\).*Do not send the same again.*change less of the text at a time.*append only for text that is new/)
+    } finally {
+      restore()
+    }
+  }, 60_000)
+
+  /** A note of `count` paragraphs that somebody types into, every fiftieth, after the agent has read it. */
+  async function typedMeanwhile(owner: string, count: number) {
+    const words = (i: number) => `Paragraph ${i} says something of item ${i}.`
+    const body = Array.from({ length: count }, (_, i) => words(i)).join("\n\n")
+    const { note } = await call(owner, "create_note", { title: "Typed in", body, folder: "people:" })
+    const id = note.path.slice("people/".length, -".md".length)
+    const typed = Array.from({ length: Math.floor(count / 50) }, (_, n) => n * 50 + 25)
+    await type(id, (doc) => {
+      for (const block of doc.getMap<Y.Map<unknown>>("blocks").values()) {
+        const text = block.get("prop:text")
+        const at = text instanceof Y.Text ? typed.find((i) => text.toString() === words(i)) : undefined
+        if (at !== undefined) (text as Y.Text).insert((text as Y.Text).length, ` typed${at}`)
+      }
+    })
+    const reworded = ["A new first paragraph.", ...Array.from({ length: count }, (_, i) => `Paragraph ${i} now says something about item ${i}.`)]
+    return { note, typed, body: reworded.join("\n\n") }
+  }
+
+  it("keeps what a person typed in its own paragraph when as many are reworded as can be told apart", async () => {
+    const owner = await heavy()
+    const { note, typed, body } = await typedMeanwhile(owner, 490)
+    const saved = (await save(owner, note.path, note.revision, { body })).note.body as string
+    for (const i of typed) expect(saved.split("\n").find((line) => line.includes(`typed${i}`))).toContain(`item ${i}.`)
+  }, 60_000)
+
+  it("writes nothing of a save that rewords more than can be told apart, and says to change less", async () => {
+    const owner = await heavy()
+    const { note, typed, body } = await typedMeanwhile(owner, 520)
+    expect((await save(owner, note.path, note.revision, { body })).refused)
+      .toMatch(/\(413 too large\).*too much of the note at once.*Do not send the same again/)
+    const now = (await read(owner, note.path.slice("people/".length, -".md".length))).note.body as string
+    expect(now).not.toContain("now says")
+    for (const i of typed) expect(now).toContain(`item ${i}. typed${i}`)
+  }, 60_000)
+
+  it("holds the rows of a table to the same", async () => {
+    const owner = await heavy()
+    const table = (word: string, rows: number) =>
+      ["| n | what |", "| --- | --- |", ...Array.from({ length: rows }, (_, i) => `| ${i} | ${word} ${i} |`)].join("\n")
+    const page = (...held: string[]) => held.join("\n\n")
+    const was = page("First line of the page.", "Second line of the page.", table("item", 600), "Last line of the page.")
+    const { note } = await call(owner, "create_note", { title: "Rows", body: was, folder: "people:" })
+    const id = note.path.slice("people/".length, -".md".length)
+    const before = (await read(owner, id)).note
+    // Lines above and below the table are changed and added to, and none of that may be written either.
+    const body = page("First line of the page, changed.", "A new line.", "Second line of the page, changed.",
+      table("the thing numbered", 601), "Last line of the page, changed.")
+    expect((await save(owner, note.path, before.revision, { body })).refused).toMatch(/\(413 too large\).*too much of the note at once/)
+    const now = (await read(owner, id)).note
+    expect(now.body).toBe(before.body)
+    expect(now.revision).toBe(before.revision)
+  }, 60_000)
+
+  it("says to try again where a save was stopped by no doing of its own, however long the note", async () => {
+    const owner = await heavy()
+    const { note } = await call(owner, "create_note", { title: "Busy", body: lines(1001), folder: "people:" })
+    const restore = answering("busy")
+    try {
+      expect((await save(owner, note.path, note.revision, { append: "x" })).refused).toMatch(/HTTP 503.*Try again/)
+    } finally {
+      restore()
+    }
+  }, 60_000)
+})
+
+describe("how deep what an agent saves may go", () => {
+  const save = (sessionId: string, id: string, revision: string, change: Record<string, unknown>) =>
+    call(sessionId, "update_note", { path: pathOf(id), expectedRevision: revision, ...change })
+  const REFUSED = /\(413 too large\).*blocks go only so deep.*Do not send the same again/
+  /** What makes blocks this far under one another, in each of the ways Markdown has. */
+  const ways = (deep: number): string[] => [
+    ...["- ", "1. ", "> "].map((mark) => `${mark.repeat(deep)}word`),
+    `Words\n\n\`\`\`canvas\ncard a: ${"- ".repeat(deep)}word\n\`\`\``,
+    Array.from({ length: deep }, (_, i) => `${"  ".repeat(i)}- word`).join("\n"),
+  ]
+
+  it("refuses a new note, a body and an append that would go past the bound, and changes nothing", async () => {
+    const owner = await chat("for the operator")
+    const notes = () => w.h.db.prepare("SELECT COUNT(*) FROM human_notes").pluck().get() as number
+    const id = await operatorNote("Depth", "Start")
+    const before = (await read(owner, id)).note
+    const count = notes()
+
+    for (const deep of [...ways(MAX_BLOCK_DEPTH + 1), ...ways(MAX_BLOCK_DEPTH)]) {
+      expect((await call(owner, "create_note", { title: "Deep", body: deep, folder: "people:" })).refused, deep).toMatch(REFUSED)
+      expect((await save(owner, id, before.revision, { body: `${before.body}\n\n${deep}` })).refused, deep).toMatch(REFUSED)
+      expect((await save(owner, id, before.revision, { append: deep })).refused, deep).toMatch(REFUSED)
+    }
+
+    expect(notes()).toBe(count)
+    expect((await read(owner, id)).note.revision).toBe(before.revision)
+  }, 60_000)
+
+  it("takes what reaches the bound, and a divider however it is spaced", async () => {
+    const owner = await chat("for the operator")
+    const [list, , quote, , lines] = ways(MAX_BLOCK_DEPTH - 1)
+    for (const body of [list, quote, lines, `Words\n\n${"- ".repeat(MAX_BLOCK_DEPTH + 5)}`]) {
+      expect((await call(owner, "create_note", { title: "Deep", body, folder: "people:" })).note?.body).toBeDefined()
+    }
+  }, 30_000)
 })
 
 describe("the folder for a person's note", () => {

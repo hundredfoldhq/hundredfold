@@ -6,6 +6,7 @@
  * was suspended (FR-033).
  */
 import type { JsonObject } from "../shared/types.js";
+import { isTone } from "../shared/tone-tags.js";
 import type { VoiceServerFrame, VoiceTurnState } from "../shared/gateway-events.js";
 import type { StoredReply, VoiceClock, VoiceHubDeps } from "./hub-types.js";
 import { SpeechPipeline, type CutResult, type PipelineOptions, type Segment } from "./speech-pipeline.js";
@@ -439,6 +440,11 @@ export class ReplyVoice {
     reply.text += fresh;
     this.trace.debug("reply_text", () => ({ reply: reply.id, chars: fresh.length, total_chars: reply.text.length, snapshot, spoken_live: !this.suspended }));
     if (!this.suspended) this.pipeline.feed(fresh);
+  }
+
+  /** How the sentence that comes next in the reply is to be spoken. */
+  onTone(tone: string): void {
+    if (!this.suppress && !this.suspended && isTone(tone)) this.pipeline.tone(tone);
   }
 
   /**

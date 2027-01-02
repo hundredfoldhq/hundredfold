@@ -20,13 +20,27 @@
  * words back in front of what its own split moved, and they are where it put them. This holds only for words that can be
  * seen where they were typed, so that it keeps them there and loses none.
  *
+ * What the gateway takes out of the note is one of two things. It is the other copy of a word, and then it goes only if the
+ * first can be seen in the note once all else is written, and is the same. Or its sender erased it, without having seen where
+ * it had gone: an action says so itself, and a page's answer to a sync only where nothing that page had heard of explains
+ * that it names the word. What goes by such an answer is offered to whoever typed it. In all else the note is left as it is:
+ * a word can be there twice by that, and is not lost.
+ *
  * Late words have the marks their typist saw on them (`forward-marks.ts`).
+ *
+ * A word is written once. A split, a join or a change of kind takes characters out and writes them again under new ids,
+ * and either half may meet a text that has gone. The halves are put together (`forward-moves.ts`), so that what was moved
+ * is known to be what the note has already and is not written again. What an action took out is erased from its other copies
+ * too, as any erasure is, if what it wrote can be seen in the note; if not, the copy that is there stands for it. Where the
+ * gateway had written late words again before their typist's own move of them came, its copy goes. What is in the note is what
+ * somebody looking at it can see: not what only hangs in a block that nothing lists, or in a cell of no row.
  *
  * What it cannot do (the figures are from random rounds with three people, short texts and many erasures):
  * - Where somebody undoes or redoes after another has split, joined or moved that text, nothing they wrote may show that
  *   they had seen it. Their words then follow the copy, by a write their page's undo does not reach.
- * - Where somebody erased a letter of a block while a change of kind or a join of it was on its way, the record finds
- *   no copy, and every word the sender had not seen in it is reported. About one late replacement in nine.
+ * - Where somebody erased a letter of a block while a change of kind or a join of it was on its way, the letter is back
+ *   with the copy. Where all that the sender saw in it was erased, nothing can be read to tell that the copy is of it, and
+ *   every word the sender had not seen in it is reported. About one late replacement in fifty.
  * - Words typed into a block that was joined away when it had none are reported: nothing took its place. So are words
  *   typed into a block that was simply removed.
  * - An erasure of a whole stretch that a split moved, made by somebody who had not seen the split, is not carried to
@@ -37,9 +51,15 @@
  * - Words typed where a split cut a paragraph, or at its very end, stay at the end of the first half: somebody who had
  *   seen the split writes the very same. Those typed at the cut can lose a mark there, or take one.
  * - A split that arrives late takes with it only what its sender had seen: words somebody else typed anywhere after the
- *   cut stay in the first half, and are not reported. Where they typed beside the cut, no copy is linked either, so late
- *   typing into the moved part is not carried on, and undoing the split, with a later join or split of the halves,
- *   can bring erased text back. The undo says that it may be.
+ *   cut stay in the first half, and are not reported. Where they typed beside the cut, the change has no copy in its
+ *   record, and undoing the split, with a later join or split of the halves, can bring erased text back. The undo says
+ *   that it may be.
+ * - Characters are the same only where both can be read and are equal. Where several changes cross, what was taken out may
+ *   be gone by then wherever it was: its copy is then a new word, and may stand beside another of it, or a report of it
+ *   stays. The same goes for what nothing ties to what it was: letters an undo puts back that somebody had erased, and all that
+ *   a page did whose updates were lost with it, which comes as one answer to a sync. In random rounds with two people, lost
+ *   connections and restarts, about one word in 4,000 stands twice by this. With both connected and nothing stopped, none in
+ *   95,000.
  */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
@@ -48,10 +68,11 @@ import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.
 import { addCopy, addSpan, append, spanIds, unitKey } from "./change-values.js"
 import { giveMarks, marksSeen, type Given } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
+import { movedIn } from "./forward-moves.js"
 import { seenBy } from "./forward-seen.js"
-import { IdRanges } from "./id-ranges.js"
+import { IdRanges, type Range } from "./id-ranges.js"
 import { isPlainId } from "./live-refs.js"
-import type { Aftermath, Arrived, Author, Recorded, Unplaced } from "./live-types.js"
+import type { Aftermath, Arrived, Author, Recorded, Unplaced, Watched } from "./live-types.js"
 import { stranded, type Authors } from "./stranded.js"
 import { decodedOnce, deletesIn, hasId, inText, unitsOfItem, type Deletes, type Marks, type Unit } from "./taken-out.js"
 
@@ -74,16 +95,27 @@ function among(places: Places, units: Map<string, Unit>, id: UnitId): Unit | und
   return Array.isArray(next) ? units.get(unitKey(next)) : next
 }
 
+/** Those of `units` that `unit` was typed between. */
+const besides = (places: Places, units: Map<string, Unit>, { origin, right }: Unit): (Unit | null | undefined)[] =>
+  [origin && units.get(unitKey(origin)), right && among(places, units, right)]
+
 /** Units in an order in which each follows those it was typed beside. */
 function inOrder(places: Places, units: Map<string, Unit>): Unit[] {
   const done = new Set<string>()
   const order: Unit[] = []
+  let last: Unit | undefined
   for (const start of units.values()) {
+    // The next of one stretch waits for nothing that the one before it did not: a large paste is one.
+    if (last && goesWith(start, last) && !done.has(unitKey(start.id))) {
+      done.add(unitKey(start.id))
+      order.push(start)
+      last = start
+      continue
+    }
     const stack = [start]
     while (stack.length) {
       const unit = stack.at(-1)!
-      const waiting = [unit.origin && units.get(unitKey(unit.origin)), unit.right && among(places, units, unit.right)]
-        .find((other) => other && !done.has(unitKey(other.id)))
+      const waiting = besides(places, units, unit).find((other) => other && !done.has(unitKey(other.id)))
       if (waiting && stack.length <= units.size) {
         stack.push(waiting)
         continue
@@ -92,6 +124,7 @@ function inOrder(places: Places, units: Map<string, Unit>): Unit[] {
       if (done.has(unitKey(unit.id))) continue
       done.add(unitKey(unit.id))
       order.push(unit)
+      last = unit
     }
   }
   return order
@@ -196,13 +229,15 @@ function inIdOrder(said: Said<unknown>): void {
 interface Authorship {
   puts: Said<Author>
   from: Said<UnitId>
+  /** What the gateway wrote for late words, each put in by the record of whoever it wrote it for. */
+  forwarded: IdRanges
   /** How many copies `from` holds, which no chain of them can be longer than. */
   copies: number
   /** By surface and element id, who added it to the canvas. */
   drawn: Map<string, Author>
 }
 
-const nothingRecorded = (): Authorship => ({ puts: new Map(), from: new Map(), copies: 0, drawn: new Map() })
+const nothingRecorded = (): Authorship => ({ puts: new Map(), from: new Map(), forwarded: new IdRanges(), copies: 0, drawn: new Map() })
 
 /** How many ids from `id` on it is before `said` says something of one. */
 const unsaid = (said: Said<unknown>, [client, clock]: UnitId): number => {
@@ -225,6 +260,7 @@ function authorship(records: readonly Recorded[]): Authorship {
   for (const { by, record } of records) {
     const puts = by ? record.steps.flatMap((step) => step.puts) : []
     for (const [client, clock, length] of puts) say(found.puts, [client, clock], length, by!)
+    for (const [client, clock, length] of record.forwarded ?? []) found.forwarded.add([client, clock], length)
     for (const element of by ? drawnIn(record) : []) found.drawn.set(element, by!)
     for (const [client, clock, toClient, toClock, length] of [...record.copies, ...(record.carried ?? [])]) {
       say(found.from, [toClient, toClock], length, [client, clock])
@@ -258,16 +294,19 @@ function writer(index: Authorship, id: UnitId): Author | undefined {
  */
 function typist(index: Authorship, id: UnitId): { by?: Author; first: UnitId; length: number } {
   let current = id
+  let copy: UnitId | undefined
   let length = Infinity
   // A record is data from outside this run: a loop in it must not hang the gateway.
   for (let step = 0; step <= index.copies; step++) {
     const copied = saidOf(index.from, current)
     if (!copied) break
     length = Math.min(length, copied.left)
+    copy = current
     current = [copied.value[0], copied.value[1] + copied.offset]
   }
   length = Math.min(length, unsaid(index.from, current))
-  const typed = saidOf(index.puts, current)
+  // What was typed in a text that had gone was never in the note itself: whoever the gateway wrote it again for.
+  const typed = saidOf(index.puts, current) ?? (copy && index.forwarded.has(copy) ? saidOf(index.puts, copy) : undefined)
   return { by: typed?.value, first: current, length: Math.min(length, typed?.left ?? unsaid(index.puts, current)) }
 }
 
@@ -330,6 +369,12 @@ interface Plan {
   writes: Planned[]
   unplaced: Unplaced[]
   gone: GoneText[]
+  /** What the update moved, by what it says itself. */
+  moved: Copy[]
+  /** Words not written again, each with the id under which the note has it. */
+  same: Copy[]
+  /** The late marks that are on such words: those the note has are formatted as they have been since. */
+  spare: ReadonlySet<string>
 }
 
 /** An ordinary key, seen where it was typed: nothing is looked up, the records least of all. */
@@ -375,11 +420,46 @@ function lose(plan: Plan, run: Unit[], block: string | undefined): void {
   report(plan.unplaced, plan.authors, run, isPlainId(block) ? block : null)
 }
 
+/** `run` in stretches, by whether the note has the character under another id. */
+function bySight(places: Places, run: Unit[]): { part: Unit[]; seen: UnitId[] }[] {
+  const parts: { part: Unit[]; seen: UnitId[] }[] = []
+  for (const unit of run) {
+    const seen = places.inSight(unit.id)
+    const last = parts.at(-1)
+    if (last && !seen === !last.seen.length) {
+      last.part.push(unit)
+      if (seen) last.seen.push(seen)
+    } else parts.push({ part: [unit], seen: seen ? [seen] : [] })
+  }
+  return parts
+}
+
+/** Words the note has already, where what was late is not their typing but their move: nothing is written again. */
+function keepLink(plan: Plan, run: Unit[], seen: UnitId[]): void {
+  plan.places.extend(run, plan.gone)
+  const links: Copy[] = []
+  run.forEach((unit, i) => void (isPlanned(seen[i]) || addCopy(links, unit.id, seen[i])))
+  plan.places.link(links)
+  append(plan.same, links)
+}
+
 function planRun(plan: Plan, run: Unit[]): void {
   const { places } = plan
   const [first] = run
   if (first.erased) return void places.extend(run, plan.gone)
   if (untouched(places, first) || places.copiesOf(first.id).length) return
+  if (plan.spare.has(unitKey(first.id))) return void places.extend(run, plan.gone)
+  if (first.format) return placeRun(plan, run)
+  for (const { part, seen } of bySight(places, run)) {
+    // What can be seen where it was typed follows the words beside it, and is not left out for a copy.
+    if (seen.length && !places.shown(part[0].id)) keepLink(plan, part, seen)
+    else placeRun(plan, part)
+  }
+}
+
+function placeRun(plan: Plan, run: Unit[]): void {
+  const { places } = plan
+  const [first] = run
   const home = places.extend(run, plan.gone)
   const spot = destination(places, first)
   if (spot === false) return
@@ -477,37 +557,174 @@ function standing(places: Places, first: Move): UnitId[] {
  * page's answer to a sync lists all that was ever deleted, so being named proves nothing by itself, and what is known
  * to have been erased already is not erased again. Of what text a change took out, the list names the text too if the
  * sender saw it go: it was removed or replaced, not erased. Somebody who had seen a move out of a text that stayed
- * names all that it took, so there it counts only where the list names part of a moved stretch and not all of it.
+ * names all that it took, and `known` is what such moves took: another move of some of the same letters, which they have
+ * not seen, makes no erasure of it. One action's own list is no such answer: who has the copy the gateway made has the
+ * letter no more, and cannot erase it.
  */
-function erasedUnseen(places: Places, deletes: Deletes, named: IdRanges, { from: [client, clock], length }: Move): UnitId[] {
+function erasedUnseen(
+  places: Places, { deletes, oneAction }: Erasing, { all, named, known }: Named, { from: [client, clock], length, to }: Move,
+): UnitId[] {
   const hits = named.within([client, clock], length)
-  const whole = hits.reduce((sum, [from, to]) => sum + to - from, 0) === length
+  const mine = oneAction && !(allOf(all, [client, clock], length) && !places.forwarded().has(to))
   return hits
-    .flatMap(([from, to]) => places.unerased([client, from], to - from))
-    .flatMap(([from, to]) => places.holders([client, from], to - from))
-    .filter(({ gone }) => (gone ? !hasId(deletes, gone.text) : !whole))
-    .flatMap(({ from, to }) => spanIds([[client, from, to - from]]))
+    .flatMap(([start, end]) => places.unerased([client, start], end - start))
+    .flatMap(([start, end]) => places.holders([client, start], end - start))
+    .flatMap(({ from, to: end, gone }): Range[] => {
+      if (gone ? !hasId(deletes, gone.text) : mine) return [[from, end]]
+      return gone || oneAction ? [] : known.without([client, from], end - from)
+    })
+    .flatMap(([start, end]) => spanIds([[client, start, end - start]]))
+}
+
+/** What an update names as deleted. */
+interface Named {
+  all: IdRanges
+  /** Without what is no erasure (`namedErased`). */
+  named: IdRanges
+  /** What the moves took of which it names everything, where it is an answer to a sync. */
+  known: IdRanges
+}
+
+const allOf = (named: IdRanges, id: UnitId, length: number): boolean => !named.without(id, length).length
+
+function namedBy(places: Places, given: Erasing): Named {
+  const all = allNamed(given.deletes)
+  const known = new IdRanges()
+  for (const { from, length } of given.oneAction ? [] : places.allMoves()) if (allOf(all, from, length)) known.add(from, length)
+  return { all, named: namedErased(places, given), known }
 }
 
 /**
- * The copies, still to be seen, of what the update erased without its sender having seen it moved. A deletion counts
- * once: what is known to be erased already deletes nothing again, however often it is named.
+ * Whether a page sends an action again that the note has: it brings words, and none that are new. What it took out was
+ * answered when it first came, and what has been written since is nothing it can have meant.
  */
-function erasedCopies(places: Places, deletes: Deletes, added: Span[]): UnitId[] {
-  if (!deletes.size) return []
+const sentAgain = ({ added, sent, oneAction }: Erasing): boolean =>
+  !!oneAction && !added.length && decodedOnce(sent).structs.length > 0
+
+/**
+ * The copies the gateway wrote of what its sender has now written itself, by a move or by taking one back, where theirs
+ * can be seen: the gateway's stood in for it. A page's copies are left alone.
+ */
+function standIns(places: Places, added: Span[]): UnitId[] {
+  const forwarded = places.forwarded()
+  if (forwarded.none) return []
+  const found: UnitId[] = []
+  for (const id of spanIds(added)) {
+    if (!places.inView(id)) continue
+    places.other(id, (other) => {
+      if (forwarded.has(other) && !within(added, other) && places.shown(other)) found.push(other)
+      return false
+    })
+  }
+  return found
+}
+
+type Erasing = Pick<Arrived, "added" | "sent" | "oneAction" | "taken"> & { deletes: Deletes }
+
+/** Whether the update can be the move of something: it takes words out, or brings a block back, and writes. */
+const mayMove = ({ oneAction, added, deletes, taken: { brought } }: Omit<Erasing, "sent">): boolean =>
+  !!oneAction && added.length > 0 && (deletes.size > 0 || !!brought?.length)
+
+/** Whether all that an action took out is among the ids named, as it is for whoever has seen that action. */
+const sawMove = (named: IdRanges, move: readonly Copy[]): boolean =>
+  move.every(([client, clock, , , length]) => allOf(named, [client, clock], length))
+
+function allNamed(deletes: Deletes): IdRanges {
   const named = new IdRanges()
   for (const [client, ranges] of deletes) for (const { clock, len } of ranges) named.add([client, clock], len)
-  const found = new Map<string, UnitId>()
+  return named
+}
+
+/**
+ * What the update names as deleted, without what its sender took out to write elsewhere. That is settled when the action comes:
+ * after it, its deletion erases nothing when a page that has seen it answers a sync, which lists all that was ever deleted.
+ * Somebody who names only some of what it took out, or did it by an action of their own, had not seen it and erased them.
+ */
+function namedErased(places: Places, { deletes, oneAction }: Erasing): IdRanges {
+  const named = allNamed(deletes)
+  const settled = oneAction ? [] : places.movedAway().flatMap((move) => (sawMove(named, move) ? move : []))
+  for (const [client, clock, , , length] of settled) named.remove([client, clock], length)
+  return named
+}
+
+/** What is to go from the note. */
+interface Leaving {
+  /** It stands in the note elsewhere: it goes only if it does so once all else is written. */
+  again: UnitId[]
+  /** Its sender erased it. */
+  erased: UnitId[]
+  /** Of those, what is offered to its typist, as only an answer to a sync says that it was erased. */
+  told: Unit[]
+}
+
+/** For each character the update names whose sender had not seen it moved: the copies still to be seen, but for its own. */
+function* unseenCopies(places: Places, given: Erasing): Generator<{ id: UnitId; copies: UnitId[] }> {
+  const { added } = given
+  const named = namedBy(places, given)
   for (const move of places.allMoves()) {
     // A copy this very update wrote was moved there by its sender, as a split does, and not erased.
     if (within(added, move.to)) continue
-    for (const id of erasedUnseen(places, deletes, named, move)) {
+    // What was found to be the same had been taken out before, and a page that had heard of that alone names it too.
+    if (move.found && !given.oneAction) continue
+    for (const id of erasedUnseen(places, given, named, move)) {
       const to: UnitId = [move.to[0], move.to[1] + id[1] - move.from[1]]
-      for (const copy of standing(places, { ...move, to })) found.set(unitKey(copy), copy)
+      yield { id, copies: standing(places, { ...move, to }).filter((one) => !within(added, one)) }
     }
   }
-  return [...found.values()]
 }
+
+/** `first`: of each character that was erased, the copy by which it is offered to its typist. */
+type Found = Record<"again" | "erased" | "first", Map<string, UnitId>>
+
+function addUnseen({ again, erased, first }: Found, { places, moved }: Plan, given: Erasing): void {
+  const elsewhere = new IdRanges()
+  for (const [client, clock, , , length] of moved) elsewhere.add([client, clock], length)
+  for (const { id, copies } of unseenCopies(places, given)) {
+    for (const copy of copies.slice(0, 1)) first.set(unitKey(copy), copy)
+    for (const copy of copies) (elsewhere.has(id) ? again : erased).set(unitKey(copy), copy)
+  }
+}
+
+/**
+ * The copies, still to be seen, of what the update erased without its sender having seen it moved, and of what it wrote
+ * elsewhere. A deletion counts once: what is known to be erased already deletes nothing again, however often it is named.
+ */
+function leaving(plan: Plan, given: Erasing): Leaving {
+  const { places } = plan
+  // An ordinary key moves nothing and brings nothing back, and looks nothing up.
+  const replaced = mayMove(given) ? standIns(places, given.added) : []
+  const found: Found = { again: new Map(replaced.map((id) => [unitKey(id), id])), erased: new Map(), first: new Map() }
+  if (given.deletes.size && !sentAgain(given)) addUnseen(found, plan, given)
+  const goes = (id: UnitId): boolean => found.erased.has(unitKey(id)) && !found.again.has(unitKey(id))
+  return {
+    again: [...found.again.values()],
+    erased: [...found.erased.values()].filter(goes),
+    told: given.oneAction ? [] : notBrought(given, goneFrom(places, [...found.first.values()], goes)),
+  }
+}
+
+/** Those of `ids` that `goes` holds for and that are nowhere else in the note. */
+const goneFrom = (places: Places, ids: UnitId[], goes: (id: UnitId) => boolean): Unit[] =>
+  ids.filter((id) => goes(id) && !places.other(id, (other) => !goes(other) && !!places.inView(other))).map((id) => unitAt(places, id))
+    // What an embed is compared by is nothing to offer anybody.
+    .filter(({ char }) => char?.length === 1)
+
+/** Without the letters the update brings as well, one for one: nothing ties those to these, and they may be the same. */
+function notBrought({ added, sent }: Erasing, units: Unit[]): Unit[] {
+  const brought = new Map<string, number>()
+  for (const one of added.length && units.length ? decodedOnce(sent).structs : []) {
+    if (!(one instanceof Y.Item && one.content instanceof Y.ContentString && within(added, [one.id.client, one.id.clock]))) continue
+    for (const char of one.content.str.split("")) brought.set(char, (brought.get(char) ?? 0) + 1)
+  }
+  return units.filter(({ char }) => {
+    const left = brought.get(char!) ?? 0
+    brought.set(char!, left - 1)
+    return left <= 0
+  })
+}
+
+const unitAt = (places: Places, id: UnitId): Unit =>
+  ({ id, origin: null, right: null, parent: null, char: places.charOf(id, () => undefined), erased: false })
 
 /** Whether a run is a mark, which is nobody's words. */
 const isMark = ({ units }: Planned): boolean => !!units[0].format
@@ -551,14 +768,23 @@ function forwardingWrite(group: Planned[], made: Made): (copy: Y.Doc) => Stated 
   }
 }
 
-function erasingWrite(ids: UnitId[], made: Made): (copy: Y.Doc) => Stated {
+/** Whether the character `id` can be seen in `after` under another id that does not go as well, and is the same there. */
+function staysElsewhere(places: Places, after: Places, id: UnitId, goes: ReadonlySet<string>, made: Made): boolean {
+  const char = after.charAt(id)
+  return char !== undefined && !!places.other(id, (other) => {
+    const at = real(made, other)
+    return !!at && !goes.has(unitKey(at)) && !!after.inView(at) && after.charAt(at) === char
+  })
+}
+
+/** Takes the copies out, asked of the note as the writes before this one have left it. */
+function erasingWrite(places: Places, { again, erased }: Leaving, made: Made): (copy: Y.Doc) => Stated {
   return (copy) => {
-    copy.transact((tr) => {
-      for (const stand of ids) {
-        const id = real(made, stand)
-        if (id) takeOut(tr, id)
-      }
-    })
+    const ids = (from: UnitId[]): UnitId[] => from.map((id) => real(made, id)).filter((id) => !!id)
+    const after = new Places(copy, () => [])
+    const goes = new Set(ids([...again, ...erased]).map(unitKey))
+    const twice = ids(again).filter((id) => staysElsewhere(places, after, id, goes, made))
+    copy.transact((tr) => [...twice, ...ids(erased)].forEach((id) => takeOut(tr, id)))
     return { copies: [], replaced: [] }
   }
 }
@@ -578,6 +804,28 @@ function carried(note: Y.Doc, writes: Planned[], made: Made, unseen: ReadonlySet
   return copies
 }
 
+/**
+ * Reports what is nowhere: each word that came, or that was taken out unseen, is in the note, about to be written, or offered
+ * to whoever typed it, whatever was decided of it before.
+ */
+function accountFor({ places, authors, unplaced, writes }: Plan, units: Unit[], { again, erased }: Leaving): void {
+  const goes = new Set([...again, ...erased].map(unitKey))
+  const decided = new IdRanges()
+  for (const [client, clock, length] of unplaced.flatMap((one) => one.units ?? [])) decided.add([client, clock], length)
+  for (const { id } of writes.flatMap((one) => one.units)) decided.add(id)
+  const there = (id: UnitId): boolean => !goes.has(unitKey(id)) && (isPlanned(id) || !!places.inView(id))
+  const nowhere = units.filter(({ id, char, erased: out }) =>
+    char !== undefined && !out && !decided.has(id) && !places.shown(id) && !places.other(id, there))
+  report(unplaced, authors, nowhere, null)
+}
+
+/** What the writes that are in the note made. */
+function forwardedIn(note: Y.Doc, made: Made): Span[] {
+  const spans: Span[] = []
+  for (const id of made.values()) if (Y.getState(note.store, id[0]) > id[1]) addSpan(spans, id)
+  return spans
+}
+
 function once<T>(read: () => T): () => T {
   let value: T | undefined
   return () => (value ??= read())
@@ -593,6 +841,29 @@ function writtenBy(records: () => readonly Recorded[]): Plan["wrote"] {
     return ids
   })
   return (id) => puts().has(id)
+}
+
+/** Of late marks, those beside words that were moved and that the note has already. */
+function spareMarks({ places, moved }: Plan, units: Map<string, Unit>): Set<string> {
+  const spare = new Set<string>()
+  const kept = new IdRanges()
+  for (const [, , client, clock, length] of moved) kept.add([client, clock], length)
+  const after = new Map<string, Unit>()
+  for (const unit of moved.length ? units.values() : []) if (unit.origin) after.set(unitKey(unit.origin), unit)
+  /** The first on one side that is no mark. */
+  const word = (from: Unit, next: (unit: Unit) => Unit | undefined): Unit | undefined => {
+    let unit = next(from)
+    for (let left = units.size; unit?.format && left > 0; left--) unit = next(unit)
+    return unit
+  }
+  for (const unit of moved.length ? units.values() : []) {
+    if (!unit.format) continue
+    const beside = [
+      word(unit, ({ origin }) => (origin ? units.get(unitKey(origin)) : undefined)), word(unit, ({ id }) => after.get(unitKey(id))),
+    ]
+    if (beside.some((one) => one && kept.has(one.id) && places.inSight(one.id))) spare.add(unitKey(unit.id))
+  }
+  return spare
 }
 
 function planAll(plan: Plan, runs: Unit[][]): void {
@@ -614,6 +885,54 @@ function wordsOf(group: Planned[], authors: Authors): Unplaced[] {
   return into.filter(({ text }) => text).map(({ units: _units, ...said }) => said)
 }
 
+/** Which of the characters in `watch`, none of them in the note by that id, can be seen there under another. */
+function foundIn(places: Places, watch: readonly Watched[], made: Made): Span[] {
+  places.written()
+  const found: Span[] = []
+  const shown = (other: UnitId): boolean => {
+    const id = real(made, other)
+    return !!id && !!places.inView(id)
+  }
+  for (const { units } of watch) for (const id of spanIds(units)) if (places.other(id, shown)) addSpan(found, id)
+  return found
+}
+
+/** The same after an undo or a restore, which can bring back what had been reported. */
+export const inTheNote = (doc: Y.Doc, records: () => readonly Recorded[], watch: readonly Watched[]): Span[] =>
+  foundIn(new Places(doc, once(records)), watch, new Map())
+
+/** `leaving`, or nothing where a record cannot be read: that leaves an erased letter standing, and costs nothing else. */
+function leavingIfRead(...given: Parameters<typeof leaving>): Leaving {
+  try {
+    return leaving(...given)
+  } catch {
+    return { again: [], erased: [], told: [] }
+  }
+}
+
+/**
+ * What the action moved (`movedIn`), which from now on is known to be the same. Nothing where a record cannot be read or there
+ * is more to look up than one update may: a moved word is then taken for a new one.
+ */
+function putTogether(
+  { places, gone }: Plan, units: Map<string, Unit>,
+  { update, added, deletes, taken, watch }: Pick<Arrived, "update" | "added" | "taken" | "watch"> & { deletes: Deletes },
+  recorded: () => readonly Recorded[],
+): Copy[] {
+  try {
+    const late = inOrder(places, units)
+    for (const run of runsIn(late)) places.extend(run, gone)
+    const moved = movedIn(places, {
+      structs: decodedOnce(update).structs, deletes, taken, fresh: (id) => within(added, id), late, watch,
+      known: recorded().at(-1)?.record.copies ?? [],
+    })
+    places.link(moved)
+    return moved
+  } catch {
+    return []
+  }
+}
+
 /**
  * How much one update may bring that needs a place: characters, embeds and marks, the runs that what was typed makes,
  * and the writes placing them takes. Past any of these, nothing is moved: the step would hold everybody up, or end the
@@ -623,80 +942,79 @@ const LATE_UNITS = 100_000
 const LATE_RUNS = 30_000
 const LATE_WRITES = 100
 
-/** What is to be placed, in runs and in order: nothing where it is more than one step places. */
-function toPlace(places: Places, takenOut: Unit[], typed: Map<string, Unit>): Unit[][] | undefined {
-  if (takenOut.length + typed.size > LATE_UNITS) return undefined
-  const runs = runsIn(inOrder(places, typed))
-  // What the update took out unseen is in the order it stood in.
-  return runs.length > LATE_RUNS ? undefined : [...runsIn(takenOut), ...runs]
-}
-
-/** Whether a text of the note holds the unit, or a record says where it was copied: nothing to offer back. */
-function accounted(places: Places, { id }: Unit): boolean {
-  try {
-    return !!itemAt(places.doc, id) || places.copiesOf(id).length > 0
-  } catch {
-    return false
-  }
-}
-
-/** `erasedCopies`, or none where a record cannot be read: that leaves an erased letter standing, and costs no more. */
-function erasedIfRead(...given: Parameters<typeof erasedCopies>): UnitId[] {
-  try {
-    return erasedCopies(...given)
-  } catch {
-    return []
-  }
-}
-
 /**
- * Past a limit: late words stay where they are, and those the note does not hold are reported. What the update erased is
- * taken out of the copies all the same.
+ * The plan for an update of which nothing is moved: late words stay where they are, and what the update erased is taken
+ * out of the copies all the same. What was found to be moved, or to be the same, still says what the note has.
  */
-function moveNothing(plan: Plan, { doc, update, added, taken, by }: Arrived, units: Unit[]): Aftermath | undefined {
+function unplanned(plan: Plan, { doc, oneAction }: Arrived, records: () => readonly Recorded[]): Plan {
+  // Planning leaves its marks on the places it was done with: these have none.
+  const places = new Places(doc, records)
+  places.writtenOnly = !oneAction
+  try {
+    places.link([...plan.moved, ...plan.same])
+  } catch {
+    // Records that cannot be read cost what they would say the note has, never the report.
+  }
+  return { ...plan, places, writes: [] }
+}
+
+/** What is to be written and reported for what arrived. The limits are asked before anything is paired or planned. */
+function decide(
+  plan: Plan, arrived: Arrived, units: Map<string, Unit>, deletes: Deletes, records: () => readonly Recorded[],
+): Plan {
   const { places } = plan
-  const lost = units.filter((unit) => !unit.erased && !accounted(places, unit))
-  for (const run of runsIn(lost)) lose(plan, run, undefined)
-  append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
-  const erased = erasedIfRead(places, deletesIn(update), added)
-  const writes: Aftermath["writes"] = erased.length ? [{ by, write: erasingWrite(erased, new Map()), own: true }] : []
-  return writes.length || plan.unplaced.length ? { writes, unplaced: plan.unplaced } : undefined
+  const { update, added, taken, watch, oneAction } = arrived
+  const takenOut = taken.late as Unit[]
+  if (takenOut.length + units.size > LATE_UNITS) return unplanned(plan, arrived, records)
+  let typed = runsIn(inOrder(places, units))
+  if (typed.length > LATE_RUNS) return unplanned(plan, arrived, records)
+  // An ordinary key takes nothing out and brings no block, and looks nothing up.
+  if (mayMove({ oneAction, added, deletes, taken })) {
+    plan.moved = putTogether(plan, units, { update, added, deletes, taken, watch }, records)
+    // What was paired says more of where things stand, and so of their order.
+    if (plan.moved.length) typed = runsIn(inOrder(places, units))
+  }
+  plan.spare = spareMarks(plan, units)
+  // What the update took out unseen is in the order it stood in.
+  planAll(plan, [...runsIn(takenOut), ...typed])
+  return byWriter(plan.writes).length > LATE_WRITES ? unplanned(plan, arrived, records) : plan
 }
 
 /** The step the live document runs after a page's update that changed something, or names something deleted. */
 export function forwardLate(arrived: Arrived): Aftermath | undefined {
-  const { doc, update, added, taken, by, oneAction, records } = arrived
+  const { doc, update, sent, added, taken, by, oneAction, records } = arrived
   const recorded = once(records)
   const places = new Places(doc, recorded)
   const deletes = deletesIn(update)
   const units = arrivedUnits(places, update, added, deletes)
   places.typed = units
+  places.writtenOnly = !oneAction
   places.seen = seenBy(doc, update, oneAction ? deletes : undefined)
   const marks = marksSeen(places, units)
   const plan: Plan = {
-    places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by, added), writes: [], unplaced: [], gone: [],
+    places, wrote: writtenBy(recorded), marks, authors: authorsBy(recorded, by, added), writes: [], unplaced: [], gone: [], moved: [], same: [],
+    spare: new Set(),
   }
-  const runs = toPlace(places, taken.late as Unit[], units)
-  if (runs) planAll(plan, runs)
-  const groups = byWriter(plan.writes)
-  if (!runs || groups.length > LATE_WRITES) {
-    // Planning leaves its marks on the places it was done with: these have none.
-    const afresh: Plan = { ...plan, places: new Places(doc, recorded), writes: [], unplaced: [], gone: [] }
-    return moveNothing(afresh, arrived, [...(taken.late as Unit[]), ...units.values()])
-  }
-  const erased = erasedIfRead(places, deletes, added)
-  append(plan.unplaced, stranded(doc, { added, taken }, plan.authors))
+  const done = decide(plan, arrived, units, deletes, recorded)
+  const goes = leavingIfRead(done, { deletes, added, sent, oneAction, taken })
+  report(done.unplaced, done.authors, goes.told, null)
+  accountFor(done, [...(taken.late as Unit[]), ...units.values()], goes)
+  append(done.unplaced, stranded(doc, { added, taken }, done.authors))
 
   const made: Made = new Map()
-  const writes: Aftermath["writes"] = groups.map((group) => {
+  const writes: Aftermath["writes"] = byWriter(done.writes).map((group) => {
     const { by, own } = leading(group)
-    return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group, plan.authors), ...(own && { own }) }
+    return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group, done.authors), ...(own && { own }) }
   })
-  if (erased.length) writes.push({ by, write: erasingWrite(erased, made), own: true })
-  if (!writes.length && !plan.unplaced.length && !plan.gone.length) return undefined
+  if (goes.again.length || goes.erased.length) writes.push({ by, write: erasingWrite(done.places, goes, made), own: true })
+  if (![writes, done.unplaced, done.gone, done.moved, done.same].some((list) => list.length)) return undefined
   return {
     writes,
-    unplaced: plan.unplaced,
-    complete: (note) => ({ copies: carried(note, plan.writes, made, taken.unseen), gone: plan.gone }),
+    unplaced: done.unplaced,
+    complete: (note) => ({
+      copies: carried(note, done.writes, made, taken.unseen), gone: done.gone, moved: done.moved.length ? [done.moved] : [], same: done.same,
+      forwarded: forwardedIn(note, made),
+    }),
+    found: (watch) => foundIn(done.places, watch, made),
   }
 }

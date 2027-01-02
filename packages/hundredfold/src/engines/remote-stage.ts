@@ -24,7 +24,7 @@ import { REMOTE_ENGINE_CLI, type RemoteEngineName } from "../shared/models.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import { remapMcpConfigForRemote } from "../mcp/remote-config.js";
 import { confineMcpToDepartment } from "../gateway/department-scope/mcp-servers.js";
-import { piHundredfoldMcpAttachable, piHundredfoldSessionEnv, remotePiExtensionSource } from "./pi-mcp.js";
+import { piHundredfoldMcpAttachable, remotePiExtensionSource } from "./pi-mcp.js";
 import { buildOpencodeSessionConfigFor, serializeOpencodeSessionConfig } from "./opencode-mcp.js";
 import type { OpencodeAccountStaging } from "./opencode-accounts.js";
 import { opencodeApiOf } from "./opencode-version.js";
@@ -33,13 +33,13 @@ import { commandTimeoutPluginEntry, remoteAssetsDir } from "./opencode-command-t
 import { mcpServersToAwait, runLauncherSource } from "./opencode-run-launcher.js";
 import { parseOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
 import { NAMES, nameAliases } from "../shared/codename.js";
 import { FALLBACK_FACTS_SNIPPET, remoteFallbackSources } from "./opencode-internal-fallback-remote.js";
 import { recordRemoteInternalFallback } from "./opencode-internal-fallback.js";
 import { remoteSessionPrelude } from "../work-grants/session-launch.js";
 import { UNITS_SCRIPT, unitsSaid, type UnitsQuestion } from "../work-grants/session-scope.js";
-import { envName } from "../shared/codename-env.js";
 
 /**
  * Everything the gateway does to a remote host that is NOT the interactive
@@ -1426,15 +1426,16 @@ export async function prepareRemoteSession(opts: PrepareRemoteSessionOpts): Prom
   const tunnelPort = await probeFreePort(destination, facts);
 
   await stageGatewayJson(destination, sessionHome, tunnelPort);
-  // The session identity pi's extension reads. Staged into the 0600 file rather
-  // than the remote command line for the same reason the bearer is.
+  // The session's identity, for its shell and for pi's extension. Staged into the 0600
+  // file rather than the remote command line for the same reason the bearer is.
   const envFilePath = await stageSessionEnvFile(
     destination,
     sessionHome,
     tunnelPort,
     {
-      ...(engine === "pi" ? piHundredfoldSessionEnv(resolvedMcp) : { ...opts.sessionEnv, ...remoteDepartmentEnv(department) }),
+      ...(engine === "pi" ? {} : { ...opts.sessionEnv, ...remoteDepartmentEnv(department) }),
       ...employeeSessionEnv(hundredfoldSessionId),
+      ...sessionIdentityEnv(hundredfoldSessionId),
     },
   );
   const base = { destination, tunnelPort, sessionHome, envFilePath };
@@ -1615,12 +1616,10 @@ async function stageSessionEnvFile(
   destination: string,
   sessionHome: string,
   tunnelPort: number,
-  /** Further exports for this session's identity. Pi's belt travels here rather
+  /** Further exports, the session's identity among them. That travels here rather
    *  than in the remote command, because `HUNDREDFOLD_SESSION_CAPABILITY` authorizes
    *  acting AS this session against the gateway and every remote command line is
-   *  readable in that host's process table. Claude's equivalent rides inside the
-   *  0600 staged mcp.json; this file is the same protection for an engine that
-   *  has no such file. */
+   *  readable in that host's process table. */
   extraExports: Record<string, string> = {},
 ): Promise<string> {
   const info = readGatewayInfo(GATEWAY_INFO_FILE);
@@ -1849,6 +1848,8 @@ export interface SshSpawnOpts {
    *  reaches the local ssh client, so anything the engine needs is inlined into
    *  the remote command instead. */
   remoteEnv: Record<string, string>;
+  /** The session this start belongs to, for its CPU allowance: null where it is no session's. Its processes read their id from `envFile`. */
+  sessionId: string | null;
   /** Variables to REMOVE from the remote login environment before exec.
    *  Load-bearing for billing: an `ANTHROPIC_API_KEY` sitting in the remote
    *  user's shell profile would flip the session from Max-subscription auth to
@@ -1985,7 +1986,7 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
     ? `printf '%s\\n%s\\n' "$$" "$(ps -o lstart= -p $$ 2>/dev/null)" > ${shq(opts.pidFile)} && `
     : "";
   // The session's CPU allowance, asked for by the shell before it becomes the agent; empty while work grants are off.
-  const allowance = remoteSessionPrelude(opts.destination, opts.remoteEnv[envName("SESSION_ID")], opts.args);
+  const allowance = remoteSessionPrelude(opts.destination, opts.sessionId ?? undefined, opts.args);
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
   const launch = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;

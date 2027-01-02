@@ -21,8 +21,10 @@ import { isCompactCommand } from "../shared/skill-commands.js";
 import { messageBodyError } from "../shared/message-body.js";
 import { isInterruptibleEngine, type InterruptibleEngine, type Session } from "../shared/types.js";
 import { readJsonBody } from "./http-helpers.js";
+import { handOver } from "./hand-over.js";
 import { badRequest, json, matchRoute, notFound } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
+import type { CallerIdentity } from "./session-comm-guards.js";
 
 /** The queue is keyed by session key, not session id: a resumed session keeps its rows. */
 function queueKey(session: Session): string {
@@ -38,6 +40,7 @@ interface QueueRouteArgs {
   /** Who is behind this write, as `session_people` keeps them (call C85). */
   behind: () => Behind;
   noteBehind: () => NoteBehind;
+  caller: () => CallerIdentity;
 }
 
 /**
@@ -103,7 +106,7 @@ function resume({ res, context, session, params }: QueueRouteArgs): void {
   return json(res, { status: "resumed", sessionId: params.id });
 }
 
-async function editItem({ req, res, context, session, params, behind, noteBehind }: QueueRouteArgs): Promise<void> {
+async function editItem({ req, res, context, session, params, behind, noteBehind, caller }: QueueRouteArgs): Promise<void> {
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
   const body = (parsed.body ?? {}) as Record<string, unknown>;
@@ -113,11 +116,11 @@ async function editItem({ req, res, context, session, params, behind, noteBehind
   if (promptError) return badRequest(res, promptError);
   if (!resolveEditableItem(res, params, "edited")) return;
   // The words are now theirs: whoever edited the message is behind the chat (call C85), written with the edit or not at all.
-  const updated = initDb().transaction(() => {
+  const updated = handOver(caller(), () => {
     const edited = editPendingQueueItem(params.itemId, prompt);
     if (edited) recordWriters(initDb(), session.id, behind(), noteBehind());
     return edited;
-  })();
+  }, (edited) => [edited && session.id]);
   // The item can leave `pending` between the check and the write; the edit
   // refuses rather than rewriting text an engine has already been handed.
   if (!updated) return json(res, { error: "Only a pending message can be edited" }, 409);
@@ -208,7 +211,7 @@ export async function handleSessionQueueRoute(
   req: HttpRequest,
   res: ServerResponse,
   context: ApiContext,
-  { behind, noteBehind }: Pick<QueueRouteArgs, "behind" | "noteBehind">,
+  { behind, noteBehind, caller }: Pick<QueueRouteArgs, "behind" | "noteBehind" | "caller">,
 ): Promise<boolean> {
   for (const route of QUEUE_ROUTES) {
     if (route.method !== method) continue;
@@ -216,7 +219,7 @@ export async function handleSessionQueueRoute(
     if (!params) continue;
     const session = getSession(params.id);
     if (!session) notFound(res);
-    else await route.run({ req, res, context, session, params, behind, noteBehind });
+    else await route.run({ req, res, context, session, params, behind, noteBehind, caller });
     return true;
   }
   return false;

@@ -25,6 +25,20 @@ export interface Alignment {
   moved: Set<number>
   /** New items taken for an old one of which they have next to no words: only because one of a kind went and one came. */
   rewritten: Set<number>
+  /** So much changed that what was loose was paired in turn, whatever it says: which is which is a guess. */
+  guessed: boolean
+}
+
+/**
+ * A writer's text changes too much at once for its blocks, rows or columns to be told apart, so what somebody else is
+ * typing could be left with other words than theirs. Nothing is to be written. Only its message gets from the helper to
+ * the gateway.
+ */
+export const REWRITTEN_TOO_MUCH = "rewritten too much to be told apart"
+export class RewrittenTooMuch extends Error {
+  constructor() {
+    super(REWRITTEN_TOO_MUCH)
+  }
 }
 
 const END = (old: Item[], next: Item[]) => ({ a0: old.length, a1: old.length, b0: next.length, b1: next.length })
@@ -90,7 +104,8 @@ const writtenSame = (was: Side, is: Side): number => (was.item.style === is.item
 
 /** Surely the same block: nothing in it changed, or hardly anything. */
 function surely(was: Side, is: Side): number {
-  if (was.item.kind !== is.item.kind) return 0
+  // Another app, or a picture or file at another address, is another block however alike the two read.
+  if (was.item.kind !== is.item.kind || was.item.family !== is.item.family) return 0
   if (was.item.key === is.item.key) return was.item.words === "" ? 0 : 2
   const like = likeness(was.words, is.words, 0.8)
   return like >= 0.8 ? like : 0
@@ -105,7 +120,10 @@ function probably(was: Side, is: Side, inPlace: boolean): number {
   // A divider or an empty line, moved.
   if (was.item.key === is.item.key && was.item.words === "") return 0.01
   const same = was.item.kind === is.item.kind
-  const least = same ? 0.4 : 0.6
+  // An app's family is the one app: wherever it went and wherever it now opens, its block and size are kept. Of two of
+  // one app, the one that opened at the most alike page, then the one that stood there.
+  const app = was.item.kind === "app"
+  const least = app ? 0 : same ? 0.4 : 0.6
   const like = likeness(was.words, is.words, least)
   // Of two that say as much, the one that still has a neighbour of the old one's.
   if (like < least) return 0
@@ -275,8 +293,9 @@ export function align(old: Item[], next: Item[]): Alignment {
   const taken = new Set(pairs.values())
   const left = was.filter((side) => !taken.has(side.index))
   const right = is.filter((side) => !pairs.has(side.index))
-  const found = tooMany(left, right) ? alikeInTurn(left, right) : inOrder(left, right, standing())
+  const guessed = tooMany(left, right)
+  const found = guessed ? alikeInTurn(left, right) : inOrder(left, right, standing())
   for (const [i, j] of found) pairs.set(j, i)
   const rewritten = new Set([...pairs].flatMap(([j, i]) => (unlike(was[i], is[j]) ? [j] : [])))
-  return { pairs, moved: movedOf(pairs, rewritten, next.length), rewritten }
+  return { pairs, moved: movedOf(pairs, rewritten, next.length), rewritten, guessed }
 }

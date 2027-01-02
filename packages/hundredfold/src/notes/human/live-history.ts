@@ -6,10 +6,11 @@
 import { logger } from "../../shared/logger.js"
 import {
   dismissUnplaced, documentNumber, lastMade, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
-  undoneBy, unplacedFor, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
+  undoneBy, unplacedFor, inParts, versionBefore, versionState, type HistoryWrite, type Kind, type VersionState,
 } from "./history-store.js"
 import { allowed, countedAs, nameOf, Note } from "./live-note.js"
 import { storeWords } from "./live-store.js"
+import type { Span } from "./change-types.js"
 import type { Kept, Results } from "./helper-protocol.js"
 import type { Author, ChangeEntry, Refusal, Returned, Undid, NotUndone, VersionEntry } from "./live-types.js"
 import { isUnrecorded, UNRECORDED } from "./record-codec.js"
@@ -124,7 +125,8 @@ export class HistoryNote extends Note {
 
   private async undoNow(changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | Refused | NotUndone | undefined> {
-    if (!(await this.over(changeId))) return { refused: "busy" }
+    const unready = await this.readyToUndo(changeId, by, since)
+    if (unready) return unready
     // Taken back already, and that still stands: asked twice, by two people say, it is done once.
     const already = undoneBy(this.shared.db, changeId)
     if (already) return { changeId: already, left: [], exact: true }
@@ -132,12 +134,27 @@ export class HistoryNote extends Note {
     if (!rows || "refused" in rows) return rows
     const person = countedAs(by)
     // With the words, whenever they were last read: the title and search are stored with what is taken back.
-    const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), words: true }, person)
+    const result = await this.send<"undo">({ kind: "undo", by, ...rows.read(), watch: this.reported.watched(), words: true }, person)
     if ("gap" in result) return this.unrecorded(versionBefore(this.shared.db, this.id, changeId, since))
     // `unreadable`: a record of the change is of a shape this gateway does not know.
     if ("refused" in result) return result.refused === "unreadable" ? undefined : result
     if (!allowed(may)) this.deny(person)
     return this.takenBack(changeId, by, result)
+  }
+
+  /** Why a change cannot be taken back just now, if it cannot. What is to be done first is done. */
+  private async readyToUndo(changeId: string, by: Author, since: string): Promise<Refused | undefined> {
+    if (!(await this.over(changeId))) return { refused: "busy" }
+    if (!inParts(this.shared.db, changeId) || undoneBy(this.shared.db, changeId) || this.isKept(since)) return
+    // Taking this back may leave more than can be taken back in turn: the way back from that is to the note as it is.
+    if (!(await this.keepVersion(countedAs(by), true))) return { refused: this.gone ? "gone" : "busy" }
+    if (!(await this.over(changeId))) return { refused: "busy" }
+  }
+
+  /** Whether the note as it is now is a version already, and one this reader may see. */
+  private isKept(since: string): boolean {
+    const { at, changed } = this.version
+    return !changed && at !== undefined && new Date(at).toISOString() >= since
   }
 
   /** A change still being typed is over once it is to be taken back. False where that cannot be written now. */
@@ -165,9 +182,18 @@ export class HistoryNote extends Note {
     if (!parts.length) return { changeId: null, left, exact }
     const { id, writes } = made(by, "undo", history, changeId)
     this.commit(result, parts, nameOf(by), writes)
+    this.takeBackReports(result.found)
     this.treeSeen()
     await this.applyDue()
     return { changeId: id, left, exact }
+  }
+
+  /** Words reported as put nowhere that the note has again are no longer offered. */
+  private takeBackReports(found: readonly Span[] | undefined): void {
+    const retracted = this.reported.retract("", [], found)
+    if (!retracted.length) return
+    this.accept([], undefined, undefined, { retracted })
+    this.flush()
   }
 
   /* ── Restoring a version ────────────────────────────────────────────────── */
@@ -188,12 +214,13 @@ export class HistoryNote extends Note {
     const person = countedAs(by)
     const earlier = this.flush() ? await this.keepVersion(person, true) : undefined
     if (!earlier) return { refused: "busy" }
-    const result = await this.send<"restore">({ kind: "restore", by, ...version, words: true }, person)
+    const result = await this.send<"restore">({ kind: "restore", by, ...version, watch: this.reported.watched(), words: true }, person)
     if ("refused" in result) return result
     if (!allowed(may)) this.deny(person)
     const { id, writes } = made(by, "restore", result.history ? [result.history] : [])
     for (const write of writes) if (write.lost) write.version = earlier
     this.commit(result, result.made, nameOf(by), writes)
+    this.takeBackReports(result.found)
     this.treeSeen()
     await this.applyDue()
     await this.listFiles(person)

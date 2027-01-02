@@ -153,7 +153,7 @@ function expectBackOnOwnAccount(id: string, calls: Array<{ prompt: string; resum
   expect(calls[0]!.claudeProfile).toEqual(third);
   expect(calls[1]!.resumeSessionId).toBe("a-thread");
   expect(calls[1]!.claudeProfile).toBeNull();
-  expect(calls[1]!.prompt).toMatch(/^We temporarily ran this session on another Claude account due to a usage limit\./);
+  expect(calls[1]!.prompt).toMatch(/^We temporarily ran this session on another Claude account\./);
   expect(calls[1]!.prompt).toContain("ASSISTANT: drafted on the friend account");
   expect(calls[1]!.prompt).toContain("USER: now publish them");
 

@@ -6,7 +6,7 @@ import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/pri
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
-import { inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
+import { inheritMarks, inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
 import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
@@ -283,7 +283,8 @@ export type SeesDecision = (decision: DecisionRow) => boolean;
 /** A member's right to answer is their own route's to settle before it comes here (`accounts/member-decisions.ts`). */
 export type DecisionAnswerCaller =
   /** `by` is who is answering, which a person's own employee judges: its question is answered by its person alone (call C83). */
-  | { kind: "operator"; sees: SeesDecision; by?: Starter; /** The person who is answering, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: Behind; noteBehind?: NoteBehind }
+  | { kind: "operator"; sees: SeesDecision; by?: Starter; /** The person who is answering, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: Behind; noteBehind?: NoteBehind;
+      /** The session the gateway's token came with, whose private marks go with the answer it gives. */ namedSession?: string }
   | { kind: "member"; userId: string };
 
 /** An answer whose giver was not said is `unknown`, which counts as somebody else: a way that forgets to say fails shut. */
@@ -437,6 +438,13 @@ function starterOfRecordedAnswer(row: DecisionRow): Starter {
   return { kind: "behind", tokens: behindRecordedAnswer(row) };
 }
 
+/** The chats an answer is written in, its asker's card and the session told, take the marks of the session that gave it (FR-078). */
+function markAnswerGiven(db: Database, caller: DecisionAnswerCaller, chats: ReadonlyArray<Session | undefined>): void {
+  const from = caller.kind === "operator" ? caller.namedSession : undefined;
+  if (!from) return;
+  for (const chat of chats) if (chat && chat.id !== from) inheritMarks(db, from, chat.id);
+}
+
 /** The whole of an answer, run in one transaction. */
 function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, answer: ParsedAnswer): AnswerTxn {
   const row = openDecisionFor(db, id, caller);
@@ -454,6 +462,7 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   if (item) transition(item.id, "executing", by, { decision: id, detail: { decision: id, answeredBy: by, surface: answer.surface } });
   const answered = getDecision(db, id)!;
   assertCardCarries(db, answered);
+  markAnswerGiven(db, caller, [asker, target]);
   if (!target) return { row: answered, wakeOwner };
   const ownerNote = gone && item ? `You own ${item.id}; its asker session is gone.` : undefined;
   const told = { surface: answer.surface, ownerNote, behind: answererBehind(caller), noteBehind: noteAnswerer(caller) };

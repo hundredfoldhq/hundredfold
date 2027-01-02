@@ -5,8 +5,9 @@
  * is under it, and a file stays while what was sent has its address.
  */
 import type * as Y from "yjs"
+import { appLine } from "../../../shared/gateway-events.js"
 import { isRemotePicture } from "./addresses.js"
-import { align, type Item } from "./align.js"
+import { align, RewrittenTooMuch, type Item } from "./align.js"
 import { changeBlock, type Changed, deltaFor, type MergeContext } from "./change.js"
 import { FLAVOURS, makeBlock } from "./build.js"
 import { turnedInto } from "./find-copy.js"
@@ -26,6 +27,8 @@ export interface Container {
 
 type Flat = ReturnType<typeof flatten>
 
+const NO_SIZE = "[0,0,0,0]"
+
 /** What a block says, apart from where it is and what it holds. */
 function says(block: Block): unknown[] {
   switch (block.kind) {
@@ -43,19 +46,29 @@ function says(block: Block): unknown[] {
       return [block.address, block.caption]
     case "file":
       return [block.address, block.name]
+    case "app":
+      return [block.app, block.path, block.part]
   }
 }
 
 const TEXT_KINDS = new Set(["paragraph", "list", "code"])
 
-const wordsIn = (block: Block): string =>
-  block.kind === "table" ? block.rows.flat().map(plain).join(" ") : plain(deltaFor(block) ?? [])
+function wordsIn(block: Block): string {
+  if (block.kind === "app") return appLine(block)
+  return block.kind === "table" ? block.rows.flat().map(plain).join(" ") : plain(deltaFor(block) ?? [])
+}
+
+/** What can be one block that changed. A file or picture is only ever the one at its address, and an app the one app. */
+function family(block: Block): string {
+  if (TEXT_KINDS.has(block.kind)) return "text"
+  if (block.kind === "app") return `app ${block.app}`
+  return "address" in block ? `${block.kind} ${block.address}` : block.kind
+}
 
 function item({ block, parent }: Flat[number]): Item {
   return {
     key: JSON.stringify([block.kind, ...says(block)]),
-    // A file or picture is only ever the one at its address.
-    family: TEXT_KINDS.has(block.kind) ? "text" : "address" in block ? `${block.kind} ${block.address}` : block.kind,
+    family: family(block),
     // A heading's level or a list's style is changed in place. Only a change of this makes a new block.
     kind: block.kind,
     style: block.kind === "paragraph" || block.kind === "list" ? block.type : "",
@@ -300,6 +313,15 @@ function place(merge: Merge, j: number, isNew: boolean): void {
   if (!move) return
   merge.context.tree.detach(merge.ids.get(j)!)
   move()
+  unsize(merge.context.tree.block(merge.ids.get(j)!)!)
+}
+
+/**
+ * In a card or on the page a block has no size on the canvas, and the repair goes by that. One somebody had dragged
+ * onto the canvas since it was read has the one it had there.
+ */
+function unsize(block: YBlock): void {
+  if (block.has("prop:xywh") && block.get("prop:xywh") !== NO_SIZE) block.set("prop:xywh", NO_SIZE)
 }
 
 /** Puts in what is new and moves what was moved, in the order it was written, so what is above is there first. */
@@ -438,7 +460,8 @@ export function mergeBlocks(context: MergeContext, container: Container, before:
   const old = flatten(before).filter(({ block }) => block.id !== undefined)
   const next = flatten(after)
   const index = new Map(next.map(({ block }, j) => [block, j]))
-  const { pairs, moved, rewritten } = align(old.map(item), next.map(item))
+  const { pairs, moved, rewritten, guessed } = align(old.map(item), next.map(item))
+  if (guessed) throw new RewrittenTooMuch()
   const parents = next.map(({ parent }) => (parent ? index.get(parent)! : -1))
   const settled = unmoved(context, old)
   const merge: Merge = { context, container, old, next, pairs, moved, rewritten, parents, ids: new Map(), settled }

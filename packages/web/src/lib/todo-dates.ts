@@ -84,15 +84,16 @@ export function shownDate(field: TodoDateField, value: TodoDateValue | null, zon
   return { [field]: value ? instantOf(value, zone) : null, [FLAG[field]]: value !== null && value.time === null }
 }
 
-/** `Dec 16`, or `Dec 16, 09:00` for a timed value. */
-export function formatDateValue({ day, time }: TodoDateValue): string {
-  const date = new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+/** `Dec 16`, or `Dec 16, 09:00` for a timed value; `Dec 16, 2028` once the year is not this one in the user's zone. */
+export function formatDateValue({ day, time }: TodoDateValue, zone: string, now = Date.now()): string {
+  const year = day.slice(0, 4) === wallClockIn(now, zone).day.slice(0, 4) ? undefined : "numeric"
+  const date = new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year, timeZone: "UTC" })
   return time ? `${date}, ${time}` : date
 }
 
-export function formatTodoDate(at: string, dateOnly: boolean, zone: string): string {
+export function formatTodoDate(at: string, dateOnly: boolean, zone: string, now = Date.now()): string {
   const value = todoDateValue(at, dateOnly, zone)
-  return value ? formatDateValue(value) : ""
+  return value ? formatDateValue(value, zone, now) : ""
 }
 
 /** A whole day is overdue once it is over in the user's zone; a time, once it has passed. */

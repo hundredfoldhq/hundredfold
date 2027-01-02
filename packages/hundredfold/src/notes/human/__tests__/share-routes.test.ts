@@ -749,7 +749,7 @@ describe("a copy's files", () => {
     expect((await reads(copy, sources)).sort()).toEqual([200, 404])
   })
 
-  it("are cleared with everything kept for their note where it was already written", async () => {
+  it("are kept at the next start where the note was already written, which makes it whole", async () => {
     const { id } = await held()
     const before = notesThere()
     const kept = (noteId: string): number[] => ["files", "sources", "changes", "records", "versions", "copies"]
@@ -757,12 +757,31 @@ describe("a copy's files", () => {
     // Written and not yet finished.
     const answer = await overtaken("recordFiles", () => ask(w.mo.cookie, "POST", at(id, "/copy")), () => {
       const half = w.h.db.prepare("SELECT note_id FROM human_note_copies").pluck().get() as string
-      const [, , changes, records] = kept(half)
+      const [files, sources, changes, records, versions] = kept(half)
       expect([changes, records]).not.toContain(0)
       purge.dropUnfinishedCopies(w.h.db, process.env.HUNDREDFOLD_HOME!)
-      expect(kept(half)).toEqual([0, 0, 0, 0, 0, 0])
+      expect(kept(half)).toEqual([files, sources, changes, records, versions, 0])
     })
-    expect(answer.status, answer.text).toBe(404)
+    expect(answer.status, answer.text).toBe(201)
+    expect(notesThere()).toBe(before + 1)
+  })
+
+  it("are cleared at the next start where clearing a written copy stopped part way", async () => {
+    const { id } = await held()
+    const before = notesThere()
+    const real = w.h.db.prepare.bind(w.h.db)
+    let marks = 0
+    // The disk is full: the mark cannot be taken off, and then the end of clearing the copy cannot be written either.
+    const prepare = vi.spyOn(w.h.db, "prepare").mockImplementation(((sql: string) => {
+      const mark = sql.startsWith("DELETE FROM human_note_copies")
+      if (!mark && !(marks && sql.startsWith("DELETE FROM human_notes_fts"))) return real(sql)
+      marks++
+      throw Object.assign(new Error("full"), { code: "SQLITE_FULL" })
+    }) as typeof w.h.db.prepare)
+    const answer = await ask(w.mo.cookie, "POST", at(id, "/copy")).finally(() => prepare.mockRestore())
+    expect(answer.status, answer.text).toBe(507)
+    expect(notesThere()).toBe(before + 1)
+    purge.dropUnfinishedCopies(w.h.db, process.env.HUNDREDFOLD_HOME!)
     expect(notesThere()).toBe(before)
   })
 

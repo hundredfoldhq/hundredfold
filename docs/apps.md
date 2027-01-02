@@ -185,6 +185,8 @@ itself or another app's page. So a few things a page can do in the browser, it c
   paired gateway has its own. What an app writes there may not be kept when your apps together store about 1 MB. Cookies, IndexedDB and the Cache API don't. Use [shared data](apps-reference.md) for anything
   that matters: it also follows you to other devices.
 - Draw a menu or dialog outside its own frame.
+- Give the keyboard straight to a frame inside its page, such as an embedded editor: press in the app first, then in that frame.
+  It then keeps the keyboard until you press somewhere else, or leave it with Tab.
 - Save a file to your computer or phone, or open a `mailto:` or `tel:` link. The app says so instead.
 - Show a file from its `assets/` folder any other way than as an element's `src` or `poster`: not from a stylesheet, as a font
   or with `new Audio()`.
@@ -213,6 +215,8 @@ remove the folder yourself.
 
 - Apps run in a browser and in the Linux, Android, iPhone and iPad apps. In the Mac and Windows apps, an app offers **Open in the browser**
   instead.
+- In a browser, an app in a note needs the dashboard open at a name of letters, digits, dots and hyphens, or at an address such as
+  `192.168.0.10`. At an IPv6 address, or a name with an underscore, no browser shows it, and the app says so.
 - A server function has 30 seconds. Longer work goes in the app's [background task](apps-reference.md#background-task) or a
   [side session](apps-reference.md#side-sessions-and-messages). A timer has the same 30 seconds.
 - An app can store 5 MB of shared data and have 100 timers waiting.

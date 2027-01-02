@@ -623,6 +623,22 @@ function page(server: Y.Doc): (work: (doc: Y.Doc) => void) => Uint8Array {
   }
 }
 
+/** Two people write by turns in the first paragraph, each letter after the other's: as many writes as letters to move. */
+function byTurns(server: Y.Doc, helper: ReturnType<typeof helperOf>, ben: ReturnType<typeof page>, cam: ReturnType<typeof page>): void {
+  const pages = [{ letter: "b", by: BEN, typed: ben }, { letter: "c", by: CAM, typed: cam }]
+  const seen = new Y.Doc()
+  Y.applyUpdate(seen, Y.encodeStateAsUpdate(server))
+  for (let i = 0; i < 120; i++) {
+    const { letter, by, typed } = pages[i % 2]
+    const update = typed((doc) => {
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(seen))
+      textOf(doc, "p0").insert(i, letter)
+    })
+    Y.applyUpdate(seen, update)
+    helper.send(update, by)
+  }
+}
+
 describe("the writes of one step for late words", () => {
   const add = (words: string) => (doc: Y.Doc): Stated => {
     textOf(doc, "p0").insert(0, words)
@@ -747,19 +763,7 @@ describe("words that arrive late for a change that was not recorded", () => {
     const server = noteOf(3)
     const [ann, ben, cam] = [page(server), page(server), page(server)]
     const helper = helperOf(server)
-    // Two people write by turns in one paragraph, each letter after the other's.
-    const pages = [{ letter: "b", by: BEN, typed: ben }, { letter: "c", by: CAM, typed: cam }]
-    const seen = new Y.Doc()
-    Y.applyUpdate(seen, Y.encodeStateAsUpdate(server))
-    for (let i = 0; i < 120; i++) {
-      const { letter, by, typed } = pages[i % 2]
-      const update = typed((doc) => {
-        Y.applyUpdate(doc, Y.encodeStateAsUpdate(seen))
-        textOf(doc, "p0").insert(i, letter)
-      })
-      Y.applyUpdate(seen, update)
-      helper.send(update, by)
-    }
+    byTurns(server, helper, ben, cam)
     helper.send(ben((doc) => split(doc, "p1", 3, "two")), BEN)
     helper.send(ben((doc) => remove(doc, ["p2"])), BEN)
     const unplaced = helper.send(ann((doc) => {
@@ -772,6 +776,21 @@ describe("words that arrive late for a change that was not recorded", () => {
     const of = (by: Author) => unplaced.filter((one) => isDeepStrictEqual(one.by, by)).map((one) => one.text).join("")
     expect([of(ANN), of(BEN), of(CAM)]).toEqual(["lost", "b".repeat(60), "c".repeat(60)])
     expect(helper.text()).toContain("HERE")
+  })
+
+  it("do not leave twice what the same action moved, where placing takes too many writes", { timeout: 60_000 }, () => {
+    const server = noteOf(2, (i) => ["uvw", "abcdef"][i])
+    const [ann, ben, cam, dee] = [page(server), page(server), page(server), page(server)]
+    const helper = helperOf(server)
+    helper.send(dee((doc) => turn(doc, ["p1"])), BEN)
+    byTurns(server, helper, ben, cam)
+    // Ann has heard of none of it.
+    helper.send(ann((doc) => {
+      split(doc, "p1", 3, "two")
+      turn(doc, ["p0"])
+    }), ANN)
+    expect(helper.writes).toEqual([[{ by: ANN, own: true }]])
+    expect(helper.text().split("def")).toHaveLength(2)
   })
 
   it("are not offered back where they can be read, past what one step places", { timeout: 60_000 }, () => {

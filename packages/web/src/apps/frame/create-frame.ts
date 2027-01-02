@@ -1,18 +1,13 @@
-import { FRAME_PAGE, FRAME_SANDBOX } from './protocol'
 import { mountAppFrame, type FrameSpec, type MountedFrame } from './mount'
+import { makeSeat } from './seat'
 
-/** Makes a sandboxed frame for an app inside `container`. The sandbox is set before the frame has any document. */
+/** Makes a sandboxed frame for an app inside `container`. */
 export function createAppFrame(container: HTMLElement, spec: FrameSpec, title: string): MountedFrame & { element: HTMLIFrameElement } {
-  const element = document.createElement('iframe')
-  element.setAttribute('sandbox', FRAME_SANDBOX)
-  // The shell answers a microphone request from its window with a yes (linux_media.rs): a frame must not get to ask.
-  element.setAttribute('allow', "clipboard-write; camera 'none'; display-capture 'none'; geolocation 'none'; microphone 'none'")
+  const seat = makeSeat(title, { seated: () => mounted.seated(), loaded: () => mounted.loaded() })
+  const { element } = seat
   element.setAttribute('data-app-frame', spec.appId)
-  element.setAttribute('referrerpolicy', 'no-referrer')
-  element.title = title
   element.className = 'block h-full w-full flex-1 border-0'
-  const mounted = mountAppFrame(element, spec)
-  element.src = FRAME_PAGE
+  const mounted = mountAppFrame(seat, spec)
   container.appendChild(element)
   return {
     element,

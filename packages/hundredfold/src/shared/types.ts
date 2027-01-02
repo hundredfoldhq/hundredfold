@@ -1,4 +1,4 @@
-export type StreamDeltaType = "text" | "text_snapshot" | "thinking" | "tool_use" | "tool_update" | "tool_result" | "status" | "error" | "context" | "block";
+export type StreamDeltaType = "text" | "text_snapshot" | "thinking" | "tool_use" | "tool_update" | "tool_result" | "status" | "error" | "context" | "block" | "tone";
 
 export type { CompanyChangedEvent } from "./gateway-events.js";
 

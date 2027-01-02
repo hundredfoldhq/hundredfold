@@ -227,7 +227,7 @@ describe("records that cannot be read", () => {
     })
     Y.applyUpdate(server, update)
     const done = forwardLate({
-      noteId: "note", doc: server, update, added, taken, by: { person: "cam" },
+      noteId: "note", doc: server, update, sent: update, added, taken, by: { person: "cam" },
       records: () => {
         throw new Error("unreadable")
       },

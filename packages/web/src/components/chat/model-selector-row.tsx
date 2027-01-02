@@ -1,9 +1,10 @@
-import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { useState } from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { useModelRegistry, effortLevelsFor, findModel, defaultEffort, clampEffort, contextWindowFor } from '@/hooks/use-model-registry'
 import { fmtK, formatContextUsage, type ContextUsage } from '@/lib/context-usage'
 import { ModelPicker } from './model-picker'
+import { PickerSurface } from './picker-surface'
 import { usePrimaryProfiles } from './use-primary-profiles'
 import { useResolvedEngine } from './use-resolved-engine'
 import { useOpencodeAccounts } from './use-opencode-accounts'
@@ -260,7 +261,7 @@ function chipProfileLabel(o: { engine: string; modelId: string; accounts: Openco
 
 /**
  * Engine / Model / Effort selector for the chat composer, rendered as a single
- * "chip" trigger (`✦ Opus 4.8 · High ▾`) that opens one consolidated dropdown:
+ * "chip" trigger (`✦ Opus 4.8 · High ▾`) that opens one consolidated dropdown (a phone's bottom sheet):
  * engine header, model radio list, effort pill row, a context-usage footer, and
  * a "Switch engine" affordance. All options come from the live registry
  * (GET /api/engines); nothing is hardcoded.
@@ -302,19 +303,20 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Trigger engineLabel={engineDisplayName(engine)} profileLabel={profileLabel} modelLabel={modelLabel} effortLabel={effortLabel} disabled={disabled} />
-      <PopoverContent
-        aria-label="Model and effort"
+      <PickerSurface
+        label="Model and effort"
+        open={open}
+        onClose={() => setOpen(false)}
         side="top"
         align="start"
-        sideOffset={8}
-        className="max-h-[70vh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[var(--radius-lg)] p-1.5"
+        className="w-64 max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] p-1.5"
       >
         <ModelPicker registry={registry} engine={engine} modelId={modelId} onPickEngine={pickEngine} onPickModel={(next) => { pickModel(next); setOpen(false) }} profiles={profilesEnabled ? profiles : undefined} profile={mode === 'existing' ? value.profile : effectiveProfile} balanced={mode === 'new' && balanced} ownLoginLabel={ownLoginLabel} onPickProfile={profilesEnabled ? pickProfile : undefined} accounts={opencodeAccounts} onPickAccount={pickAccount} balancedAccount={balancedAccount}>
           <EffortRow efforts={efforts} effort={effort} onPick={(level) => onChange(withProfile({ engine, model: modelId, effortLevel: level }, value.profile))} />
           <SelectorNotes mode={mode} errorNote={errorNote} pendingNote={pendingNote} />
           <ContextFooter usage={formatContextUsage(contextTokens, contextWindowFor(registry, engine, modelId))} />
         </ModelPicker>
-      </PopoverContent>
+      </PickerSurface>
     </Popover>
   )
 }

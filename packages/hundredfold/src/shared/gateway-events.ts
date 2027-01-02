@@ -87,4 +87,5 @@ export type { NoteNotice, NotePresence, NoteUnplaced } from "@hundredfold/gatewa
 
 // A custom app in a person's note (specs/025-notes-canvas, plan.md P12): one judge of what is plain, which the apps' own id
 // rule, the gateway's check of a note and the page all ask.
-export { APP_BLOCK, APP_ID_PATTERN, isAppId, isAppPart, isAppPath, isAppSize } from "@hundredfold/gateway-events";
+export { APP_BLOCK, APP_ID_PATTERN, appLine, appPlace, isAppId, isAppPart, isAppPath, isAppSize, readAppLine } from "@hundredfold/gateway-events";
+export type { AppPart, AppPlace } from "@hundredfold/gateway-events";
