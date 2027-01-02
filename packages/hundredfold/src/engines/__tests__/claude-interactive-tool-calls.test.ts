@@ -443,11 +443,24 @@ describe("InteractiveClaudeEngine — tool calls reach the registry", () => {
     hooks.deliver(sid, postTool("Bash", "tu-s2"));
     await turn.finish("All done.");
 
+    // The answer is streamed too: voice speaks the settled result only for a turn that streamed no text at all.
+    expect(turn.deltas.filter((d) => d.type === "text").map((d) => d.content)).toEqual(["I will read the notes first.", "All done."]);
+    // Its streamed copy is dropped at settle, for the final row the turn runner writes.
     expect(rows(sid)).toEqual([
       ["assistant", "I will read the notes first."],
       ["assistant", "Used Read"],
       ["assistant", "Used Bash"],
     ]);
+  });
+
+  it("a remote turn that said nothing ahead of its calls streams no text, as before", async () => {
+    const sid = "remote-quiet";
+    const turn = await startTurn(sid, REMOTE_TARGET);
+    hooks.deliver(sid, preTool("Read", "tu-q1"));
+    hooks.deliver(sid, postTool("Read", "tu-q1"));
+    await turn.finish("All done.");
+
+    expect(turn.deltas.filter((d) => d.type === "text")).toEqual([]);
   });
 
   it("a call that failed ends as an error row carrying the failure", async () => {

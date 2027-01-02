@@ -1587,6 +1587,8 @@ interface ActiveTurn {
   /** Suppresses auto-compaction summaries from leaking into the chat stream. */
   gate?: CompactionStreamGate;
   notes?: ProgressNotes;
+  /** Text reached this turn through its hooks, not a stream: the session has no proxy. */
+  saidByHook?: boolean;
   /** Tool ids this turn has already reported as `tool_use`. A main-agent call
    *  is reported twice — by the SSE proxy and by its PreToolUse hook, in
    *  either order — and must be streamed (and recorded) once. */
@@ -3042,7 +3044,10 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         // was reported by the turn that made it.
         const toolHook = endsToolCall(h.hook_event_name) || (h.hook_event_name === "PreToolUse" && !replaying);
         if (toolHook && !foreign && !held) {
-          for (const delta of claudeHookToDeltas(h as Record<string, unknown>)) this.forwardDelta(entry, delta);
+          for (const delta of claudeHookToDeltas(h as Record<string, unknown>)) {
+            entry.saidByHook ||= delta.type === "text";
+            this.forwardDelta(entry, delta);
+          }
         }
         // Only a prompt of this turn's own. A replayed one predates the turn,
         // and before our UserPromptSubmit a gated turn's prompts belong to
@@ -3468,6 +3473,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       return { ...kept, result: "", error: TOOLS_NOT_ATTACHED, conversationIntact: true };
     }
     if (rl) result.rateLimit = rl;
+    // Voice speaks a settled result only for a turn that streamed no text, so one that streamed some streams its answer too.
+    if (entry.saidByHook && !result.error && result.result) entry.onStream?.({ type: "text", content: result.result });
     return result;
   }
 
