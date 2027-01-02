@@ -17,14 +17,14 @@ import { ownerTimeZone } from "../../calendar/store.js";
 import { initDb } from "../../shared/db.js";
 import { writeAutoStartRow } from "../../work-items/auto-start.js";
 import { assignWorkItem } from "../../work-items/assignment.js";
-import { createWorkItemIdempotent } from "../../work-items/create-idempotency.js";
+import { WorkItemCreateIdempotencyConflictError, createWorkItemIdempotent } from "../../work-items/create-idempotency.js";
 import { holdLiveSignalsUntilCommit } from "../../work-items/live-events.js";
 import { isTodoId } from "../../work-items/id.js";
 import { memberSourceRef } from "../../work-items/member-identity.js";
 import { actorSession } from "../../work-items/origin.js";
 import { writeTodoPerson } from "../../work-items/todo-people.js";
 import {
-  WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemBySourceRef, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
+  WorkItemIdempotencyConflictError, WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemBySourceRef, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
   type CreateWorkItemInput, type ListWorkItemsFilter, type WorkItem,
 } from "../../work-items/store.js";
 import { BLOCK_KINDS } from "../../work-items/blocks.js";
@@ -184,6 +184,9 @@ const ANSWERS: readonly Answer[] = [
   [NotVisibleError, (held) => notFound(held.res)],
   [RoleRefusedError, (held) => void json(held.res, { error: ROLE_REFUSAL }, 403)],
   [WorkItemVersionConflictError, (held, err: WorkItemVersionConflictError) => void json(held.res, { error: "Todo changed since it was loaded.", code: "todo_version_conflict", currentVersion: err.currentVersion }, 409)],
+  [WorkItemIdempotencyConflictError, (held, err: WorkItemIdempotencyConflictError) => void json(held.res, { error: "This Todo edit key was already used for a different request.", code: "todo_idempotency_conflict", currentVersion: err.currentVersion }, 409)],
+  // Without the Todo the key first made: its person may no longer read it.
+  [WorkItemCreateIdempotencyConflictError, (held, err: WorkItemCreateIdempotencyConflictError) => void json(held.res, { error: err.message, code: "todo_create_idempotency_conflict" }, 409)],
   [WorkItemCommentError, (held, err: WorkItemCommentError) => void json(held.res, { error: err.message }, err.code === "comment-not-found" ? 404 : 409)],
   [ProjectError, (held, err: ProjectError) => { const answer = projectErrorAnswer(err)!; json(held.res, answer.body, answer.status); }],
   [TransitionError, (held, err: TransitionError) => (err.code === "not-found" ? notFound(held.res) : void json(held.res, { error: err.message }, err.code === "human-required" || err.code === "self-review-banned" ? 403 : 409))],
