@@ -345,16 +345,28 @@ describe("sharing a note", () => {
     expect((await give(w.mo.cookie, mine, ids.eve)).status).toBe(404)
   })
 
-  it("offers a member every instance owner until the operator's account is confirmed", async () => {
+  it("counts every instance owner as the operator until the account is confirmed, and the chosen one from then on", async () => {
     const mine = await make(w.mo.cookie)
-    const confirmed = w.h.db.prepare("SELECT confirmed_at FROM calendar_operator_account WHERE id = 1").pluck().get()
-    const confirm = w.h.db.prepare("UPDATE calendar_operator_account SET confirmed_at = ? WHERE id = 1")
-    confirm.run(null)
+    const evesBefore = await make(w.mo.cookie)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    const { confirm, forgetChoice } = await import("../../../accounts/__tests__/operator-world.js")
+    forgetChoice(w.h)
     try {
       expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+      await share(w.mo.cookie, evesBefore, ids.eve, "read")
     } finally {
-      confirm.run(confirmed)
+      const confirmed = await confirm(w.h, w.op)
+      expect(confirmed.status, confirmed.text).toBe(200)
     }
+
+    // Confirmed: the other owner is no longer offered, and a pick made from the list as it was is refused.
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    const late = await give(w.mo.cookie, mine, ids.eve)
+    expect(late).toMatchObject({ status: 404, text: (await give(w.mo.cookie, mine, "usr_nobody")).text })
+    expect(rowsOf("human_note_people", mine)).toEqual([])
+    // What was given before stays, and can still be changed and taken back.
+    expect((await share(w.mo.cookie, evesBefore, ids.eve, "edit")).body.people).toMatchObject([{ id: ids.eve, role: "edit" }])
+    await unshare(w.mo.cookie, evesBefore, ids.eve)
   })
 
   it("waits for a note to be put right that cannot be opened, and takes access back from it at once", async () => {
