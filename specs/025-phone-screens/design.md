@@ -170,6 +170,30 @@ the activity does what it does today. From the left edge the screen follows `x`.
 move apart, it follows `fraction`. With no such object on the page (the pairing screen) the activity does as today.
 The manifest turns the callback on for the versions that ask for it.
 
+The page's side is `installAndroidBack(handlers)` in `platform/android-back.ts`, which returns the function that removes it.
+What the handlers can count on:
+
+- **A gesture whose `start` answered true ends in exactly one of `commit` and `cancel`.** `progress` and `cancel` come only
+  after such a `start`; `progress` comes at most once a frame and never after the gesture ended. Removing or replacing the
+  handlers during one cancels it.
+- **`commit` also comes with no `start` that answered true**: an open sheet still closes on Back.
+- **`start` then `commit` with nothing between is a button, or a flick quicker than a frame.** Android 14 reports a press of
+  the Back button or key as a gesture from the left edge at (0, 0): the page gets `start("left")` and `commit`, and no
+  progress. Do not tell the two apart by it.
+- **`fraction` is the system's own smoothed progress**, counted from where it took the gesture. It lags the finger (a finger
+  60% across read 0.48 on the emulator) and need not reach 1 before the commit.
+- **One Back never acts twice.** The activity first asks the page only whether the object is there, and sends `commit` once it
+  says so. With no answer in 1 s (hung, busy, reloading) the activity acts itself and `commit` is never sent: a `start` the
+  page accepted ends in `cancel` instead, and with none the handlers hear nothing. Once `commit` is sent the activity acts
+  only if the answer is not true. One still unanswered after 1 s frees Back for the next press, and nothing else happens.
+  So `commit` may take as long as it needs, though a screen that answers late feels stuck.
+- A gesture or press begun while a Back is unanswered is not reported, and does nothing.
+
+**Selected text.** The toolbar over a selection closes first, in the activity, and the page hears nothing of that Back.
+
+**Tauri's Back callback.** Tauri's app plugin adds a callback of its own, on while the web view has history, which would take
+the gesture and step back without asking the page. The activity moves its own back on top each time the history changes.
+
 ## Opening from outside
 
 - **While the app runs**, a link or a notification pushes its screen. Back is where the person was. If it is already on top,
