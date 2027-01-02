@@ -14,6 +14,7 @@ import { FrameTitleViewExtension } from '@blocksuite/affine/widgets/frame-title/
 import type { BlockStdScope } from '@blocksuite/affine/std'
 import { AppCanvasViewExtension, appsOnCanvas } from './app-block/canvas'
 import { arrowHandlesFollow, arrowKeysMove, arrowsGoWithTheirEnds, canvasControls, canvasKeys, cardOnDoubleClick, framesKeepStillForUndo, showFirstCard, theNotesCardStays } from './canvas'
+import { fieldsKeepTheirKeys, pressesDragNoText } from './canvas-input'
 import { whatIsCopied } from './clip'
 import { viewsFor } from './extensions'
 import { LeftOutOfCanvas } from './left-out'
@@ -35,6 +36,8 @@ export function canvasOf(std: BlockStdScope, host: HTMLElement, viewOnly: boolea
   const stopStays = theNotesCardStays(std)
   const stopCopies = whatIsCopied(std)
   const stopNudges = arrowKeysMove(std)
+  const stopFields = fieldsKeepTheirKeys()
+  const stopTextDrags = pressesDragNoText(std, host)
   const stopFrames = framesKeepStillForUndo(std)
   const stopHandles = arrowHandlesFollow(std)
   const stopApps = appsOnCanvas(std, host)
@@ -49,5 +52,5 @@ export function canvasOf(std: BlockStdScope, host: HTMLElement, viewOnly: boolea
     // A finger that drags then moves the canvas, and one that taps selects nothing.
     if (viewOnly) controls.choose('hand')
   }))
-  return { controls, stop: () => { cancelAnimationFrame(frame); stopCards(); stopStays(); stopCopies(); stopNudges(); stopArrows(); stopFrames(); stopHandles(); stopApps(); stopKeys() } }
+  return { controls, stop: () => { cancelAnimationFrame(frame); stopCards(); stopStays(); stopCopies(); stopNudges(); stopFields(); stopTextDrags(); stopArrows(); stopFrames(); stopHandles(); stopApps(); stopKeys() } }
 }
