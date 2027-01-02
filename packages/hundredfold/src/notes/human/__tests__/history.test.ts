@@ -224,6 +224,63 @@ describe("what a change is", () => {
     expect(undo!.removedOnly).toBeUndefined()
   })
 
+  it("tells what is no line among a change's blocks, of what is gone as of what stands", async () => {
+    const { id, note, page } = await fresh()
+    const remove = (doc: Y.Doc, parent: string, ...ids: string[]) => doc.transact(() => {
+      for (const one of ids) blocks(doc).delete(one)
+      const list = children(doc, parent)
+      list.delete(list.toArray().indexOf(ids[0]!), 1)
+    })
+    const card = (name: string, words: string) => (doc: Y.Doc) => doc.transact(() => {
+      addBlock(doc, name, "affine:note", "page", { "prop:displayMode": "edgeless" })
+      addBlock(doc, `${name}-line`, "affine:paragraph", name, { "prop:text": new Y.Text(words) })
+    })
+    const step = async (edit: (doc: Y.Doc) => void): Promise<string[] | undefined> => {
+      await pass(6 * MINUTE)
+      await say(note, page, edit)
+      await pass(250)
+      const { things } = edits(note).at(-1)!
+      return things && [...things].sort()
+    }
+    // Still being typed, and then over.
+    expect(await step((doc) => void addBlock(doc, "frame", "affine:frame", "surface"))).toEqual(["frame"])
+    expect(await step((doc) => remove(doc, "surface", "frame"))).toEqual(["frame"])
+    expect(await step((doc) => void addBlock(doc, "shot", "affine:image", "surface"))).toEqual(["shot"])
+    expect(await step((doc) => blocks(doc).get("shot")!.set("prop:xywh", "[1,1,2,2]"))).toEqual(["shot"])
+    expect(await step((doc) => remove(doc, "surface", "shot"))).toEqual(["shot"])
+    // The same kind of block in the page's own text is a line.
+    expect(await step((doc) => void addBlock(doc, "inside", "affine:image", "note"))).toEqual([])
+    expect(await step((doc) => remove(doc, "note", "inside"))).toEqual([])
+    expect(await step((doc) => void addParagraph(doc, "second", ""))).toEqual([])
+    expect(await step((doc) => remove(doc, "note", "second"))).toEqual([])
+    expect(await step(card("empty", ""))).toEqual(["empty", "empty-line"])
+    expect(await step((doc) => remove(doc, "page", "empty", "empty-line"))).toEqual(["empty", "empty-line"])
+    expect(await step(card("full", "on a card"))).toEqual(["full"])
+    // The editor makes a card, and only then puts it on the canvas alone: the change says it once it is over.
+    await pass(6 * MINUTE)
+    await say(note, page, (doc) => doc.transact(() => {
+      addBlock(doc, "late", "affine:note", "page", { "prop:displayMode": "both" })
+      addBlock(doc, "late-line", "affine:paragraph", "late", { "prop:text": new Y.Text() })
+    }), (doc) => blocks(doc).get("late")!.set("prop:displayMode", "edgeless"))
+    await pass(6 * MINUTE)
+    expect(edits(note).at(-1)).toMatchObject({ things: expect.arrayContaining(["late", "late-line"]), endedAt: expect.any(String) })
+    // A line emptied on a card that stays is a line still.
+    expect(await step((doc) => textOf(doc, "full-line").delete(0, 9))).toEqual([])
+    expect(await step((doc) => textOf(doc, "full-line").insert(0, "on a card"))).toEqual([])
+    expect(await step((doc) => remove(doc, "page", "full", "full-line"))).toEqual(["full"])
+    expect(await step((doc) => void elements(doc).set("round", new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,1,1]"]])))).toEqual(["surface"])
+    await pass(6 * MINUTE)
+    const told = edits(note).map((change) => change.things && [...change.things].sort())
+    expect(edits(note).at(-1)!.endedAt).not.toBeNull()
+    expect(told.slice(0, 2)).toEqual([["frame"], ["frame"]])
+    // Each of these is a block of the change, and none is listed as anything else.
+    for (const change of edits(note)) expect(change.blocks).toEqual(expect.arrayContaining(change.things!))
+    for (const change of edits(note)) expect(change.blocks.every((block) => typeof block === "string")).toBe(true)
+    // One recorded before they were told apart says nothing of it, which is not that all its blocks are lines.
+    db.prepare("UPDATE human_note_changes SET blocks = ? WHERE note_id = ?").run(JSON.stringify(["frame"]), id)
+    expect(edits(note).map((change) => [change.blocks, change.things])).toEqual(told.map(() => [["frame"], undefined]))
+  })
+
   it("says of an edit that all it did was take out, and of no other", async () => {
     const { id, note, page } = await fresh()
     const shape = () => new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,1,1]"]])

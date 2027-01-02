@@ -76,7 +76,7 @@ export class Engine {
     } catch (error) {
       return { unsound: String(error) }
     }
-    this.notes.set(note, { doc, history: new NoteHistory(traces, this.log) })
+    this.notes.set(note, { doc, history: new NoteHistory(traces, this.log, () => doc.blocks()) })
     return doc.seen(words)
   }
 
