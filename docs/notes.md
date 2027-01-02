@@ -22,7 +22,9 @@ then **Agents' notes**. Agents' notes start folded, with a count. Press a shelf 
 open or fold is remembered on that device, and the shelf that holds the open note opens by itself.
 
 Above the list, **All**, **Mine**, **Shared** and **Agents** show one kind alone. Search looks through what the filter
-shows, and its box says so.
+shows, and its box says so. It finds words anywhere in a note, on its page or on its canvas, and shows the words round the
+first. Press a result from your own notes and the note opens at the first line of its page that has one of the words. Where
+only the canvas has them, it opens as its canvas, at that card or shape.
 
 With a keyboard, the down arrow goes from the search box into the list and the up and down arrows move through it. The
 right arrow opens a folder and the left arrow closes it, or goes up to the folder a note is in. **Enter** opens the note.
@@ -49,8 +51,8 @@ Press **Notes** in the menu again, or the button at the top of the menu, to fold
 or narrower; the width is remembered, and is the same one the chat list uses. When the sidebar is folded or shows something
 else, the button at the top left of the note brings the list back.
 
-To put one of your [custom apps](apps.md#put-an-app-in-a-note) in a note of your own, drag its icon from the sidebar into the text, or
-type `/` and pick it by its name.
+To put one of your [custom apps](apps.md#put-an-app-in-a-note) in a note of your own, drag its icon from the sidebar into the text or on
+to the canvas, or type `/` in the text and pick it by its name.
 
 On a phone, Notes is the same list, filling the screen. A note opens in the row of tabs at the top; the next one you open
 takes its place unless you have typed in it or pinned it.

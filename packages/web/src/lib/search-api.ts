@@ -59,6 +59,8 @@ export interface GlobalSearchResultWire {
   /** Never empty server-side, facet-only queries included. */
   reason: SearchMatchReasonWire[]
   preview: SearchPreviewWire
+  /** A note's icon: `markdown` is an agents' note, the others a person's. */
+  look?: "page" | "canvas" | "markdown"
 }
 
 export interface GlobalSearchWire {

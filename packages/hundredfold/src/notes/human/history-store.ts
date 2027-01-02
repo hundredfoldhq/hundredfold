@@ -77,14 +77,34 @@ export function authorOf(by: string, sessionId: string | null): Author | undefin
   return by === "nobody" ? undefined : { person: by }
 }
 
-/** The blocks of a change as they are, with those of a further part of it. */
-function together(held: string | undefined, more: string[]): string {
-  return JSON.stringify([...new Set([...(held ? (JSON.parse(held) as string[]) : []), ...more])])
+/**
+ * What `blocks` holds of a change: the ids of its blocks, and where what is no line among them was told apart, `[]` and
+ * each of those again as `[id]`, which no block's id can be taken for. A change recorded before that was told has neither.
+ */
+type Stored = string | [] | [string]
+
+const marked = (blocks: string[], things: string[] | undefined): Stored[] =>
+  things ? [...blocks, [], ...things.map((id): [string] => [id])] : blocks
+
+function unmarked(stored: Stored[]): { blocks: string[]; things?: string[] } {
+  const blocks = stored.filter((one) => typeof one === "string")
+  const told = stored.filter((one) => typeof one !== "string")
+  return { blocks, ...(told.length && { things: told.flat() }) }
+}
+
+/**
+ * The blocks of a change as they are, with those of a further part of it. `written` are lines that part found words in:
+ * they are lines, though an earlier part told them as none while they were empty.
+ */
+function together(held: string | undefined, more: Stored[], written: readonly string[] = []): string {
+  const before = held ? (JSON.parse(held) as Stored[]) : []
+  const all = [...before.filter((one) => typeof one === "string" || !written.includes(one[0]!)), ...more]
+  return JSON.stringify([...new Map(all.map((one) => [JSON.stringify(one), one])).values()])
 }
 
 /** The row of the change itself. */
 function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
-  const { change, blocks, shown, endedAt, undoes = null, version = null, effect = 0 } = write
+  const { change, blocks, shown, endedAt, undoes = null, version = null, effect = 0, things, written } = write
   const held = db.prepare("SELECT blocks, shown FROM human_note_changes WHERE id = ?").get(change.id) as
     | { blocks: string; shown: number }
     | undefined
@@ -92,13 +112,13 @@ function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
   if (held) {
     db.prepare(`UPDATE human_note_changes SET blocks = ?, shown = ?, ended_at = coalesce(?, ended_at),
       version_id = coalesce(version_id, ?), effect = effect | ? WHERE id = ?`)
-      .run(together(held.blocks, blocks), held.shown || listIt, endedAt ?? null, version, effect, change.id)
+      .run(together(held.blocks, marked(blocks, things), written), held.shown || listIt, endedAt ?? null, version, effect, change.id)
   } else {
     db.prepare(`INSERT INTO human_note_changes
       (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown, version_id, undoes, effect)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(change.id, noteId, ...stored(change.by), change.startedAt, endedAt ?? null, change.kind,
-        together(undefined, blocks), listIt, version, undoes, effect)
+        together(undefined, marked(blocks, things)), listIt, version, undoes, effect)
   }
 }
 
@@ -174,7 +194,7 @@ export function endChange(db: Database, changeId: string, endedAt: string, whole
       .run(last, held.note_id, changeId, whole.size, bytes(whole.trace), bytes(whole.record), first)
     const by = authorOf(held.by, held.session_id)
     db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ?, effect = effect | ? WHERE id = ?")
-      .run(together(held.blocks, whole.blocks), listed({ by, kind: held.kind, shown: whole.shown }), whole.effect, changeId)
+      .run(together(held.blocks, marked(whole.blocks, whole.things), whole.written), listed({ by, kind: held.kind, shown: whole.shown }), whole.effect, changeId)
   }).immediate()
 }
 
@@ -239,7 +259,7 @@ export function listChanges(db: Database, noteId: string, since: string): Change
     startedAt: row.started_at as string,
     endedAt: row.ended_at as string | null,
     kind: row.kind as ChangeEntry["kind"],
-    blocks: JSON.parse(row.blocks as string) as string[],
+    ...unmarked(JSON.parse(row.blocks as string) as Stored[]),
     undoneBy: row.undone_by as string | null,
     undoable: !!row.recorded,
     version: row.version as string | null,
@@ -297,6 +317,10 @@ export function addVersion(
     SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM human_notes WHERE id = ? AND purged_at IS NULL)`)
     .run(id, noteId, at, bytes(state), parts ? JSON.stringify(parts) : null, JSON.stringify(files), noteId).changes
   return added ? id : undefined
+}
+
+export function dropVersion(db: Database, noteId: string, versionId: string): void {
+  db.prepare("DELETE FROM human_note_versions WHERE id = ? AND note_id = ?").run(versionId, noteId)
 }
 
 export function listVersions(db: Database, noteId: string, since: string): VersionEntry[] {

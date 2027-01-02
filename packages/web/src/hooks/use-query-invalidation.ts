@@ -5,7 +5,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
-import { HUMAN_NOTES_KEY } from '@/routes/notes/people'
+import { noteGone } from '@/lib/kept-answer'
+import { HUMAN_NOTES_KEY, HUMAN_SEARCH_KEY } from '@/routes/notes/people'
 import { refreshKeptOut } from '@/routes/notes/take-on/api'
 import { GLOBAL_SEARCH_KEY } from '@/components/global-search/use-global-search'
 import type { GlobalSearchWire } from '@/lib/search-api'
@@ -263,7 +264,12 @@ export function useQueryInvalidation() {
           return
         case 'human-notes:changed':
           // Lost, or deleted: its title leaves memory now, not when the list has been read again.
-          if (p?.action === 'gone') qc.setQueryData<HumanNote[]>(HUMAN_NOTES_KEY, (notes) => notes?.filter((note) => note.id !== p.id))
+          if (p?.action === 'gone') {
+            const without = (notes: HumanNote[] | undefined) => notes?.filter((note) => note.id !== p.id)
+            qc.setQueryData<HumanNote[]>(HUMAN_NOTES_KEY, without)
+            qc.setQueriesData<HumanNote[]>({ queryKey: HUMAN_SEARCH_KEY }, without)
+            noteGone(p.id)
+          }
           void qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
           // A search that is showing can name it, and may now find other words in it.
           if (p?.action === 'gone') qc.setQueriesData<GlobalSearchWire>({ queryKey: GLOBAL_SEARCH_KEY }, (found) => withoutNote(found, p.id))

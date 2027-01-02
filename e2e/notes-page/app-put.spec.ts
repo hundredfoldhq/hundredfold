@@ -1,10 +1,10 @@
 /** Putting a custom app in a note: dragged from the rail between two lines, or from the `/` menu. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser } from '@playwright/test'
 import { intoNotes, newOwnNote, open as openApp } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
-import { emptyPage, onCanvas, order, putApp, serveApps } from './app-notes'
+import { box, carry, emptyPage, hold, onCanvas, order, putApp, serveApps } from './app-notes'
 import { ID, open, standIn, type Sample } from './notes-page'
 
 const APPS = [{ id: 'seed-box' }, { id: 'rain-log', name: 'Rain log', hasPage: false, hasPanel: true, icon: { svg: true } }, { id: 'old-one', name: 'Old one', enabled: false }, { id: 'big-list', name: 'The "big" list' }, { id: 'pdf-maker', name: 'PDF' }, { id: 'no-name', name: '' }]
@@ -21,24 +21,6 @@ async function note(browser: Browser, { at, source, empty, ...sample }: Partial<
   await expect(tab).toHaveAttribute('data-note-ready', 'true')
   const item = page.getByRole('navigation').getByRole('button', { name: 'Seed box' }).or(page.getByRole('navigation').getByRole('link', { name: 'Seed box' })).first()
   return { context, page, gateway, tab, item, body: tab.locator('[data-note-body]'), line: page.locator('.affine-drop-indicator:visible') }
-}
-
-const box = async (at: ReturnType<Page['locator']>) => (await at.boundingBox())!
-
-/** Goes there and moves a little more: a browser under test says what is held over only as the pointer moves. */
-async function carry(page: Page, to: { x: number; y: number }) {
-  await page.mouse.move(to.x, to.y, { steps: 8 })
-  for (const by of [1, 2, 0]) await page.mouse.move(to.x + by, to.y)
-  await page.waitForTimeout(250)
-}
-
-/** Takes the item from the rail and holds it at a place. */
-async function hold(page: Page, item: ReturnType<Page['locator']>, to: { x: number; y: number }) {
-  const from = await box(item)
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 6, { steps: 3 })
-  await carry(page, to)
 }
 
 test('an app dragged between two lines goes there, with a line that shows where, and is one step to undo', async ({ browser }) => {
@@ -86,8 +68,8 @@ test('let go in the margin or below the words it goes to that height, and into a
   await empty.context.close()
 })
 
-test('near the sides and the foot of a note, and on the tabs, it opens there and the note is left alone', async ({ browser }) => {
-  for (const where of ['left', 'right', 'foot', 'tabs'] as const) {
+for (const where of ['left', 'right', 'foot', 'tabs'] as const) {
+  test(`let go at the ${where} of a note an app opens there, and the note is left alone`, async ({ browser }) => {
     const { context, page, gateway, tab, item, body, line } = await note(browser)
     const before = order(gateway)
     const room = await box(body)
@@ -97,15 +79,15 @@ test('near the sides and the foot of a note, and on the tabs, it opens there and
     const strip = await box(page.locator('[data-pane-tab-group]').first())
     const to = { left: { x: room.x + 14, y: room.y + 250 }, right: { x: room.x + room.width - 14, y: room.y + 250 }, foot: { x: room.x + room.width / 2, y: room.y + room.height - 14 }, tabs: { x: strip.x + 260, y: strip.y + strip.height / 2 } }[where]
     await carry(page, to)
-    await expect(line, where).toHaveCount(0)
+    await expect(line).toHaveCount(0)
     await page.mouse.up()
-    await expect(page.locator('[data-pane-tab-group]').getByText('Seed box').first(), where).toBeVisible()
-    await expect(page.locator('[data-pane-tab-group]'), where).toHaveCount(where === 'tabs' ? 1 : 2)
+    await expect(page.locator('[data-pane-tab-group]').getByText('Seed box').first()).toBeVisible()
+    await expect(page.locator('[data-pane-tab-group]')).toHaveCount(where === 'tabs' ? 1 : 2)
     expect(order(gateway)).toEqual(before)
     if (where !== 'tabs') await expect(tab).toBeVisible()
     await context.close()
-  }
-})
+  })
+}
 
 test('a note that can only be read takes none', async ({ browser }) => {
   const { context, page, gateway, item, body, line } = await note(browser, { role: 'viewer' })

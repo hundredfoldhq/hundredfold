@@ -51,8 +51,7 @@ export function EditorHost({ doc, mode = "page", readOnly, canvasViewOnly, dark,
     loadNoteEditor(mode).then(({ mountNoteEditor }) => {
       const host = element.current
       if (gone || !host) return
-      // An app runs on the page alone.
-      editor = mountNoteEditor(host, { doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, apps: mode === "page" ? apps : undefined, onUnplaced: (words) => calls.current.onUnplaced?.(words) })
+      editor = mountNoteEditor(host, { doc, mode, readOnly, canvasViewOnly, dark, files, header, footer, apps, onUnplaced: (words) => calls.current.onUnplaced?.(words) })
       stop = whenDrawn(host, () => {
         const view = scroller(host)
         if (view) view.scrollTop = at.current ?? calls.current.scrolledTo()

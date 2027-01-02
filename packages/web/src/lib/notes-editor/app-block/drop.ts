@@ -65,7 +65,9 @@ function lineForFilesOnly(std: BlockStdScope, host: HTMLElement): void {
   }, { capture: true })
 }
 
-function appDrop(std: BlockStdScope, host: HTMLElement): NoteAppDrop & { stop(): void } {
+export type AppDropMaker = (std: BlockStdScope, host: HTMLElement) => NoteAppDrop & { stop(): void }
+
+export const appDropOnPage: AppDropMaker = (std, host) => {
   const line = new DropIndicator()
   host.ownerDocument.body.append(line)
   const out = () => { line.rect = null }
@@ -84,9 +86,9 @@ function appDrop(std: BlockStdScope, host: HTMLElement): NoteAppDrop & { stop():
   }
 }
 
-/** What may be dropped on the note, and where it says so. `apps` is null where it takes none. */
-export function watchDrops(std: BlockStdScope, host: HTMLElement, takesApps: boolean): { apps: NoteAppDrop | null; stop(): void } {
+/** What may be dropped on the note, and where it says so. Without a maker it takes no app. */
+export function watchDrops(std: BlockStdScope, host: HTMLElement, takesApps: AppDropMaker | null): { apps: NoteAppDrop | null; stop(): void } {
   lineForFilesOnly(std, host)
-  const apps = takesApps ? appDrop(std, host) : null
+  const apps = takesApps?.(std, host) ?? null
   return { apps, stop: () => apps?.stop() }
 }

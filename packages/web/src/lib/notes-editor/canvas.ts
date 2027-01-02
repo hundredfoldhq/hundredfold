@@ -17,6 +17,7 @@ import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
 import { Bound } from '@blocksuite/affine/global/gfx'
 import { effect } from '@preact/signals-core'
 import { CANVAS_INKS, type CanvasColour } from './canvas-inks'
+import { AppKeys } from './app-block/keys'
 import { typingInAField } from './canvas-input'
 import { holdsThePage } from './clip'
 
@@ -42,8 +43,8 @@ export interface CanvasControls {
   setPenWidth(width: number): void
   zoomBy(factor: number): void
   fit(): void
-  /** Brings the block to the middle of the view, whichever card it is in. */
-  show(block: string): void
+  /** Brings the block to the middle of the view, whichever card it is in, or the thing on the canvas itself. */
+  show(id: string): void
 }
 
 const TOOL_NAMES: Record<string, CanvasTool> = {
@@ -128,15 +129,34 @@ function cardOf(std: BlockStdScope, block: string) {
   return model as { xywh?: string } | null
 }
 
+/** A frame is named at its top left, so one too large for the view is shown from there. */
+function lookAt(thing: { xywh: string; flavour?: string }, view: { width: number; height: number }, zoom: number): [number, number] {
+  const [x, y, width, height] = JSON.parse(thing.xywh) as [number, number, number, number]
+  if (thing.flavour !== 'affine:frame') return [x + width / 2, y + height / 2]
+  return [x + Math.min(width / 2, view.width / zoom / 2 - 32), y + Math.min(height / 2, view.height / zoom / 2 - 96)]
+}
+
+/**
+ * No smaller than it was, and larger where the view is wide enough to show the thing larger, up to the size it was
+ * written at: a phone's first view of a canvas is too small to read a card in. A frame keeps the zoom there is.
+ */
+function readableZoom(thing: { xywh: string; flavour?: string }, view: { width: number; zoom: number }): number {
+  const [, , width] = JSON.parse(thing.xywh) as [number, number, number, number]
+  const fits = thing.flavour === 'affine:frame' ? 0 : (view.width - 32) / width
+  return Math.min(1, Math.max(view.zoom, fits))
+}
+
 /** A card far from the view is not drawn, so the view goes to the card first and then to the line in it. */
 function showOnCanvas(std: BlockStdScope, block: string): void {
-  const view = std.get(GfxControllerIdentifier).viewport
+  const gfx = std.get(GfxControllerIdentifier)
+  const view = gfx.viewport
   const card = cardOf(std, block)
-  if (!card?.xywh) return
-  const [x, y, width, height] = JSON.parse(card.xywh) as [number, number, number, number]
-  const zoom = Math.min(1, view.zoom)
-  const middle = x + width / 2
-  view.setViewport(zoom, [middle, y + height / 2], false)
+  const thing = (card ?? gfx.getElementById(block)) as { xywh?: string; flavour?: string } | null
+  if (!thing?.xywh) return
+  const zoom = readableZoom(thing as { xywh: string }, view)
+  const [middle, down] = lookAt(thing as { xywh: string }, view, zoom)
+  view.setViewport(zoom, [middle, down], false)
+  if (!card) return
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const line = std.host.querySelector(`[data-block-id="${CSS.escape(block)}"]`)?.getBoundingClientRect()
     if (!line?.height) return
@@ -202,9 +222,9 @@ const NUDGES: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], 
 
 type Moved = { xywh: string; isLocked(): boolean; descendantElements?: Moved[]; moveTo?(bound: Bound): void }
 
-/** Whether a key is the canvas's to hear: not with a modifier, nor while something is typed in. */
+/** Whether a key is the canvas's to hear: not with a modifier, nor while something is typed in, nor an app's. */
 function canvasHears(std: BlockStdScope, event: KeyboardEvent): boolean {
-  if (event.ctrlKey || event.metaKey || event.altKey || !std.event.active) return false
+  if (event.ctrlKey || event.metaKey || event.altKey || !std.event.active || std.getOptional(AppKeys)?.holds(event)) return false
   return !std.get(GfxControllerIdentifier).selection.editing && !typingInAField(event)
 }
 

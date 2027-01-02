@@ -278,7 +278,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       rounds with apps among the blocks; a canvas line changed to another app keeps its name, place, size and arrows; an
       appended `app` line with a name already there refuses the save; a block with no path or part is read as P12 says;
       one whose app, path or part is not plain is in neither the text nor the sizes, and is still in the note after a save.
-- [ ] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
+- [x] T046 The block in the editor (`W/lib/notes-editor/app-block/`): its model, how it stands on the page and on the
       canvas, resizing, going in and out by keyboard, and the `NoteApps` interface. Going in puts the focus back where
       it was in the app. The editor hears no keys from the moment an app is in use until the person is back in the note, by a
       press, by Tab or by Escape. It hears them again when the app is taken down or moved, or its note is closed, and never
@@ -295,7 +295,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       moved, on the page and on the canvas, in Chromium, Firefox and WebKit; the editor's own handle moves it; the drag's picture of it runs
       no second app; a read-only note offers no edge and no menu; a size far outside the limits, or that is no number,
       is drawn within them; a pasted block that is not plain is left out, and the rest of the paste is there.
-- [ ] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
+- [x] T047 What the note's screen draws in the block (`W/routes/notes/human/`): the bar, the menu, every row of the "not
       running" table, Start, and which apps run (FR-048, FR-051). After T043 to T046. The bar's class names are none of
       the editor's: its stylesheet has a `truncate` of its own. The first draw shows each app's box at its size. Tests:
       each row of the table; the name shows at the smallest size, and while it is in use; an app that was started starts
@@ -304,7 +304,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       may not hold; nothing of it is in the browser's storage, and a press the gateway could not keep still starts the
       app; twelve apps scrolled past, never more than four running; the one in use is never stopped; a board member sees
       no name.
-- [ ] T048 Putting one in: the drag from the sidebar onto the page and the canvas, the edges that still split the pane,
+- [x] T048 Putting one in: the drag from the sidebar onto the page and the canvas, the edges that still split the pane,
       and the `/` menu (`W/routes/chat/layout/use-split-grid-add.ts`). After T047, which says which apps there are.
       Tests: a drop between two lines, on an empty note, on the canvas when it is zoomed, at each edge, on the tabs, on
       a note that can only be read, and on a chat's composer as before; an app dragged from the page out onto the
@@ -320,7 +320,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
 
-- [ ] T050 [P] The index, Notes search, the command palette, and `people:` for agents. A result opens at its block. The
+- [x] T050 [P] The index, Notes search, the command palette, and `people:` for agents. A result opens at its block. The
       palette's recent items keep a title in the browser today (`W/components/global-search/rows.ts:57`): for a human note
       they keep the address, and ask for the title (FR-032). Test: open a shared note from the palette, take access back,
       and neither the palette nor the browser's storage has its title. The same for a deleted note.

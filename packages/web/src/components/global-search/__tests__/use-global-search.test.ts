@@ -10,7 +10,8 @@ vi.mock("@/lib/search-api", async (importOriginal) => {
   return { ...actual, searchGlobal: mocks.searchGlobal }
 })
 
-import { useGlobalSearch } from "../use-global-search"
+import { noteGone } from "@/lib/kept-answer"
+import { GLOBAL_SEARCH_KEY, useGlobalSearch } from "../use-global-search"
 import { searchResponse } from "./fixtures"
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -70,5 +71,41 @@ describe("useGlobalSearch", () => {
 
     await waitFor(() => expect(mocks.searchGlobal).toHaveBeenCalledTimes(1))
     expect(mocks.searchGlobal.mock.calls[0][0]).toMatchObject({ q: "blocked", scope: "todo", literal: true })
+  })
+
+  it("keeps the last answer only from one search to the next, without a note that has since gone", async () => {
+    const found = searchResponse()
+    const note = { ...found.results[0]!, kind: "note" as const, id: "h1" }
+    mocks.searchGlobal.mockResolvedValueOnce({ ...found, results: [note, { ...note, id: "h2" }] })
+    mocks.searchGlobal.mockReturnValue(new Promise(() => {}))
+    const { result, rerender } = renderSearch("marzipan")
+    const ids = () => result.current.data?.results.map((one) => one.id)
+    const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    await waitFor(() => expect(ids()).toEqual(["h1", "h2"]))
+
+    rerender({ q: "zebra" })
+    await settle()
+    expect(ids()).toEqual(["h1", "h2"])
+    act(() => noteGone("h1"))
+    expect(ids()).toEqual(["h2"])
+
+    rerender({ q: "" })
+    await settle()
+    expect(ids()).toBeUndefined()
+    rerender({ q: "heron" })
+    await settle()
+    expect(ids()).toBeUndefined()
+  })
+
+  it("caches no answer once another is asked for", async () => {
+    const client = new QueryClient()
+    const own = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const hook = renderHook(({ q }: { q: string }) => useGlobalSearch({ query: q, literal: false }), { initialProps: { q: "marzipan" }, wrapper: own })
+    const cached = () => client.getQueryCache().findAll({ queryKey: GLOBAL_SEARCH_KEY }).map((query) => query.queryKey[1])
+    await waitFor(() => expect(hook.result.current.data).toBeDefined())
+
+    hook.rerender({ q: "zebra" })
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    await waitFor(() => expect(cached()).toEqual(["zebra"]))
   })
 })
