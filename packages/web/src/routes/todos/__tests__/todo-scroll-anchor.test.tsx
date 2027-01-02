@@ -168,6 +168,8 @@ afterEach(() => { vi.restoreAllMocks() })
 describe("Todos list scroll anchoring", () => {
   it("holds the read position when a status change moves a row into a group above it", async () => {
     rows.backlog = Array.from({ length: 40 }, (_, k) => compact(`TSK-${k + 1}`, "backlog", k))
+    // TSK-0 starts in Executing, below all of Backlog.
+    rows.executing = [compact("TSK-0", "executing", 0)]
     const { client } = renderBoard()
     await screen.findByTestId("todo-list-row-TSK-1")
 
@@ -178,15 +180,14 @@ describe("Todos list scroll anchoring", () => {
     expect(anchored).toBe("TSK-9")
     expect(before).toBe(-30)
 
-    // TSK-30 sits below the reader and moves backlog → executing. Executing is
-    // grouped above Backlog, so the row lands above the read position and every
-    // row under it — including the anchored one — is pushed down.
-    const moved = { ...rows.backlog[29], status: "executing" as const }
-    rows.backlog = rows.backlog.filter((item) => item.id !== moved.id)
-    rows.executing = [moved]
+    // TSK-0 sits in Executing, below all of Backlog, and moves to the top of
+    // Backlog. Backlog is the first group, so the row lands above the read
+    // position and every row under it — including the anchored one — is pushed down.
+    rows.executing = []
+    rows.backlog = [compact("TSK-0", "backlog", -1), ...rows.backlog!]
     await settleStatusChange(client)
 
-    expect(layout.rowIds()[0]).toBe("TSK-30")
+    expect(layout.rowIds()[0]).toBe("TSK-0")
     expect(layout.rowIds().indexOf(anchored)).toBe(9)
     expect(Math.abs(layout.offsetOf(anchored) - before)).toBeLessThanOrEqual(2)
     expect(layout.scroller.scrollTop).toBe(8.5 * ROW_H + ROW_H)
@@ -202,7 +203,8 @@ describe("Todos list scroll anchoring", () => {
     const anchored = layout.rowIds()[12]
     const before = layout.offsetOf(anchored)
 
-    rows.executing = [compact("TSK-90", "executing", 0), compact("TSK-91", "executing", 1)]
+    // Two Todos rank ahead of the reader in Backlog, the first group, so they land above it.
+    rows.backlog = [compact("TSK-90", "backlog", -2), compact("TSK-91", "backlog", -1), ...rows.backlog!]
     await settleStatusChange(client)
 
     expect(layout.rowIds().indexOf(anchored)).toBe(14)
@@ -216,7 +218,7 @@ describe("Todos list scroll anchoring", () => {
     await screen.findByTestId("todo-list-row-TSK-1")
 
     const layout = installLayout("todo-list-scroll")
-    rows.executing = [compact("TSK-90", "executing", 0)]
+    rows.backlog = [compact("TSK-90", "backlog", -1), ...rows.backlog!]
     await settleStatusChange(client)
 
     expect(layout.rowIds()[0]).toBe("TSK-90")
@@ -250,7 +252,7 @@ describe("Todos list scroll anchoring, windowed", () => {
     const anchored = layout.visibleRowIds()[0]
     const before = layout.offsetOf(anchored)
 
-    rows.executing = [compact("TSK-90", "executing", 0), compact("TSK-91", "executing", 1)]
+    rows.backlog = [compact("TSK-90", "backlog", -2), compact("TSK-91", "backlog", -1), ...rows.backlog!]
     await settleStatusChange(client)
     // The refetch's render lands after the invalidate resolves, and the
     // correction rides with it: holding the place is what moves the scrollport.
