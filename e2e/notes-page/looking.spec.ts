@@ -71,7 +71,10 @@ async function written(browser: Browser) {
   const first = await open(browser, { person: true })
   const page = first.page
   // The editor only logs much of what goes wrong inside it.
-  page.on('pageerror', (error) => expect.soft(error.message, 'an error on the page').toBe(''))
+  // WebKit's word for a request cut off as its page is left is not one of them.
+  page.on('pageerror', (error) => {
+    if (!/^\S*\/api\/\S+ due to access control checks\.$/.test(error.message)) expect.soft(error.message, 'an error on the page').toBe('')
+  })
   const sent = sentBy(page)
   await page.reload({ waitUntil: 'networkidle' })
   await intoNotes(page)
