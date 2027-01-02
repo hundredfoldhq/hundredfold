@@ -120,6 +120,38 @@ describe("the line on a Todo", () => {
     expect(mocks.authFetch.mock.calls[1]![1].body).toBe(JSON.stringify({ fingerprint: "print-2" }))
   })
 
+  it.each([
+    ["somebody else has written on it", { state: "somebody_else" } as TodoAuthors],
+    ["it is clear", { state: "clear" } as TodoAuthors],
+  ])("does not open the review again by itself once %s and it is not recorded again", async (_when, between) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><TodoNotesLine todoId="OPS-1" status="backlog" /></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    await screen.findByText("Bring tape")
+    state = between
+    await act(() => client.invalidateQueries())
+    await waitFor(() => expect(screen.queryByText("Bring tape")).toBeNull())
+    state = unrecorded("Bring rope", "print-3")
+    await act(() => client.invalidateQueries())
+    await screen.findByRole("button", { name: "Review" })
+    await act(async () => {})
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("does not open the review again by itself after the Todo was finished and reopened", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const lineOf = (status: string) => <QueryClientProvider client={client}><TodoNotesLine todoId="OPS-1" status={status} /></QueryClientProvider>
+    const view = render(lineOf("backlog"))
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    await screen.findByText("Bring tape")
+    view.rerender(lineOf("done"))
+    await waitFor(() => expect(screen.queryByText("Bring tape")).toBeNull())
+    view.rerender(lineOf("backlog"))
+    await screen.findByRole("button", { name: "Review" })
+    await act(async () => {})
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it("closes the review where somebody else has written meanwhile", async () => {
     mocks.authFetch.mockImplementationOnce(async () => answer(409, { error: "somebody", todo: { state: "somebody_else" } }))
     draw()

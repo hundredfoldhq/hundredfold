@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type Page } from '@playwright/test'
-import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
+import { intoNotes, newOwnNote, open } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
@@ -85,7 +85,7 @@ test('lines below the screen keep their marks until they have been looked at', a
   const page = first.page
   employ(first.chat)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Long list')
@@ -120,7 +120,7 @@ test('what an agent changed is marked, shown, taken back, and the agent stopped'
   await first.context.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
   employ(first.chat)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Launch list')
@@ -308,7 +308,7 @@ test('an editor who is not the owner stops agents without a name, and no named o
   employ(first.chat)
   const other = anotherChat(first.chat)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Shared list')
@@ -371,7 +371,7 @@ test('what is typed at the end of a long note stays above the notices', async ({
   const page = first.page
   employ(first.chat)
   await intoNotes(page)
-  await sidebar(page).getByRole('button', { name: 'New note' }).click()
+  await newOwnNote(page)
   await ready(page)
   await tabOf(page).getByRole('textbox', { name: 'Title' }).click()
   await page.keyboard.type('Long hand')

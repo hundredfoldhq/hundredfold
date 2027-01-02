@@ -1,10 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   listHumanNotes: vi.fn(),
+  copyNote: vi.fn(),
+  makeNote: vi.fn(),
   member: null as null | { user: { id: string }; boards: [] },
 }))
 
@@ -12,12 +15,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return { ...actual, get: mocks.get, api: { ...actual.api, listHumanNotes: mocks.listHumanNotes } }
 })
+vi.mock("../human/api", async (importOriginal) => ({ ...await importOriginal<typeof import("../human/api")>(), copyNote: mocks.copyNote, makeNote: mocks.makeNote }))
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
 vi.mock("../note-shell", () => ({ useNotesShell: () => ({ stacked: false }) }))
 
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { ApiError } from "@/lib/api"
 import { useFirstNoteWarning } from "../first-note"
+import { Messages } from "../human/note-page"
+import type { NoteSession, SessionView } from "../human/session"
+import { useNewNote } from "../new-note"
 
 const TITLE = "The company’s agents can read and edit your notes"
 const make = vi.fn()
@@ -32,8 +39,16 @@ function Button({ closed }: { closed?: boolean }) {
   )
 }
 
-const draw = (closed?: boolean) =>
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Button closed={closed} /></QueryClientProvider>)
+const within = (children: React.ReactNode) =>
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{children}</MemoryRouter></QueryClientProvider>)
+const draw = (closed?: boolean) => within(<Button closed={closed} />)
+
+/** Time passes, so that the words of the warning have been there to be read. */
+let skipped = 0
+const settle = () => { skipped += 1000 }
+/** Long enough for a press that was counted to have made the note. */
+const sending = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 20) }))
+const create = async () => fireEvent.click(await screen.findByRole("button", { name: "Create note" }))
 const press = () => fireEvent.click(screen.getByRole("button", { name: "New" }))
 const shared = { id: "s1", role: "viewer" }
 
@@ -42,10 +57,17 @@ beforeEach(() => {
   make.mockReset()
   mocks.listHumanNotes.mockReset().mockResolvedValue({ notes: [shared] })
   mocks.get.mockReset().mockResolvedValue({ items: [] })
+  mocks.copyNote.mockReset().mockResolvedValue({ note: { id: "copy1" } })
+  mocks.makeNote.mockReset().mockResolvedValue({ note: { id: "made1" } })
+  const now = Date.now.bind(Date)
+  vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
 })
 // The dialog is a chunk of its own: fetched before the first test, which would otherwise wait on it.
 beforeAll(async () => { await preloadDialogPopup() }, 60_000)
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.mocked(Date.now).mockRestore()
+})
 
 describe("before the operator's first note", () => {
   it("says who can read it, and Cancel makes nothing", async () => {
@@ -68,9 +90,25 @@ describe("before the operator's first note", () => {
   it("makes the note once agreed to", async () => {
     draw()
     press()
-    fireEvent.click(await screen.findByRole("button", { name: "Create note" }))
+    await screen.findByText(TITLE)
+    settle()
+    await create()
     expect(make).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull())
+  })
+
+  it("counts no press and no dismissal just after the warning comes up", async () => {
+    draw()
+    press()
+    await create()
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await sending()
+    expect(make).not.toHaveBeenCalled()
+    expect(screen.getByText(TITLE)).toBeTruthy()
+    settle()
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull())
+    expect(make).not.toHaveBeenCalled()
   })
 
   it("does not say that a copy of a closed note starts open", async () => {
@@ -92,6 +130,16 @@ describe("before the operator's first note", () => {
     expect(screen.queryByText(TITLE)).toBeNull()
   })
 
+  it("makes one note of two quick presses where none is due", async () => {
+    mocks.listHumanNotes.mockResolvedValue({ notes: [{ id: "n1", role: "owner" }] })
+    draw()
+    press()
+    press()
+    await waitFor(() => expect(make).toHaveBeenCalled())
+    await sending()
+    expect(make).toHaveBeenCalledTimes(1)
+  })
+
   it("is said where that cannot be told, and one press asks once", async () => {
     mocks.listHumanNotes.mockRejectedValue(new ApiError(500, "no"))
     draw()
@@ -101,5 +149,30 @@ describe("before the operator's first note", () => {
     await act(async () => {})
     expect(mocks.listHumanNotes).toHaveBeenCalledTimes(1)
     expect(make).not.toHaveBeenCalled()
+  })
+})
+
+describe("where a person's note is made", () => {
+  function NewNote() {
+    const note = useNewNote()
+    return <><button type="button" onClick={note.make}>New</button>{note.warning}</>
+  }
+
+  /** A note that takes no new writer, which offers a copy. */
+  const worn = { link: { status: "ended", end: "worn", edit: false, synced: true, people: [] }, offers: [] } as unknown as SessionView
+  const session = { files: { dismiss: () => {} }, dismiss: () => {} } as unknown as NoteSession
+
+  it.each([
+    ["New note", <NewNote key="new" />, "New", () => mocks.makeNote],
+    ["a copy", <Messages key="copy" id="n9" session={session} view={worn} failed={false} closedToAgents={false} />, "Make a copy", () => mocks.copyNote],
+  ])("is warned of first by %s", async (_way, screenOf, name, made) => {
+    within(screenOf)
+    fireEvent.click(screen.getByRole("button", { name }))
+    await screen.findByText(TITLE)
+    await sending()
+    expect(made()).not.toHaveBeenCalled()
+    settle()
+    await create()
+    await waitFor(() => expect(made()).toHaveBeenCalledTimes(1))
   })
 })

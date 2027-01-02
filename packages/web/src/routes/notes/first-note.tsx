@@ -1,6 +1,6 @@
 // Said once, before the operator's first note of their own is made, whichever way it is made (FR-035): that the company's
 // agents can read and edit it, and behind a press what none of that stops. Cancel makes nothing.
-import { useRef, useState, type ReactNode } from "react"
+import { useCallback, useRef, useState, type ReactNode } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -9,6 +9,7 @@ import { NOT_STOPPED } from "./human/readers"
 import { useNotesShell } from "./note-shell"
 import { fetchHumanNotes, HUMAN_NOTES_KEY } from "./people"
 import { fetchKeptOut, KEPT_OUT_KEY } from "./take-on/api"
+import { Starts, useSettled } from "./take-on/read-first"
 
 const LOCK = "You can lock a note or close it to agents at any time. An agent that reads a note can repeat it elsewhere."
 const OPENS = `This note starts open to them. ${LOCK.replace("a note or", "it or")}`
@@ -36,9 +37,15 @@ interface Held { make: () => void; closed: boolean }
 
 function Warning({ closed, onCancel, onMake }: { closed: boolean; onCancel: () => void; onMake: () => void }) {
   const { stacked } = useNotesShell()
+  // On a phone "Create note" comes up where New note was, so a second tap of the same press must not count. Nor may one
+  // that lands beside the box close it before it has been seen.
+  const { settled, start } = useSettled("")
+  const onScreen = useRef(false)
+  const shown = useCallback(() => { onScreen.current = true; start() }, [start])
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onCancel() }}>
+    <Dialog open onOpenChange={(open) => { if (!open && (!onScreen.current || settled())) onCancel() }}>
       <DialogContent placement={stacked ? "sheet-bottom" : "center"} showCloseButton={false} className="flex max-h-[85dvh] flex-col gap-3 overflow-y-auto">
+        <Starts start={shown} />
         <DialogTitle>The company’s agents can read and edit your notes</DialogTitle>
         <DialogDescription>{closed ? STAYS_CLOSED : OPENS}</DialogDescription>
         <details className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
@@ -47,7 +54,7 @@ function Warning({ closed, onCancel, onMake }: { closed: boolean; onCancel: () =
         </details>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="ghost" className="min-h-11 w-full sm:w-auto" onClick={onCancel}>Cancel</Button>
-          <Button className="min-h-11 w-full sm:w-auto" onClick={onMake}>Create note</Button>
+          <Button className="min-h-11 w-full sm:w-auto" onClick={() => { if (settled()) onMake() }}>Create note</Button>
         </div>
       </DialogContent>
     </Dialog>

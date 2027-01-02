@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { raiseNotice } from "@/lib/notices"
 import { useIsTaskMobile } from "@/routes/todos/task-page/use-task-mobile"
 import { takeTodoOn, useHasOwnNote, useTodoAuthors, type TodoAuthors, type TodoWords } from "./api"
-import { CHANGED, ReadBox, useRead, useSettled } from "./read-first"
+import { CHANGED, ReadBox, Starts, useRead, useSettled } from "./read-first"
 import { KEPT, todoWhy } from "./words"
 
 const heading = ({ kind, name }: TodoWords): string =>
@@ -42,7 +42,7 @@ interface ReviewProps {
 function Review({ todoId, held, replace, reread, onClose }: ReviewProps) {
   const phone = useIsTaskMobile()
   const read = useRead(held.fingerprint)
-  const settled = useSettled(held.fingerprint)
+  const { settled, start } = useSettled(held.fingerprint)
   const take = useMutation({
     mutationFn: (fingerprint: string) => takeTodoOn(todoId, fingerprint),
     onSuccess: async (answer) => {
@@ -55,6 +55,7 @@ function Review({ todoId, held, replace, reread, onClose }: ReviewProps) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent placement={phone ? "sheet-bottom" : "center"} showCloseButton={false} className="flex max-h-[85dvh] flex-col gap-3">
+        <Starts start={start} />
         <DialogTitle>Let this Todo’s agents use your notes?</DialogTitle>
         <DialogDescription>
           {todoWhy("unrecorded")} Read it first. If somebody changes it later, you may have to allow it again, and chats already started on it stay kept out.
@@ -88,6 +89,13 @@ function Why() {
   )
 }
 
+/** Whether the review is open. It ends with what it was of: none waits to open again over words nobody asked to see. */
+function useReviewing(of: boolean) {
+  const [reviewing, setReviewing] = useState(false)
+  if (reviewing && !of) setReviewing(false)
+  return [reviewing && of, setReviewing] as const
+}
+
 interface LineProps {
   todoId: string
   status: string
@@ -100,18 +108,17 @@ export function TodoNotesLine({ todoId, status, heading: above }: LineProps) {
   const own = useHasOwnNote()
   const wanted = own && !over
   const { data, replace, reread } = useTodoAuthors(todoId, wanted)
-  const [reviewing, setReviewing] = useState(false)
+  const held = wanted && data?.state === "unrecorded" ? data : undefined
+  const [reviewing, setReviewing] = useReviewing(held !== undefined)
   if (!wanted || !data || data.state === "clear") return null
   return (
     <>
       {above}
       <p data-kept-out-todo={data.state} className="m-0 py-1.5 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
         {KEPT}{" "}
-        {data.state === "unrecorded" ? <button type="button" onClick={() => setReviewing(true)} className={press}>Review</button> : <Why />}
+        {held ? <button type="button" onClick={() => setReviewing(true)} className={press}>Review</button> : <Why />}
       </p>
-      {reviewing && data.state === "unrecorded" && (
-        <Review todoId={todoId} held={data} replace={replace} reread={reread} onClose={() => setReviewing(false)} />
-      )}
+      {reviewing && held && <Review todoId={todoId} held={held} replace={replace} reread={reread} onClose={() => setReviewing(false)} />}
     </>
   )
 }

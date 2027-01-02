@@ -91,7 +91,7 @@ function Entries({ open }: { open: { kind: JobOrHookKind; ref: string } | null }
   const fresh = isFetchedAfterMount ? data : undefined
   const [held, setHeld] = useState<{ from?: JobOrHook[]; list: Standing[] }>({ list: [] })
   if (fresh && held.from !== fresh) setHeld({ from: fresh, list: standing(held.list, fresh) })
-  const settled = useSettled(held.list.map(({ item }) => `${keyOf(item)} ${item.fingerprint}`).join("\n"))
+  const { settled } = useSettled(held.list.map(({ item }) => `${keyOf(item)} ${item.fingerprint}`).join("\n"))
   const quiet = (words: string) => <p className="mt-6 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{words}</p>
   if (data === null) return quiet("This list is not available.")
   if (!held.from) return quiet(isError ? "The list could not be loaded." : isPending || isFetching ? "Loading…" : "This list is not available.")

@@ -224,7 +224,7 @@ function useEditor(session: NoteSession, view: SessionView) {
 }
 
 /** `closedToAgents`: the note is closed to agents, as a copy of it then is. */
-function Messages({ id, session, view, failed, closedToAgents }: { id: string; session: NoteSession; view: SessionView; failed: boolean; closedToAgents: boolean }) {
+export function Messages({ id, session, view, failed, closedToAgents }: { id: string; session: NoteSession; view: SessionView; failed: boolean; closedToAgents: boolean }) {
   const copy = useCopy(id)
   const first = useFirstNoteWarning()
   return (
