@@ -7,8 +7,10 @@ export const KIND_NAMES: Record<JobOrHook["kind"], string> = { cron: "Cron job",
 
 const all = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`)
 
-export const whoWrote = ({ writers }: JobOrHook): string =>
-  writers.length > 0 ? `${all(writers)} wrote its prompt.` : "Nobody is recorded as having written its prompt."
+export const whoWrote = ({ writers, prompt }: JobOrHook): string => {
+  const what = prompt ? "its prompt" : "it"
+  return writers.length > 0 ? `${all(writers)} wrote ${what}.` : `Nobody is recorded as having written ${what}.`
+}
 
 /** "2 jobs and hooks can’t use your notes." */
 export function countLine(items: readonly JobOrHook[]): string {

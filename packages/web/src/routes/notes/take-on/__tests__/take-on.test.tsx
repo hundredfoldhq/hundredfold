@@ -35,15 +35,22 @@ beforeEach(() => {
   items = [job("a"), hook]
   mocks.get.mockReset().mockImplementation(async () => ({ items }))
   mocks.authFetch.mockReset()
+  const now = Date.now.bind(Date)
+  vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.mocked(Date.now).mockRestore()
+})
 
 function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>
 }
 
-function draw(children: React.ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/** With the app's own defaults: what it has read is kept five minutes and not read again by a screen that opens. */
+const appClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5 * 60_000, refetchOnMount: false } } })
+
+function draw(children: React.ReactNode, client = appClient()) {
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{children}<Where /></MemoryRouter>
@@ -53,6 +60,14 @@ function draw(children: React.ReactNode) {
 }
 
 const entry = (ref: string) => document.querySelector<HTMLElement>(`[data-take-on$="/${ref}"]`)!
+const order = () => [...document.querySelectorAll<HTMLElement>("[data-take-on]")].map((one) => one.dataset.takeOn)
+const button = (ref: string) => within(entry(ref)).getByRole<HTMLButtonElement>("button", { name: "Let its agents use my notes" })
+const read = (ref: string) => within(entry(ref)).getByRole<HTMLInputElement>("checkbox", { name: "I’ve read the new version" })
+
+/** Time passes, so that the words on the page have settled. */
+let skipped = 0
+const settle = () => { skipped += 1000 }
+const sent = () => mocks.authFetch.mock.calls.map(([url, init]) => [url, init.body])
 
 describe("the list", () => {
   it("shows each whole prompt with its own button, and who wrote it only where somebody else did", async () => {
@@ -67,36 +82,102 @@ describe("the list", () => {
     expect(screen.getAllByRole("button", { name: "Let its agents use my notes" })).toHaveLength(2)
   })
 
-  it("takes one on for the text shown, and drops it from the list", async () => {
-    mocks.authFetch.mockImplementation(async () => { items = [hook]; return answer(200, { taken: true }) })
-    draw(<TakeOnPage open={null} />)
+  it("takes one on for the text shown, and leaves it in its place, saying so, until the page is left", async () => {
+    items = [job("a"), job("b"), hook]
+    mocks.authFetch.mockImplementation(async () => { items = [job("b"), hook]; return answer(200, { taken: true }) })
+    const first = draw(<TakeOnPage open={null} />)
     await screen.findByText("Job a")
-    fireEvent.click(within(entry("a")).getByRole("button", { name: "Let its agents use my notes" }))
-    await waitFor(() => expect(screen.queryByText("Job a")).toBeNull())
-    const [url, init] = mocks.authFetch.mock.calls[0]!
-    expect([url, init.method, init.body]).toEqual(["/api/instruction-authors/cron/a/own", "POST", JSON.stringify({ fingerprint: "print-a" })])
+    settle()
+    fireEvent.click(button("a"))
+    await waitFor(() => expect(within(entry("a")).getByRole("status").textContent).toBe("You let its agents use your notes."))
+    expect(sent()).toEqual([["/api/instruction-authors/cron/a/own", JSON.stringify({ fingerprint: "print-a" })]])
+    // Nothing has moved up to where the button was: a second press there reaches no other entry.
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(order()).toEqual(["cron/a", "cron/b", "board_hook/told"])
+    expect(within(entry("a")).queryByRole("button")).toBeNull()
+    first.unmount()
+
+    draw(<TakeOnPage open={null} />, first.client)
+    await screen.findByText("Job b")
+    await waitFor(() => expect(order()).toEqual(["cron/b", "board_hook/told"]))
   })
 
-  it("shows the new text in place where the prompt changed meanwhile, says so, and offers the button again", async () => {
+  it("counts no press on words that have only just arrived", async () => {
+    draw(<TakeOnPage open={null} />)
+    await screen.findByText("Job a")
+    fireEvent.click(button("a"))
+    expect(mocks.authFetch).not.toHaveBeenCalled()
+  })
+
+  it("leaves the button off after a fresh read brought new words, until they are said to be read", async () => {
+    mocks.authFetch.mockImplementation(async () => answer(200, { taken: true }))
+    const { client } = draw(<TakeOnPage open={null} />)
+    await screen.findByText("Job a")
+    settle()
+    items = [job("a", { prompt: "Another prompt", fingerprint: "print-2" }), hook]
+    await act(() => client.invalidateQueries())
+    await waitFor(() => expect(entry("a").querySelector("pre")!.textContent).toBe("Another prompt"))
+    expect(within(entry("a")).getByText("This changed while you were reading. Here it is as it is now.")).toBeTruthy()
+    expect(button("a").disabled).toBe(true)
+    // A press just after the words changed counts for nothing, on this entry or on one that may have moved with it.
+    fireEvent.click(button("a"))
+    fireEvent.click(read("a"))
+    fireEvent.click(button("told"))
+    expect([read("a").checked, button("a").disabled, mocks.authFetch.mock.calls.length]).toEqual([false, true, 0])
+    settle()
+    fireEvent.click(read("a"))
+    fireEvent.click(button("a"))
+    await waitFor(() => expect(sent()).toEqual([["/api/instruction-authors/cron/a/own", JSON.stringify({ fingerprint: "print-2" })]]))
+  })
+
+  it("does the same where the gateway refuses words that changed before the press", async () => {
     mocks.authFetch.mockImplementationOnce(async () => answer(409, { error: "changed", item: job("a", { prompt: "Another prompt", fingerprint: "print-2" }) }))
     draw(<TakeOnPage open={null} />)
     await screen.findByText("Job a")
-    expect(screen.queryByText(/prompt changed/)).toBeNull()
-    fireEvent.click(within(entry("a")).getByRole("button", { name: "Let its agents use my notes" }))
+    expect(screen.queryByText(/This changed/)).toBeNull()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    settle()
+    fireEvent.click(button("a"))
     await waitFor(() => expect(entry("a").querySelector("pre")!.textContent).toBe("Another prompt"))
-    expect(within(entry("a")).getByText("The prompt changed while you were reading. This is the new text.")).toBeTruthy()
+    expect(button("a").disabled).toBe(true)
     mocks.authFetch.mockImplementationOnce(async () => answer(200, { taken: true }))
-    fireEvent.click(within(entry("a")).getByRole("button", { name: "Let its agents use my notes" }))
+    settle()
+    fireEvent.click(read("a"))
+    fireEvent.click(button("a"))
     await waitFor(() => expect(mocks.authFetch).toHaveBeenCalledTimes(2))
     expect(mocks.authFetch.mock.calls[1]![1].body).toBe(JSON.stringify({ fingerprint: "print-2" }))
   })
 
-  it("says so too when a fresh read brought the new text before the press", async () => {
+  it("puts one that is kept out later at the end, and keeps one that left elsewhere", async () => {
     const { client } = draw(<TakeOnPage open={null} />)
     await screen.findByText("Job a")
-    items = [job("a", { prompt: "Another prompt", fingerprint: "print-2" }), hook]
+    items = [job("new"), hook]
     await act(() => client.invalidateQueries())
-    await waitFor(() => expect(within(entry("a")).getByText(/prompt changed/)).toBeTruthy())
+    await waitFor(() => expect(order()).toEqual(["cron/a", "board_hook/told", "cron/new"]))
+    expect(within(entry("a")).getByRole("status").textContent).toBe("It is no longer on this list.")
+    expect(within(entry("a")).queryByRole("button")).toBeNull()
+  })
+
+  it("says that a job or hook has no prompt of its own, and offers to let it all the same", async () => {
+    items = [job("bare", { kind: "board_hook", prompt: null, writers: ["Ana"], unrecorded: false })]
+    draw(<><TakeOnPage open={null} /><KeptOutLine refId="bare" hook /></>)
+    await screen.findByText("It has no prompt of its own.")
+    expect(entry("bare").querySelector("pre")).toBeNull()
+    expect(within(entry("bare")).getByText("Ana wrote it.")).toBeTruthy()
+    expect(button("bare").disabled).toBe(false)
+    expect(document.querySelector("[data-kept-out-line]")!.textContent).toBe("Its agents can’t use your notes. Ana wrote it. Review")
+  })
+
+  it("asks again each time a screen opens, however lately it was read", async () => {
+    items = [job("open", { stops: false })]
+    const first = draw(<TakeOnPage open={null} />)
+    await screen.findByText("Every job and hook can use your notes.")
+    first.unmount()
+    items = [job("a")]
+    draw(<><KeptOutRow /><TakeOnPage open={null} /></>, first.client)
+    await screen.findByText("Job a")
+    expect(document.querySelector("[data-kept-out]")!.textContent).toContain("1 job can’t use your notes.")
   })
 
   it("is not available to somebody the gateway refuses", async () => {
