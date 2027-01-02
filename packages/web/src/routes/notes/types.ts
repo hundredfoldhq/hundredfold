@@ -5,6 +5,8 @@ export interface NoteSummary {
   folder: string
   updatedAt: string
   revision: string
+  /** On a search's result: the words round the match. */
+  found?: { snippet?: string }
 }
 export interface NoteDocument extends NoteSummary {
   body: string

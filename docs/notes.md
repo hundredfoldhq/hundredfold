@@ -22,7 +22,9 @@ then **Agents' notes**. Agents' notes start folded, with a count. Press a shelf 
 open or fold is remembered on that device, and the shelf that holds the open note opens by itself.
 
 Above the list, **All**, **Mine**, **Shared** and **Agents** show one kind alone. Search looks through what the filter
-shows, and its box says so.
+shows, and its box says so. It finds words anywhere in a note, on its page or on its canvas, and shows the words round the
+first. Press a result from your own notes and the note opens at the first line of its page that has one of the words. Where
+only the canvas has them, it opens as its canvas, at that card or shape.
 
 With a keyboard, the down arrow goes from the search box into the list and the up and down arrows move through it. The
 right arrow opens a folder and the left arrow closes it, or goes up to the folder a note is in. **Enter** opens the note.
