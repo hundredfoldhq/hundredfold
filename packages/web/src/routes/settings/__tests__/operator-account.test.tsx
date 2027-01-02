@@ -150,7 +150,7 @@ describe("confirming which account is the operator's (call C79)", () => {
     // What was read of who is kept from the operator's notes, which confirming changes.
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(["instruction-authors"], [])
-    api.set.mockResolvedValue(view({ accountId: "ada", choice: "confirmed", state: "merged", confirmed: true, choices }))
+    api.set.mockResolvedValue(view({ accountId: "ada", choice: "chosen", state: "merged", confirmed: true, choices }))
     show(client)
     await user.click(await screen.findByRole("button", { name: /Confirm this is my account/ }))
     const list = await screen.findByTestId("closing-list")
