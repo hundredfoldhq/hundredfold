@@ -185,6 +185,16 @@ function unsignedIn({ signInRequired, home }: NoteGateway): Unsigned {
   return hasAuthSessionWithoutUser(home) ? "paired" : undefined
 }
 
+/**
+ * The agents' note this one was made from, for whoever may open agents' notes. A board member's requests reach none of
+ * those: they are answered by the member router, which asks the same question as here.
+ */
+function madeFrom({ req, gateway: { db, accounts }, noteId }: NoteAsk): { madeFrom?: string } {
+  if (accounts?.resolvePrincipal(req).kind === "member") return {}
+  const from = db.prepare("SELECT made_from FROM human_notes WHERE id = ?").pluck().get(noteId) as string | null
+  return from ? { madeFrom: from } : {}
+}
+
 async function read(ask: NoteAsk): Promise<void> {
   const text = await firstDraw(ask)
   const held = access(ask)
@@ -195,6 +205,7 @@ async function read(ask: NoteAsk): Promise<void> {
     ...text,
     audience: audienceOf(db, ask.slots(), ask.noteId, operatorName, () => unsignedIn(ask.gateway)),
     appStarts: appStartsOf(ask),
+    ...madeFrom(ask),
     // Whoever may edit may stop an agent here, so is told which are stopped.
     ...(held === "read" ? {} : { stopped: stopsOf(db, ask.noteId, operatorName) }),
     ...(held === "owner" ? { departments: departmentsOf(db, ask.noteId), people: peopleOf(db, ask.noteId, operatorName) } : {}),
