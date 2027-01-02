@@ -262,6 +262,7 @@ describe("Removing somebody who has notes", () => {
     expect(screen.queryByTestId("person-error-usr_mem")).toBeNull()
     expect(api.deletePerson).toHaveBeenLastCalledWith("usr_mem", 3)
     await counted()
+    await waitFor(() => expect(document.activeElement).toBe(confirm()))
     fireEvent.click(confirm())
     await waitFor(() => expect(api.deletePerson).toHaveBeenLastCalledWith("usr_mem", 30))
   })

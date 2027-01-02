@@ -69,6 +69,9 @@ export function dropNewNote(db: Database, noteId: string): void {
   }).immediate()
 }
 
+/** What an account that has been removed is shown as: in a note's history, and as the owner of one that has lost its own. */
+const FORMER_OWNER = { id: "", name: "Former member" }
+
 /** Who a person's change is by: the account where there is one, since `@operator` is every owner until it is confirmed. */
 export const writerOf = (slots: readonly string[]): string => slots.find((slot) => slot.startsWith("user:")) ?? slots[0]!
 
@@ -76,7 +79,7 @@ export const writerOf = (slots: readonly string[]): string => slots.find((slot) 
 export function nameOfWriter(db: Database, writer: string, operatorName: string): string {
   if (writer === OPERATOR_ASSIGNEE) return operatorName
   const userId = memberIdOf(writer)
-  return userId === undefined ? writer : (getUserById(db, userId)?.displayName ?? "Somebody")
+  return userId === undefined ? writer : (getUserById(db, userId)?.displayName ?? FORMER_OWNER.name)
 }
 
 interface Row {
@@ -104,9 +107,6 @@ const PREVIEW = new RegExp(`^[\\s\\S]{0,${PREVIEW_MAX}}`, "u")
 const previewOf = (body: string): string => PREVIEW.exec(body.replace(/\s{2,}|[^\S ]/g, " ").trim())![0]
 
 const ROLES = { owner: "owner", edit: "editor", read: "viewer" } as const
-
-/** The owner of a note whose owner's account has been removed. */
-const FORMER_OWNER = { id: "", name: "Former member" }
 
 /** Who an owner is, asked once for a whole list. */
 function owners(db: Database, operatorName: string): (slot: string) => { name: string; opens: boolean } {

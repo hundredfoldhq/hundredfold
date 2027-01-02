@@ -172,7 +172,18 @@ async function agentReads(sessionId: string, noteId: string): Promise<number> {
   return res.status
 }
 
-/** What a person's app is told of notes, from now on. */
+/** A browser that is paired with the gateway and signed in to no account. */
+async function pairedBrowser(): Promise<Person> {
+  const { createAuthSession } = await import("../../../gateway/auth.js")
+  const { authCookieHeaders } = await import("../../../gateway/auth-cookies.js")
+  const home = process.env.HUNDREDFOLD_HOME!
+  const from = { headers: {}, socket: { remoteAddress: "203.0.113.9" } } as never
+  const { secret, device } = createAuthSession(home, from, { name: "Paired browser", kind: "remote" })
+  const cookie = authCookieHeaders(secret, device.id, home).map((header) => header.split(";")[0]).join("; ")
+  return { cookie, id: "", slot: "@operator" }
+}
+
+/** What an app is told of notes, from now on. */
 async function told(who: Person): Promise<{ id: string; action: string }[]> {
   const heard: { id: string; action: string }[] = []
   const socket = new WebSocket(`ws://127.0.0.1:${w.port}/ws`, { headers: { cookie: who.cookie }, origin: w.base })
@@ -398,10 +409,14 @@ describe("the operator's account", () => {
     expect(await status(w.eve, at(note))).toBe(200)
     let eves = await w.open(w.eve, note)
     let heard = await told(w.eve)
+    const paired = await pairedBrowser()
+    expect(await listed(paired, note)).toMatchObject({ role: "owner" })
+    const unsigned = await told(paired)
 
     await confirm(op(), op())
 
-    await until(() => saidOf(heard, note).includes("gone"))
+    await until(() => saidOf(heard, note).includes("gone") && saidOf(unsigned, note).includes("gone"))
+    expect(await status(paired, at(note))).toBe(404)
     expect(await eves.closed).toBeGreaterThan(0)
     expect(await status(w.eve, at(note))).toBe(404)
     expect(await listed(w.eve, note)).toBeUndefined()

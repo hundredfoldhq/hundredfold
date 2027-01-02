@@ -1023,7 +1023,10 @@ export async function startGateway(
   publishToMembers = (event, payload) => accounts.memberSockets.publish(event, payload);
   // An owner listens on an operator socket, which the accounts runtime does not hold: it tells members' sockets alone.
   const stopOwnerAccess = tellOwnersOfAccess(() => wsClients, (client) => socketReaders.get(client), sendToSocket);
-  const stopNoteAccounts = watchNotesOfAccounts({ home: HUNDREDFOLD_HOME, emit, notes: () => apiContext.humanNotes });
+  const stopNoteAccounts = watchNotesOfAccounts({
+    home: HUNDREDFOLD_HOME, emit, notes: () => apiContext.humanNotes,
+    sockets: () => wsClients, readerOf: (client) => socketReaders.get(client), send: sendToSocket,
+  });
 
   // API context
   const apiContext: ApiContext = {

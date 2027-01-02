@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -269,6 +269,12 @@ function RemoveConfirm({ person, onStart, onError, onCancel }: {
   })
   const notes = counted.isError ? undefined : counted.data?.notes
   const line = notes ? removalLine(notes) : ""
+  // The button was off while the numbers were read again, which took the keyboard from it.
+  const button = useRef<HTMLButtonElement>(null)
+  const askedAgain = notesChanged(remove.error) && !counted.isFetching && notes !== undefined
+  useEffect(() => {
+    if (askedAgain) button.current?.focus()
+  }, [askedAgain])
   return (
     <div role="alert" className="mt-3 flex flex-col gap-2 rounded-[var(--radius-md)] bg-danger-soft p-3">
       <p className={NOTE}>Remove {person.displayName}? They are signed out everywhere and lose access to every board. Their Todos and comments stay, shown as a former member, and any Todo naming them as the person responsible loses its person.</p>
@@ -276,7 +282,7 @@ function RemoveConfirm({ person, onStart, onError, onCancel }: {
       {line && <p className={NOTE}>{line}</p>}
       {counted.isError && <p className={NOTE}>{uncounted(counted.error)}</p>}
       <div className="flex gap-2">
-        <Button size="sm" variant="destructive" disabled={!notes || counted.isFetching || remove.isPending}
+        <Button ref={button} size="sm" variant="destructive" disabled={!notes || counted.isFetching || remove.isPending}
           onClick={() => { onStart(); remove.mutate(notes!.deleted) }}>Remove person</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>

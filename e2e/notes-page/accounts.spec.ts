@@ -39,8 +39,18 @@ test('an owner is made a member and then removed while somebody else types in th
   const errors: string[] = []
   const paired = await owner(browser)
   const first = await invited(browser, paired, 'Ivy Marsh')
+  // The paired browser, signed in to no account, has the operator's notes until somebody is confirmed.
+  const made = await paired.request.post('/api/human-notes', { data: { title: 'Orchard plan' } })
+  expect(made.status(), await made.text()).toBe(201)
+  await paired.goto('/notes', { waitUntil: 'networkidle' })
+  await intoNotes(paired)
+  await expect(paired.getByText('Orchard plan').first()).toBeVisible()
   await confirmOperator(first)
   confirmed = first
+  // Gone from its screen without a reload.
+  await expect(paired.getByText('Orchard plan')).toHaveCount(0)
+  await expect(paired.getByText('My notes').first()).toBeVisible()
+  await shot(paired, 'paired-after-confirm')
   // An account of this run's own, which is gone by the end of it.
   const leaver = await invited(browser, paired, 'Rowan Hale', 'owner', `rowan-${Date.now()}`)
   first.on('pageerror', (error) => errors.push(error.message))
