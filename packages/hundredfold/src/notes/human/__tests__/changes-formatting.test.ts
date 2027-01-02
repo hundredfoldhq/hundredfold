@@ -3,7 +3,9 @@ import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { spent } from "../change-work.js"
 import { InForce } from "../change-values.js"
-import { ChangeRecorder, NotRecorded, type ChangeRecord } from "../changes.js"
+import { ChangeRecorder, NotRecorded, undoChange, type ChangeRecord } from "../changes.js"
+import { pack, unpack } from "../record-codec.js"
+import { restoreState } from "../restore.js"
 import { addParagraph, textOf, writeStart } from "./live-world.js"
 
 function noteWith(words: string): Y.Doc {
@@ -104,5 +106,130 @@ describe("the history of formatted text", () => {
     ])
     expect(step.marks.map(({ key, before, after, spans }) => [key, before, after, spans.reduce((sum, [, , length]) => sum + length, 0)]))
       .toEqual([["italic", null, true, 3]])
+  })
+})
+
+/** The formatting of each character of the first paragraph. */
+const formattingOf = (doc: Y.Doc): unknown[] =>
+  (textOf(doc, "p0").toDelta() as { insert: string; attributes?: object }[])
+    .flatMap(({ insert, attributes }) => [...insert].map((char) => [char, attributes ?? {}]))
+
+const copyOf = (doc: Y.Doc): Y.Doc => {
+  const copy = new Y.Doc()
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
+  return copy
+}
+
+/** As it is read back after a restart. */
+const stored = (record: ChangeRecord): ChangeRecord => unpack(pack(record).data)!
+
+describe("taking back a change to formatted text", () => {
+  it("is counted in proportion to the change", { timeout: 60_000 }, () => {
+    const costs = [1_000, 2_000, 4_000].map((count) => {
+      const doc = noteWith("formatted words")
+      const record = recorded(doc, () => {
+        for (let i = 0; i < count; i++) textOf(doc, "p0").format(0, 3, { [`m${i}`]: true })
+      })
+      const other = copyOf(doc)
+      const later = recorded(other, () => textOf(other, "p0").insert(textOf(other, "p0").length, "x"))
+      return [[doc, []], [other, [later]]].map(([note, since]) => {
+        const before = spent()
+        const undone = undoChange(note as Y.Doc, stored(record), since as ChangeRecord[], {})
+        undoChange(note as Y.Doc, stored(undone.record), since as ChangeRecord[], {})
+        expect(formattingOf(note as Y.Doc)[0]).toEqual(["f", marks(count)])
+        return spent() - before
+      })
+    })
+    // Twice the marks, no more than twice the work, and what does not grow with them: as it was left, and not.
+    for (const way of [0, 1]) {
+      costs.slice(1).forEach((cost, i) => expect(cost[way]).toBeLessThanOrEqual(2 * costs[i][way] + 200))
+    }
+  })
+
+  it("gives each character the formatting it had", () => {
+    const doc = noteWith("one two three four")
+    const text = textOf(doc, "p0")
+    text.format(0, 7, { bold: true })
+    text.format(4, 9, { link: { href: "https://example.com/" } })
+    const had = formattingOf(doc)
+    const record = recorded(doc, () => {
+      text.format(2, 10, { bold: null, italic: true })
+      text.format(0, 6, { link: { href: "https://example.com/other" } })
+      text.delete(5, 4)
+    })
+    const other = copyOf(doc)
+    const later = recorded(other, () => textOf(other, "p0").insert(textOf(other, "p0").length, "x"))
+    undoChange(doc, stored(record), [], {})
+    undoChange(other, stored(record), [later], {})
+    expect(formattingOf(doc)).toEqual(had)
+    expect(formattingOf(other).slice(0, had.length)).toEqual(had)
+  })
+
+  it("leaves no more places where formatting changes than there were, marks lying over one another", () => {
+    const doc = noteWith("a".repeat(30))
+    const text = textOf(doc, "p0")
+    const places = (): number => {
+      let found = 0
+      for (let item = textOf(doc, "p0")._start; item; item = item.right) {
+        if (!item.deleted && item.content instanceof Y.ContentFormat) found++
+      }
+      return found
+    }
+    text.format(0, 30, { bold: true })
+    const record = recorded(doc, () => {
+      for (let i = 0; i < 30; i++) text.format(i, 30 - i, { [`m${i}`]: true })
+      text.format(0, 20, { italic: true })
+    })
+    const later = recorded(doc, () => text.insert(text.length, "x"))
+    const before = places()
+    undoChange(doc, record, [later], {})
+    expect(formattingOf(doc).slice(0, 30)).toEqual(Array.from({ length: 30 }, () => ["a", { bold: true }]))
+    expect(places()).toBeLessThanOrEqual(before)
+  })
+
+  it("counts each time it goes along a text to write formatting back", () => {
+    const over = 20
+    const costs = [200, 400].map((before) => {
+      const doc = noteWith("a".repeat(before + 2 * over))
+      const text = textOf(doc, "p0")
+      doc.transact(() => {
+        for (let i = 0; i < before; i += 2) text.format(i, 1, { bold: true })
+      })
+      const record = recorded(doc, () => {
+        for (let i = 0; i < over; i++) text.format(before + i, 2 * (over - i), { [`m${i}`]: true })
+      })
+      const later = recorded(doc, () => text.insert(text.length, "x"))
+      const start = spent()
+      undoChange(doc, record, [later], {})
+      return spent() - start
+    })
+    // The text is longer by 200 characters, each a piece of it, and is gone along once for each mark over another.
+    expect(costs[1] - costs[0]).toBeGreaterThanOrEqual(over * 200)
+  })
+
+  it("leaves what somebody else has made of the formatting since, and says so", () => {
+    const doc = noteWith("one two three")
+    const text = textOf(doc, "p0")
+    const link = (page: string) => ({ link: { href: `https://example.com/${page}` } })
+    const record = recorded(doc, () => text.format(0, 7, link("first")))
+    const later = recorded(doc, () => text.format(4, 3, link("second")))
+    const { left } = undoChange(doc, record, [later], {})
+    expect(text.toDelta()).toEqual([{ insert: "one " }, { insert: "two", attributes: link("second") }, { insert: " three" }])
+    expect(left).toEqual([{ block: "p0", what: "setting" }])
+  })
+
+  it("puts a version back working a formatting out once for all that shares it", () => {
+    const doc = noteWith("a".repeat(5_000))
+    const plain = Y.encodeStateAsUpdate(doc)
+    const text = textOf(doc, "p0")
+    text.format(0, text.length, marks(200))
+    const formatted = Y.encodeStateAsUpdate(doc)
+    const costs = [plain, formatted].map((version) => {
+      const before = spent()
+      doc.transact(() => restoreState(doc, version))
+      return spent() - before
+    })
+    for (const cost of costs) expect(cost).toBeLessThan(2_000)
+    expect(formattingOf(doc)[4_999]).toEqual(["a", marks(200)])
   })
 })

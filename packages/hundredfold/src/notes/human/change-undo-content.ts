@@ -7,6 +7,7 @@ import {
   addSpan,
   build,
   charsIn,
+  differences,
   idsIn,
   filtered,
   formatTexts,
@@ -21,6 +22,7 @@ import {
   unitKey,
   unitsIn,
   untouched,
+  type Formatting,
   type Sequence,
 } from "./change-values.js"
 import type { Found, UndoContext } from "./change-context.js"
@@ -556,22 +558,107 @@ function netMarks(record: ChangeRecord): NetMark[] {
   return [...nets.values()]
 }
 
-function format(found: Iterable<Found>, key: string, value: unknown): void {
-  for (const [seq, list] of ranges(found)) {
-    formatTexts(seq as Y.Text, list.map(([at, length]) => ({ at, length, attributes: { [key]: value } })))
+/** By the character, as it is now called: the marks of it that are in question. */
+type ByCharacter = Map<string, { id: UnitId; marks: NetMark[] }>
+
+function byCharacter(marks: NetMark[], nowCalled: (mark: NetMark) => UnitId | undefined): ByCharacter {
+  const found: ByCharacter = new Map()
+  for (const mark of marks) {
+    const id = nowCalled(mark)
+    if (!id) continue
+    const held = found.get(unitKey(id))
+    if (held) held.marks.push(mark)
+    else found.set(unitKey(id), { id, marks: [mark] })
   }
+  return found
 }
 
-/** Marks that do the same thing, so that neighbours are formatted together. */
-function alike(marks: NetMark[]): NetMark[][] {
-  const groups = new Map<string, NetMark[]>()
-  for (const mark of marks) {
-    const name = JSON.stringify([mark.key, mark.before, mark.after])
-    const group = groups.get(name)
-    if (group) group.push(mark)
-    else groups.set(name, [mark])
+interface Marked {
+  at: number
+  marks: NetMark[]
+}
+
+/** The characters from `at` up to `end`, which are to have `key` as `value`. */
+interface MarkRun {
+  at: number
+  end: number
+  key: string
+  value: unknown
+}
+
+/**
+ * Each mark over as many neighbours as are to have the same of it, whatever else they are to have: cut where another
+ * mark begins or ends, it would be written once more there.
+ */
+function markRuns(found: Marked[]): MarkRun[] {
+  const runs: MarkRun[] = []
+  const latest = new Map<string, MarkRun>()
+  for (const { at, marks } of found.sort((a, b) => a.at - b.at)) {
+    for (const [key, value] of new Map(marks.map(({ key, before }) => [key, before]))) {
+      const name = JSON.stringify([key, value])
+      const last = latest.get(name)
+      if (last?.end === at) {
+        last.end++
+        continue
+      }
+      const run = { at, end: at + 1, key, value }
+      latest.set(name, run)
+      runs.push(run)
+    }
   }
-  return [...groups.values()]
+  return runs
+}
+
+/** Marks that stand over the same characters are put on them together. In the order of where they begin. */
+function stretchesOf(runs: MarkRun[]): Formatting[] {
+  const same = new Map<string, { at: number; length: number; marks: [string, unknown][] }>()
+  for (const { at, end, key, value } of runs) {
+    const held = same.get(`${at}:${end}`)
+    if (held) held.marks.push([key, value])
+    else same.set(`${at}:${end}`, { at, length: end - at, marks: [[key, value]] })
+  }
+  return [...same.values()]
+    .sort((a, b) => a.at - b.at)
+    .map(({ at, length, marks }) => ({ at, length, attributes: Object.fromEntries(marks) }))
+}
+
+/** `stretches`, which are in the order of where they begin, in sets of which none holds two that overlap. */
+function inPasses(stretches: Formatting[]): Formatting[][] {
+  const passes: Formatting[][] = []
+  for (const stretch of stretches) {
+    const free = passes.find((pass) => pass.at(-1)!.at + pass.at(-1)!.length <= stretch.at)
+    if (free) free.push(stretch)
+    else passes.push([stretch])
+  }
+  return passes
+}
+
+/**
+ * Sets each character's marks back to how they began, those that `goes` answers for. Each text is gone along once, and
+ * only the marks in question are read: this costs what the change formatted, not what else is.
+ */
+function setMarks(
+  context: UndoContext, wanted: ByCharacter, goes: (mark: NetMark, now: unknown, seq: Sequence) => boolean,
+): void {
+  const texts = new Map<Y.Text, Marked[]>()
+  context.visit([...wanted.values()].map(({ id }) => id), (id, seq, at, _value, force) => {
+    const asked = wanted.get(unitKey(id))!.marks
+    context.count(asked.length)
+    const marks = asked.filter((mark) => goes(mark, force.of(mark.key) ?? null, seq))
+    if (!marks.length) return
+    const list = texts.get(seq as Y.Text)
+    if (list) list.push({ at, marks })
+    else texts.set(seq as Y.Text, [{ at, marks }])
+  })
+  for (const [text, found] of texts) writeMarks(context, text, inPasses(stretchesOf(markRuns(found))))
+}
+
+/** Each pass goes along the text again, which is counted first: writing as it goes, about twice what looking does. */
+function writeMarks(context: UndoContext, text: Y.Text, passes: Formatting[][]): void {
+  let items = 0
+  for (let item = text._start; item; item = item.right) items++
+  context.count(2 * passes.length * items)
+  for (const pass of passes) formatTexts(text, pass)
 }
 
 /**
@@ -579,18 +666,12 @@ function alike(marks: NetMark[]): NetMark[][] {
  * from a copy, which carries its copy's formatting.
  */
 export function revertFormatting(context: UndoContext): void {
-  for (const group of alike(netMarks(context.record))) {
-    const { key, before, after } = group[0]
-    if (isDeepStrictEqual(before, after)) continue
-    const found = [...context.locate(group.map((mark) => context.follow(mark.id))).values()]
-    const holds = (unit: Found, value: unknown) => isDeepStrictEqual(markOn(unit.attributes, key), value)
-    for (const unit of found) {
-      if (!holds(unit, after) && !holds(unit, before)) {
-        context.leave(context.blockOf(unit.seq as Y.AbstractType<unknown>), "setting")
-      }
-    }
-    format(found.filter((unit) => holds(unit, after)), key, before)
-  }
+  const changed = netMarks(context.record).filter(({ before, after }) => !isDeepStrictEqual(before, after))
+  setMarks(context, byCharacter(changed, ({ id }) => context.follow(id)), ({ before, after }, now, seq) => {
+    if (isDeepStrictEqual(now, after)) return true
+    if (!isDeepStrictEqual(now, before)) context.leave(context.blockOf(seq as Y.AbstractType<unknown>), "setting")
+    return false
+  })
 }
 
 /**
@@ -598,13 +679,9 @@ export function revertFormatting(context: UndoContext): void {
  * be how the change left them. Nobody else can have formatted them since, so they go back to how they began.
  */
 export function reformatRestored(context: UndoContext): void {
-  for (const group of alike(netMarks(context.record))) {
-    const ids = group.flatMap(({ id }) => {
-      const back = context.copiedByChange.has(unitKey(id)) ? undefined : context.back.get(unitKey(id))
-      return back ? [back] : []
-    })
-    format(context.locate(ids).values(), group[0].key, group[0].before)
-  }
+  const back = ({ id }: NetMark): UnitId | undefined =>
+    context.copiedByChange.has(unitKey(id)) ? undefined : context.back.get(unitKey(id))
+  setMarks(context, byCharacter(netMarks(context.record), back), () => true)
 }
 
 const isSetting = (snap: Snap | undefined): boolean => !snap || snap.kind === "json"
@@ -684,13 +761,13 @@ export function noteReformatting(context: UndoContext, step: Step): void {
     Array.from({ length }, (_, i) => ({ from: [client, clock + i] as UnitId, to: [toClient, toClock + i] as UnitId })),
   )
   const now = context.locate(copies.map((copy) => copy.to))
+  const apart = differences()
   for (const { from, to } of copies) {
     const before = taken.get(unitKey(from))
     const after = now.get(unitKey(to))?.attributes
     if (!before || !after) continue
-    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      const mark = { spans: [] as Mark["spans"], key, before: markOn(before, key), after: markOn(after, key) }
-      if (isDeepStrictEqual(mark.before, mark.after)) continue
+    for (const [key, was] of Object.entries(apart(before, after))) {
+      const mark = { spans: [] as Mark["spans"], key, before: was, after: markOn(after, key) }
       addSpan(mark.spans, to)
       step.marks.push(mark)
     }
