@@ -121,8 +121,8 @@ inspector section against the gateway's data; check the composer holds only the 
 
 Tabs that belong to one Todo run together as a tinted group headed by that Todo. Chat tabs show a
 running ring and an unread count. Hovering a tab shows a preview card. A layout menu snaps the panes
-(split right, split down, 2×2). Drag-to-split stays. App pages sit at the front of a strip as icon
-tabs that show their name when active.
+(split right, split down, 2×2). Drag-to-split stays. App pages sit at the front of a strip's unpinned tabs as
+icon tabs that show their name when active.
 
 **Independent Test**: open a Todo, its chat and a file it owns; check the group; start a turn in a
 background chat and see the ring and unread count; use the layout menu.

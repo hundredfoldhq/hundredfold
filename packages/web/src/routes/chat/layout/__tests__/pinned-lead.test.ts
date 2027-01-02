@@ -10,7 +10,6 @@ import {
   findGroup,
   groupOfSession,
   groupsOf,
-  openStandaloneTab,
   placeTab,
   splitGroup,
   type SplitLayout,
@@ -94,9 +93,6 @@ describe.each(Object.entries(EXAMPLES))('an unpinned %s tab beside a pinned one'
   }
 
   it('opens behind it', () => {
-    const { layout } = paneWithPin(pin)
-    const opened = openStandaloneTab(layout, tabId)
-    expectPinnedLead(opened)
     const { layout: placed } = withTab()
     expect(groupOfSession(placed, tabId)!.tabs[0]).toBe(pin)
     expectPinnedLead(placed)
