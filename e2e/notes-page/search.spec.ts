@@ -1,5 +1,6 @@
 // Finding a person's note on a real gateway: a word that is only on a card of its canvas, from the Notes search box, from
-// the command palette and by an agent; a result opening at its line; and no title kept by the browser. Every word is made up.
+// the command palette and by an agent; a result opening at its line, on the page or on the canvas; and no title kept by the
+// browser. Every word is made up.
 import { expect, test, type Page } from '@playwright/test'
 import { intoNotes, open, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
@@ -41,7 +42,52 @@ async function opensAt(page: Page, line: string) {
   await expect(tabOf(page).locator('affine-page-root').getByText(line)).toBeInViewport()
 }
 
-test('a word on a canvas card is found from all three places, and a result opens at its line', async ({ browser }) => {
+/** The canvas is shown, with the line of a card of its own in view and pointed at. */
+async function opensAtCard(page: Page, line: string) {
+  await expect(tabOf(page).getByRole('button', { name: 'Show as page' })).toBeVisible({ timeout: 30_000 })
+  await expect(tabOf(page).locator('[data-note-found]')).toContainText(line, { timeout: 30_000 })
+  await expect(tabOf(page).locator('[data-note-found]')).toBeInViewport()
+}
+
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  await page.mouse.move(...to, { steps: 8 })
+  await page.mouse.up()
+}
+
+/** A shape drawn a long way from the note's cards, with a word typed in it. */
+async function writeFarShape(page: Page, word: string) {
+  const bar = tabOf(page).getByRole('toolbar', { name: 'Canvas tools' })
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(bar).toBeVisible()
+  await page.waitForTimeout(1500)
+  await bar.getByRole('button', { name: 'Move around' }).click()
+  for (let swipe = 0; swipe < 4; swipe++) await drag(page, [1200, 750], [450, 300])
+  await bar.getByRole('button', { name: 'Shape' }).click()
+  await page.keyboard.press('Escape')
+  await drag(page, [600, 450], [860, 590])
+  await page.mouse.dblclick(730, 520)
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.isContentEditable)).toBe(true)
+  await page.keyboard.type(word)
+  await page.keyboard.press('Escape')
+  await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  await tabOf(page).getByRole('button', { name: 'Show as page' }).click()
+  await expect(bar).toHaveCount(0)
+}
+
+/** The shape is wholly inside what the canvas shows. */
+const shapeInView = (page: Page) => page.evaluate(() => {
+  type Root = Element & { gfx: { viewport: { viewportBounds: { x: number; y: number; w: number; h: number } }; surface: { elementModels: { type: string; xywh: string }[] } } }
+  const root = document.querySelector('[data-note-tab] affine-edgeless-root') as unknown as Root | null
+  const shape = root?.gfx.surface.elementModels.find((one) => one.type === 'shape')
+  if (!root || !shape) return false
+  const [x, y, w, h] = JSON.parse(shape.xywh) as [number, number, number, number]
+  const shown = root.gfx.viewport.viewportBounds
+  return x >= shown.x && y >= shown.y && x + w <= shown.x + shown.w && y + h <= shown.y + shown.h
+})
+
+test('a word on a canvas card is found from all three places, and a result opens where the words are', async ({ browser }) => {
   test.setTimeout(240_000)
   const { page, chat, context, errors } = await open(browser, { person: true })
   const id: string = (await send(page, 'POST', '/api/human-notes', { title: TITLE })).note.id
@@ -63,6 +109,12 @@ test('a word on a canvas card is found from all three places, and a result opens
   const box = sidebar(page).getByRole('searchbox', { name: 'Search all notes' })
   await box.fill('marzip')
   const found = sidebar(page).getByRole('link', { name: new RegExp(TITLE) })
+  /** Presses the result of these words, once it is theirs and not the last search's. */
+  const pick = async (words: string) => {
+    await box.fill(words)
+    await expect(found.locator('[data-note-snippet] mark').first()).toHaveText(words, { timeout: 30_000 })
+    await found.click()
+  }
   await expect(found.locator('[data-note-snippet] mark')).toHaveText('marzip')
   await shot(page, 'search-box')
 
@@ -79,6 +131,17 @@ test('a word on a canvas card is found from all three places, and a result opens
   expect(asked.text).toContain(path)
   agent.stop()
 
+  // A word the canvas alone has: the note opens as its canvas, at that card, from the palette and from the search box.
+  await palette(page, 'marzip')
+  await page.getByTestId(`search-row-note:${id}`).click()
+  await opensAtCard(page, 'Borrow the marzipan buoys')
+  await shot(page, 'search-opened-canvas')
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await intoNotes(page)
+  await pick('marzip')
+  await opensAtCard(page, 'Borrow the marzipan buoys')
+
   // A result opens at its line, from the palette and from the search box.
   await palette(page, 'thermos')
   await page.getByTestId(`search-row-note:${id}`).click()
@@ -88,9 +151,17 @@ test('a word on a canvas card is found from all three places, and a result opens
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   await intoNotes(page)
   await tabOf(page).locator('affine-page-root').getByText('Meet at the jetty.').scrollIntoViewIfNeeded()
-  await box.fill('thermos')
-  await found.click()
+  await pick('thermos')
   await opensAt(page, 'Pack the thermos flask.')
+
+  // A shape's words, far from any card, with the note already open.
+  await writeFarShape(page, 'periwinkle')
+  await pick('periwinkle')
+  await expect.poll(() => shapeInView(page), { timeout: 30_000 }).toBe(true)
+  // And it stays there.
+  await page.waitForTimeout(1500)
+  expect(await shapeInView(page)).toBe(true)
+  await shot(page, 'search-opened-shape')
 
   // The browser keeps the address and no title, and the palette asks for the title.
   expect(await stored(page)).not.toContain(TITLE)

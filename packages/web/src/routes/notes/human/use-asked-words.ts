@@ -79,7 +79,7 @@ function goOnCanvas(note: string, thing: string, canvas: CanvasControls, done: (
 export interface Shown {
   canvas: boolean
   showCanvas(canvas: boolean): void
-  /** The canvas's, once the one shown is drawn. */
+  /** The canvas's, once there is an editor of one. */
   controls: CanvasControls | undefined
 }
 

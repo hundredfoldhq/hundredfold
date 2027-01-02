@@ -234,8 +234,6 @@ function useEditor(session: NoteSession, view: SessionView) {
   const ready = editor && standing === editor && !closed ? editor : null
   return {
     editor, setEditor, setDrawnDoc, setStanding, failed, setFailed, drawn, live, closed, ready,
-    /** The canvas's controls, once the editor standing is a canvas and has drawn. */
-    controls: editor && standing === editor ? editor.canvas : undefined,
     /** The one to write with, where something may be written. */
     write: drawn && !readOnlyIn(view) ? editor : null,
   }
@@ -437,7 +435,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   const onCanvas = useCallback(() => setCanvas((was) => !was), [])
   const title = useDocTitle(view.doc) || data?.note.title || "Untitled"
   const gettingReady = waiting.active && !state.ready
-  useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: setCanvas, controls: state.controls })
+  useAskedWords(id, view.doc, state.drawn, { canvas, showCanvas: setCanvas, controls: state.editor?.canvas })
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
       <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={onCanvas} title={title} />
