@@ -336,6 +336,13 @@ describe("sharing a note", () => {
     const evens = await make(w.eve.cookie)
     await share(w.eve.cookie, evens, ids.mo, "read")
     expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+    // A note in the bin is nobody's shared with them, until it is put back.
+    expect((await ask(w.eve.cookie, "DELETE", at(evens))).status).toBe(200)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    expect((await give(w.mo.cookie, mine, ids.eve)).status).toBe(404)
+    expect((await ask(w.eve.cookie, "POST", at(evens, "/restore"))).status).toBe(200)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+
     await share(w.mo.cookie, mine, ids.eve, "read")
     await unshare(w.eve.cookie, evens, ids.mo)
     // Whoever has the note keeps being somebody whose right can change and be taken back.
