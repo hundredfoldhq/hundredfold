@@ -98,3 +98,25 @@ export function order(gateway: Gateway): string[] {
 /** Where each app on the page opens. */
 export const places = (gateway: Gateway): unknown[] =>
   childrenOf([...blocksOf(gateway).values()].find(isCard)!).toArray().map((id) => blocksOf(gateway).get(id)!).filter((block) => block.get('sys:flavour') === APP_BLOCK).map((block) => block.get('prop:path'))
+
+export interface Told {
+  /** What the reader has pressed Start for, as the gateway keeps it. */
+  starts: { app: string; path: string }[]
+  /** How large each app in the text is. */
+  apps?: { width: number; height: number }[]
+  /** The gateway cannot keep a press. */
+  fails?: boolean
+}
+
+/** What the note's details tell of its apps, and where a press on Start is kept. */
+export async function keepStarts(page: Page, gateway: Gateway, told: Told): Promise<void> {
+  await page.route(`**/api/human-notes/${gateway.note.id}`, (route) => route.request().method() === 'GET'
+    ? route.fulfill({ json: { note: gateway.note, markdown: gateway.markdown, audience: gateway.audience, apps: told.apps ?? [], appStarts: told.starts } })
+    : route.fallback())
+  await page.route(`**/api/human-notes/${gateway.note.id}/app-starts`, (route) => {
+    gateway.asked.push(`${route.request().method()} app-starts`)
+    if (told.fails) return route.fulfill({ status: 503, json: { error: 'Try again' } })
+    told.starts.push(route.request().postDataJSON())
+    return route.fulfill({ status: 204 })
+  })
+}

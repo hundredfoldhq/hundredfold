@@ -297,13 +297,13 @@ function usePart(className: string): HTMLElement {
 }
 
 /** The first drawing: what the reader has until the editor has drawn the note itself. */
-function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string | null | undefined; at: Ref<HTMLDivElement> }) {
+function FirstDraw({ title, data, at }: { title: ReactNode; data: OpenedNote | undefined; at: Ref<HTMLDivElement> }) {
   // The editor always has room for a scrollbar, so this does too, and the words do not move sideways.
   return (
     <div ref={at} data-note-words className="absolute inset-0 overflow-y-scroll">
       <div className={`${NOTE_COLUMN} pb-2 pt-4`}>{title}</div>
       <div className={`${NOTE_COLUMN} pb-10`}>
-        <NoteWords markdown={markdown} />
+        <NoteWords markdown={data?.markdown} apps={data?.apps} />
       </div>
     </div>
   )
@@ -364,8 +364,8 @@ function Tools({ view, state, canvas }: BodyProps) {
 }
 
 /** The apps the note can draw, those it has drawn, and what takes one dragged over it. */
-function useApps(editor: NoteEditor | null) {
-  const { apps, drawn } = useNoteApps()
+function useApps(editor: NoteEditor | null, ...note: Parameters<typeof useNoteApps>) {
+  const { apps, drawn } = useNoteApps(...note)
   return { apps, drawnApps: drawn, drop: useAppDrop(editor, apps) }
 }
 
@@ -383,7 +383,7 @@ function Body(props: BodyProps) {
   const holder = useKeeping(onKeep)
   const header = useHeader()
   const footer = usePart(`${NOTE_COLUMN} pb-10`)
-  const { apps, drawnApps, drop } = useApps(state.write)
+  const { apps, drawnApps, drop } = useApps(state.write, session.noteId, data?.appStarts)
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
@@ -414,7 +414,7 @@ function Body(props: BodyProps) {
       {drawnApps}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
-          <FirstDraw at={words} markdown={data?.markdown} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
+          <FirstDraw at={words} data={data} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
         </div>
       )}
       <WaitingWords {...waiting} />
