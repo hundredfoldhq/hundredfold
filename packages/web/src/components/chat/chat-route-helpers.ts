@@ -219,33 +219,30 @@ export function summarizeOlder(
 }
 
 // ---------------------------------------------------------------------------
-// "Focused" filter — only the conversations the operator personally started.
+// "Your chats" filter — only the chats a person started with New chat.
 //
-// Verified against the live Session shape (packages/hundredfold/src/shared/types.ts +
-// the /api/sessions payload via rowToSession): the reliable discriminators are
-// `source`, `sourceRef` (cron marker) and `parentSessionId`. `userId` is null on
-// single-user installs, so it is NOT used. A session is "focused" iff:
-//   • it is NOT cron-triggered (source 'cron' or sourceRef 'cron:…'), AND
-//   • it is top-level — `parentSessionId` is empty (delegated/spawned CHILD
-//     sessions carry their parent's id and are hidden), AND
-//   • its source is a human-facing entry point (web / slack, and `talk` for stored rows).
-// The source allowlist means any unknown/internal source is hidden by default.
+// `source` alone cannot tell: the gateway records its own starts (a Todo
+// dispatch, a comment that wakes a session, a delegation) as "web" too. The
+// session key does: a New chat is `web:<time>`, every other start has its own
+// prefix. Anything unrecognised is left out.
+//   • source "web" and a `web:` sourceRef, AND
+//   • top-level — no `parentSessionId` (spawned and delegated children have one), AND
+//   • not marked `automatedStart`: a start an app or a script made that
+//     otherwise reads like a New chat.
+// `userId` is null on single-user installs, so it is not used.
 // ---------------------------------------------------------------------------
-
-/** Sources that represent a human starting a conversation directly. */
-export const FOCUSED_SOURCES = new Set(['web', 'slack', 'talk']) // `talk` covers stored rows from the retired assistant
 
 export interface FocusableSession {
   source?: string
   sourceRef?: string
   parentSessionId?: string | null
+  transportMeta?: unknown
 }
 
-/** True for a top-level, user-initiated, non-cron conversation (see above). */
+/** True for a top-level chat a person started with New chat (see above). */
 export function isFocusedSession(s: FocusableSession): boolean {
-  const isCron = s.source === 'cron' || String(s.sourceRef ?? '').startsWith('cron:')
-  if (isCron) return false
+  if (s.source !== 'web' || !String(s.sourceRef ?? '').startsWith('web:')) return false
   const parent = s.parentSessionId
   if (parent != null && String(parent).trim() !== '') return false
-  return FOCUSED_SOURCES.has(s.source ?? '')
+  return (s.transportMeta as { automatedStart?: boolean } | null | undefined)?.automatedStart !== true
 }

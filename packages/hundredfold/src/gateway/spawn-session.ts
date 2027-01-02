@@ -6,7 +6,7 @@ import { behindStart, type Behind } from "../calendar/privacy/session-people.js"
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
 import { detach } from "../sessions/detachments.js";
-import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
+import type { Employee, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { createSession, getSession, insertMessage, updateSession, enqueueQueueItem } from "../sessions/registry.js";
 import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { validateNewSessionSelection, type NewSessionSelectionResult } from "../sessions/session-patch.js";
@@ -326,6 +326,15 @@ function startedByHand(input: SpawnSessionInput): boolean {
 }
 
 /**
+ * A start nobody typed whose row would otherwise read as a New chat: an app's page asked for it, or a session using the
+ * gateway's token did. Kept on the row so the chat list's "Your chats" view leaves it out.
+ */
+function automatedStartMeta(input: SpawnSessionInput, meta: JsonObject | undefined): JsonObject | undefined {
+  const automated = !input.provenance && !input.parentSessionId && (input.agentStarted || input.fromAppPage);
+  return automated ? { ...meta, automatedStart: true } : meta;
+}
+
+/**
  * A chat the operator starts by hand is named from its first message by a short model call (sessions/title-generation.ts),
  * started beside the turn and never awaited. Left out: a chat that was given a title, one not started by hand (nobody
  * reads its name in a list the way they read their own chats), and a chat whose words stay private (held, a person's own
@@ -423,7 +432,7 @@ function createSpawnedSession(
     promptExcerpt: input.promptExcerpt,
     title: input.title,
     portalName: config.portal?.portalName,
-    transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(selection.quickPreset ? { [QUICK_PRESET_META_KEY]: true } : undefined, selection))),
+    transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(automatedStartMeta(input, selection.quickPreset ? { [QUICK_PRESET_META_KEY]: true } : undefined), selection))),
   });
   // The detachment, the requester and what the caller ties to the session land with the row, before the first turn can be enqueued.
   const session = initDb().transaction(() => {

@@ -3,7 +3,7 @@ import React, { useEffect, useState, useRef, useCallback, useMemo, startTransiti
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
-import { Archive, CalendarClock, ChevronDown, ChevronRight, Clock3, EllipsisVertical, Focus, Layers, ListChecks, ListTree, Pin, Plus, Search, SquarePen, Trash2, X } from "@/components/ui/icon"
+import { Archive, CalendarClock, ChevronDown, ChevronRight, Clock3, EllipsisVertical, Focus, ListChecks, Pin, Plus, Search, SquarePen, Trash2, X } from "@/components/ui/icon"
 import { api, type Employee, type SessionsResponse } from "@/lib/api"
 import { useOrg } from "@/hooks/use-employees"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
@@ -126,8 +126,8 @@ const EMPTY_PINNED_SESSIONS = new Set<string>()
  *  pin list must never push Today off the first screen. */
 export const PINNED_VISIBLE = 5
 
-// Tree shows what All shows, with each spawned session nested under the one
-// that started it instead of as its own flat row.
+// "focused" is the operator's own chats, "all" every session, and "tree" the
+// same set as "all" with each spawned session nested under its starter.
 type FocusMode = "focused" | "all" | "tree"
 
 // One visible Tree view row: the flat row's resolved identity plus where it
@@ -143,9 +143,10 @@ type SelectableRowKind = "flat" | "tree"
 const rowKey = (kind: SelectableRowKind, id: string) => `${kind}:${id}`
 const rowKeyId = (key: string) => key.slice(key.indexOf(":") + 1)
 
-/** The chat list lists chats only: a terminal session is a console, listed in the Consoles sidebar (components/consoles). */
+/** The chat list takes sessions from every source. A terminal session is a console, not a chat: the Consoles sidebar
+ *  (components/consoles) lists those. */
 function isChatListSession(session: Session): boolean {
-  return isVisibleSource(session) && !isTerminalSession(session)
+  return !isTerminalSession(session)
 }
 
 /** Pinned chats float to a dedicated Pinned section at the top of the list,
@@ -665,7 +666,7 @@ export function ChatSidebar({
   const [search, setSearch] = useState("")
   // Search spans ALL sessions server-side (the loaded page is only a subset).
   const { data: searchResults } = useSessionSearch(search)
-  // The slim control row morphs between the Focused/All segmented control and an
+  // The slim control row morphs between the view switch and an
   // inline search field; `searchOpen` drives that reveal. Collapsing always
   // clears the query so a hidden field can never leave the list silently filtered.
   const [searchOpen, setSearchOpen] = useState(false)
@@ -973,14 +974,11 @@ export function ChatSidebar({
       }
     }
 
-    // ---- Default mode. In Focused, the recency buckets (Today / Yesterday /
-    // Older) hold only the operator's own top-level chats (isFocusedSession) —
-    // delegated and automated sessions never flood the switcher. "All" shows
-    // every visible session as flat rows (children, automated runs, the lot)
-    // and reveals the per-employee Team directory (every employee's full
-    // session history, grouped, with true counts).
-    // Cron sessions are excluded entirely: Scheduled lives on the Cron page,
-    // reachable through the quiet link-row at the end of the list.
+    // ---- Default mode. In "Your chats", the recency buckets (Today / Yesterday /
+    // Older) hold only the chats the operator started (isFocusedSession). "All"
+    // shows every session as a flat row (children, connectors, scheduled runs,
+    // the lot) and reveals the per-employee Team directory. The link-row at the
+    // end still leads to the Cron page, which has the runs beyond those loaded.
     const now = new Date()
     let cronLoaded = 0
     const directSessions: Session[] = []
@@ -993,23 +991,20 @@ export function ChatSidebar({
     // search, and per-employee history via the Team directory).
     const olderRows: FlatRow[] = []
     let hiddenAutomated = 0
-    // Tree: every session All would show as a flat row, pinned ones included —
+    // Tree: every session All shows as a flat row, pinned ones included —
     // a pinned parent must not strand its children as orphans.
     const treeSessions: Session[] = []
 
     for (const s of displayed) {
-      if (isCronSession(s)) {
-        cronLoaded += 1
-        // A pinned cron session still floats — pins are explicit intent.
-        if (shouldFloatPinned(s, floatedSessions)) pinnedRows.push(toRow(s))
-        continue
-      }
-      const isDirect = isDirectSession(s, portalSlug)
-      const groupKey = isDirect ? DIRECT_GROUP : s.employee!
-      if (isDirect) directSessions.push(s)
-      else {
-        if (!employeeSessionMap.has(groupKey)) employeeSessionMap.set(groupKey, [])
-        employeeSessionMap.get(groupKey)!.push(s)
+      const isCron = isCronSession(s)
+      if (isCron) cronLoaded += 1
+      // The Team directory groups the sessions it always has: no scheduled runs, no connector chats.
+      const listedInDirectory = !isCron && isVisibleSource(s)
+      if (listedInDirectory && isDirectSession(s, portalSlug)) directSessions.push(s)
+      else if (listedInDirectory) {
+        const group = employeeSessionMap.get(s.employee!)
+        if (group) group.push(s)
+        else employeeSessionMap.set(s.employee!, [s])
       }
       if (focusMode === "tree") treeSessions.push(s)
       // Pinned chats float to the Pinned section at the top, regardless of
@@ -1020,11 +1015,7 @@ export function ChatSidebar({
         continue
       }
       if (focusMode === "tree") continue
-      // All means all: every visible non-cron session is a flat recency row —
-      // delegated children, automated runs, the
-      // lot. Focused stays strictly the operator's
-      // own chats; the Team directory keeps the grouped per-employee view.
-      if (focusMode !== "all" && !isFocusedSession(s)) {
+      if (focusMode === "focused" && !isFocusedSession(s)) {
         hiddenAutomated += 1
         continue
       }
@@ -1126,16 +1117,9 @@ export function ChatSidebar({
   // The Tree view's visible rows per bucket, honouring folded parents. Split
   // from the memo above so folding a parent does not rebuild the forest.
   const treeRows = useMemo(() => {
-    // Sessions the tree leaves out on purpose (Scheduled runs) are still
-    // loaded; a child of one is started automatically, not orphaned.
-    const loadedElsewhere = new Set<string>()
-    for (const s of sessions) if (isCronSession(s)) loadedElsewhere.add(s.id)
     const rowsFor = (roots: SessionTreeNode[]): TreeVisibleRow[] =>
       flattenSessionForest(roots, treeCollapsed).map((tree) => {
         const hiddenSignal = tree.collapsed ? hiddenTreeSignal(subtreeSessions(tree.node).slice(1), readSessions) : null
-        if (tree.node.rootKind === "orphan" && loadedElsewhere.has(String(tree.node.session.parentSessionId).trim())) {
-          tree = { ...tree, node: { ...tree.node, rootKind: "root" } }
-        }
         return {
           row: { session: tree.node.session, ...resolveRowIdentity(tree.node.session, { portalSlug, portalName, employeeData }) },
           tree,
@@ -1151,7 +1135,7 @@ export function ChatSidebar({
       yesterdayCount: total(treeYesterday),
       olderCount: total(treeOlder),
     }
-  }, [sessions, treeToday, treeYesterday, treeOlder, treeCollapsed, readSessions, portalSlug, portalName, employeeData])
+  }, [treeToday, treeYesterday, treeOlder, treeCollapsed, readSessions, portalSlug, portalName, employeeData])
 
   // Contactable employees: the full org roster MERGED with the employees that
   // already have sessions, then sliced down to the roster-only tail (employees
@@ -1568,8 +1552,8 @@ export function ChatSidebar({
           />
         )
       case "cron-link":
-        // Scheduled sessions live on the Cron page — the chat list keeps only
-        // this quiet doorway (individual runs stay reachable via search).
+        // The doorway to every scheduled run: the list itself holds only the
+        // newest ones, and none of them in "Your chats".
         return (
           <Link
             to="/cron"
@@ -1590,7 +1574,7 @@ export function ChatSidebar({
   return (
     <div className="relative z-10 flex h-full flex-col bg-[var(--sidebar-bg)] shadow-[var(--shadow-card)]">
       {/* One slim control row — part of the List surface (--sidebar-bg), not
-          the Thread. At rest it shows the Focused/All segmented control (left)
+          the Thread. At rest it shows the Yours/All/Tree segmented control (left)
           + a borderless search icon (right); tapping search morphs the whole
           row into an inline search field. The page title and "+ New" live in
           the header pill. No hairlines at rest; the scroll-activated separator
@@ -1662,15 +1646,15 @@ export function ChatSidebar({
             )}
             aria-hidden={searchOpen}
           >
-            {/* Focused (default) shows only the operator's own top-level chats;
-                All reveals delegated/automated sessions too. Persisted; search
-                spans everything regardless. */}
+            {/* Which sessions the list shows. Worded, so each view reads without
+                a hover (there is none on touch). Persisted; search spans
+                everything regardless. */}
             <div className="flex items-center gap-0.5 rounded-full bg-[var(--fill-tertiary)] p-0.5">
               {([
-                { mode: "focused", Icon: Focus, aria: "Focused", tip: "Only chats you started" },
-                { mode: "all", Icon: Layers, aria: "All", tip: "Include automated & delegated sessions" },
-                { mode: "tree", Icon: ListTree, aria: "Tree", tip: "Nest each session under the one that started it" },
-              ] as const).map(({ mode, Icon, aria, tip }) => (
+                { mode: "focused", label: "Mine", aria: "Mine: your chats", tip: "Your chats: only the ones you started with New chat" },
+                { mode: "all", label: "All", aria: "All sessions", tip: "All sessions, delegated and scheduled ones included" },
+                { mode: "tree", label: "Tree", aria: "Tree view", tip: "All sessions, each nested under the one that started it" },
+              ] as const).map(({ mode, label, aria, tip }) => (
                 <button
                   key={mode}
                   onClick={() => selectFocusMode(mode)}
@@ -1678,13 +1662,13 @@ export function ChatSidebar({
                   aria-label={aria}
                   title={tip}
                   className={cn(
-                    "flex items-center justify-center rounded-full px-2.5 py-1.5 transition-all",
+                    "flex items-center justify-center rounded-full px-1.5 py-1 text-caption1 transition-all",
                     focusMode === mode
                       ? "bg-[var(--bg-secondary)] text-foreground shadow-[var(--shadow-subtle)]"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Icon className="size-[15px]" />
+                  {label}
                 </button>
               ))}
             </div>
@@ -1695,7 +1679,7 @@ export function ChatSidebar({
                 header pill, and owns the same action on the mobile list. This is one shared
                 action across both responsive surfaces. GRS-023b — sits BEFORE search (order
                 swapped per operator). */}
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-0.5">
               <button
                 onClick={onNewChat}
                 title={variant === "mobile" ? "New chat" : "New chat, or drag it to a place in the tabs"}

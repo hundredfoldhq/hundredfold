@@ -1,15 +1,15 @@
 import type { Session } from '@/components/chat/session-signals'
 
-/** Sources the sidebar renders (others, e.g. slack/telegram, are shown elsewhere). */
+/** Sources the Team directory groups, and the page may open on its own (apps' aside). The chat list's rows take every source. */
 // `talk` covers stored rows: the assistant that wrote them is gone, the chats still open as web chats.
 export function isVisibleSource(s: Pick<Session, 'source'>): boolean {
   return s.source === 'web' || s.source === 'terminal' || s.source === 'talk' || s.source === 'cron' || s.source === 'workflow' || s.source === 'app' || s.source === 'plugin' || s.source === 'whatsapp' || s.source === 'discord' || !s.source
 }
 
-/** Whether the page may open this chat on its own. An app's sessions are listed, but they start and are put away when the
- *  app likes: only the reader opens one. */
+/** Whether the page may open this chat on its own. Connector and gateway-event sessions are listed but not opened, and
+ *  nor are an app's: those start and are put away when the app likes. Only the reader opens one of them. */
 export function opensByItself(s: Pick<Session, 'source'>): boolean {
-  return s.source !== 'app'
+  return s.source !== 'app' && isVisibleSource(s)
 }
 
 /** The order the sidebar lists chats in, newest first. */
@@ -17,8 +17,8 @@ export function compareByRecency(a: Pick<Session, 'lastActivity' | 'createdAt'>,
   return (b.lastActivity || b.createdAt || '').localeCompare(a.lastActivity || a.createdAt || '')
 }
 
-/** The newest chat the sidebar would list and the page may open, which is the one a fresh load of the bare route opens. */
+/** The newest chat the page may open, which is the one a fresh load of the bare route opens. */
 export function newestVisibleSessionId(rows: readonly Record<string, unknown>[] | undefined): string | null {
-  const visible = ((rows ?? []) as unknown as Session[]).filter((session) => isVisibleSource(session) && opensByItself(session))
+  const visible = ((rows ?? []) as unknown as Session[]).filter(opensByItself)
   return [...visible].sort(compareByRecency)[0]?.id ?? null
 }
