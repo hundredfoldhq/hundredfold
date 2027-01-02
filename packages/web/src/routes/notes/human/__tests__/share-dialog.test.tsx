@@ -1,7 +1,7 @@
 import "@/test/preload-menus"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { Doc } from "yjs"
 
@@ -154,6 +154,29 @@ describe("a choice half made", () => {
     await waitFor(() => expect(add().textContent).toBe("Share"))
     expect(combobox("Person").textContent).toContain("Cal")
     expect(combobox("What they may do").textContent).toContain("Can read")
+  })
+})
+
+describe("the focus once a share is made", () => {
+  it("is left where it is, where it has gone to the new row's menu meanwhile", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    // Something else of the note's, whose reading again is slower than that of the list.
+    let readNote = () => {}
+    const own = vi.fn().mockResolvedValueOnce("").mockImplementationOnce(() => new Promise<string>((resolve) => { readNote = () => resolve("") }))
+    const stop = new QueryObserver(client, { queryKey: [...HUMAN_NOTES_KEY, "n1"], queryFn: own }).subscribe(() => {})
+    draw(client)
+    await screen.findByRole("button", { name: "Ben: Can read" })
+    const share = heldShare()
+    await pick("Person", "Ana")
+    await userEvent.click(add())
+    share().make()
+    await userEvent.click(await screen.findByRole("button", { name: "Ana: Can edit" }))
+    await screen.findByRole("menu")
+    readNote()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(screen.queryByRole("menu")).not.toBeNull()
+    expect(document.activeElement).not.toBe(screen.getByRole("combobox", { name: "Person", hidden: true }))
+    stop()
   })
 })
 

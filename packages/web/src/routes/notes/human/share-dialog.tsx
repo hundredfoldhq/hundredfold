@@ -124,11 +124,21 @@ function Right({ one, ask }: { one: Sharing["people"][number]; ask: Ask }) {
   )
 }
 
+/**
+ * Whether the focus is still where a press of the button left it: on it, or nowhere in particular once it was disabled.
+ * An answer can be long in coming, and by then somebody may be in a row's menu, which moving the focus would shut.
+ */
+const leftAlone = (button: HTMLElement | null): boolean => {
+  const at = document.activeElement
+  return at === button || at === document.body || at?.getAttribute("role") === "dialog"
+}
+
 /** One more to give it to: who, what they may do, and the one press that does it. */
 function Add({ others, ask, adding, waiting }: { others: Sharing["others"]; ask: Ask; adding: boolean; waiting: boolean }) {
   const [person, setPerson] = useState("")
   const [role, setRole] = useState<ShareRole>("edit")
   const picker = useRef<HTMLButtonElement>(null)
+  const pressed = useRef<HTMLButtonElement>(null)
   // Who is picked as of now, for an answer that comes after somebody else has been.
   const picked = useRef(person)
   const choose = (next: string) => {
@@ -142,7 +152,7 @@ function Add({ others, ask, adding, waiting }: { others: Sharing["others"]; ask:
     if (picked.current !== chosen.id) return
     choose("")
     setRole("edit")
-    picker.current?.focus()
+    if (leftAlone(pressed.current)) picker.current?.focus()
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -166,7 +176,7 @@ function Add({ others, ask, adding, waiting }: { others: Sharing["others"]; ask:
           </SelectContent>
         </Select>
       </div>
-      <Button className="min-h-11" disabled={!chosen || waiting || adding} onClick={() => void add()}>
+      <Button ref={pressed} className="min-h-11" disabled={!chosen || waiting || adding} onClick={() => void add()}>
         {adding ? "Sharing…" : "Share"}
       </Button>
     </div>
