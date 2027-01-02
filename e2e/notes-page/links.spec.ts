@@ -264,12 +264,6 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser, b
   await expect(writer).toHaveURL(new RegExp(`/notes/people/${target}$`))
   await expect(words(writer).getByText('Sweep the shed.')).toBeInViewport()
 
-  // With the usual key it opens beside.
-  await openNote(writer, source)
-  await links(writer).first().click({ modifiers: ['ControlOrMeta'] })
-  await expect(writer.locator('[data-note-tab]').filter({ visible: true })).toHaveCount(2)
-  await shot(writer, 'beside')
-
   // In a table's cell.
   await newNote(writer, 'Rota', 'Who does what.')
   await writer.keyboard.press('Enter')
@@ -288,6 +282,12 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser, b
   await expect(tabOf(writer).getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
   await expect(tabOf(writer).locator('[data-note-link]')).toHaveText(/Garden jobs/)
   await shot(writer, 'canvas')
+
+  // With the usual key it opens beside.
+  await openNote(writer, source)
+  await links(writer).first().click({ modifiers: ['ControlOrMeta'] })
+  await expect(writer.locator('[data-note-tab]').filter({ visible: true })).toHaveCount(2)
+  await shot(writer, 'beside')
 
   expect(problems(errors)).toEqual([])
 })
