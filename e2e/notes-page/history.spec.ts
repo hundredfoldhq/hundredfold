@@ -397,6 +397,8 @@ test('an app put on the canvas, moved and taken off again reads as the canvas, a
     await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
     await expect(tools).toBeVisible()
   }
+  /** Where the app stands from the page's card, which is the same however the view of the canvas is moved. */
+  const stands = async () => (await app.boundingBox())!.x - (await tabOf(page).locator('affine-edgeless-note').first().boundingBox())!.x
   /** The newest row of the history, which is then closed again. */
   const reads = async (said: string) => {
     await saved(page)
@@ -404,6 +406,9 @@ test('an app put on the canvas, moved and taken off again reads as the canvas, a
     await expect(panel(page).locator('[data-change]').first()).toContainText(said)
     await expect(panel(page).locator('[data-change]').first()).not.toContainText('line')
     await panel(page).getByRole('button', { name: 'Close history' }).click()
+    // The canvas has the room back, and moves its view once it has seen that.
+    await expect(panel(page)).toHaveCount(0)
+    await page.waitForTimeout(500)
   }
 
   await anHourOn()
@@ -413,14 +418,14 @@ test('an app put on the canvas, moved and taken off again reads as the canvas, a
   await expect(app).toHaveCount(1)
   await reads('You changed the canvas')
 
-  const put = (await app.boundingBox())!
+  const put = await stands()
   const bar = (await app.locator('[data-note-app-bar]').boundingBox())!
   // Dragged by its bar: a press that lets go first would go into it.
   await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2)
   await page.mouse.down()
   await page.mouse.move(bar.x + bar.width / 2 - 150, bar.y + 90, { steps: 8 })
   await page.mouse.up()
-  await expect.poll(async () => (await app.boundingBox())!.x).toBeLessThan(put.x - 60)
+  await expect.poll(stands).toBeLessThan(put - 60)
   await reads('You changed the canvas')
 
   await anHourOn()
