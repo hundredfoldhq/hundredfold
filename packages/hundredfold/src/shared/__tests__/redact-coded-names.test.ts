@@ -105,6 +105,44 @@ describe("a terminal code in or around a secret's name", () => {
     }
   });
 
+  // The name can stand on any line of the string, and its value be empty or only started.
+  it("keeps the line after a name with no value, on any line of a JSON string", () => {
+    const [on, off] = GREP[0];
+    const kept = "  kept: line one\nkept line two";
+    for (const before of ["", "hello\n", "Error: failed (code 1)\n", "$ grep\n2:"]) {
+      for (const name of ["password", "token", "api_key", "--password"]) {
+        for (const rest of [":", ": ", ": '", ': "', ": {", " ="]) {
+          const text = `${before}${on}${name}${off}${rest}\n${kept}`;
+          const once = redactText(JSON.stringify({ out: text, exit: 0 }));
+          expect(JSON.parse(once), once).toHaveProperty("exit", 0);
+          expect((JSON.parse(once) as { out: string }).out, once).toContain(kept);
+          const twice = redactText(JSON.stringify({ a: JSON.stringify({ out: text, exit: 0 }) }));
+          const inner = JSON.parse((JSON.parse(twice) as { a: string }).a) as { out: string };
+          expect(inner.out, twice).toContain(kept);
+        }
+      }
+    }
+  });
+
+  it("keeps the fields after a numbered line that gives an option", () => {
+    const [on, off] = GREP[0];
+    const out = redactText(JSON.stringify({ out: `a.ts-4-  ${on}--password${off} ${VALUE}`, exit: 0 }));
+    expect(out).not.toContain(VALUE);
+    expect(JSON.parse(out)).toHaveProperty("exit", 0);
+  });
+
+  it("hides the value beside a string that is read by itself", () => {
+    const [on, off] = GREP[0];
+    for (const text of [
+      `{"out":"${on}note${off}: a\\nb","pass${on}word${off}":"${VALUE}"}`,
+      `{"pass${on}word${off}":"one\\n${VALUE}","out":"kept"}`,
+      `["mysql","${on}--password${off}","${VALUE}"]`,
+      `["cu${on}rl${off}","-u","bob:${VALUE}"]`,
+    ]) {
+      expect(redactText(text), text).not.toContain(VALUE);
+    }
+  });
+
   it("changes nothing where no secret is named", () => {
     for (const [on, off] of [...GREP, ...OTHERS]) {
       for (const text of [`the ${on}word${off} list: kept`, `pass${on}age${off}: kept`, `${on}keyboard${off}=kept`]) {
@@ -112,6 +150,13 @@ describe("a terminal code in or around a secret's name", () => {
       }
     }
   });
+
+  it("is read in time where leaving a code out makes another", () => {
+    const nested = `{"out":"${ESC.repeat(20_000)}${"[K".repeat(20_000)}x\\npass${ESC}[Kword=\\nkept"}`;
+    const started = performance.now();
+    redactLargeText(nested);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 30_000);
 
   it("is read once on a long line", () => {
     for (const unit of [`pass${ESC}[Kword: a; `, `${ESC}[Kpassword${ESC}[K=x `, `a${ESC}[K`, "--pass\\u001b[Kword ", `pwd=${ESC}[K\\n`]) {

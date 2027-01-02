@@ -2459,8 +2459,8 @@ function tailSpans(text: string, outer: readonly string[], isCurls: CurlCommands
 }
 
 /** Adds one by one: a long value has more parts than one call takes arguments. */
-function append(spans: Span[], more: readonly Span[]): void {
-  for (const span of more) spans.push(span);
+function append<T>(items: T[], more: readonly T[]): void {
+  for (const item of more) items.push(item);
 }
 
 /** A `-u name:` with its name or password in splices. */
@@ -3867,20 +3867,23 @@ function isWithinWord(text: string, code: string, at: number): boolean {
   return WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length));
 }
 
-/** The places of `view` as places in the text that it was made from. */
-function placesWithCodes({ view, codes }: Codeless, spans: readonly Span[]): Span[] {
-  const back = (at: number): number => {
-    let low = 0;
-    let high = codes.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (codes[middle].at <= at) low = middle + 1;
-      else high = middle;
-    }
-    return at + (low > 0 ? codes[low - 1].dropped : 0);
-  };
+/** Where the place `at` of a view is in the text that it was made from, after any code there. */
+function placeBack({ codes }: Codeless, at: number): number {
+  let low = 0;
+  let high = codes.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (codes[middle].at <= at) low = middle + 1;
+    else high = middle;
+  }
+  return at + (low > 0 ? codes[low - 1].dropped : 0);
+}
+
+/** The places of a view as places in the text that it was made from. */
+function placesWithCodes(codeless: Codeless, spans: readonly Span[]): Span[] {
+  const back = (at: number): number => placeBack(codeless, at);
   // A mark that ends a span stands after any code there, which is not a part of the value.
-  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(beforeMark(view, a, b) - 1) + 1]);
+  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(beforeMark(codeless.view, a, b) - 1) + 1]);
 }
 
 /**
@@ -3911,6 +3914,115 @@ function colouredSpans(text: string): Span[] {
   return placesWithCodes(coded, spans);
 }
 
+/** What a string of JSON holds that the text around it is read without: a value after its name, a second word or line. */
+const READ_BY_ITSELF = /[:=][^\s:=]|\S(?:[ \t]|\\[nrt])/;
+/** What ends a string of JSON, or is skipped in it. A raw line break ends one that was cut. */
+const STRING_END_OR_ESCAPE = /\\[^\n]|["\n]/g;
+
+/** What the strings of JSON in `text` hold, by their ranges: those that no other string is written around. */
+function jsonStrings(text: string): Span[] {
+  const found: Span[] = [];
+  const brackets: Bracket[] = [];
+  let read = 0;
+  for (let i = text.indexOf('"'); i >= 0; i = text.indexOf('"', read)) {
+    readBrackets(brackets, text, read, i);
+    read = i + 1;
+    if (text[i - 1] === "\\" || !openedJson(text, i, readQuote(text, i), brackets.at(-1) ?? "")) continue;
+    let end = skipTo(text, i + 1, STRING_END_OR_ESCAPE);
+    while (text[end] === "\\") end = skipTo(text, end + 2, STRING_END_OR_ESCAPE);
+    found.push([i + 1, end]);
+    read = end + 1;
+  }
+  return found;
+}
+
+/** An escape in a string of JSON, and what each letter there stands for. */
+const JSON_ESCAPE = /\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])/g;
+const ESCAPED: Readonly<Record<string, string>> = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+/** What a string of JSON stands for, with the places where its escapes were. */
+function decodedJson(content: string): Codeless {
+  return withoutCodes(content, JSON_ESCAPE, (escape) =>
+    escape.length > 2 ? String.fromCharCode(Number.parseInt(escape.slice(2), 16)) : (ESCAPED[escape[1]] ?? escape[1]),
+  );
+}
+
+/**
+ * What the rules hide of `text`, which held codes at the places `codes`. Each string of JSON that has a code is read by
+ * itself, as the text it stands for: the rules that take the rest of a line then end at its lines, which the string
+ * writes as `\\n`, and not at the end of the text around it. That text is read with such strings blanked.
+ */
+function plainSpans(text: string, codes: readonly number[]): Span[] {
+  const spans: Span[] = [];
+  const around: number[] = [];
+  const shown: string[] = [];
+  let code = 0;
+  const codesBefore = (end: number): number[] => {
+    const first = code;
+    while (code < codes.length && codes[code] < end) code += 1;
+    return codes.slice(first, code);
+  };
+  let from = 0;
+  for (const [start, end] of jsonStrings(text)) {
+    const content = text.slice(start, end);
+    if (!READ_BY_ITSELF.test(content)) continue;
+    append(around, codesBefore(start));
+    // A `:` stays, as one tells a user's password from a name.
+    shown.push(text.slice(from, start), content.replace(/[^:]/g, "x"));
+    from = end;
+    append(spans, decodedSpans(content, codesBefore(end + 1).map((at) => at - start)).map(([a, b]): Span => [start + a, start + b]));
+  }
+  append(around, codesBefore(Infinity));
+  if (around.length > 0) append(spans, textSpans(shown.join("") + text.slice(from), around.map((at) => ({ at }))));
+  return spans;
+}
+
+/** What `plainSpans` hides of what a string of JSON stands for, as places in its `content`. */
+function decodedSpans(content: string, codes: readonly number[]): Span[] {
+  if (codes.length === 0) return [];
+  const decoded = decodedJson(content);
+  return plainSpans(decoded.view, placesDecoded(decoded, codes)).map(([a, b]): Span => [placeBack(decoded, a), placeBack(decoded, b)]);
+}
+
+/** Where `places` of a string, in their order, are in what it stands for. */
+function placesDecoded({ codes: escapes }: Codeless, places: readonly number[]): number[] {
+  let next = 0;
+  return places.map((place) => {
+    while (next < escapes.length && escapes[next].at + escapes[next].dropped <= place) next += 1;
+    return place - (next > 0 ? escapes[next - 1].dropped : 0);
+  });
+}
+
+/** What the rules hide of `text` in the parts of it that held one of the `codes`. */
+function textSpans(text: string, codes: readonly { at: number }[]): Span[] {
+  if (!MAY_HOLD_SECRET.test(text)) return [];
+  const spans = ownPartSpans(text, text, codes);
+  append(spans, writtenLineSpans(text));
+  append(spans, writtenTokenSpans(text));
+  append(spans, writtenHeaderSpans(text));
+  if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
+  append(spans, curlUserSpans(text, [], curlCommands(text)));
+  return spans;
+}
+
+/** Right after a line break that a string writes, and any indent or quote. */
+const STARTS_WRITTEN_LINE = /\\[nr](?:\\+[nrt]|[\s"'\\]){0,32}$/;
+
+/**
+ * `spans` of `view` without the values on a written line after their name's that are shown in `view` read as any text.
+ * Such a value may be no more than the first word of the next line.
+ */
+function withoutNextWords(view: string, spans: readonly Span[]): Span[] {
+  const startsLine = ([at]: Span): boolean => STARTS_WRITTEN_LINE.test(view.slice(Math.max(0, at - 64), at));
+  const starting = spans.filter(startsLine).sort((a, b) => a[0] - b[0]);
+  // Leaving codes out can make another of what stood around one: such a text is not read again, or it could go on.
+  if (starting.length === 0 || view.search(COLOUR_OR_ERASE_CODES) >= 0) return [...spans];
+  const hiddenIn = spansInOrder(replacedSpans(view, redactLargeText(view)));
+  const kept = starting.filter(([a, b]) => hiddenIn(a, b).length > 0);
+  append(kept, spans.filter((span) => !startsLine(span)));
+  return kept;
+}
+
 /**
  * What is told apart in `text` read with its codes left out entirely, the erase-line ones too, as a code can part a
  * name: `pass`, a code, `word`. A reading besides the others, which only adds places to hide: the rules take an
@@ -3929,31 +4041,8 @@ function codelessSpans(text: string): Span[] {
   append(spans, cookieFieldSpans(view));
   append(spans, curlCookieSpans(view));
   append(spans, cookieItemSpans(view));
-  // The other rules read each written line by itself: some take all of a line, which for them goes on over a written
-  // break and past the end of a string, and the codes no longer stand in the way.
-  const ends = openValueLineEnds(view, EVERY_END);
-  let code = 0;
-  for (let i = 0, from = 0; i <= ends.length; i += 1) {
-    const to = ends[i] ?? view.length;
-    while (code < codes.length && codes[code].at < from) code += 1;
-    const own: { at: number }[] = [];
-    while (code < codes.length && codes[code].at <= to) own.push({ at: codes[code++].at - from });
-    // A line without a code reads as it does for the others.
-    if (own.length > 0) append(spans, textSpans(view.slice(from, to), own).map(([a, b]): Span => [a + from, b + from]));
-    if (to < view.length) from = pastBreaks(view, to);
-  }
+  append(spans, withoutNextWords(view, plainSpans(view, codes.map(({ at }) => at))));
   return placesWithCodes(codeless, spans);
-}
-
-/** What the rules hide of `line` read as a text of its own, in the parts of it that held one of the `codes`. */
-function textSpans(line: string, codes: readonly { at: number }[]): Span[] {
-  const spans = ownPartSpans(line, line, codes);
-  append(spans, writtenLineSpans(line));
-  append(spans, writtenTokenSpans(line));
-  append(spans, writtenHeaderSpans(line));
-  if (NAMES_CREDENTIAL_HEADER.test(line)) append(spans, bareCredentialSpans(line, OWN_CONTINUED, () => true));
-  append(spans, curlUserSpans(line, [], curlCommands(line)));
-  return spans;
 }
 
 /**
@@ -4283,76 +4372,11 @@ function closesQuotes(line: string, level: number): boolean {
 /** An option that starts a string: `"--password=x"`. The string is the quote around its value. */
 const STARTS_WITH_OPTION = /^--?[a-z]/i;
 
-/** What ends a line whose value is still to come: a separator, an opening bracket, a heredoc or a YAML block's mark. */
-const AWAITS_VALUE = /(?:[:=({[]|\^|\\t|<<-?\s{0,8}\\{0,16}["']?\w{0,32}["']?|[:=]\s{0,8}[|>][+-]?\d{0,2})\s{0,64}$/;
-
-/** Whether the value that `line` names is on a line after it. */
-function awaitsValue(line: string): boolean {
-  return AWAITS_VALUE.test(line.slice(-128)) || BEFORE_TAKEN_WORD.test(line.slice(-64));
-}
-
-/** What a string holds that is more than a name: a value after a separator, or a second word. */
-const HOLDS_VALUE = /[:=]\s{0,64}[^\s:=]|\S(?:[ \t]|\\{1,16}t)[^\s:=]/;
-
-/** A written line of a string of JSON, up to a break or to the string's end. */
-interface WrittenLine {
-  text: string;
-  line: string;
-  level: number;
-  string: JsonString;
-  /** The strings that this one is written in, and those of them that are JSON's. */
-  around: readonly string[];
-  strings: ReadonlyMap<string, JsonString>;
-}
-
-/** Which of the written line breaks of the strings of JSON, and of the quotes that close them, end a line. */
-interface EndRule {
-  atBreak: (written: WrittenLine) => boolean;
-  atClose: (line: string) => boolean;
-}
-
-/** Where a line ends in a value that a rule would take up to a space, and so on over the break. */
-const VALUE_ENDS: EndRule = {
-  atBreak: ({ text, line, level, string, around, strings }) =>
-    (endsInOpenValue(line) || (endsInAssignedValue(line) && endsAssignments(text, string, around, strings))) && closesQuotes(line, level),
-  atClose: () => false,
-};
-
 /**
- * For a reading that only adds places to hide: also every line that awaits no value, and the end of a string that holds
- * one.
+ * Where a line that a JSON string writes ends in a value: at a break with exactly the backslashes of that string. More
+ * are a continuation or a literal `\n`, as in a path, and in any other string `\n` may be two characters of the value.
  */
-const EVERY_END: EndRule = {
-  atBreak: (written) => VALUE_ENDS.atBreak(written) || (!awaitsValue(written.line) && closesQuotes(written.line, written.level)),
-  atClose: (line) => HOLDS_VALUE.test(line) && !awaitsValue(line),
-};
-
-/**
- * The line that the innermost open string, one of JSON, writes from `from` up to the break at `at`, if that break is
- * one of it. None for an option that is the whole of a string's first line.
- */
-function writtenLineBefore(
-  text: string,
-  { from, at, backslashes }: { from: number; at: number; backslashes: number },
-  open: readonly string[],
-  strings: ReadonlyMap<string, JsonString>,
-): WrittenLine | undefined {
-  const key = open.at(-1);
-  const string = key === undefined ? undefined : strings.get(key);
-  if (key === undefined || string === undefined) return undefined;
-  const level = Number.parseInt(key, 10);
-  if (backslashes !== level + 1) return undefined;
-  const line = text.slice(Math.max(from, string.start), at).replace(COLOUR_CODES, "");
-  if (from <= string.start && STARTS_WITH_OPTION.test(line)) return undefined;
-  return { text, line, level, string, around: open.slice(0, -1), strings };
-}
-
-/**
- * Where a line that a JSON string writes ends, as `rule` tells it: at a break with exactly the backslashes of that
- * string. More are a continuation or a literal `\n`, as in a path, and in any other string `\n` may be two characters of
- * the value.
- */
-function openValueLineEnds(text: string, rule: EndRule = VALUE_ENDS): number[] {
+function openValueLineEnds(text: string): number[] {
   const ends: number[] = [];
   const open: string[] = [];
   /** The open strings of JSON, by their quote's key. */
@@ -4361,14 +4385,16 @@ function openValueLineEnds(text: string, rule: EndRule = VALUE_ENDS): number[] {
   /** The brackets open outside all strings, then in each open string. */
   const brackets: Bracket[][] = [[]];
   let read = 0;
-  /** Whether a line ends at `at`: at a written break there, or at the quote that closes a string of JSON. */
-  const endsLine = (at: number, token: Quote): boolean => {
-    if (isWrittenBreak(text, token)) {
-      const written = writtenLineBefore(text, { from, at, backslashes: token.backslashes }, open, strings);
-      return written !== undefined && rule.atBreak(written);
-    }
-    const string = token.quote === '"' && token.key === open.at(-1) ? strings.get(token.key) : undefined;
-    return string !== undefined && rule.atClose(text.slice(Math.max(from, string.start), at));
+  const endsInValue = (at: number, backslashes: number): boolean => {
+    const key = open.at(-1);
+    const string = key === undefined ? undefined : strings.get(key);
+    if (key === undefined || string === undefined) return false;
+    const level = Number.parseInt(key, 10);
+    if (backslashes !== level + 1) return false;
+    const line = text.slice(Math.max(from, string.start), at).replace(COLOUR_CODES, "");
+    if (from <= string.start && STARTS_WITH_OPTION.test(line)) return false;
+    const ends = endsInOpenValue(line) || (endsInAssignedValue(line) && endsAssignments(text, string, open.slice(0, -1), strings));
+    return ends && closesQuotes(line, level);
   };
   for (let i = skipTo(text, 0, QUOTE_ESCAPE_OR_BREAK); i < text.length; i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK)) {
     readBrackets(brackets[open.length], text, read, i);
@@ -4381,8 +4407,10 @@ function openValueLineEnds(text: string, rule: EndRule = VALUE_ENDS): number[] {
       continue;
     }
     const token = readQuote(text, i);
-    if (endsLine(i, token)) ends.push(i);
-    if (isWrittenBreak(text, token)) from = token.end + 1;
+    if (isWrittenBreak(text, token)) {
+      if (endsInValue(i, token.backslashes)) ends.push(i);
+      from = token.end + 1;
+    }
     const depth = open.length;
     readInto(open, text, i, token, opensNoPlural);
     if (open.length > depth) {
