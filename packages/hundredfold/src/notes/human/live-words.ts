@@ -1,6 +1,7 @@
 /** What is read off a note's document as it is stored: its title and words for search, and the files it names. */
 import * as Y from "yjs"
 import { fileSources } from "./file-sources.js"
+import { isNoteChip } from "./markdown/addresses.js"
 import { cardNotes } from "./markdown/note.js"
 import { appBlocks, elementsOf } from "./markdown/surface.js"
 
@@ -16,12 +17,26 @@ export interface SearchText {
 /** Words a block holds as plain values. */
 const PLAIN_WORDS = ["prop:caption", "prop:name"]
 
+/** What stands for a link that shows its note's title, which is not among a note's words: a list and a search show this. */
+export const LINK_SHOWN = "↗"
+
+/** A text's words. A link to a note is one space in it, which nobody would see in a line of a list. */
+function textWords(text: Y.Text): string {
+  const plain = text.toString()
+  if (!plain.includes(" ")) return plain
+  return (text.toDelta() as Array<{ insert: unknown; attributes?: { link?: string } }>).map(({ insert, attributes }) => {
+    if (typeof insert !== "string") return ""
+    const link = attributes?.link
+    return link && isNoteChip(insert, link) ? LINK_SHOWN.repeat(insert.length) : insert
+  }).join("")
+}
+
 /** Every text under a value, in order. With no recursion: an editor decides how deep a value goes. */
 function collect(value: unknown, into: string[]): void {
   const left = [value]
   while (left.length) {
     const next = left.pop()
-    if (next instanceof Y.Text) into.push(next.toString())
+    if (next instanceof Y.Text) into.push(textWords(next))
     else if (next instanceof Y.Map) for (const inner of [...next.values()].reverse()) left.push(inner)
     else if (next instanceof Y.Array) for (const inner of next.toArray().reverse()) left.push(inner)
   }

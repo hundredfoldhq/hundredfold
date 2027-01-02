@@ -181,3 +181,21 @@ export function splitCanvas(markdown: string, hadCanvas = false): { page: string
   const page = [...lines.slice(0, found.from), ...lines.slice(found.to + 1)].join("\n")
   return { page: page.replace(/\n+$/, ""), canvas }
 }
+
+/** The text with each card's Markdown as `map` would have it, and nothing else of it touched. */
+export function mapCards(markdown: string, map: (card: string) => string): string {
+  const lines = markdown.split("\n")
+  const plainLines = lines.map((line) => line.replace(/\r$/, ""))
+  const read = [...plainLines]
+  while (read.length && read.at(-1)!.trim() === "") read.pop()
+  const found = canvasFence(fenced(read), read, true)
+  if (!found) return markdown
+  for (let at = found.from + 1; at < found.to; at++) {
+    const [, kind, , said = ""] = WORDS.exec(plainLines[at]!) ?? []
+    if (kind !== "card" || !said) continue
+    const text = unescapeLine(said)
+    const mapped = map(text)
+    if (mapped !== text) lines[at] = plainLines[at]!.slice(0, -said.length) + escapeLine(mapped)
+  }
+  return lines.join("\n")
+}

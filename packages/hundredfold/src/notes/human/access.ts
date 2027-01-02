@@ -509,6 +509,9 @@ function identities(db: DatabaseType): Identity[] {
   return stoodFor ? accounts : [...accounts, { userId: undefined, slots: [OPERATOR_ASSIGNEE] }];
 }
 
+/** Everybody who could be at the app: each active account, and with none the operator signed in to no account. */
+export const peopleThereAre = (db: DatabaseType): ReadonlyArray<{ userId: string | undefined; slots: string[] }> => identities(db)
+
 /** Whether more than one account stands for the operator, so that what was done as the operator is no one of theirs. */
 export const operatorShared = (db: DatabaseType): boolean =>
   identities(db).filter(({ userId, slots }) => userId !== undefined && slots.includes(OPERATOR_ASSIGNEE)).length > 1;

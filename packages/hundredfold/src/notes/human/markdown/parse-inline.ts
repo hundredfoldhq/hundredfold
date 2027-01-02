@@ -1,6 +1,6 @@
 /** A sentence's Markdown as formatted text. Whatever has no rich form stays as the characters that were written. */
 import type { PhrasingContent, RootContent } from "mdast"
-import { linkAddress } from "./addresses.js"
+import { linkAddress, NOTE_MARK, personNoteAt } from "./addresses.js"
 import { type Delta, type Marks, tidy } from "./types.js"
 
 export interface Definition {
@@ -71,6 +71,12 @@ function link(source: Source, node: PhrasingContent, marks: Marks): Delta {
   if (node.type !== "link" && node.type !== "linkReference") return []
   const target = node.type === "link" ? node : source.definitions.get(node.identifier)
   const own = (url: string): string | null => (source.isNoteFile?.(url) ? url : linkAddress(url))
+  // A link that shows its note's title: what is written between the brackets is not read.
+  const chip = target && (target.title === NOTE_MARK || (!target.title && node.children.length === 0)) ? linkAddress(target.url) : null
+  if (chip !== null && personNoteAt(chip) !== undefined) {
+    if (node.type === "linkReference") source.consumed.add(target!)
+    return run(" ", { ...marks, link: chip })
+  }
   const address = target && !target.title ? own(target.url) : null
   const linked = address === null ? [] : inline(source, node.children, { ...marks, link: address })
   if (linked.length) {

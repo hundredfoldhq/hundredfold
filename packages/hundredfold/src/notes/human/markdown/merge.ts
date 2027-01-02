@@ -15,7 +15,7 @@ import { listings, type NoteRead, type ReadText, titleOf } from "./read.js"
 import { addressOf, blocksOf, childIds, flavourOf, idOf, sourceOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
 import { writtenSince } from "./text-merge.js"
 import type { Tree } from "./tree.js"
-import { type Block, flatten, plain } from "./types.js"
+import { type Block, flatten, plain, shows } from "./types.js"
 import { entries } from "./ytext.js"
 
 export interface Container {
@@ -348,7 +348,7 @@ export function touched(context: MergeContext, block: YBlock, movedIn = false): 
   const { tree, read } = context
   const id = idOf(block)
   // Spaces alone are no words, and what was never shown, an empty line say, has no record to compare with.
-  const written = (text: Y.Text | null, was: ReadText | undefined) => Boolean(text?.toString().trim()) && writtenSince(text, was)
+  const written = (text: Y.Text | null, was: ReadText | undefined) => !!text && shows(text.toDelta()) && writtenSince(text, was)
   if (written(textOf(block), read.texts[id])) return true
   if (read.tables[id]) {
     const { rows, columns } = tableShape(block)
@@ -373,7 +373,7 @@ function empty(block: YBlock): boolean {
   if (flavour === "affine:image") return !block.get("prop:sourceId") && !block.get("prop:caption")
   if (flavour === "affine:table") return !tableShape(block).columns.length
   const quiet = flavour === "affine:paragraph" && (block.get("prop:type") ?? "text") === "text"
-  return quiet && !textOf(block)?.toString().trim()
+  return quiet && !shows(textOf(block)?.toDelta() ?? [])
 }
 
 /**

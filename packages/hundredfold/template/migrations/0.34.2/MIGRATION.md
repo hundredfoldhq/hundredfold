@@ -9,7 +9,7 @@ It also says that a repeat's `board` may name a project (`platform:website`), wh
 
 It describes the order between Todos on the calendar too: how to read, set, set aside and remove "Comes after" and "Must come after" (`orders`), and that "Blocked by" links now count when time is placed.
 
-The `notes` skill now covers people's notes: how agents list, search, read, write and make them through the same four tools, and what a chat may then see. It also says how an agent puts one of the instance's custom apps in such a note, as a block of its Markdown. An instance with Notes turned off (`gateway.notesEnabled: false`) keeps the `notes` text it has: the gateway writes one that says nothing of people's notes there, so skip that record.
+The `notes` skill now covers people's notes: how agents list, search, read, write and make them through the same four tools, and what a chat may then see. It also says how an agent puts one of the instance's custom apps in such a note, as a block of its Markdown, and how a link between notes is written. An instance with Notes turned off (`gateway.notesEnabled: false`) keeps the `notes` text it has: the gateway writes one that says nothing of people's notes there, so skip that record.
 <!-- END RELEASE RATIONALE -->
 
 This file is generated. The manifest is authoritative; each record below appears exactly once.

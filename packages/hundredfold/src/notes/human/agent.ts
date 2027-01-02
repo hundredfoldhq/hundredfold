@@ -21,6 +21,7 @@ import {
 import { BLOCKS_TOO_DEEP } from "./block-depth.js"
 import { countSave, heldRead, keepRead, recordSave, saveOf, type HeldRead } from "./agent-reads.js"
 import { tellNoteChanged } from "./events.js"
+import { linksGiven, linksSent } from "./link-titles.js"
 import {
   agentReadOfNote, agentSaveOfNote, agentStartOfNote, type AgentRead, type AgentStarted, type AgentWrote, type LiveNote, type LiveNotes, type Refusal,
 } from "./live.js"
@@ -131,14 +132,15 @@ interface Given {
  */
 function give(res: ServerResponse, at: AgentNotes, noteId: string, { read, extra = {}, status = 200, save }: Given): void {
   if (accessTo(at, noteId).access === "none") return missing(res, pathOf(noteId))
-  at.db.transaction(() => {
+  const body = at.db.transaction(() => {
     recordNoteMarks(at.db, at.sessionId, [noteId])
     keepRead(at.db, noteId, { sessionId: at.sessionId, read, save })
+    return linksGiven(at.db, at.sessionId, read.markdown)
   }).immediate()
   const row = at.db.prepare("SELECT updated_at AS updatedAt, locked FROM human_notes WHERE id = ?").get(noteId) as
     { updatedAt: string; locked: number }
   const note = {
-    path: pathOf(noteId), title: read.title, body: read.markdown, revision: read.revision, updatedAt: row.updatedAt,
+    path: pathOf(noteId), title: read.title, body, revision: read.revision, updatedAt: row.updatedAt,
     ...(row.locked ? { locked: true } : {}),
   }
   json(res, { ...noteNotice(), note, ...extra }, status)
@@ -244,7 +246,7 @@ export async function createForAgent(
   const noteId = addNote(at.db, { owner, title, folder: "" })
   let read: AgentRead | undefined
   try {
-    const wrote = await start(at, noteId, title, given.body)
+    const wrote = await start(at, noteId, title, linksSent(at.db, at.sessionId, given.body))
     if (wrote === "denied") return json(res, { error: NOBODY }, 403)
     if (typeof wrote === "string") return refused(res, pathOf(noteId), wrote)
     if (!("read" in wrote)) return notMade(res, wrote)
@@ -308,7 +310,9 @@ function gaveUp(error: unknown): { unsaved: string } {
 /** Writes the save into the note. Nothing has been changed where it answers with a refusal. */
 const save = (at: AgentNotes, asked: Save, sent: string): Promise<SaveOutcome> =>
   holding<SaveOutcome>(at, asked.noteId, async (note) => {
-    const { noteId, read, title, titleWas, body, append } = asked
+    const { noteId, read, title, titleWas } = asked
+    const body = asked.body === undefined ? undefined : linksSent(at.db, at.sessionId, asked.body, read.markdown)
+    const append = asked.append === undefined ? undefined : linksSent(at.db, at.sessionId, asked.append)
     const by = author(at)
     const written = await note.write(by, agentSaveOfNote({ noteId, read, title, titleWas, body, append }), mayEdit(at, noteId))
       .catch(gaveUp)

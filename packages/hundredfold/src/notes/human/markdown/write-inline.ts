@@ -8,6 +8,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm"
 import { mathFromMarkdown } from "mdast-util-math"
 import { gfm } from "micromark-extension-gfm"
 import { math } from "micromark-extension-math"
+import { isNoteChip, NOTE_MARK } from "./addresses.js"
 import { inline } from "./parse-inline.js"
 import { type Delta, type Marks, plain, tidy } from "./types.js"
 
@@ -81,8 +82,14 @@ function marked(delta: Delta, depth: number, all: string, escape: Escape): strin
     const value = delta[from].attributes?.[key]
     let to = from + 1
     while (to < delta.length && delta[to].attributes?.[key] === value) to++
-    const inner = marked(delta.slice(from, to), depth + 1, all, escape)
-    out += value ? wrapped(key, value, inner) : inner
+    const stretch = delta.slice(from, to)
+    const chips = key === "link" && value && isNoteChip(plain(stretch), String(value))
+    // Each space is a link of its own: two of them side by side are two.
+    if (chips) out += `[](${destination(String(value))} "${NOTE_MARK}")`.repeat(plain(stretch).length)
+    else {
+      const inner = marked(stretch, depth + 1, all, escape)
+      out += value ? wrapped(key, value, inner) : inner
+    }
     from = to
   }
   return out
