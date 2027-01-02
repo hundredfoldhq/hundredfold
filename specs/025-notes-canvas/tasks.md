@@ -204,7 +204,7 @@ Nothing shows a note until this stage is reviewed.
       A read and a save wait for a sound tree as in P4.
 - [ ] T034 The warnings in FR-035: before the operator's first note, on open notes, and on a Todo somebody else wrote on. A
       Todo whose writer was not recorded says that instead, and can be taken on (FR-031).
-- [ ] T035 Cron jobs and hooks whose author is unrecorded or somebody else, listed with their prompts, and taken on by the
+- [x] T035 Cron jobs and hooks whose author is unrecorded or somebody else, listed with their prompts, and taken on by the
       operator (FR-031). Tests: the prompt changes between showing it and the click; another owner clicks before the
       operator is confirmed; `cron/jobs.json` is changed on disk afterwards; an agent tries it. And
       from end to end: a job that was taken on runs, works on the Todo made for that run, and reads the note.
