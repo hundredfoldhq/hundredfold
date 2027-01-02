@@ -436,7 +436,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               />
 
               {moved && <MovedLabel testId="task-moved-label" className="mt-2" />}
-              {item && <TodoNotesLine key={item.id} todoId={item.id} phone={mobile} className="mt-2" />}
+              {item && <TodoNotesLine key={`notes-${item.id}`} todoId={item.id} phone={mobile} className="mt-2" />}
               {(visibleToMembers || creatorReader) && (
                 <div className="mt-2 flex flex-col gap-0.5">
                   {visibleToMembers && <VisibleToMembersHint testId="task-visibility-hint" />}

@@ -38,6 +38,7 @@ const getSessionTree = vi.fn()
 const writeClipboardText = vi.fn()
 const getFeatures = vi.fn()
 const getTodoSchedule = vi.fn()
+const getAuthors = vi.fn()
 
 vi.mock("@/lib/todo-schedule-api", () => ({
   getTodoSchedule: (...args: unknown[]) => getTodoSchedule(...args),
@@ -59,6 +60,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
     ...actual,
+    get: (url: string, init?: RequestInit) => (url.startsWith("/api/instruction-authors/todo/") ? getAuthors() : actual.get(url, init)),
     api: {
       getWorkItem: (...args: unknown[]) => getWorkItem(...args),
       getWorkItemTree: (...args: unknown[]) => getWorkItemTree(...args),
@@ -162,6 +164,7 @@ beforeEach(() => {
   })
   writeClipboardText.mockResolvedValue(undefined)
   getFeatures.mockResolvedValue({ calendarEnabled: false })
+  getAuthors.mockResolvedValue({ state: "clear" })
   getTodoSchedule.mockResolvedValue({ todoId: "TSK-12", repeat: null, version: 3 })
   getWorkItemTree.mockImplementation((id: string) =>
     Promise.resolve({ tree: { root: treeNode(full(id)), totals: {}, spendUsd: 0 } }),
@@ -195,6 +198,21 @@ describe("the task page", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "In the description" })).toBeTruthy()
     expect(await screen.findByRole("heading", { level: 2, name: "In a comment" })).toBeTruthy()
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
+  })
+
+  it("says once that its agents cannot use the operator's notes, however often it draws", async () => {
+    getAuthors.mockResolvedValue({ state: "somebody_else" })
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+    const errors = vi.spyOn(console, "error")
+    renderTask()
+
+    await screen.findByText(/Somebody else wrote on it/)
+    await screen.findByTestId("task-sessions-empty").catch(() => null)
+    await act(async () => {})
+    expect(document.querySelectorAll("[data-kept-out-todo]")).toHaveLength(1)
+    // Two of the page's parts under one key would be drawn twice over.
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([])
+    errors.mockRestore()
   })
 
   it("holds ordinary task geometry until the detail resolves", async () => {
