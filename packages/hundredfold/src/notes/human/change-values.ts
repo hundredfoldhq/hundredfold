@@ -2,6 +2,7 @@
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Attributes, Copy, Run, Snap, Span, UnitId } from "./change-types.js"
+import { spend } from "./change-work.js"
 import type { IdRanges } from "./id-ranges.js"
 
 export type Sequence = Y.Text | Y.Array<unknown>
@@ -62,13 +63,34 @@ export const markOn = (attributes: Attributes, key: string): unknown =>
 /** `attributes` as Yjs is handed them: with no prototype, so that a mark's name only ever means the mark. */
 export const bare = (attributes: Attributes): Attributes => Object.assign(Object.create(null) as Attributes, attributes)
 
-/** `attributes` once `format` has had its say. */
-export function formatted(attributes: Attributes, format: Y.ContentFormat): Attributes {
-  // A computed key is the object's own whatever the mark is called; assigning `__proto__` would set the prototype.
-  // The value is copied, as a record holds it and the document must not be reached through a record.
-  const next = { ...attributes, [format.key]: copyOf(format.value) }
-  if (format.value === null) delete next[format.key]
-  return next
+/**
+ * The formatting in force where a sequence is gone through. A mark costs what it changes: all of it is written out only
+ * where something stands that has it, once for all that stands there, and is counted.
+ */
+export class InForce {
+  private readonly marks = new Map<string, unknown>()
+  private written: Attributes | undefined = {}
+
+  apply({ key, value }: Y.ContentFormat): void {
+    // The value is copied, as a record holds it and the document must not be reached through a record.
+    if (value === null) this.marks.delete(key)
+    else this.marks.set(key, copyOf(value))
+    this.written = undefined
+  }
+
+  /** What the mark `key` is, if it is on. */
+  of(key: string): unknown {
+    return this.marks.get(key)
+  }
+
+  get attributes(): Attributes {
+    if (!this.written) {
+      spend(this.marks.size >> 3)
+      // Each is the object's own whatever the mark is called; assigning `__proto__` would set the prototype.
+      this.written = Object.fromEntries(this.marks)
+    }
+    return this.written
+  }
 }
 
 /** A copy of a JSON value. Most are words or numbers, which there is no need to hand to `structuredClone`. */
@@ -76,12 +98,13 @@ const copyOf = (value: unknown): unknown =>
   value === null || typeof value !== "object" ? value : structuredClone(value)
 
 export function* units(type: Sequence, visible: Visible): Generator<Unit> {
-  let attributes: Attributes = {}
+  const force = new InForce()
   for (let item = type._start; item; item = item.right) {
     if (!visible(item)) continue
-    if (item.content instanceof Y.ContentFormat) attributes = formatted(attributes, item.content)
+    if (item.content instanceof Y.ContentFormat) force.apply(item.content)
     if (!item.countable) continue
     const content = item.content.getContent()
+    const { attributes } = force
     for (let i = 0; i < content.length; i++) {
       yield { client: item.id.client, clock: item.id.clock + i, value: content[i], attributes }
     }
@@ -100,12 +123,12 @@ export interface Stretch {
 }
 
 export function* stretches(type: Sequence, visible: Visible): Generator<Stretch> {
-  let attributes: Attributes = {}
+  const force = new InForce()
   for (let item = type._start; item; item = item.right) {
     if (!visible(item)) continue
-    if (item.content instanceof Y.ContentFormat) attributes = formatted(attributes, item.content)
+    if (item.content instanceof Y.ContentFormat) force.apply(item.content)
     if (!item.countable) continue
-    yield { client: item.id.client, clock: item.id.clock, value: stretchOf(item), attributes }
+    yield { client: item.id.client, clock: item.id.clock, value: stretchOf(item), attributes: force.attributes }
   }
 }
 
@@ -133,7 +156,10 @@ function addRun(runs: Run[], { client, clock, attributes }: Stretch, offset: num
     return
   }
   const run: Run = [client, clock + offset, items]
-  if (!unmarked(attributes)) run[3] = attributes
+  const marked = Object.keys(attributes).length
+  if (marked) run[3] = attributes
+  // Listing them costs with each run, however many runs share them.
+  spend(marked >> 3)
   runs.push(run)
 }
 
