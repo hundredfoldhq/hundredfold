@@ -16,8 +16,8 @@ const EVENTS = ['keydown', 'keyup', 'beforeinput', 'input', 'paste', 'cut', 'dro
 const TRAILING = new Set<string>(['keyup', 'input', 'pointerup', 'click'])
 /** Where a press starts something that lasts until it is let go. */
 const CANVAS = '.affine-edgeless-viewport'
-/** What ends such a press. */
-const LET_GO = ['pointerup', 'pointercancel', 'blur', 'contextmenu'] as const
+/** What ends such a press. A browser's own drag ends with a drop, and not every browser says that the press is over. */
+const LET_GO = ['pointerup', 'pointercancel', 'blur', 'contextmenu', 'dragstart'] as const
 /** How long a cut may take to be written. */
 const CUT_MS = 1000
 
