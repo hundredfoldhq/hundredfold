@@ -9,6 +9,7 @@ import { FileLinkSessionContext } from '@/components/chat/file-link-session-cont
 import { PaneTabIdContext } from '@/components/chat/pane-tabs-context'
 import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { usePhoneScreen } from '@/components/phone-stack/phone-screen'
+import { InTab } from '@/components/shell/in-tab'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import { useOrg } from '@/hooks/use-employees'
 import { useGateway } from '@/hooks/use-gateway'
@@ -294,9 +295,12 @@ function Chat(chat: ChatScreenProps) {
 }
 
 export function ChatScreen(props: ChatScreenProps) {
+  // A chat that crashes says so in its own screen: the frame around the stack is already there.
   return (
-    <ChatErrorBoundary>
-      <Chat {...props} />
-    </ChatErrorBoundary>
+    <InTab>
+      <ChatErrorBoundary>
+        <Chat {...props} />
+      </ChatErrorBoundary>
+    </InTab>
   )
 }

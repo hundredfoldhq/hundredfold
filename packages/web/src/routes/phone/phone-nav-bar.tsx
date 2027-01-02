@@ -107,8 +107,8 @@ export function PhoneNavBar({ title, subtitle, chatId = null, menu, compose = tr
       >
         <BackControl measure={setBackControl} />
         <div className="pointer-events-none flex min-w-0 flex-col items-center">
-          {/* Where focus goes on a push: the screen's heading, unless its body brings its own. */}
-          <span data-title-enter={titleEntering || undefined} className="max-w-full truncate text-center text-body font-[var(--weight-semibold)] text-[var(--text-primary)]">
+          {/* The screen's heading, which is where focus goes on a push. */}
+          <span role="heading" aria-level={1} data-title-enter={titleEntering || undefined} className="max-w-full truncate text-center text-body font-[var(--weight-semibold)] text-[var(--text-primary)]">
             {shown}
           </span>
           {/* The employee, and the session's main Todo with a "+N" for the rest, on one line. */}
