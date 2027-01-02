@@ -320,7 +320,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
 
-- [ ] T050 [P] The index, Notes search, the command palette, and `people:` for agents. A result opens at its block. The
+- [x] T050 [P] The index, Notes search, the command palette, and `people:` for agents. A result opens at its block. The
       palette's recent items keep a title in the browser today (`W/components/global-search/rows.ts:57`): for a human note
       they keep the address, and ask for the title (FR-032). Test: open a shared note from the palette, take access back,
       and neither the palette nor the browser's storage has its title. The same for a deleted note.
