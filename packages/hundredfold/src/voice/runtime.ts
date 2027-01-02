@@ -26,7 +26,7 @@ import { resolveEnvVar } from "../shared/env-ref.js";
 import { logger } from "../shared/logger.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { voiceDeliveryFor, turnRunningFor } from "./deliver.js";
+import { voiceDeliveryFor, speechWaiting, turnRunningFor } from "./deliver.js";
 import { decisionPort } from "./decision-port.js";
 import { createVoiceEmitTee } from "./emit-tee.js";
 import { VoiceHub } from "./hub.js";
@@ -137,6 +137,7 @@ function hubDeps(options: VoiceRuntimeOptions): VoiceHubDeps {
       return session ? turnRunningFor(session, engine, sessionId) : false;
     },
     deliver: (delivery) => voiceDeliveryFor(options.getContext())(delivery),
+    speechWaiting,
     decisions: decisionPort(),
     discardIfEmptySpokenStart: (sessionId) => discardEmptySpokenStart(options.getContext(), sessionId),
     mergeMessageMeta: (messageId, patch) => { mergeMessageMeta(messageId, patch); },

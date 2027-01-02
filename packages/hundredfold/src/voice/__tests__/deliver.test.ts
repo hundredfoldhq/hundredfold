@@ -300,6 +300,18 @@ describe("a later spoken message never overtakes an earlier one into the running
   });
 });
 
+describe("a message accepted for after a restart", () => {
+  it("is stored with its queue row, and no turn starts for it", async () => {
+    const session = newSession();
+    registry.updateSession(session.id, { status: "interrupted" });
+    await deliver.deliverVoiceMessage(context, { sessionId: session.id, text: "keep this", envelope: "", meta, mode: "queue", operator: true, afterRestart: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(engine.runs).toEqual([]);
+    expect(registry.getSession(session.id)?.status).toBe("interrupted");
+    expect(queueItems.listPendingQueueItemIdsForSession(session.id)).toHaveLength(1);
+  });
+});
+
 describe("a send-now folds parked messages without dropping the voice envelope", () => {
   it("the merged row keeps the first spoken row's envelope, and no envelope appears from nowhere", () => {
     const session = newSession();

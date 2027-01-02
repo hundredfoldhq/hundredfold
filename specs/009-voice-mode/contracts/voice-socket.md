@@ -132,9 +132,10 @@ A close the gateway sees as `1000`, `1001`, `1005` (no status), `1009` (oversize
 - No frame, error message or close reason ever contains a provider key or base-URL
   credentials (SC-007).
 - A `final` with words produces exactly one user message.
-- Utterances are handled in the order they were spoken, whatever order recognition finishes in: a later
-  `final` waits until every earlier utterance has its final, has failed or was discarded, across a suspend and
-  resume too. Words still waiting when the call ends are queued to the session, unless it was stopped or access
+- Words reach the session in the order they were spoken, whatever order recognition finishes in: a later
+  `final` with words waits until every earlier utterance has its final, has failed or was discarded, across a
+  suspend and resume too. An empty or failed one waits for no recognition. Words still waiting their turn when
+  the call ends are queued to the session (at a shutdown, for after the restart), unless it was stopped or access
   to it was lost.
 - After `barge_in`, no audio frame for an already-queued segment of the interrupted
   reply is sent.

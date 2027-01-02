@@ -230,7 +230,7 @@ export class VoiceAttachment {
       code, bye: this.byeReceived, outcome: ends ? "end" : "suspend", client: this.clientKind, unplayed: this.voice.speaking(),
       open_ms: this.deps.clock.now() - this.startedAt,
     });
-    if (ends) this.finish(code !== VOICE_CLOSE.sessionGone && code !== VOICE_CLOSE.accessLost);
+    if (ends) this.finish(code === VOICE_CLOSE.sessionGone || code === VOICE_CLOSE.accessLost ? "drop" : "queue");
     else this.suspend(code !== USER_PAUSE_CLOSE);
     return true;
   }
@@ -286,7 +286,7 @@ export class VoiceAttachment {
     this.trace.info("detach", { reason });
     this.send({ type: "detached", reason });
     this.socket?.close(reason === "shutdown" ? 1001 : reason === "session_gone" ? VOICE_CLOSE.sessionGone : reason === "access_lost" ? VOICE_CLOSE.accessLost : 1000, reason);
-    this.finish(reason !== "session_gone" && reason !== "access_lost");
+    this.finish(reason === "session_gone" || reason === "access_lost" ? "drop" : reason === "shutdown" ? "store" : "queue");
   }
 
   /**
@@ -362,12 +362,15 @@ export class VoiceAttachment {
     if (this.suspended) this.finish();
   }
 
-  /** `sendHeld`: what was transcribed but still waiting its turn goes to the session all the same. */
-  private finish(sendHeld = true): void {
+  /**
+   * `held`: what becomes of words transcribed but still waiting their turn. `store` accepts them for after a restart,
+   * as a shutdown has already ended the engines.
+   */
+  private finish(held: "queue" | "store" | "drop" = "queue"): void {
     if (this.ended) return;
     this.ended = true;
     // Taken before the captures close, which would let them through to an attachment that no longer dispatches.
-    const held = this.order.takeHeld();
+    const waiting = this.order.takeHeld();
     this.trace.info("attachment_end", {
       client: this.clientKind, lifetime_ms: this.deps.clock.now() - this.startedAt, frames_in: this.framesIn,
       audio_in_frames: this.audioInFrames, audio_in_bytes: this.audioInBytes,
@@ -382,7 +385,7 @@ export class VoiceAttachment {
     for (const draining of this.draining.splice(0)) draining.close();
     this.voice.close();
     // Before `onEnd`, which discards a chat made for a spoken start that holds no message.
-    if (sendHeld) void this.queueHeld(held);
+    if (held !== "drop") void this.queueHeld(waiting, held === "store");
     this.onEnd(this);
   }
 
@@ -772,8 +775,8 @@ export class VoiceAttachment {
         onVad: (speaking) => this.send({ type: "vad", speaking }),
         onStart: (id) => this.onUtteranceStart(id),
         onPartial: (utteranceId, text) => this.send({ type: "transcript", utteranceId, text, final: false }),
-        onFinal: (utterance) => this.order.settle(utterance.id, () => this.handleFinal(utterance), utterance),
-        onFailed: (id) => this.order.settle(id, () => this.onUtteranceFailed(id)),
+        onFinal: (utterance) => this.onFinal(utterance),
+        onFailed: (id) => this.order.pass(id, () => this.onUtteranceFailed(id)),
         onDiscard: (id) => this.order.drop(id),
         onTooLong: (id) => this.send({ type: "error", code: "utterance_too_long", message: "That went on too long and was cut.", utteranceId: id }),
       },
@@ -801,6 +804,13 @@ export class VoiceAttachment {
     this.releaseHangup();
   }
 
+  /** Only words wait their turn: noise must not keep a reply stopped while something earlier is still recognised. */
+  private onFinal(utterance: FinishedUtterance): void {
+    const handle = (): Promise<void> => this.handleFinal(utterance);
+    if (utterance.text.trim() && phantomReason(utterance, this.config.filter) === null) this.order.settle(utterance, handle);
+    else this.order.pass(utterance.id, handle);
+  }
+
   private async handleFinal(utterance: FinishedUtterance): Promise<void> {
     if (this.ended) return;
     // A capture kept past a lost connection is done once nothing it heard is awaited.
@@ -820,13 +830,10 @@ export class VoiceAttachment {
     await this.dispatcher.dispatch({ utterance, words, interrupted });
   }
 
-  /** The call is over with words still behind an utterance that will now never be recognised: they are queued. */
-  private async queueHeld(held: readonly FinishedUtterance[]): Promise<void> {
+  /** The call is over with words transcribed but still waiting their turn: they are queued. */
+  private async queueHeld(held: readonly FinishedUtterance[], afterRestart: boolean): Promise<void> {
     if (this.principal.kind === "operator" && this.deps.mayHear?.(this.sessionId, readerOfPrincipal(this.principal)) === false) return;
-    for (const utterance of held) {
-      const words = utterance.text.trim();
-      if (words && phantomReason(utterance, this.config.filter) === null) await this.dispatcher.queueAfterCall({ utterance, words });
-    }
+    for (const utterance of held) await this.dispatcher.queueAfterCall({ utterance, words: utterance.text.trim(), afterRestart });
   }
 
   // ── output ─────────────────────────────────────────────────────────────────

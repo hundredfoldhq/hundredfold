@@ -88,6 +88,8 @@ export interface VoiceDelivery {
   operator: boolean;
   /** Who is behind the words, recorded with the chat they go into (call C85). Absent is `unknown`. */
   behind?: Behind;
+  /** Accept the message and start no turn for it: its queue row runs after the restart. For a shutdown. */
+  afterRestart?: boolean;
 }
 
 export interface VoiceDeliveryResult {
@@ -137,6 +139,8 @@ export interface VoiceHubDeps {
   turnRunning(sessionId: string, engine: Engine): boolean;
   /** Hand a final transcript to the session as an ordinary user message. */
   deliver(delivery: VoiceDelivery): Promise<VoiceDeliveryResult>;
+  /** Whether something said earlier still waits for a turn of its own, so nothing newer may be steered past it. Absent: nothing does. */
+  speechWaiting?(sessionId: string): boolean;
   mergeMessageMeta(messageId: string, patch: JsonObject): void;
   /** The stored assistant message a reply written since `sinceMs` became. */
   findReplyMessageId(sessionId: string, sinceMs: number): string | undefined;
