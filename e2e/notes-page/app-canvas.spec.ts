@@ -471,6 +471,36 @@ test('dragged by its handle out of the page on to the canvas and back, it is the
   await context.close()
 })
 
+test('a picture dragged on to the canvas together with an app stands below it', async ({ browser, browserName }) => {
+  test.skip(browserName === 'chromium', 'there the editor shows no handle on a canvas after Shift and an arrow, whatever is selected')
+  const { context, page, gateway, note, body, inPage, appOf } = await canvas(browser, { at: [], onPage: true, markdown: 'A bed.\n\n![The bed](https://pictures.example.com/bed.png)\n\nOrder seed potatoes' })
+  const app = appOf(inPage)
+  await expect(app.field).toBeVisible()
+  await intoCard(page, note)
+  await app.block.locator('[data-note-app-bar]').click({ position: { x: 90, y: 10 } })
+  await page.waitForTimeout(150)
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.waitForTimeout(150)
+  const at = await box(app.block)
+  await page.mouse.move(at.x + 60, at.y + 12, { steps: 4 })
+  const handle = note.locator('affine-drag-handle-widget .affine-drag-handle-container')
+  await expect(handle).toBeVisible()
+  const grip = await box(handle)
+  const room = await box(body)
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + Math.min(grip.height / 2, 12))
+  await page.mouse.down()
+  await carry(page, { x: room.x + room.width - 420, y: room.y + 90 })
+  await page.mouse.up()
+  await expect.poll(() => appsOnCanvas(gateway)).toEqual([inPage])
+  const picture = () => Object.values(gateway.live.doc.getMap('blocks').toJSON() as Record<string, Record<string, unknown>>).find((block) => block['sys:flavour'] === 'affine:image')!
+  const place = (xywh: unknown) => JSON.parse(String(xywh)) as [number, number, number, number]
+  await expect.poll(() => place(picture()['prop:xywh'])[2]).toBeGreaterThan(0)
+  const [[appX, appY, , appHeight], [x, y]] = [place(kept(gateway, inPage)!['prop:xywh']), place(picture()['prop:xywh'])]
+  expect(Math.abs(x - appX)).toBeLessThan(2)
+  expect(y).toBeGreaterThanOrEqual(appY + appHeight)
+  await context.close()
+})
+
 /** Copies, cuts and pastes, and what was copied. */
 async function clipboard(page: Page) {
   // No engine lets a test read what was copied in the same way, and WebKit under test copies nothing from the keyboard here.

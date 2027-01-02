@@ -126,14 +126,15 @@ describe('an app dragged by its handle', () => {
     expect(chosen).toEqual([[app, other]])
   })
 
-  it('leaves what is dragged with it to the editor, in the order it asked', async () => {
+  it('leaves what is dragged with it to the editor, below it and in the order it asked', async () => {
     const { card, app, std, handle, passed } = setup()
     appsByHandle(std)
-    const picture = snapshot({}, 'picture', 'affine:image')
+    const picture = snapshot({ xywh: '[70,80,200,100]' }, 'picture', 'affine:image')
     const put = await handle._dropToModel(slice(at(app, '[70,80,364,390]'), picture), surface) as { content: { id: string }[] }
     expect(passed).toEqual([['picture']])
     expect(put.content.map(({ id }) => id)).toEqual(['', 'picture'])
     expect(under(surface)).toEqual([app])
+    expect([kept(app)['prop:xywh'], picture.props.xywh]).toEqual(['[70,80,400,300]', '[70,400,200,100]'])
     // Words and an app together go into a new card, and the app goes with them as the editor moves them.
     await handle._dropToModel(slice(at(app, '[0,0,0,0]'), snapshot({}, 'line', 'affine:paragraph')), card)
     expect(passed.at(-1)).toEqual([app, 'line'])
