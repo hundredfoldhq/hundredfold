@@ -64,13 +64,21 @@ describe("SaveLink", () => {
     expect(noticeTitles()).toEqual([])
   })
 
+  const said = { waiting: "Exporting…", tooLarge: "Export it from a computer instead." }
+
+  it("says what to do where it is too large here", async () => {
+    save.mockResolvedValue({ outcome: "failed", message: "This is too large to save here", tooLarge: true })
+    await act(async () => saveWhileSaying(file, said))
+    await waitFor(() => expect(noticeTitles()).toEqual(["Export it from a computer instead."]))
+  })
+
   it("says it is waiting for a save whose button has gone, and starts no second one", async () => {
     let finish: (report: unknown) => void = () => {}
     save.mockReturnValue(new Promise((resolve) => { finish = resolve }))
-    act(() => saveWhileSaying(file, "Exporting…"))
+    act(() => saveWhileSaying(file, said))
     expect(noticeTitles()).toEqual(["Exporting…"])
     expect(isSaving(file)).toBe(true)
-    act(() => saveWhileSaying(file, "Exporting…"))
+    act(() => saveWhileSaying(file, said))
     expect(save).toHaveBeenCalledTimes(1)
     await act(async () => finish({ outcome: "failed" }))
     await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't save this file"]))

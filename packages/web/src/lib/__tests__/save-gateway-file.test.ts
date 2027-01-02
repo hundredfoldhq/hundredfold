@@ -225,7 +225,7 @@ describe("saving a gateway file", () => {
     matchMedia({})
     restore?.()
     restore = installGatewayTransport({ ...transport(), request: async () => { throw { code: "response-too-large" } } })
-    expect(await saveGatewayFileReport(file)).toEqual({ outcome: "failed", message: "This is too large to save here" })
+    expect(await saveGatewayFileReport(file)).toEqual({ outcome: "failed", message: "This is too large to save here", tooLarge: true })
   })
 
   it("fails without side effects when the gateway refuses the file", async () => {

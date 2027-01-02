@@ -14,6 +14,8 @@ export type SaveOutcome = "shared" | "saved" | "cancelled" | "retry" | "unavaila
 export interface SaveReport {
   outcome: SaveOutcome
   message?: string
+  /** It failed because of its size here, so a caller can say where it can be saved. */
+  tooLarge?: true
 }
 
 /**
@@ -152,7 +154,7 @@ export async function saveGatewayFileReport(file: GatewayFileRef, bytes?: Blob):
     return { outcome: await shareOrDownload(file, bytes) }
   } catch (error) {
     // A phone's shell fetches an answer only up to a size, which is worth saying: trying again will not help.
-    if (shellErrorCode(error) === "response-too-large") return { outcome: "failed", message: "This is too large to save here" }
+    if (shellErrorCode(error) === "response-too-large") return { outcome: "failed", message: "This is too large to save here", tooLarge: true }
     return { outcome: "failed" }
   }
 }

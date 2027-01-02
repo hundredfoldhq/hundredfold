@@ -40,7 +40,7 @@ const underway = new Set<string>()
 export const isSaving = (file: GatewayFileRef): boolean => underway.has(saveKey(file))
 
 /** For a press whose button is gone before the save ends, as a menu's is: the wait is said, and a second press does nothing. */
-export function saveWhileSaying(file: GatewayFileRef, waiting: string): void {
+export function saveWhileSaying(file: GatewayFileRef, { waiting, tooLarge }: { waiting: string; tooLarge: string }): void {
   const key = saveKey(file)
   if (underway.has(key)) return
   underway.add(key)
@@ -48,7 +48,7 @@ export function saveWhileSaying(file: GatewayFileRef, waiting: string): void {
   const done = (report: SaveReport) => {
     underway.delete(key)
     dismissNotice(key)
-    sayOutcome(report, file)
+    sayOutcome(report.tooLarge ? { ...report, message: tooLarge } : report, file)
   }
   void saveGatewayFileReport(file).then(done, () => done({ outcome: "failed" }))
 }
