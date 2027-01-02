@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { EyeOff, FileText, Folder, Lock, MoreHorizontal, Play, Shapes, Trash2, Users } from "@/components/ui/icon"
+import { Clock, EyeOff, FileText, Folder, Lock, MoreHorizontal, Play, Shapes, Trash2, Users } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { useMember } from "@/hooks/use-principal"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
@@ -105,13 +105,15 @@ interface MoreProps {
   onCanvas(): void
   /** Sharing, where the bar has no button for it. */
   onShare?: () => void
+  onHistory(): void
 }
 
 /**
- * Anybody can go to the canvas and back from here. The owner has what is done with a note. Whoever may edit is told which
- * agents are stopped here, and can let each back. Only an instance owner's note can be opened to agents.
+ * Anybody who can read a note can go to the canvas and back from here, and has its history. The owner has what is done
+ * with it. Whoever may edit is told which agents are stopped here, and can let each back. Only an instance owner's note
+ * can be opened to agents.
  */
-export function NoteMore({ data, canvas, onCanvas, onShare }: MoreProps) {
+export function NoteMore({ data, canvas, onCanvas, onShare, onHistory }: MoreProps) {
   const { note } = data
   const stopped = data.stopped ?? []
   const [readers, setReaders] = useState(false)
@@ -123,7 +125,7 @@ export function NoteMore({ data, canvas, onCanvas, onShare }: MoreProps) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-lg" aria-label="More" className="shrink-0 text-[var(--text-tertiary)]" {...mark}>
+          <Button variant="ghost" size="icon-lg" aria-label="More" data-note-more className="shrink-0 text-[var(--text-tertiary)]" {...mark}>
             <MoreHorizontal size={18} aria-hidden />
           </Button>
         </DropdownMenuTrigger>
@@ -133,6 +135,9 @@ export function NoteMore({ data, canvas, onCanvas, onShare }: MoreProps) {
           {onShare && <DropdownMenuItem className="min-h-11" onClick={onShare}><Users aria-hidden />Share…</DropdownMenuItem>}
           <DropdownMenuItem className="min-h-11" onClick={onCanvas}>
             {canvas ? <FileText aria-hidden /> : <Shapes aria-hidden />}{canvas ? "Show as page" : "Show as canvas"}
+          </DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11" onClick={onHistory}>
+            <Clock aria-hidden />History
           </DropdownMenuItem>
           {stopped.map(({ employee }) => (
             <DropdownMenuItem key={employee} className="min-h-11" onClick={() => change.mutate({ run: () => letAgentBack(note.id, employee), failed: `${stopWords(employee, name).letBack}: that did not work. Try again.` })}>
