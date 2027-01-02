@@ -115,7 +115,7 @@ function ofPerson(db: DatabaseType, slots: readonly string[], note: Note): NoteA
 }
 
 /** Whether a note's owner holds the owner role now, which only then lets the note be opened to agents or a department (FR-034). */
-function isInstanceOwner(db: DatabaseType, owner: string | null): owner is string {
+export function isInstanceOwner(db: DatabaseType, owner: string | null): owner is string {
   if (owner === null) return false;
   const userId = memberIdOf(owner);
   return userId === undefined ? owner === OPERATOR_ASSIGNEE : isActiveOwner(db, userId);

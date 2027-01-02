@@ -134,8 +134,8 @@ function putDragged(std: BlockStdScope, block: BlockSnapshot, into: Into, below:
   return { id: model.id, size }
 }
 
-/** Each in its turn, the next on the canvas below the last, where they are then selected. */
-function putEach(std: BlockStdScope, apps: BlockSnapshot[], into: Into): void {
+/** Each in its turn, the next on the canvas below the last, where they are then selected. Returns how far down they go. */
+function putEach(std: BlockStdScope, apps: BlockSnapshot[], into: Into): number {
   const put: string[] = []
   let below = 0
   for (const app of apps) {
@@ -145,6 +145,13 @@ function putEach(std: BlockStdScope, apps: BlockSnapshot[], into: Into): void {
     below += size.height + APART
   }
   if (put.length && into.parent.flavour === 'affine:surface') std.get(GfxControllerIdentifier).selection.set({ elements: put, editing: false })
+  return below
+}
+
+/** The editor reads where a block goes from what is dropped, before and after it puts it there. */
+function lower(block: BlockSnapshot, by: number): void {
+  const [x = 0, y = 0, width = 0, height = 0] = JSON.parse(String(block.props.xywh)) as number[]
+  block.props.xywh = boxed(x, y + by, { width, height })
 }
 
 /** Takes the apps out of what is dropped, and has `drop` see to the rest. */
@@ -153,8 +160,9 @@ async function putApps(std: BlockStdScope, what: SliceSnapshot, into: Into, drop
   const others = what.content.filter((block) => !apps.includes(block))
   // With words among them they go into a card together, as the editor moves them.
   if (!apps.length || (others.length && into.parent.flavour !== 'affine:surface')) return drop(what)
-  putEach(std, apps, into)
+  const below = putEach(std, apps, into)
   if (!others.length) return null
+  for (const other of others) lower(other, below)
   const put = await drop({ ...what, content: others })
   // In the order they were asked for, as the editor goes by it.
   return put && { content: what.content.map(({ id }) => put.content.find((block) => block.id === id) ?? { id: '', flavour: '' }) }

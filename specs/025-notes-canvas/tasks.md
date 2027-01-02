@@ -317,6 +317,9 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       follow every chat they can open as it is written, and that includes a chat that has just read one of your notes."
       The `create-app` skill says that an app's page may be drawn as small as 240 by 120: the smallest block, less its
       bar.
+      Done: all of it but the real phone, the built app on Linux and the box in the Mac and Windows apps. US9 with two browsers and
+      an agent, and SC-013, are `e2e/notes-page/app-whole.spec.ts`. SC-014 is in `app-block.spec.ts`. SC-013 in Chromium: 844 ms
+      without apps, 894 ms with twelve.
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
 
@@ -332,7 +335,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
 
 ## Stage 7: other people (US7)
 
-- [ ] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too. For a note that holds custom
+- [x] T060 Sharing: read, edit, change, take back; the warning that the person's agents come too. For a note that holds custom
       apps, one line more: "They will be able to tell which apps are in it."
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
