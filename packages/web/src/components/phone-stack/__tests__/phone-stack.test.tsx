@@ -495,6 +495,27 @@ describe('who slides, and who owns the edge', () => {
     expect(composer.hasAttribute('inert')).toBe(false)
   })
 
+  it('keeps one that settles on that chat with the More sheet open', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    const go = (to: string | number, options?: object) => act(async () => { await router.navigate(to as string, options) })
+    const views = () => layers().map((element) => element.dataset.screen)
+    await go('/', { state: { screen: 'new:1' } })
+    await settled()
+    const composer = layers().at(-1)!
+    await go('/?session=a')
+    await settled()
+    await go(-1)
+    await waitFor(() => expect(idx()).toBe(1))
+    await go('/more')
+    expect(views()).toEqual(['chats', 'new:1', 'a'])
+
+    const control = [...composer.querySelectorAll('button')].find((element) => element.textContent?.endsWith('return to a message'))!
+    await act(async () => { fireEvent.click(control) })
+    expect(views()).toEqual(['chats', 'a'])
+    expect(layers().at(-1)).toBe(composer)
+  })
+
   it('arms no gesture and slides no Back of the browser\'s own on an iPhone', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', maxTouchPoints: 5 })
     await twoDeep()

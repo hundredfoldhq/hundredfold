@@ -93,6 +93,10 @@ export class StageController implements PhoneBackDriver {
   getSnapshot = (): StageSnapshot => this.snapshot
 
   private set(next: Partial<StageSnapshot>): void {
+    // A view is mounted once. The screen on top can come to show what is still sliding out over it, as a composer does
+    // that settles on the chat it created: the one sliding out then goes at once.
+    const { leaving } = this.snapshot
+    if (leaving && next.stack?.at(-1)?.view === leaving.view) this.finish()
     this.snapshot = { ...this.snapshot, ...next }
     for (const listener of [...this.listeners]) listener()
   }
@@ -199,8 +203,6 @@ export class StageController implements PhoneBackDriver {
   private stayed(previous: Stack, stack: Stack, type: StackEvent['type']): void {
     // Only a POP is the landing of a back that was asked for: a screen settling its address meanwhile is not.
     if (previous.at(-1)?.id !== stack.at(-1)?.id || (this.phase === 'asked' && type === 'POP')) this.finish()
-    // A composer can adopt the very chat that is still sliding out over it: that copy goes at once.
-    if (this.snapshot.leaving && this.snapshot.leaving.view === stack.at(-1)?.view) this.finish()
     this.set({ stack, navigationType: type })
   }
 
