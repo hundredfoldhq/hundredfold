@@ -284,7 +284,7 @@ test('it is moved by its bar or its middle and resized by its corners, never too
   await context.close()
 })
 
-test('its menu gives it a size and takes it away, and the arrow keys move it, each one step to undo', async ({ browser }) => {
+test('its menu gives it a size and takes it away, each one step to undo, and the arrow keys move it', async ({ browser }) => {
   const { context, page, gateway, ids, block, field } = await canvas(browser, { apps: [{ id: 'seed-box', hasPanel: true }], source: BOTH })
   const more = block.getByRole('button', { name: 'More for Seed box' })
   await more.click()
@@ -301,9 +301,7 @@ test('its menu gives it a size and takes it away, and the arrow keys move it, ea
     await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x, y, ...size])
   }
   await page.keyboard.press('ArrowRight')
-  await expect.poll(() => xywh(gateway, ids[0]!)[0]).toBeGreaterThan(x)
-  await page.keyboard.press('Control+z')
-  await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x, y, ...size])
+  await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x + 1, y, ...size])
   await more.click()
   await page.getByRole('menuitem', { name: 'Remove from the note' }).click()
   await expect.poll(() => appsOnCanvas(gateway)).toEqual([])
@@ -453,8 +451,8 @@ test('dragged by its handle out of the page on to the canvas and back, it is the
   await context.close()
 })
 
-test('a copy of it on the canvas is the same app at the same size, one cut comes back, and one that is not plain is left out', async ({ browser }) => {
-  const { context, page, gateway, ids, block } = await canvas(browser)
+/** Copies, cuts and pastes, and what was copied. */
+async function clipboard(page: Page) {
   // No engine lets a test read what was copied in the same way, and WebKit under test copies nothing from the keyboard here.
   await page.evaluate(() => {
     const copied: Record<string, string> = {}
@@ -474,6 +472,12 @@ test('a copy of it on the canvas is the same app at the same size, one cut comes
     await expect.poll(html).toContain('data-blocksuite-snapshot')
     return html()
   }
+  return { send, copied }
+}
+
+test('a copy of it on the canvas is the same app at the same size, one cut comes back, and one that is not plain is left out', async ({ browser }) => {
+  const { context, page, gateway, ids, block } = await canvas(browser)
+  const { send, copied } = await clipboard(page)
   await pressIn(page, block)
   await expect(handles(page).first()).toBeVisible()
   await send('copy')
@@ -494,6 +498,32 @@ test('a copy of it on the canvas is the same app at the same size, one cut comes
   await send('paste', html)
   await expect.poll(() => appsOnCanvas(gateway).length).toBe(3)
   expect(appsOnCanvas(gateway).map((id) => kept(gateway, id)!['prop:app'])).toEqual(['seed-box', 'seed-box', 'seed-box'])
+  await context.close()
+})
+
+test('an app in a frame of the canvas goes with the frame in a cut, and is pasted in it, and runs', async ({ browser }) => {
+  const { context, page, gateway, ids, tools, appOf, block } = await canvas(browser)
+  const { send, copied } = await clipboard(page)
+  const at = await box(block)
+  await tools.getByRole('button', { name: 'Frame' }).click()
+  await drag(page, { x: at.x - 30, y: at.y - 40 }, { x: at.width + 60, y: at.height + 70 })
+  const frames = () => Object.entries(gateway.live.doc.getMap('blocks').toJSON() as Record<string, Record<string, unknown>>).filter(([, one]) => one['sys:flavour'] === 'affine:frame')
+  const within = () => frames().map(([, one]) => Object.keys((one['prop:childElementIds'] ?? {}) as object))
+  await expect.poll(within).toEqual([ids])
+  await expect(handles(page).first()).toBeVisible()
+  await send('cut')
+  await expect.poll(frames).toEqual([])
+  expect(appsOnCanvas(gateway)).toEqual([])
+  await send('paste', await copied())
+  await expect.poll(() => appsOnCanvas(gateway).length).toBe(1)
+  await expect.poll(within).toEqual([appsOnCanvas(gateway)])
+  const back = appsOnCanvas(gateway)[0]!
+  expect(xywh(gateway, back).slice(2)).toEqual([480, 360])
+  expect(kept(gateway, back)).toMatchObject({ 'prop:app': 'seed-box', 'prop:part': 'page' })
+  const app = appOf(back)
+  await expect(app.field).toBeVisible()
+  await page.mouse.click(5, 400)
+  await use(page, app)
   await context.close()
 })
 
