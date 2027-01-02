@@ -1,7 +1,7 @@
 // One canvas with two people and an agent on it, on a real gateway that asks who is there: the person who paired their
 // browser, somebody they invite as an owner of the instance, and an agent writing through its own tools. A board member
 // has no screen for notes yet. Every word is made up.
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 import { invited, owner, restart } from './two-people'
