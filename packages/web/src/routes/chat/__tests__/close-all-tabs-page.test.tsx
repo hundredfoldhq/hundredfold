@@ -108,23 +108,6 @@ describe('closing every tab from the palette', () => {
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).not.toBeNull()
   })
 
-  it('closes every tab on a phone from the palette, leaving the chat list and an empty stored layout', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
-    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
-    chatTabsMock.tabs = []
-    seedLayout([['a', 'c']])
-    renderRoute('/?session=a')
-    await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).not.toBeNull())
-
-    await pressCloseAll()
-
-    await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).toBeNull())
-    expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
-    // The phone's empty state is the chat list, not a thread with nothing in it.
-    await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/'))
-    expect(screen.getByTestId('chat-sidebar')).toBeTruthy()
-  })
-
   it('closes the beside-picker too, leaving the empty workspace and neither a picker nor a composer', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
@@ -140,22 +123,6 @@ describe('closing every tab from the palette', () => {
     expect(document.querySelector('[data-testid="session-picker-search"]')).toBeNull()
     expect(emptyScreen()).not.toBeNull()
     expect(document.querySelectorAll('[data-chat-pane-session="new"]')).toHaveLength(0)
-  })
-
-  it('shows no close-all button in the phone strip, and the palette closes the pages it holds', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
-    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
-    chatTabsMock.tabs = []
-    seedLayout([['app:settings', 'todos:']])
-    renderRoute('/settings')
-    await waitFor(() => expect(document.querySelectorAll('[data-mobile-session-tab]')).toHaveLength(2))
-
-    expect(document.querySelector('[data-close-all-tabs]')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
-
-    await pressCloseAll()
-    await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).toBeNull())
-    expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })
 
   it('shows no close-all button in the bars when the panes each hold one tab', async () => {

@@ -1,8 +1,8 @@
 import "@/test/preload-menus"
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { CONSOLES_SECTION } from '@/components/shell/shell-section'
-import { chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds, testNavigate } from './multi-pane-page-harness'
+import { chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { seedLayout, setViewport } from './todos-tab-page-support'
 
 // The consoles list has its own suites (the create request it sends); here it says which chat the page linked it to.
@@ -12,7 +12,6 @@ vi.mock('@/components/consoles/consoles-sidebar', () => ({
 vi.mock('@/routes/todos/board/todos-tab-view', () => ({ default: () => <div data-testid="todos-board-stub" /> }))
 
 const linkedChat = () => screen.getByTestId('consoles-list').getAttribute('data-chat-id')
-const storedFrontTab = () => JSON.parse(localStorage.getItem('hundredfold-chat-split-layout') ?? 'null')?.root?.activeTab ?? null
 const frontTab = () => document.querySelector('[data-pane-tab-id][aria-selected="true"]')?.getAttribute('data-pane-tab-id') ?? null
 const consolesEntry = (search: string, pathname = '/') => ({ pathname, search, state: { section: CONSOLES_SECTION } })
 

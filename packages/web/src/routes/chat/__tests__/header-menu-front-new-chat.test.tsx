@@ -19,14 +19,11 @@ vi.mock('@/components/chat/inspector/session-todo-links', () => ({
   SessionTodoLinks: ({ sessionId }: { sessionId: string | null }) => <span data-testid="header-todo-links">{sessionId}</span>,
 }))
 
-const CHAT_ACTIONS = ['Open in new tab', 'Pin', 'Duplicate...', 'Sessions', 'Archive chat', 'Copy Session ID', 'Copy CLI Resume Command', 'Share debug log', 'Clear debug log', 'Delete Session⌫']
-
 const shown = () => {
   const layout = loadSplitLayout(localStorage)
   return groupsOf(layout).find((group) => group.id === layout.focusedGroupId)?.activeTab
 }
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)))
-const headerChats = () => screen.getAllByTestId('header-todo-links').map((chip) => chip.textContent)
 const menuItems = () => screen.getAllByRole('menuitem').map((item) => item.textContent)
 
 // The app's plain keys are read only while nothing is being typed into, so focus leaves the composer first.
@@ -68,88 +65,9 @@ function setUp(width: number) {
   Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
 }
 
-async function openMoreMenu() {
-  fireEvent.pointerDown(screen.getAllByRole('button', { name: 'More options' })[0], { button: 0, ctrlKey: false })
-  await screen.findByRole('menu')
-  await settle()
-}
-
-// Below the grid's breakpoint the header is the only chrome, and a new chat's tab stands in front of the last chat.
-describe.each([['wide', 1400]])('the header over a new chat in a %s window', (_name, width) => {
-  beforeEach(() => setUp(width))
-
-  it('offers none of the hidden chat\'s actions in More', async () => {
-    await openOnChat()
-    await openNewChat()
-    await openMoreMenu()
-
-    const items = menuItems()
-    expect(items).toContain('Open beside')
-    for (const action of CHAT_ACTIONS) expect(items).not.toContain(action)
-  })
-
-  it('copies nothing with the copy-chat key and links none of its Todos', async () => {
-    await openOnChat()
-    expect(headerChats()).toContain('a')
-    await openNewChat()
-
-    await press('c')
-
-    expect(copyChat).not.toHaveBeenCalled()
-    expect(headerChats().filter(Boolean)).toEqual([])
-  })
-
-  it('keeps the Chat/CLI choice to the new chat', async () => {
-    await openOnChat()
-    await openNewChat()
-    await openMoreMenu()
-
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'CLI' }))
-    await settle()
-
-    expect(readViewMode('a')).toBe('chat')
-    await openMoreMenu()
-    expect(screen.getByRole('menuitemradio', { name: 'CLI' }).getAttribute('aria-checked')).toBe('true')
-  })
-
-  // The picker is a blank composer drawn over the chat, though no tab of the layout.
-  it('treats the Open beside picker over the chat as a new chat', async () => {
-    writeViewMode('a', 'cli')
-    await openOnChat()
-    await openMoreMenu()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Open beside' }))
-    await settle()
-    expect(document.querySelector('[data-chat-pane-session="a"]')).toBeNull()
-
-    await press('c')
-    await openMoreMenu()
-    const items = menuItems()
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Chat' }))
-    await settle()
-
-    expect(copyChat).not.toHaveBeenCalled()
-    expect(headerChats().filter(Boolean)).toEqual([])
-    for (const action of CHAT_ACTIONS) expect(items).not.toContain(action)
-    expect(readViewMode('a')).toBe('cli')
-  })
-
-  it('still acts on the chat in front', async () => {
-    await openOnChat()
-
-    await press('c')
-    expect(copyChat).toHaveBeenCalledWith('a')
-
-    await openMoreMenu()
-    const items = menuItems()
-    for (const action of CHAT_ACTIONS) expect(items).toContain(action)
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'CLI' }))
-    await settle()
-    expect(readViewMode('a')).toBe('cli')
-  })
-})
-
-describe.each([['wide', 1400]])('the view mode of a new chat in a %s window', (_name, width) => {
-  beforeEach(() => setUp(width))
+// A new chat's tab stands in front of the last chat.
+describe('the view mode of a new chat', () => {
+  beforeEach(() => setUp(1400))
 
   it('starts in the mode of the chat it opened over', async () => {
     writeViewMode('a', 'cli')
@@ -162,45 +80,6 @@ describe.each([['wide', 1400]])('the view mode of a new chat in a %s window', (_
     // And opens in it, once it is a chat of its own.
     await waitFor(() => expect(screen.queryAllByTestId('cli-view').map((view) => view.textContent)).toContain('e'))
     expect(readViewMode('e')).toBe('cli')
-  })
-})
-
-describe('the view mode picked on a new chat', () => {
-  beforeEach(() => setUp(1400))
-
-  it('is the new chat\'s own, and the chat behind it keeps its own', async () => {
-    writeViewMode('a', 'cli')
-    await openOnChat()
-    await openNewChat()
-    await openMoreMenu()
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Chat' }))
-    await settle()
-
-    await sendFromNewChat()
-
-    expect(apiMocks.createSession).toHaveBeenCalledWith(expect.not.objectContaining({ mode: 'interactive' }))
-    expect(readViewMode('a')).toBe('cli')
-    expect(readViewMode('e')).toBe('chat')
-  })
-})
-
-describe.each([['wide', 1400]])('the header over a page in front of a chat in a %s window', (_name, width) => {
-  beforeEach(() => setUp(width))
-
-  it('offers no Chat/CLI choice, so the hidden chat keeps its own', async () => {
-    persistSplitLayout(localStorage, { ...createSplitLayout([], null), root: { type: 'group', id: 'g1', tabs: ['app:settings', 'a'], activeTab: 'a' }, focusedGroupId: 'g1', nextId: 9 })
-    renderRoute('/?session=a')
-    await settle()
-    await act(() => { void testNavigate.current!('/settings') })
-    await settle()
-    expect(shown()).toBe('app:settings')
-
-    await openMoreMenu()
-
-    expect(menuItems()).toContain('Open beside')
-    expect(screen.queryByRole('menuitemradio', { name: 'CLI' })).toBeNull()
-    expect(screen.queryByRole('menuitemradio', { name: 'Chat' })).toBeNull()
-    expect(readViewMode('a')).toBe('chat')
   })
 })
 

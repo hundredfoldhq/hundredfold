@@ -38,7 +38,7 @@ function gridProps(overrides: Partial<GridProps> = {}): GridProps {
       focusTrigger: 0,
       delegatedActivity: undefined,
     },
-    viewport: { width: 1440, height: 900, mobile: false },
+    viewport: { width: 1440, height: 900 },
     metaById: {},
     sessionTitleFor: () => undefined,
     runtime: { portalName: 'Gateway', subscribe: () => noop },
@@ -56,12 +56,6 @@ function gridProps(overrides: Partial<GridProps> = {}): GridProps {
     onContentReady: noop,
     ...overrides,
   }
-}
-
-const PHONE = { width: 390, height: 844, mobile: true }
-
-function crossfade(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[data-mobile-thread-pane]')
 }
 
 describe('MultiChatGrid close labels', () => {

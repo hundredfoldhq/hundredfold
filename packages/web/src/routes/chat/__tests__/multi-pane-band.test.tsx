@@ -36,7 +36,6 @@ describe('the routed chat band', () => {
     renderRoute()
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
     const thread = document.querySelector('.chat-pills-layout')!
-    const mobileNav = thread.querySelector('[data-chat-mobile-header]')
     const bar = () => [...thread.querySelectorAll('[data-chat-pane-session] [data-testid="chat-pane-title-bar"]')].length
     // A lone chat's pane carries its own strip and title bar, as it does beside another pane.
     expect(thread.querySelectorAll('[data-testid="pane-tab-strip"]')).toHaveLength(1)
@@ -44,7 +43,6 @@ describe('the routed chat band', () => {
     expect(thread.querySelector('[data-chat-desktop-title]')).toBeNull()
     expect(thread.querySelector('[data-chat-desktop-actions]')).toBeNull()
     expect(thread.querySelector('[data-chat-top-scrim]')).toBeNull()
-    expect(mobileNav).toBeTruthy()
     const lone = thread.querySelector('[data-testid="chat-pane-title-bar"]')!.className
 
     await openChatBeside()
@@ -54,7 +52,6 @@ describe('the routed chat band', () => {
     expect(thread.querySelector('[data-chat-desktop-title]')).toBeNull()
     expect(thread.querySelector('[data-chat-desktop-actions]')).toBeNull()
     expect(thread.querySelector('[data-chat-top-scrim]')).toBeNull()
-    expect(thread.querySelector('[data-chat-mobile-header]')).toBe(mobileNav)
   })
 
   it('asks a CLI or terminal view to clear the floating header only while that header is drawn (JIN-2)', async () => {

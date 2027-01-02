@@ -8,8 +8,7 @@
  * `showSessionHydration`): the one line this harness restates, and it has to
  * stay in step.
  */
-import { startTransition, useEffect, useLayoutEffect, useState } from 'react'
-import type { RefObject } from 'react'
+import { useEffect } from 'react'
 import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import { sessionBackedPaneIdentity, usePaneIdentity } from '../pane-identity'

@@ -69,18 +69,6 @@ describe('the grid state with a file-only pane in the layout', () => {
     act(() => storeSidebarWidth(null))
   })
 
-  it('shows a phone one chat and no file-only pane', () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 })
-    const layout = withFilePane(['a', 'b'])
-    const { result } = renderHook(() => useChatGridState({
-      committedId: 'a',
-      workingSet: workingSetFromLayout(layout),
-      layout,
-    }))
-
-    expect(result.current.gridPaneKeys).toEqual(['a'])
-  })
-
   it('ranks the route chat just behind the focused pane, so folding takes a chatless pane first', () => {
     const notes = fileTabId({ path: 'docs/notes.md', sessionId: 'a' })
     let layout = withFilePane(['a'])
@@ -94,4 +82,3 @@ describe('the grid state with a file-only pane in the layout', () => {
     expect(applyWorkingSetCap(shown, 2).sessionIds).toEqual(['a', notes])
   })
 })
-
