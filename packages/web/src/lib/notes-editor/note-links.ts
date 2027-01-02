@@ -3,9 +3,10 @@
  * title; `[[` and the `/` menu put one in. The editor knows no note: the screen says what each link is and what may be
  * linked to (`lib/note-link.ts`).
  */
-import { ViewExtensionProvider, type ViewExtensionContext } from '@blocksuite/affine/ext-loader'
+import { StoreExtensionProvider, ViewExtensionProvider, type StoreExtensionContext, type ViewExtensionContext } from '@blocksuite/affine/ext-loader'
 import { createIdentifier } from '@blocksuite/affine/global/di'
 import { LinkInlineSpecExtension } from '@blocksuite/affine/inlines/link'
+import { InlineDeltaToHtmlAdapterExtension } from '@blocksuite/affine/shared/adapters'
 import { isFuzzyMatch } from '@blocksuite/affine/shared/utils'
 import { LifeCycleWatcher, ShadowlessElement, StdIdentifier, TextSelection, type BlockStdScope } from '@blocksuite/affine/std'
 import { INLINE_ROOT_ATTR, InlineSpecExtension, ZERO_WIDTH_FOR_EMBED_NODE, type InlineEditor, type InlineRootElement } from '@blocksuite/affine/std/inline'
@@ -15,7 +16,7 @@ import type { LinkedDocViewExtensionOptions } from '@blocksuite/affine/widgets/l
 import { SlashMenuConfigExtension, type SlashMenuActionItem } from '@blocksuite/affine/widgets/slash-menu'
 import { html, svg } from 'lit'
 import { z } from 'zod'
-import { isBareLink, LINK_CLASSES, noteLinkAddress, noteLinkAt, wantsBeside, type IconPaths, type LinkLook, type NoteChoice, type NoteLinks } from '@/lib/note-link'
+import { dragAddress, isBareLink, LINK_CLASSES, noteLinkAddress, noteLinkAt, wantsBeside, wholeAddress, type IconPaths, type LinkLook, type NoteChoice, type NoteLinks, type PastedLink } from '@/lib/note-link'
 
 export const NoteLinksIdentifier = createIdentifier<NoteLinks>('NoteLinks')
 
@@ -48,6 +49,11 @@ class NoteLinkChip extends ShadowlessElement {
     super.disconnectedCallback()
   }
 
+  private readonly drag = (event: DragEvent) => {
+    event.stopPropagation()
+    dragAddress(event.dataTransfer, this.address)
+  }
+
   private readonly press = (event: MouseEvent) => {
     const target = noteLinkAt(this.address)
     if (!target || event.button > 1) return
@@ -59,7 +65,7 @@ class NoteLinkChip extends ShadowlessElement {
     const { id } = noteLinkAt(this.address) ?? { id: '' }
     const look = this.links?.look(id) ?? UNKNOWN
     // The zero-width piece at the end is what lets the caret count this as the one character it is.
-    return html`<span class="${LINK_CLASSES.link} ${look.muted ? LINK_CLASSES.muted : ''}" role="link" aria-label=${look.label} data-note-link=${id} data-selected=${this.selected} @click=${this.press} @auxclick=${this.press}>${drawn(look.icon, LINK_CLASSES.icon)}<span class=${LINK_CLASSES.words}>${look.words}</span><v-text .str=${ZERO_WIDTH_FOR_EMBED_NODE}></v-text></span>`
+    return html`<span class="${LINK_CLASSES.link} ${look.muted ? LINK_CLASSES.muted : ''}" role="link" aria-label=${look.label} data-note-link=${id} data-selected=${this.selected} draggable="true" @dragstart=${this.drag} @click=${this.press} @auxclick=${this.press}>${drawn(look.icon, LINK_CLASSES.icon)}<span class=${LINK_CLASSES.words}>${look.words}</span><v-text .str=${ZERO_WIDTH_FOR_EMBED_NODE}></v-text></span>`
   }
 }
 
@@ -168,6 +174,65 @@ function textAtSelection(std: BlockStdScope): InlineEditor | undefined {
   if (at) return at
   const text = std.selection.find(TextSelection)
   return text ? inlineEditorOf(std, text.from.blockId) : undefined
+}
+
+/** A copy as HTML gives a link without words by its address, and never by the title it was read by. */
+const asHtml = InlineDeltaToHtmlAdapterExtension({
+  name: 'note-link',
+  match: isBare,
+  toAST: (delta) => {
+    const href = wholeAddress(delta.attributes!.link!)
+    return { type: 'element', tagName: 'a', properties: { href }, children: [{ type: 'text', value: href }] }
+  },
+})
+
+/** The same for a copy as plain text, which takes a line's characters and nothing of how they are formatted. */
+export function addressesForWords<Value>(value: Value): Value {
+  if (Array.isArray(value)) return value.map(addressesForWords) as Value
+  if (!value || typeof value !== 'object') return value
+  const { insert, attributes } = value as { insert?: unknown; attributes?: { link?: string } }
+  if (typeof insert === 'string' && isBare({ insert, attributes })) return { insert: wholeAddress(attributes!.link!) } as Value
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, addressesForWords(inner)])) as Value
+}
+
+export class NoteLinkStoreExtension extends StoreExtensionProvider {
+  override name = 'note-links'
+
+  override setup(context: StoreExtensionContext) {
+    super.setup(context)
+    context.register(asHtml)
+  }
+}
+
+const isCode = (element: Element) => element.closest('affine-code') !== null
+
+/** The text a paste goes into, where it is one that takes a link: not code, and not a selection over several lines. */
+function textForPaste(std: BlockStdScope): InlineEditor | undefined {
+  const anchor = window.getSelection()?.anchorNode
+  const element = anchor instanceof Element ? anchor : anchor?.parentElement
+  if (!element || !std.host.contains(element) || isCode(element) || std.selection.find(TextSelection)?.to) return
+  return element.closest<InlineRootElement>(`[${INLINE_ROOT_ATTR}]`)?.inlineEditor
+}
+
+/** What the paste is of one of the app's notes, by its address alone. Blocks copied in the editor are themselves. */
+export function pastedNote(std: BlockStdScope, data: DataTransfer | null): PastedLink | undefined {
+  if (!data || data.files.length > 0 || data.getData('text/html').includes('data-blocksuite-snapshot')) return
+  return std.getOptional(NoteLinksIdentifier)?.pasted(data.getData('text/plain').trim()) ?? undefined
+}
+
+/** Pasted into words, the address is a link: to the words selected, or else one of its own. False where no text takes it. */
+export function pasteNoteIntoText(std: BlockStdScope, { address, words }: PastedLink): boolean {
+  const editor = textForPaste(std)
+  const range = editor?.getInlineRange()
+  if (!editor || !range) return false
+  std.store.captureSync()
+  if (range.length > 0) editor.formatText(range, { link: address })
+  else if (words === undefined) void putNoteLink(editor, address)
+  else {
+    editor.insertText(range, words, { link: address })
+    editor.setInlineRange({ index: range.index + words.length, length: 0 })
+  }
+  return true
 }
 
 /** The address of the link the selection is on, where it is on one drawn as a single thing. */

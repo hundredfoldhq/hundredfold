@@ -164,7 +164,7 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
 
 /** What is done to what is pasted, ahead of its being in the note. */
 function watchPaste(std: BlockStdScope, mode: 'page' | 'edgeless'): void {
-  if (mode === 'edgeless') keepPastedAddresses(std)
+  keepPastedAddresses(std, mode === 'edgeless')
   std.clipboard.use(plainAppsOnly)
 }
 

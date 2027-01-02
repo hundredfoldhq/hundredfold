@@ -48,7 +48,7 @@ import { ViewportOverlayViewExtension } from '@blocksuite/affine/widgets/viewpor
 import interLatin from '@/fonts/inter-latin-var.woff2?url'
 import { AppStoreExtension, AppViewExtension } from './app-block'
 import { LeftOut } from './left-out'
-import { linkPicker, NoteLinkViewExtension } from './note-links'
+import { linkPicker, NoteLinkStoreExtension, NoteLinkViewExtension } from './note-links'
 import { keepFetchesHere, NoOutsideServices } from './outside'
 
 keepFetchesHere()
@@ -72,6 +72,8 @@ export const storeExtensions = new StoreExtensionManager([
   ShapeStoreExtension,
   ConnectorStoreExtension,
   AppStoreExtension,
+  // After the link's and the text formats' own, whose copy as HTML it replaces for a link without words.
+  NoteLinkStoreExtension,
 ]).get('store')
 
 type Providers = ConstructorParameters<typeof ViewExtensionManager>[0]

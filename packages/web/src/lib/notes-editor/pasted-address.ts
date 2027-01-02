@@ -1,6 +1,7 @@
 /**
- * A web address pasted on a canvas. The editor would make a link card of it, which a note does not have, and so
- * nothing at all would be pasted. It becomes a card holding the address as a link.
+ * A pasted address. One of the app's own notes, pasted into words or onto the canvas, is a link to that note. Any other
+ * web address pasted on a canvas would be made a link card by the editor, which a note does not have, and so nothing at
+ * all would be pasted: it becomes a card holding the address as a link.
  */
 import { EdgelessCRUDIdentifier } from '@blocksuite/affine/blocks/surface'
 import { DEFAULT_NOTE_HEIGHT, DEFAULT_NOTE_WIDTH } from '@blocksuite/affine/model'
@@ -8,32 +9,50 @@ import { isUrlInClipboard, normalizeUrl } from '@blocksuite/affine/shared/utils'
 import type { BlockStdScope } from '@blocksuite/affine/std'
 import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
 import { Text } from '@blocksuite/affine/store'
+import type { PastedLink } from '@/lib/note-link'
+import { pastedNote, pasteNoteIntoText } from './note-links'
 
-/** The address, when this paste is one the canvas would make a card of: not into text being edited, and no file. */
-function addressFor(std: BlockStdScope, data: DataTransfer | null): string | undefined {
+/** Whether what is pasted on the canvas goes to the canvas itself: not into text being edited, and not into a field. */
+function onCanvas(std: BlockStdScope): boolean {
   const inField = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement
-  if (inField || !data || data.files.length > 0 || std.get(GfxControllerIdentifier).selection.surfaceSelections[0]?.editing) return
-  return isUrlInClipboard(data) ? data.getData('text/plain').trim() : undefined
+  return !inField && !std.get(GfxControllerIdentifier).selection.surfaceSelections[0]?.editing
 }
 
-function addCard(std: BlockStdScope, address: string): void {
+/** The link this paste is one the canvas would make a card of: a note's, or a web address, and no file. */
+function linkFor(std: BlockStdScope, data: DataTransfer | null, note: PastedLink | undefined): PastedLink | undefined {
+  if (!onCanvas(std)) return
+  if (note) return note
+  if (!data || data.files.length > 0 || !isUrlInClipboard(data)) return
+  const address = data.getData('text/plain').trim()
+  return { address: normalizeUrl(address), words: address }
+}
+
+function addCard(std: BlockStdScope, { address, words = ' ' }: PastedLink): void {
   const gfx = std.get(GfxControllerIdentifier)
   const { x, y } = gfx.tool.lastMousePos$.peek()
   std.store.captureSync()
   const card = std.get(EdgelessCRUDIdentifier).addBlock('affine:note', { xywh: `[${x},${y},${DEFAULT_NOTE_WIDTH},${DEFAULT_NOTE_HEIGHT}]` }, std.store.root!.id)
-  std.store.addBlock('affine:paragraph', { text: new Text([{ insert: address, attributes: { link: normalizeUrl(address) } }]) }, card)
+  std.store.addBlock('affine:paragraph', { text: new Text([{ insert: words, attributes: { link: address } }]) }, card)
   gfx.selection.set({ elements: [card], editing: false })
 }
 
-export function keepPastedAddresses(std: BlockStdScope): void {
+/** True once the paste has been answered here. */
+function pasted(std: BlockStdScope, data: DataTransfer | null, canvas: boolean): boolean {
+  if (std.store.readonly) return false
+  const note = pastedNote(std, data)
+  // On a canvas, what is not being typed into takes a card.
+  const card = canvas ? linkFor(std, data, note) : undefined
+  if (card) addCard(std, card)
+  return card !== undefined || (note !== undefined && pasteNoteIntoText(std, note))
+}
+
+export function keepPastedAddresses(std: BlockStdScope, canvas: boolean): void {
   const run = std.event.run
   std.event.run = (name, context, runners) => {
     if (name === 'paste') {
       const event = context.get('clipboardState').raw
-      const address = addressFor(std, event.clipboardData)
-      if (address !== undefined) {
+      if (pasted(std, event.clipboardData, canvas)) {
         event.preventDefault()
-        addCard(std, address)
         return
       }
     }

@@ -118,6 +118,155 @@ const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
 }
 
+/** A field outside the note, which takes what a browser would give any other program: plain text. */
+async function outside(page: Page) {
+  await page.evaluate(() => {
+    if (document.getElementById('outside')) return
+    const field = document.createElement('textarea')
+    field.id = 'outside'
+    field.style.cssText = 'position:fixed;left:400px;bottom:8px;width:600px;height:80px;z-index:9999'
+    document.body.append(field)
+  })
+  return page.locator('#outside')
+}
+
+/** What a paste outside the note gives now. */
+async function clipboard(page: Page): Promise<string> {
+  const field = await outside(page)
+  await field.fill('')
+  await field.focus()
+  await page.keyboard.press('ControlOrMeta+v')
+  return field.inputValue()
+}
+
+async function copied(page: Page, said: string): Promise<void> {
+  const field = await outside(page)
+  await field.fill(said)
+  await field.selectText()
+  await page.keyboard.press('ControlOrMeta+c')
+}
+
+const line = (page: Page, said: string) => words(page).locator('affine-paragraph').filter({ hasText: said }).last().locator('v-line').first()
+
+/** The caret at the end of a line of the note, pressed to the right of its words so that no link is pressed. */
+async function endOf(page: Page, said: string): Promise<void> {
+  const at = line(page, said)
+  const box = (await at.boundingBox())!
+  await at.click({ position: { x: box.width - 4, y: box.height / 2 } })
+  await page.keyboard.press('End')
+}
+
+test('a link is put in, opened, copied, dragged and pasted', async ({ browser }) => {
+  test.skip(process.env.HUNDREDFOLD_VERIFY_AUTH !== 'on', 'runs with the journey below, which needs sign-in')
+  test.setTimeout(240_000)
+  const errors: string[] = []
+  const writer = await device(browser, errors)
+  await intoApp(writer)
+  const target = await newNote(writer, 'Garden jobs', 'Beans.')
+  for (let index = 0; index < 30; index++) await writer.keyboard.press('Enter')
+  await writer.keyboard.type('Sweep the shed.')
+  await saved(writer)
+  const block = await words(writer).locator('affine-paragraph').filter({ hasText: 'Sweep the shed.' }).getAttribute('data-block-id')
+  const source = await newNote(writer, 'Saturday', 'Start with ')
+  const address = new URL(`/notes/people/${target}`, writer.url()).href
+
+  // The `/` menu offers the note by its title.
+  await writer.keyboard.type('/gard')
+  await expect(writer.locator('affine-slash-menu').getByText('Garden jobs')).toBeVisible()
+  await writer.keyboard.press('Enter')
+  await linkWords(writer).toEqual(['Garden jobs'])
+  await writer.keyboard.type(' today.')
+  await saved(writer)
+
+  // The arrows choose it as one thing, and Cmd or Ctrl and Enter opens it.
+  await writer.keyboard.press('Home')
+  for (let index = 0; index < 'Start with '.length; index++) await writer.keyboard.press('ArrowRight')
+  await writer.keyboard.press('Shift+ArrowRight')
+  await writer.keyboard.press('ControlOrMeta+Enter')
+  await expect(writer).toHaveURL(new RegExp(`/notes/people/${target}$`))
+  await openNote(writer, source)
+
+  // Copied as text it is the note's address, and never its title.
+  await endOf(writer, 'today.')
+  await writer.keyboard.press('Shift+Home')
+  await writer.keyboard.press('ControlOrMeta+c')
+  expect(await clipboard(writer)).toBe(`Start with ${address} today.`)
+
+  // Dragged out, the same.
+  await (await outside(writer)).fill('')
+  await links(writer).dragTo(await outside(writer))
+  await expect(writer.locator('#outside')).toHaveValue(address)
+  await writer.evaluate(() => document.getElementById('outside')!.remove())
+
+  // Backspace takes it whole, and undo brings it back.
+  await endOf(writer, 'today.')
+  for (let index = 0; index < ' today.'.length; index++) await writer.keyboard.press('ArrowLeft')
+  await writer.keyboard.press('Backspace')
+  await writer.keyboard.press('Backspace')
+  await expect(links(writer)).toHaveCount(0)
+  await writer.keyboard.press('ControlOrMeta+z')
+  await linkWords(writer).toEqual(['Garden jobs'])
+  await saved(writer)
+
+  // An address pasted alone is a link; onto words it keeps them. Another instance's is an ordinary link.
+  await copied(writer, address)
+  await endOf(writer, 'today.')
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.press('ControlOrMeta+v')
+  await linkWords(writer).toEqual(['Garden jobs', 'Garden jobs'])
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.type('the list')
+  await writer.keyboard.press('Shift+Home')
+  await writer.keyboard.press('ControlOrMeta+v')
+  await expect(words(writer).locator('affine-link')).toHaveText(['the list'])
+  await expect(links(writer)).toHaveCount(2)
+  await copied(writer, `https://elsewhere.example/notes/people/${target}`)
+  await endOf(writer, 'the list')
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.press('ControlOrMeta+v')
+  await expect(words(writer).locator('affine-link')).toHaveCount(2)
+  await expect(links(writer)).toHaveCount(2)
+
+  // A link to a block opens the note there.
+  await copied(writer, `${address}#${block}`)
+  await endOf(writer, 'elsewhere.example')
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.press('ControlOrMeta+v')
+  await expect(links(writer)).toHaveCount(3)
+  await saved(writer)
+  await shot(writer, 'three')
+  await links(writer).last().click()
+  await expect(writer).toHaveURL(new RegExp(`/notes/people/${target}$`))
+  await expect(words(writer).getByText('Sweep the shed.')).toBeInViewport()
+
+  // With the usual key it opens beside.
+  await openNote(writer, source)
+  await links(writer).first().click({ modifiers: ['ControlOrMeta'] })
+  await expect(writer.locator('[data-note-tab]').filter({ visible: true })).toHaveCount(2)
+  await shot(writer, 'beside')
+
+  // In a table's cell.
+  await openNote(writer, await newNote(writer, 'Rota', 'Who does what.'))
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.type('/table')
+  await writer.keyboard.press('Enter')
+  await words(writer).locator('affine-table rich-text').first().click()
+  await writer.keyboard.type('[[gard')
+  await expect(writer.getByText('Link to note', { exact: true })).toBeVisible()
+  await writer.keyboard.press('Enter')
+  await linkWords(writer).toEqual(['Garden jobs'])
+  await saved(writer)
+  await shot(writer, 'table')
+
+  // On the canvas, in a card.
+  await tabOf(writer).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(tabOf(writer).getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
+  await expect(tabOf(writer).locator('[data-note-link]')).toHaveText(/Garden jobs/)
+  await shot(writer, 'canvas')
+
+  expect(errors).toEqual([])
+})
+
 test('a link shows the note’s title as it is now, to those who may open it', async ({ browser }) => {
   test.skip(process.env.HUNDREDFOLD_VERIFY_AUTH !== 'on', 'a second account needs sign-in: HUNDREDFOLD_VERIFY_AUTH=on')
   test.setTimeout(240_000)

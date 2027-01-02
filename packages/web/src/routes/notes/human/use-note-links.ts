@@ -6,8 +6,8 @@ import { useNavigate } from "react-router-dom"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { Lock, type IconComponent } from "@/components/ui/icon"
 import { findBlockInNote } from "@/lib/find-in-note"
-import type { IconPaths, LinkLook, NoteLinks } from "@/lib/note-link"
-import { noteHref, noteLook, noteTabId } from "../note-address"
+import { noteLinkAddress, noteLinkAt, type IconPaths, type LinkLook, type NoteLinks, type PastedLink } from "@/lib/note-link"
+import { noteAt, noteHref, noteLook, noteTabId } from "../note-address"
 import { NOTE_ICONS } from "../note-icon"
 import { useHumanNotes } from "../people"
 import type { HumanNote } from "../types"
@@ -34,6 +34,17 @@ export function linkLook(notes: readonly HumanNote[] | undefined, id: string): L
   return { words: title, label: `Link to note: ${title}`, muted: false, icon }
 }
 
+/** An address of this app, as the window has it or as a link holds it. One of another is an ordinary link. */
+export function pastedLink(text: string): PastedLink | null {
+  const here = text.startsWith(`${window.location.origin}/`) ? text.slice(window.location.origin.length) : text
+  if (!here.startsWith("/notes/") || /\s/.test(here)) return null
+  const target = noteLinkAt(here)
+  if (target) return { address: noteLinkAddress(target) }
+  const ref = noteAt(here)
+  // An agents' note's address is its file's path, so its words are the file's name, which the writer chose to paste.
+  return ref?.kind === "agent" ? { address: here, words: ref.path.split("/").at(-1)!.replace(/\.md$/, "") } : null
+}
+
 const newestFirst = (a: HumanNote, b: HumanNote): number => b.updatedAt.localeCompare(a.updatedAt)
 
 /** The same object for as long as the screen stands, so that the editor is not made again when a title changes. */
@@ -53,6 +64,7 @@ export function useNoteLinks(): NoteLinks {
       .filter((note) => !note.deletedAt)
       .sort(newestFirst)
       .map((note) => ({ id: note.id, title: titleOf(note), icon: iconOf(note.id, note.hasCanvas) })),
+    pasted: pastedLink,
     open({ id, block }, beside) {
       // Kept apart from the address: the tab's address is the note's alone.
       if (block) findBlockInNote(id, block)

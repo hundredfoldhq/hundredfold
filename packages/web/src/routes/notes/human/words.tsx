@@ -6,6 +6,8 @@ import ReactMarkdown, { type Components, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { readAppLine } from "@hundredfold/gateway-events"
 import { AppBox } from "./apps/first-box"
+import { noteLinkAt } from "@/lib/note-link"
+import { LinkWords } from "./link-words"
 import type { OpenedNote } from "./api"
 
 interface Node {
@@ -87,7 +89,11 @@ const COMPONENTS: Components = {
   blockquote: ({ children }) => <blockquote className="m-0 mb-2 border-l-2 border-[var(--separator)] pb-1 pl-4 pt-3">{children}</blockquote>,
   pre: ({ children }) => <pre className="mb-2 overflow-x-auto rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] p-4 font-mono text-[length:var(--text-footnote)]">{children}</pre>,
   table: ({ children }) => <table className="mb-2 w-full border-collapse [&_td]:border [&_td]:border-[var(--separator)] [&_td]:px-2 [&_th]:border [&_th]:border-[var(--separator)] [&_th]:px-2 [&_th]:text-left">{children}</table>,
-  a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener" className="text-[var(--accent)] underline">{children}</a>,
+  a: ({ children, href, title }) => {
+    // The gateway marks a link whose words are its note's title, and writes none.
+    const target = title === "note" ? noteLinkAt(href) : null
+    return target ? <LinkWords href={href!} target={target} /> : <a href={href} target="_blank" rel="noreferrer noopener" className="text-[var(--accent)] underline">{children}</a>
+  },
 }
 
 /** Kept from render to render: reading a long note's Markdown again takes long enough to hold the editor back. */

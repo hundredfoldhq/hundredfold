@@ -98,6 +98,8 @@ export const LEFT_OUT = [
     module: "linked-doc",
     names: ["createLinkedDocFromEdgelessElements", "createLinkedDocFromNote"],
   }),
+  // The picker of `[[` offers notes alone, and this is the dialog its own entries would open.
+  leftOut({ package: "affine-widget-linked-doc", file: "import-doc/import-doc", shows: "export class ImportDoc", module: "linked-doc", names: ["ImportDoc"] }),
   // The one question the canvas's keys ask before they add to a mind map, which a stored or pasted note can hold.
   {
     package: "affine-gfx-mindmap",

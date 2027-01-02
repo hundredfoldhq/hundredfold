@@ -27,6 +27,22 @@ export interface IconPaths {
   line: string
 }
 
+/** A link's address as it is copied or dragged out of a note: whole, so that it says where it leads anywhere. */
+export const wholeAddress = (address: string): string => new URL(address, window.location.origin).href
+
+/** A link that is dragged carries its address and nothing else: never the title it was read by. */
+export function dragAddress(data: DataTransfer | null, address: string): void {
+  if (!data) return
+  data.clearData()
+  for (const type of ["text/plain", "text/uri-list"]) data.setData(type, wholeAddress(address))
+}
+
+/** What a pasted address of one of the app's notes puts in a note: a link with these words, or with none of its own. */
+export interface PastedLink {
+  address: string
+  words?: string
+}
+
 /** What a link is shown as to this reader, now. */
 export interface LinkLook {
   words: string
@@ -49,6 +65,8 @@ export interface NoteLinks {
   look(id: string): LinkLook
   /** Every note the reader may open and has not deleted, the newest first. */
   choices(): NoteChoice[]
+  /** The link a pasted text makes, where it is the address of one of this app's notes and nothing else. */
+  pasted(text: string): PastedLink | null
   /** Opens the note in its tab, or in a pane beside this one. */
   open(target: LinkTarget, beside: boolean): void
   /** Told whenever an answer may have changed. Returns what stops the telling. */
@@ -57,7 +75,7 @@ export interface NoteLinks {
 
 /** How a link is drawn, by the editor and by the first drawing alike. */
 export const LINK_CLASSES = {
-  link: "cursor-pointer whitespace-normal break-words rounded-[4px] py-px pr-0.5 text-[var(--text-primary)] no-underline hover:bg-[var(--fill-tertiary)] data-[selected=true]:bg-[var(--accent-fill)]",
+  link: "cursor-pointer select-none whitespace-normal break-words rounded-[4px] py-px pr-0.5 text-[var(--text-primary)] no-underline hover:bg-[var(--fill-tertiary)] data-[selected=true]:bg-[var(--accent-fill)]",
   muted: "!text-[var(--text-secondary)]",
   icon: "mr-1 inline-block size-[1.05em] align-[-0.16em] text-[var(--text-secondary)]",
   words: "border-b border-[var(--separator)]",
