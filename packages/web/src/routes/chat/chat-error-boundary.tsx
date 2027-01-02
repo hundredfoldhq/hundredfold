@@ -14,7 +14,7 @@ export class ChatErrorBoundary extends React.Component<{ children: React.ReactNo
         <PageLayout>
           <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
             <p className="text-headline font-semibold text-[var(--text-primary)]">Chat crashed</p>
-            <pre className="max-w-lg overflow-auto rounded-[var(--radius-lg)] bg-surface-secondary p-4 text-left text-caption1 text-[var(--text-secondary)]">
+            <pre className="max-w-[min(32rem,100%)] overflow-auto rounded-[var(--radius-lg)] bg-surface-secondary p-4 text-left text-caption1 text-[var(--text-secondary)]">
               {this.state.error.message}{'\n'}{this.state.error.stack?.split('\n').slice(0, 5).join('\n')}
             </pre>
             <Button className="max-md:min-h-11" onClick={() => { this.setState({ error: null }); window.location.reload() }}>Reload</Button>
