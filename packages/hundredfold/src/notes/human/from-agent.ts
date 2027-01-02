@@ -17,11 +17,11 @@ import { addNote } from "./note-rows.js"
 import { offeredNote } from "./offered.js"
 import { fields, refused, writer, type Ask } from "./route-ask.js"
 
-/** What one copy may hold: as much as this many of an agent's saves, as it is made in one piece. */
+/** What one copy may hold: as much as this many of an agent's saves. */
 const COPY_SAVES = 3
 /** The longest title a copy is given. A longer heading stays in the note as well, so none of it is lost. */
 const TITLE_MAX = 240
-const LARGE = "This is too long to make a note of"
+const LARGE = "This note is too long to copy"
 const DEEP = "Its blocks stand further under one another than a note's go, so it cannot be made a note"
 const CHANGED = "The file has changed since you saw it"
 

@@ -55,11 +55,14 @@ async function openAgentNote(page: Page): Promise<void> {
   await expect(tabOf(page).locator('[data-note-file]')).toBeVisible()
 }
 
+const firstNoteWarning = (page: Page) => page.getByRole('dialog', { name: /agents can read and edit your notes/ })
+
 /** Agrees to the first-note warning, which takes no press until it has been on the screen a moment. */
-async function agree(page: Page): Promise<void> {
-  const warning = page.getByRole('dialog', { name: /agents can read and edit your notes/ })
+async function agree(page: Page, name?: string): Promise<void> {
+  const warning = firstNoteWarning(page)
   await expect(warning).toBeVisible()
   await page.waitForTimeout(1000)
+  if (name) await shot(page, `copy-warning-${name}`)
   await warning.getByRole('button', { name: 'Create note' }).click()
 }
 
@@ -74,9 +77,11 @@ async function copies(page: Page, name: string): Promise<void> {
   await expect(dialog(page).getByRole('list', { name: 'What will look different' }).getByRole('listitem')).toHaveText([
     'A block of HTML is kept as code.', 'A picture that is a file on a computer is kept as text.',
   ])
+  // Drawn as the note will draw it: a table's first row like the others.
+  await expect(preview.getByRole('columnheader').first()).toHaveCSS('font-weight', '400')
   await shot(page, `copy-${name}`)
   await dialog(page).getByRole('button', { name: 'Copy' }).click()
-  await agree(page)
+  await agree(page, name)
   await expect(dialog(page)).toHaveCount(0, { timeout: 30_000 })
   await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
   const words = tabOf(page).locator('affine-page-root')
@@ -112,6 +117,42 @@ for (const theme of ['light', 'dark']) {
     await phone.context.close()
   })
 }
+
+test('a copy that is the first note of one\'s own warns first, and makes nothing until that is agreed to', async ({ browser }) => {
+  writeNote(FILE, TITLE, BODY)
+  const { page, context, errors } = await open(browser, { person: true })
+  await clearOwn(page)
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await openAgentNote(page)
+  const file = page.url()
+  const own = async () => (await send(page, 'GET', '/api/human-notes')).notes.filter((note: { role: string }) => note.role === 'owner').length
+  await tabOf(page).getByRole('button', { name: 'Copy to my notes' }).click()
+  const copy = dialog(page).getByRole('button', { name: 'Copy' })
+  await expect(copy).toBeEnabled({ timeout: 30_000 })
+  await copy.click()
+  await firstNoteWarning(page).getByRole('button', { name: 'Cancel' }).click()
+  await expect(firstNoteWarning(page)).toHaveCount(0)
+  expect(await own()).toBe(0)
+  await copy.click()
+  await agree(page)
+  await expect(dialog(page)).toHaveCount(0, { timeout: 30_000 })
+  await expect(page).toHaveURL(/\/notes\/people\//)
+  expect(await own()).toBe(1)
+
+  // The next one is not the first, and is made at the press. The copy has the file's title, so back by its address.
+  await page.goto(file, { waitUntil: 'networkidle' })
+  await expect(tabOf(page).locator('[data-note-file]')).toBeVisible()
+  await tabOf(page).getByRole('button', { name: 'Copy to my notes' }).click()
+  await expect(copy).toBeEnabled({ timeout: 30_000 })
+  await copy.click()
+  await expect(dialog(page)).toHaveCount(0, { timeout: 30_000 })
+  await expect.poll(own).toBe(2)
+  await expect(firstNoteWarning(page)).toHaveCount(0)
+  expect(errors).toEqual([])
+  await clearOwn(page)
+  await context.close()
+})
 
 test('a file that changes after it was seen is shown again, and not copied unseen', async ({ browser }) => {
   writeNote(FILE, TITLE, BODY)

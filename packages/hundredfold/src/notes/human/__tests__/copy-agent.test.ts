@@ -146,7 +146,7 @@ describe("the copy of an agents' note", () => {
   it("is refused past what one copy may hold, and nothing is cut", async () => {
     const long = agentNote("product/long.md", Array.from({ length: 7000 }, (_, at) => `- crate ${at}`).join("\n"))
     const seen = await preview(long)
-    expect([seen.status, seen.body.error]).toEqual([413, "This is too long to make a note of"])
+    expect([seen.status, seen.body.error]).toEqual([413, "This note is too long to copy"])
   })
 })
 
@@ -281,8 +281,8 @@ describe("the pictures of a copy", () => {
     const { id, seen } = await copied(note)
     expect(seen.differences).toEqual([
       "A picture that is a file on a computer is kept as text.",
-      "A picture that cannot be taken in is kept as a link.",
-      "A picture that not everyone may open is kept as a link.",
+      "A picture that cannot be taken in is kept as text.",
+      "A picture that not everyone may open is kept as text.",
       "Pictures from the internet load when you click them.",
     ])
     expect(onDisk(id)).toEqual([key(open)])
@@ -307,6 +307,6 @@ describe("the pictures of a copy", () => {
     const made = await make(note, seen.body.revision)
     expect([made.status, made.body.refused]).toEqual([409, "changed"])
     expect(count()).toBe(before)
-    expect((await preview(note)).body.differences).toEqual(["A picture that not everyone may open is kept as a link."])
+    expect((await preview(note)).body.differences).toEqual(["A picture that not everyone may open is kept as text."])
   })
 })

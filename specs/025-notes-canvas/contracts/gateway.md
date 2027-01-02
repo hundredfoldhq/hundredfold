@@ -113,7 +113,7 @@ For a person at the app who may read agent notes: the operator's gateway, and no
   and not its name. `docs/` holds no agent note.
 - A picture at a stored file's address (`/api/files/<id>`) becomes the note's own where the company's agents and the
   presser could each open that file as it is, asked at the preview and again at the press: 200 files and 500 MB at most.
-  Every other address stays as it is in `create_note` (agent-notes.md): a picture on the internet loads when clicked, and
+  One that is not taken, and every other address, stays as it is in `create_note` (agent-notes.md): a picture on the internet loads when clicked, and
   a path stays its characters. Nothing is fetched.
 - Refused, both routes: 404 for an unknown path and a file not offered, alike; 413 with the reason where the note would
   pass what a note may hold, or is longer than three of an agent's saves, and nothing is cut; 429, 422 and 503 as

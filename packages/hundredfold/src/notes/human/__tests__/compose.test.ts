@@ -92,7 +92,7 @@ describe("the note an agents' note would make", () => {
     expect(composed("").markdown).toBe("")
   })
 
-  it("takes a picture it is given a file for, on its own line, and says why another stays a link", () => {
+  it("takes a picture it is given a file for, on its own line, and says why another stays text", () => {
     const made = composed("![plum](/api/files/one)\n\n![sloe](/api/files/two)\n\n![haw](/api/files/three)\n", [
       ["/api/files/one", { source: SOURCE }],
       ["/api/files/two", { why: "picturePrivate" }],
@@ -102,7 +102,7 @@ describe("the note an agents' note would make", () => {
     expect(made.markdown).toContain(`![plum](/api/human-notes/copyofnote000001/files/${encodeURIComponent(SOURCE)})`)
     expect(missing("sloe /api/files/two haw /api/files/three", made.markdown)).toEqual([])
     expect(made.differences).toEqual(said("pictureNotTaken", "picturePrivate"))
-    expect(made.differences).toContain("A picture that not everyone may open is kept as a link.")
+    expect(made.differences).toContain("A picture that not everyone may open is kept as text.")
   })
 
   it("says nothing of the note's own words in what differs", () => {

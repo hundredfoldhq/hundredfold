@@ -82,7 +82,8 @@ const COMPONENTS: Components = {
   input: ({ checked }) => <TickBox checked={checked} />,
   blockquote: ({ children }) => <blockquote className="m-0 mb-2 border-l-2 border-[var(--separator)] pb-1 pl-4 pt-3">{children}</blockquote>,
   pre: ({ children }) => <pre className="mb-2 overflow-x-auto rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] p-4 font-mono text-[length:var(--text-footnote)]">{children}</pre>,
-  table: ({ children }) => <table className="mb-2 w-full border-collapse [&_td]:border [&_td]:border-[var(--separator)] [&_td]:px-2 [&_th]:border [&_th]:border-[var(--separator)] [&_th]:px-2 [&_th]:text-left">{children}</table>,
+  // The note draws a table's first row as it does the others, so this does too.
+  table: ({ children }) => <table className="mb-2 w-full border-collapse [&_td]:border [&_td]:border-[var(--separator)] [&_td]:px-2 [&_th]:border [&_th]:border-[var(--separator)] [&_th]:px-2 [&_th]:text-left [&_th]:font-normal">{children}</table>,
   a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer noopener" className="text-[var(--accent)] underline">{children}</a>,
 }
 
