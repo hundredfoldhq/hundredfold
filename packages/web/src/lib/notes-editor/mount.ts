@@ -26,6 +26,7 @@ import { keepPastedAddresses } from './pasted-address'
 import { tellOfSlash } from './phone-keys'
 import { copyAndCut } from './copy-fallback'
 import { textChange } from './text-change'
+import { KeysAtCaret } from './keys-at-caret'
 import { MoveKeys } from './move-keys'
 import { placeNow, typeAt, type NotePlace } from './place'
 import { holdStill } from './read-only'
@@ -122,6 +123,7 @@ function editorExtensions(parts: CanvasParts | undefined, { dark, apps }: NoteEd
     ...(parts?.canvasViews ?? pageViews).get(mode),
     DocModeExtension(modes),
     TypedKeys,
+    KeysAtCaret,
     MoveKeys,
     // The editor's own settings, all left as they are. Dragging a block by its handle fails without them.
     EditorSettingExtension({ setting$: signal({}) }),
