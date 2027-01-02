@@ -7,7 +7,7 @@
 import type { Database } from "better-sqlite3"
 import { randomBytes } from "node:crypto"
 import { getUserById } from "../../accounts/users.js"
-import { isActiveOwner } from "../../calendar/operator-mode.js"
+import { isActiveOwner, operatorMode } from "../../calendar/operator-mode.js"
 import { memberIdOf } from "../../work-items/member-identity.js"
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js"
 import type { NoteAccess } from "./access.js"
@@ -72,11 +72,30 @@ export function dropNewNote(db: Database, noteId: string): void {
 /** Who a person's change is by: the account where there is one, since `@operator` is every owner until it is confirmed. */
 export const writerOf = (slots: readonly string[]): string => slots.find((slot) => slot.startsWith("user:")) ?? slots[0]!
 
-/** What a person slot, or an agent, is shown as. */
+/** An account's own name, where it has one to show: an email address does not stand in for a name. */
+function ownName(db: Database, userId: string): string | undefined {
+  const user = getUserById(db, userId)
+  const name = user?.displayName.trim()
+  return name && name.toLowerCase() !== user!.email.toLowerCase() ? name : undefined
+}
+
+/** The account confirmed as the operator's, if one has been. */
+function confirmedOperator(db: Database): string | undefined {
+  const mode = operatorMode(db)
+  return (mode.closed && mode.chosen) || undefined
+}
+
+/**
+ * What a person slot, or an agent, is shown as, wherever Notes names one. Worked out each time and never kept, so a new
+ * name shows on old changes too. Once one account is confirmed as the operator's, it and `@operator` are one person and
+ * go by that account's name; `operatorName`, as configured, is for an account with none.
+ */
 export function nameOfWriter(db: Database, writer: string, operatorName: string): string {
-  if (writer === OPERATOR_ASSIGNEE) return operatorName
-  const userId = memberIdOf(writer)
-  return userId === undefined ? writer : (getUserById(db, userId)?.displayName ?? "Somebody")
+  const confirmed = confirmedOperator(db)
+  const userId = writer === OPERATOR_ASSIGNEE ? confirmed : memberIdOf(writer)
+  if (userId === undefined) return writer === OPERATOR_ASSIGNEE ? operatorName : writer
+  if (userId === confirmed) return ownName(db, userId) ?? (operatorName.trim() || "Operator")
+  return getUserById(db, userId)?.displayName ?? "Somebody"
 }
 
 interface Row {

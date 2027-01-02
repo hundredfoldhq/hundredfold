@@ -142,10 +142,12 @@ export function patchRenamedSession(qc: QueryClient, id: string, title: string) 
   })
 }
 
-export function useSessions() {
+/** `enabled` is false where the list is not the reader's to ask for: a board member's app. */
+export function useSessions(enabled = true) {
   const qc = useQueryClient()
   return useQuery({
     ...sessionsRead(qc),
+    enabled,
     select: (d: SessionsResponse) => d.sessions,
   })
 }

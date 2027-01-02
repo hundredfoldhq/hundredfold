@@ -9,7 +9,8 @@ import { confineRunEmployee } from "../calendar/runs/confine.js";
 import { sessionScopeDepartment } from "./session-scope.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { builtinMcpServerName } from "../mcp/builtin-name.js";
-import { isHeldSession } from "./held/held-sessions.js";
+import { getHold, isHeldSession } from "./held/held-sessions.js";
+import { HELD_TOOLS_ENV } from "../mcp/toolsets.js";
 import { ANNOUNCE_TOOLS_ENV } from "../mcp/held-handover.js";
 import { buildHundredfoldServerSpec, isMcpCapableEngine, resolveMcpServers } from "../mcp/resolver.js";
 
@@ -43,12 +44,19 @@ export function resolveEngineRunMcp(opts: {
   if (Object.keys(mcpConfig.mcpServers).length === 0) return {};
 
   // A department-scoped session's server offers the scoped tool profile and holds file paths to its roots.
-  return { resolvedMcp: attachSessionIdentity(mcpConfig, opts.sessionId, { ...departmentMcpEnv(opts.sessionId), ...memoryEnv(opts.config, department), ...announceEnv(opts) }) };
+  const env = { ...departmentMcpEnv(opts.sessionId), ...memoryEnv(opts.config, department), ...announceEnv(opts), ...heldEnv(opts.sessionId) };
+  return { resolvedMcp: attachSessionIdentity(mcpConfig, opts.sessionId, env) };
 }
 
 /** A scoped session's server may be on a host that is given no config.yaml, so it is told that memory is on. */
 function memoryEnv(config: HundredfoldConfig, department: string | null): Record<string, string> {
   return department && memoryOn(config) ? { [MEMORY_TOOL_ENV]: "1" } : {};
+}
+
+/** A held session's server is told what is on its row, and serves no other tool (mcp/toolsets.ts). */
+function heldEnv(sessionId: string): Record<string, string> {
+  const hold = getHold(sessionId);
+  return hold ? { [HELD_TOOLS_ENV]: hold.tools.join(",") } : {};
 }
 
 /** Has the server say when the engine has its tools, for a session whose message waits for them (sessions/held/handover.ts). */

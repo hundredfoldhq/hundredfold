@@ -37,6 +37,32 @@ function drop(noteId: string): void {
   if (held.size === 0) listen(false)
 }
 
+/**
+ * Calls `then` once no words typed into the note are held that are not in it: at once where none are. Answers what stops
+ * the wait.
+ */
+export function onceNoWordsHeld(noteId: string, then: () => void): () => void {
+  const session = held.get(noteId)?.session
+  // A word still being composed is in no note yet, so it is written before anything is counted.
+  session?.finish()
+  if (!session?.wordsHeld) {
+    then()
+    return () => {}
+  }
+  let waiting = true
+  const unsubscribe = session.subscribe(() => queueMicrotask(() => {
+    // Looked at a turn later: a connection that ends says so before it hands back the words it still had.
+    if (!waiting || session.wordsHeld) return
+    stop()
+    then()
+  }))
+  const stop = () => {
+    waiting = false
+    unsubscribe()
+  }
+  return stop
+}
+
 /** Returns what gives it back. */
 export function holdNote(noteId: string, make: () => NoteSession = () => new NoteSession(noteId)): { session: NoteSession; release: () => void } {
   let one = held.get(noteId)

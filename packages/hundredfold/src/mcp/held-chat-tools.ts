@@ -1,5 +1,6 @@
 import { buildCalendarTools } from "./calendar-tools.js";
 import { buildDelegationTools } from "./delegation-tools.js";
+import { buildNoteTools } from "./note-tools.js";
 import { buildSessionTools } from "./session-tools.js";
 import type { HundredfoldMcpTool } from "./toolkit.js";
 import { HundredfoldMcpToolError } from "./toolkit.js";
@@ -38,6 +39,11 @@ export const HELD_CHAT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   read_session: ["sessionId", "last"],
   list_sessions: ["scope", "employee", "limit"],
   stop_session: ["sessionId"],
+  // People's notes only (gateway/held/notes.ts): its person's, and those shared with them.
+  list_notes: ["query"],
+  read_note: ["path"],
+  create_note: ["title", "body", "folder"],
+  update_note: ["path", "expectedRevision", "title", "body", "append"],
   calendar: ["op", "owner", "from", "to", "todoId", "args", "reason"],
 };
 
@@ -69,7 +75,7 @@ function narrowed(tool: HundredfoldMcpTool, fields: readonly string[]): Hundredf
 }
 
 export function buildHeldChatTools(): HundredfoldMcpTool[] {
-  const belt = [...buildWorkItemTools(), ...buildSessionTools(), ...buildDelegationTools(), ...buildCalendarTools()];
+  const belt = [...buildWorkItemTools(), ...buildSessionTools(), ...buildDelegationTools(), ...buildCalendarTools(), ...buildNoteTools()];
   const chosen = Object.keys(HELD_CHAT_FIELDS).map((name) => {
     const tool = belt.find((candidate) => candidate.name === name);
     if (!tool) throw new Error(`the held toolset names ${name}, which the belt does not have`);

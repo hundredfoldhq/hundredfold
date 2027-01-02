@@ -1,6 +1,5 @@
 // One canvas with two people and an agent on it, on a real gateway that asks who is there: the person who paired their
-// browser, somebody they invite as an owner of the instance, and an agent writing through its own tools. A board member
-// has no screen for notes yet. Every word is made up.
+// browser, a board member they share the note with, and an agent writing through its own tools. Every word is made up.
 import { expect, test, type Page } from '@playwright/test'
 import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
@@ -59,7 +58,15 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
   const address = new URL(first.url()).pathname
   const note = address.split('/').at(-1)!
 
-  const second = { page: await invited(browser, first, 'Ivy Marsh') }
+  const second = { page: await invited(browser, first, 'Ivy Marsh', 'member') }
+  await tabOf(first).getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = first.getByRole('dialog', { name: 'Share this note' })
+  await dialog.getByRole('combobox', { name: 'Person' }).click()
+  await first.getByRole('option', { name: 'Ivy Marsh' }).click()
+  await dialog.getByRole('button', { name: 'Share' }).click()
+  await expect(dialog.getByRole('button', { name: 'Ivy Marsh: Can edit' })).toBeVisible()
+  await first.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
   await second.page.goto('/', { waitUntil: 'networkidle' })
   await second.page.goto(address, { waitUntil: 'networkidle' })
   await canvas(second.page)
@@ -68,10 +75,18 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
     await expect.poll(async () => JSON.stringify(await held(second.page))).toBe(JSON.stringify(await held(first)))
   }
 
+  // A member's app lays its screen out differently, so one spot of the canvas is elsewhere on each of theirs.
+  const middle = async (page: Page) => {
+    const box = (await tabOf(page).locator('affine-edgeless-root').boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2] as const
+  }
+  const [mine, hers] = [await middle(first), await middle(second.page)]
+  const theirs = (x: number, y: number): [number, number] => [x + hers[0] - mine[0], y + hers[1] - mine[1]]
+
   // Each draws, and the other sees it. Then one joins the other's shape to their own, and the other moves one.
   await draw(first, 'Shape', [500, 520], [620, 600])
   await same()
-  await draw(second.page, 'Shape', [900, 520], [1020, 600])
+  await draw(second.page, 'Shape', theirs(900, 520), theirs(1020, 600))
   await expect.poll(async () => (await held(first)).things.length).toBe(2)
   await draw(first, 'Arrow', [620, 560], [900, 560])
   await expect.poll(async () => (await held(second.page)).things.filter((one) => one.startsWith('connector')).length).toBe(1)
@@ -81,9 +96,9 @@ test('two people and an agent work on one canvas', async ({ browser }) => {
   const end = tabOf(first).locator('.line-end')
   const endWas = (await end.boundingBox())!.y
   await bar(second.page).getByRole('button', { name: 'Select' }).click()
-  await second.page.mouse.move(900, 580)
+  await second.page.mouse.move(...theirs(900, 580))
   await second.page.mouse.down()
-  await second.page.mouse.move(900, 700, { steps: 8 })
+  await second.page.mouse.move(...theirs(900, 700), { steps: 8 })
   await second.page.mouse.up()
   await expect.poll(async () => (await held(first)).things).not.toEqual(before)
   await same()

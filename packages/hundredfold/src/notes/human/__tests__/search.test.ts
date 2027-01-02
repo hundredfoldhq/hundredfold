@@ -168,6 +168,14 @@ describe("the command palette", () => {
     expect(theirs!.reason).toEqual([{ field: "body", snippet: expect.stringContaining("<mark>quince</mark> ladder") }])
   })
 
+  it("has an answer that holds a person's note kept in no browser's cache", async () => {
+    const kept = async (words: string) =>
+      (await ask(w.op.cookie, "GET", `/api/search/global?q=${encodeURIComponent(words)}`)).header("cache-control")
+    expect(await kept("quince")).toBe("no-store")
+    // Nothing of a person's note is in this one: only a Markdown note's words.
+    expect(await kept("winter")).toBeNull()
+  })
+
   it("finds a person's note for nobody who may not read it, and not once it is deleted", async () => {
     // A board member has no search of this sort at all.
     expect((await ask(w.mo.cookie, "GET", "/api/search/global?q=cider")).status).toBe(403)

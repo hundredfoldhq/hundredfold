@@ -120,10 +120,20 @@ describe("making and reading a note", () => {
     expect(drawn.body).toMatchObject({ stopped: [], departments: [] })
   })
 
+  it("has no answer kept in a browser's cache, the operator's or a board member's", async () => {
+    const id = await make(w.op.cookie, { title: "Rota" })
+    share(id, w.moSlot, "read")
+    for (const cookie of [w.op.cookie, w.mo.cookie]) {
+      for (const url of ["/api/human-notes", "/api/human-notes?q=Rota", `/api/human-notes/${id}`, `/api/human-notes/${id}/changes`, `/api/human-notes/${UNKNOWN}`]) {
+        expect((await ask(cookie, "GET", url)).header("cache-control"), url).toBe("no-store")
+      }
+    }
+  })
+
   it("shows a note shared with somebody as theirs to read or edit, under its owner's name", async () => {
     const id = await make(w.op.cookie, { title: "Budget" })
     share(id, w.moSlot, "read")
-    expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "viewer", owner: { id: "@operator", name: "Operator" } })
+    expect(await inList(w.mo.cookie, id)).toMatchObject({ role: "viewer", owner: { id: "@operator", name: "olive" } })
     const drawn = await ask(w.mo.cookie, "GET", `/api/human-notes/${id}`)
     expect(drawn.status).toBe(200)
     // Only whoever may edit is told of stopped agents, and only the owner of departments.

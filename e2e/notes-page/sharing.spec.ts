@@ -1,6 +1,6 @@
 // The owner's dialog for sharing a note, on a real gateway that asks who is there. The operator's account is confirmed, so
 // that another owner of the instance reads nothing of the note until it is shared; the confirmation is taken back after.
-// A board member has no screen for notes yet. Every word is made up.
+// Whoever is given it here is a board member, in a member's own app. Every word is made up.
 import { expect, test, type Page } from '@playwright/test'
 import { intoNotes, newOwnNote } from '../notes-tabs/notes-app'
 import { serveApps } from './app-notes'
@@ -34,13 +34,17 @@ async function pick(page: Page, label: string, option: string): Promise<void> {
   await page.getByRole('option', { name: option }).click()
 }
 
+// One run in Chromium found no person picker after a removal: the trace says why if it happens again, where the run
+// keeps its files (HUNDREDFOLD_VERIFY_RETAIN_DIR).
+test.use({ trace: 'retain-on-failure' })
+
 test('the owner shares a note, changes what somebody may do and takes it back', async ({ browser }) => {
   test.setTimeout(240_000)
   const paired = await owner(browser)
   const first = await invited(browser, paired, 'Ivy Marsh')
   await confirmOperator(first)
   confirmed = first
-  const rowan = await invited(browser, paired, 'Rowan Hale')
+  const rowan = await invited(browser, paired, 'Rowan Hale', 'member')
   await invited(browser, paired, 'Wren Cole', 'member')
   // Somebody who is given nothing, and so is there to be added still.
   await invited(browser, paired, 'Jude Park', 'member')
@@ -113,7 +117,9 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await first.getByRole('menuitem', { name: 'Remove' }).click()
   await expect(dialog(first).getByRole('button', { name: /^Rowan Hale:/ })).toHaveCount(0)
   await expect(line(first)).not.toContainText('Rowan Hale')
-  await expect(rowan.getByText('This note is no longer shared with you.')).toBeVisible({ timeout: 5_000 })
+  // A member's tab of it closes with their access, and its words go with it.
+  await expect(rowan.locator('[data-note-tab]')).toHaveCount(0, { timeout: 5_000 })
+  await expect(rowan.getByText('Stalls along the green.')).toHaveCount(0)
 
   // A refusal is said in the dialog, naming whoever was picked.
   await first.route('**/api/human-notes/*/people/*', (route) => route.fulfill({ status: 404, json: { error: 'There is no such person' } }))

@@ -32,6 +32,14 @@ export function keepSeen(account: string, note: string, change: string): void {
   } catch { /* full, or storage is off */ }
 }
 
+/** Forgets what was seen of a note, whoever on this browser saw it. */
+export function forgetSeen(note: string): void {
+  const kept = Object.entries(read()).filter(([key]) => !key.endsWith(`/${note}`))
+  try {
+    localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(kept)))
+  } catch { /* full, or storage is off */ }
+}
+
 /** An agent's own change that is still in effect. */
 const counts = (change: NoteChange): boolean => change.agent && change.kind === "edit" && change.undoneBy === null
 

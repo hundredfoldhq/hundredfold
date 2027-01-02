@@ -82,6 +82,11 @@ export class NoteSession {
     return this.view.link.unsaved || shownOffers(this.view.offers).length > 0 || this.files.waiting > 0
   }
 
+  /** Words typed here that are not in the note: still on their way, or offered back. */
+  get wordsHeld(): boolean {
+    return this.view.link.unsaved || shownOffers(this.view.offers).length > 0
+  }
+
   /** Over for this document, and worth another try when somebody looks at the note again. */
   get ended(): boolean {
     const { end } = this.view.link

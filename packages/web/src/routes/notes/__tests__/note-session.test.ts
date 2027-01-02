@@ -2,7 +2,7 @@ import { NOTE_CLOSE } from "@hundredfold/gateway-events"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { blocks, paragraph, StandIn, textIn } from "@/lib/notes-live/__tests__/stand-in"
 import { NoteSession } from "../human/session"
-import { holdNote } from "../human/sessions"
+import { holdNote, onceNoWordsHeld } from "../human/sessions"
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
@@ -212,6 +212,26 @@ describe("a note that could not be opened", () => {
 })
 
 describe("the notes held", () => {
+  it("is not said to hold no words while those of a note that is lost are on their way back", async () => {
+    const { gateway, session, type } = open()
+    const held = holdNote("n9", () => session)
+    gateway.drop()
+    type("x")
+    const then = vi.fn()
+    onceNoWordsHeld("n9", then)
+    // It connects again and is refused before the word is taken: the connection says it is over, then hands the word back.
+    await vi.advanceTimersByTimeAsync(1000)
+    gateway.end(NOTE_CLOSE.denied)
+    gateway.run()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(session.snapshot.offers.map((offer) => offer.words)).toEqual(["x"])
+    expect(then).not.toHaveBeenCalled()
+    session.dismiss(session.snapshot.offers[0]!.key)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(then).toHaveBeenCalledTimes(1)
+    held.release()
+  })
+
   it("connects anew when a note that had ended, kept for its words, is looked at again", async () => {
     const { gateway, session, type } = open()
     const first = holdNote("n2", () => session)

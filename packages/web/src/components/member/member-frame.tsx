@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Link, NavLink } from "react-router-dom"
 import { useFeatures } from "@/hooks/use-features"
-import { Brain, CalendarDays, type IconComponent } from "@/components/ui/icon"
+import { Brain, CalendarDays, NotebookPen, type IconComponent } from "@/components/ui/icon"
 import { BrandMark } from "@/components/brand-mark-image"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { boardPath } from "@/routes/todos/board/board-route"
@@ -14,10 +14,11 @@ const pill = ({ isActive }: { isActive: boolean }) =>
     isActive ? "bg-[var(--fill-tertiary)] text-[var(--text-primary)]" : "text-[var(--text-tertiary)] hover:bg-[var(--fill-quaternary)]"
   }`
 
-/** The calendar and memory, where each is on. */
+/** Notes, the calendar and memory, where each is on. */
 function usePlaces(): { to: string; label: string; icon: IconComponent; testId: string }[] {
   const features = useFeatures().data
   return [
+    ...(features?.notesEnabled === true ? [{ to: "/notes", label: "Notes", icon: NotebookPen, testId: "member-notes" }] : []),
     ...(features?.calendarEnabled === true ? [{ to: "/calendar", label: "Calendar", icon: CalendarDays, testId: "member-calendar" }] : []),
     ...(features?.memoryEnabled === true ? [{ to: "/memory", label: "Memory", icon: Brain, testId: "member-memory" }] : []),
   ]

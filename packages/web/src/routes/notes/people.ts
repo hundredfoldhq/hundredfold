@@ -4,6 +4,7 @@
 import { useContext } from "react"
 import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
+import { announceFeaturesChanged } from "@/hooks/use-features"
 import { useKeptAnswer } from "@/lib/kept-answer"
 import type { HumanNote } from "./types"
 
@@ -18,8 +19,12 @@ async function notesFrom<Note extends HumanNote>(asking: () => Promise<{ notes: 
     const { notes } = await asking()
     return Array.isArray(notes) ? notes : []
   } catch (error) {
-    // 404: a gateway without the route. 403: a session the route is not for.
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return []
+    // 404: a gateway without the route, or with Notes switched off. 403: a session the route is not for.
+    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+      // A member's app is told of no switch, so it asks what is on again, and says that Notes is off where it is.
+      if (error.status === 404) announceFeaturesChanged()
+      return []
+    }
     throw error
   }
 }
@@ -31,7 +36,10 @@ const NO_CLIENT = new QueryClient()
 /** The reader's own notes and those shared with them. A strip drawn without a query client asks for none. */
 export function useHumanNotes(enabled = true) {
   const provided = useContext(QueryClientContext)
-  return useQuery({ queryKey: HUMAN_NOTES_KEY, queryFn: fetchHumanNotes, enabled: enabled && provided !== undefined }, provided ?? NO_CLIENT)
+  // Asked again each time a screen comes to show them: one shared or taken back while no screen did would otherwise wait.
+  return useQuery(
+    { queryKey: HUMAN_NOTES_KEY, queryFn: fetchHumanNotes, enabled: enabled && provided !== undefined, refetchOnMount: "always" },
+    provided ?? NO_CLIENT)
 }
 
 /** What the gateway takes of a search. */

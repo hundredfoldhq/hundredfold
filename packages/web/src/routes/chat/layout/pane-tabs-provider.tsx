@@ -5,6 +5,7 @@ import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding } from '@/co
 import { useOrg } from '@/hooks/use-employees'
 import { useRenamedTitles, useSessions } from '@/hooks/use-sessions'
 import { useGateway } from '@/hooks/use-gateway'
+import { useMember } from '@/hooks/use-principal'
 import type { Session } from '@/components/chat/session-signals'
 import { safePaneTitle } from '@/components/chat/chat-pane-title-bar'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
@@ -104,8 +105,8 @@ function lookedUp(record: SessionRow, renamedTitle: string | undefined): Session
  * is left to the layout's own pruning; this only labels. A looked-up session is in no list a rename patches, so its
  * title comes from the renames this page saved (from its tab, title bar, sidebar row or the consoles list) first.
  */
-function useSessionsById(layout: SplitLayout, mobile: boolean): ReadonlyMap<string, SessionRow> {
-  const sessions = useSessions().data as SessionRow[] | undefined
+function useSessionsById(layout: SplitLayout, mobile: boolean, listed: boolean): ReadonlyMap<string, SessionRow> {
+  const sessions = useSessions(listed).data as SessionRow[] | undefined
   const renamed = useRenamedTitles()
   const listedIds = useMemo(() => (sessions ? new Set(sessions.map((row) => String(row.id ?? ''))) : null), [sessions])
   const chatIds = useMemo(() => (mobile ? NO_IDS : groupsOf(layout).flatMap((group) => group.tabs.filter(isChatTabId))), [layout, mobile])
@@ -117,8 +118,8 @@ function useSessionsById(layout: SplitLayout, mobile: boolean): ReadonlyMap<stri
 }
 
 /** The roster's display names by employee name, for a chat tab that has no title of its own. */
-function useEmployeeNames(): ReadonlyMap<string, string> {
-  const { data: org } = useOrg()
+function useEmployeeNames(listed: boolean): ReadonlyMap<string, string> {
+  const { data: org } = useOrg(listed)
   return useMemo(() => new Map((org?.employees ?? []).map((employee) => [employee.name, employee.displayName || employee.name])), [org])
 }
 
@@ -299,8 +300,10 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
 export function PaneTabsProvider({ split, onSelect, onAdoptRoute, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
   const { layout } = split
   const { mobile } = useChatViewport()
-  const byId = useSessionsById(layout, mobile)
-  const employeeNames = useEmployeeNames()
+  // A board member's panes hold notes alone, and the sessions list and the roster are not theirs to ask for.
+  const owner = useMember() === null
+  const byId = useSessionsById(layout, mobile, owner)
+  const employeeNames = useEmployeeNames(owner)
   const unread = useUnreadTracking(layout)
 
   const keep = useKeepRequests(layout, split.keep)

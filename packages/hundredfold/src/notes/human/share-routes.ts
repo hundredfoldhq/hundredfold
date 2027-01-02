@@ -9,7 +9,7 @@ import { memberIdentity } from "../../work-items/member-identity.js"
 import { mayActOnNote } from "./access.js"
 import { tellNoteChanged } from "./events.js"
 import type { Refusal } from "./live.js"
-import { addPerson, isDeleted, peopleOf, removePerson, setRole, type ShareRole } from "./note-rows.js"
+import { addPerson, isDeleted, nameOfWriter, peopleOf, removePerson, setRole, type ShareRole } from "./note-rows.js"
 import {
   access, fields, holding, listed, refused, refusedAction, whileDeleted, writer, type NoteAsk,
 } from "./route-ask.js"
@@ -42,7 +42,8 @@ function shownTo(ask: NoteAsk) {
   const { db, operatorName } = ask.gateway
   const people = peopleOf(db, ask.noteId, operatorName)
   const have = new Set(people.map((one) => one.id))
-  const others = pickable(ask).filter((user) => !have.has(user.id)).map((user) => ({ id: user.id, name: user.displayName }))
+  const others = pickable(ask).filter((user) => !have.has(user.id))
+    .map((user) => ({ id: user.id, name: nameOfWriter(db, memberIdentity(user.id), operatorName) }))
   const owner = ownerOf(ask)
   const apart = owner === null ? undefined : toldApart(db, owner, [...people, ...others])
   const told = <T extends { id: string }>(one: T) => ({ ...one, ...apart?.get(one.id) })

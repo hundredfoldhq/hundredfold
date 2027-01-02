@@ -91,9 +91,7 @@ describe("people's notes, asked for by every kind of chat", () => {
         for (const [tool, extra] of [["read_note", {}], ["update_note", { body: "neutral", expectedRevision: "0".repeat(64) }]] as const) {
           const closed = await call(reader, tool, { path: `people/${id}.md`, ...extra });
           const absent = await call(reader, tool, { path: `people/${MISSING}.md`, ...extra });
-          // A board member's own agent has no note tools (T061): its calls are refused before any note is looked for.
-          const refusal = reader.name === HELD ? "(" : "(404): no such note";
-          expect(closed.refused, `${tool} of ${name} as ${reader.name}`).toContain(refusal);
+          expect(closed.refused, `${tool} of ${name} as ${reader.name}`).toContain("(404): no such note");
           expect(closed.refused.replaceAll(id, "X"), `${tool} of ${name} as ${reader.name}`).toBe(absent.refused.replaceAll(MISSING, "X"));
         }
       }
@@ -104,7 +102,8 @@ describe("people's notes, asked for by every kind of chat", () => {
         expect(leaked(reader, answer, args), `${tool} as ${reader.name}`).toEqual([]);
         const listed = ((answer.notes ?? answer.results ?? []) as Array<{ path: string }>).map((note) => note.path).sort();
         const expected = may.map((name) => `people/${world.notes[name]}.md`).sort();
-        if (reader.name === HELD) expect(answer.refused, reader.name).toBeTruthy();
+        // A board member's own agent has the note tools and not the knowledge tools.
+        if (reader.name === HELD && tool === "search_knowledge") expect(answer.refused, reader.name).toBeTruthy();
         else expect(listed, `${tool} as ${reader.name}: ${JSON.stringify(answer).slice(0, 300)}`).toEqual(expected);
       }
 
@@ -122,6 +121,7 @@ describe("people's notes, asked for by every kind of chat", () => {
   }, 180_000);
 
   it("are made only by a chat that acts for one person, and for that person", async () => {
+    const member = world.db.prepare("SELECT id FROM users WHERE email = ?").pluck().get("cleo@example.test") as string;
     const made: Record<string, string> = {};
     for (const reader of world.chats) {
       const answer = await call(reader, "create_note", { title: "neutral", folder: "people:" });
@@ -132,6 +132,7 @@ describe("people's notes, asked for by every kind of chat", () => {
     expect(made).toEqual(Object.fromEntries([
       ...OLIVES.map((name) => [name, "@operator"]),
       ...OTHER_OWNERS.map((name) => [name, `user:${world.otherOwner}`]),
+      [HELD, `user:${member}`],
     ]));
   }, 180_000);
 });

@@ -134,6 +134,7 @@ new one: say "put it in my notes", or give it a note's link.
   lets it back, from the same notice or the note's **More** menu. The marks go once you have seen them; the notice stays
   until you close it. Somebody who can only read the note has **Show**.
 - A chat that has read a note is from then on readable only by people who may read that note.
+- Board members: chats started before Notes was added can't read notes. Start a new chat.
 
 ## When two of you edit at once
 

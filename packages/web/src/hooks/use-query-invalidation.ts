@@ -101,6 +101,32 @@ function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string
 const withoutNote = (found: GlobalSearchWire | undefined, note: unknown): GlobalSearchWire | undefined =>
   found && { ...found, results: found.results.filter((one) => one.kind !== 'note' || one.id !== note) }
 
+/** The clients that owe the people's notes one more read, once the read that is out has come back. */
+const readsOwed = new WeakSet<ReturnType<typeof useQueryClient>>()
+
+/**
+ * Reads the people's notes again after a change to one. A read already out is let finish, since changes can come faster
+ * than a slow line answers and starting over at each would never show the list, and is followed by one more, as what it
+ * brings may be from before the change. A note that has gone does not wait: a read from before that could name it.
+ */
+function readNotesAgain(qc: ReturnType<typeof useQueryClient>, gone: boolean): void {
+  const notes = { queryKey: HUMAN_NOTES_KEY }
+  if (gone) {
+    // A first read still out may have been answered before this change, and would be kept as fresh: it is asked again.
+    void qc.cancelQueries({ ...notes, predicate: (query) => query.state.data === undefined })
+    return void qc.invalidateQueries(notes)
+  }
+  if (!qc.isFetching(notes)) return void qc.invalidateQueries(notes)
+  if (readsOwed.has(qc)) return
+  readsOwed.add(qc)
+  const unsubscribe = qc.getQueryCache().subscribe(() => {
+    if (qc.isFetching(notes)) return
+    unsubscribe()
+    readsOwed.delete(qc)
+    void qc.invalidateQueries(notes)
+  })
+}
+
 /**
  * Subscribes to WebSocket events and invalidates React Query caches.
  * Mount once at app root (in client-providers.tsx).
@@ -270,7 +296,7 @@ export function useQueryInvalidation() {
             qc.setQueriesData<HumanNote[]>({ queryKey: HUMAN_SEARCH_KEY }, without)
             noteGone(p.id)
           }
-          void qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
+          readNotesAgain(qc, p?.action === 'gone')
           // A search that is showing can name it, and may now find other words in it.
           if (p?.action === 'gone') qc.setQueriesData<GlobalSearchWire>({ queryKey: GLOBAL_SEARCH_KEY }, (found) => withoutNote(found, p.id))
           void qc.invalidateQueries({ queryKey: GLOBAL_SEARCH_KEY })

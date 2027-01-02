@@ -18,6 +18,7 @@ import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.
 import { notesOn } from "../shared/notes-config.js";
 import { appReader } from "../notes/human/access.js";
 import { agentNotesFor, liveNotesOf, notesAnswer } from "../notes/human/api.js";
+import { noteCreateBody, noteUpdateBody, NOTES_BODY_ROUTE_MAX_BYTES } from "./note-bodies.js";
 import { answerTakeOnRoute, takeOnRoute } from "../notes/human/take-on-routes.js";
 import { createForAgent, isPeoplePath, listForAgent, meansPeople, PEOPLE_HINT, peopleWords, readForAgent, searchForAgent, updateForAgent } from "../notes/human/agent.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
@@ -362,7 +363,7 @@ import { recordNewDelegateSession, reportingParentSessionId } from "../work-item
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
 import { readsUnreadablePersona } from "./org-file-read.js";
 import { personaReaderOfReader } from "../calendar/privacy/persona-reader.js";
-import { NOTE_FILE_MAX_BYTES, createNote, listNotes, readKnowledgeFile, readNote, searchKnowledge, updateNote, type NoteStoreResult } from "../notes/store.js";
+import { createNote, listNotes, readKnowledgeFile, readNote, searchKnowledge, updateNote, type NoteStoreResult } from "../notes/store.js";
 import { loadInstances, saveInstances, type Instance, type InstanceInput } from "../instances/directory.js";
 import { createInstance, type CreateInstanceInput, type CreateInstanceResult } from "../instances/create.js";
 import { startInstance, type StartInstanceInput, type StartInstanceResult } from "../instances/start.js";
@@ -688,9 +689,6 @@ function getSessionTransportState(session: Session, context: ApiContext): "idle"
 function blocksEngineSwitch(transportState: Session["transportState"]): boolean {
   return transportState === "running" || transportState === "queued";
 }
-
-/** JSON escaping can expand one byte to six characters (for example NUL). */
-const NOTES_BODY_ROUTE_MAX_BYTES = NOTE_FILE_MAX_BYTES * 6 + 64_000;
 
 /** The compact summary shape the GRS-020 reference-layer routes return
  *  (GRS-020a-fix finding 5): only the documented fields — never the full
@@ -2263,20 +2261,17 @@ export async function handleApiRequest(
     if (method === "POST" && pathname === "/api/notes") {
       const parsed = await readJsonBody(req, res, { maxBytes: NOTES_BODY_ROUTE_MAX_BYTES });
       if (!parsed.ok) return;
-      const body = parsed.body && typeof parsed.body === "object" && !Array.isArray(parsed.body)
-        ? parsed.body as Record<string, unknown>
-        : {};
-      if (typeof body.title !== "string") return badRequest(res, "title is required and must be a string");
-      if (body.body !== undefined && typeof body.body !== "string") return badRequest(res, "body must be a string");
-      if (body.folder !== undefined && typeof body.folder !== "string") return badRequest(res, "folder must be a string");
+      const asked = noteCreateBody(parsed.body);
+      if (!asked.ok) return badRequest(res, asked.error);
+      const { title, body: text, folder } = asked.value;
       const caller = resolveScopedWriteCallerIdentity(req, context);
       const chat = agentNotesFor(context, caller);
-      if (chat && meansPeople(body.folder)) return await createForAgent(res, chat, { title: body.title, body: body.body ?? "", folder: body.folder as string });
-      if (refuseNoteCreate(res, context.getConfig(), caller, { title: body.title, folder: typeof body.folder === "string" ? body.folder : "" })) return;
+      if (chat && meansPeople(folder)) return await createForAgent(res, chat, { title, body: text ?? "", folder: folder! });
+      if (refuseNoteCreate(res, context.getConfig(), caller, { title, folder: folder ?? "" })) return;
       const result = createNote({
-        title: body.title,
-        ...(typeof body.body === "string" ? { body: body.body } : {}),
-        ...(typeof body.folder === "string" ? { folder: body.folder } : {}),
+        title,
+        ...(text !== undefined ? { body: text } : {}),
+        ...(folder !== undefined ? { folder } : {}),
       }, hundredfoldHome);
       if (!result.ok) return noteStoreFailureResponse(res, result);
       context.emit("notes:changed", { path: result.value.path, revision: result.value.revision, action: "created" });
@@ -2286,31 +2281,19 @@ export async function handleApiRequest(
     if (method === "PUT" && pathname === "/api/notes") {
       const parsed = await readJsonBody(req, res, { maxBytes: NOTES_BODY_ROUTE_MAX_BYTES });
       if (!parsed.ok) return;
-      const body = parsed.body && typeof parsed.body === "object" && !Array.isArray(parsed.body)
-        ? parsed.body as Record<string, unknown>
-        : {};
-      if (typeof body.path !== "string") return badRequest(res, "path is required and must be a string");
-      if (typeof body.expectedRevision !== "string") return badRequest(res, "expectedRevision is required and must be a string");
-      for (const field of ["title", "body", "append"] as const) {
-        if (body[field] !== undefined && typeof body[field] !== "string") return badRequest(res, `${field} must be a string`);
-      }
-      if (body.body !== undefined && body.append !== undefined) return badRequest(res, "body and append are mutually exclusive");
-      if (body.title === undefined && body.body === undefined && body.append === undefined) {
-        return badRequest(res, "at least one of title, body, or append is required");
-      }
+      const asked = noteUpdateBody(parsed.body);
+      if (!asked.ok) return badRequest(res, asked.error);
+      const body = asked.value;
       const caller = resolveScopedWriteCallerIdentity(req, context);
       const chat = agentNotesFor(context, caller);
-      if (chat && isPeoplePath(body.path)) {
-        const { path, expectedRevision, title, body: text, append } = body as Record<string, string>;
-        return await updateForAgent(res, chat, { path: path!, expectedRevision: expectedRevision!, title, body: text, append });
-      }
+      if (chat && isPeoplePath(body.path)) return await updateForAgent(res, chat, body);
       if (refuseNoteUpdate(res, context.getConfig(), caller, body.path)) return;
       const result = updateNote({
         path: body.path,
         expectedRevision: body.expectedRevision,
-        ...(typeof body.title === "string" ? { title: body.title } : {}),
-        ...(typeof body.body === "string" ? { body: body.body } : {}),
-        ...(typeof body.append === "string" ? { append: body.append } : {}),
+        ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.body !== undefined ? { body: body.body } : {}),
+        ...(body.append !== undefined ? { append: body.append } : {}),
       }, hundredfoldHome);
       if (!result.ok) return noteStoreFailureResponse(res, result);
       context.emit("notes:changed", { path: result.value.path, revision: result.value.revision, action: "updated" });

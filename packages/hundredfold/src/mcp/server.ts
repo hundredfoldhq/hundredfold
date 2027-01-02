@@ -23,7 +23,7 @@ import { buildMemoryTools } from "./memory-tools.js";
 import { MEMORY_TOOL_ENV, memoryConfigured } from "../shared/memory-config.js";
 import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
-import { toolsFor } from "./toolsets.js";
+import { HELD_TOOLS_ENV, toolsFor, toolsHeldTo } from "./toolsets.js";
 import { announceToolsServed, ANNOUNCE_TOOLS_ENV } from "./held-handover.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
@@ -311,6 +311,12 @@ export async function handleMcpRequest(
   return rpcError(id, -32601, `Method not found: ${String(method)}`);
 }
 
+/** What a server serves: the belt or its toolset, and for a held session only what its row names of that. */
+function servedTools(toolset: string | undefined, belt: () => HundredfoldMcpTool[], env: NodeJS.ProcessEnv = process.env): HundredfoldMcpTool[] {
+  const offered = toolsFor(toolset, belt, serverLog);
+  return toolset ? toolsHeldTo(offered, env[HELD_TOOLS_ENV]) : offered;
+}
+
 /**
  * Run the stdio MCP server: read newline-delimited JSON-RPC from stdin, dispatch,
  * write newline-delimited JSON-RPC responses to stdout. Blocks (keeps the process
@@ -335,7 +341,7 @@ export function runHundredfoldMcpServer(opts?: {
     sessionCapability: opts?.sessionCapability ?? process.env[HUNDREDFOLD_SESSION_CAPABILITY_ENV] ?? undefined,
   };
   const belt = () => departmentBelt(buildTools, { notesEnabled: notesEnabledFromConfig(), calendarEnabled: calendarEnabledFromConfig(), memoryEnabled: memoryEnabledFromConfig(), knowledge: knowledgeWordingFromConfig() });
-  const tools = toolsFor(opts?.toolset, belt, serverLog);
+  const tools = servedTools(opts?.toolset, belt);
   const input = opts?.input ?? process.stdin;
   const output = opts?.output ?? process.stdout;
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
