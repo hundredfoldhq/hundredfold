@@ -22,7 +22,8 @@ import { reasonOf } from "./board/card"
 import { useBoardTrees } from "./board/use-board"
 import { useCardCloseGate } from "./pickers/close-gate"
 import { useOpenDetails, useSetWorkItemStatus } from "./use-todos"
-import { NeedsYouDecisionEntry } from "./needs-you-decision"
+import { EntryHeader, NeedsYouDecisionEntry } from "./needs-you-decision"
+import { threadCardClass } from "@/components/chat/thread-card-frame"
 import { useHeldQuote } from "./needs-you-held"
 import { displayNameOf, formatRelativeTime, stopMoveOf } from "./util"
 import { dismissNotice, raiseNotice } from "@/lib/notices"
@@ -30,9 +31,8 @@ import { dismissNotice, raiseNotice } from "@/lib/notices"
 /* Todos v2 slice 6 stage C — the Attention inbox restyled to the approved
  * states mock (states.html §1, design-doc §6): a LIST, never a board. Kickers
  * in fixed order, true counts, oldest-first within a group (the
- * longest-waiting ask wins). Every entry is the same object: neutral card,
- * 34px state disc, title + mono ID line, then the VOICE (attribution row +
- * 2px-rail quote in the delegation language). Blocked entries unblock through
+ * longest-waiting ask wins). Every entry is the same object, the thread's card:
+ * the Todo on its band, then who is speaking and their words. Blocked entries unblock through
  * their legal manual exits. The menu consumes the same legalTargets() module and
  * close gate as the board menus and the pickers — one legality truth. */
 
@@ -88,7 +88,7 @@ export function attentionIdLine(
   return parts.join(" · ")
 }
 
-const BTN = "h-[34px] whitespace-nowrap rounded-[17px] px-3.5 text-[13px] font-semibold"
+const BTN = "whitespace-nowrap max-[700px]:min-h-11"
 
 /** The exits, mounted only while the menu is open, so a Todo's own tree is read only for a menu someone is looking at. */
 function RouteRows({
@@ -162,7 +162,7 @@ function RouteMenu({
   )
 }
 
-/** The rail quote. A blocker comment tags the person it waits on (`@operator`, or a member as `@usr_<id>`); those read
+/** Their words. A blocker comment tags the person it waits on (`@operator`, or a member as `@usr_<id>`); those read
  *  as names here as the thread's chips do. The people directory is asked only when the text carries such a tag. */
 function QuoteText({ text }: { text: string }) {
   return scanMentions(text).some((token) => humanTag(token.name)) ? <PersonNamedQuote text={text} /> : <AttachmentRefText text={text} />
@@ -191,74 +191,49 @@ function NeedsYouCard({
   onOpen: (id: string) => void
 }) {
   const kind = attentionKind(item)
-  const tone = kind === "blocked" ? "var(--system-orange)" : "var(--accent)"
   const reason = reasonOf(item, detail)
   const heldSaid = useHeldQuote(item.id, kind === "held")
   // A held one is not waiting on what it last said, but on the choice.
   const quote = kind === "held" ? heldSaid ?? ATTENTION_COPY.held.fallback : stopCauseQuote(item) ?? reason ?? ATTENTION_COPY[kind].fallback
-  const railColor = `color-mix(in srgb, ${tone} 38%, transparent)`
   const idLine = attentionIdLine(item, kind, detail)
 
   return (
     <div
       data-testid="needs-item" data-anchor-id={publicWorkItemReference(item.id) ?? undefined}
-      className="mb-2.5 rounded-[var(--radius-xl)] bg-[var(--bg-secondary)] p-[16px_18px] shadow-[var(--shadow-card)]"
+      className={`mb-2.5 ${threadCardClass()}`}
     >
-      {/* Head: 34px disc · title over the mono ID line. */}
-      <button type="button" className="focus-outline flex w-full items-start gap-3 rounded-lg text-left outline-none" onClick={() => onOpen(item.id)}>
-        <StatusCircle status={item.status} size={34} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold leading-[1.35] text-[var(--text-primary)]">
-            {item.title}
-          </span>
-          {idLine && (
-            <span
-              className="mt-0.5 block text-[11px] tracking-[.04em] text-[var(--text-tertiary)]"
-              style={{ fontFamily: "var(--font-code)" }}
-            >
-              {idLine}
-            </span>
+      <EntryHeader item={item} idLine={idLine} onOpen={onOpen} />
+
+      {/* Who is speaking and their words, level with the title above them. */}
+      <div className="px-3.5 pb-3.5 pl-[50px] pt-2.5">
+        <div className="flex min-w-0 items-center gap-2 text-[length:var(--text-footnote)]">
+          {item.assignee ? (
+            <>
+              <EmployeeChip employee={item.assignee} displayName={displayNameOf(item.assignee, byName)} size={20} />
+              <span className="text-[var(--text-secondary)]">{ATTENTION_COPY[kind].verb}</span>
+            </>
+          ) : (
+            <WorkRef item={item} />
           )}
-        </span>
-      </button>
+          <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{formatRelativeTime(item.updatedAt)}</span>
+        </div>
+        <p className="mt-1 max-w-[62ch] text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[var(--text-primary)]"><QuoteText text={quote} /></p>
 
-      {/* The employee speaking (attribution at the mock's 46px indent)… */}
-      <div className="ml-[46px] mt-3 flex min-w-0 items-center gap-2 text-[13px]">
-        {item.assignee ? (
-          <>
-            <EmployeeChip employee={item.assignee} displayName={displayNameOf(item.assignee, byName)} size={22} />
-            <span className="text-[var(--text-tertiary)]">{ATTENTION_COPY[kind].verb}</span>
-          </>
-        ) : (
-          <WorkRef item={item} />
-        )}
-        <span className="text-[11px] text-[var(--text-quaternary)]">{formatRelativeTime(item.updatedAt)}</span>
-      </div>
-
-      {/* …and their words behind the thread-rail (quote at 58px). */}
-      <div className="relative ml-[58px] mt-[7px] py-0.5 pl-3">
-        <span
-          aria-hidden
-          className="absolute bottom-[3px] left-0 top-[3px] w-[2px] rounded-[1px]"
-          style={{ background: railColor }}
-        />
-        <p className="max-w-[62ch] text-[15px] leading-[1.55] text-[var(--text-secondary)]"><QuoteText text={quote} /></p>
-      </div>
-
-      <div className="ml-[58px] mt-3.5 flex flex-wrap items-center gap-2.5">
-        {kind !== "deadline" && kind !== "held" && (
-          <RouteMenu
-            label="Unblock…"
-            item={item}
-            held={held}
-            busy={resolving}
-            onTransition={onTransition}
-            testId="needs-unblock"
-          />
-        )}
-        <Button variant="ghost" data-testid="needs-open" onClick={() => onOpen(item.id)} className={`${BTN} text-[var(--text-tertiary)]`}>
-          Open
-        </Button>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {kind !== "deadline" && kind !== "held" && (
+            <RouteMenu
+              label="Unblock…"
+              item={item}
+              held={held}
+              busy={resolving}
+              onTransition={onTransition}
+              testId="needs-unblock"
+            />
+          )}
+          <Button variant="ghost" data-testid="needs-open" onClick={() => onOpen(item.id)} className={`${BTN} text-[var(--text-tertiary)]`}>
+            Open
+          </Button>
+        </div>
       </div>
     </div>
   )
@@ -268,20 +243,15 @@ function NeedsYouCard({
 export function NeedsYouEmpty() {
   return (
     <div className="flex justify-center pt-10" data-testid="needs-you-empty">
-      <div className="flex w-[330px] flex-col items-center rounded-[var(--radius-xl)] bg-[var(--bg-secondary)] p-[36px_24px] text-center shadow-[var(--shadow-card)]">
+      <div className="flex w-[330px] max-w-full flex-col items-center rounded-[var(--radius-lg)] bg-surface-secondary p-[36px_24px] text-center">
         <div
-          className="grid size-16 place-items-center rounded-[22px]"
-          style={{
-            background: "color-mix(in srgb, var(--system-green) 13%, transparent)",
-            color: "var(--system-green)",
-            boxShadow: "var(--inset-shine)",
-          }}
+          className="grid size-14 place-items-center rounded-full bg-success-soft text-[var(--success-soft-foreground)]"
           aria-hidden
         >
           <Check size={26} />
         </div>
-        <h2 className="mt-4 text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">All quiet.</h2>
-        <p className="mt-1.5 text-[14px] leading-[1.5] text-[var(--text-tertiary)]">
+        <h2 className="mt-4 text-[length:var(--text-title3)] font-[var(--weight-semibold)] text-[var(--text-primary)]">All quiet.</h2>
+        <p className="mt-1.5 text-[length:var(--text-body)] leading-[var(--leading-normal)] text-[var(--text-secondary)]">
           Nothing needs you. Escalations and blocks land here the moment they exist.
         </p>
       </div>
@@ -344,11 +314,10 @@ export function NeedsYouView({
       {grouped.map((group) => (
         <section key={group.kind} data-testid={`needs-group-${group.kind}`}>
           <div
-            className="mb-2 mt-6 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.15em] text-[var(--text-secondary)] first:mt-0"
-            style={{ fontFamily: "var(--font-code)" }}
+            className="mb-2 mt-6 flex items-center gap-2 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-secondary)] first:mt-0"
           >
             {group.label}
-            <span className="tracking-normal text-[var(--text-quaternary)]">{group.items.length}</span>
+            <span className="font-[var(--weight-regular)] text-[var(--text-tertiary)]">{group.items.length}</span>
           </div>
           {group.items.map((item) => item.openDecision ? (
             <NeedsYouDecisionEntry
