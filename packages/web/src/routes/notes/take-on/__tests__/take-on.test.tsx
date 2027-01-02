@@ -17,7 +17,7 @@ vi.mock("@/hooks/use-principal", () => ({ useMember: () => mocks.member }))
 import { ApiError } from "@/lib/api"
 import { takeOnAt, takeOnHref } from "../address"
 import { KeptOutLine } from "../kept-out-line"
-import { KeptOutRow } from "../kept-out-row"
+import { KeptOutMenu, KeptOutRow } from "../kept-out-row"
 import { TakeOnPage } from "../take-on-page"
 
 const job = (ref: string, more: Partial<JobOrHook> = {}): JobOrHook => ({
@@ -103,6 +103,13 @@ describe("the list", () => {
     mocks.get.mockRejectedValue(new ApiError(404, "Not found"))
     draw(<TakeOnPage open={null} />)
     await screen.findByText("This list is not available.")
+  })
+
+  it("says so when nothing is kept out, and the menu is not there", async () => {
+    items = [job("open", { stops: false })]
+    draw(<><KeptOutMenu /><TakeOnPage open={null} /></>)
+    await screen.findByText("Every job and hook can use your notes.")
+    expect(screen.queryByRole("button", { name: "Notes menu" })).toBeNull()
   })
 
   it("has an address for each entry", () => {

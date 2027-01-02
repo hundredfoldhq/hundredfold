@@ -170,7 +170,7 @@ export default function CronDetailPage() {
             </Banner>
           ) : job ? (
             <>
-              <KeptOutLine refId={job.id} className="mt-4 px-2" />
+              <KeptOutLine refId={job.id} className="mt-4" />
 
               {trigger.isError && (
                 <Banner level="error" className="mt-4">

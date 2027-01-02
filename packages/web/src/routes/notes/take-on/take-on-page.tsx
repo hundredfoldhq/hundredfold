@@ -54,11 +54,11 @@ function Entries({ open }: { open: { kind: JobOrHookKind; ref: string } | null }
   const quiet = (words: string) => <p className="mt-6 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{words}</p>
   if (data === null) return quiet("This list is not available.")
   if (!data) return quiet(isError ? "The list could not be loaded." : isPending ? "Loading…" : "This list is not available.")
-  if (data.length === 0) return quiet("No job or hook is kept from your notes.")
+  if (data.length === 0) return quiet("Every job and hook can use your notes.")
   return (
     <>
       <p className="mt-2 text-pretty text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-        You are not recorded as the only author of these prompts. Read one before you let its agents use your notes. It covers only the text shown.
+        Nobody is recorded as having written these prompts, or somebody else did. Read a prompt before you let its agents use your notes. If it changes later, you have to allow it again.
       </p>
       <ul className="mt-5 flex list-none flex-col gap-3 p-0">
         {data.map((item) => <Entry key={`${item.kind}/${item.ref}`} item={item} named={open?.ref === item.ref && open.kind === item.kind} />)}
