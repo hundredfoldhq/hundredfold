@@ -21,6 +21,51 @@ export const noteLinkAddress = ({ id, block }: LinkTarget): string => `/notes/pe
 /** A link drawn by its note's title holds no words of its own: spaces alone stand where they would be. */
 export const isBareLink = (words: string, address: unknown): boolean => /^ +$/.test(words) && noteLinkAt(address) !== null
 
+/** A run of a text, as the editor holds it. */
+export interface Run {
+  insert?: unknown
+  attributes?: { link?: unknown }
+}
+
+/**
+ * Which runs of a text are links drawn by their note's title. A link's words are those of all its runs side by side, which
+ * formatting splits: a space between two words of one is theirs, and no link of its own.
+ */
+export function bareRuns(runs: readonly Run[]): boolean[] {
+  const bare: boolean[] = []
+  for (let from = 0, to = 0; from < runs.length; from = to) {
+    const link = runs[from]?.attributes?.link
+    do to++
+    while (link && to < runs.length && runs[to]?.attributes?.link === link)
+    const spaces = runs.slice(from, to).every((run) => typeof run?.insert === "string" && isBareLink(run.insert, link))
+    for (let at = from; at < to; at++) bare[at] = spaces
+  }
+  return bare
+}
+
+/** The space a run is, where it is one among a link's words and so no link of its own. */
+function innerSpace(run: Run, bare: boolean | undefined): string | undefined {
+  const words = run?.insert
+  return !bare && typeof words === "string" && isBareLink(words, run.attributes?.link) ? words : undefined
+}
+
+/** The same text with each space that is among a link's words joined to words beside it, so that none stands by itself. */
+export function joinedSpaces<T extends Run>(runs: readonly T[]): T[] {
+  const bare = bareRuns(runs)
+  const joined: T[] = []
+  let before = ""
+  for (const [at, run] of runs.entries()) {
+    const space = innerSpace(run, bare[at])
+    const last = joined.at(-1)
+    if (space === undefined) {
+      joined.push(before ? { ...run, insert: before + (run.insert as string) } : run)
+      before = ""
+    } else if (last && last.attributes?.link === run.attributes!.link) joined[joined.length - 1] = { ...last, insert: (last.insert as string) + space }
+    else before += space
+  }
+  return joined
+}
+
 /** An icon's two drawings, as the app's own icons have them. */
 export interface IconPaths {
   layer?: string

@@ -42,7 +42,8 @@ export function pastedLink(text: string): PastedLink | null {
   if (target) return { address: noteLinkAddress(target) }
   const ref = noteAt(here)
   // An agents' note's address is its file's path, so its words are the file's name, which the writer chose to paste.
-  return ref?.kind === "agent" ? { address: here, words: agentNoteName(ref.path) } : null
+  // A dot is written as %2E, so that the address stays this app's wherever it is followed.
+  return ref?.kind === "agent" ? { address: here.replaceAll(".", "%2E"), words: agentNoteName(ref.path) } : null
 }
 
 const newestFirst = (a: HumanNote, b: HumanNote): number => b.updatedAt.localeCompare(a.updatedAt)

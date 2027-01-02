@@ -3,7 +3,7 @@ import { fireEvent, render } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
-import { isBareLink, noteLinkAt } from "@/lib/note-link"
+import { bareRuns, isBareLink, joinedSpaces, noteLinkAt } from "@/lib/note-link"
 import { HUMAN_NOTES_KEY } from "../../people"
 import type { HumanNote } from "../../types"
 import { linkLook, pastedLink } from "../use-note-links"
@@ -50,9 +50,30 @@ describe("a link's address", () => {
     expect(pastedLink(`${here}/notes/people/n1#b2`)).toEqual({ address: "/notes/people/n1#b2" })
     expect(pastedLink("/notes/people/n1")).toEqual({ address: "/notes/people/n1" })
     expect(pastedLink(`${here}/notes/all/n/plans/spring`)).toEqual({ address: "/notes/all/n/plans/spring", words: "spring" })
+    // A dot is written so that the editor does not take the address for a website's.
+    expect(pastedLink(`${here}/notes/all/n/plans/v1.2`)).toEqual({ address: "/notes/all/n/plans/v1%2E2", words: "v1.2" })
     for (const other of ["https://elsewhere.example/notes/people/n1", `see ${here}/notes/people/n1`, `${here}/notes/people/n1 and more`, `${here}/notes/all`, "words"]) {
       expect(pastedLink(other), other).toBeNull()
     }
+  })
+})
+
+describe("a text's runs, which formatting splits", () => {
+  const to = (link: string, insert: string, bold?: boolean) => ({ insert, attributes: { link, ...(bold ? { bold } : {}) } })
+  const note = "/notes/people/n1"
+  const worded = [to(note, "my", true), to(note, " "), to(note, "list", true)]
+
+  it("hold no link of its own between two of a link's words", () => {
+    expect(bareRuns(worded)).toEqual([false, false, false])
+    expect(bareRuns([{ insert: "see " }, to(note, " ", true), to(note, " "), to("/notes/people/n2", " "), { insert: " on" }]))
+      .toEqual([false, true, true, true, false])
+  })
+
+  it("are copied with that space among the words beside it", () => {
+    expect(joinedSpaces(worded)).toEqual([to(note, "my ", true), to(note, "list", true)])
+    expect(joinedSpaces([to(note, " "), to(note, "list", true)])).toEqual([to(note, " list", true)])
+    const alone = [{ insert: "see " }, to(note, " ")]
+    expect(joinedSpaces(alone)).toEqual(alone)
   })
 })
 

@@ -10,13 +10,13 @@ import { InlineDeltaToHtmlAdapterExtension } from '@blocksuite/affine/shared/ada
 import { isFuzzyMatch } from '@blocksuite/affine/shared/utils'
 import { LifeCycleWatcher, ShadowlessElement, StdIdentifier, TextSelection, type BlockStdScope } from '@blocksuite/affine/std'
 import { INLINE_ROOT_ATTR, InlineSpecExtension, ZERO_WIDTH_FOR_EMBED_NODE, type InlineEditor, type InlineRootElement } from '@blocksuite/affine/std/inline'
-import type { ExtensionType } from '@blocksuite/affine/store'
+import type { ExtensionType, TransformerMiddleware } from '@blocksuite/affine/store'
 import type { LinkedMenuGroup } from '@blocksuite/affine/widgets/linked-doc'
 import type { LinkedDocViewExtensionOptions } from '@blocksuite/affine/widgets/linked-doc/view'
 import { SlashMenuConfigExtension, type SlashMenuActionItem } from '@blocksuite/affine/widgets/slash-menu'
 import { html, svg } from 'lit'
 import { z } from 'zod'
-import { dragAddress, isBareLink, LINK_CLASSES, noteLinkAddress, noteLinkAt, wantsBeside, wholeAddress, type IconPaths, type LinkLook, type NoteChoice, type NoteLinks, type PastedLink } from '@/lib/note-link'
+import { bareRuns, dragAddress, isBareLink, joinedSpaces, LINK_CLASSES, noteLinkAddress, noteLinkAt, wantsBeside, wholeAddress, type IconPaths, type LinkLook, type NoteChoice, type NoteLinks, type PastedLink, type Run } from '@/lib/note-link'
 
 export const NoteLinksIdentifier = createIdentifier<NoteLinks>('NoteLinks')
 
@@ -71,14 +71,28 @@ class NoteLinkChip extends ShadowlessElement {
 
 const isBare = (delta: { insert: string; attributes?: { link?: string | null } }) => isBareLink(delta.insert, delta.attributes?.link)
 
+/**
+ * The address of the link drawn as a single thing at this place in a line of text. A space among a link's words is none.
+ */
+function chipAt(editor: InlineEditor, index: number): string | undefined {
+  const runs: Array<Run & { insert: string }> = editor.yTextDeltas
+  let end = 0
+  const at = index < 0 ? -1 : runs.findIndex(({ insert }) => index < (end += insert.length))
+  return at >= 0 && bareRuns(runs)[at] ? (runs[at]!.attributes as { link: string }).link : undefined
+}
+
+const wordsLink = (std: BlockStdScope, delta: { insert: string }) => html`<affine-link .std=${std} .delta=${delta}></affine-link>`
+
 /** Under the name the editor's text formatting has for links to its own documents, which a note does not have. */
 const chip = InlineSpecExtension('reference', (provider) => ({
   name: 'reference',
   // Accepts what is there, so that other formatting on the same character is kept.
   schema: z.unknown(),
   match: isBare,
-  renderer: ({ delta, selected }) =>
-    html`<note-link-chip .std=${provider.get(StdIdentifier)} .address=${delta.attributes!.link!} .selected=${!!selected}></note-link-chip>`,
+  renderer: ({ delta, selected, editor, startOffset }) =>
+    chipAt(editor, startOffset) === undefined
+      ? wordsLink(provider.get(StdIdentifier), delta)
+      : html`<note-link-chip .std=${provider.get(StdIdentifier)} .address=${delta.attributes!.link!} .selected=${!!selected}></note-link-chip>`,
   embed: true,
 }))
 
@@ -89,7 +103,7 @@ const linksWithWords: ExtensionType = {
       name: 'link',
       schema: z.string().optional().nullable().catch(undefined),
       match: (delta: { insert: string; attributes?: { link?: string | null } }) => !!delta.attributes?.link && !isBare(delta),
-      renderer: ({ delta }: { delta: { insert: string } }) => html`<affine-link .std=${provider.get(StdIdentifier)} .delta=${delta}></affine-link>`,
+      renderer: ({ delta }: { delta: { insert: string } }) => wordsLink(provider.get(StdIdentifier), delta),
     })),
 }
 
@@ -111,10 +125,24 @@ function offered(std: BlockStdScope): NoteChoice[] {
 const GROUP = 'Link to note'
 const SHOWN_AT_FIRST = 8
 
+type Picker = HTMLElement & { context: { inlineEditor: InlineEditor; close(): void } }
+
+/** Closes what `[[` opened where no note matches, and leaves what was typed. */
+function closePicker(editor: InlineEditor): void {
+  queueMicrotask(() => {
+    for (const picker of document.querySelectorAll<Picker>('affine-linked-doc-popover')) {
+      if (picker.context.inlineEditor === editor) picker.context.close()
+    }
+  })
+}
+
 /** What `[[` offers, narrowed by what is typed after it. */
 export function notesToLink(query: string, abort: () => void, std: BlockStdScope, editor: InlineEditor): LinkedMenuGroup[] {
   const notes = offered(std).filter(({ title }) => isFuzzyMatch(title, query))
-  if (!notes.length) return []
+  if (!notes.length) {
+    closePicker(editor)
+    return []
+  }
   return [{
     name: GROUP,
     maxDisplay: SHOWN_AT_FIRST,
@@ -144,10 +172,13 @@ const inlineEditorOf = (std: BlockStdScope, block: string): InlineEditor | undef
 /** The menu finds an entry on the screen by a selector with its name in double quotes. */
 const plain = (name: string) => name.replace(/"/g, "'").replace(/\\/g, '/')
 
-/** The same notes in the `/` menu, after everything else there. Two with one title are told apart by their number. */
+/**
+ * The newest of the same notes in the `/` menu, after everything else there; `[[` finds any of them. Two with one title
+ * are told apart by their number.
+ */
 function slashItems(std: BlockStdScope): SlashMenuActionItem[] {
   const seen = new Map<string, number>()
-  return offered(std).map(({ id, title, icon }, at) => {
+  return offered(std).slice(0, SHOWN_AT_FIRST).map(({ id, title, icon }, at) => {
     const times = (seen.get(title) ?? 0) + 1
     seen.set(title, times)
     return {
@@ -193,6 +224,20 @@ export function addressesForWords<Value>(value: Value): Value {
   const { insert, attributes } = value as { insert?: unknown; attributes?: { link?: string } }
   if (typeof insert === 'string' && isBare({ insert, attributes })) return { insert: wholeAddress(attributes!.link!) } as Value
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, addressesForWords(inner)])) as Value
+}
+
+/** Joins the spaces among a link's words to them, in a snapshot and everything under it. */
+function joinRuns(value: unknown): void {
+  if (!value || typeof value !== 'object') return
+  const text = value as { delta?: Run[] }
+  if (Array.isArray(text.delta)) text.delta = joinedSpaces(text.delta)
+  else Object.values(value).forEach(joinRuns)
+}
+
+/** What a copy is made from, before anything reads it: there a space among a link's words is not taken for a link. */
+export const wholeLinkWords: TransformerMiddleware = ({ slots }) => {
+  const exported = slots.afterExport.subscribe(({ snapshot }) => joinRuns(snapshot))
+  return () => exported.unsubscribe()
 }
 
 export class NoteLinkStoreExtension extends StoreExtensionProvider {
@@ -257,20 +302,13 @@ function endsOf(editor: InlineEditor, selection: Selection): readonly [number, n
   return backwards(selection) ? [end, range.index] : [range.index, end]
 }
 
-/** The address of the link drawn as a single thing at this place in a line of text. */
-function linkAt(editor: InlineEditor, index: number): string | undefined {
-  const found = editor.getDeltasByInlineRange({ index, length: 1 })
-    .find(([, at]) => at.index <= index && index < at.index + at.length)?.[0]
-  return found && isBare(found as Parameters<typeof isBare>[0]) ? (found.attributes as { link: string }).link : undefined
-}
-
 /** The address of the link the selection is on, where it is on one and nothing else. */
 function chosenLink(std: BlockStdScope): string | undefined {
   const editor = textAtSelection(std)
   const selection = document.getSelection()
   const ends = editor && selection ? endsOf(editor, selection) : undefined
   if (!editor || !ends || Math.abs(ends[1] - ends[0]) !== 1) return
-  return linkAt(editor, Math.min(...ends))
+  return chipAt(editor, Math.min(...ends))
 }
 
 /** Cmd or Ctrl and Enter opens the link the selection is on. */
@@ -300,6 +338,13 @@ function oneStep(event: KeyboardEvent): number {
   return event.key === 'ArrowRight' ? 1 : 0
 }
 
+/** Where one step from a place lands: past the whole character there, as a reader counts characters. */
+function stepped(text: string, from: number, step: number): number {
+  const character = new Intl.Segmenter().segment(text).containing(step > 0 ? from : from - 1)
+  if (!character) return from + step
+  return step > 0 ? character.index + character.segment.length : character.index
+}
+
 /**
  * Shift with Left or Right beside a link takes the link in, or lets it out, as one character: the selection is moved by
  * its place in the text.
@@ -311,8 +356,8 @@ function extendsByOne(std: BlockStdScope, event: KeyboardEvent): boolean {
   const ends = editor && selection ? endsOf(editor, selection) : undefined
   if (!editor || !selection || !ends) return false
   const [staying, moving] = ends
-  const next = moving + step
-  if (next < 0 || next > editor.yTextLength || ![moving - 1, moving].some((index) => linkAt(editor, index))) return false
+  const next = stepped(editor.yTextString, moving, step)
+  if (next < 0 || next > editor.yTextLength || ![moving - 1, moving].some((index) => chipAt(editor, index))) return false
   return selectText(editor, selection, staying, next)
 }
 

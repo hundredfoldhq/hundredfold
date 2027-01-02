@@ -20,6 +20,7 @@ import { NoteLinksIdentifier } from './note-links'
 import type { NoteLinks } from '@/lib/note-link'
 import { appDropOnPage, watchDrops, type NoteAppDrop } from './app-block/drop'
 import { plainAppsOnly } from './app-block/text'
+import { wholeLinkWords } from './note-links'
 import { keepCaret } from './caret'
 import { storeExtensions, viewsFor } from './extensions'
 import { themeStyleSheet } from './theme'
@@ -166,6 +167,7 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
 function watchPaste(std: BlockStdScope, mode: 'page' | 'edgeless'): void {
   keepPastedAddresses(std, mode === 'edgeless')
   std.clipboard.use(plainAppsOnly)
+  std.clipboard.use(wholeLinkWords)
 }
 
 /** A word still being composed is written now, while there is still a note to write it to. */

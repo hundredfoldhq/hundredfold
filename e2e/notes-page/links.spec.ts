@@ -293,6 +293,78 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser, b
   expect(problems(errors)).toEqual([])
 })
 
+test('a link beside formatted words and other characters, and a search that finds no note', async ({ browser }) => {
+  test.skip(process.env.HUNDREDFOLD_VERIFY_AUTH !== 'on', 'runs with the journey below, which needs sign-in')
+  test.setTimeout(240_000)
+  const errors: string[] = []
+  const writer = await device(browser, errors)
+  await intoApp(writer)
+  const target = await newNote(writer, 'Shed rota', 'Mondays.')
+  await newNote(writer, 'Sunday', 'see [[zzz')
+  const lines = words(writer).locator('affine-paragraph')
+
+  // Nothing matches: the list is gone, and the keys are the note's again.
+  await expect(writer.locator('affine-linked-doc-popover')).toHaveCount(0)
+  await writer.keyboard.press('ArrowLeft')
+  await writer.keyboard.press('ArrowLeft')
+  await writer.keyboard.press('ArrowLeft')
+  await writer.keyboard.type('!')
+  await expect(lines.first()).toContainText('see [[!zzz')
+  await writer.keyboard.press('End')
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.type('the list')
+  await expect(lines).toHaveCount(2)
+
+  // A link with words stays one link of words when each word is made bold by itself.
+  await copied(writer, new URL(`/notes/people/${target}`, writer.url()).href)
+  await endOf(writer, 'the list')
+  await writer.keyboard.press('Shift+Home')
+  await writer.keyboard.press('ControlOrMeta+v')
+  await expect(words(writer).locator('affine-link')).toHaveText(['the list'])
+  const select = async (from: number, count: number) => {
+    await writer.keyboard.press('Home')
+    for (let i = 0; i < from; i++) await writer.keyboard.press('ArrowRight')
+    for (let i = 0; i < count; i++) await writer.keyboard.press('Shift+ArrowRight')
+    await writer.keyboard.press('ControlOrMeta+b')
+  }
+  await endOf(writer, 'the list')
+  await select(0, 3)
+  await select(4, 4)
+  await expect(words(writer).locator('affine-link')).toHaveText(['the', ' ', 'list'])
+  await expect(links(writer)).toHaveCount(0)
+  await saved(writer)
+
+  // Shift and an arrow take the link in, and then the whole of an emoji beside it.
+  await endOf(writer, 'the list')
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.type('a [[shed')
+  await expect(writer.getByText('Link to note', { exact: true })).toBeVisible()
+  await writer.keyboard.press('Enter')
+  await linkWords(writer).toEqual(['Shed rota'])
+  await writer.keyboard.insertText('😀b')
+  await writer.keyboard.press('Home')
+  await writer.keyboard.press('ArrowRight')
+  await writer.keyboard.press('ArrowRight')
+  await writer.keyboard.press('Shift+ArrowRight')
+  await writer.keyboard.press('Shift+ArrowRight')
+  await expect.poll(() => writer.evaluate(() => {
+    const host = document.querySelector('editor-host') as unknown as { std: { selection: { value: { from?: { index: number; length: number } }[] } } }
+    const { index, length } = host.std.selection.value[0].from!
+    return [index, length]
+  })).toEqual([2, 3])
+
+  // A pasted agents' note whose name has a dot leads to it, and to no website.
+  await copied(writer, new URL('/notes/all/n/release-1.2', writer.url()).href)
+  await endOf(writer, '😀b')
+  await writer.keyboard.press('Enter')
+  await writer.keyboard.press('ControlOrMeta+v')
+  await expect(words(writer).locator('affine-link a').last()).toHaveAttribute('href', '/notes/all/n/release-1%2E2')
+  await expect(words(writer).locator('affine-link').last()).toHaveText('release-1.2')
+  await saved(writer)
+
+  expect(problems(errors)).toEqual([])
+})
+
 test('a link shows the note’s title as it is now, to those who may open it', async ({ browser }) => {
   test.skip(process.env.HUNDREDFOLD_VERIFY_AUTH !== 'on', 'a second account needs sign-in: HUNDREDFOLD_VERIFY_AUTH=on')
   test.setTimeout(240_000)
