@@ -216,6 +216,7 @@ const idle = (session: Session) => vi.waitFor(() => {
 });
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   configFile("{}");
   db.initDb().exec("DELETE FROM queue_items; DELETE FROM messages; DELETE FROM sessions; DELETE FROM meta; DELETE FROM callback_deliveries;");
   __resetCallbackRetrySweepForTest();
@@ -481,6 +482,21 @@ describe("what a restart does not post to the job's channel", () => {
     await deliver(session, "heartbeat");
     await ran(2);
     await idle(session);
+    expect(sent).toEqual([]);
+  });
+
+  it("the wake of a later restart that cut off such a notice", async () => {
+    configFile("{ resumeInterruptedSessions: false }");
+    next = ["hang", "hang"];
+    const { session } = await fire();
+    await restartGateway();
+    await deliver(session, "heartbeat");
+    await ran(2);
+    configFile("{}");
+    await restartGateway();
+    await ran(3);
+    await idle(session);
+    expect(prompts[2]).toContain("[Gateway] Restart complete");
     expect(sent).toEqual([]);
   });
 
