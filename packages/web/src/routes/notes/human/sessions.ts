@@ -49,11 +49,17 @@ export function onceNoWordsHeld(noteId: string, then: () => void): () => void {
     then()
     return () => {}
   }
-  const stop = session.subscribe(() => {
-    if (session.wordsHeld) return
+  let waiting = true
+  const unsubscribe = session.subscribe(() => queueMicrotask(() => {
+    // Looked at a turn later: a connection that ends says so before it hands back the words it still had.
+    if (!waiting || session.wordsHeld) return
     stop()
     then()
-  })
+  }))
+  const stop = () => {
+    waiting = false
+    unsubscribe()
+  }
   return stop
 }
 

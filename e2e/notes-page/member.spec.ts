@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs'
 // Notes in an invited person's app (specs/025-notes-canvas, User Story 7), on a real gateway that asks who is there: the
 // operator, whose account is confirmed, one board member, and a second member who is given nothing. Every word is made up.
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
@@ -144,6 +143,19 @@ const given = async (page: Page, query?: string): Promise<string[]> => {
 
 const LOST = 'This note is no longer shared with you.'
 
+// Firefox's words for a part of the app still downloading as its page is left, which is not an error on the page.
+const CUT_OFF = /^error loading dynamically imported module: \S+\/assets\/\S+\.js$/
+
+/** The members' own list: all that a member's app may ask, send or answer for itself with Notes open. */
+const THEIRS = [
+  /^(GET|POST|PUT|PATCH|DELETE) \/api\/human-notes(\/|$)/,
+  /^GET \/api\/(auth\/state|features|member\/(boards|people|time-zone))$/,
+  // Answered in the browser from the member's own boards, people and agents: nothing of the operator's comes with them.
+  /^IN-BROWSER GET \/api\/(departments|onboarding|org)$/,
+  /^SOCKET \/ws(\/human-notes\/:id)?$/,
+  /^SENT \/ws \{"event":"ping"\}$/,
+]
+
 /** Everything a page asks, sends and is told to have answered itself while Notes is open on it. */
 function record(page: Page, into: Set<string>): void {
   const open = () => new URL(page.url()).pathname.startsWith('/notes')
@@ -189,7 +201,8 @@ test('a member has their own notes and those shared with them, and nothing else'
   const asked = new Set<string>()
   record(member, asked)
   record(other, asked)
-  for (const page of [operator, member, other]) page.on('pageerror', (error) => errors.push(error.message))
+  const failed = (error: Error) => { if (!CUT_OFF.test(error.message)) errors.push(error.message) }
+  for (const page of [operator, member, other]) page.on('pageerror', failed)
   const connection = await lineTo(member)
 
   await operator.goto('/', { waitUntil: 'networkidle' })
@@ -398,7 +411,7 @@ test('a member has their own notes and those shared with them, and nothing else'
   // On a phone: the list, a note with its way back, and the row of tabs.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: browser.browserType().name() === 'chromium', serviceWorkers: 'block', storageState: await member.context().storageState() })
   const small = await phone.newPage()
-  small.on('pageerror', (error) => errors.push(error.message))
+  small.on('pageerror', failed)
   refused.push(refusals(small))
   record(small, asked)
   await small.addInitScript((theme) => localStorage.setItem('hundredfold-theme', theme), THEME)
@@ -412,7 +425,10 @@ test('a member has their own notes and those shared with them, and nothing else'
   await shot(small, 'phone-note')
   await phone.close()
 
-  appendFileSync('/tmp/claude-1000/member-asked.txt', [...asked].sort().join('\n'))
+  // No sessions, roster, agents' notes or apps: a part of the shared screens left on for a member would show here.
+  expect([...asked].filter((one) => !THEIRS.some((allowed) => allowed.test(one))), 'asked with Notes open and not on the members’ list').toEqual([])
+  // And it was listening: the notes, their sockets and what is answered in the browser are all among what it heard.
+  expect([...asked]).toEqual(expect.arrayContaining(['GET /api/human-notes', 'SOCKET /ws/human-notes/:id', 'IN-BROWSER GET /api/org']))
   expect(refused.flat(), 'asked for what is not a member’s').toEqual([])
   expect(errors).toEqual([])
 })
