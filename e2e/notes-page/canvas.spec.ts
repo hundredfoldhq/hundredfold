@@ -386,6 +386,21 @@ test('each action on the canvas goes as one marked update, and undo of it on the
       const box = (await frameTitle.boundingBox())!
       await drag(page, [box.x + box.width / 2, box.y + box.height / 2], [box.x + box.width / 2 + 60, box.y + box.height / 2 + 40])
     }],
+    ['a card nudged with a key', async () => {
+      await tool('Select')
+      const box = (await tabOf(page).locator('affine-edgeless-note').first().boundingBox())!
+      await page.mouse.click(box.x + 8, box.y + box.height / 2)
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await page.keyboard.press('ArrowRight')
+    }],
+    ['a frame nudged with a key', async () => {
+      await tool('Select')
+      await frameTitle.click()
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await page.keyboard.press('Shift+ArrowDown')
+    }],
     ['a frame removed with what is in it', async () => {
       await tool('Select')
       await frameTitle.click()

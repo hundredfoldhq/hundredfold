@@ -197,6 +197,51 @@ export function arrowsGoWithTheirEnds(std: BlockStdScope): () => void {
   }
 }
 
+const NUDGES: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+
+type Moved = { xywh: string; isLocked(): boolean; descendantElements?: Moved[]; moveTo?(bound: Bound): void }
+
+/** Whether a key pressed there is the canvas's to act on: not with a modifier, nor while something is typed in. */
+function forTheCanvas(std: BlockStdScope, event: KeyboardEvent): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey || !std.event.active || std.store.readonly) return false
+  const at = event.target as Element
+  return !std.get(GfxControllerIdentifier).selection.editing && (at === document.body || std.host.contains(at))
+}
+
+/** Moves them, and what is in the frames among them, as one change. */
+function nudge(std: BlockStdScope, chosen: Moved[], [x, y]: readonly [number, number]): void {
+  std.store.transact(() => {
+    for (const thing of new Set(chosen.flatMap((one) => [one, ...(one.descendantElements ?? [])]))) {
+      const bound = Bound.deserialize(thing.xywh)
+      bound.x += x
+      bound.y += y
+      // An arrow's ends go with it.
+      thing.moveTo?.(bound)
+      thing.xywh = bound.serialize()
+    }
+  })
+}
+
+/**
+ * The arrow keys move what is chosen, by ten with Shift. The editor moves a card or a frame outside any step of the
+ * history, so that neither could be undone: the move is made here instead.
+ */
+export function arrowKeysMove(std: BlockStdScope): () => void {
+  const gfx = std.get(GfxControllerIdentifier)
+  const heard = (event: KeyboardEvent) => {
+    const by = NUDGES[event.key]
+    if (!by || !forTheCanvas(std, event)) return
+    const chosen = gfx.selection.selectedElements as unknown as Moved[]
+    if (!chosen.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    const step = event.shiftKey ? 10 : 1
+    if (!chosen.some((thing) => thing.isLocked())) nudge(std, chosen, [by[0] * step, by[1] * step])
+  }
+  document.addEventListener('keydown', heard, { capture: true })
+  return () => document.removeEventListener('keydown', heard, { capture: true })
+}
+
 /** What is chosen, with everything in the frames that are, and in the frames in those. */
 function chosenAndWithin(std: BlockStdScope): Set<string> {
   const chosen = std.get(GfxControllerIdentifier).selection.selectedElements as Array<{ id: string; descendantElements?: { id: string }[] }>
