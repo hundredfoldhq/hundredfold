@@ -64,8 +64,9 @@ const SHAPES: ShapeKind[] = ['rect', 'ellipse', 'diamond']
 function record(std: BlockStdScope, colour: CanvasColour, penWidth: number): void {
   const props = std.get(EditPropsStore)
   const value = CANVAS_INKS[colour]
-  // No fill, so that what is shown under the pointer is the outline that will be drawn.
-  for (const shape of SHAPES) props.recordLastProps(`shape:${shape}`, { fillColor: 'transparent', strokeColor: value, filled: false, shapeStyle: ShapeStyle.General })
+  // No fill, so that what is shown under the pointer is the outline that will be drawn. Words typed in it take the
+  // same pair: the editor's own is one dark ink for both grounds.
+  for (const shape of SHAPES) props.recordLastProps(`shape:${shape}`, { fillColor: 'transparent', strokeColor: value, color: value, filled: false, shapeStyle: ShapeStyle.General })
   props.recordLastProps('connector', { stroke: value, mode: ConnectorMode.Curve })
   props.recordLastProps('brush', { color: value, lineWidth: penWidth as LineWidth })
 }
