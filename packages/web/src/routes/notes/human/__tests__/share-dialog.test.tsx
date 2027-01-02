@@ -15,6 +15,7 @@ vi.mock("@/lib/notices", async (importOriginal) => ({ ...await importOriginal<ty
 
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { ApiError } from "@/lib/api"
+import type { Sharing } from "../api"
 import { ShareDialog } from "../share-dialog"
 
 const ANA = { id: "ana", name: "Ana" }
@@ -22,7 +23,7 @@ const BEN = { id: "ben", name: "Ben" }
 const CAL = { id: "cal", name: "Cal" }
 
 /** What the gateway holds, which each change made alters. */
-let held: { people: Array<{ id: string; name: string; role: "read" | "edit" }>; others: Array<{ id: string; name: string }> }
+let held: Sharing
 
 /** A share that is not answered until the test says. */
 function heldShare() {
@@ -131,5 +132,35 @@ describe("a choice half made", () => {
     await waitFor(() => expect(combobox("Person").textContent).toContain("Choose a person"))
     expect(combobox("What they may do").textContent).toContain("Can edit")
     await waitFor(() => expect(document.activeElement).toBe(combobox("Person")))
+  })
+})
+
+describe("two of one name", () => {
+  it("shows the gateway's line under each, in the picker and on the row", async () => {
+    held = { people: [{ ...BEN, role: "read", hint: "on ops" }], others: [{ id: "ben2", name: "Ben", hint: "on design" }, CAL] }
+    draw()
+    await screen.findByRole("button", { name: "Ben, on ops: Can read" })
+    expect(screen.getByRole("list", { name: "Shared with" }).textContent).toContain("on ops")
+    await userEvent.click(combobox("Person"))
+    expect((await screen.findByRole("option", { name: /^Ben/ })).textContent).toBe("Benon design")
+    expect(screen.getByRole("option", { name: "Cal" }).textContent).toBe("Cal")
+    await userEvent.click(screen.getByRole("option", { name: /^Ben/ }))
+    expect(combobox("Person").textContent).toContain("on design")
+  })
+
+  it("shows and does not let be picked two that nothing tells apart, and says why", async () => {
+    const alike = { hint: "on ops", alike: true as const }
+    held = { people: [], others: [{ id: "a1", name: "Ana", ...alike }, { id: "a2", name: "Ana", ...alike }, CAL] }
+    draw()
+    await screen.findByRole("combobox", { name: "Person" })
+    await userEvent.click(combobox("Person"))
+    const both = await screen.findAllByRole("option", { name: /^Ana/ })
+    expect(both.map((one) => one.getAttribute("aria-disabled"))).toEqual(["true", "true"])
+    expect(both[0]!.textContent).toContain("Someone else has the same name and boards. Ask an owner to change one of the names.")
+    await userEvent.click(both[0]!)
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
+    expect(combobox("Person").textContent).toContain("Choose a person")
+    expect(add()).toHaveProperty("disabled", true)
   })
 })

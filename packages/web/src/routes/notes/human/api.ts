@@ -49,7 +49,8 @@ export const moveNote = (id: string, folder: string) => patch<unknown>(route(id)
 export const deleteNote = (id: string) => del<unknown>(route(id))
 export const keepAppStart = (id: string, { app, path }: AppStart) => put<unknown>(`${route(id)}/app-starts`, { app, path })
 export type ShareRole = "read" | "edit"
-export interface Sharee { id: string; name: string }
+/** `hint` is sent where somebody else has the same name, and `alike` where the hint is the same too. */
+export interface Sharee { id: string; name: string; hint?: string; alike?: true }
 /** Who the note is shared with, and who else has an account. Told to its owner alone. */
 export interface Sharing { people: Array<Sharee & { role: ShareRole }>; others: Sharee[] }
 

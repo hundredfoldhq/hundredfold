@@ -13,7 +13,7 @@ import { addPerson, isDeleted, peopleOf, removePerson, setRole, type ShareRole }
 import {
   access, fields, holding, listed, refused, refusedAction, whileDeleted, writer, type NoteAsk,
 } from "./route-ask.js"
-import { mayBeGivenBy } from "./share-who.js"
+import { mayBeGivenBy, toldApart } from "./share-who.js"
 
 /**
  * The shares asked for and not yet made. Whatever is asked of the same person afterwards takes this away, so that access
@@ -37,12 +37,30 @@ function pickable(ask: NoteAsk): ReturnType<typeof mayBeGivenBy> {
   return owner === null ? [] : mayBeGivenBy(ask.gateway.db, owner)
 }
 
-const mayPick = (ask: NoteAsk, userId: string): boolean => pickable(ask).some((user) => user.id === userId)
+/** Who has the note and who else could, as its owner is shown them. */
+function shownTo(ask: NoteAsk) {
+  const { db, operatorName } = ask.gateway
+  const people = peopleOf(db, ask.noteId, operatorName)
+  const have = new Set(people.map((one) => one.id))
+  const others = pickable(ask).filter((user) => !have.has(user.id)).map((user) => ({ id: user.id, name: user.displayName }))
+  const owner = ownerOf(ask)
+  const apart = owner === null ? undefined : toldApart(db, owner, [...people, ...others])
+  const told = <T extends { id: string }>(one: T) => ({ ...one, ...apart?.get(one.id) })
+  return { people: people.map(told), others: others.map(told) }
+}
+
+/** Whether the owner may pick them: "alike" where they cannot be told from somebody else of their name. */
+function mayPick(ask: NoteAsk, userId: string): "yes" | "no" | "alike" {
+  if (!pickable(ask).some((user) => user.id === userId)) return "no"
+  return shownTo(ask).others.find((one) => one.id === userId)?.alike ? "alike" : "yes"
+}
+
+const ALIKE = "Someone else has the same name and boards. Ask an owner to change one of the names."
 
 /** What was true when it was asked for, asked again as the access is given. */
 const stillToGive = (ask: NoteAsk, userId: string): boolean => {
   const { gateway, req, noteId } = ask
-  return mayActOnNote(gateway.db, { ...gateway, req }, noteId, "share") && !isDeleted(gateway.db, noteId) && mayPick(ask, userId)
+  return mayActOnNote(gateway.db, { ...gateway, req }, noteId, "share") && !isDeleted(gateway.db, noteId) && mayPick(ask, userId) === "yes"
 }
 
 const hasIt = ({ gateway: { db }, noteId }: NoteAsk, person: string): boolean =>
@@ -97,11 +115,7 @@ function answerShared(ask: NoteAsk): void {
  */
 export function sharing(ask: NoteAsk): void {
   if (refusedAction(ask, "share")) return
-  const { db, operatorName } = ask.gateway
-  const people = peopleOf(db, ask.noteId, operatorName)
-  const have = new Set(people.map((one) => one.id))
-  const others = pickable(ask).filter((user) => !have.has(user.id)).map((user) => ({ id: user.id, name: user.displayName }))
-  json(ask.res, { people, others })
+  json(ask.res, shownTo(ask))
 }
 
 const roleFrom = (value: unknown): ShareRole | null => (value === "read" || value === "edit" ? value : null)
@@ -114,10 +128,16 @@ function mayNotShare(ask: NoteAsk, userId: string): boolean {
   // What somebody who has it already may do with it can always be changed.
   else if (hasIt(ask, memberIdentity(userId))) return false
   else if (ownsIt(ask, userId)) json(ask.res, { error: "This is the note's owner, who has it already" }, 409)
-  // An account the owner is not offered is answered exactly as one that is not there.
-  else if (!mayPick(ask, userId)) json(ask.res, { error: "There is no such person" }, 404)
-  else return false
+  else return mayNotPick(ask, userId)
   return true
+}
+
+function mayNotPick(ask: NoteAsk, userId: string): boolean {
+  const may = mayPick(ask, userId)
+  // An account the owner is not offered is answered exactly as one that is not there.
+  if (may === "no") json(ask.res, { error: "There is no such person" }, 404)
+  else if (may === "alike") json(ask.res, { error: ALIKE }, 409)
+  return may !== "yes"
 }
 
 export async function share(ask: NoteAsk, userId: string): Promise<void> {

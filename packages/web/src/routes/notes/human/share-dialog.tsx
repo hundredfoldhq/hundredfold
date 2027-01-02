@@ -13,10 +13,22 @@ import type * as Y from "yjs"
 import { ApiError } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
 import { HUMAN_NOTES_KEY } from "../people"
-import { noteSharing, shareNote, unshareNote, type Sharing, type ShareRole } from "./api"
+import { noteSharing, shareNote, unshareNote, type Sharee, type Sharing, type ShareRole } from "./api"
 
 const MAY: Record<ShareRole, string> = { edit: "Can edit", read: "Can read" }
 const FAILED = "That did not work. Try again."
+const ALIKE = "Someone else has the same name and boards. Ask an owner to change one of the names."
+
+/** A name, with what tells it from another of the same where there is one. */
+function Named({ one }: { one: Sharee }) {
+  return (
+    <span className="flex min-w-0 flex-col text-left">
+      <span className="truncate">{one.name}</span>
+      {one.hint && <span className="truncate text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{one.hint}</span>}
+      {one.alike && <span className="whitespace-normal text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{ALIKE}</span>}
+    </span>
+  )
+}
 
 /** What to ask of one person: a right to give them, or null to take the note back. */
 interface Change { person: string; name: string; role: ShareRole | null; added?: true }
@@ -91,7 +103,7 @@ function Right({ one, ask }: { one: Sharing["people"][number]; ask: Ask }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="min-h-11 shrink-0 gap-1 text-[var(--text-secondary)]" aria-label={`${one.name}: ${MAY[one.role]}`}>
+        <Button variant="ghost" size="sm" className="min-h-11 shrink-0 gap-1 text-[var(--text-secondary)]" aria-label={`${[one.name, one.hint].filter(Boolean).join(", ")}: ${MAY[one.role]}`}>
           {MAY[one.role]}<ChevronDown size={14} aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -128,7 +140,8 @@ function Add({ others, ask, adding, waiting }: { others: Sharing["others"]; ask:
           {/* The focus starts here and not on the button that closes: focusing it opens nothing. */}
           <SelectTrigger ref={picker} autoFocus aria-label="Person" className="min-h-11"><SelectValue placeholder="Choose a person" /></SelectTrigger>
           <SelectContent>
-            {others.map((one) => <SelectItem key={one.id} value={one.id}>{one.name}</SelectItem>)}
+            {/* Two of one name that nothing tells apart are shown, and neither can be picked. */}
+            {others.map((one) => <SelectItem key={one.id} value={one.id} textValue={one.name} disabled={one.alike}><Named one={one} /></SelectItem>)}
           </SelectContent>
         </Select>
       </div>
@@ -168,7 +181,7 @@ function Who({ sharing: { people, others }, changes: { ask, failures, adding }, 
           {people.map((one) => (
             <li key={one.id}>
               <div className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate text-[length:var(--text-body)] text-[var(--text-primary)]">{one.name}</span>
+                <span className="min-w-0 text-[length:var(--text-body)] text-[var(--text-primary)]"><Named one={one} /></span>
                 <Right one={one} ask={ask} />
               </div>
               {failures.has(one.id) && <Failure said={failures.get(one.id)!} />}

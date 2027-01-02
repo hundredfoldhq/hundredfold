@@ -140,6 +140,21 @@ test('the owner shares a note, changes what somebody may do and takes it back', 
   await first.getByRole('menuitem', { name: 'Remove' }).click()
   await expect(dialog(first).getByRole('combobox', { name: 'Person' })).toBeVisible()
 
+  // Two of one name: the gateway sends what tells them apart, which for an owner is the email.
+  await first.keyboard.press('Escape')
+  await expect(dialog(first)).toHaveCount(0)
+  await invited(browser, paired, 'Sam Reed', 'member', 'sam.reed')
+  await invited(browser, paired, 'Sam Reed', 'member', 's.reed')
+  await tabOf(first).getByRole('button', { name: 'Share', exact: true }).click()
+  await dialog(first).getByRole('combobox', { name: 'Person' }).click()
+  await expect(first.getByRole('option', { name: /sam\.reed@example\.test/ })).toBeVisible()
+  await expect(first.getByRole('option', { name: /s\.reed@example\.test/ })).toBeVisible()
+  await shot(first, 'same-names')
+  await first.getByRole('option', { name: /sam\.reed@example\.test/ }).click()
+  await dialog(first).getByRole('button', { name: 'Share' }).click()
+  await expect(dialog(first).getByRole('button', { name: 'Sam Reed, sam.reed@example.test: Can edit' })).toBeVisible()
+  await shot(first, 'same-names-rows')
+
   // On a phone it is in the note's one menu.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: browser.browserType().name() === 'chromium', serviceWorkers: 'block', storageState: await first.context().storageState() })
   const small = await phone.newPage()

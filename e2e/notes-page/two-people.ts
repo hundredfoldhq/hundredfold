@@ -54,9 +54,9 @@ export async function owner(browser: Browser): Promise<Page> {
  * Somebody with an account of their own who came by an invitation, an instance owner unless said otherwise. Made once in a run and signed in
  * after that: no second owner can be invited while the operator's account is not confirmed.
  */
-export async function invited(browser: Browser, asOwner: Page, displayName: string, instanceRole: 'owner' | 'member' = 'owner'): Promise<Page> {
+export async function invited(browser: Browser, asOwner: Page, displayName: string, instanceRole: 'owner' | 'member' = 'owner', mailbox = displayName.split(' ')[0]!.toLowerCase()): Promise<Page> {
   const page = await browserFor(browser)
-  const email = `${displayName.split(' ')[0]!.toLowerCase()}@example.test`
+  const email = `${mailbox}@example.test`
   const password = 'a long made up passphrase'
   if ((await page.request.post('/api/auth/login', { data: { email, password } })).ok()) return page
   const sent = await asOwner.request.post('/api/people/invites', { data: { email, instanceRole }, headers: { authorization: `Bearer ${gatewayToken()}` } })
