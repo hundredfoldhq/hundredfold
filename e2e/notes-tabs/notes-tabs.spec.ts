@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { NOTES, PHONE, alpha, beta, gamma, cell, drag, groups, open, pane, row, seedNotes, shown, strip, tab, tabsOf } from './notes-app'
+import { NOTES, PHONE, alpha, beta, gamma, cell, drag, groups, open, pane, row, seedNotes, seedPeople, shown, strip, tab, tabsOf } from './notes-app'
 
 test.beforeEach(seedNotes)
 
@@ -252,6 +252,33 @@ test.describe('what a tab is called and what is kept', () => {
     await expect(strip.getByRole('tab', { name: /Harvest calendar/ })).toHaveCount(0)
     await page.locator(`[data-mobile-session-tab-close="${beta}"]`).click()
     await expect(strip.getByRole('tab', { name: /Lantern workshop/ })).toHaveCount(0)
+    expect(errors).toEqual([])
+    await context.close()
+  })
+
+  test('on a phone a note has one menu, with Search and Open beside at its top, and a chat keeps the header’s', async ({ browser }) => {
+    await seedPeople(browser)
+    const { context, page, chat, errors } = await open(browser, { viewport: PHONE, person: true })
+    const headers = page.getByRole('button', { name: 'More options' }).filter({ visible: true })
+    const more = page.locator('[data-shell="sheet"]').getByRole('button', { name: 'More', exact: true })
+    const items = page.getByRole('menuitem')
+    // A person's note, and an agents' one.
+    for (const title of [/Garden plan/, /Harvest calendar/]) {
+      await page.goto('/notes', { waitUntil: 'networkidle' })
+      await page.getByRole('link', { name: title }).click()
+      await expect(more).toBeVisible()
+      await expect(headers).toHaveCount(0)
+      await more.click()
+      await expect(items.nth(0)).toHaveText('Search…')
+      await expect(items.nth(1)).toHaveText('Open beside')
+      await expect(page.getByRole('menu').getByRole('separator').first()).toBeVisible()
+      await items.nth(0).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+    await page.goto(`/?session=${chat}`, { waitUntil: 'networkidle' })
+    await expect(headers).toHaveCount(1)
     expect(errors).toEqual([])
     await context.close()
   })
