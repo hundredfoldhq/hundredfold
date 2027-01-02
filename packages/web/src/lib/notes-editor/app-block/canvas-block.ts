@@ -5,6 +5,7 @@ import { GfxViewInteractionExtension } from '@blocksuite/affine/std/gfx'
 import { APP_BLOCK } from '@hundredfold/gateway-events'
 import { html } from 'lit'
 import type { StyleInfo } from 'lit/directives/style-map.js'
+import type { NoteAppActions } from './apps'
 import { AppBlockComponent, onControl } from './block'
 import { LEAST, MOST } from './size'
 
@@ -42,12 +43,27 @@ export class CanvasAppBlockComponent extends toGfxBlockComponent(AppBlockCompone
     if (!inUse && this.alone && this.gfx.selection.editing) this.select()
   }
 
+  /** Its size is where the canvas keeps it, and the upper left corner stays where it is. */
+  protected override changed({ width, height, ...rest }: Parameters<NoteAppActions['change']>[0]): object {
+    if (!width || !height) return rest
+    const [x, y] = JSON.parse(this.model.props.xywh) as number[]
+    return { ...rest, xywh: `[${x},${y},${width},${height}]` }
+  }
+
   override connectedCallback(): void {
     super.connectedCallback()
     // Something else was selected, or nothing.
     this.disposables.add(this.gfx.selection.slots.updated.subscribe(() => {
       if (!this.alone || !this.gfx.selection.editing) this.stop()
     }))
+  }
+
+  /** Put back in a card, by an undo as well, it is no longer one of the things selected on the canvas. */
+  override disconnectedCallback(): void {
+    super.disconnectedCallback()
+    const { selection } = this.gfx
+    if (this.model.parent?.flavour === 'affine:surface' || !selection.has(this.blockId)) return
+    selection.set({ elements: selection.selectedIds.filter((id) => id !== this.blockId), editing: false })
   }
 
   /** The canvas's, but for its own buttons. In use, one on the bar is the way out, and may be the start of a drag. */
@@ -65,8 +81,8 @@ export class CanvasAppBlockComponent extends toGfxBlockComponent(AppBlockCompone
   }
 
   /** A press on the app that is selected already. */
-  pressedAgain(event: Event): boolean {
-    return this.alone && !this.gfx.selection.editing && !this.model.isLocked() && !onBar(event) && this.goIn()
+  pressedAgain(event: PointerEvent): boolean {
+    return event.button === 0 && this.alone && !this.gfx.selection.editing && !this.model.isLocked() && !onBar(event) && this.goIn()
   }
 
   override renderGfxBlock(): unknown {

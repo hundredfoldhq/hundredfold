@@ -5,7 +5,7 @@
 import type { BlockStdScope, GfxBlockComponent } from '@blocksuite/affine/std'
 import { GfxControllerIdentifier, type GfxModel } from '@blocksuite/affine/std/gfx'
 import type { BlockModel } from '@blocksuite/affine/store'
-import { effect } from '@preact/signals-core'
+import { effect, untracked } from '@preact/signals-core'
 import { AppKeys } from './keys'
 
 /** Above what the canvas stacks, and below the screen's own bars, which are not in it. */
@@ -31,10 +31,14 @@ export function appInUse(std: BlockStdScope): () => void {
 
   const stopFront = effect(() => {
     const app = used$.value
-    thing = app?.inUse$.value ? thingOf(std, app.blockId) : null
-    const view = thing && (std.view.getBlock(thing.id) as GfxBlockComponent | null)
-    if (!thing || !view) return
-    at = place(thing)
+    const inUse = app?.inUse$.value
+    // As it is when the use begins, and not again as it changes, which is what ends it.
+    const view = untracked(() => {
+      thing = app && inUse ? thingOf(std, app.blockId) : null
+      at = thing ? place(thing) : ''
+      return thing && (std.view.getBlock(thing.id) as GfxBlockComponent | null)
+    })
+    if (!view) return
     view.toZIndex = () => FRONT
     view.updateZIndex()
     return () => {

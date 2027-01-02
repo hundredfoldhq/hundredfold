@@ -195,7 +195,8 @@ An app can stand on the note's canvas as well. Press **Show as canvas** first, a
   in, and drag the app out by the handle at its left. Near the sides or the foot it opens beside the note, as on the page.
 - **Use it:** press it once to select it, and press it again to use it. It then stands in front of everything else. **Escape** brings you back to
   the canvas, with the app selected, and **Enter** takes you in again.
-- **Move and resize it:** select it, then drag it by its bar or its middle, or by a corner. It has no sizes in its menu here.
+- **Move and resize it:** select it, then drag it by its bar or its middle, or by a corner. The arrow keys move it too, and its menu has
+  **Small**, **Medium** and **Large**.
 
 If somebody else or an agent moves, resizes, changes or covers an app while you use it, you have to press it again. An app that is in the
 text of the note is in the note's card on the canvas, and works there once you have opened the card. On a phone, where a

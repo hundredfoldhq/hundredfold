@@ -8,7 +8,11 @@ import { ExternalLink, MoreHorizontal, Puzzle } from "@/components/ui/icon"
 import type { NoteAppActions } from "@/lib/notes-editor/app-block/apps"
 import type { AppPart } from "@hundredfold/gateway-events"
 
-const SIZES = [["Small", 320, 240], ["Medium", 480, 360], ["Large", 0, 560]] as const
+const SIZES = {
+  page: [["Small", 320, 240], ["Medium", 480, 360], ["Large", 0, 560]],
+  // There is no edge of the note to reach.
+  canvas: [["Small", 320, 240], ["Medium", 480, 360], ["Large", 960, 640]],
+} as const
 
 interface AppBarProps {
   row: AppRow | undefined
@@ -23,21 +27,22 @@ interface AppBarProps {
   actions: NoteAppActions | null
 }
 
-/** How large it is and where it stands, on the page, for somebody who cannot drag. */
-function OnPage({ actions, choose }: { actions: NoteAppActions; choose(act: () => void): () => void }) {
+/** How large it is, and on the page where it stands, for somebody who cannot drag. The arrow keys move what is selected on the canvas. */
+function SizeAndPlace({ actions, onCanvas, choose }: { actions: NoteAppActions; onCanvas?: boolean; choose(act: () => void): () => void }) {
   return (
     <>
-      {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
-      <DropdownMenuSeparator />
-      <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
-      <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
+      {SIZES[onCanvas ? "canvas" : "page"].map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
+      {!onCanvas && <>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
+        <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
+      </>}
     </>
   )
 }
 
 function More({ row, name, part, onKeep, onCanvas, actions }: AppBarProps & { actions: NoteAppActions }) {
   const other = part === "page" ? "panel" : "page"
-  const both = row?.hasPage && row.hasPanel
   const chose = useRef(false)
   const choose = (act: () => void) => () => {
     chose.current = true
@@ -55,10 +60,10 @@ function More({ row, name, part, onKeep, onCanvas, actions }: AppBarProps & { ac
         <Button variant="ghost" size="icon-xs" aria-label={`More for ${name}`}><MoreHorizontal size={16} className="size-4" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {both && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
+        {row?.hasPage && row.hasPanel && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
         {onKeep && <DropdownMenuItem onClick={choose(onKeep)}>Always open here</DropdownMenuItem>}
-        {!onCanvas && <OnPage actions={actions} choose={choose} />}
-        {(!onCanvas || both || onKeep) && <DropdownMenuSeparator />}
+        <SizeAndPlace actions={actions} onCanvas={onCanvas} choose={choose} />
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={choose(actions.remove)}>Remove from the note</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

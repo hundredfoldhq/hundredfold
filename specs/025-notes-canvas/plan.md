@@ -614,8 +614,8 @@ would open, and has Start. The gateway keeps the press for that person, note, ap
 edge of the note, the width is kept as 0, so it is as wide as the note on any screen. It is never drawn wider than the
 note, and a size outside these limits is brought within them as it is drawn, whatever the note says. A new one is as wide as
 the note and 360 high on the page, and 480 by 360 on the canvas. The menu, for somebody who cannot drag, has on the page
-Small (320 by 240), Medium (480 by 360) and Large (as wide as the note, by 560). On the canvas there is no such menu: a
-selected app is resized with the canvas's own keys and handles.
+Small (320 by 240), Medium (480 by 360) and Large (as wide as the note, by 560). On the canvas it has Small and Medium as
+well, and Large is 960 by 640, as there is no edge of the note to reach. Its handles resize it, and the arrow keys move it.
 
 **Where a drag goes.** Over an open note that the person can edit, an app lands in the note. Within 48 pixels of the left,
 right or lower edge of the note it opens beside it, and over the tabs it opens a tab, as today. On the canvas it stands where it is let go, over a card as well,

@@ -99,6 +99,11 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
     event.active = active
   }
 
+  /** What is written for a change that is asked for. */
+  protected changed(props: Parameters<NoteAppActions['change']>[0]): object {
+    return props
+  }
+
   /** A change to the note, as one step to undo. */
   private edit(change: () => void): void {
     if (this.store.readonly) return
@@ -110,7 +115,7 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
     return {
       using: (inUse) => this.using(inUse),
       leave: () => this.leave(),
-      change: (props) => this.edit(() => this.store.updateBlock(this.model, props)),
+      change: (props) => this.edit(() => this.store.updateBlock(this.model, this.changed(props))),
       canMove: (by) => step(this.store, this.model, by) !== null,
       move: (by) => void this.move(by),
       remove: () => {

@@ -284,14 +284,26 @@ test('it is moved by its bar or its middle and resized by its corners, never too
   await context.close()
 })
 
-test('its menu has no sizes and no way up or down, and takes it away in one step', async ({ browser }) => {
+test('its menu gives it a size and takes it away, and the arrow keys move it, each one step to undo', async ({ browser }) => {
   const { context, page, gateway, ids, block, field } = await canvas(browser, { apps: [{ id: 'seed-box', hasPanel: true }], source: BOTH })
   const more = block.getByRole('button', { name: 'More for Seed box' })
   await more.click()
-  await expect(page.getByRole('menuitem')).toHaveText(['Show its panel', 'Remove from the note'])
+  await expect(page.getByRole('menuitem')).toHaveText(['Show its panel', 'Small', 'Medium', 'Large', 'Remove from the note'])
   await page.getByRole('menuitem', { name: 'Show its panel' }).click()
   await expect.poll(() => kept(gateway, ids[0]!)!['prop:part']).toBe('panel')
   await expect(field).toBeVisible()
+  const [x, y, ...size] = xywh(gateway, ids[0]!) as [number, number, number, number]
+  for (const [name, ...chosen] of [['Small', 320, 240], ['Large', 960, 640]] as const) {
+    await more.click()
+    await page.getByRole('menuitem', { name }).click()
+    await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x, y, ...chosen])
+    await page.keyboard.press('Control+z')
+    await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x, y, ...size])
+  }
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => xywh(gateway, ids[0]!)[0]).toBeGreaterThan(x)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => xywh(gateway, ids[0]!)).toEqual([x, y, ...size])
   await more.click()
   await page.getByRole('menuitem', { name: 'Remove from the note' }).click()
   await expect.poll(() => appsOnCanvas(gateway)).toEqual([])
@@ -312,7 +324,7 @@ test('taken away by somebody else while it is in use, the keys are the canvas\'s
   await context.close()
 })
 
-test('an app in the page\'s card runs on the canvas, in front of everything while it is used', async ({ browser, browserName }) => {
+test('an app in the page\'s card runs on the canvas, in front of everything until the card is covered or moved', async ({ browser, browserName }) => {
   const { context, page, gateway, appOf, inPage, doc } = await canvas(browser, { at: [], onPage: true })
   const app = appOf(inPage)
   await expect(app.field).toBeVisible()
@@ -329,10 +341,14 @@ test('an app in the page\'s card runs on the canvas, in front of everything whil
   const card = page.locator('affine-edgeless-note').first()
   const layer = () => card.evaluate((element) => Number(element.style.zIndex))
   expect(await layer()).toBeGreaterThan(1000)
-  const [x, y, width] = JSON.parse(String(Object.values(gateway.live.doc.getMap('blocks').toJSON() as Record<string, Record<string, unknown>>).find((block) => block['sys:flavour'] === 'affine:note')!['prop:xywh'])) as number[]
+  const [id, { 'prop:xywh': at }] = Object.entries(gateway.live.doc.getMap('blocks').toJSON() as Record<string, Record<string, unknown>>).find(([, block]) => block['sys:flavour'] === 'affine:note')!
+  const [x, y, width, height] = JSON.parse(String(at)) as number[]
   drawShape(gateway, [x! + width! - 50, y! + 20, 200, 200])
   await notInUse(app.room)
   expect(await layer()).toBeLessThan(1000)
+  await use(page, app)
+  setProp(gateway, id, 'xywh', `[${x! - 20},${y},${width},${height}]`)
+  await notInUse(app.room)
   await context.close()
 })
 

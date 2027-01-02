@@ -68,8 +68,8 @@ test('let go in the margin or below the words it goes to that height, and into a
   await empty.context.close()
 })
 
-test('near the sides and the foot of a note, and on the tabs, it opens there and the note is left alone', async ({ browser }) => {
-  for (const where of ['left', 'right', 'foot', 'tabs'] as const) {
+for (const where of ['left', 'right', 'foot', 'tabs'] as const) {
+  test(`let go at the ${where} of a note an app opens there, and the note is left alone`, async ({ browser }) => {
     const { context, page, gateway, tab, item, body, line } = await note(browser)
     const before = order(gateway)
     const room = await box(body)
@@ -79,15 +79,15 @@ test('near the sides and the foot of a note, and on the tabs, it opens there and
     const strip = await box(page.locator('[data-pane-tab-group]').first())
     const to = { left: { x: room.x + 14, y: room.y + 250 }, right: { x: room.x + room.width - 14, y: room.y + 250 }, foot: { x: room.x + room.width / 2, y: room.y + room.height - 14 }, tabs: { x: strip.x + 260, y: strip.y + strip.height / 2 } }[where]
     await carry(page, to)
-    await expect(line, where).toHaveCount(0)
+    await expect(line).toHaveCount(0)
     await page.mouse.up()
-    await expect(page.locator('[data-pane-tab-group]').getByText('Seed box').first(), where).toBeVisible()
-    await expect(page.locator('[data-pane-tab-group]'), where).toHaveCount(where === 'tabs' ? 1 : 2)
+    await expect(page.locator('[data-pane-tab-group]').getByText('Seed box').first()).toBeVisible()
+    await expect(page.locator('[data-pane-tab-group]')).toHaveCount(where === 'tabs' ? 1 : 2)
     expect(order(gateway)).toEqual(before)
     if (where !== 'tabs') await expect(tab).toBeVisible()
     await context.close()
-  }
-})
+  })
+}
 
 test('a note that can only be read takes none', async ({ browser }) => {
   const { context, page, gateway, item, body, line } = await note(browser, { role: 'viewer' })
