@@ -22,7 +22,7 @@ const mixed: MediaAttachment[] = [
 
 describe('MessageMedia (multi-file)', () => {
   it('renders every image and the file chip without clobbering', () => {
-    render(<MessageMedia media={mixed} isUser={false} />)
+    render(<MessageMedia media={mixed} />)
     const imgs = screen.getAllByRole('img')
     expect(imgs).toHaveLength(3)
     expect(screen.getByText('bundle.zip')).toBeTruthy()
@@ -32,7 +32,7 @@ describe('MessageMedia (multi-file)', () => {
   })
 
   it('opens a lightbox with a download link on image click, and closes it', () => {
-    render(<MessageMedia media={mixed} isUser={false} />)
+    render(<MessageMedia media={mixed} />)
     expect(screen.queryByRole('dialog')).toBeNull()
 
     fireEvent.click(screen.getByLabelText('Open one.png'))
@@ -46,7 +46,7 @@ describe('MessageMedia (multi-file)', () => {
   })
 
   it('offers the lightbox picture as a link to the picture itself, rather than a download', () => {
-    render(<MessageMedia media={mixed} isUser={false} />)
+    render(<MessageMedia media={mixed} />)
     fireEvent.click(screen.getByLabelText('Open one.png'))
     const link = screen.getByTestId('attachment-lightbox-new-tab') as HTMLAnchorElement
     expect(link.getAttribute('href')).toBe('/api/files/a?inline=1')
@@ -59,7 +59,7 @@ describe('MessageMedia (multi-file)', () => {
     render(
       <FileLinkSessionContext.Provider value="chat-1">
         <ViewTabOpenContext.Provider value={openImage}>
-          <MessageMedia media={mixed} isUser={false} />
+          <MessageMedia media={mixed} />
         </ViewTabOpenContext.Provider>
       </FileLinkSessionContext.Provider>,
     )
@@ -74,7 +74,7 @@ describe('MessageMedia (multi-file)', () => {
     const openImage = vi.fn<OpenViewTab>(() => false)
     render(
       <ViewTabOpenContext.Provider value={openImage}>
-        <MessageMedia media={mixed} isUser={false} />
+        <MessageMedia media={mixed} />
       </ViewTabOpenContext.Provider>,
     )
     fireEvent.click(screen.getByLabelText('Open one.png'))
@@ -85,7 +85,7 @@ describe('MessageMedia (multi-file)', () => {
   it('portals the lightbox outside a content-visibility message row', () => {
     const { container } = render(
       <div data-message-id="message-1" style={{ contentVisibility: 'auto' }}>
-        <MessageMedia media={[mixed[0]]} isUser={false} />
+        <MessageMedia media={[mixed[0]]} />
       </div>,
     )
 
@@ -98,7 +98,7 @@ describe('MessageMedia (multi-file)', () => {
   })
 
   it('navigates and wraps a message image gallery with buttons and arrow keys', async () => {
-    render(<MessageMedia media={mixed} isUser={false} />)
+    render(<MessageMedia media={mixed} />)
     fireEvent.click(screen.getByLabelText('Open one.png'))
 
     // The viewer code is a chunk of its own, so the picture follows the dialog by a moment.
@@ -117,7 +117,7 @@ describe('MessageMedia (multi-file)', () => {
   })
 
   it('renders a single image larger (no grid) without error', () => {
-    render(<MessageMedia media={[mixed[0]]} isUser={true} />)
+    render(<MessageMedia media={[mixed[0]]} />)
     expect(screen.getAllByRole('img')).toHaveLength(1)
 
     fireEvent.click(screen.getByLabelText('Open one.png'))
@@ -126,14 +126,14 @@ describe('MessageMedia (multi-file)', () => {
   })
 
   it('renders an audio attachment with the audio player instead of a file chip', () => {
-    render(<MessageMedia media={[{ type: 'audio', url: '/api/files/voice', name: 'voice.m4a', mimeType: 'audio/mp4' }]} isUser={false} />)
+    render(<MessageMedia media={[{ type: 'audio', url: '/api/files/voice', name: 'voice.m4a', mimeType: 'audio/mp4' }]} />)
 
     expect(screen.getByTestId('voice-message').getAttribute('data-src')).toBe('/api/files/voice')
     expect(screen.queryByLabelText('Download voice.m4a')).toBeNull()
   })
 
   it('renders a legacy file-typed video as a player instead of a file chip', () => {
-    render(<MessageMedia media={[{ type: 'file', url: '/api/files/legacy', name: 'legacy.mp4', mimeType: 'video/mp4' }]} isUser={false} />)
+    render(<MessageMedia media={[{ type: 'file', url: '/api/files/legacy', name: 'legacy.mp4', mimeType: 'video/mp4' }]} />)
 
     expect(screen.getByTestId('video-player')).toBeTruthy()
     expect(screen.getByLabelText('Play legacy.mp4')).toBeTruthy()
@@ -143,7 +143,7 @@ describe('MessageMedia (multi-file)', () => {
 
 describe('MessageMedia image loading states', () => {
   it('shows a skeleton before load, then swaps to the image on onLoad', () => {
-    render(<MessageMedia media={[mixed[0]]} isUser={false} />)
+    render(<MessageMedia media={[mixed[0]]} />)
     // Skeleton placeholder is present while the image loads.
     expect(screen.getByTestId('image-skeleton')).toBeTruthy()
     const img = screen.getByAltText('one.png') as HTMLImageElement
@@ -154,7 +154,7 @@ describe('MessageMedia image loading states', () => {
   })
 
   it('marks thumbnails for native lazy image decoding', () => {
-    render(<MessageMedia media={[mixed[0]]} isUser={false} />)
+    render(<MessageMedia media={[mixed[0]]} />)
 
     const img = screen.getByAltText('one.png') as HTMLImageElement
     expect(img.getAttribute('loading')).toBe('lazy')
@@ -162,13 +162,13 @@ describe('MessageMedia image loading states', () => {
   })
 
   it('renders one skeleton per image in a multi-image grid', () => {
-    render(<MessageMedia media={mixed} isUser={false} />)
+    render(<MessageMedia media={mixed} />)
     // 3 images → 3 skeletons before any load fires.
     expect(screen.getAllByTestId('image-skeleton')).toHaveLength(3)
   })
 
   it('falls back to a broken-image placeholder on error (no infinite skeleton)', () => {
-    render(<MessageMedia media={[mixed[0]]} isUser={false} />)
+    render(<MessageMedia media={[mixed[0]]} />)
     const img = screen.getByAltText('one.png') as HTMLImageElement
     fireEvent.error(img)
     expect(screen.queryByTestId('image-skeleton')).toBeNull()
@@ -199,7 +199,7 @@ describe('MessageMedia single-image reservation', () => {
     const portrait: MediaAttachment[] = [
       { type: 'image', url: '/api/files/cold-portrait', name: 'portrait.png', width: 600, height: 1200 },
     ]
-    render(<MessageMedia media={portrait} isUser={false} />)
+    render(<MessageMedia media={portrait} />)
 
     // No load event has fired and this url has never been measured, so the only
     // place 0.5 can come from is the payload — which is the whole point: a tall
@@ -211,7 +211,7 @@ describe('MessageMedia single-image reservation', () => {
   })
 
   it('gives the single-image column a width that does not wait on the picture', () => {
-    render(<MessageMedia media={single('/api/files/definite', 'definite.png')} isUser={false} />)
+    render(<MessageMedia media={single('/api/files/definite', 'definite.png')} />)
 
     // The column sits in a bubble that shrinks to its contents, so a percentage
     // width resolves against the text beside it and the reserved box comes out
@@ -224,19 +224,19 @@ describe('MessageMedia single-image reservation', () => {
 
   it('prefers the payload dimensions over a ratio the cache has already measured', () => {
     const url = '/api/files/payload-wins'
-    const first = render(<MessageMedia media={single(url, 'wins.png')} isUser={false} />)
+    const first = render(<MessageMedia media={single(url, 'wins.png')} />)
     loadWith(screen.getByAltText('wins.png') as HTMLImageElement, 1000, 400)
     first.unmount()
 
     render(
-      <MessageMedia media={[{ type: 'image', url, name: 'wins.png', width: 600, height: 1200 }]} isUser={false} />,
+      <MessageMedia media={[{ type: 'image', url, name: 'wins.png', width: 600, height: 1200 }]} />,
     )
     expect(declaredRatio(reservedBox())).toBe('0.5')
   })
 
   it('keeps the payload ratio when the decode reports a different shape', () => {
     const url = '/api/files/payload-survives'
-    render(<MessageMedia media={[{ type: 'image', url, name: 'survives.png', width: 600, height: 1200 }]} isUser={false} />)
+    render(<MessageMedia media={[{ type: 'image', url, name: 'survives.png', width: 600, height: 1200 }]} />)
     const img = screen.getByAltText('survives.png') as HTMLImageElement
 
     // The load is a reserved box's one chance to be wrong: the server measured this
@@ -250,14 +250,13 @@ describe('MessageMedia single-image reservation', () => {
     render(
       <MessageMedia
         media={[{ type: 'image', url: '/api/files/zero-height', name: 'zero-height.png', width: 600, height: 0 }]}
-        isUser={false}
       />,
     )
     expect(declaredRatio(reservedBox())).toBe(String(FALLBACK_RATIO))
   })
 
   it('declares a fallback-ratio box for an unseen url instead of a flat minHeight', () => {
-    render(<MessageMedia media={single('/api/files/unseen', 'unseen.png')} isUser={false} />)
+    render(<MessageMedia media={single('/api/files/unseen', 'unseen.png')} />)
 
     const box = reservedBox()
     expect(declaredRatio(box)).toBe(String(FALLBACK_RATIO))
@@ -269,26 +268,26 @@ describe('MessageMedia single-image reservation', () => {
 
   it('declares the true ratio of a seen url on first paint of the next render, with no load', () => {
     const media = single('/api/files/remembered', 'remembered.png')
-    const first = render(<MessageMedia media={media} isUser={false} />)
+    const first = render(<MessageMedia media={media} />)
     loadWith(screen.getByAltText('remembered.png') as HTMLImageElement, 800, 1000)
     first.unmount()
 
-    render(<MessageMedia media={media} isUser={false} />)
+    render(<MessageMedia media={media} />)
     expect(declaredRatio(reservedBox())).toBe(String(800 / 1000))
   })
 
   it('ignores a zero-sized load so a later render still declares the fallback', () => {
     const media = single('/api/files/zero-sized', 'zero.png')
-    const first = render(<MessageMedia media={media} isUser={false} />)
+    const first = render(<MessageMedia media={media} />)
     loadWith(screen.getByAltText('zero.png') as HTMLImageElement, 0, 0)
     first.unmount()
 
-    render(<MessageMedia media={media} isUser={false} />)
+    render(<MessageMedia media={media} />)
     expect(declaredRatio(reservedBox())).toBe(String(FALLBACK_RATIO))
   })
 
   it('stretches the opener to the media column so the ratio has a width to resolve against', () => {
-    render(<MessageMedia media={single('/api/files/stretched', 'stretched.png')} isUser={false} />)
+    render(<MessageMedia media={single('/api/files/stretched', 'stretched.png')} />)
 
     // The reserved box is `width: 100%` of this button, and a button sizes to its
     // contents unless told otherwise — so without the stretch the percentage
@@ -298,7 +297,7 @@ describe('MessageMedia single-image reservation', () => {
   })
 
   it('fills the reserved box without cropping', () => {
-    render(<MessageMedia media={single('/api/files/contained', 'contained.png')} isUser={false} />)
+    render(<MessageMedia media={single('/api/files/contained', 'contained.png')} />)
 
     const img = screen.getByAltText('contained.png')
     expect(img.className).toContain('object-contain')
@@ -311,7 +310,7 @@ describe('MessageMedia single-image reservation', () => {
       { type: 'image', url: '/api/files/grid-1', name: 'grid-one.png' },
       { type: 'image', url: '/api/files/grid-2', name: 'grid-two.png' },
     ]
-    render(<MessageMedia media={pair} isUser={false} />)
+    render(<MessageMedia media={pair} />)
 
     const img = screen.getByAltText('grid-one.png')
     expect(img.className).toContain('object-cover')
@@ -321,7 +320,7 @@ describe('MessageMedia single-image reservation', () => {
   })
 
   it('gives the error tile the same reserved box as the loading state', () => {
-    render(<MessageMedia media={single('/api/files/broken', 'broken.png')} isUser={false} />)
+    render(<MessageMedia media={single('/api/files/broken', 'broken.png')} />)
     const reserved = declaredRatio(reservedBox())
     expect(reserved).toBe(String(FALLBACK_RATIO))
 
@@ -363,7 +362,7 @@ describe('MessageMedia (native shell)', () => {
       navigate: vi.fn(),
     })
     try {
-      render(<MessageMedia media={[{ type: 'image', url: '/api/files/native-img', name: 'shot.png' }]} isUser={false} />)
+      render(<MessageMedia media={[{ type: 'image', url: '/api/files/native-img', name: 'shot.png' }]} />)
       const img = await screen.findByAltText('shot.png')
       await waitFor(() => expect(img.getAttribute('src')).toBe('blob:shell/image-a'))
       expect(request).toHaveBeenCalledWith('/api/files/native-img', {})

@@ -1,6 +1,8 @@
 import { AlertTriangle, Check, Circle, Loader2 } from '@/components/ui/icon'
 import type { ChatBlock, JsonObject, JsonValue } from '@/lib/blocks'
+import { Badge } from '@/components/ui/badge'
 import { CompanyActivityCard } from './company-activity-card'
+import { THREAD_CARD_RULE, ThreadCardBand, threadCardClass } from './thread-card-frame'
 import { ChatDecisionBlock } from '@/components/decisions/chat-decision-block'
 
 function asRecord(value: JsonValue | undefined): JsonObject | null {
@@ -29,8 +31,6 @@ export function statusMark(status: string | undefined) {
   return <Circle size={7} role="img" aria-label="Queued" className="text-[var(--text-tertiary)]" />
 }
 
-const INLINE_MAX_WIDTH = 'max-w-[min(620px,calc(100vw_-_var(--space-10)))]'
-
 /** A block drawn inside its row. A delegation or a dispatch is an exchange card, drawn by the transcript. */
 export function ChatBlockInline({ block }: { block: ChatBlock }) {
   if (block.type === 'decision') return <ChatDecisionBlock block={block} />
@@ -48,41 +48,29 @@ function TaskListBlock({ block }: { block: ChatBlock }) {
   const hidden = all.length - items.length
 
   return (
-    <div
-      className={`grid min-w-0 ${INLINE_MAX_WIDTH} gap-1 py-0.5`}
-      data-block-id={block.id}
-      data-block-type={block.type}
-    >
-      <div className="flex items-center gap-1.5 px-0.5">
-        <span className="text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
-          {block.title || 'Tasks'}
-        </span>
-        {all.length > 0 && (
-          <span className="text-[length:var(--text-caption2)] text-[var(--text-quaternary)]">
-            {done}/{all.length}
+    <div className={`w-full ${threadCardClass()}`} data-block-id={block.id} data-block-type={block.type}>
+      <ThreadCardBand alone={all.length === 0}>
+        <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-1.5">
+          <span className="min-w-0 truncate text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)]">
+            {block.title || 'Tasks'}
           </span>
-        )}
-      </div>
+          {all.length > 0 && <Badge variant={done === all.length ? 'success' : 'default'}>{`${done}/${all.length}`}</Badge>}
+        </div>
+      </ThreadCardBand>
       {items.map((raw, index) => {
         const item = asRecord(raw) || {}
         const status = asText(item.status, 'queued')
-        const doneItem = isDoneStatus(status)
         return (
-          <div key={asText(item.id, String(index))} className="flex min-w-0 items-start gap-1.5 px-0.5">
-            <span className="mt-0.5 grid size-3.5 shrink-0 place-items-center">{statusMark(status)}</span>
-            <span
-              className={[
-                'min-w-0 break-words text-pretty text-[length:var(--text-footnote)]',
-                doneItem ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-primary)]',
-              ].join(' ')}
-            >
+          <div key={asText(item.id, String(index))} className={`flex min-w-0 items-start gap-2.5 border-t px-3.5 py-2 text-[length:var(--text-footnote)] leading-5 ${index === 0 ? 'border-t-0' : ''} ${THREAD_CARD_RULE}`}>
+            <span className="grid h-5 w-4 shrink-0 place-items-center">{statusMark(status)}</span>
+            <span className={`min-w-0 text-pretty [overflow-wrap:anywhere] ${isDoneStatus(status) ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'}`}>
               {asText(item.text, 'Untitled task')}
             </span>
           </div>
         )
       })}
       {hidden > 0 && (
-        <div className="px-0.5 text-[length:var(--text-caption2)] text-[var(--text-quaternary)]">
+        <div className={`border-t px-3.5 py-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)] ${THREAD_CARD_RULE}`}>
           {hidden} more
         </div>
       )}

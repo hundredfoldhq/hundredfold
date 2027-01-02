@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { THREAD_CARD_FOCUS, ThreadCardBand, threadCardClass } from "@/components/chat/thread-card-frame"
 import { DecisionCard } from "@/components/decisions/decision-card"
 import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { Button } from "@/components/ui/button"
@@ -7,24 +8,24 @@ import { parseDecisionWire } from "@/lib/decision-wire"
 import { publicWorkItemReference } from "@/lib/todos"
 import { StatusCircle } from "./state-glyph"
 
-/** The Todo's own first row: its state, title and id line, which opens the Todo. */
-function EntryHeader({ item, idLine, onOpen }: { item: WorkItemCompactWire; idLine: string; onOpen: (id: string) => void }) {
+/** An entry's first row, on the card's band: the Todo's state, title and id line, which opens the Todo. */
+export function EntryHeader({ item, idLine, onOpen }: { item: WorkItemCompactWire; idLine: string; onOpen: (id: string) => void }) {
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(item.id)}
-      className="focus-outline flex w-full items-start gap-3 border-b border-[var(--separator)] px-4 py-3 text-left outline-none max-[700px]:min-h-11"
-    >
-      <StatusCircle status={item.status} size={24} />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold leading-[1.35] text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.title}</span>
-        {idLine && (
-          <span className="block text-[11px] tracking-[.04em] text-[var(--text-tertiary)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-code)" }}>
-            {idLine}
-          </span>
-        )}
-      </span>
-    </button>
+    <ThreadCardBand className="p-0!">
+      <button
+        type="button"
+        onClick={() => onOpen(item.id)}
+        className={`flex min-h-11 w-full min-w-0 cursor-pointer items-start gap-3 border-none bg-transparent px-3.5 py-2.5 text-left font-[inherit] ${THREAD_CARD_FOCUS}`}
+      >
+        <StatusCircle status={item.status} size={24} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[length:var(--text-body)] font-[var(--weight-semibold)] leading-6 text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.title}</span>
+          {idLine && (
+            <span className="block text-[length:var(--text-caption1)] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{idLine}</span>
+          )}
+        </span>
+      </button>
+    </ThreadCardBand>
   )
 }
 
@@ -64,7 +65,7 @@ export function NeedsYouDecisionEntry({
       data-testid="needs-item"
       data-needs-decision={raw?.id}
       data-anchor-id={publicWorkItemReference(item.id) ?? undefined}
-      className="mb-2.5 overflow-hidden rounded-[var(--radius-xl)] bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]"
+      className={`mb-2.5 ${threadCardClass()}`}
     >
       <EntryHeader item={item} idLine={idLine} onOpen={onOpen} />
       {decision ? (

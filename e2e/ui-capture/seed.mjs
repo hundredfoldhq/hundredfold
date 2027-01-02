@@ -9,6 +9,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { createRequire } from 'node:module'
+import { CHAT_ROWS_FIXTURES, seedChatRows } from './seed-chat-rows.mjs'
 import { writeOrg } from './seed-org.mjs'
 import { writePages } from './seed-pages.mjs'
 import { switchCalendarOff, writeCalendar } from './seed-calendar.mjs'
@@ -220,6 +221,7 @@ function seedDb(repo) {
   seedDelegationChat(db)
   seedSessionMessagesChat(db)
   seedSessionTreeChats(db)
+  seedChatRows(db)
   db.close()
 }
 
@@ -345,6 +347,7 @@ function writeFixtures(repo, list, todos, extra = {}) {
     delegationSession: idOf(delegation),
     sessionMessagesSession: idOf(sandboxSession(list, 4, 'Session messages')),
     sessionTreeSession: idOf(sandboxSession(list, 9, 'Build the export endpoint')),
+    ...Object.fromEntries(CHAT_ROWS_FIXTURES.map(([key, n, title]) => [key, idOf(sandboxSession(list, n, title))])),
     ...extra,
   }
   fs.writeFileSync(path.join(sandboxHome, 'ui-capture-fixtures.json'), JSON.stringify(ids, null, 2))

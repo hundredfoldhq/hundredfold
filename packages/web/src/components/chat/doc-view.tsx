@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button'
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
 import { ExternalLink } from '@/components/ui/icon'
@@ -93,13 +94,7 @@ class DocErrorBoundary extends Component<{ kind: DocTabRef['kind']; children: Re
         <p className="text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
           Couldn&apos;t show this {DOC_NOUNS[this.props.kind]}.
         </p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="focus-outline rounded-full px-4 py-2 text-[13px] font-semibold text-[var(--accent-soft-foreground)] outline-none hover:bg-[var(--accent-fill)]"
-        >
-          Reload
-        </button>
+        <Button type="button" variant="secondary" className="max-md:min-h-11" onClick={() => window.location.reload()}>Reload</Button>
       </div>
     )
   }

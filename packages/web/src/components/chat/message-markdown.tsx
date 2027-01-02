@@ -3,7 +3,8 @@ import { isTodoId, TODO_ID_MENTION_SOURCE } from '@/lib/todo-id'
 import { TodoMention } from '@/components/todo-mention'
 import { InAppLink } from '@/components/in-app-link'
 import { gatewayFileRef } from '@/lib/gateway-file'
-import { ChevronDown } from '@/components/ui/icon'
+import { Sparkles } from '@/components/ui/icon'
+import { DisclosureLine } from './disclosure-line'
 import { CodeBlock, parseFenceLang } from '@/components/chat/message-code-block'
 import { FILE_PATH_CORE, isFilePath, renderPathLink } from '@/components/chat/message-file-link'
 
@@ -123,16 +124,9 @@ function TraceBlock({ tag, body }: { tag: string; body: string }) {
   if (!body.trim()) return null
   return (
     <div className="my-[var(--space-2)]">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="inline-flex items-center gap-[var(--space-1)] rounded-[var(--radius-sm)] border-none bg-transparent px-0 py-0.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-secondary)] cursor-pointer"
-      >
-        <ChevronDown size={12} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
-        {label}
-      </button>
+      <DisclosureLine icon={Sparkles} open={open} onClick={() => setOpen((v) => !v)}>{label}</DisclosureLine>
       {open && (
-        <div className="mt-[var(--space-1)] border-l-2 border-[var(--fill-tertiary)] pl-[var(--space-3)] text-[var(--text-secondary)]">
+        <div className="mt-1 pl-[22px] text-[var(--text-secondary)]">
           {formatMessage(body)}
         </div>
       )}
@@ -153,7 +147,7 @@ function TableBlock({ headerLine, rows, keyProp }: { headerLine: string; rows: s
   const bodyRows = rows.map(parseTableRow)
 
   return (
-    <div key={keyProp} className="my-[var(--space-3)] rounded-[var(--radius-md)] overflow-hidden shadow-[var(--shadow-subtle)]">
+    <div key={keyProp} className="my-[var(--space-3)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
       <div className="overflow-x-auto [WebkitOverflowScrolling:touch]">
         <table className="border-collapse text-[length:var(--text-footnote)] leading-[1.6] w-full min-w-max">
           <thead>
@@ -270,7 +264,7 @@ export function formatMessage(content: string, opts?: { tightLines?: boolean }):
     }
     if (line.startsWith('## ')) {
       result.push(
-        <div key={i} className="font-[var(--weight-bold)] text-[18px] mt-[var(--space-4)] mb-[var(--space-2)]">
+        <div key={i} className="font-[var(--weight-bold)] text-[length:var(--text-title3)] mt-[var(--space-4)] mb-[var(--space-2)]">
           {inlineFormat(line.slice(3))}
         </div>
       )

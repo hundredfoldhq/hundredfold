@@ -1,3 +1,4 @@
+import { Mic } from '@/components/ui/icon'
 import { useMemo } from 'react'
 import type { Message } from '@/lib/conversations'
 import { formatTtfa, splitUnheard, voiceMeta, type UnheardSplit } from '@/lib/voice/message-meta'
@@ -50,10 +51,7 @@ export function SpokenReplyContent({ split }: { split: UnheardSplit }) {
 export function VoiceMark() {
   return (
     <span data-voice-mark title="Spoken" role="img" aria-label="Sent by voice" className="mt-1 inline-flex text-[var(--text-tertiary)]">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-      </svg>
+      <Mic size={12} aria-hidden="true" />
     </span>
   )
 }

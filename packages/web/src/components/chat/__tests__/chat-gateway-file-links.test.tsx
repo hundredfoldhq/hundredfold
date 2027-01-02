@@ -28,7 +28,7 @@ function setup(ui: React.ReactNode, layout: OpenViewTab | null = null) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('a chat file attachment', () => {
-  const card = <FileAttachment name="bundle.zip" size={2048} mimeType="application/zip" url="/api/files/z1" isUser={false} />
+  const card = <FileAttachment name="bundle.zip" size={2048} mimeType="application/zip" url="/api/files/z1" />
 
   it('opens in the viewer beside the chat from its face, where the layout takes a tab', () => {
     const layout = vi.fn<OpenViewTab>(() => true)
@@ -57,7 +57,7 @@ describe('a chat file attachment', () => {
 
   it('has no face link, and no download, in an installed app for an address that is not a gateway file', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('standalone'), addEventListener() {}, removeEventListener() {} }))
-    render(<MemoryRouter><FileAttachment name="x.zip" url="https://example.com/x.zip" isUser={false} /></MemoryRouter>)
+    render(<MemoryRouter><FileAttachment name="x.zip" url="https://example.com/x.zip" /></MemoryRouter>)
     expect(screen.queryByTestId('file-attachment-open')).toBeNull()
     expect(screen.queryByLabelText('Download x.zip')).toBeNull()
   })

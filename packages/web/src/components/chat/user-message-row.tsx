@@ -31,8 +31,8 @@ export function UserMessageRow({ msg, messageId, text, content, spoken, media, e
       )}
       {text && spoken && <VoiceMark />}
       {media.length > 0 && (
-        <div data-send-state={msg.sendState} className="user-msg-bubble">
-          <MessageMedia media={media} isUser={true} />
+        <div data-send-state={msg.sendState} className="user-msg-media">
+          <MessageMedia media={media} />
         </div>
       )}
       {msg.sendState === 'failed' && (

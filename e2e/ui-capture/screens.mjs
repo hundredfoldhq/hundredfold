@@ -8,6 +8,7 @@ import { AUTH_SCREENS } from './screens-auth.mjs'
 import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
+import { CHAT_ROW_SCREENS } from './screens-chat-rows.mjs'
 import { FALLBACK_SCREENS } from './screens-fallback.mjs'
 import { BOOST_LIMITS_SCREENS, BOOST_SCREENS } from './screens-boost.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
@@ -22,6 +23,7 @@ import { PLANNED_SCREENS } from './screens-planned.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
 import { MESSAGE_SCREENS } from './screens-messages.mjs'
+import { MEMORY_SCREENS } from './screens-memory.mjs'
 
 /**
  * One screen to photograph. Said here because the list is too long for TypeScript to work out by itself.
@@ -412,6 +414,8 @@ export const SCREENS = [
   ...AUTH_SCREENS,
   ...PAGE_SCREENS,
   ...CHAT_SCREENS,
+  ...CHAT_ROW_SCREENS,
+  ...MEMORY_SCREENS,
   ...FALLBACK_SCREENS,
   ...BOOST_SCREENS,
   ...BOOST_LIMITS_SCREENS,

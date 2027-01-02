@@ -46,7 +46,7 @@ export function SwipeActionRails({
       <div data-testid="swipe-rail-leading" className="absolute inset-y-0 left-0 flex">
         <button
           onClick={onTogglePin}
-          className={cn(ACTION_CLASS, "bg-[color-mix(in_srgb,var(--system-orange)_18%,transparent)] text-[var(--system-orange)]")}
+          className={cn(ACTION_CLASS, "bg-warning-soft text-[var(--warning-soft-foreground)]")}
         >
           {isPinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
           {isPinned ? "Unpin" : "Pin"}
@@ -65,7 +65,7 @@ export function SwipeActionRails({
       </button>
       <button
         onClick={onDelete}
-        className={cn(ACTION_CLASS, "bg-[color-mix(in_srgb,var(--system-red)_18%,transparent)] text-[var(--system-red)]")}
+        className={cn(ACTION_CLASS, "bg-danger-soft text-[var(--danger-soft-foreground)]")}
       >
         <Trash2 aria-hidden />
         Delete

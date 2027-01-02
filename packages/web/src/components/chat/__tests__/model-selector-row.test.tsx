@@ -216,7 +216,7 @@ describe('ModelSelectorRow chip', () => {
   it('writes the engine and account under the model where asked, with the same accessible name', () => {
     renderRow(<ModelSelectorRow mode="existing" twoLine value={{ engine: 'claude', model: 'opus', effortLevel: 'high', profile: 'work' }} onChange={() => {}} />)
     const chip = screen.getByRole('button', { name: 'Model and effort: Claude · work · Opus 4.8 · High' })
-    expect(chip.textContent).toBe('✦Opus 4.8 · High▾Claude · work')
+    expect(chip.textContent).toBe('✦Opus 4.8 · HighClaude · work')
   })
 
   it('drops effort first and then the profile on a narrow composer', () => {

@@ -51,6 +51,21 @@ A hop count over 1 goes only in the card's accessible label, not in a pill.
 
 Several callbacks arriving close together are drawn as separate cards. Remove the burst stack (`CallbackBurst`).
 
+### The other rows in the thread
+
+Everything else a chat draws between messages uses one of two looks, so nothing has a treatment of its own.
+
+- **A card** (`thread-card-frame.tsx`), the exchange card's frame across the whole column, for a thing with a state or something to read:
+  - a Todo's or a workflow's receipt: the object as a tab on the band, its state as a badge in the board's words and colours, and its facts behind the chevron;
+  - several Todos made in one go: the one they belong to on the band, a row for each of the others;
+  - a task list;
+  - a notice from the gateway with words under its first line (a comment, a mention, children that settled). The first line is the band.
+- **A quiet line** (`disclosure-line.tsx`), with no ground at rest, for what the thread folds away or only mentions: a run of tools, a thought, "Worked for", "Show more", and a notice that is a single line.
+
+The gateway leads a notice with an emoji for its kind, because a connector shows it as plain text. The web draws that kind as an icon and leaves the emoji out (`notice-row.tsx`).
+
+A file, a voice clip or a picture looks the same on either side of the thread, on the secondary surface and never on the accent.
+
 ## 2. Todo comments
 
 Every comment is a speech bubble, the top-level ones included, and a reply is a bubble under the one it answers, stepped in, to any depth, with a thin grey line from the comment down to each reply. There is no card or border around a thread, no bubble inside another bubble, no divider line, and no coloured bar on the left. The list stands 16px in from the composer's edges on both sides (4px on a phone, where the page already keeps 16px), so a bubble never touches the edge of its column.

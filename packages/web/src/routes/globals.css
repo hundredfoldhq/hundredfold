@@ -786,7 +786,7 @@ h1, h2, h3, h4, h5, h6 {
               background-color var(--duration-base) var(--ease-smooth),
               box-shadow var(--duration-base) var(--ease-smooth);
 }
-.user-msg-bubble[data-send-state="pending"] { opacity: 0.72; box-shadow: none; }
+.user-msg-bubble[data-send-state="pending"], .user-msg-media[data-send-state="pending"] { opacity: 0.72; box-shadow: none; }
 .user-msg-bubble[data-send-state="failed"] { background: var(--danger-fill); box-shadow: none; }
 
 /* `Not delivered · Retry`. A transition, not an animation, so the reduced-motion
@@ -794,7 +794,6 @@ h1, h2, h3, h4, h5, h6 {
    gives a just-inserted element something to transition from. */
 .send-failure-row { opacity: 1; transition: opacity var(--duration-base) var(--ease-smooth); }
 @starting-style { .send-failure-row { opacity: 0; } }
-@media (pointer: coarse) { .send-retry-btn { min-height: 34px; min-width: 34px; } }
 
 /* Both enter animations end on the resting state, so switching them off leaves
    every bubble exactly where it belongs. The optimistic insert is not motion

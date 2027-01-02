@@ -1,7 +1,8 @@
 import React, { useId } from 'react'
-import { ChevronDown, Sparkles } from '@/components/ui/icon'
+import { Sparkles } from '@/components/ui/icon'
 import type { Message } from '@/lib/conversations'
 import { cn } from '@/lib/utils'
+import { DisclosureLine } from './disclosure-line'
 import { TimestampDivider } from './message-timestamps'
 import { turnSpacerClass } from './turn-spacer'
 import { usePersistentExpansion } from './transcript-expansion'
@@ -53,7 +54,7 @@ export const ThinkingRow = React.memo(function ThinkingRow({ msg, index, live, p
         {open && (
           <div
             id={panelId}
-            className="mt-1 whitespace-pre-wrap pl-5 text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+            className="mt-1 whitespace-pre-wrap pl-[22px] text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)] [overflow-wrap:anywhere]"
           >
             {text}
           </div>
@@ -71,23 +72,11 @@ function ThinkingToggle({ live, open, preview, panelId, onToggle }: {
   onToggle: () => void
 }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      aria-controls={open ? panelId : undefined}
-      className="group -ml-1.5 inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-[var(--radius-sm)] border-none bg-transparent px-1.5 text-left text-[length:var(--text-caption1)] text-[var(--text-tertiary)] transition-colors duration-150 ease-[var(--ease-smooth)] hover:text-[var(--text-secondary)]"
-    >
-      <Sparkles size={13} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)] group-hover:text-[var(--text-tertiary)]" />
-      <span className={cn('shrink-0 font-[var(--weight-medium)]', live && 'thinking-shimmer')}>
+    <DisclosureLine icon={Sparkles} open={open} aria-controls={open ? panelId : undefined} onClick={onToggle}>
+      <span className={cn('shrink-0', live && 'thinking-shimmer')}>
         {live ? 'Thinking…' : 'Thought'}
       </span>
-      {!open && preview && <span className="min-w-0 truncate text-[var(--text-tertiary)]">{preview}</span>}
-      <ChevronDown
-        size={13}
-        aria-hidden="true"
-        className={cn('shrink-0 text-[var(--text-quaternary)] transition-transform duration-150 ease-[var(--ease-smooth)]', open && 'rotate-180')}
-      />
-    </button>
+      {!open && preview && <span className="min-w-0 truncate font-[var(--weight-regular)]">{preview}</span>}
+    </DisclosureLine>
   )
 }

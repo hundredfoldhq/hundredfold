@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
+import { Button } from '@/components/ui/button'
+import { X } from '@/components/ui/icon'
 import type { VoicePhase } from '@/lib/voice/state'
 import type { UseVoice } from './use-voice'
 import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
@@ -34,9 +36,9 @@ export function voiceStatusText(voice: UseVoice): string | null {
 
 function Dismiss({ onClick, label }: { onClick: () => void; label: string }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="h-5 w-5 shrink-0 cursor-pointer rounded-full border-none bg-transparent text-[var(--text-tertiary)] hover:bg-[var(--fill-secondary)]">
-      ×
-    </button>
+    <Button type="button" variant="ghost" size="icon-xs" aria-label={label} onClick={onClick} className="shrink-0 text-[var(--text-secondary)] pointer-coarse:size-11">
+      <X aria-hidden="true" className="size-3" />
+    </Button>
   )
 }
 

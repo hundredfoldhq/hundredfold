@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Minus, Plus } from "@/components/ui/icon"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { daysFrom } from "../model"
 import { clock, DAY_MIN, dayShort } from "../time"
@@ -32,9 +33,9 @@ export function MoveFields({ today, day, minute, action, disabled, onMove }: {
           </Select>
         </div>
         <div className="flex min-w-0 flex-1 items-center justify-between rounded-full bg-[var(--fill-tertiary)]">
-          <Button variant="ghost" size="icon" aria-label="Earlier" onClick={() => step(-STEP)} className="max-[700px]:!size-11">−</Button>
+          <Button variant="ghost" size="icon" aria-label="Earlier" onClick={() => step(-STEP)} className="max-[700px]:!size-11"><Minus size={14} aria-hidden /></Button>
           <output className="text-[length:var(--text-subheadline)] font-semibold tabular-nums text-[var(--text-primary)]">{clock(at.minute)}</output>
-          <Button variant="ghost" size="icon" aria-label="Later" onClick={() => step(STEP)} className="max-[700px]:!size-11">+</Button>
+          <Button variant="ghost" size="icon" aria-label="Later" onClick={() => step(STEP)} className="max-[700px]:!size-11"><Plus size={14} aria-hidden /></Button>
         </div>
       </div>
       <button type="button" disabled={disabled} onClick={() => onMove(at.day, at.minute)} className="cal-bt cal-bt--main self-end max-[700px]:!h-11 max-[700px]:self-stretch">{action}</button>

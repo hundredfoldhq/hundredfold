@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
+import { Button } from '@/components/ui/button'
 import { InlineMessage } from '@/components/ui/inline-message'
 
 /* The strip above the composer while messages are parked: how many, and the
@@ -25,17 +26,18 @@ export function QueuedBar({ count, onSendAllNow }: QueuedBarProps) {
       <div className={`flex items-center justify-between gap-[var(--space-3)] py-[var(--space-2)] ${CHAT_COMPOSER_MEASURE}`}>
         {error
           ? <InlineMessage level="error" size="caption" as="span">{error}</InlineMessage>
-          : <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{`${count} queued, sending after this reply in order`}</span>}
-        <button
+          : <span className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{`${count} queued, sending after this reply in order`}</span>}
+        <Button
           type="button"
+          size="sm"
           onClick={() => {
             setError(null)
             void onSendAllNow().catch(() => setError('Could not send them now, try again'))
           }}
-          className="h-7 shrink-0 cursor-pointer rounded-full border-none bg-[var(--accent)] px-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--accent-contrast)]"
+          className="max-md:min-h-11"
         >
           Send all now
-        </button>
+        </Button>
       </div>
     </div>
   )

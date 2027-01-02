@@ -33,7 +33,7 @@ describe('VoiceMessage lazy audio', () => {
     })
     vi.stubGlobal('Audio', AudioMock)
 
-    render(<VoiceMessage src="/api/files/voice.m4a" duration={12} waveform={[0.2, 0.5]} isUser={false} />)
+    render(<VoiceMessage src="/api/files/voice.m4a" duration={12} waveform={[0.2, 0.5]} />)
 
     expect(AudioMock).not.toHaveBeenCalled()
 
@@ -76,7 +76,7 @@ describe('VoiceMessage clip stored without a length', () => {
 
   const renderClip = (duration = 0) => {
     vi.stubGlobal('Audio', FakeAudio)
-    return render(<VoiceMessage src="/api/files/reply" duration={duration} waveform={[]} isUser={false} />)
+    return render(<VoiceMessage src="/api/files/reply" duration={duration} waveform={[]} />)
   }
 
   it('reads the length from the file, then lets the file go', () => {
@@ -174,7 +174,7 @@ describe('VoiceMessage in the desktop and mobile apps', () => {
   })
 
   const renderClip = (src: string, duration: number) =>
-    render(<VoiceMessage src={src} duration={duration} waveform={[]} isUser={false} />)
+    render(<VoiceMessage src={src} duration={duration} waveform={[]} />)
   const press = () => fireEvent.click(screen.getByRole('button', { name: 'Play' }))
 
   it('fetches a clip with a known length only when Play is pressed, then plays the blob', async () => {

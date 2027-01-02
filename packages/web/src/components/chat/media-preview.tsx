@@ -1,118 +1,50 @@
 import type { MediaAttachment } from '@/lib/conversations'
+import { Button } from '@/components/ui/button'
+import { X } from '@/components/ui/icon'
+import { FileTypeIcon } from '@/lib/file-type-icon'
 
 interface MediaPreviewProps {
   attachments: MediaAttachment[]
   onRemove: (index: number) => void
 }
 
+const STRIP = 'flex shrink-0 items-center rounded-[var(--radius-md)] bg-surface-secondary'
+
+/** A picture waiting in the composer: its thumbnail, with the way to take it out in the corner. The press target is larger than the disc it draws. */
+function PicturePreview({ picture, onRemove }: { picture: MediaAttachment; onRemove: () => void }) {
+  return (
+    <div className={`relative size-14 overflow-hidden ${STRIP}`}>
+      <img src={picture.url} alt={picture.name || 'Preview'} className="size-full object-cover" />
+      <Button variant="ghost" size="icon-xs" aria-label="Remove attachment" onClick={onRemove} className="absolute right-0 top-0 size-9 items-start justify-end rounded-none p-1 hover:bg-transparent data-[hovered=true]:bg-transparent md:size-9">
+        <span className="grid size-5 place-items-center rounded-full bg-overlay text-[var(--text-primary)] shadow-overlay"><X aria-hidden="true" className="size-2.5" /></span>
+      </Button>
+    </div>
+  )
+}
+
+/** Any other file, as it will look in the thread, with Remove where its Download will be. */
+function FilePreview({ file, onRemove }: { file: MediaAttachment; onRemove: () => void }) {
+  return (
+    <div title={file.name} className={`max-w-[240px] gap-1 pr-1 ${STRIP}`}>
+      <span className="flex min-h-9 min-w-0 items-center gap-2 pl-3 max-md:min-h-11">
+        <span aria-hidden="true" className="flex shrink-0 text-[var(--text-secondary)]"><FileTypeIcon mime={file.mimeType} name={file.name} size={16} /></span>
+        <span className="min-w-0 truncate font-[family-name:var(--font-code)] text-[length:var(--text-caption1)] text-[var(--text-primary)]">{file.name || file.type}</span>
+      </span>
+      <Button variant="ghost" size="icon-xs" aria-label="Remove attachment" onClick={onRemove} className="size-11 text-[var(--text-secondary)] md:size-7">
+        <X aria-hidden="true" className="size-3.5" />
+      </Button>
+    </div>
+  )
+}
+
+/** What the composer will send with the message. */
 export function MediaPreview({ attachments, onRemove }: MediaPreviewProps) {
   if (attachments.length === 0) return null
-
   return (
-    <div style={{
-      display: 'flex',
-      gap: 'var(--space-2)',
-      padding: 'var(--space-2) var(--space-3)',
-      overflowX: 'auto',
-      overflowY: 'hidden',
-    }}>
-      {attachments.map((att, i) => (
-        <div key={i} style={{
-          position: 'relative',
-          width: 56,
-          height: 56,
-          flexShrink: 0,
-          borderRadius: 'var(--radius-md)',
-          overflow: 'hidden',
-          background: 'var(--fill-tertiary)',
-        }}>
-          {att.type === 'image' ? (
-            <img
-              src={att.url}
-              alt={att.name || 'Preview'}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-              }}
-            />
-          ) : (
-            <div style={{
-              width: '100%',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 2,
-              padding: 4,
-            }}>
-              {att.type === 'audio' ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M9 18V5l12-2v13" />
-                  <circle cx="6" cy="18" r="3" />
-                  <circle cx="18" cy="16" r="3" />
-                </svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-                  <polyline points="13 2 13 9 20 9" />
-                </svg>
-              )}
-              <span style={{
-                fontSize: 'var(--text-caption2)',
-                color: 'var(--text-quaternary)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                maxWidth: '100%',
-                textAlign: 'center',
-              }}>
-                {att.name?.split('.').pop()?.toUpperCase() || att.type.toUpperCase()}
-              </span>
-            </div>
-          )}
-
-          {/* Remove button — ≥36px pressable target (transparent), with an 18px
-              frosted token chip drawn in the top-right corner. */}
-          <button
-            onClick={() => onRemove(i)}
-            aria-label="Remove attachment"
-            style={{
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              width: 36,
-              height: 36,
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'flex-end',
-              padding: 2,
-              margin: 0,
-            }}
-          >
-            <span style={{
-              width: 18,
-              height: 18,
-              borderRadius: '50%',
-              background: 'var(--overlay)',
-              color: 'var(--text-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: 'var(--overlay-shadow)',
-            }}>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </span>
-          </button>
-        </div>
-      ))}
+    <div className="flex items-end gap-2 overflow-x-auto overflow-y-hidden px-[var(--space-3)] py-[var(--space-2)]">
+      {attachments.map((att, i) => att.type === 'image'
+        ? <PicturePreview key={i} picture={att} onRemove={() => onRemove(i)} />
+        : <FilePreview key={i} file={att} onRemove={() => onRemove(i)} />)}
     </div>
   )
 }
