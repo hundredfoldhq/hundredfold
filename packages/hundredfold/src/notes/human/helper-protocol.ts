@@ -37,6 +37,8 @@ export interface Kept {
   effect: number
   /** Those of `blocks` that are no line of the note's (change-things.ts). Absent where nothing told them apart. */
   things?: string[]
+  /** The lines among them that have words, which are none of `things`, whatever an earlier part said. */
+  written?: string[]
 }
 
 /** What late words read of one change that is over. */

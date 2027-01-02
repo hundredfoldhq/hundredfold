@@ -281,6 +281,48 @@ describe("what a change is", () => {
     expect(edits(note).map((change) => [change.blocks, change.things])).toEqual(told.map(() => [["frame"], undefined]))
   })
 
+  it("takes back, of a line on a card that gets words, that it was no line", async () => {
+    const { note, page } = await fresh()
+    const last = () => edits(note).at(-1)!
+    const things = () => [...last().things!].sort()
+    // As the editor has it: a card with its empty line, then typed into, with Enter between.
+    await say(note, page, (doc) => doc.transact(() => {
+      addBlock(doc, "card", "affine:note", "page", { "prop:displayMode": "edgeless" })
+      addParagraph(doc, "one", "", "card")
+    }))
+    await pass(250)
+    expect(things()).toEqual(["card", "one"])
+    await say(note, page, (doc) => void textOf(doc, "one").insert(0, "first"), (doc) => addParagraph(doc, "two", "", "card"))
+    await pass(250)
+    // The second line is empty, but its card came before it.
+    expect(things()).toEqual(["card"])
+    await say(note, page, (doc) => void textOf(doc, "two").insert(0, "second"))
+    await pass(6 * MINUTE)
+    expect(last().endedAt).not.toBeNull()
+    expect(last().blocks).toEqual(expect.arrayContaining(["card", "one", "two"]))
+    expect(things()).toEqual(["card"])
+    // Lines that come and go on a card that stays are lines, empty ones too.
+    await say(note, page, (doc) => addParagraph(doc, "blank", "", "card"))
+    await pass(250)
+    expect(things()).toEqual([])
+    await pass(6 * MINUTE)
+    await say(note, page, (doc) => doc.transact(() => {
+      blocks(doc).delete("blank")
+      const list = children(doc, "card")
+      list.delete(list.toArray().indexOf("blank"), 1)
+    }))
+    await pass(6 * MINUTE)
+    expect(last().blocks).toContain("blank")
+    expect(things()).toEqual([])
+    // Words typed and rubbed out again, in the change that made the card: its line came empty with it.
+    await say(note, page, (doc) => doc.transact(() => {
+      addBlock(doc, "other", "affine:note", "page", { "prop:displayMode": "edgeless" })
+      addParagraph(doc, "rubbed", "", "other")
+    }), (doc) => void textOf(doc, "rubbed").insert(0, "no"), (doc) => textOf(doc, "rubbed").delete(0, 2))
+    await pass(6 * MINUTE)
+    expect(things()).toEqual(["other", "rubbed"])
+  })
+
   it("says of an edit that all it did was take out, and of no other", async () => {
     const { id, note, page } = await fresh()
     const shape = () => new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,1,1]"]])

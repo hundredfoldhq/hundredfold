@@ -92,15 +92,19 @@ function unmarked(stored: Stored[]): { blocks: string[]; things?: string[] } {
   return { blocks, ...(told.length && { things: told.flat() }) }
 }
 
-/** The blocks of a change as they are, with those of a further part of it. */
-function together(held: string | undefined, more: Stored[]): string {
-  const all = [...(held ? (JSON.parse(held) as Stored[]) : []), ...more]
+/**
+ * The blocks of a change as they are, with those of a further part of it. `written` are lines that part found words in:
+ * they are lines, though an earlier part told them as none while they were empty.
+ */
+function together(held: string | undefined, more: Stored[], written: readonly string[] = []): string {
+  const before = held ? (JSON.parse(held) as Stored[]) : []
+  const all = [...before.filter((one) => typeof one === "string" || !written.includes(one[0]!)), ...more]
   return JSON.stringify([...new Map(all.map((one) => [JSON.stringify(one), one])).values()])
 }
 
 /** The row of the change itself. */
 function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
-  const { change, blocks, shown, endedAt, undoes = null, version = null, effect = 0, things } = write
+  const { change, blocks, shown, endedAt, undoes = null, version = null, effect = 0, things, written } = write
   const held = db.prepare("SELECT blocks, shown FROM human_note_changes WHERE id = ?").get(change.id) as
     | { blocks: string; shown: number }
     | undefined
@@ -108,7 +112,7 @@ function writeHeader(db: Database, noteId: string, write: HistoryWrite): void {
   if (held) {
     db.prepare(`UPDATE human_note_changes SET blocks = ?, shown = ?, ended_at = coalesce(?, ended_at),
       version_id = coalesce(version_id, ?), effect = effect | ? WHERE id = ?`)
-      .run(together(held.blocks, marked(blocks, things)), held.shown || listIt, endedAt ?? null, version, effect, change.id)
+      .run(together(held.blocks, marked(blocks, things), written), held.shown || listIt, endedAt ?? null, version, effect, change.id)
   } else {
     db.prepare(`INSERT INTO human_note_changes
       (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown, version_id, undoes, effect)
@@ -190,7 +194,7 @@ export function endChange(db: Database, changeId: string, endedAt: string, whole
       .run(last, held.note_id, changeId, whole.size, bytes(whole.trace), bytes(whole.record), first)
     const by = authorOf(held.by, held.session_id)
     db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ?, effect = effect | ? WHERE id = ?")
-      .run(together(held.blocks, marked(whole.blocks, whole.things)), listed({ by, kind: held.kind, shown: whole.shown }), whole.effect, changeId)
+      .run(together(held.blocks, marked(whole.blocks, whole.things), whole.written), listed({ by, kind: held.kind, shown: whole.shown }), whole.effect, changeId)
   }).immediate()
 }
 

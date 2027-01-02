@@ -51,11 +51,14 @@ export class OpenChanges {
       this.open.set(key, change)
     }
     change.lost ||= isUnrecorded(kept)
-    const { blocks, shown, record, trace, size, effect, things } = change.lost ? { ...UNRECORDED, blocks: kept.blocks } : kept
+    const { blocks, shown, record, trace, size, effect, things, written } = change.lost
+      // What is no line is told of what was recorded here all the same, or the change would seem to have only those told before.
+      ? { ...UNRECORDED, blocks: kept.blocks, things: kept.things, written: kept.written }
+      : kept
     change.bytes += size
     this.arm(change, change.bytes > MAX_CHANGE_BYTES ? 0 : Date.now() - change.started < LONG_MS ? QUIET_MS : PAUSE_MS)
     const startedAt = new Date(change.started).toISOString()
-    return { change: { id, by, kind: "edit", startedAt }, blocks, shown, record, trace, size, effect, things, lost: change.lost }
+    return { change: { id, by, kind: "edit", startedAt }, blocks, shown, record, trace, size, effect, things, written, lost: change.lost }
   }
 
   private find(id: string): Open | undefined {

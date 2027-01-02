@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { MAX_CHANGE_BYTES, OpenChanges } from "../open-changes.js"
+import { UNRECORDED } from "../record-codec.js"
 
 const MINUTE = 60_000
 const PERSON = { person: "user:1" }
@@ -51,5 +52,14 @@ describe("when an open change is over", () => {
     typed(MAX_CHANGE_BYTES / 2 + 1)
     vi.advanceTimersByTime(0)
     expect(over).toEqual([id])
+  })
+})
+
+describe("a change part of which was not recorded", () => {
+  it("still says what is no line among the blocks of what is recorded after", () => {
+    const id = changes.idFor(PERSON)
+    changes.took(PERSON, id, UNRECORDED)
+    const later = { ...kept(1), blocks: ["frame", "words"], things: ["frame"], written: ["words"] }
+    expect(changes.took(PERSON, id, later)).toMatchObject({ lost: true, blocks: ["frame", "words"], things: ["frame"], written: ["words"] })
   })
 })

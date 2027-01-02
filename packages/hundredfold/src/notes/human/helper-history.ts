@@ -5,7 +5,7 @@
 import { deflateRawSync } from "node:zlib"
 import * as Y from "yjs"
 import { ChangeRecorder, type Stated } from "./change-record.js"
-import { thingsOf } from "./change-things.js"
+import { toldApart } from "./change-things.js"
 import type { Blocks } from "./change-tree.js"
 import type { ChangeRecord } from "./change-types.js"
 import type { Kept, Traced } from "./helper-protocol.js"
@@ -24,7 +24,7 @@ export function keptOf(record: ChangeRecord, note: Blocks, blocks = blocksIn(rec
   const { data, size } = pack(record)
   return {
     record: data, trace: pack(traceOf(record)).data, size, blocks, shown: hasSteps(record), effect: effectOf(record),
-    things: thingsOf(record, blocks, note),
+    ...toldApart(record, blocks, note),
   }
 }
 
