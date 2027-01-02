@@ -3,7 +3,6 @@ export interface ChatGridPlacementInput {
   primaryPaneKey: string
   primarySessionId: string | null
   pickerPaneKey?: string | null
-  mobile?: boolean
   /** The layout holds panes and no chat, and the route names none: the panes stand alone, and the
    *  route's own composer is not drawn beside them (a new chat is a pane of the layout there). */
   chatless?: boolean
@@ -14,7 +13,6 @@ export function deriveChatGridIds({
   primaryPaneKey,
   primarySessionId,
   pickerPaneKey,
-  mobile,
   chatless,
 }: ChatGridPlacementInput): string[] {
   const sessionGridIds = primarySessionId
@@ -25,7 +23,6 @@ export function deriveChatGridIds({
         ? [primaryPaneKey]
         : [...sessionIds, primaryPaneKey]
 
-  if (mobile && pickerPaneKey) return [pickerPaneKey]
   return pickerPaneKey ? [...sessionGridIds, pickerPaneKey] : sessionGridIds
 }
 

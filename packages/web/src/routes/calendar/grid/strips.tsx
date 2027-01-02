@@ -1,5 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react"
-import { UnderStripContext } from "@/components/shell/tabs/under-strip"
+import { useEffect, useRef, useState } from "react"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { dueOrder, isLate, type DayModel } from "../model"
 import { dayLong } from "../time"
@@ -98,11 +97,10 @@ const countWords = (day: DayModel, any: number): string => {
   return [day.deadlines.length > 0 && `${day.deadlines.length} due`, late > 0 && `${late} will be missed`, any > 0 && `${any} for any time`].filter(Boolean).join(", ")
 }
 
-/** On a phone both rows are one target, which opens the whole list. Under a strip of tabs Due has one row, for the height. */
+/** On a phone both rows are one target, which opens the whole list. */
 export function PhoneStrips({ day, data, owner, columns, onOpen }: { day: DayModel; data: CalendarWire; owner: string | undefined; columns: string; onOpen: () => void }) {
   const any = anyTimeOf(day, data, useSeries(owner).data ?? [], useEmployeeNamer())
   const due = dueOrder(day.deadlines)
-  const rows = useContext(UnderStripContext) ? 1 : DUE_ROWS
   if (due.length + any.length === 0) return null
   const more = (count: number) => (count > 0 ? <span className="cal-more">{count} more</span> : null)
   return (
@@ -110,7 +108,7 @@ export function PhoneStrips({ day, data, owner, columns, onOpen }: { day: DayMod
       {due.length > 0 && (
         <Row label="Due" columns={columns} within="span">
           <span className="cal-strip__c">
-            {due.slice(0, rows).map((deadline, index, shown) => <span key={deadline.todoId} className="cal-strip__r"><DueLine deadline={deadline} />{index === shown.length - 1 && more(due.length - rows)}</span>)}
+            {due.slice(0, DUE_ROWS).map((deadline, index, shown) => <span key={deadline.todoId} className="cal-strip__r"><DueLine deadline={deadline} />{index === shown.length - 1 && more(due.length - DUE_ROWS)}</span>)}
           </span>
         </Row>
       )}

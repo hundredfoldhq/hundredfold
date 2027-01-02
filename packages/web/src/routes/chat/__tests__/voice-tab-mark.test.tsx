@@ -8,7 +8,6 @@ import { fakeCall } from '@/test/fake-voice-call'
 import { PaneTabsProvider } from '../layout/pane-tabs-provider'
 import { createSplitLayout, emptySplitLayout, groupOfSession, placeTab } from '../layout/split-layout'
 import type { SplitLayoutControls } from '../layout/use-split-working-set'
-import { usePhoneStrip } from '../use-mobile-session-tabs'
 
 const sessions = [
   { id: 'a', title: 'Alpha', employee: 'op', status: 'idle' },
@@ -38,15 +37,11 @@ function Desktop() {
   return <PaneTabsProvider split={split} onSelect={() => {}}><Strip /></PaneTabsProvider>
 }
 
-function Phone() {
-  return <>{usePhoneStrip({ enabled: true, layout: twoChats(), frontId: 'a', sessions, subscribe: () => () => {}, onSelect: () => {}, onClose: () => {}, dropChat: () => {} })}</>
-}
-
 afterEach(() => { act(() => endLiveCall()) })
 
-describe.each([['desktop', Desktop], ['phone', Phone]])('the %s tabs during a voice call', (_name, Tabs) => {
+describe('the tabs during a voice call', () => {
   it('mark the chat the call is on, and say so, until it ends', () => {
-    render(<QueryClientProvider client={queryClient}><Tabs /></QueryClientProvider>)
+    render(<QueryClientProvider client={queryClient}><Desktop /></QueryClientProvider>)
     expect(marked()).toEqual([])
 
     let call!: ReturnType<typeof fakeCall>

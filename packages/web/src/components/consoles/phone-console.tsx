@@ -126,8 +126,8 @@ function KeyRow({ keys }: { keys: ReturnType<typeof useConsoleKeys> }) {
 
 /**
  * The console drawn full screen on a phone (the m-console mock-up): its output, its context line (which opens its
- * details as a sheet, as a chat's does), a line input and the key row Esc, Tab, Ctrl, ↑, ↓ and ^C. It sits under the page's header, whose back reads "‹ Consoles" and goes to the
- * consoles list (use-phone-consoles.ts), and whose tab strip holds the console's tab: one back, not two. Ctrl latches: it modifies the next key,
+ * details as a sheet, as a chat's does), a line input and the key row Esc, Tab, Ctrl, ↑, ↓ and ^C. It sits under its screen's header, whose back reads "‹ Consoles" when the
+ * consoles list is beneath it. Ctrl latches: it modifies the next key,
  * from the row or typed on the phone's keyboard, then lets go. Every key goes through the terminal's own input
  * path (`sendInput`), on the one socket its terminal holds.
  */

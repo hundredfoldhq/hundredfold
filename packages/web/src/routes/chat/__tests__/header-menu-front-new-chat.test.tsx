@@ -75,7 +75,7 @@ async function openMoreMenu() {
 }
 
 // Below the grid's breakpoint the header is the only chrome, and a new chat's tab stands in front of the last chat.
-describe.each([['tablet', 720], ['phone', 390]])('the header over a new chat in a %s window', (_name, width) => {
+describe.each([['wide', 1400]])('the header over a new chat in a %s window', (_name, width) => {
   beforeEach(() => setUp(width))
 
   it('offers none of the hidden chat\'s actions in More', async () => {
@@ -148,7 +148,7 @@ describe.each([['tablet', 720], ['phone', 390]])('the header over a new chat in 
   })
 })
 
-describe.each([['wide', 1400], ['tablet', 720], ['phone', 390]])('the view mode of a new chat in a %s window', (_name, width) => {
+describe.each([['wide', 1400]])('the view mode of a new chat in a %s window', (_name, width) => {
   beforeEach(() => setUp(width))
 
   it('starts in the mode of the chat it opened over', async () => {
@@ -166,7 +166,7 @@ describe.each([['wide', 1400], ['tablet', 720], ['phone', 390]])('the view mode 
 })
 
 describe('the view mode picked on a new chat', () => {
-  beforeEach(() => setUp(390))
+  beforeEach(() => setUp(1400))
 
   it('is the new chat\'s own, and the chat behind it keeps its own', async () => {
     writeViewMode('a', 'cli')
@@ -184,7 +184,7 @@ describe('the view mode picked on a new chat', () => {
   })
 })
 
-describe.each([['tablet', 720], ['phone', 390]])('the header over a page in front of a chat in a %s window', (_name, width) => {
+describe.each([['wide', 1400]])('the header over a page in front of a chat in a %s window', (_name, width) => {
   beforeEach(() => setUp(width))
 
   it('offers no Chat/CLI choice, so the hidden chat keeps its own', async () => {

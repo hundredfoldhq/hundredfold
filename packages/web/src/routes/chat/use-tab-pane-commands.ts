@@ -6,8 +6,6 @@ import type { SplitLayout } from './layout/split-layout'
 
 export interface TabPaneCommandActions {
   split: SplitLayoutControls
-  /** A phone has one pane at a time: nothing to split, nowhere to move focus. */
-  mobile: boolean
   /** The page's close all, and whether there is a tab for it to close. */
   closeAll: () => void
   canCloseAll: boolean
@@ -109,9 +107,9 @@ function roomFor(layout: SplitLayout, key: string) {
 /**
  * The tab and pane commands the chat page owns (lib/commands/catalog.ts says what each is and which keys run it):
  * close all and close others, split right, and focus the pane to the left or right. The palette hides a command
- * whose `enabled` is false, so a phone never offers the pane ones.
+ * whose `enabled` is false.
  */
-export function useTabPaneCommands({ split, mobile, closeAll, canCloseAll, closeOthers, canCloseOthers, focusChat }: TabPaneCommandActions): void {
+export function useTabPaneCommands({ split, closeAll, canCloseAll, closeOthers, canCloseOthers, focusChat }: TabPaneCommandActions): void {
   const { layout } = split
   const panes = groupsOf(layout).length
 
@@ -142,8 +140,8 @@ export function useTabPaneCommands({ split, mobile, closeAll, canCloseAll, close
   useRegisterCommands({
     'close-all-tabs': { run: closeAll, enabled: canCloseAll },
     'close-other-tabs': { run: closeOthers, enabled: canCloseOthers },
-    'split-right': { run: splitRight, enabled: !mobile && panes > 0 },
-    'focus-pane-left': { run: () => focusBeside(-1), enabled: !mobile && panes > 1 },
-    'focus-pane-right': { run: () => focusBeside(1), enabled: !mobile && panes > 1 },
+    'split-right': { run: splitRight, enabled: panes > 0 },
+    'focus-pane-left': { run: () => focusBeside(-1), enabled: panes > 1 },
+    'focus-pane-right': { run: () => focusBeside(1), enabled: panes > 1 },
   })
 }

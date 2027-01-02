@@ -93,9 +93,7 @@ export function useChatGridState({
   const viewport = useChatViewport()
   const sidebarWidth = useSavedSidebarWidth()
   const { gridSessionIds, focusedSessionId } = useShownSessions(committedId, workingSet, layout)
-  const reservedPaneSlots = !viewport.mobile
-    ? Number(!committedId && workingSet.sessionIds.length > 0) + Number(pickerOpen)
-    : 0
+  const reservedPaneSlots = Number(!committedId && workingSet.sessionIds.length > 0) + Number(pickerOpen)
   const shownSet = useMemo(
     () => ({ ...workingSet, sessionIds: gridSessionIds, focusedId: focusedSessionId }),
     [focusedSessionId, gridSessionIds, workingSet],
@@ -105,12 +103,8 @@ export function useChatGridState({
     layout,
     { width: capWindowWidth(viewport.width, sidebarWidth), height: viewport.height, reservedSlots: reservedPaneSlots },
   )
-  // The chats on screen, and the panes (those chats and the panes with no chat) the grid mounts. A
-  // phone shows one chat and no other pane.
-  const visibleChatIds = useMemo(() => visibleWorkingSet.sessionIds.filter(isChatTabId), [visibleWorkingSet])
-  const mountedSessionIds = viewport.mobile
-    ? (focusedSessionId ? [focusedSessionId] : [])
-    : visibleChatIds
-  const gridPaneKeys = viewport.mobile ? mountedSessionIds : visibleWorkingSet.sessionIds
+  // The chats on screen, and the panes (those chats and the panes with no chat) the grid mounts.
+  const mountedSessionIds = useMemo(() => visibleWorkingSet.sessionIds.filter(isChatTabId), [visibleWorkingSet])
+  const gridPaneKeys = visibleWorkingSet.sessionIds
   return { viewport, gridSessionIds, focusedSessionId, mountedSessionIds, gridPaneKeys }
 }

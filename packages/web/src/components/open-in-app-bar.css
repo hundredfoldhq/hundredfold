@@ -1,10 +1,6 @@
-/* Under a page's own header and the phone's strip of chats, so the way back and the menu stay reachable. */
+/* Under a page's own header, so the way back and the menu stay reachable. */
 .open-in-app {
   top: calc(var(--safe-top) + 56px);
-}
-
-body:has([data-mobile-session-tabs-row]) .open-in-app {
-  top: calc(var(--safe-top) + 56px + var(--mobile-session-tabs-height));
 }
 
 /* The pairing screen has no header: the offer goes to the top and the screen starts below it. */

@@ -1,4 +1,4 @@
-import type { ComponentProps, ComponentType, ReactNode } from 'react'
+import type { ComponentProps, ComponentType } from 'react'
 import { ChatPane } from '@/components/chat/chat-pane'
 import type { ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { resolvePaneTitle, safePaneTitle } from '@/components/chat/chat-pane-title-bar'
@@ -12,7 +12,6 @@ import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { deriveChatGridIds } from './grid-placement'
 import { isDocTabId, isNewChatTabId, parseNewChatTabId } from './layout/tab-kind'
-import { useArrivedByTabSwitch } from '@/components/chat/tab-switch-mark'
 import { SessionPicker } from './session-picker'
 import type { SessionMeta } from './use-chat-pane-state'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
@@ -39,7 +38,7 @@ interface MultiChatGridProps {
     /** Closes a sessionless composer pane, which owns no working-set member. */
     onClose?: () => void
   }
-  viewport: { width: number; height: number; mobile?: boolean }
+  viewport: { width: number; height: number }
   /** The layout holds panes and no chat, and the route names none: no route composer pane is drawn (grid-placement.ts). */
   chatless?: boolean
   metaById: Record<string, SessionMeta>
@@ -210,7 +209,7 @@ function GridChatPane({
       initialScrollTop={paneScrollTop(owner, sessionId)}
       initialAnchor={sessionId ? owner.anchorFor?.(sessionId) : undefined}
       isActive={active}
-      multiPane={multiPane || ((tabbed || currentWindowChromeKind() !== null) && !owner.viewport.mobile)}
+      multiPane={multiPane || tabbed || currentWindowChromeKind() !== null}
       {...paneIdentity(owner, sessionId)}
       paneTitle={titleForGridId(owner, gridId)}
       onClose={() => removeGridPane(owner, gridId)}
@@ -236,46 +235,20 @@ function GridChatPane({
   )
 }
 
-function MobileThreadCrossfade({ paneId, children }: { paneId: string; children: ReactNode }) {
-  return <MobileThreadFrame key={paneId} paneId={paneId}>{children}</MobileThreadFrame>
-}
-
-/** One per chat shown: the key above remounts it, and with it the grid, on every switch. The crossfade
- *  it carries plays when a chat opens; a tab press does not replay it (globals.css still describes it
- *  as replaying once per switch). */
-function MobileThreadFrame({ paneId, children }: { paneId: string; children: ReactNode }) {
-  // Latched at mount until the chat list is next shown, which hides the thread (see the hook).
-  const byTabSwitch = useArrivedByTabSwitch(paneId)
-  return (
-    <div
-      data-mobile-thread-pane={paneId}
-      className={`flex min-h-0 flex-1 overflow-hidden ${byTabSwitch ? '' : 'animate-[hundredfold-mobile-chat-crossfade_var(--duration-base)_var(--ease-smooth)] motion-reduce:animate-none'}`}
-    >
-      {children}
-    </div>
-  )
-}
-
-function maybeCrossfadeMobileThread(mobile: boolean | undefined, paneId: string, grid: ReactNode): ReactNode {
-  return mobile ? <MobileThreadCrossfade paneId={paneId}>{grid}</MobileThreadCrossfade> : grid
-}
-
 function focusedGridId(primaryKey: string, primarySessionId: string | null, focusedId: string | null): string {
   return !primarySessionId || focusedId === primarySessionId ? primaryKey : focusedId ?? primaryKey
 }
 
 export function MultiChatGrid(props: MultiChatGridProps) {
   const primaryKey = props.primary.paneKey
-  const mobilePickerKey = props.viewport.mobile ? props.pickerPane?.paneKey : undefined
   const gridIds = deriveChatGridIds({
     sessionIds: props.sessionIds,
     primaryPaneKey: primaryKey,
     primarySessionId: props.primary.sessionId,
     pickerPaneKey: props.pickerPane?.paneKey,
-    mobile: props.viewport.mobile,
     chatless: props.chatless,
   })
-  const focusedGridIdValue = mobilePickerKey ?? (props.chatless && !props.primary.sessionId ? props.focusedId ?? gridIds[0] ?? primaryKey : focusedGridId(primaryKey, props.primary.sessionId, props.focusedId))
+  const focusedGridIdValue = props.chatless && !props.primary.sessionId ? props.focusedId ?? gridIds[0] ?? primaryKey : focusedGridId(primaryKey, props.primary.sessionId, props.focusedId)
 
   const Grid = props.grid ?? ChatGrid
   const grid = (
@@ -291,5 +264,5 @@ export function MultiChatGrid(props: MultiChatGridProps) {
       renderPane={(gridId, active) => <GridChatPane gridId={gridId} active={active} owner={props} multiPane={gridIds.length > 1} />}
     />
   )
-  return maybeCrossfadeMobileThread(props.viewport.mobile, focusedGridIdValue, grid)
+  return grid
 }

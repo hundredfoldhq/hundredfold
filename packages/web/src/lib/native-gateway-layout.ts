@@ -35,7 +35,6 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-chat-inspector",
   "hundredfold-chat-new-session-selector",
   "hundredfold-tab-unread",
-  "hundredfold-mobile-session-tabs",
   "hundredfold-read-sessions",
   "hundredfold-sidebar-collapsed",
   "hundredfold-sidebar-expanded",

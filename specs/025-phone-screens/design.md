@@ -108,6 +108,8 @@ that comes back within reach mounts hidden, ahead of the swipe that could uncove
 
 **A screen's own navigation** goes to the window only from the top screen. From a covered one (or from the top one while the
 More sheet's entry is the current one) a `replace` changes its own entry, a `go` does nothing, and a push goes to the window.
+A covered screen may settle its address within its own view, never change what it shows: a `replace` to another view is
+dropped, except the one that adopts (a new chat taking the address of the chat it created).
 When a screen that settled its address while covered is on top again, the window's address is replaced with its own. A `go`
 back from the top screen (a page's own `navigate(-1)`) is a back that was asked for, as under "Motion".
 
@@ -123,6 +125,11 @@ takes the top screen off and shows it in the one beneath.
 
 **A screen whose subject is deleted** is marked `gone`. On top, it goes back by itself. Further down, it is skipped.
 
+**Back inside a custom app goes back inside the app.** An app is one screen whatever its path, and its own links go through
+the window, so each adds an entry to that same screen. While the top screen is an app and the entry under its current one has
+another path of that app, a back, however it was asked for, steps one entry (`stepsWithin`). Nothing slides and a swipe
+decides without moving the screen, as for two screens with one view. At the app's first entry back leaves the app.
+
 ## A screen
 
 Each screen renders against its own entry's location, not the window's: `ScreenRouter` gives it a location context, a
@@ -131,11 +138,16 @@ navigation context and a route context with `isDataRoute: false`, which is what 
 location and not the window's.
 
 - It has one header: a back control, the title, its actions. The bottom screen has no back control. The calendar heads itself
-  (`docs/design/hero-theme/CALENDAR-LOOK.md`), so it draws the back control in its own header when it was pushed.
+  (`docs/design/hero-theme/CALENDAR-LOOK.md`), so it draws the back control in its own header when it was pushed, and so do a
+  Todo (its crumb bar) and a page's pushed view. A page's own link up to its list is not drawn where the header has a back.
+  The bottom screen's lists (chats, consoles) name themselves; pushed, their header is the back control alone.
 - `usePhoneScreen()` gives `{ top, depth, back, backLabel, gone }`. `depth` is how many screens are under this one, and
   `gone` marks its subject deleted. Every back control calls `back`. None calls `navigate(-1)` or names a parent's address.
 - Covered: `visibility: hidden` and `inert`, never `display: none`, which loses scroll offsets. A covered chat is not the active
   pane, so it marks nothing read and takes no focus.
+- A list under something of its own stays a list: Notes in the stack never reopens the last note on a `POP` to `/notes`,
+  which a covered or cold-started screen gets. Desktop keeps that restore.
+- A link that only asks the chat page to open a tab (`/?open=...`) names the screen itself, and the router is sent there.
 - A push takes the focus off the field it is in, which puts the keyboard away. Focus goes to the new screen's heading, and on the
   way back to what was pressed.
 - An open sheet, menu or dialog closes when its screen is covered: whatever was open as the push happened is sent Escape
@@ -225,7 +237,8 @@ the gesture and step back without asking the page. The activity moves its own ba
 ## Opening from outside
 
 - **While the app runs**, a link or a notification pushes its screen. Back is where the person was. If it is already on top,
-  nothing moves.
+  nothing moves. A notification that started the app arrives after the first screen is up and untouched: an address on the
+  bottom bar then takes that screen's place, as it would cold.
 - **Cold**, the screens it would have been reached through are put under it first: a chat over the chat list, a Todo over the
   board, a Todo's board over the Todo, a note over the notes list, a cron job over the cron list, a Settings section over
   Settings, a skill over Skills, a page's pushed view over the page, anything else over the chat list. The chain stops at the

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { createBrowserRouter, Link, Route, RouterProvider, Routes, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { phoneBackDriver } from '../back-driver'
+import { phoneBackDriver, phoneStage } from '../back-driver'
 import * as motion from '../motion'
 import { PhoneStack } from '../phone-stack'
 import { usePhoneScreen } from '../screen-router'
@@ -34,6 +34,8 @@ function Probe() {
       <button onClick={() => navigate('/?session=b')}>{`${name} open b`}</button>
       <button onClick={() => navigate(`${location.pathname}?filter=x`)}>{`${name} filter`}</button>
       <button onClick={() => navigate('/?session=settled', { replace: true })}>{`${name} settle`}</button>
+      <button onClick={() => navigate(`${location.pathname}${location.search || '?'}&own=1`, { replace: true })}>{`${name} settle own`}</button>
+      <button onClick={() => navigate('/?session=a', { replace: true, state: { adopt: true } })}>{`${name} adopt a`}</button>
       <button onClick={() => navigate(-1)}>{`${name} minus one`}</button>
       <button onClick={() => navigate('/', { replace: true })}>{`${name} return to chats`}</button>
       <button onClick={() => navigate('/cron', { replace: true })}>{`${name} return to cron`}</button>
@@ -169,16 +171,30 @@ describe('PhoneStack', () => {
 
   it('changes a covered screen\'s own entry on its replace, and tells the window once it is back on top', async () => {
     await twoDeep()
-    await press('chat a settle')
+    await press('chat a settle own')
     expect(router.state.location.pathname).toBe('/cron/job')
-    expect(screen.getByText(/^chat settled depth 1/)).toBeTruthy()
 
     await press('cron/job back')
-    await onTop('chat settled')
-    await waitFor(() => expect(router.state.location.search).toBe('?session=settled'))
+    await onTop('chat a')
+    await waitFor(() => expect(router.state.location.search).toBe('?session=a&own=1'))
     await settled()
     expect(idx()).toBe(1)
     expect(layers()).toHaveLength(2)
+    expect(mounts.get('chat a')).toBe(1)
+  })
+
+  it('drops a covered screen\'s replace to another view, so that it never changes what it shows', async () => {
+    await twoDeep()
+    await press('chat a settle')
+    await press('chat a return to cron')
+    expect(screen.getByText('chat a depth 1 back to Chats')).toBeTruthy()
+    expect(layers().map((element) => element.dataset.screen)).toEqual(['chats', 'a', expect.stringContaining('/cron')])
+
+    await press('cron/job back')
+    await onTop('chat a')
+    await settled()
+    expect(router.state.location.search).toBe('?session=a')
+    expect(mounts.get('chat a')).toBe(1)
   })
 
   it('lets no covered screen move the history', async () => {
@@ -510,7 +526,7 @@ describe('who slides, and who owns the edge', () => {
     await go('/more')
     expect(views()).toEqual(['chats', 'new:1', 'a'])
 
-    const control = [...composer.querySelectorAll('button')].find((element) => element.textContent?.endsWith('return to a message'))!
+    const control = [...composer.querySelectorAll('button')].find((element) => element.textContent?.endsWith('adopt a'))!
     await act(async () => { fireEvent.click(control) })
     expect(views()).toEqual(['chats', 'a'])
     expect(layers().at(-1)).toBe(composer)
@@ -766,3 +782,81 @@ describe('what a new load in the same tab finds', () => {
     vi.restoreAllMocks()
   })
 })
+
+describe('back inside a custom app', () => {
+  const backs = async (back: () => Promise<void>) => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    // An app's own links go through the window, each adding an entry to the one screen.
+    for (const path of ['/apps/demo', '/apps/demo/one', '/apps/demo/one/two']) await act(async () => { await router.navigate(path) })
+    await settled()
+    const app = layers().at(-1)!
+    expect(layers()).toHaveLength(2)
+
+    for (const path of ['/apps/demo/one', '/apps/demo']) {
+      await back()
+      await waitFor(() => expect(router.state.location.pathname).toBe(path))
+      await settled()
+      expect(layers().at(-1)).toBe(app)
+    }
+    await back()
+    await onTop('chats')
+    await settled()
+    expect(layers()).toHaveLength(1)
+    // The app's frame was built once.
+    expect([...mounts].filter(([name]) => name.startsWith('apps/'))).toEqual([['apps/demo', 1]])
+  }
+
+  it('steps back one page at a time by the back control', async () => {
+    await backs(() => press(`${router.state.location.pathname.slice(1)} back`))
+  })
+
+  it('steps back one page at a time by the swipe, which slides nothing inside the app', async () => {
+    const moved: string[] = []
+    await backs(async () => {
+      const inside = router.state.location.pathname !== '/apps/demo'
+      const pointer = (type: string, x: number) => window.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 300 }))
+      await act(async () => {
+        pointer('pointerdown', 5)
+        pointer('pointermove', 5 + window.innerWidth * 0.9)
+      })
+      if (inside) moved.push(...layers().map((element) => element.style.transform).filter(Boolean))
+      await act(async () => { pointer('pointerup', 5 + window.innerWidth * 0.9) })
+    })
+    expect(moved).toEqual([])
+  })
+})
+
+describe('what is asked of the stage from outside its screens', () => {
+  it('pushes a link\'s screen, and moves nothing when it is already on top', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await act(async () => { phoneStage()!.openOutside('/?session=a') })
+    await onTop('chat a')
+    await settled()
+    const length = window.history.length
+
+    await act(async () => { phoneStage()!.openOutside('/?session=a&message=m9') })
+    await waitFor(() => expect(router.state.location.search).toBe('?session=a&message=m9'))
+    expect(window.history.length).toBe(length)
+    expect(idx()).toBe(1)
+    expect(mounts.get('chat a')).toBe(1)
+  })
+
+  it('names the screen itself for a link that asks the chat page for a tab', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await act(async () => { phoneStage()!.openOutside('/?open=todos') })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/todos'))
+  })
+
+  it('skips every screen of a deleted view', async () => {
+    await twoDeep()
+    await act(async () => { phoneStage()!.goneView('a') })
+    await press('cron/job back')
+    await onTop('chats')
+    await settled()
+    expect(idx()).toBe(0)
+  })
+})
+

@@ -1,5 +1,4 @@
 import { DEFAULT_TAB_MIN_WIDTH } from '@/components/shell/tabs/registry'
-import { isTabLayoutWidth } from '@/lib/tab-layout-width'
 import { applyWorkingSetCap, type ChatWorkingSet } from './working-set'
 
 export interface GridLayout {
@@ -15,7 +14,6 @@ export interface WorkingSetOverflow {
 // The fewest panes a window holds: two on a desktop window (stacked where two columns do not fit at the
 // pane minimum), four below it, where the phone shows one at a time and the rest wait as its tabs.
 const DESKTOP_PANE_FLOOR = 2
-const PHONE_PANE_FLOOR = 4
 const MAX_DESKTOP_PANES = 12
 // The rail (56px) and the chat list at its default width (280px) beside the grid, and the grid's
 // own inset (8px each side) and gutters (8px).
@@ -56,14 +54,12 @@ export function columnsThatFit(width: number): number {
   return Math.max(1, Math.floor((thread + GRID_GUTTER) / (MIN_PANE_WIDTH + GRID_GUTTER)))
 }
 
-/** The desktop working-set capacity derived from usable pane area. Mobile owns
- * a separate four-chip awareness surface and does not mount this grid. */
+/** The working-set capacity derived from usable pane area. */
 export function capForViewport(width: number, height: number): number {
   const usableHeight = Math.max(0, finiteFloor(height) - GRID_VERTICAL_CHROME)
   const columns = columnsThatFit(width)
   const rows = Math.max(1, Math.floor(usableHeight / MIN_PANE_HEIGHT))
-  const floor = isTabLayoutWidth(width) ? DESKTOP_PANE_FLOOR : PHONE_PANE_FLOOR
-  return Math.min(MAX_DESKTOP_PANES, Math.max(floor, columns * rows))
+  return Math.min(MAX_DESKTOP_PANES, Math.max(DESKTOP_PANE_FLOOR, columns * rows))
 }
 
 /** Applies viewport capacity while retaining presentation order. Folded ids are

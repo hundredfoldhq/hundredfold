@@ -12,8 +12,6 @@ interface EmptyWorkspaceInput {
   selectedId: string | null
   /** The chat the pane still holds: it lets go of a chat a beat after the route has (selection-commit.ts). */
   committedId: string | null
-  /** A wide window; a phone has no empty workspace (its chat list is its empty state). */
-  wide: boolean
 }
 
 export interface EmptyWorkspace {
@@ -36,7 +34,7 @@ export interface EmptyWorkspaceFacts {
   reopened: boolean
 }
 
-export function emptyWorkspaceFacts({ layoutEmpty, hydrated, selectedId, committedId }: Omit<EmptyWorkspaceInput, 'wide'>, left: string | null): EmptyWorkspaceFacts {
+export function emptyWorkspaceFacts({ layoutEmpty, hydrated, selectedId, committedId }: EmptyWorkspaceInput, left: string | null): EmptyWorkspaceFacts {
   const stale = left !== null && (selectedId === left || committedId === left)
   const onChosenChat = selectedId !== null && selectedId !== left
   const reopened = hydrated && !layoutEmpty && selectedId === null && committedId === null && !stale
@@ -49,8 +47,8 @@ export function emptyWorkspaceFacts({ layoutEmpty, hydrated, selectedId, committ
  * opened from the list ends it by the route naming that chat. The route still names the chat that was just closed for the
  * beat the navigation off it takes, and the layout as shown still holds it: that beat is the empty workspace already.
  */
-export function useEmptyWorkspace({ layoutEmpty, hydrated, selectedId, committedId, wide }: EmptyWorkspaceInput): EmptyWorkspace {
-  const [marked, setMarked] = useState(() => wide && readEmptyWorkspace(storage()))
+export function useEmptyWorkspace({ layoutEmpty, hydrated, selectedId, committedId }: EmptyWorkspaceInput): EmptyWorkspace {
+  const [marked, setMarked] = useState(() => readEmptyWorkspace(storage()))
   const [left, setLeft] = useState<string | null>(null)
 
   const enter = useCallback((leftChatId: string | null) => {
@@ -71,6 +69,6 @@ export function useEmptyWorkspace({ layoutEmpty, hydrated, selectedId, committed
     setMarked(false)
   }, [marked, ends])
 
-  const holdsEmpty = marked && wide && !onChosenChat && (layoutEmpty || stale)
+  const holdsEmpty = marked && !onChosenChat && (layoutEmpty || stale)
   return { active: holdsEmpty && hydrated, pending: holdsEmpty && !hydrated, enter }
 }
