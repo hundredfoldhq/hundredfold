@@ -1,6 +1,5 @@
 // Looking at a note changes nothing in it, on a real gateway. A card is as tall as its words are on this screen, and that
 // is saved only along with a change the person made. Every word and name is made up.
-import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type Browser, type Page } from '@playwright/test'
