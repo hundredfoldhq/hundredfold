@@ -11,7 +11,8 @@ let editing = false
 let mode = 'page'
 let held: Caret | null = null
 const set = vi.fn((caret: Caret) => { held = caret })
-const sync = vi.fn()
+/** Told to read the browser's selection again. */
+const read = vi.fn()
 let selected: object | undefined
 let watcher: KeysAtCaret
 
@@ -39,10 +40,11 @@ beforeEach(() => {
   mode = 'page'
   set.mockClear()
   Object.assign(line, { inlineEditor: { getInlineRange: () => held, setInlineRange: set, toInlineRange: (range: Range) => ({ index: range.startOffset, length: range.endOffset - range.startOffset }) } })
-  sync.mockClear()
+  read.mockClear()
+  document.addEventListener('selectionchange', read)
   const std = {
     host,
-    range: { rangeToTextSelection: () => null, syncRangeToTextSelection: sync },
+    range: { rangeToTextSelection: () => null },
     get: () => ({ getEditorMode: () => mode, selection: { get editing() { return editing } } }),
     selection: { find: () => selected, slots: { changed: { subscribe: () => ({ unsubscribe: () => {} }) } } },
   } as unknown as BlockStdScope
@@ -50,7 +52,10 @@ beforeEach(() => {
   watcher.mounted()
 })
 
-afterEach(() => watcher.unmounted())
+afterEach(() => {
+  watcher.unmounted()
+  document.removeEventListener('selectionchange', read)
+})
 
 describe('a key acts where the caret is', () => {
   it('as soon as a press is let go', () => {
@@ -83,7 +88,7 @@ describe('a key acts where the caret is', () => {
     document.getSelection()!.removeAllRanges()
     document.getSelection()!.addRange(range)
     release()
-    expect(sync).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalled()
   })
 
   it('after a key that moved the caret, and after words composed', () => {

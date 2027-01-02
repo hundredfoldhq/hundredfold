@@ -51,8 +51,13 @@ function follow(std: BlockStdScope, range: Range): void {
   if (line && line === lineOf(range.endContainer)) return followInLine(line, range)
   const across = std.range.rangeToTextSelection(range)
   const known = std.selection.find(TextSelection)
-  // Where the browser's is in no place the editor can name, it must not go on with another.
-  if (across ? !known?.equals(across) : known) std.range.syncRangeToTextSelection(range, false)
+  if (across) {
+    if (!known?.equals(across)) std.selection.setGroup('note', [across])
+    return
+  }
+  // The browser's is in no place the editor can name, and it must not go on with another. It reads this one itself, and
+  // so leaves what is highlighted as it is.
+  if (known) document.dispatchEvent(new Event('selectionchange'))
 }
 
 /** Brings the editor's selection to the caret the event is for, if there is one. */
