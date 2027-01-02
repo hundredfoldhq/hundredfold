@@ -1778,6 +1778,15 @@ describe("an Authorization header of another scheme, or none", () => {
     ["a full stop after it", `Sent Authorization: ${value}.`, "Sent Authorization: [REDACTED]."],
     ["a digest's response", `Authorization: Digest username="u", nonce="n", response="${hex}"`, 'Authorization: Digest username="u", nonce="n", response="[REDACTED]"'],
     ["a signature", `Authorization: AWS4-HMAC-SHA256 SignedHeaders=host, Signature=${hex}`, "Authorization: AWS4-HMAC-SHA256 SignedHeaders=host, Signature=[REDACTED]"],
+    ["a token that starts with _", "Authorization: Token _fixtureToken123456", "Authorization: Token [REDACTED]"],
+    ["a value that starts with -", "Authorization: -fixtureToken123456", "Authorization: [REDACTED]"],
+    ["a value that starts with /", "Authorization=/Fixture+Token123456", "Authorization=[REDACTED]"],
+    ["a value that holds #", `Authorization: ${value}#tail9999secret`, "Authorization: [REDACTED]"],
+    ["a Hawk mac", 'Authorization: Hawk id="dh37", nonce="j4h3", mac="6R4rV5iE+NPoym+WwjeHzjAGXUtLNIxmo1vpMofpLAE="', 'Authorization: Hawk id="dh37", nonce="j4h3", mac="[REDACTED]"'],
+    ["an HTTP signature", 'Authorization: Signature keyId="k1",algorithm="hmac-sha256",signature="Base64Sig0123456789abcdef=="', 'Authorization: Signature keyId="k1",algorithm="hmac-sha256",signature="[REDACTED]"'],
+    ["an OAuth signature", 'Authorization: OAuth oauth_nonce="n", oauth_signature="tnnArxj06cWHq44gCs1OSKk%2FjLY%3D"', 'Authorization: OAuth oauth_nonce="n", oauth_signature="[REDACTED]"'],
+    ["a shared access signature", "Authorization: SharedAccessSignature sr=https%3a%2f%2fns.example.test%2fq1&sig=Zm9vYmFyMTIzNDU2Nzg5MA%3d&se=1700000000", "Authorization: SharedAccessSignature sr=https%3a%2f%2fns.example.test%2fq1&sig=[REDACTED]&se=1700000000"],
+    ["a response far along the line", `Authorization: Digest uri="/${"a".repeat(2_000)}", response="${hex}"`, `Authorization: Digest uri="/${"a".repeat(2_000)}", response="[REDACTED]"`],
   ])("hides the credential with %s, as text and in JSON", (_label, header, hidden) => {
     const printed = (first: string): string => `sent\n${first}\naccept: text/plain`;
     for (const encode of [(text: string) => text, wrapped, (text: string) => wrapped(wrapped(text))]) {
@@ -1799,6 +1808,13 @@ describe("an Authorization header of another scheme, or none", () => {
     "const authorization = await fetchV2Header();",
     "if (authorization === expectedValue1) return;",
     "Authorization:\nfixtureToken123456",
+    "Authorization: denied requestId=req_8f3a2c91d0",
+    "authorization: missing sessionId=3f2b9c1e-aaaa",
+    "Authorization: see RFC7235-section-4",
+    "authorization: see docs/authorization-2fa-setup.md",
+    "authorization: config.oauth2.clientSecretName,",
+    "Authorization: /api/v2/oauth2/authorize",
+    "Authorization: --oauth2-bearer",
   ])("leaves %j", (text) => {
     expect(redactText(text)).toBe(text);
     expect(redactText(wrapped(text))).toBe(wrapped(text));
@@ -1813,5 +1829,8 @@ describe("an Authorization header of another scheme, or none", () => {
     "Authorization: Digest ",
     "Authorization: Digest response=",
     "authorization: a\\/",
+    "Authorization: Hawk ",
+    "Authorization: OAuth sig=",
+    "Authorization: see a1-",
   ])("takes linear time over %j", { timeout: LONG_INPUT_TIMEOUT_MS }, expectLinearRedactionOfBoth);
 });

@@ -4548,13 +4548,27 @@ function redactMarked(text: string): string {
 /** An `Authorization` header up to what follows its `:` or `=`, also where a header of another scheme, or none, stands. */
 const ANY_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:(?:\\{0,16}[ \t]|\\{1,16}t){0,8}\\{0,16}:(?:\\{0,16}[ \t]|\\{1,16}t){0,8}|=)/gi;
 /** A word of such a header's value: a scheme, or a credential, also quoted or named as `token=`. */
-const AUTHORIZATION_WORD = /(?:(?:token|key|api_?key|credential)=)?(?:\\{0,7}["'])?([a-z0-9][\w.~+/=:|%!@^*$-]*(?:\\{1,16}\/[\w.~+/=:|%!@^*$-]*)*)/iy;
+const AUTHORIZATION_WORD = /(?:(?:token|key|api_?key|credential)=)?(?:\\{0,7}["'])?([\w+/~-][\w.~+/=:|%!@#^*$-]*(?:\\{1,16}\/[\w.~+/=:|%!@#^*$-]*)*)/iy;
 const AUTHORIZATION_GAP = /(?:\\{0,16}[ \t]|\\{1,16}t){1,8}/y;
 const AUTHORIZATION_SCHEME = /^(?:bearer|basic|token|digest|api-?key|key|bot|jwt|oauth2?|sso|splunk|hawk|negotiate|ntlm|signature|sharedaccesssignature|sharedkey|aws4-hmac-sha256|hmac-sha\d+)$/i;
-/** The response or signature of a scheme that gives its credential as one of several parameters, on the header's line. */
-const SIGNED_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:[ \t]{0,8}\\{0,16}:[ \t]{0,8}|=)(?:Digest|AWS4-HMAC-SHA256)[ \t](?:(?!\\[nr])[^\r\n]){0,600}?\b(?:response|signature)=\\{0,7}"?([0-9a-f]{16,})/gi;
+/** A header of a scheme that gives its credential as one of several parameters. */
+const SIGNED_AUTHORIZATION = /(?:(?<![a-z0-9])|(?<=\\[nrt]))Authorization(?:[ \t]{0,8}\\{0,16}:[ \t]{0,8}|=)(?:Digest|AWS4-HMAC-SHA256|Hawk|Signature|OAuth|SharedAccessSignature)[ \t]/gi;
+/** The parameter that signs such a request. */
+const SIGNATURE_PARAMETER = /\b(?:response|signature|oauth_signature|mac|sig)=(?:\\{0,7}")?((?:[\w+/=%.~-]|\\{1,16}\/){16,})/gi;
+const HEADER_LINE_END = /[\r\n]|\\[nr]/g;
 
 const SCHEME_WORD = /^[a-z][\w.-]{0,40}$/i;
+
+/** A command's option, a file's name, or a path of lowercase names: prose and commands name these after the header. */
+const OPTION_OR_FILE = /^--[a-z][a-z0-9-]*$|\.(?:md|json|ya?ml|toml|txt|html?|tsx?|m?js|py|sh|conf|ini|env)$|^[~.]{0,2}\/[a-z0-9_.\/-]*$/;
+/** A value that is a parameter of the scheme, as `requestId=x`, and no credential of its own. */
+const PARAMETER_WORD = /^[a-z_][\w-]{0,40}=[^=]/i;
+
+/** Whether a word is made of names, as `config.oauth2.secretName` or `RFC7235-section-4`: parted, with a plain one. */
+function isMadeOfNames(word: string, parts: RegExp): boolean {
+  const names = word.split(parts);
+  return names.length > 1 && names.some((name) => /^[a-z]{4,}$/.test(name)) && names.every((name) => name.length <= 12 || /^[a-z]+$/i.test(name));
+}
 
 /** A word of a header's value: where it starts, and where what was read of it ends. */
 interface AuthorizationWord {
@@ -4581,7 +4595,7 @@ function authorizationWord(text: string, at: number): AuthorizationWord | undefi
  */
 function looksLikeCredential(text: string, { word, to }: AuthorizationWord, shortest: number): boolean {
   if (word.length < shortest || !/\d/.test(word) || !/[a-z]/i.test(word)) return false;
-  if (/^\d{4}-\d\d-\d\d/.test(word) || word.includes("://")) return false;
+  if (/^\d{4}-\d\d-\d\d/.test(word) || word.includes("://") || OPTION_OR_FILE.test(word)) return false;
   return !/^[({[]/.test(text.charAt(to)) || text.startsWith(REDACTED_MARK, to);
 }
 
@@ -4595,9 +4609,33 @@ function wordAfter(text: string, { to }: AuthorizationWord): AuthorizationWord |
 function credentialWords(text: string, first: AuthorizationWord): AuthorizationWord[] {
   const known = AUTHORIZATION_SCHEME.test(first.word);
   const second = known || SCHEME_WORD.test(first.word) ? wordAfter(text, first) : undefined;
-  const found = second && looksLikeCredential(text, second, known ? 8 : 12) ? [second] : [];
-  if (!known && looksLikeCredential(text, first, 12)) found.push(first);
+  const found = second && isSchemesCredential(text, second, known) ? [second] : [];
+  if (!known && looksLikeCredential(text, first, 12) && !isMadeOfNames(first.word, /\./)) found.push(first);
   return found;
+}
+
+/** Whether the word after a scheme is its credential. After a word that is no known scheme, prose is likelier. */
+function isSchemesCredential(text: string, word: AuthorizationWord, known: boolean): boolean {
+  if (PARAMETER_WORD.test(word.word) || !looksLikeCredential(text, word, known ? 8 : 12)) return false;
+  return known || !isMadeOfNames(word.word, /[._/-]/);
+}
+
+/** The signatures of the headers that give one as a parameter, on the header's line. */
+function signatureSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let read = 0;
+  for (const m of text.matchAll(SIGNED_AUTHORIZATION)) {
+    // A header on a line that was read has been read with it. Read again from each, a run of them takes quadratic time.
+    if (m.index < read) continue;
+    const from = m.index + m[0].length;
+    HEADER_LINE_END.lastIndex = from;
+    read = HEADER_LINE_END.exec(text)?.index ?? text.length;
+    for (const found of text.slice(from, read).matchAll(SIGNATURE_PARAMETER)) {
+      const to = from + found.index + found[0].length;
+      spans.push([to - found[1].length, to]);
+    }
+  }
+  return spans;
 }
 
 /**
@@ -4616,10 +4654,7 @@ function otherAuthorizationSpans(text: string): Span[] {
     read = first.to;
     append(spans, credentialWords(text, first).map(({ word, from }): Span => [from, from + word.length]));
   }
-  for (const m of text.matchAll(SIGNED_AUTHORIZATION)) {
-    const to = m.index + m[0].length;
-    spans.push([to - m[1].length, to]);
-  }
+  append(spans, signatureSpans(text));
   return spans;
 }
 
