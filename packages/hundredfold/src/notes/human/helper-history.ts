@@ -9,7 +9,7 @@ import type { ChangeRecord } from "./change-types.js"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Log, Recorder, Recording } from "./helper-note.js"
 import type { Author, Recorded } from "./live-types.js"
-import { blocksIn, hasSteps, pack, partsOf, traceOf, unpack, UNRECORDED } from "./record-codec.js"
+import { blocksIn, effectOf, hasSteps, pack, partsOf, traceOf, unpack, UNRECORDED } from "./record-codec.js"
 
 /** A version as it is kept, and as it comes back. */
 export const compress = (state: Uint8Array): Uint8Array => deflateRawSync(state, { level: 1 })
@@ -21,7 +21,7 @@ export function uncompress(kept: Uint8Array, lengths?: readonly number[]): Uint8
 export function keptOf(record: ChangeRecord): Kept {
   const { data, size } = pack(record)
   return {
-    record: data, trace: pack(traceOf(record)).data, size, blocks: blocksIn(record), shown: hasSteps(record),
+    record: data, trace: pack(traceOf(record)).data, size, blocks: blocksIn(record), shown: hasSteps(record), effect: effectOf(record),
   }
 }
 
