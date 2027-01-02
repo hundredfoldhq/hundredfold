@@ -108,13 +108,17 @@ export function appPage(ref: AppTabRef): AppPage {
 }
 
 /** The query parameters under which a page shows a view pushed over itself. */
-const PUSHED_VIEWS: Partial<Record<AppPageId, readonly string[]>> = { memory: ['add', 'entry'] }
+const PUSHED_VIEWS: Partial<Record<AppPageId, readonly string[]>> = { memory: ['add', 'entry'], settings: ['webhooks'] }
 
 /** Whether a page's tab is showing a pushed view, which on a phone takes the bottom bar's place, as a Todo's page does. */
 export function appViewPushed(tabId: string, state: unknown): boolean {
   const ref = parseAppTabId(tabId)
   const search = (state as { search?: unknown } | undefined)?.search
-  if (!ref || typeof search !== 'string') return false
+  return !!ref && typeof search === 'string' && pushedViewParams(ref, search).length > 0
+}
+
+/** The parameters of `search` under which the page shows a view pushed over itself, with their values. */
+export function pushedViewParams(ref: AppTabRef, search: string): [string, string][] {
   const params = new URLSearchParams(search)
-  return (PUSHED_VIEWS[ref.page] ?? []).some((name) => params.has(name))
+  return (PUSHED_VIEWS[ref.page] ?? []).flatMap((name): [string, string][] => (params.has(name) ? [[name, params.get(name)!]] : []))
 }

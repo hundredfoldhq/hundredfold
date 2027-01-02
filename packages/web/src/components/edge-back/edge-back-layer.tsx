@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { cn } from "@/lib/utils"
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion"
 import { usePreviousViewSnapshot } from "./previous-view-snapshot"
-import { EDGE_GUTTER_PX, useEdgeBackGesture } from "./use-edge-back-gesture"
+import { EdgeGutter, useGutterTap } from "./edge-gutter"
+import { useEdgeBackGesture } from "./use-edge-back-gesture"
 
 /** How far the previous view sits behind the live one at rest, as a fraction of
  *  the screen. It closes that gap as the finger crosses, which is the parallax
@@ -54,21 +55,6 @@ function clearDragStyles(content: HTMLElement | null): void {
   content.style.zIndex = ""
 }
 
-/**
- * Hands a tap back to whatever the gutter is covering.
- *
- * The gutter has to be hit-testable for its `touch-action` to count — an element
- * the browser skips during hit testing contributes nothing — so it necessarily
- * intercepts the taps that land in it, and has to pass them on.
- */
-function forwardTap(event: React.MouseEvent<HTMLElement>): void {
-  const gutter = event.currentTarget
-  gutter.style.pointerEvents = "none"
-  const covered = document.elementFromPoint(event.clientX, event.clientY)
-  gutter.style.pointerEvents = ""
-  if (covered instanceof HTMLElement) covered.click()
-}
-
 /** Holds the copy of the previous view inside the layer for as long as there is
  *  one. It is detached DOM, so React can only put it there by hand. */
 function useMountedSnapshot(mountRef: RefObject<HTMLElement | null>, snapshot: HTMLElement | null): void {
@@ -98,17 +84,6 @@ function useSettleTimer() {
 
   useEffect(() => cancel, [cancel])
   return { after, cancel }
-}
-
-/** The gutter's click: a tap to hand on, unless it is the click a finished drag
- *  leaves behind on whatever sat under the finger. */
-function useGutterTap() {
-  const dragged = useRef(false)
-  const onGutterTap = useCallback((event: React.MouseEvent<HTMLElement>) => {
-    if (!dragged.current) return forwardTap(event)
-    dragged.current = false
-  }, [])
-  return { dragged, onGutterTap }
 }
 
 /** The elements the drag writes to, and a reading of whatever they are now. */
@@ -200,18 +175,7 @@ export function EdgeBackLayer({ contentRef }: { contentRef: RefObject<HTMLElemen
         <div ref={cloneRef} className="size-full overflow-hidden" />
         <div ref={scrimRef} className="absolute inset-0 bg-[var(--scrim)]" />
       </div>
-      {/* The gesture lives or dies on this strip. Without an element declaring
-          `touch-action` over the gutter, the browser claims the drag as a pan a
-          few pixels in and cancels the pointer stream mid-gesture. `pan-y`
-          concedes exactly the scroll and keeps the horizontal, and it covers
-          only the gutter, so nothing mid-screen changes. */}
-      <div
-        aria-hidden
-        data-testid="edge-back-gutter"
-        onClick={onGutterTap}
-        style={{ width: EDGE_GUTTER_PX }}
-        className="fixed bottom-0 left-0 top-0 z-10 touch-pan-y"
-      />
+      <EdgeGutter onClick={onGutterTap} />
     </>
   )
 }
