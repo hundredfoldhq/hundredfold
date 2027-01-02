@@ -1,3 +1,62 @@
+diff --git a/src/model/block/block-model.ts b/src/model/block/block-model.ts
+index 16062ee293ad11ed82aa690093d22b76e55988fb..ae444f29b320153cdfd06be1b1d7bd655ad5efdd 100644
+--- a/src/model/block/block-model.ts
++++ b/src/model/block/block-model.ts
+@@ -64,6 +64,10 @@ export class BlockModel<Props extends object = object> {
+ 
+   stash!: (prop: keyof Props & string) => void;
+ 
++  // Sets a value in this copy only; nothing is written to the document. Not
++  // for a block whose data is flat.
++  hold!: (prop: keyof Props & string, value: unknown) => void;
++
+   get text(): Text | undefined {
+     return (this.props as { text?: Text }).text;
+   }
+diff --git a/src/model/block/sync-controller.ts b/src/model/block/sync-controller.ts
+index d9ae13b3a64d66d32fe1a9a2a96a523c5423765c..8160671559fb67369b227a1e0c3c90e20539188c 100644
+--- a/src/model/block/sync-controller.ts
++++ b/src/model/block/sync-controller.ts
+@@ -92,6 +92,22 @@ export class SyncController {
+ 
+   readonly model: BlockModel;
+ 
++  private readonly _held = new Set<string>();
++
++  // Sets a prop in this copy only: nothing is written to the document, and what
++  // arrives from elsewhere still applies over it.
++  readonly hold = (prop: string, value: unknown) => {
++    this._held.add(prop);
++    this._byPassUpdate(() => {
++      const props = this.model.props as Record<string, unknown>;
++      props[prop] = value;
++      this._mutex(() => {
++        (props[`${prop}$`] as { value: unknown }).value = value;
++      });
++    });
++    this.onChange?.(prop, false);
++  };
++
+   readonly pop = (prop: string) => {
+     if (!this._stashed.has(prop)) return;
+     this._popProp(prop);
+@@ -166,6 +182,7 @@ export class SyncController {
+     model.keys = Object.keys(props);
+     model.yBlock = this.yBlock;
+     model.stash = this.stash;
++    model.hold = this.hold;
+     model.pop = this.pop;
+     if (this.doc) {
+       model.store = this.doc;
+@@ -337,6 +354,8 @@ export class SyncController {
+   }
+ 
+   private _stashProp(prop: string) {
++    // A held value is the one to start from, and what a pop then writes.
++    if (this._held.has(prop)) return;
+     (this.model as BlockModel<Record<string, unknown>>).props[prop] = y2Native(
+       this.yBlock.get(`prop:${prop}`),
+       {
 diff --git a/src/model/store/crud.ts b/src/model/store/crud.ts
 index e964759fde9aaade28500f902326154849b4dec3..53d27867d9813bf2eee48e77eeeae99f6415e86c 100644
 --- a/src/model/store/crud.ts
