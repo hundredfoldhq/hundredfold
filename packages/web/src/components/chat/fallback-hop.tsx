@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { fallbackLinkLabel, type FallbackHop, type FallbackHopNoticeMeta, type FallbackHopReason } from '@hundredfold/fallback-chain-wire'
-import { ArrowRightLeftIcon, ChevronDown, ChevronRight } from '@/components/ui/icon'
+import { ArrowRightLeftIcon } from '@/components/ui/icon'
+import { DisclosureLine } from './disclosure-line'
+import { NoticeLine } from './notice-row'
 import { formatReset, skipText } from '@/lib/fallback-format'
 import type { Message } from '@/lib/conversations'
 
 /**
  * A fallback hop in the transcript: the gateway writes a notification whose
- * `meta.fallbackHop` is the hop, and it reads as a compact card rather than a bell
- * banner. A notification without one renders as it always did.
+ * `meta.fallbackHop` is the hop, and it reads as one quiet line, with the links it
+ * passed over behind a toggle.
  */
 
 const REASON_TEXT: Record<FallbackHopReason, string> = {
@@ -59,7 +61,7 @@ function PassedOver({ skipped }: { skipped: NonNullable<FallbackHop['skipped']> 
   return (
     <ul data-fallback-hop-skipped className="m-0 mt-[var(--space-1)] list-none p-0">
       {skipped.map((link) => (
-        <li key={link.key} className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">
+        <li key={link.key} className="text-[var(--text-tertiary)]">
           Passed over {labelOfLinkKey(link.key)}: {skipText(link.reason, link.detail)}
         </li>
       ))}
@@ -70,30 +72,17 @@ function PassedOver({ skipped }: { skipped: NonNullable<FallbackHop['skipped']> 
 export function FallbackHopCard({ hop }: { hop: FallbackHop }) {
   const [open, setOpen] = useState(false)
   const skipped = hop.skipped ?? []
-  const Chevron = open ? ChevronDown : ChevronRight
   return (
-    <div className="flex justify-center px-[var(--space-4)] mb-[var(--space-1)]">
-      <div
-        data-fallback-hop={hop.to === null ? 'ran-out' : 'moved'}
-        className="flex max-w-[85%] items-start gap-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--fill-secondary)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] leading-[var(--leading-relaxed)] text-[var(--text-secondary)]"
-      >
-        <ArrowRightLeftIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[var(--text-tertiary)]" />
-        <div className="min-w-0">
-          <span className="[overflow-wrap:anywhere]">{hopSentence(hop)}</span>
-          {skipped.length > 0 && (
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen((v) => !v)}
-              className="ml-[var(--space-1)] inline-flex min-h-[24px] cursor-pointer items-center gap-[2px] border-none bg-transparent p-0 text-[length:var(--text-caption2)] text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]"
-            >
-              <Chevron size={11} aria-hidden />
-              {skipped.length === 1 ? '1 passed over' : `${skipped.length} passed over`}
-            </button>
-          )}
-          {open && skipped.length > 0 && <PassedOver skipped={skipped} />}
-        </div>
-      </div>
+    <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
+      <NoticeLine icon={ArrowRightLeftIcon} data-fallback-hop={hop.to === null ? 'ran-out' : 'moved'}>
+        {hopSentence(hop)}
+        {skipped.length > 0 && (
+          <DisclosureLine open={open} onClick={() => setOpen((v) => !v)} className="-my-1.5 ml-0 align-middle">
+            {skipped.length === 1 ? '1 passed over' : `${skipped.length} passed over`}
+          </DisclosureLine>
+        )}
+        {open && skipped.length > 0 && <PassedOver skipped={skipped} />}
+      </NoticeLine>
     </div>
   )
 }

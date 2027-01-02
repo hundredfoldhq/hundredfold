@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
-import { AlertTriangle, ArrowUpRight, ChevronDown, Clock, ExternalLink, MessageSquare, Redo2 } from '@/components/ui/icon'
+import { AlertTriangle, ArrowUpRight, Clock, ExternalLink, MessageSquare, Redo2 } from '@/components/ui/icon'
 import { stripMarkdown } from '@/lib/strip-markdown'
 import type { LiveBlockArrival } from '@/lib/blocks'
 import { clockTime } from './comms-callout'
@@ -10,7 +10,7 @@ import { useOpenSession } from './file-open-context'
 import { formatMessage } from './message-markdown'
 import { validTimestamp } from './message-timestamps'
 import { SessionLink, useSessionName } from './session-link'
-import { THREAD_CARD_RULE, ThreadCardBand, threadCardClass } from './thread-card-frame'
+import { THREAD_CARD_BARE, THREAD_CARD_RULE, THREAD_CARD_TAB, ThreadCardBand, ThreadCardToggle, threadCardClass } from './thread-card-frame'
 import type { CommsPeekData } from './thread-peek'
 import { usePersistentExpansion } from './transcript-expansion'
 
@@ -29,8 +29,7 @@ const CLIPPED_STYLE: CSSProperties = {
 }
 
 const RULE = THREAD_CARD_RULE
-const FOCUS = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]'
-const BARE = `cursor-pointer border-none bg-transparent font-[inherit] ${FOCUS}`
+const BARE = THREAD_CARD_BARE
 
 const PILLS: Record<ExchangeState, { label: string; variant: 'success' | 'warning' | 'destructive' | 'default'; icon: ReactNode }> = {
   replied: { label: 'Replied', variant: 'success', icon: <Redo2 size={12} aria-hidden="true" className="-scale-x-100" /> },
@@ -131,7 +130,7 @@ function HalfRow({ half, caption }: { half: ExchangeHalf; caption: string }) {
 function PeerTab({ peer, failed, onOpen }: { peer: Peer; failed: boolean; onOpen: () => void }) {
   const openable = Boolean(peer.id) && !peer.gone
   return (
-    <span className={`inline-flex h-8 min-w-0 max-w-[min(100%,24rem)] items-center gap-1.5 rounded-[var(--radius-sm)] border bg-[var(--surface)] pl-1.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] shadow-[var(--shadow-subtle)] ${RULE} ${openable ? '' : 'pr-2'}`}>
+    <span className={`${THREAD_CARD_TAB} ${openable ? '' : 'pr-2'}`}>
       <EmployeeAvatar name={peer.employee || peer.name} size={20} fontSize={12} className="bg-[var(--fill-secondary)]" />
       {peer.id
         ? <SessionLink sessionId={peer.id} fallbackLabel={peer.fallbackName} className="no-underline! hover:underline!" />
@@ -225,18 +224,13 @@ function CardHeader({ halves, state, peer, open, bodyId, onToggle, onOpenTab, ch
         </Badge>
         <HeaderTimes halves={halves} />
       </div>
-      <button
+      <ThreadCardToggle
         ref={chevron}
-        type="button"
-        data-pane-focus-preserving
-        aria-expanded={open}
+        open={open}
         aria-controls={bodyId}
         aria-label={`${open ? 'Hide' : 'Show'} the exchange with ${peer.label}`}
         onClick={onToggle}
-        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full p-0 text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] md:h-8 md:w-8 ${BARE}`}
-      >
-        <ChevronDown size={14} aria-hidden="true" className={open ? 'rotate-180' : ''} />
-      </button>
+      />
     </ThreadCardBand>
   )
 }

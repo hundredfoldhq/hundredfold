@@ -1,104 +1,63 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowUpRight, ChevronDown, ListChecks } from '@/components/ui/icon'
-import type { ChatBlock, JsonValue } from '@/lib/blocks'
-import { todoPath } from '@/lib/todo-id'
-import { statusMark } from './chat-blocks'
+import { useState, type MouseEvent } from 'react'
+import type { ChatBlock } from '@/lib/blocks'
+import { DisclosureLine } from './disclosure-line'
+import { payloadText, ReceiptFacts, ReceiptTab, StateBadge, TodoMark, todoState, useOpenReceiptTodo, type ReceiptState } from './receipt-card'
+import { THREAD_CARD_FOCUS, THREAD_CARD_RULE, ThreadCardBand, threadCardClass } from './thread-card-frame'
 
 const INITIAL_CHILD_COUNT = 6
 
-function text(value: JsonValue | undefined): string {
-  return typeof value === 'string' ? value : ''
+function ChildRow({ block, onOpen }: { block: ChatBlock; onOpen: (event: MouseEvent) => void }) {
+  const todoId = payloadText(block.payload.todoId)
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Open ${block.title || todoId} sub-Todo, ${todoState(block).label}`}
+      className={`flex min-h-10 w-full min-w-0 cursor-pointer items-center gap-2.5 border-t bg-transparent px-3.5 text-left font-[inherit] text-[length:var(--text-footnote)] first-of-type:border-t-0 hover:bg-[var(--fill-tertiary)] max-md:min-h-11 ${THREAD_CARD_RULE} ${THREAD_CARD_FOCUS}`}
+    >
+      <TodoMark status={payloadText(block.payload.status)} />
+      <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{block.title || 'Untitled sub-Todo'}</span>
+      <span className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-secondary)] [font-variant-numeric:tabular-nums]">{todoId}</span>
+    </button>
+  )
 }
 
-function humanize(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : 'Updated'
+/** The Todo on the band, or what stands in for it when only the ones under it were made here. */
+function rootView(root: ChatBlock | undefined): { title: string; status: string; state: ReceiptState } {
+  if (!root) return { title: 'Work breakdown', status: '', state: { tone: 'neutral', label: 'Created' } }
+  return { title: root.title || 'Work breakdown', status: payloadText(root.payload.status), state: todoState(root) }
 }
 
-function blockStatus(block: ChatBlock): string {
-  return text(block.payload.status) || block.status || 'queued'
-}
-
+/** Several Todos made in one go, as one card: the one they belong to on the band, and a row for each of the others. */
 export function TodoActivityBurst({ blocks }: { blocks: ChatBlock[] }) {
-  const navigate = useNavigate()
+  const openTodo = useOpenReceiptTodo()
   const [showAll, setShowAll] = useState(false)
-  const rootId = text(blocks[0]?.payload.rootId) || text(blocks[0]?.payload.todoId)
+  const rootId = payloadText(blocks[0]?.payload.rootId) || payloadText(blocks[0]?.payload.todoId)
   const root = blocks.find((block) => (
-    text(block.payload.todoId) === rootId && !text(block.payload.parentId)
+    payloadText(block.payload.todoId) === rootId && !payloadText(block.payload.parentId)
   ))
   const children = blocks.filter((block) => block !== root)
   const visibleChildren = showAll ? children : children.slice(0, INITIAL_CHILD_COUNT)
   const hiddenCount = children.length - visibleChildren.length
-  const title = root?.title || 'Work breakdown'
-  const rootStatus = root ? humanize(blockStatus(root)) : 'Created'
+  const { title, status, state } = rootView(root)
 
   return (
-    <div
-      data-testid="todo-activity-burst"
-      data-root-todo-id={rootId}
-      className="my-[var(--space-2)] w-[min(520px,calc(100vw-var(--space-6)))] max-w-full rounded-[var(--radius-xl)] bg-surface-secondary p-1"
-    >
-      <div className="flex min-h-16 items-center gap-[var(--space-3)] rounded-[calc(var(--radius-xl)-4px)] bg-surface px-[var(--space-3)] py-[var(--space-2)]">
-        <span
-          aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--fill-secondary)] text-[var(--text-secondary)]"
-        >
-          <ListChecks className="size-[17px]" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-[var(--space-2)] gap-y-0.5 text-[length:var(--text-footnote)] leading-[var(--leading-snug)]">
-            <span className="min-w-0 truncate font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</span>
-            <span className="shrink-0 text-[var(--text-secondary)]">Todo · {rootId}</span>
-          </span>
-          <span className="mt-0.5 block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
-            <span>{children.length} sub-Todo{children.length === 1 ? '' : 's'}</span>
-            <span> · {rootStatus}</span>
-          </span>
-        </span>
-        <button
-          type="button"
-          onClick={() => navigate(todoPath(rootId))}
-          aria-label={`Open ${title} todo`}
-          className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] border-none bg-transparent text-[var(--text-tertiary)] transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] active:scale-[0.96] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-        >
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </button>
-      </div>
-
-      <div className="p-[var(--space-1)]">
-        {visibleChildren.map((block) => {
-          const todoId = text(block.payload.todoId)
-          const status = blockStatus(block)
-          return (
-            <button
-              key={block.id}
-              type="button"
-              onClick={() => navigate(todoPath(todoId))}
-              aria-label={`Open ${block.title || todoId} sub-Todo, ${humanize(status)}`}
-              className="flex min-h-10 w-full min-w-0 items-center gap-[var(--space-2)] rounded-[var(--radius-md)] border-none bg-transparent px-[var(--space-2)] text-left transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
-            >
-              <span className="grid size-4 shrink-0 place-items-center">{statusMark(status)}</span>
-              <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)]">
-                {block.title || 'Untitled sub-Todo'}
-              </span>
-              <span className="shrink-0 text-[length:var(--text-caption2)] [font-variant-numeric:tabular-nums] text-[var(--text-tertiary)]">
-                {todoId}
-              </span>
-            </button>
-          )
-        })}
-        {hiddenCount > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowAll(true)}
-            className="ml-6 inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-md)] border-none bg-transparent px-[var(--space-2)] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] transition-[background-color,color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)] active:scale-[0.96]"
-          >
-            Show {hiddenCount} more
-            <ChevronDown size={13} aria-hidden="true" />
-          </button>
-        )}
-      </div>
+    <div data-testid="todo-activity-burst" data-root-todo-id={rootId} className={`w-full ${threadCardClass()}`}>
+      <ThreadCardBand>
+        <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5 pr-1.5">
+          <ReceiptTab mark={<TodoMark status={status} />} title={title} openLabel={`Open ${title} todo`} onOpen={openTodo(rootId)} />
+          <ReceiptFacts kind={`Todo · ${rootId}`}>
+            <StateBadge state={state} />
+            <span className="truncate text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{children.length} sub-Todo{children.length === 1 ? '' : 's'}</span>
+          </ReceiptFacts>
+        </div>
+      </ThreadCardBand>
+      {visibleChildren.map((block) => <ChildRow key={block.id} block={block} onOpen={openTodo(payloadText(block.payload.todoId))} />)}
+      {hiddenCount > 0 && (
+        <div className={`border-t px-3.5 ${THREAD_CARD_RULE}`}>
+          <DisclosureLine open={false} onClick={() => setShowAll(true)} className="min-h-10">Show {hiddenCount} more</DisclosureLine>
+        </div>
+      )}
     </div>
   )
 }

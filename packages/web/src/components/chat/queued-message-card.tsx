@@ -3,6 +3,7 @@ import { ArrowUp, Pencil, X } from '@/components/ui/icon'
 import { type MediaAttachment } from '@/lib/conversations'
 import { MessageMedia } from './message-media'
 import { SessionQueueContext, type QueuedMessage } from './use-session-queue'
+import { Button } from '@/components/ui/button'
 import { InlineMessage } from '@/components/ui/inline-message'
 
 /* A message the operator has sent that is still waiting its turn. It sits where
@@ -32,24 +33,20 @@ interface CardActionProps {
   children: React.ReactNode
 }
 
-/* 34px square: the tap target the mobile layout needs, whatever the glyph
- * inside it weighs. Ghost actions carry no fill until they are pointed at. */
+/* On a phone each is a full touch target. Ghost actions carry no fill until they are pointed at. */
 function CardAction({ label, onClick, active, hero, children }: CardActionProps) {
-  const tone = hero
-    ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-    : active
-      ? 'bg-[var(--fill-primary)] text-[var(--text-primary)]'
-      : 'text-[var(--text-tertiary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
   return (
-    <button
+    <Button
       type="button"
+      size="icon-sm"
+      variant={hero ? 'default' : active ? 'secondary' : 'ghost'}
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-full border-none transition-colors duration-[var(--duration-fast)] ${tone}`}
+      className={`max-md:size-11 ${hero ? '' : 'text-[var(--text-secondary)]'}`}
     >
       {children}
-    </button>
+    </Button>
   )
 }
 
@@ -195,7 +192,7 @@ export function QueuedMessageCard({ queued, media }: QueuedMessageCardProps) {
         ) : (
           text && <div className="whitespace-pre-wrap text-[length:var(--text-body)] text-[var(--text-primary)]">{text}</div>
         )}
-        {media && media.length > 0 && <MessageMedia media={media} isUser={true} />}
+        {media && media.length > 0 && <MessageMedia media={media} />}
         <CardFooter
           position={queued.position}
           editing={editing}

@@ -452,18 +452,12 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/components/chat/file-attachment.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/file-view.tsx": [
       "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/fold-region.tsx": [
       "complexity",
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/media-preview.tsx": [
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/message-markdown.tsx": [
@@ -487,9 +481,6 @@
     ],
     "packages/web/src/components/chat/teammate-reply.tsx": [
       "complexity"
-    ],
-    "packages/web/src/components/chat/todo-activity-burst.tsx": [
-      "max-lines-per-function"
     ],
     "packages/web/src/components/chat/tts-engine.ts": [
       "max-depth",

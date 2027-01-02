@@ -47,7 +47,8 @@ describe('UserMessageRow', () => {
     )
 
     expect(screen.getByText('bundle.zip')).toBeTruthy()
-    expect(container.querySelectorAll('.user-msg-bubble')).toHaveLength(1)
+    expect(container.querySelectorAll('.user-msg-media')).toHaveLength(1)
+    expect(container.querySelector('.user-msg-bubble')).toBeNull()
   })
 
   it('offers a working retry on a failed send', () => {

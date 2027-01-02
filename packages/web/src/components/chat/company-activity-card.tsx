@@ -1,35 +1,19 @@
-import { useId, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ListChecks, Play, Workflow } from '@/components/ui/icon'
+import { useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Play, Workflow } from '@/components/ui/icon'
 import type { ChatBlock, JsonValue } from '@/lib/blocks'
-import { todoPath } from '@/lib/todo-id'
-import { useOpenTodo } from '@/components/chat/file-open-context'
-import { useFileLinkSession } from '@/components/chat/file-link-session-context'
+import { humanize, MarkIcon, payloadText, ReceiptFacts, ReceiptTab, StateBadge, TodoMark, todoState, useOpenReceiptTodo, type ReceiptState } from './receipt-card'
+import { ThreadCardBand, ThreadCardToggle, threadCardClass } from './thread-card-frame'
 
-/* The company-activity object (plan Task 8). A quiet inline receipt — one soft
- * token surface showing the object's name + honest state, a Preview disclosure
- * that opens bounded evidence in place, and a separate plain Open action. Not
- * another voice: no avatar, no sender label, no resting hairline. Same
- * information hierarchy at desktop and true mobile, no horizontal scroll. */
-
-type Tone = 'waiting' | 'working' | 'done' | 'error' | 'neutral'
-
-function text(value: JsonValue | undefined, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
+/* A Todo's or a workflow's receipt in the thread: the object as a tab and its honest state on the card's band, and a
+ * Preview disclosure that opens bounded evidence in place. Not another voice: no avatar and no sender. It fills the
+ * thread's column, as an exchange card does, so the cards share their left and right edges. */
 
 function num(value: JsonValue | undefined): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-/** Turn a snake/kebab status token into a calm human phrase ("in_review" → "In review"). */
-function humanize(value: string): string {
-  const spaced = value.replace(/[_-]+/g, ' ').trim()
-  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : value
-}
-
 function formatWhen(value: JsonValue | undefined): string | undefined {
-  const raw = text(value)
+  const raw = payloadText(value)
   if (!raw) return undefined
   const date = new Date(raw)
   if (Number.isNaN(date.getTime())) return raw
@@ -39,22 +23,16 @@ function formatWhen(value: JsonValue | undefined): string | undefined {
 interface KindMeta {
   noun: string
   label: string
-  Icon: ComponentType<{ className?: string }>
 }
 
 function kindMeta(block: ChatBlock): KindMeta {
   if (block.type === 'todo-activity') {
-    return text(block.payload.parentId)
-      ? { noun: 'sub-Todo', label: 'Sub-Todo', Icon: ListChecks }
-      : { noun: 'todo', label: 'Todo', Icon: ListChecks }
+    return payloadText(block.payload.parentId)
+      ? { noun: 'sub-Todo', label: 'Sub-Todo' }
+      : { noun: 'todo', label: 'Todo' }
   }
-  if (block.type === 'workflow-definition') return { noun: 'workflow', label: 'Workflow', Icon: Workflow }
-  return { noun: 'workflow run', label: 'Workflow run', Icon: Play }
-}
-
-interface StateView {
-  tone: Tone
-  label: string
+  if (block.type === 'workflow-definition') return { noun: 'workflow', label: 'Workflow' }
+  return { noun: 'workflow run', label: 'Workflow run' }
 }
 
 function progressSuffix(payload: ChatBlock['payload']): string {
@@ -63,28 +41,9 @@ function progressSuffix(payload: ChatBlock['payload']): string {
   return done !== undefined && total !== undefined ? ` · ${done} of ${total} steps` : ''
 }
 
-function stateView(block: ChatBlock): StateView {
-  if (block.type === 'todo-activity') {
-    const status = text(block.payload.status)
-    const tone: Tone = block.status === 'error'
-      ? 'error'
-      : /^(done|completed|approved)$/.test(status)
-        ? 'done'
-        : /^(blocked|escalated|rejected|cancelled|failed)$/.test(status)
-          ? 'error'
-          : /^(executing|running|in_progress)$/.test(status)
-            ? 'working'
-            : 'waiting'
-    return { tone, label: status ? humanize(status) : humanize(block.status ?? 'updated') }
-  }
-  if (block.type === 'workflow-definition') {
-    const action = text(block.payload.action, 'updated')
-    const tone: Tone = /retire/.test(action) ? 'neutral' : 'done'
-    const label = action === 'updated' ? `Updated to v${block.version}` : humanize(action)
-    return { tone, label }
-  }
-  const runStatus = text(block.payload.runStatus)
-  const base: StateView = /^parked$/.test(runStatus)
+function runState(block: ChatBlock): ReceiptState {
+  const runStatus = payloadText(block.payload.runStatus)
+  const base: ReceiptState = /^parked$/.test(runStatus)
     ? { tone: 'waiting', label: 'Waiting for approval' }
     : /^(failed|error)$/.test(runStatus)
       ? { tone: 'error', label: 'Failed' }
@@ -98,22 +57,14 @@ function stateView(block: ChatBlock): StateView {
   return { tone: base.tone, label: `${base.label}${progressSuffix(block.payload)}` }
 }
 
-function StateMark({ tone }: { tone: Tone }) {
-  // The mark carries the semantic tone (decorative, aria-hidden); the status
-  // WORD conveys the same state to assistive tech, so these colors are exempt
-  // from the 4.5:1 text rule and keep tone off the readable copy.
-  if (tone === 'done') return <Check size={12} aria-hidden="true" className="mt-[2px] shrink-0 text-[var(--text-tertiary)]" />
-  if (tone === 'error') return <AlertTriangle size={12} aria-hidden="true" className="mt-[2px] shrink-0 text-[var(--system-red)]" />
-  if (tone === 'working') {
-    return (
-      <span
-        aria-hidden="true"
-        className="mt-1 size-1.5 shrink-0 rounded-full bg-[var(--system-blue)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none"
-      />
-    )
+function stateView(block: ChatBlock): ReceiptState {
+  if (block.type === 'todo-activity') return todoState(block)
+  if (block.type !== 'workflow-definition') return runState(block)
+  const action = payloadText(block.payload.action, 'updated')
+  return {
+    tone: /retire/.test(action) ? 'neutral' : 'done',
+    label: action === 'updated' ? `Updated to v${block.version}` : humanize(action),
   }
-  const bg = tone === 'waiting' ? 'bg-[var(--system-orange)]' : 'bg-[var(--text-quaternary)]'
-  return <span aria-hidden="true" className={`mt-1 size-1.5 shrink-0 rounded-full ${bg}`} />
 }
 
 interface Fact {
@@ -129,36 +80,59 @@ function factsFor(block: ChatBlock): Fact[] {
     if (value && value.trim()) facts.push({ label, value, emphasis })
   }
   if (block.type === 'todo-activity') {
-    push('Parent', text(p.parentId))
-    push('Assignee', text(p.assignee))
-    push('By', text(p.actor))
+    push('Parent', payloadText(p.parentId))
+    push('Assignee', payloadText(p.assignee))
+    push('By', payloadText(p.actor))
     push('Updated', formatWhen(p.updatedAt))
-    push('Note', text(p.preview))
-    push('Error', text(p.latestError), 'error')
+    push('Note', payloadText(p.preview))
+    push('Error', payloadText(p.latestError), 'error')
   } else if (block.type === 'workflow-definition') {
-    push('Status', p.definitionStatus ? humanize(text(p.definitionStatus)) : undefined)
-    push('Change', p.action ? humanize(text(p.action)) : undefined)
+    push('Status', p.definitionStatus ? humanize(payloadText(p.definitionStatus)) : undefined)
+    push('Change', p.action ? humanize(payloadText(p.action)) : undefined)
     push('Updated', formatWhen(p.updatedAt))
-    push('Note', text(p.preview))
-    push('Error', text(p.latestError), 'error')
+    push('Note', payloadText(p.preview))
+    push('Error', payloadText(p.latestError), 'error')
   } else {
-    const failed = /^(failed|error)$/.test(text(p.runStatus))
-    push('Needs', text(p.parkedDescription), 'ask')
+    const failed = /^(failed|error)$/.test(payloadText(p.runStatus))
+    push('Needs', payloadText(p.parkedDescription), 'ask')
     const done = num(p.completedSteps)
     const total = num(p.totalSteps)
     if (done !== undefined && total !== undefined) push('Progress', `${done} of ${total} steps`)
     push('Started', formatWhen(p.startedAt))
     push('Ended', formatWhen(p.endedAt))
-    if (!failed) push('Last step', text(p.preview))
-    push('Error', text(p.latestError), 'error')
+    if (!failed) push('Last step', payloadText(p.preview))
+    push('Error', payloadText(p.latestError), 'error')
   }
   return facts
 }
 
+/** What the receipt records, one fact to a row. */
+function Facts({ facts, id, label }: { facts: Fact[]; id: string; label: string }) {
+  return (
+    <div id={id} role="region" tabIndex={-1} aria-label={label} className="grid gap-[var(--space-2)] px-3.5 py-2.5 outline-none">
+      {facts.map((fact) => (
+        <div key={fact.label} className="flex min-w-0 items-baseline gap-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-normal)]">
+          <span className="w-[76px] shrink-0 text-[var(--text-secondary)]">{fact.label}</span>
+          <span
+            className={[
+              'min-w-0 [font-variant-numeric:tabular-nums] [overflow-wrap:anywhere]',
+              fact.emphasis === 'error'
+                ? 'text-[var(--danger-soft-foreground)] line-clamp-3'
+                : fact.emphasis === 'ask'
+                  ? 'font-[var(--weight-medium)] text-[var(--text-primary)]'
+                  : 'text-[var(--text-primary)]',
+            ].join(' ')}
+          >
+            {fact.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function CompanyActivityCard({ block }: { block: ChatBlock }) {
-  const navigate = useNavigate()
-  const openTodo = useOpenTodo()
-  const linkSession = useFileLinkSession()
+  const openTodo = useOpenReceiptTodo()
   const [open, setOpen] = useState(false)
   const previewRef = useRef<HTMLButtonElement>(null)
   const regionId = useId()
@@ -173,23 +147,12 @@ export function CompanyActivityCard({ block }: { block: ChatBlock }) {
     previewRef.current?.focus()
   }
   const meta = kindMeta(block)
-  const state = stateView(block)
   const facts = factsFor(block)
   const title = block.title || block.summary || meta.label
   const objectName = `${title} ${meta.noun}`
-  const todoId = block.type === 'todo-activity' ? text(block.payload.todoId) : ''
-
-  // Only a Todo has a page to open; the other receipts are history with no
-  // surface left behind them, so they offer a Preview and nothing else. In the
-  // chat layout it opens as a tab beside this chat, as a Todo mention does;
-  // anywhere else (or on a phone) it is the Todo's page.
-  const openObject = block.type === 'todo-activity' && todoId
-    ? (event: ReactMouseEvent) => {
-      // The pane the card sits in would take focus back from the Todo's tab, as for a mention.
-      if (openTodo?.(todoId, linkSession)) event.stopPropagation()
-      else void navigate(todoPath(todoId))
-    }
-    : null
+  const isTodo = block.type === 'todo-activity'
+  const todoId = isTodo ? payloadText(block.payload.todoId) : ''
+  const shown = open && facts.length > 0
 
   return (
     // Reconciliation — live same-block patch vs. card replacement — remains
@@ -198,94 +161,32 @@ export function CompanyActivityCard({ block }: { block: ChatBlock }) {
     // value used by the URL and API instead of minting a browser-only alias.
     // Dispatch peek-source message ids, never a company-activity card. The
     // non-identifying type tag remains for styling/debugging.
-    <div
-      data-block-type={block.type}
-      data-todo-id={todoId || undefined}
-      onKeyDown={handleKeyDown}
-      className="my-[var(--space-2)] w-[min(480px,calc(100vw-var(--space-6)))] max-w-full rounded-[var(--radius-xl)] bg-surface-secondary"
-    >
-      <div className="flex min-h-16 flex-wrap items-center gap-[var(--space-3)] py-[var(--space-3)] pl-[var(--space-3)] pr-[var(--space-2)] max-[504px]:pb-[var(--space-2)]">
-        <span
-          aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--fill-secondary)] text-[var(--text-secondary)]"
-        >
-          <meta.Icon className="size-[17px]" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-baseline gap-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-snug)]">
-            <span className="truncate font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</span>
-              <span className="shrink-0 font-[var(--weight-regular)] text-[var(--text-secondary)]">
-                {meta.label}{todoId ? ` · ${todoId}` : ''}
-              </span>
-          </span>
-          <span
-            data-activity-state={state.tone}
-            className="mt-[var(--space-1)] flex min-h-4 items-start gap-[6px] text-[length:var(--text-caption1)] font-[var(--weight-medium)] [font-variant-numeric:tabular-nums] text-[var(--text-secondary)]"
-          >
-            <StateMark tone={state.tone} />
-            <span className="min-w-0">{state.label}</span>
-          </span>
-        </span>
-        <span className="ml-[var(--space-1)] flex shrink-0 items-center gap-[var(--space-1)] max-[504px]:ml-0 max-[504px]:basis-full max-[504px]:pl-[calc(36px+var(--space-3)-var(--space-2))]">
-          {facts.length > 0 && (
-            <button
-              ref={previewRef}
-              type="button"
-              onClick={() => setOpen((v) => !v)}
-              aria-expanded={open}
-              aria-controls={open ? regionId : undefined}
-              aria-label={`Preview ${objectName}`}
-              className="inline-flex min-h-10 items-center gap-1 rounded-[var(--radius-md)] border-none bg-transparent px-[var(--space-2)] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)] transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] active:scale-[0.96] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] motion-reduce:transition-none"
-            >
-              Preview
-              <ChevronDown
-                size={12}
-                aria-hidden="true"
-                className={`shrink-0 text-[var(--text-tertiary)] transition-transform duration-150 ease-[var(--ease-smooth)] motion-reduce:transition-none ${open ? 'rotate-180' : 'rotate-0'}`}
-              />
-            </button>
-          )}
-          {openObject && (
-          <button
-            type="button"
-            onClick={openObject}
-            aria-label={`Open ${objectName}`}
-            className="inline-flex min-h-10 items-center gap-1 rounded-[var(--radius-md)] border-none bg-transparent px-[var(--space-2)] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)] transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] active:scale-[0.96] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] motion-reduce:transition-none"
-          >
-            Open
-            <ArrowUpRight size={12} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />
-          </button>
-          )}
-        </span>
-      </div>
-
-      {open && facts.length > 0 && (
-        <div
-          id={regionId}
-          role="region"
-          tabIndex={-1}
-          aria-label={`${objectName} details`}
-          className="grid gap-[var(--space-2)] pb-[var(--space-3)] pl-[calc(var(--space-3)+36px+var(--space-3))] pr-[var(--space-3)] outline-none max-[504px]:pl-[var(--space-3)]"
-        >
-          {facts.map((fact) => (
-            <div key={fact.label} className="flex min-h-[18px] items-baseline gap-[var(--space-3)]">
-              <span className="w-[76px] shrink-0 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{fact.label}</span>
-              <span
-                className={[
-                  'min-w-0 break-words text-[length:var(--text-footnote)] leading-[var(--leading-normal)] [font-variant-numeric:tabular-nums]',
-                  fact.emphasis === 'error'
-                    ? 'text-[var(--system-red)] line-clamp-3'
-                    : fact.emphasis === 'ask'
-                      ? 'font-[var(--weight-medium)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)]',
-                ].join(' ')}
-              >
-                {fact.value}
-              </span>
-            </div>
-          ))}
+    <div data-block-type={block.type} data-todo-id={todoId || undefined} onKeyDown={handleKeyDown} className={`w-full ${threadCardClass()}`}>
+      <ThreadCardBand alone={!shown}>
+        <div className="flex min-h-8 min-w-0 flex-1 flex-wrap max-md:min-h-10 items-center gap-x-2 gap-y-1.5">
+          {/* Only a Todo has a page to open; the other receipts are history with no surface left behind them, so they
+              offer a Preview and nothing else. */}
+          <ReceiptTab
+            mark={isTodo ? <TodoMark status={payloadText(block.payload.status)} /> : <MarkIcon icon={block.type === 'workflow-definition' ? Workflow : Play} />}
+            title={title}
+            openLabel={`Open ${objectName}`}
+            onOpen={todoId ? openTodo(todoId) : undefined}
+          />
+          <ReceiptFacts kind={`${meta.label}${todoId ? ` · ${todoId}` : ''}`}>
+            <StateBadge state={stateView(block)} />
+          </ReceiptFacts>
         </div>
-      )}
+        {facts.length > 0 && (
+          <ThreadCardToggle
+            ref={previewRef}
+            open={open}
+            aria-controls={open ? regionId : undefined}
+            aria-label={`Preview ${objectName}`}
+            onClick={() => setOpen((v) => !v)}
+          />
+        )}
+      </ThreadCardBand>
+      {shown && <Facts facts={facts} id={regionId} label={`${objectName} details`} />}
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
+import { DisclosureLine } from './disclosure-line'
 import { usePrefersReducedMotion } from './jump-to-latest'
 import { usePersistentExpansion } from './transcript-expansion'
 
@@ -83,27 +84,9 @@ function useFullHeight(content: React.ReactNode): [React.RefObject<HTMLDivElemen
 
 function ShowMoreToggle({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={!collapsed}
-      className="mt-[var(--space-1)] -ml-1.5 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border-none bg-transparent py-0.5 px-1.5 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)] cursor-pointer transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]"
-    >
+    <DisclosureLine open={!collapsed} onClick={onToggle} className="mt-[var(--space-1)] text-[var(--text-secondary)]">
       {collapsed ? 'Show more' : 'Show less'}
-      <svg
-        width="11"
-        height="11"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={`transition-transform duration-200 ease-[var(--ease-smooth)] opacity-70 ${collapsed ? 'rotate-0' : 'rotate-180'}`}
-      >
-        <polyline points="6 9 12 15 18 9" />
-      </svg>
-    </button>
+    </DisclosureLine>
   )
 }
 

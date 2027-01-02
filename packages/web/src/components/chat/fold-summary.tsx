@@ -1,5 +1,6 @@
 import { Fragment } from 'react'
-import { ChevronDown, Settings } from '@/components/ui/icon'
+import { Settings } from '@/components/ui/icon'
+import { DisclosureLine } from './disclosure-line'
 import { FOLD_MS } from './fold-motion'
 
 /**
@@ -66,36 +67,27 @@ export function FoldSummaryLine({ summary, closed, arriving, onToggle }: FoldSum
           changing mid-turn never shift layout through it. */}
       <div data-fold-summary-inset aria-hidden="true" className="h-[var(--space-6)]" />
       <div className="assistant-msg-row min-w-0">
-        <button
-          type="button"
+        {/* The chevron is the one moving part of the control, and it runs the region's own
+            timeline — same duration, same curve, so the chevron lands with
+            the work rather than before or after it. */}
+        <DisclosureLine
           data-fold-summary
+          icon={Settings}
+          open={!closed}
+          chevronStyle={{ transitionDuration: `${FOLD_MS}ms` }}
           style={arriving ? { animation: 'hundredfold-comm-rise 260ms var(--ease-smooth) 140ms both' } : undefined}
-          aria-expanded={!closed}
           aria-label={`${words.join(', ')}. ${closed ? 'Show the work' : 'Hide the work'}.`}
           onClick={onToggle}
-          className="-ml-1.5 flex min-h-8 w-full cursor-pointer items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] border-none bg-transparent py-1 pl-1.5 pr-2 text-left font-[inherit] text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)]"
         >
-          <Settings size={13} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             {words.map((word, index) => (
               <Fragment key={index}>
-                {index > 0 && (
-                  <span aria-hidden="true" className="size-[2.5px] shrink-0 rounded-full bg-[var(--text-quaternary)] opacity-45" />
-                )}
+                {index > 0 && <span aria-hidden="true" className="size-[3px] shrink-0 rounded-full bg-current opacity-60" />}
                 <span className="truncate [font-variant-numeric:tabular-nums]">{word}</span>
               </Fragment>
             ))}
           </span>
-          {/* The one moving part of the control, and it runs the region's own
-              timeline — same duration, same curve, so the chevron lands with
-              the work rather than before or after it. */}
-          <ChevronDown
-            size={12}
-            aria-hidden="true"
-            style={{ transitionDuration: `${FOLD_MS}ms` }}
-            className={`ml-0.5 shrink-0 text-[var(--text-quaternary)] transition-transform ease-[var(--ease-smooth)] ${closed ? 'rotate-0' : 'rotate-180'}`}
-          />
-        </button>
+        </DisclosureLine>
       </div>
     </Fragment>
   )

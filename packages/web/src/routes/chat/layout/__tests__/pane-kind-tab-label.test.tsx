@@ -18,7 +18,7 @@ function tabGlyph(kind: 'file' | 'view', title: string): string | null {
 }
 
 function attachmentGlyph(name: string, mimeType?: string): string | null {
-  const { container, unmount } = render(<MemoryRouter><FileAttachment name={name} mimeType={mimeType} url={`/api/files/abc`} isUser={false} /></MemoryRouter>)
+  const { container, unmount } = render(<MemoryRouter><FileAttachment name={name} mimeType={mimeType} url={`/api/files/abc`} /></MemoryRouter>)
   const glyph = container.querySelector('svg[data-icon^="File"], svg[data-icon="Image"]')?.getAttribute('data-icon') ?? null
   unmount()
   return glyph

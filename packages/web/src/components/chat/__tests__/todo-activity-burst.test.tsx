@@ -29,7 +29,7 @@ describe('TodoActivityBurst', () => {
         />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('button', { name: 'Open Build artifacts sub-Todo, Executing' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Build artifacts sub-Todo, In progress' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open Verify artifacts sub-Todo, Blocked' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open Tag release sub-Todo, Done' })).toBeTruthy()
   })

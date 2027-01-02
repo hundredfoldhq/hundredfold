@@ -3,6 +3,8 @@ export { finalAnswerIndices } from './final-answers'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { stripAttachedFilesBlock, type MediaAttachment, type Message } from '@/lib/conversations'
 import { copyText } from '@/platform'
+import { Button } from '@/components/ui/button'
+import { Check, Copy, Loader2, Pause, Play, RefreshCw } from '@/components/ui/icon'
 import { MessageMedia } from './message-media'
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom'
 import { useMessageTts, stopMessageTts } from './use-message-tts'
@@ -13,6 +15,7 @@ import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
 import { exchangeHalves, exchangeKey, isToolNamed, pairExchanges, saidByBlock, type Exchange } from './exchange'
 import { ExchangeCard } from './exchange-card'
 import { FallbackHopCard, parseFallbackHop } from './fallback-hop'
+import { NoticeRow } from './notice-row'
 import { FoldRegion } from './fold-region'
 import { openTurnIds, turnIdByIndex } from './turn-ids'
 import type { FoldSummaryData } from './fold-summary'
@@ -455,7 +458,7 @@ export function AssistantRowShell({ transcript, entering, wide, children }: { tr
   return (
     <div className="assistant-msg-row flex min-w-0 justify-start mb-[var(--space-1)]">
       {/* A row that is all blocks has no transcript to carry the enter mark,
-          so the bubble carries it — the same keyframe, one element out. A card that frames itself (a decision)
+          so the bubble carries it — the same keyframe, one element out. A row with cards
           takes the whole column, as an exchange card does, rather than the width of its content. */}
       <div data-msg-enter={(transcript == null && entering) || undefined} className={`assistant-msg-bubble flex min-w-0 flex-col ${wide ? 'flex-1' : ''}`}>
         {transcript != null && (
@@ -471,8 +474,11 @@ export function AssistantRowShell({ transcript, entering, wide, children }: { tr
 
 /* ── MessageActions — subtle copy/retry row under a message ─ */
 
-const ACTION_BTN =
-  'inline-flex h-[40px] w-[40px] md:h-[26px] md:w-[26px] items-center justify-center rounded-[var(--radius-sm)] border-none bg-transparent text-[var(--text-quaternary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)] cursor-pointer disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--text-quaternary)]'
+/** An action under an answer: a full touch target on a phone, small beside the text on a desktop. */
+function MessageAction(props: React.ComponentProps<typeof Button>) {
+  return <Button type="button" variant="ghost" size="icon-xs" {...props} className="size-10 text-[var(--text-tertiary)] md:size-[26px]" />
+}
+
 const MESSAGE_ACTIONS_ROW = 'msg-actions mt-0.5 -ml-1 flex h-[40px] md:h-[26px] items-center gap-0.5'
 
 function MessageActions({ id, text, onRetry, retryDisabled }: { id: string; text: string; onRetry?: () => void; retryDisabled?: boolean }) {
@@ -489,49 +495,23 @@ function MessageActions({ id, text, onRetry, retryDisabled }: { id: string; text
   }
   return (
     <div className={MESSAGE_ACTIONS_ROW}>
-      <button onClick={handleCopy} aria-label={copied ? 'Copied' : 'Copy message'} title={copied ? 'Copied' : 'Copy'} className={ACTION_BTN}>
-        {copied ? (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-        ) : (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-        )}
-      </button>
+      <MessageAction onClick={handleCopy} aria-label={copied ? 'Copied' : 'Copy message'} title={copied ? 'Copied' : 'Copy'}>
+        {copied ? <Check aria-hidden="true" className="size-[15px]" /> : <Copy aria-hidden="true" className="size-[15px]" />}
+      </MessageAction>
       {/* Read aloud — toggles play↔pause. Custom (Kokoro) TTS with a browser
           Web Speech fallback; only one message speaks at a time. */}
-      <button
+      <MessageAction
         onClick={tts.toggle}
         aria-label={speaking ? 'Pause' : loading ? 'Loading audio' : 'Read aloud'}
         aria-pressed={speaking || loading}
         title={speaking ? 'Pause' : 'Read aloud'}
-        className={ACTION_BTN}
       >
-        {loading ? (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-spin">
-            <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-          </svg>
-        ) : speaking ? (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="6" y="4" width="4" height="16" rx="1" />
-            <rect x="14" y="4" width="4" height="16" rx="1" />
-          </svg>
-        ) : (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polygon points="6 3 20 12 6 21 6 3" />
-          </svg>
-        )}
-      </button>
+        {loading ? <Loader2 aria-hidden="true" className="size-[15px] animate-spin" /> : speaking ? <Pause aria-hidden="true" className="size-[15px]" /> : <Play aria-hidden="true" className="size-[15px]" />}
+      </MessageAction>
       {onRetry && (
-        <button onClick={onRetry} disabled={retryDisabled} aria-label="Retry" title="Resend the previous message" className={ACTION_BTN}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M1 4v6h6M23 20v-6h-6" />
-            <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15" />
-          </svg>
-        </button>
+        <MessageAction onClick={onRetry} disabled={retryDisabled} aria-label="Retry" title="Resend the previous message">
+          <RefreshCw aria-hidden="true" className="size-[15px]" />
+        </MessageAction>
       )}
     </div>
   )
@@ -648,19 +628,13 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
         <div className={turnSpacerClass(prevRole, msg.role)} />
       )}
 
-      {/* Notification message — centered system-style banner */}
+      {/* What the gateway says in the chat: nobody's message, so it sits in the thread's column beside the other rows. */}
       {hop && <FallbackHopCard hop={hop} />}
       {isNotification && !hop && (
-        <div className="flex flex-col items-center px-[var(--space-4)] mb-[var(--space-1)]">
-          <div className="notification-msg-bubble flex items-start gap-[var(--space-2)] py-[var(--space-3)] px-[var(--space-4)] rounded-[var(--radius-md)] bg-[var(--fill-secondary)] text-[var(--text-secondary)] text-[length:var(--text-caption1)] leading-[var(--leading-relaxed)] max-w-[85%]">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 mt-0.5 opacity-60">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-            </svg>
-            <span>{formattedContent}</span>
-          </div>
-          {/* Files that arrived with it. Only recorded ones: a banner's text is never read for media. */}
-          {msg.media?.length ? <MessageMedia media={msg.media} isUser={false} /> : null}
+        <div className="assistant-msg-row mb-[var(--space-1)] min-w-0">
+          <NoticeRow content={textContent} />
+          {/* Files that arrived with it. Only recorded ones: a notice's text is never read for media. */}
+          {msg.media?.length ? <MessageMedia media={msg.media} /> : null}
         </div>
       )}
 
@@ -680,9 +654,9 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
 
       {/* Assistant message — same shell as the streaming container. */}
       {!isUser && !isNotification && (
-        <AssistantRowShell transcript={textContent ? (voiceFacts.unheard ? <SpokenReplyContent split={voiceFacts.unheard} /> : formattedContent) : undefined} entering={entering} wide={blocks.some((block) => block.type === 'decision')}>
+        <AssistantRowShell transcript={textContent ? (voiceFacts.unheard ? <SpokenReplyContent split={voiceFacts.unheard} /> : formattedContent) : undefined} entering={entering} wide={blocks.length > 0}>
           {blocks.length > 0 && (
-            <div className="mt-1.5 flex min-w-0 max-w-full flex-col items-start gap-1.5">
+            <div className={`flex min-w-0 max-w-full flex-col items-start gap-1.5 ${textContent ? 'mt-1.5' : ''}`}>
               {blocks.map((block) => (
                 <ChatBlockInline key={block.id} block={block} />
               ))}
@@ -690,7 +664,7 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
           )}
 
           {/* Media attachments */}
-          {media.length > 0 && <MessageMedia media={media} isUser={false} />}
+          {media.length > 0 && <MessageMedia media={media} />}
 
           {voiceFacts.ttfaMs !== null && <TtfaReadout ms={voiceFacts.ttfaMs} />}
 
@@ -1254,12 +1228,12 @@ export function ChatMessages({
           to { opacity: 0; transform: translateY(6px) scale(0.98); }
         }
         .assistant-msg-bubble { max-width: 100%; overflow-wrap: break-word; word-break: break-word; }
-        .user-msg-bubble { max-width: 90%; overflow-wrap: break-word; word-break: break-word; }
+        .user-msg-bubble, .user-msg-media { max-width: 90%; overflow-wrap: break-word; word-break: break-word; }
         .notification-msg-bubble { overflow-wrap: break-word; word-break: break-word; white-space: pre-wrap; }
         .assistant-msg-row { padding: 0 var(--space-3) !important; }
         @media (min-width: ${tabLayoutMinWidth()}px) {
           .assistant-msg-bubble { max-width: 100%; }
-          .user-msg-bubble { max-width: 82%; }
+          .user-msg-bubble, .user-msg-media { max-width: 82%; }
           .assistant-msg-row { padding: 0 var(--space-8) !important; }
         }
         /* Streaming caret — CSS-only, theme-aware via currentColor. */

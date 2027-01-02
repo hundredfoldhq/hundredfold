@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { CompanyActivityCard } from '../company-activity-card'
+import { threadCardClass } from '../thread-card-frame'
 import { ChatBlockInline } from '../chat-blocks'
 import type { ChatBlock } from '@/lib/blocks'
 
@@ -326,29 +327,23 @@ describe('CompanyActivityCard', () => {
     expect(screen.getByText('Workflow run')).toBeTruthy()
   })
 
-  it('renders no resting hairline border on the card surface', () => {
+  it('draws the frame an exchange card draws, across the whole column', () => {
     renderCard(runBlock())
     // Handle the card by its non-identifying type tag, never the canonical id.
     const card = document.querySelector('[data-block-type]') as HTMLElement
-    expect(card).toBeTruthy()
-    expect(card.className).not.toMatch(/\bborder\b/)
+    expect(card.className).toContain(threadCardClass())
+    expect(card.className).toMatch(/\bw-full\b/)
   })
 
-  it('indents the wrapped mobile action row inside its basis box, never with an outside margin', () => {
-    // Box-model regression (browser-verified separately with Playwright at 320/360/390):
-    // at ≤504px the action row wraps to its own line as flex-basis:100% + shrink-0,
-    // so it already fills the card's flex content box. An arbitrary-value LEFT MARGIN
-    // there lives OUTSIDE the border-box and pushes the 100%-basis row 40px past the
-    // card — 32px past its right edge, overflowing the scroller. The indent must ride in
-    // PADDING (inside the border-box under Tailwind's box-border) and the base margin
-    // must be zeroed at the breakpoint.
-    renderCard(todoBlock())
-    const row = screen.getByRole('button', { name: 'Open Prepare release todo' }).parentElement as HTMLElement
-    expect(row).toBeTruthy()
-    expect(row.className).toContain('max-[504px]:basis-full')
-    expect(row.className).toMatch(/max-\[504px\]:pl-\[/) // indent moved inside the basis box
-    expect(row.className).not.toMatch(/max-\[504px\]:ml-\[/) // no outside-the-box arbitrary margin
-    expect(row.className).toContain('max-[504px]:ml-0') // base --space-1 margin neutralized on mobile
+  it('shows a Todo in the words and the colour the board has for it', () => {
+    renderCard(todoBlock({ payload: { ...todoBlock().payload, status: 'blocked' } }))
+    const badge = screen.getByText('Blocked').closest('[data-slot="badge"]')
+    expect(badge?.getAttribute('data-variant')).toBe('warning')
+  })
+
+  it('keeps the word of a status the board does not have', () => {
+    renderCard(todoBlock({ payload: { ...todoBlock().payload, status: 'timed_out' } }))
+    expect(screen.getByText('Timed out').closest('[data-slot="badge"]')?.getAttribute('data-variant')).toBe('default')
   })
 
   it('Preview is keyboard operable', async () => {
@@ -406,24 +401,20 @@ describe('CompanyActivityCard', () => {
     expect(router.state.location.pathname).toBe('/') // Escape never triggers Open/navigation
   })
 
-  const TONE_CASES: Array<[string, ChatBlock]> = [
-    ['waiting', runBlock()],
-    ['working', runBlock({ status: 'running', payload: { ...runBlock().payload, runStatus: 'running' } })],
-    ['done', definitionBlock()],
-    ['error', runBlock({ status: 'error', payload: { ...runBlock().payload, runStatus: 'failed' } })],
-    ['neutral', runBlock({ status: 'running', payload: { ...runBlock().payload, runStatus: 'cancelled' } })],
+  const TONE_CASES: Array<[string, string, ChatBlock]> = [
+    ['waiting', 'warning', runBlock()],
+    ['working', 'accent', runBlock({ status: 'running', payload: { ...runBlock().payload, runStatus: 'running' } })],
+    ['done', 'success', definitionBlock()],
+    ['error', 'destructive', runBlock({ status: 'error', payload: { ...runBlock().payload, runStatus: 'failed' } })],
+    ['neutral', 'default', runBlock({ status: 'running', payload: { ...runBlock().payload, runStatus: 'cancelled' } })],
   ]
 
-  it.each(TONE_CASES)('renders %s status copy on a readable ≥AA token, tone via the mark', (tone, block) => {
+  // The badge's own colours are held to AA on every ground in hero-theme.test.ts.
+  it.each(TONE_CASES)('says a %s state on a %s badge', (tone, variant, block) => {
     renderCard(block)
-    const line = document.querySelector(`[data-activity-state="${tone}"]`) as HTMLElement
-    expect(line).toBeTruthy()
-    // Readable copy sits on --text-secondary (≥4.5:1 in both themes)…
-    expect(line.className).toContain('text-[var(--text-secondary)]')
-    // …never on the sub-AA tokens the browser axe flagged in light.
-    expect(line.className).not.toContain('--text-tertiary')
-    expect(line.className).not.toContain('--system-orange')
-    expect(line.className).not.toContain('--system-blue')
+    const badge = document.querySelector(`[data-activity-state="${tone}"]`) as HTMLElement
+    expect(badge.getAttribute('data-variant')).toBe(variant)
+    expect(badge.textContent?.trim()).toBeTruthy()
   })
 
   it('renders the kind label on a readable ≥AA token, not sub-AA tertiary ink', () => {

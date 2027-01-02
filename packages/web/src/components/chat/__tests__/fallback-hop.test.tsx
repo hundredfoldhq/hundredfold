@@ -75,7 +75,7 @@ describe('labelOfLinkKey', () => {
 })
 
 describe('FallbackHopCard', () => {
-  it('is a compact card, with the links passed over behind a toggle', () => {
+  it('is one line, with the links passed over behind a toggle', () => {
     render(<FallbackHopCard hop={HOP} />)
 
     expect(screen.getByText(/Fell back from claude · A · opus to claude · B · sonnet/)).toBeTruthy()
@@ -95,7 +95,7 @@ describe('FallbackHopCard', () => {
 })
 
 describe('in the transcript', () => {
-  it('renders a hop notification as the card, and a plain one as the bell banner it always was', () => {
+  it('renders a hop notification as its own line, and a plain one as a notice', () => {
     const messages: Message[] = [
       hopMessage(),
       { id: 'n1', role: 'notification', content: 'Session context was compacted.', timestamp: 1_700_000_001_000 },

@@ -1,3 +1,5 @@
+import { Button } from '@/components/ui/button'
+import { Pause, Play } from '@/components/ui/icon'
 import { useEffect, useRef, useState, useCallback, type RefObject } from 'react'
 import { loadsThroughTransport, useGatewayMediaSrc } from '@/lib/use-gateway-media-src'
 import { formatDuration } from '@/lib/utils'
@@ -7,7 +9,6 @@ interface VoiceMessageProps {
   src: string
   duration: number
   waveform: number[]
-  isUser: boolean
 }
 
 const usableDuration = (seconds: number) => Number.isFinite(seconds) && seconds > 0
@@ -90,7 +91,7 @@ function useClipSource(src: string, stored: number, player: RefObject<HTMLElemen
   return { ...media, load }
 }
 
-export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessageProps) {
+export function VoiceMessage({ src, duration, waveform }: VoiceMessageProps) {
   const playerRef = useRef<HTMLDivElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const listenersRef = useRef<{
@@ -186,92 +187,23 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
   const bars = waveform.length > 0 ? waveform : Array(50).fill(0.1)
 
   return (
-    <div ref={playerRef} style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: 'var(--space-3)',
-      padding: 'var(--space-3) var(--space-4)',
-      borderRadius: 'var(--radius-lg)',
-      background: isUser ? 'var(--accent)' : 'var(--surface-secondary)',
-      border: 'none',
-      boxShadow: 'none',
-      maxWidth: 280,
-      minWidth: 200,
-    }}>
-      {/* Play/Pause button */}
-      <button
-        onClick={toggle}
-        aria-label={playing ? 'Pause' : 'Play'}
-        aria-busy={loading}
-        style={{
-          width: 28,
-          height: 28,
-          borderRadius: '50%',
-          background: isUser ? 'color-mix(in srgb, var(--accent-contrast) 15%, transparent)' : 'var(--fill-secondary)',
-          border: 'none',
-          cursor: 'pointer',
-          opacity: loading ? 0.5 : 1,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-          color: isUser ? 'var(--accent-contrast)' : 'var(--text-primary)',
-        }}
-      >
-        {playing ? (
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="4" width="4" height="16" rx="1" />
-            <rect x="14" y="4" width="4" height="16" rx="1" />
-          </svg>
-        ) : (
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-            <polygon points="6,4 20,12 6,20" />
-          </svg>
-        )}
-      </button>
+    <div ref={playerRef} className="flex min-w-[200px] max-w-[280px] items-center gap-[var(--space-2)] rounded-[var(--radius-lg)] bg-surface-secondary py-[var(--space-2)] pl-[var(--space-2)] pr-[var(--space-4)]">
+      <Button size="icon-sm" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} aria-busy={loading} className={`max-md:size-11 ${loading ? 'opacity-50' : ''}`}>
+        {playing ? <Pause aria-hidden="true" className="size-3.5" /> : <Play aria-hidden="true" className="size-3.5" />}
+      </Button>
 
-      {/* Waveform bars */}
-      <div style={{
-        flex: 1,
-        minWidth: 0,
-        overflow: 'hidden',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 1,
-        height: 28,
-      }}>
-        {bars.map((amp, i) => {
-          const barProgress = i / bars.length
-          const isPlayed = barProgress <= progress
-          return (
-            <div
-              key={i}
-              style={{
-                width: 3,
-                borderRadius: 9999,
-                height: `${Math.max(4, amp * 24)}px`,
-                background: isUser
-                  ? (isPlayed ? 'color-mix(in srgb, var(--accent-contrast) 70%, transparent)' : 'color-mix(in srgb, var(--accent-contrast) 25%, transparent)')
-                  : (isPlayed ? 'var(--accent)' : 'var(--fill-primary)'),
-                transition: 'background 100ms ease',
-                // The bars give up width to stay inside the player.
-                minWidth: 0,
-                flexShrink: 1,
-              }}
-            />
-          )
-        })}
+      {/* Waveform bars. They give up width to stay inside the player. */}
+      <div className="flex h-7 min-w-0 flex-1 items-center gap-px overflow-hidden">
+        {bars.map((amp, i) => (
+          <div
+            key={i}
+            className={`w-[3px] min-w-0 shrink rounded-full transition-colors duration-100 ${i / bars.length <= progress ? 'bg-[var(--accent)]' : 'bg-[color-mix(in_oklab,var(--foreground)_22%,transparent)]'}`}
+            style={{ height: `${Math.max(4, amp * 24)}px` }}
+          />
+        ))}
       </div>
 
-      {/* Duration label */}
-      <span style={{
-        fontSize: 'var(--text-caption2)',
-        color: isUser ? 'color-mix(in srgb, var(--accent-contrast) 60%, transparent)' : 'var(--text-tertiary)',
-        fontVariantNumeric: 'tabular-nums',
-        flexShrink: 0,
-        minWidth: 28,
-        textAlign: 'right',
-      }}>
+      <span className="min-w-7 shrink-0 text-right text-[length:var(--text-caption1)] text-[var(--text-secondary)] [font-variant-numeric:tabular-nums]">
         {clipTimeLabel(playing, currentTime, length)}
       </span>
     </div>

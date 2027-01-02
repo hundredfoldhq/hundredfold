@@ -8,6 +8,7 @@ import { AUTH_SCREENS } from './screens-auth.mjs'
 import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
+import { CHAT_ROW_SCREENS } from './screens-chat-rows.mjs'
 import { FALLBACK_SCREENS } from './screens-fallback.mjs'
 import { BOOST_LIMITS_SCREENS, BOOST_SCREENS } from './screens-boost.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
@@ -412,6 +413,7 @@ export const SCREENS = [
   ...AUTH_SCREENS,
   ...PAGE_SCREENS,
   ...CHAT_SCREENS,
+  ...CHAT_ROW_SCREENS,
   ...FALLBACK_SCREENS,
   ...BOOST_SCREENS,
   ...BOOST_LIMITS_SCREENS,

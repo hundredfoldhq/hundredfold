@@ -1,8 +1,9 @@
 import { useRef, type CSSProperties } from 'react'
-import { Bot, ChevronDown, FileText, Globe, ListTodo, PenLine as FilePen, Plug, Search, Terminal, Wrench, type IconComponent } from '@/components/ui/icon'
+import { Bot, ChevronDown, FileText, Globe, ListTodo, Loader2, PenLine as FilePen, Plug, Search, Terminal, Wrench, type IconComponent } from '@/components/ui/icon'
 import type { Message } from '@/lib/conversations'
 import type { SubagentRef } from '@/lib/subagent-transcript'
 import { statusMark } from './chat-blocks'
+import { DisclosureLine } from './disclosure-line'
 import { ToolCallCard } from './tool-call-card'
 import { identifyTool, summarizeTool, toolDetailOf, type ToolKind } from '@/lib/tool-summary'
 import { commsArrivalDelayMs } from './message-arrival'
@@ -94,7 +95,7 @@ function visibleToolEntries(msgs: Message[], activeIndex: number, showAll: boole
   return indexed.slice(0, 10)
 }
 
-const CHIP_BASE = 'flex min-h-8 w-full min-w-0 items-center gap-2 px-2 py-1 text-left'
+const CHIP_BASE = 'flex min-h-8 w-full min-w-0 items-center gap-2 px-2 py-1 text-left max-md:min-h-11'
 const CHIP_BUTTON = 'cursor-pointer rounded-[var(--radius-sm)] border-none bg-transparent font-[inherit] transition-colors duration-150 hover:bg-[var(--fill-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]'
 
 type ChipStatus = 'done' | 'running' | 'queued' | 'error'
@@ -316,20 +317,16 @@ function ToolChipList({ msgs, activeIndex, showAll, onShowAll, arrivals, isEnter
         )
       })}
       {hiddenToolCount > 0 && (
-        <button
-          type="button"
-          onClick={onShowAll}
-          className="ml-6 inline-flex min-h-8 self-start items-center gap-1 rounded-full border-none bg-transparent px-2.5 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] transition-[background-color,color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-secondary)] active:scale-[0.96]"
-        >
+        <DisclosureLine open={false} onClick={onShowAll} className="ml-0.5 self-start">
           Show {hiddenToolCount} more
-          <ChevronDown size={13} className="shrink-0 text-[var(--text-quaternary)]" />
-        </button>
+        </DisclosureLine>
       )}
     </div>
   )
 }
 
-function ToolGroupPill({ count, running, expanded, onToggle, entering, arrival }: {
+/** The run of calls as one line, level with the thinking and "Worked for" lines around it. */
+function ToolGroupLine({ count, running, expanded, onToggle, entering, arrival }: {
   count: number
   running: boolean
   expanded: boolean
@@ -338,36 +335,30 @@ function ToolGroupPill({ count, running, expanded, onToggle, entering, arrival }
   arrival: number | undefined
 }) {
   return (
-    <button
-      type="button"
+    <DisclosureLine
+      data-tool-group-toggle
+      icon={running ? Loader2 : Wrench}
+      busy={running}
+      open={expanded}
       onClick={onToggle}
-      aria-expanded={expanded}
       data-tool-enter={entering ? 'group' : undefined}
       style={entering ? arriveDelay(arrival) : undefined}
-      className={cn(
-        'inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border-none bg-[var(--fill-quaternary)] py-1 pl-3 pr-2.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)] shadow-none transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] active:scale-[0.97]',
-        entering && 'tool-arrive',
-      )}
+      className={entering ? 'tool-arrive' : undefined}
     >
-      <Wrench size={13} className="shrink-0 text-[var(--text-tertiary)]" />
-      <span className="min-w-0 truncate font-[var(--weight-medium)]">
+      <span className="min-w-0 truncate">
         {`${count} tool${count !== 1 ? 's' : ''}${running ? ' running…' : ''}`}
       </span>
-      {running && (
-        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--system-blue)] animate-[hundredfold-pulse_1.4s_infinite]" />
-      )}
-      <ChevronDown size={14} className={`ml-0.5 shrink-0 text-[var(--text-quaternary)] transition-transform duration-150 ease-[var(--ease-smooth)] ${expanded ? 'rotate-180' : 'rotate-0'}`} />
-    </button>
+    </DisclosureLine>
   )
 }
 
 /**
- * The call whose rail slot the group's pill enters on, or undefined when the
+ * The call whose rail slot the group's line enters on, or undefined when the
  * group was already on screen.
  *
- * The pill is the group's own arrival, so the question is only ever asked once,
+ * The line is the group's own arrival, so the question is only ever asked once,
  * at mount: a call appended into a group the reader is already looking at must
- * not re-animate the pill above it. Which call answers it is not necessarily the
+ * not re-animate the line above it. Which call answers it is not necessarily the
  * first — a group that opens with more calls than the rail's three slots leaves
  * its opener unmarked, and anchoring on the opener alone would drop the
  * entrance of the whole group.
@@ -404,7 +395,7 @@ export function ToolGroup({ msgs, isActive, groupId, arrivals, isEntering, onOpe
     // Share the assistant text gutter (.assistant-msg-row → space-3 / space-8 @lg)
     // so the tool card's left edge lines up with the message text column.
     <div className="assistant-msg-row mb-[var(--space-1)]">
-      <ToolGroupPill
+      <ToolGroupLine
         count={msgs.length}
         running={isActive && !msgs.every(isToolDone)}
         expanded={expanded}

@@ -3,6 +3,7 @@ import { isVideoMedia, type MediaAttachment } from '@/lib/conversations'
 import { FALLBACK_RATIO, declaredRatio, knownRatio, rememberRatio } from './media-dimensions'
 import { FileAttachment } from './file-attachment'
 import { VoiceMessage } from './voice-message'
+import { EyeOff } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ImageLightbox } from '@/components/ui/image-lightbox'
 import { cn } from '@/lib/utils'
@@ -51,12 +52,7 @@ function LoadingImage({
           isGrid ? 'h-[130px] w-full' : 'aspect-[var(--media-ratio)] w-full',
         )}
       >
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-          <circle cx="9" cy="9" r="2" />
-          <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-          <line x1="3" y1="3" x2="21" y2="21" />
-        </svg>
+        <EyeOff size={24} aria-hidden="true" />
       </div>
     )
   }
@@ -106,7 +102,7 @@ function LoadingImage({
  * uses the voice player; every other type is a downloadable file chip.
  * Handles single AND multiple attachments without clobbering.
  */
-export function MessageMedia({ media, isUser }: { media: MediaAttachment[]; isUser: boolean }) {
+export function MessageMedia({ media }: { media: MediaAttachment[] }) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const close = useCallback(() => setLightboxIndex(null), [])
 
@@ -165,7 +161,7 @@ export function MessageMedia({ media, isUser }: { media: MediaAttachment[]; isUs
 
       {audio.map((m, mi) => (
         <div key={`audio-${mi}`} className="mt-[var(--space-2)]">
-          <VoiceMessage src={m.url} duration={m.duration || 0} waveform={m.waveform || []} isUser={isUser} />
+          <VoiceMessage src={m.url} duration={m.duration || 0} waveform={m.waveform || []} />
         </div>
       ))}
 
@@ -176,7 +172,7 @@ export function MessageMedia({ media, isUser }: { media: MediaAttachment[]; isUs
       ))}
 
       {files.length > 0 && (
-        <div className="mt-[var(--space-2)] flex flex-col gap-[var(--space-2)]">
+        <div className="mt-[var(--space-2)] flex flex-col items-start gap-[var(--space-2)] [.user-msg-media_&]:items-end">
           {files.map((m, mi) => (
             <FileAttachment
               key={`file-${mi}`}
@@ -184,7 +180,6 @@ export function MessageMedia({ media, isUser }: { media: MediaAttachment[]; isUs
               size={m.size}
               mimeType={m.mimeType}
               url={m.url}
-              isUser={isUser}
             />
           ))}
         </div>

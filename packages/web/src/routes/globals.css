@@ -786,7 +786,7 @@ h1, h2, h3, h4, h5, h6 {
               background-color var(--duration-base) var(--ease-smooth),
               box-shadow var(--duration-base) var(--ease-smooth);
 }
-.user-msg-bubble[data-send-state="pending"] { opacity: 0.72; box-shadow: none; }
+.user-msg-bubble[data-send-state="pending"], .user-msg-media[data-send-state="pending"] { opacity: 0.72; box-shadow: none; }
 .user-msg-bubble[data-send-state="failed"] { background: var(--danger-fill); box-shadow: none; }
 
 /* `Not delivered · Retry`. A transition, not an animation, so the reduced-motion

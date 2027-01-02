@@ -33,8 +33,10 @@ export function shouldShowTimestamp(messages: Message[], index: number, previous
 
 export function TimestampDivider({ label }: { label: string }) {
   return (
-    <div className="text-center py-[var(--space-3)] text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">
-      {label}
+    <div className="flex items-center gap-[var(--space-3)] px-[var(--space-3)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)] lg:px-[var(--space-8)]">
+      <span aria-hidden="true" className="h-px flex-1 bg-[var(--separator)]" />
+      <span className="[font-variant-numeric:tabular-nums]">{label}</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-[var(--separator)]" />
     </div>
   )
 }
