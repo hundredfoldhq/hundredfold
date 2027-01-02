@@ -261,3 +261,44 @@ describe("what a settled child's note is handed to", () => {
     });
   });
 });
+
+describe("a review note posted by the move sent again", () => {
+  beforeAll(async () => {
+    w.h.context.config.hooks = [{ name: "noted", event: "todo.commented", action: { spawn: { employee: "alice", prompt: "somebody commented" } } }];
+    (await import("../../board-hooks/index.js")).installBoardHooks(w.h.context);
+  });
+  afterAll(async () => {
+    (await import("../../board-hooks/index.js")).stopBoardHooks();
+    w.h.context.config.hooks = [];
+  });
+
+  const hookSessions = (): string[] => w.h.db.prepare("SELECT id FROM sessions WHERE source = 'hook'").pluck().all() as string[];
+
+  it.each([
+    { how: "by the operator", again: async () => op(), method: "PUT" },
+    { how: "from another chat's shell", again: async () => byToken(await world.startAgent(w.h, "insider")), method: "POST" },
+  ])("keeps the marks of the session that made the move, sent again $how", async ({ how, again, method }) => {
+    const agent = await markedAgent();
+    const id = todo(`note posted late, ${how}`);
+    await comment(op(), id, "nothing private");
+    await world.settleHooks();
+    const send = (by: Caller, verb: string) => by.send(verb, `/api/work-items/${id}/status`, { status: "in_review", note: "words to carry" });
+
+    // The move commits and its note's comment cannot be written.
+    w.h.db.exec("CREATE TRIGGER test_no_writer BEFORE INSERT ON work_item_comment_meta WHEN NEW.marks_of IS NOT NULL BEGIN SELECT RAISE(ABORT, 'no writer'); END");
+    try {
+      expect((await send(byToken(agent.id), "POST")).status).toBe(500);
+    } finally {
+      w.h.db.exec("DROP TRIGGER test_no_writer");
+    }
+    expect(store.getWorkItem(id)?.status).toBe("in_review");
+
+    const before = new Set(hookSessions());
+    const sent = await send(await again(), method);
+    expect(sent.status, sent.text).toBe(200);
+    await world.settleHooks();
+    const started = hookSessions().filter((session) => !before.has(session));
+    expect(started).toHaveLength(1);
+    expect(marksOf(started[0]!)).toContain(w.vault);
+  });
+});

@@ -87,13 +87,12 @@ export function recordCommentMeta(db: DatabaseType, commentId: string, meta: New
     .run(commentId, meta.sessionId ?? null, meta.repliedToId ?? null, meta.userId ?? null, marksOf);
 }
 
-/** The sessions whose private marks go with what a comment wakes or is quoted to (FR-078): the one that wrote it, else
+/** The sessions whose private marks go with what a comment wakes or is quoted to (FR-078): the one that wrote it, and
  *  those recorded for it. */
 export function markedWritersOf(db: DatabaseType, comment: { id: string; sessionId?: string }): string[] {
-  if (comment.sessionId) return [comment.sessionId];
   ensureCommentMetaTable(db);
   const named = db.prepare('SELECT marks_of FROM work_item_comment_meta WHERE comment_id = ?').pluck().get(comment.id) as string | null | undefined;
-  return named ? named.split(' ') : [];
+  return [...new Set([...(comment.sessionId ? [comment.sessionId] : []), ...(named ? named.split(' ') : [])])];
 }
 
 /** The account a comment was written under, or undefined when none was recorded (the bearer token, a session, a comment from before accounts were recorded). */

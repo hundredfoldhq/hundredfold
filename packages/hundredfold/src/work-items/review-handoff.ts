@@ -1,3 +1,4 @@
+import { noteWritersOf } from './block-reason.js';
 import { addComment, type AddCommentInput, type WorkItemComment } from './comments.js';
 import { operationCommentId } from './comment-add.js';
 import { listWorkItemEvents } from './event-log.js';
@@ -18,13 +19,13 @@ export interface ReviewNoteAuthor {
 /** The note the Todo's latest move carried, when that move was a review
  *  handoff (into `in_review`) or a review bounce (sent back out of it), `actor`
  *  made it, and the Todo still stands where it put it. */
-function pendingReviewNote(workItemId: string, actor: string): { eventId: string; note: string } | undefined {
+function pendingReviewNote(workItemId: string, actor: string): { eventId: string; note: string; writers: string[] } | undefined {
   const move = listWorkItemEvents(workItemId)
     .filter((event) => (event.kind === 'status_change' || event.kind === 'escalated') && event.toStatus !== null)
     .at(-1);
   if (!move || move.actor !== actor || getWorkItem(workItemId)?.status !== move.toStatus) return undefined;
   const note = isReviewMove(move) ? noteOf(move) : '';
-  return note ? { eventId: move.id, note } : undefined;
+  return note ? { eventId: move.id, note, writers: noteWritersOf(move) } : undefined;
 }
 
 const reviewHandoffKey = (eventId: string): string => `review-handoff:${eventId}`;
@@ -57,9 +58,11 @@ function noteOf(move: WorkItemEvent): string {
 export function postReviewNote(workItemId: string, by: ReviewNoteAuthor): WorkItemComment | undefined {
   const pending = pendingReviewNote(workItemId, by.actor);
   if (!pending) return undefined;
-  const { actor: _actor, ...author } = by;
+  const { actor: _actor, marksOf, ...author } = by;
+  // The words are the move's, and whoever sends it again to have them posted may be someone else (FR-078).
+  const writers = [...new Set([...pending.writers, ...(marksOf ? [marksOf] : [])])].filter((id) => id !== author.sessionId);
   try {
-    return addComment({ workItemId, body: pending.note, ...author, idempotencyKey: reviewHandoffKey(pending.eventId) });
+    return addComment({ workItemId, body: pending.note, ...author, ...(writers.length > 0 ? { marksOf: writers } : {}), idempotencyKey: reviewHandoffKey(pending.eventId) });
   } catch (err) {
     // The same move's note already posted under other input: it stands.
     if (err instanceof Error && /idempotency key was already used/.test(err.message)) return undefined;
