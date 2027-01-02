@@ -135,7 +135,9 @@ class MainActivity : TauriActivity() {
 
       override fun fallBack() {
         val page = webView
-        when (backAction(page?.canGoBack() == true)) {
+        val action = backAction(page?.canGoBack() == true)
+        log("fell back: $action")
+        when (action) {
           BackAction.PAGE_BACK -> page?.goBack()
           BackAction.MOVE_TO_BACKGROUND -> moveTaskToBack(true)
         }

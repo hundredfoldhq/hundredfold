@@ -300,6 +300,16 @@ button press, only the Back itself arrives. Each gesture is logged under `Hundre
 (`adb shell setprop log.tag.HundredfoldBack DEBUG` adds a line per progress frame).
 `emulator/run-back-test.sh` checks all of this.
 
+A debug APK for the emulator, without symbols (about 35 MB, and about 1.3 GB of build outputs instead of 3.5 GB), from
+the repository root with the toolchain below:
+
+```sh
+pnpm --filter @hundredfold/shell build:frontend
+cd packages/shell && CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=true CARGO_INCREMENTAL=0 \
+  cargo tauri android build --debug --apk --target x86_64
+# src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+```
+
 ## Native voice mode (locked-screen voice)
 
 Voice mode has to keep working with the screen locked, and a web page cannot keep

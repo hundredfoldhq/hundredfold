@@ -9,8 +9,9 @@
 #   4. Against a page with a fake `__HUNDREDFOLD_BACK__`, on Android 14 or later with
 #      gesture navigation: an edge swipe reaches it as start, progress and then cancel
 #      or commit, from either edge; what it does not take goes on as before; a second
-#      Back before it answers does nothing; a hung page does not hold Back. Then what a
-#      press of the navigation bar's button delivers with three-button navigation.
+#      Back before it answers does nothing; a page blocked past its deadline does not
+#      hold Back, and does not run its commit once it wakes. Then what a press of the
+#      navigation bar's button delivers with three-button navigation.
 # Exits non-zero on the first failed check. Evidence lands in $EVIDENCE_DIR.
 #
 #   EVIDENCE_DIR=/path APK=/path/app-universal-debug.apk ./run-back-test.sh
@@ -64,16 +65,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# A page's side of Back that records what it is told. `__take` is what commit answers,
-# `__busy` how long it blocks first.
+# A page's side of Back that records what it is told. `__take` is what commit answers, `__busy`
+# how long it blocks first and `__stall` how long start blocks. With `__acts`, a commit it takes
+# steps the history back, as the real page does.
 fake_page() {
-  drive '(()=>{window.__ev=[];window.__take=true;window.__busy=0;
+  drive '(()=>{window.__ev=[];window.__take=true;window.__busy=0;window.__stall=0;window.__acts=false;
     const note=(...e)=>window.__ev.push([Math.round(performance.now()),...e]);
+    const block=(ms)=>{const end=Date.now()+ms;while(Date.now()<end){}};
     window.__HUNDREDFOLD_BACK__={
-      start(edge){note("start",edge);return true},
+      start(edge){note("start",edge);block(window.__stall);return true},
       progress(f,x){note("progress",Math.round(f*1000)/1000,Math.round(x*10)/10)},
       cancel(){note("cancel")},
-      commit(){const end=Date.now()+window.__busy;while(Date.now()<end){}note("commit");return window.__take}};
+      commit(){block(window.__busy);note("commit");if(window.__take&&window.__acts)history.back();return window.__take}};
     return true})()' >/dev/null
 }
 clear_events() { drive 'window.__ev=[];true' >/dev/null; adb logcat -c; }
@@ -101,8 +104,13 @@ swipe() {
 }
 two_steps() { drive 'history.pushState({step:1},"","/#/step-one"); history.pushState({step:2},"","/#/step-two"); true' >/dev/null; }
 hash_is() { [ "$(drive 'location.hash')" = "\"$1\"" ] || fail "$2: the page is at $(drive 'location.hash'), not '$1'"; }
-# Holds the page's thread, as a long task or a hang does.
-hang() { drive "setTimeout(()=>{const end=Date.now()+$1;while(Date.now()<end){}},100);true" >/dev/null; sleep 0.5; }
+three_steps() { drive 'for(const n of ["one","two","three"])history.pushState({},"","/#/"+n);true' >/dev/null; }
+# How often the activity did Back itself, and that the one time was what was expected.
+fell_back_once() {
+  local got
+  got=$(adb logcat -d -s HundredfoldBack:V | grep -o 'fell back: .*' | tr -d '\r' || true)
+  [ "$got" = "fell back: $1" ] || fail "$2: the activity did '$got', not one 'fell back: $1'"
+}
 
 gesture_checks() {
   local sdk width right
@@ -154,18 +162,30 @@ gesture_checks() {
   hash_is "#/step-one" "two presses at once"; in_foreground || fail "two presses left the app"
   drive 'window.__busy=0;true' >/dev/null
 
-  say "== 8. a hung page does not hold Back"
-  clear_events; hang 6000
-  adb shell input keyevent 4; sleep 7
-  hash_is "" "Back on a hung page"
-  expect 'start,cancel' "Back on a hung page (the page must not act on it when it wakes)"
-  clear_events; hang 8000
-  adb shell input keyevent 4; sleep 3
-  in_foreground && fail "a hung page held Back at the root"
-  say "hung page at the root: in the background within 3s"
-  launch; sleep 7
-  expect 'start,cancel' "Back on a hung page at the root"
-  still_there "Back on a hung page"
+  # The page is blocked for 2s from the moment the Back reaches it, well past the 800ms it has to
+  # act. Its commit would step the history, so running it late would show as a second step.
+  say "== 8. a page blocked for 2s: Back happens once, and its commit does not run"
+  three_steps
+  drive 'window.__take=true;window.__acts=true;window.__stall=2000;true' >/dev/null
+  clear_events; adb shell input keyevent 4; sleep 6
+  expect 'start,cancel' "a blocked page"
+  fell_back_once PAGE_BACK "a blocked page"
+  hash_is "#/two" "a blocked page (one step back from #/three)"
+  say "blocked page with history: exactly one entry back, #/three to #/two"
+
+  say "== 8b. the same at the bottom screen: to the background once, and the process lives"
+  adb shell am force-stop "$APP"; launch; wait_page; sleep 8
+  fake_page; P0=$(pid)
+  drive 'window.__take=false;window.__stall=2000;true' >/dev/null
+  clear_events; adb shell input keyevent 4; sleep 6
+  in_foreground && fail "a blocked page held Back at the bottom screen"
+  fell_back_once MOVE_TO_BACKGROUND "a blocked page at the bottom screen"
+  launch; sleep 5
+  in_foreground || fail "the app left the foreground again after it was reopened"
+  expect 'start,cancel' "a blocked page at the bottom screen"
+  fell_back_once MOVE_TO_BACKGROUND "a blocked page at the bottom screen, once awake"
+  still_there "Back on a blocked page"
+  drive 'window.__stall=0;true' >/dev/null
 
   say "== 9. what a press of the Back button delivers with three-button navigation"
   set_nav 0; sleep 3

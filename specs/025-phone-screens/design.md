@@ -173,14 +173,16 @@ The manifest turns the callback on for the versions that ask for it.
 The page's side is `installAndroidBack(handlers)` in `platform/android-back.ts`, which returns the function that removes it.
 What the handlers can count on:
 
-- `progress` and `cancel` come only after a `start` that answered true. `progress` comes at most once a frame and never after
-  the gesture ended. `commit` comes whether or not `start` answered true.
+- **A gesture whose `start` answered true ends in exactly one of `commit` and `cancel`.** `progress` and `cancel` come only
+  after such a `start`; `progress` comes at most once a frame and never after the gesture ended.
+- **`commit` also comes with no `start` that answered true**: an open sheet still closes on Back.
 - **`start` then `commit` with nothing between is a button.** Android 14 reports a press of the Back button or key as a gesture
   from the left edge at (0, 0): the page gets `start("left")` and `commit`, and no progress.
 - **`fraction` is the system's own smoothed progress**, counted from where it took the gesture. It lags the finger (a finger
   60% across read 0.48 on the emulator) and need not reach 1 before the commit.
-- **The page has 800 ms to act on a commit.** The activity waits 1 s for the answer and then acts itself. A page that gets to it
-  later has `cancel()` called in its place, so the two never both step back.
+- **The page has 800 ms to act on a Back.** The activity waits 1 s for the answer and then acts itself, once. A page that gets
+  to it later does not run `commit`: a `start` it accepted ends in `cancel` instead, and with none the handlers hear nothing.
+  So the two never both step back.
 - A gesture or press made while a commit is unanswered is not reported, and does nothing.
 
 **Tauri's Back callback.** Tauri's app plugin adds a callback of its own, on while the web view has history, which would take
