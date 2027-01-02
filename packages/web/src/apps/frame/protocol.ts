@@ -97,9 +97,12 @@ export type FromFrame =
 
 /**
  * What the person did in a frame, said on a port of its own by the frame's script and by nothing else (runtime/presses.ts).
- * Anything sent the other way asks for `inner`: whether a frame inside it has the keyboard, and `innerUsed` if it was used lately.
  */
 export type PersonReport = 'press' | 'came' | 'left' | 'tabbed' | 'inner' | 'innerUsed'
+/** Whether the person is using something else, and the keyboard is not for this frame. */
+export type Whose = 'elsewhere' | 'here'
+/** The other way on that port. `inner` asks for that: whether a frame inside it has the keyboard, and `innerUsed` if it was used lately. */
+export type ToReporter = 'inner' | Whose
 
 /** What a `call` or a `write` answers: the gateway's status and body, as the page would have had them. */
 export interface FrameResponse {

@@ -101,6 +101,24 @@ describe('an app’s frame', () => {
     frame.dispose()
   })
 
+  it('is told, as it starts and from then on, whether the person is using something else', async () => {
+    const field = document.body.appendChild(document.createElement('textarea'))
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    field.focus()
+    const source = frame.element.contentWindow!
+    const posted = vi.spyOn(source, 'postMessage').mockImplementation(() => undefined)
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+    const [, reports] = (posted.mock.calls[0] as unknown as [unknown, string, MessagePort[]])[2] as [MessagePort, MessagePort]
+    const told = vi.fn()
+    reports.onmessage = ({ data }) => told(data)
+    await vi.waitFor(() => expect(told.mock.calls).toEqual([['elsewhere']]))
+    frame.element.focus()
+    await vi.waitFor(() => expect(told).toHaveBeenLastCalledWith('here'))
+    reports.close()
+    frame.dispose()
+    field.remove()
+  })
+
   it('has a press it reports heard on its element, and no other message counts as one', async () => {
     const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
     const source = frame.element.contentWindow!

@@ -86,6 +86,8 @@ the focus to (`person.ts`): by a press in it, by Tab, or by something of the das
 does. A focus that arrives any other way goes back to where it was, in the dashboard or in another app's frame. Where the pointer
 is does not matter.
 
+**Keys go only to the app the person is using** (`runtime/keys.ts`). Somebody who goes into an app can type at once.
+
 The dashboard hears nothing that happens inside a frame, so the frame's own script tells it (`runtime/presses.ts`), on the port
 that is for nothing else:
 
@@ -185,5 +187,5 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
 - The gateway's own address is refused as this computer knows it, loopback spellings included. It can still be reached by
   another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
   runs the app's page with full authority.
-- A frame that takes the keyboard has it for the few milliseconds until it is handed back, and a key pressed in them is lost to
-  where it was meant for, and can reach the app. It can do so twice in ten seconds while something is being typed before it is taken down.
+- A frame that takes the keyboard has it for the few milliseconds until it is handed back, and a key pressed in them may be lost to
+  where it was meant for, and may still reach the app. It can do so twice in ten seconds while something is being typed before it is taken down.
