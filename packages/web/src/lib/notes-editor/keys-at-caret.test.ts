@@ -23,6 +23,7 @@ const caretAt = (index: number) => {
 }
 
 const key = (name: string, on: Element = words, more: KeyboardEventInit = {}) => on.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true, ...more }))
+const press = (on: Element = words) => on.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }))
 const release = (on: Element = words) => on.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, composed: true }))
 
 beforeEach(() => {
@@ -51,6 +52,22 @@ describe('a key acts where the caret is', () => {
     caretAt(3)
     release()
     expect(held).toEqual({ index: 3, length: 0 })
+  })
+
+  it('at the next key, where a press that began in the words is let go outside them', () => {
+    press()
+    caretAt(8)
+    release(document.body)
+    expect(set).not.toHaveBeenCalled()
+    key('Enter')
+    expect(held).toEqual({ index: 8, length: 0 })
+
+    // Not where the press began outside them.
+    press(document.querySelector('input')!)
+    caretAt(1)
+    release(document.body)
+    key('Enter')
+    expect(held).toEqual({ index: 8, length: 0 })
   })
 
   it('after a key that moved the caret, and after words composed', () => {

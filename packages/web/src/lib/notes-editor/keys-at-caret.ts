@@ -60,56 +60,73 @@ function act(std: BlockStdScope, event: Event): boolean {
 }
 
 /**
- * A press is answered as it is let go, ahead of any key. A key that moves the caret is the browser's to answer, and
- * what comes after it, or after words composed, starts from where that left the caret.
+ * A press that began in the words is answered as it is let go, or where that is outside them, ahead of the next key. A
+ * key that moves the caret is the browser's to answer, and what comes after it, or after words composed, starts from
+ * where that left the caret.
  */
 export class KeysAtCaret extends LifeCycleWatcher {
   static override readonly key = 'note-keys-at-caret'
 
+  /** Set by a press or a key that moves the caret, until the editor has its own selection there. */
+  private moved = false
+  /** Set by words composed, until the next key. */
+  private composed = false
+  /** A press is under way that began in the words. */
+  private pressing = false
   private stop: (() => void) | undefined
 
-  override mounted(): void {
-    const { std } = this
-    // Set by a key that moves the caret, until the editor has its own selection there.
-    let walked = false
-    // Set by words composed, until the next key.
-    let composed = false
-    let last = std.selection.find(TextSelection)
+  private readonly answer = (event: Event) => {
+    if (act(this.std, event)) this.moved = this.composed = false
+  }
 
-    const due = (event: Event) => {
-      if ((walked || composed) && act(std, event)) walked = composed = false
-    }
-    const key = (event: KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229 || MODIFIERS.has(event.key)) return
-      // Setting a selection would turn round one that such a key is widening.
-      if (!MOVES.has(event.key)) due(event)
-      else if (caretFor(std, event)) walked = true
-    }
-    // A keyboard on a screen may say what it does only here.
-    const input = (event: Event) => {
-      const { isComposing, inputType } = event as InputEvent
-      if (!isComposing && !inputType.includes('Composition')) due(event)
-    }
-    const released = (event: Event) => {
-      if (act(std, event)) walked = composed = false
-    }
-    const ended = () => { composed = true }
-    const selected = std.selection.slots.changed.subscribe(() => {
-      const now = std.selection.find(TextSelection)
-      if (now && now !== last) walked = false
+  private readonly due = (event: Event) => {
+    if (this.moved || this.composed) this.answer(event)
+  }
+
+  private readonly pressedKey = (event: Event) => {
+    const { isComposing, keyCode, key } = event as KeyboardEvent
+    if (isComposing || keyCode === 229 || MODIFIERS.has(key)) return
+    // Setting a selection would turn round one that such a key is widening.
+    if (!MOVES.has(key)) this.due(event)
+    else if (caretFor(this.std, event)) this.moved = true
+  }
+
+  /** A keyboard on a screen may say what it does only here. */
+  private readonly input = (event: Event) => {
+    const { isComposing, inputType } = event as InputEvent
+    if (!isComposing && !inputType.includes('Composition')) this.due(event)
+  }
+
+  private readonly pressed = (event: Event) => {
+    const at = source(event)
+    this.pressing = writable(at) && this.std.host.contains(at)
+  }
+
+  /** Wherever it is let go, which may be past the words it selected. */
+  private readonly letGo = () => {
+    if (this.pressing) this.moved = true
+    this.pressing = false
+  }
+
+  private readonly composedWords = () => {
+    this.composed = true
+  }
+
+  override mounted(): void {
+    const { selection } = this.std
+    let last = selection.find(TextSelection)
+    const selected = selection.slots.changed.subscribe(() => {
+      const now = selection.find(TextSelection)
+      if (now && now !== last) this.moved = false
       last = now
     })
-
-    // Keys are heard ahead of everything else, and a release after it.
-    window.addEventListener('keydown', key, { capture: true })
-    window.addEventListener('beforeinput', input, { capture: true })
-    window.addEventListener('compositionend', ended, { capture: true })
-    window.addEventListener('mouseup', released)
+    // All of it is heard ahead of everything else, but for the answer to a press, which comes after.
+    const ahead = { keydown: this.pressedKey, beforeinput: this.input, compositionend: this.composedWords, mousedown: this.pressed, mouseup: this.letGo }
+    for (const [type, heard] of Object.entries(ahead)) window.addEventListener(type, heard, { capture: true })
+    window.addEventListener('mouseup', this.answer)
     this.stop = () => {
-      window.removeEventListener('keydown', key, { capture: true })
-      window.removeEventListener('beforeinput', input, { capture: true })
-      window.removeEventListener('compositionend', ended, { capture: true })
-      window.removeEventListener('mouseup', released)
+      for (const [type, heard] of Object.entries(ahead)) window.removeEventListener(type, heard, { capture: true })
+      window.removeEventListener('mouseup', this.answer)
       selected.unsubscribe()
     }
   }
