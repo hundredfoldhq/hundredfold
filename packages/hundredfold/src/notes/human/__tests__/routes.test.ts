@@ -577,12 +577,12 @@ describe("a link to another note", () => {
   const LINKED = `See [](/notes/people/${OTHER} "note") first`
 
   /** A note whose first line is a link with no words of its own. */
-  async function linking(): Promise<string> {
+  async function linking(there = OTHER): Promise<string> {
     const id = await make(w.op.cookie)
     await write(id, (doc) => {
       const line = paragraph(doc)
       line.insert(0, "See ")
-      line.insert(4, " ", { link: `/notes/people/${OTHER}` })
+      line.insert(4, " ", { link: `/notes/people/${there}` })
       line.insert(5, " first", { link: null })
     })
     return id
@@ -610,6 +610,34 @@ describe("a link to another note", () => {
     const restored = await ask(w.op.cookie, "POST", `/api/human-notes/${id}/versions/${versions[0].id}/restore`)
     expect(restored.status, restored.text).toBe(200)
     expect(await markdownOf(id)).toContain(LINKED)
+  })
+
+  it.each([
+    ["is not shared with the reader", async (_there: string) => {}],
+    ["was shared with the reader and taken back", async (there: string) => {
+      share(there, w.moSlot, "read")
+      expect(await inList(w.mo.cookie, there)).toMatchObject({ title: "Their diary" })
+      w.h.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(there)
+    }],
+    ["has been deleted", async (there: string) => {
+      share(there, w.moSlot, "read")
+      expect((await ask(w.op.cookie, "DELETE", `/api/human-notes/${there}`)).status).toBe(200)
+    }],
+  ])("tells a reader nothing of the other note where it %s", async (_how, change) => {
+    const there = await make(w.op.cookie, { title: "Their diary" })
+    const from = await linking(there)
+    share(from, w.moSlot, "read")
+    await change(there)
+
+    const drawn = await ask(w.mo.cookie, "GET", `/api/human-notes/${from}`)
+    const other = await ask(w.mo.cookie, "GET", `/api/human-notes/${there}`)
+    const never = await ask(w.mo.cookie, "GET", `/api/human-notes/${UNKNOWN}`)
+
+    expect(drawn.body.markdown).toContain(`See [](/notes/people/${there} "note") first`)
+    expect(JSON.stringify([drawn.body, await listOf(w.mo.cookie)])).not.toContain("Their diary")
+    // Answered as a note that was never there is.
+    expect([other.status, other.body]).toEqual([never.status, never.body])
+    expect(never.status).toBe(404)
   })
 
   it("names the agents' note it was made from only to somebody who may open agents' notes", async () => {
