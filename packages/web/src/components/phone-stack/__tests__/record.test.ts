@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { restoreStack, saveStack, seedHistory } from '../record'
+import { locationOf, reduce } from '../stack'
 
 const state = () => window.history.state as { usr: unknown; key: string; idx: number }
 
@@ -75,17 +76,32 @@ describe('seedHistory', () => {
   })
 })
 
+describe('a new load over a kept stack', () => {
+  it('is a cold start, whatever the entry it is given', () => {
+    open('/')
+    saveStack(reduce([], { type: 'POP', location: locationOf('/'), index: 0 }).stack)
+    open('/cron/job-9')
+    expect(seedHistory(['/'])).toBe(true)
+    expect(restoreStack(2, 'default')!.map((screen) => screen.view)).toEqual(['chats', 'app:cron:/cron', 'app:cron:/cron/job-9'])
+  })
+})
+
 describe('restoreStack', () => {
   const screen = (id: string, index: number) => ({ id, view: id, entries: [{ key: `k${index}`, index, location: { pathname: '/', search: '', hash: '', state: null, key: `k${index}` } }] })
 
   it('cuts the kept stack at the entry the page is on', () => {
+    open('/')
     saveStack([screen('a', 0), screen('b', 1), screen('c', 2)])
     expect(restoreStack(1, 'k1')!.map((kept) => kept.id)).toEqual(['a', 'b'])
   })
 
-  it('finds nothing for an entry it never had, or for something unreadable', () => {
+  it('finds nothing for an entry it never had, for another address, or for something unreadable', () => {
+    open('/')
     saveStack([screen('a', 0)])
     expect(restoreStack(0, 'other')).toBeNull()
+    open('/cron')
+    expect(restoreStack(0, 'k0')).toBeNull()
+    open('/')
     window.sessionStorage.setItem('hundredfold-phone-stack', '{not json')
     expect(restoreStack(0, 'k0')).toBeNull()
   })

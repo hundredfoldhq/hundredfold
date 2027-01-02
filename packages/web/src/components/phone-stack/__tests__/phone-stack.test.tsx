@@ -35,6 +35,10 @@ function Probe() {
       <button onClick={() => navigate(`${location.pathname}?filter=x`)}>{`${name} filter`}</button>
       <button onClick={() => navigate('/?session=settled', { replace: true })}>{`${name} settle`}</button>
       <button onClick={() => navigate(-1)}>{`${name} minus one`}</button>
+      <button onClick={() => navigate('/', { replace: true })}>{`${name} return to chats`}</button>
+      <button onClick={() => navigate('/cron', { replace: true })}>{`${name} return to cron`}</button>
+      <button onClick={() => navigate('/?session=a&message=m9')}>{`${name} open a message`}</button>
+      <button onClick={() => navigate('/?session=a&message=m9', { replace: true })}>{`${name} return to a message`}</button>
       <button onClick={place.back}>{`${name} back`}</button>
       <button onClick={place.gone}>{`${name} gone`}</button>
     </section>
@@ -505,5 +509,120 @@ describe('what the system\'s Back delivers', () => {
     await act(async () => { expect(driver().commit()).toBe(true) })
     await onTop('chat a')
     expect(idx()).toBe(1)
+  })
+})
+
+describe('an address that names what is beneath', () => {
+  const views = () => layers().map((element) => element.dataset.screen)
+
+  it('goes back for a replace to the screen beneath, which comes back as it was left', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    const list = layer('chats')
+    await press('chats open a')
+    await onTop('chat a')
+    await press('chat a return to chats')
+    await onTop('chats')
+    await settled()
+    expect(views()).toEqual(['chats'])
+    expect(layer('chats')).toBe(list)
+    expect(idx()).toBe(0)
+    expect(screen.queryByTestId('edge-back-gutter')).toBeNull()
+  })
+
+  it('does the same for a list that is not the bottom screen', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await press('chats go to cron')
+    await onTop('cron')
+    const list = layer('cron')
+    await press('cron open job')
+    await onTop('cron/job')
+    await press('cron/job return to cron')
+    await onTop('cron')
+    await settled()
+    expect(views()).toEqual(['chats', 'app:cron:/cron'])
+    expect(layer('cron')).toBe(list)
+    expect(idx()).toBe(1)
+  })
+
+  it('takes the top screen off for a replace from outside the screens', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    const list = layer('chats')
+    await press('chats open a')
+    await onTop('chat a')
+    await act(async () => { await router.navigate('/', { replace: true }) })
+    await onTop('chats')
+    await settled()
+    expect(views()).toEqual(['chats'])
+    expect(layer('chats')).toBe(list)
+    expect(screen.queryByTestId('edge-back-gutter')).toBeNull()
+  })
+
+  it('keeps a filter the screen beneath has and the link does not name', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await press('chats go to cron')
+    await onTop('cron')
+    await press('cron filter')
+    await waitFor(() => expect(router.state.location.search).toBe('?filter=x'))
+    await press('cron open job')
+    await onTop('cron/job')
+    await press('cron/job go to cron')
+    await onTop('cron')
+    expect(router.state.location.search).toBe('?filter=x')
+    expect(idx()).toBe(1)
+  })
+
+  it('ends on the address a push asks for when the screen beneath does not have it', async () => {
+    await twoDeep()
+    await press('cron/job open a message')
+    await waitFor(() => expect(router.state.location.search).toBe('?session=a&message=m9'))
+    await onTop('chat a')
+    expect(idx()).toBe(3)
+  })
+
+  it('ends on the address a replace asks for, in the screen that was beneath', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await press('chats open a')
+    await onTop('chat a')
+    await press('chat a open job')
+    await onTop('cron/job')
+    await press('cron/job return to a message')
+    await onTop('chat a')
+    await settled()
+    expect(router.state.location.search).toBe('?session=a&message=m9')
+    expect(views()).toEqual(['chats', 'a'])
+  })
+})
+
+describe('what a new load in the same tab finds', () => {
+  const views = () => layers().map((element) => element.dataset.screen)
+  const again = async (path: string) => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    await press('chats open a')
+    await onTop('chat a')
+    router.dispose()
+    document.body.innerHTML = ''
+    mount(path)
+  }
+
+  it('shows the address it loaded, over the screens it would have been reached through', async () => {
+    await again('/cron/job')
+    await onTop('cron/job')
+    expect(views()).toEqual(['chats', 'app:cron:/cron', 'app:cron:/cron/job'])
+  })
+
+  it('still has its back where storage refuses the write', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+    mount('/cron/job')
+    await onTop('cron/job')
+    expect(views()).toEqual(['chats', 'app:cron:/cron', 'app:cron:/cron/job'])
+    await press('cron/job back')
+    await onTop('cron')
+    vi.restoreAllMocks()
   })
 })

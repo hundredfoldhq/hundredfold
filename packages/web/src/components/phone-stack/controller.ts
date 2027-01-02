@@ -9,7 +9,7 @@ import { browserOwnsEdge } from './edge-owner'
 import { clearLayer, paint, progressOf, settleMs, SLIDE_MS, type Layers } from './motion'
 import { closeOverlay, openOverlays } from './overlays'
 import { restoreStack, saveStack, seedHistory, type RouterHistoryState } from './record'
-import { beneath, locationOf, markGone, reduce, screenLocation, settle, SHEET_PATH, stepsBack, viewOf, type Screen, type Stack, type StackEvent } from './stack'
+import { beneath, holds, locationOf, markGone, reduce, screenLocation, settle, SHEET_PATH, stepsBack, viewOf, type Screen, type Stack, type StackEvent } from './stack'
 
 export type PhoneRouter = ReturnType<typeof createBrowserRouter>
 
@@ -139,7 +139,7 @@ export class StageController implements PhoneBackDriver {
     const animated = this.animatedByBrowser
     this.animatedByBrowser = false
     if (transition === 'push') this.pushed(stack, type, animated)
-    else if (transition === 'pop') this.popped(previous, stack, animated)
+    else if (transition === 'pop') this.popped(previous, stack, type, animated)
     else this.stayed(previous, stack, type)
     if (type === 'POP') this.agree(location)
   }
@@ -166,7 +166,7 @@ export class StageController implements PhoneBackDriver {
     if (slide) this.slideFrom(1, 0, SLIDE_MS)
   }
 
-  private popped(previous: Stack, stack: Stack, animatedByBrowser: boolean): void {
+  private popped(previous: Stack, stack: Stack, type: StackEvent['type'], animatedByBrowser: boolean): void {
     const asked = this.phase === 'asked'
     const from = this.drawn()
     const velocity = asked ? this.velocity : null
@@ -174,7 +174,7 @@ export class StageController implements PhoneBackDriver {
     const old = previous.at(-1)!
     const leaving = stack.some((screen) => screen.id === old.id) ? null : old
     const slide = leaving !== null && this.slides(animatedByBrowser, asked)
-    this.set({ stack, navigationType: 'POP', leaving: slide ? leaving : null, reveal: slide })
+    this.set({ stack, navigationType: type, leaving: slide ? leaving : null, reveal: slide })
     if (slide) this.slideFrom(from, 1, velocity === null ? SLIDE_MS : settleMs(1 - from, velocity, window.innerWidth))
   }
 
@@ -370,21 +370,31 @@ export class StageController implements PhoneBackDriver {
     return this.router?.state.location.pathname === SHEET_PATH
   }
 
+  /** Goes back when the screen beneath already is what the address asks for. True when it did. */
+  private backTo(to: To, state: unknown): boolean {
+    const url = locationOf(typeof to === 'string' ? to : createPath(to), state)
+    const { stack } = this.snapshot
+    const under = beneath(stack)
+    if (url.pathname === SHEET_PATH || !under) return false
+    const view = viewOf(url)
+    return view === under.view && view !== stack.at(-1)?.view && holds(screenLocation(under), url) && this.back()
+  }
+
   /** A push to the screen just beneath is a back, and one of the view already on top is a replace. */
   push(to: To, state: unknown, preventScrollReset?: boolean): void {
+    if (this.backTo(to, state)) return
     const url = locationOf(typeof to === 'string' ? to : createPath(to), state)
-    const view = url.pathname === SHEET_PATH ? null : viewOf(url)
-    const { stack } = this.snapshot
-    if (view !== null && beneath(stack)?.view === view && this.back()) return
     // With the sheet's entry current, a replace would be a row of the sheet.
-    const replace = stack.at(-1)?.view === view && !this.sheetOpen()
+    const replace = url.pathname !== SHEET_PATH && this.snapshot.stack.at(-1)?.view === viewOf(url) && !this.sheetOpen()
     void this.router?.navigate(to, { state, preventScrollReset, replace })
   }
 
   /** A covered screen settles its own address: its entry's location changes and the window's does not. */
   replace(id: string, to: To, state: unknown, preventScrollReset?: boolean): void {
     if (this.isTop(id) && !this.sheetOpen()) {
-      void this.router?.navigate(to, { state, preventScrollReset, replace: true })
+      // A replace with the list beneath, as after a delete, is a back to it: a new chat adopting its address is not.
+      const adopts = (state as { adopt?: unknown } | null | undefined)?.adopt === true
+      if (adopts || !this.backTo(to, state)) void this.router?.navigate(to, { state, preventScrollReset, replace: true })
       return
     }
     const location = locationOf(typeof to === 'string' ? to : createPath(to), state, randomKey())

@@ -76,7 +76,7 @@ live(stack): Set<string>        // the screens that are mounted
   `stepsBack` counts it, so one swipe still leaves the screen.
 - **REPLACE**: the same view, or `adopt`, keeps the screen and its `id`, so nothing remounts. `adopt` is a new chat's composer
   becoming the chat it created, and it says so with `state.adopt: true` on that replace. Any other view is a new screen in its
-  place, `none`.
+  place, `none`, except the view just beneath: the top screen then leaves and the entry joins the one that shows it, `pop`.
 - **POP** to an entry below: the screens above leave, `pop`, straight to the target however many there are. To one ahead (a
   browser's Forward): `push`. To an entry the stack does not know: that view as the bottom screen, `none`.
 
@@ -108,8 +108,13 @@ back from the top screen (a page's own `navigate(-1)`) is a back that was asked 
 
 **A push to the screen just beneath is a back.** A page's own "‹ Cron" link, a delete that returns to its list, a link back to
 the chat this one came from: each names what is already there. The screen's navigator turns it into `go(-stepsBack)`, so the
-stack does not grow in circles and the list comes back as it was left. The navigator also turns a push of the view already
-on top into a replace.
+stack does not grow in circles and the list comes back as it was left. A `replace` with that view, as a delete makes, is a
+back in the same way. The navigator also turns a push of the view already on top into a replace.
+
+It is a back only when that screen already shows what the address asks for: the same path, and every query parameter and
+fragment the address names (a filter the screen has and the address does not name stays). An address that asks for more
+(another board, a message to show, another path of an app) is pushed as any other, and a `replace` that asks for more
+takes the top screen off and shows it in the one beneath.
 
 **A screen whose subject is deleted** is marked `gone`. On top, it goes back by itself. Further down, it is skipped.
 
@@ -196,7 +201,8 @@ The manifest turns the callback on for the versions that ask for it.
   Settings, a skill over Skills, a page's pushed view over the page, anything else over the chat list. The chain stops at the
   first address that is on the bottom bar, which is then the bottom screen. It is written into history before the router
   starts, so nothing under the screen is seen on the way.
-- **A reload** finds its stack in `sessionStorage`. If it is not there, it is a cold start.
+- **A reload** finds its stack in `sessionStorage`, by the history entry it is on and its address. If it is not there, or
+  the entry is one the router never counted (a new load in the same tab), it is a cold start.
 - **A window made narrow** is a cold start on the address it is at. The router is already running then, so the stage seeds
   as it mounts and replaces the current entry once, which brings the router's count level.
 

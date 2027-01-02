@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  holds,
   live,
   locationOf,
   markGone,
@@ -133,6 +134,16 @@ describe('reduce', () => {
     expect(last).toBe('none')
   })
 
+  it('takes the top screen off for a replace with the view beneath it', () => {
+    const before = run(OPEN).stack
+    const { stack, views, last } = run([['REPLACE', '/?session=a&message=m', 2]], before)
+    expect(views).toEqual(['chats', 'a'])
+    expect(last).toBe('pop')
+    expect(stack.at(-1)!.id).toBe(before[1]!.id)
+    expect(screenLocation(stack.at(-1)!).search).toBe('?session=a&message=m')
+    expect(stepsBack(stack)).toBe(2)
+  })
+
   it('leaves the More sheet no screen, and makes the page its row replaces it with a pushed one', () => {
     const sheet = run([...OPEN, ['PUSH', '/more', 3]])
     expect(sheet.views).toEqual(['chats', 'a', 'todo:ABC-1'])
@@ -204,6 +215,20 @@ describe('settle', () => {
     expect(back.views).toEqual(['chats', 'a'])
     expect(back.last).toBe('pop')
     expect(screenLocation(back.stack.at(-1)!).key).toBe('fresh')
+  })
+})
+
+describe('holds', () => {
+  const held = (shown: string, asked: string) => holds(locationOf(shown), locationOf(asked))
+
+  it('is whether a screen already shows everything an address asks for', () => {
+    expect(held('/cron', '/cron')).toBe(true)
+    expect(held('/cron?filter=enabled', '/cron')).toBe(true)
+    expect(held('/?session=a&message=m', '/?session=a')).toBe(true)
+    expect(held('/?session=a', '/?session=a&message=m')).toBe(false)
+    expect(held('/todos/b/everything', '/todos/b/dept')).toBe(false)
+    expect(held('/notes/n/x', '/notes/n/x#part')).toBe(false)
+    expect(held('/', '/?open=file')).toBe(false)
   })
 })
 

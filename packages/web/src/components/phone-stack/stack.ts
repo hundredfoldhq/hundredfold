@@ -151,6 +151,19 @@ function swap(kept: Stack, top: Screen, under: Stack, event: StackEvent): Stack 
   return withTop(kept, { id: top.id, view, entries: [...top.entries.slice(0, -1), entryOf(event)] })
 }
 
+/**
+ * A replace with the view just beneath the top screen: the top screen leaves, and the entry joins the screen that
+ * shows that view, which is not built twice. Null when that is not what the event is.
+ */
+function join(top: Screen, under: Stack, event: StackEvent): Reduced | null {
+  if (event.adopt || isSheet(event.location)) return null
+  const view = viewOf(event.location)
+  const at = under.findLastIndex((screen) => !screen.gone)
+  const target = under[at]
+  if (view === top.view || target?.view !== view) return null
+  return { stack: [...under.slice(0, at), { ...target, entries: [...target.entries, entryOf(event)] }], transition: 'pop' }
+}
+
 function replace(stack: Stack, event: StackEvent): Reduced {
   const kept = before(stack, event.index + 1)
   const top = kept.at(-1)
@@ -160,7 +173,8 @@ function replace(stack: Stack, event: StackEvent): Reduced {
   const under = rest.length ? withTop(kept, { ...top, entries: rest }) : kept.slice(0, -1)
   // A row of the More sheet replaces the sheet's entry, which makes that row's page a pushed screen.
   if (current.sheet && !isSheet(event.location)) return add(under, event)
-  return { stack: swap(kept, top, under, event), transition: 'none' }
+  // With earlier entries of its own the top screen stays under what replaces it.
+  return (rest.length ? null : join(top, under, event)) ?? { stack: swap(kept, top, under, event), transition: 'none' }
 }
 
 function pop(stack: Stack, event: StackEvent): Reduced {
@@ -240,6 +254,16 @@ export function settle(stack: Stack, id: string, location: Location): Stack {
     const entries = screen.entries.map((candidate) => (candidate === entry ? { ...candidate, location } : candidate))
     return { ...screen, view: viewOf(location), entries }
   })
+}
+
+/**
+ * Whether a screen already shows everything an address asks for, so that going back to it is going there. A filter
+ * the screen has and the address does not name stays.
+ */
+export function holds(shown: Location, asked: Location): boolean {
+  if (shown.pathname !== asked.pathname || (asked.hash && asked.hash !== shown.hash)) return false
+  const has = new URLSearchParams(shown.search)
+  return [...new URLSearchParams(asked.search)].every(([name, value]) => has.getAll(name).includes(value))
 }
 
 /** The pages whose path names one thing of a list that is the page itself. */
