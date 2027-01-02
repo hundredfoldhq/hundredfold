@@ -161,7 +161,7 @@ describe('useEdgeBackGesture', () => {
     })
 
     expect(sink.onMove).toHaveBeenCalledWith(past())
-    expect(sink.onRelease).toHaveBeenCalledWith('commit')
+    expect(sink.onRelease).toHaveBeenCalledWith('commit', expect.any(Number))
   })
 
   it('never hears a drag that starts mid-screen', () => {
@@ -222,6 +222,42 @@ describe('useEdgeBackGesture', () => {
     })
 
     expect(sink.onRelease).toHaveBeenCalledTimes(1)
+  })
+
+  it('never goes back on a cancelled pointer, however far or fast the drag had gone', () => {
+    const sink = handlers()
+    renderHook(() => useEdgeBackGesture(true, sink))
+
+    act(() => {
+      down(6)
+      move(6 + past())
+      window.dispatchEvent(new PointerEvent('pointercancel', { clientX: 6 + past() }))
+    })
+
+    expect(sink.onRelease).toHaveBeenCalledTimes(1)
+    expect(sink.onRelease.mock.calls[0][0]).toBe('cancel')
+  })
+
+  it('hears only the finger that started the drag, and starts none from a second one', () => {
+    const sink = handlers()
+    renderHook(() => useEdgeBackGesture(true, sink))
+    const pointer = (type: string, clientX: number, init: PointerEventInit) =>
+      window.dispatchEvent(new PointerEvent(type, { clientX, clientY: 400, ...init }))
+
+    act(() => {
+      // A thumb already resting mid-screen, then a second finger at the edge.
+      pointer('pointerdown', 6, { pointerId: 2, pointerType: 'touch', isPrimary: false })
+      pointer('pointermove', 6 + past(), { pointerId: 2, pointerType: 'touch' })
+    })
+    expect(sink.onMove).not.toHaveBeenCalled()
+
+    act(() => {
+      pointer('pointerdown', 6, { pointerId: 3, pointerType: 'touch', isPrimary: true })
+      pointer('pointermove', 6 + past(), { pointerId: 4, pointerType: 'touch' })
+      pointer('pointerup', 6 + past(), { pointerId: 4, pointerType: 'touch' })
+    })
+    expect(sink.onMove).not.toHaveBeenCalled()
+    expect(sink.onRelease).not.toHaveBeenCalled()
   })
 
   it('listens to nothing at all while it is disarmed', () => {

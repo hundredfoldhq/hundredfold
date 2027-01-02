@@ -44,6 +44,7 @@ export type EdgeBackEvent =
   | { kind: "down"; x: number; y: number; at: number }
   | { kind: "move"; x: number; y: number; at: number }
   | { kind: "release"; x: number; at: number }
+  | { kind: "cancel" }
 
 export const AT_REST: EdgeBackState = {
   offset: 0,
@@ -112,14 +113,19 @@ export function reduceEdgeBack(state: EdgeBackState, event: EdgeBackEvent, view:
       return track(state, event, view)
     case "release":
       return state.origin ? settle(state, event, view) : state
+    // The pointer was taken away (the system claimed the touch, the browser began to pan): nobody let go, so nothing
+    // was asked for, however far the drag had gone. Android takes the edge touch and then sends its own Back.
+    case "cancel":
+      if (!state.origin) return state
+      return state.axis === "horizontal" ? { ...state, axis: null, origin: null, sample: null, outcome: "cancel" } : AT_REST
   }
 }
 
 export interface EdgeBackHandlers {
   /** Every horizontal frame of the drag, in px from rest. */
   onMove: (offset: number) => void
-  /** Once per gesture. The layer settles from wherever the last move left it. */
-  onRelease: (outcome: "commit" | "cancel") => void
+  /** Once per gesture. The layer settles from wherever the last move left it, at `velocity` px/ms. */
+  onRelease: (outcome: "commit" | "cancel", velocity: number) => void
 }
 
 /**
@@ -131,6 +137,7 @@ export interface EdgeBackHandlers {
 function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
   let state = AT_REST
   let detach: (() => void) | null = null
+  let pointer: number | undefined
 
   const reduce = (event: EdgeBackEvent) => {
     state = reduceEdgeBack(state, event, { width: window.innerWidth })
@@ -138,6 +145,7 @@ function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
   }
 
   const onMove = (event: PointerEvent) => {
+    if (event.pointerId !== pointer) return
     const before = state
     const next = reduce({ kind: "move", x: event.clientX, y: event.clientY, at: event.timeStamp })
     if (next.axis !== "horizontal") return
@@ -147,28 +155,33 @@ function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
     if (next.offset !== before.offset) sink.current.onMove(next.offset)
   }
 
-  const onRelease = (event: PointerEvent) => {
-    const outcome = reduce({ kind: "release", x: event.clientX, at: event.timeStamp }).outcome
+  const finish = (event: PointerEvent, how: EdgeBackEvent) => {
+    if (event.pointerId !== pointer) return
+    const { outcome, velocity } = reduce(how)
     detach?.()
     detach = null
     state = AT_REST
-    if (outcome) sink.current.onRelease(outcome)
+    if (outcome) sink.current.onRelease(outcome, velocity)
   }
+  const onRelease = (event: PointerEvent) => finish(event, { kind: "release", x: event.clientX, at: event.timeStamp })
+  const onCancel = (event: PointerEvent) => finish(event, { kind: "cancel" })
 
   const onDown = (event: PointerEvent) => {
-    // A second finger joins the gesture already running; it does not start one.
-    if (detach) return
+    // A second finger joins the gesture already running; it does not start one, and neither does one that lands
+    // while another is down elsewhere on the screen.
+    if (detach || (event.pointerType === "touch" && !event.isPrimary)) return
     // A press an app's frame reports (apps/frame/mount.ts) is replayed on the frame itself, where no real one is heard. It
     // says nothing of where it was, and no release follows it.
     if (event.target instanceof HTMLIFrameElement) return
     if (!reduce({ kind: "down", x: event.clientX, y: event.clientY, at: event.timeStamp }).origin) return
+    pointer = event.pointerId
     window.addEventListener("pointermove", onMove, { passive: false })
     window.addEventListener("pointerup", onRelease)
-    window.addEventListener("pointercancel", onRelease)
+    window.addEventListener("pointercancel", onCancel)
     detach = () => {
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onRelease)
-      window.removeEventListener("pointercancel", onRelease)
+      window.removeEventListener("pointercancel", onCancel)
     }
   }
 
