@@ -30,12 +30,12 @@ export interface Source {
   hooks: unknown
 }
 
-interface Words { kinds: TextKind[]; ref: string; name: string; prompt: string; text: TextParts }
+interface Words { kinds: TextKind[]; ref: string; name: string; prompt: string | null; text: TextParts }
 
-/** Every job and hook that starts an agent with a prompt of its own. */
+/** Every job and hook that starts an agent, whether or not it has a prompt of its own. */
 function wordsOf({ jobs, hooks }: Source): Words[] {
-  const ofJobs = jobs.filter((job) => !job.action && typeof job.prompt === "string" && job.prompt !== "")
-    .map((job) => ({ kinds: ["cron" as const], ref: job.id, name: job.name, prompt: job.prompt, text: cronText(job) }))
+  const ofJobs = jobs.filter((job) => !job.action)
+    .map((job) => ({ kinds: ["cron" as const], ref: job.id, name: job.name, prompt: job.prompt || null, text: cronText(job) }))
   return [...ofJobs, ...runningHooks(hooks).map((hook) => ({ ...hook, ref: hook.name }))]
 }
 
@@ -43,7 +43,8 @@ export interface JobOrHook {
   kind: JobOrHookKind
   ref: string
   name: string
-  prompt: string
+  /** `null` where it has none of its own, and its agent starts on the standard opening line. */
+  prompt: string | null
   fingerprint: string
   /** Whether its agents are kept from the operator's notes today by who wrote it. */
   stops: boolean

@@ -12,7 +12,8 @@ export interface JobOrHook {
   kind: JobOrHookKind
   ref: string
   name: string
-  prompt: string
+  /** `null` where it has none of its own. */
+  prompt: string | null
   fingerprint: string
   stops: boolean
   unrecorded: boolean
@@ -35,11 +36,15 @@ export async function fetchKeptOut(): Promise<JobOrHook[] | null> {
 
 const NO_CLIENT = new QueryClient()
 
-/** Not asked for a board member, who is never the operator. A page drawn without a query client asks for nothing. */
+/**
+ * Not asked for a board member, who is never the operator. A page drawn without a query client asks for nothing. Asked
+ * again by every screen that opens, as jobs and hooks change away from this app (`use-query-invalidation.ts`).
+ */
 export function useKeptOut() {
   const member = useMember() !== null
   const provided = useContext(QueryClientContext)
-  return useQuery({ queryKey: KEPT_OUT_KEY, queryFn: fetchKeptOut, enabled: !member && provided !== undefined }, provided ?? NO_CLIENT)
+  const enabled = !member && provided !== undefined
+  return useQuery({ queryKey: KEPT_OUT_KEY, queryFn: fetchKeptOut, enabled, staleTime: 0, refetchOnMount: "always" }, provided ?? NO_CLIENT)
 }
 
 /** Take one on for the text shown, or be handed the text as it is now where that has changed. */
