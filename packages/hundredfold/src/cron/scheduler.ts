@@ -125,9 +125,9 @@ function wakeUp(job: CronJob): (now: Date | "manual" | "init") => void {
 }
 
 /** One run the schedule started. Nobody is behind it. */
-function launchScheduled(job: CronJob, fireIso: string, catchUp?: CronCatchUp): Promise<void> {
+function launchScheduled(job: CronJob, fireIso: string, catchUp?: CronCatchUp): Promise<boolean> {
   const live = deps;
-  if (!live) return Promise.resolve();
+  if (!live) return Promise.resolve(true);
   return runCronJob(job, live.sessionManager, live.getConfig(), live.connectors, {
     fireIso, emit: live.emit, trigger: "schedule", behind: NOBODY_BEHIND, ...(catchUp ? { catchUp } : {}),
   });

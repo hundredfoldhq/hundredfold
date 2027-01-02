@@ -30,7 +30,7 @@ vi.mock("../../shared/durable-write.js", async (importOriginal) => {
   };
 });
 
-const sessions = new Map<string, { id: string }>();
+const sessions = new Map<string, { id: string; busy?: boolean }>();
 const findSession = (key: string) => sessions.get(key);
 
 vi.mock("../../shared/logger.js", () => ({
@@ -95,7 +95,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   setNow("2027-05-01T08:00:00Z");
   run.mockReset();
-  run.mockResolvedValue(undefined);
+  run.mockResolvedValue(true);
   sessions.clear();
   ticks.clear();
   vi.mocked(logger.warn).mockClear();
@@ -183,10 +183,10 @@ describe("catch-up — a gateway that was down across a scheduled time", () => {
 describe("catch-up — one run for one time", () => {
   it("writes the claim to disk before it starts the run, and clears it when the run settles", async () => {
     let atLaunch: Stored | undefined;
-    let settle!: () => void;
+    let settle!: (ok: boolean) => void;
     run.mockImplementation(() => {
       atLaunch = stored().daily;
-      return new Promise<void>((resolve) => (settle = resolve));
+      return new Promise<boolean>((resolve) => (settle = resolve));
     });
     boot([daily]);
     setNow("2027-05-01T09:00:00Z");
@@ -195,7 +195,7 @@ describe("catch-up — one run for one time", () => {
       through: "2027-05-01T09:00:00.000Z",
       inFlight: { fireIso: "2027-05-01T09:00:00.000Z", slot: "2027-05-01T09:00:00.000Z", previous: "2027-05-01T08:00:00.000Z", retry: false },
     });
-    settle();
+    settle(true);
     await flush();
     expect(stored().daily!.inFlight).toBeUndefined();
   });
@@ -246,14 +246,14 @@ describe("catch-up — one run for one time", () => {
   });
 
   it("does not let an older run that settles late clear a newer one's claim", async () => {
-    const settles: Array<() => void> = [];
-    run.mockImplementation(() => new Promise<void>((resolve) => settles.push(resolve)));
+    const settles: Array<(ok: boolean) => void> = [];
+    run.mockImplementation(() => new Promise<boolean>((resolve) => settles.push(resolve)));
     boot([daily]);
     setNow("2027-05-01T09:00:00Z");
     ticks.get(daily.schedule)!(new Date());
     setNow("2027-05-02T09:00:00Z");
     ticks.get(daily.schedule)!(new Date());
-    settles[0]!();
+    settles[0]!(true);
     await flush();
     expect(stored().daily!.inFlight).toMatchObject({ slot: "2027-05-02T09:00:00.000Z" });
   });
@@ -380,7 +380,7 @@ describe("catch-up — a run the last gateway claimed and never settled", () => 
 
   it("is run once more, under the same identity, when no chat was made", async () => {
     store({ daily: record(slot, { inFlight }) });
-    run.mockImplementation(() => new Promise<void>(() => {}));
+    run.mockImplementation(() => new Promise<boolean>(() => {}));
     boot([daily]);
     expect(run).toHaveBeenCalledTimes(1);
     expect(optsOf()).toMatchObject({ fireIso, catchUp: { scheduledFor: slot, missed: 2 } });
@@ -416,7 +416,7 @@ describe("catch-up — a run the last gateway claimed and never settled", () => 
   });
 
   it("marks an action job's claim as one", () => {
-    run.mockImplementation(() => new Promise<void>(() => {}));
+    run.mockImplementation(() => new Promise<boolean>(() => {}));
     store({ daily: record("2027-04-30T09:00:00.000Z") });
     boot([{ ...daily, prompt: "", action: "board-walk" }]);
     expect(stored().daily!.inFlight).toMatchObject({ action: true });
@@ -548,5 +548,143 @@ describe("a job whose runIfMissed is neither true nor false", () => {
     startScheduler([], deps);
     expect(reloadScheduler(loadJobs())).toEqual({ scheduled: 1, skipped: 1 });
     expect(warnings()).toContainEqual(expect.stringMatching(/todo must be true or false.*; .*runIfMissed must be true or false/));
+  });
+});
+
+describe("catch-up — how old a missed time may be", () => {
+  it("takes the job's own limit instead of 31 days", async () => {
+    boot([{ ...daily, missedMaxAgeDays: 2 }]);
+    stopScheduler();
+    setNow("2027-05-06T11:00:00Z");
+    boot();
+    await flush();
+    expect(optsOf().catchUp).toEqual({ scheduledFor: "2027-05-06T09:00:00.000Z", missed: 2 });
+  });
+
+  it("runs a time older than 31 days when the limit allows it", async () => {
+    const mayDay: CronJob = { ...daily, schedule: "0 9 1 5 *", missedMaxAgeDays: 90 };
+    boot([mayDay]);
+    stopScheduler();
+    setNow("2027-07-15T00:00:00Z");
+    boot();
+    await flush();
+    expect(optsOf().catchUp).toEqual({ scheduledFor: "2027-05-01T09:00:00.000Z", missed: 1 });
+  });
+
+  it("does not bring back a time that was already too old when the limit is raised", async () => {
+    boot([{ ...daily, schedule: "0 9 * * 6", missedMaxAgeDays: 1 }]); // Saturdays; 1 May 2027 is one.
+    stopScheduler();
+    setNow("2027-05-04T12:00:00Z");
+    boot();
+    await flush();
+    change([{ ...daily, schedule: "0 9 * * 6", missedMaxAgeDays: 7 }]);
+    // A restart, so nothing this process remembers of its last look is left to hide the time.
+    stopScheduler();
+    boot();
+    await flush();
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("catch-up — every missed time, one at a time", () => {
+  const every: CronJob = { ...daily, runEveryMissed: true };
+  const slotsRun = () => run.mock.calls.map((call) => call[4]!.catchUp?.scheduledFor);
+  const settles: Array<(ok: boolean) => void> = [];
+  const held = () => new Promise<boolean>((resolve) => settles.push(resolve));
+
+  beforeEach(() => {
+    settles.length = 0;
+  });
+
+  /** Down from 1 May 08:00 to 4 May 11:00: four times missed. */
+  function downForFour(): void {
+    boot([every]);
+    stopScheduler();
+    setNow("2027-05-04T11:00:00Z");
+    boot();
+  }
+
+  const finish = async (ok = true) => {
+    settles.shift()!(ok);
+    await flush();
+    await flush();
+  };
+
+  it("runs each, oldest first, the next only when the one before has ended", async () => {
+    run.mockImplementation(held);
+    downForFour();
+    vi.advanceTimersByTime(180_000);
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 3; i++) {
+      setNow(`2027-05-04T11:1${i}:00Z`);
+      await finish();
+    }
+    expect(slotsRun()).toEqual([1, 2, 3, 4].map((day) => `2027-05-0${day}T09:00:00.000Z`));
+    expect(run.mock.calls.map((call) => call[4]!.catchUp!.missed)).toEqual([1, 1, 1, 1]);
+    expect(new Set(run.mock.calls.map((call) => call[4]!.fireIso)).size).toBe(4);
+    await finish();
+    vi.advanceTimersByTime(120_000);
+    await flush();
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
+  it("waits for the sweep after a run that failed, and goes on to the next time, not the same one", async () => {
+    run.mockImplementation(held);
+    downForFour();
+    await finish(false);
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(60_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(slotsRun()[1]).toBe("2027-05-02T09:00:00.000Z");
+  });
+
+  it("does not start a time that comes due while a run is still going", async () => {
+    run.mockImplementation(held);
+    boot([every]);
+    setNow("2027-05-01T09:00:00Z");
+    ticks.get(daily.schedule)!(new Date());
+    setNow("2027-05-02T09:00:00Z");
+    ticks.get(daily.schedule)!(new Date());
+    expect(run).toHaveBeenCalledTimes(1);
+    setNow("2027-05-02T09:30:00Z");
+    await finish();
+    expect(slotsRun()).toEqual([undefined, "2027-05-02T09:00:00.000Z"]);
+  });
+
+  it("goes on after a restart from where it was, once the chat the restart cut off is done", async () => {
+    run.mockImplementation(held);
+    downForFour();
+    const first = optsOf().fireIso!;
+    stopScheduler();
+    sessions.set(`cron:daily:${first}`, { id: "s1", busy: true });
+    boot();
+    await flush();
+    vi.advanceTimersByTime(120_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    sessions.set(`cron:daily:${first}`, { id: "s1", busy: false });
+    vi.advanceTimersByTime(60_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(slotsRun()[1]).toBe("2027-05-02T09:00:00.000Z");
+  });
+
+  it("runs a time whose run was lost before it started again, ahead of the later ones", async () => {
+    run.mockImplementation(held);
+    downForFour();
+    const first = optsOf().fireIso;
+    stopScheduler();
+    boot();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(optsOf(1)).toMatchObject({ fireIso: first, catchUp: { scheduledFor: "2027-05-01T09:00:00.000Z" } });
+  });
+
+  it("drops the rest when the job is switched off", async () => {
+    run.mockImplementation(held);
+    downForFour();
+    change([{ ...every, enabled: false }]);
+    await finish();
+    change([every]);
+    vi.advanceTimersByTime(60_000);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

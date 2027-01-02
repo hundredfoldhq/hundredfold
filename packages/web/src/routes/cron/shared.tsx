@@ -37,7 +37,11 @@ export interface CronJobWire {
   todo?: boolean
   /** Run late when a scheduled time is missed; absent, off. */
   runIfMissed?: boolean
-  /** Why the job's `todo` or `runIfMissed` cannot be used (written by hand to something that is neither true nor false). */
+  /** With `runIfMissed`: every missed time is run, one at a time, rather than the newest alone. */
+  runEveryMissed?: boolean
+  /** With `runIfMissed`: missed times older than this are skipped; absent, 31. */
+  missedMaxAgeDays?: number
+  /** Why one of the job's settings cannot be used (written by hand to something it does not take). */
   problem?: string
   lastRun?: CronRunWire | null
   [key: string]: unknown

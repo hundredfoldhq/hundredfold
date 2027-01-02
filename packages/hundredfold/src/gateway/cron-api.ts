@@ -12,7 +12,7 @@ import { reloadScheduler } from "../cron/scheduler.js";
 import { validateCronSchedule } from "../cron/validation.js";
 import { cronPersonalRefusal } from "../cron/job-target.js";
 import { cronTargetRefusal } from "../work-items/department-scope.js";
-import { cronFlagProblem } from "../cron/job-flags.js";
+import { cronFlagProblem, shownMissedSettings, statedMissedSettings } from "../cron/job-flags.js";
 import { runCronJob } from "../cron/runner.js";
 import { cronActionError } from "../cron/actions.js";
 import { readJsonlTail } from "./jsonl-tail.js";
@@ -34,7 +34,7 @@ function cronJobSummary(job: Record<string, unknown>, lastRun: unknown): Record<
     action: job.action ?? null,
     // Only a job that says so shows it, so a job as it always was reads as it always did.
     ...(typeof job.todo === "boolean" ? { todo: job.todo } : {}),
-    ...(typeof job.runIfMissed === "boolean" ? { runIfMissed: job.runIfMissed } : {}),
+    ...shownMissedSettings(job),
     ...(problem ? { problem } : {}),
     lastRun: lastRun ? summarizeCronRun(lastRun) : null,
   };
@@ -143,7 +143,7 @@ function jobFromBody(body: any): CronJob {
     delivery: body.delivery,
     ...(body.action !== undefined && body.action !== null ? { action: body.action } : {}),
     ...(body.todo !== undefined ? { todo: body.todo } : {}),
-    ...(body.runIfMissed !== undefined ? { runIfMissed: body.runIfMissed } : {}),
+    ...statedMissedSettings(body),
   };
 }
 
@@ -194,6 +194,8 @@ async function updateJob(req: HttpRequest, res: ServerResponse, id: string, conf
   if (!_parsed.ok) return;
   const merged = { ...jobs[idx], ...(_parsed.body as any), id } as CronJob;
   if (merged.action === null) delete merged.action;
+  // `null` goes back to the default limit.
+  if (merged.missedMaxAgeDays === null) delete merged.missedMaxAgeDays;
   // What a job runs is fixed when it is made: an action job turned into a
   // prompt job would fire an empty prompt, and the reverse would drop one.
   if ((merged.action ?? null) !== (jobs[idx].action ?? null)) {

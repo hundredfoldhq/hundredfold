@@ -282,3 +282,26 @@ describe("a job that runs when its time was missed", () => {
     expect(listed).not.toHaveProperty("runIfMissed");
   });
 });
+
+describe("how a job makes up missed times", () => {
+  const row = async (id: string) => ((await call("GET", "/api/cron")).body as Array<Record<string, unknown>>).find((job) => job.id === id);
+  const job = { name: "Each", schedule: "0 4 * * 1", prompt: "x", runIfMissed: true };
+
+  it("saves and reads back runEveryMissed and the age limit, and null goes back to the default", async () => {
+    expect((await call("POST", "/api/cron", { ...job, id: "each", runEveryMissed: true, missedMaxAgeDays: 90 })).status).toBe(201);
+    expect(await row("each")).toMatchObject({ runEveryMissed: true, missedMaxAgeDays: 90 });
+    expect((await call("PUT", "/api/cron/each", { runEveryMissed: false, missedMaxAgeDays: null })).status).toBe(200);
+    expect(await row("each")).toMatchObject({ runEveryMissed: false });
+    expect(await row("each")).not.toHaveProperty("missedMaxAgeDays");
+    expect(await row("nightly")).not.toHaveProperty("runEveryMissed");
+  });
+
+  it("refuses an age limit that is not a whole number of days from 1 to 366", async () => {
+    for (const missedMaxAgeDays of [0, 1.5, 367, "7"]) {
+      const created = await call("POST", "/api/cron", { ...job, id: "bad", missedMaxAgeDays });
+      expect(created.status).toBe(400);
+      expect(created.body).toMatchObject({ error: expect.stringContaining("from 1 to 366") });
+    }
+    expect((await call("PUT", "/api/cron/nightly", { runEveryMissed: "yes" })).status).toBe(400);
+  });
+});

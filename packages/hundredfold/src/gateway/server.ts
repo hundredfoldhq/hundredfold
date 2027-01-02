@@ -30,7 +30,7 @@ import { PRODUCT_NAME, productBanner } from "../shared/brand.js";
 import { handleLostBackgroundTasks } from "../sessions/lost-background-tasks.js";
 import { releaseEngineOnMove } from "../sessions/engine-move-release.js";
 import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunningSessionsForShutdown, recordSessionsRunningAtBoot, resumeRestartInterruptedSessions } from "../sessions/restart-resume.js";
-import { recordCutOffCronFires } from "../sessions/cron-fire.js";
+import { findCronRunChat, recordCutOffCronFires } from "../sessions/cron-fire.js";
 import { initDb } from "../shared/db.js";
 import { SessionManager } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
@@ -1478,7 +1478,7 @@ export async function startGateway(
   // keep the stagger they were planned with instead of being flushed at once.
   resumeRestartInterruptedSessions(restartRecordGateway);
   // The gateway can run a turn, and any daemon this one replaced has let go of the port: cron jobs may catch up.
-  schedulerReady(getSessionBySessionKey);
+  schedulerReady(findCronRunChat);
 
   // The replay and the nudge plan are done: from here a queue row counts toward a
   // Todo's in-flight evidence only while the live queue holds it (sessions/owed-turns.ts).

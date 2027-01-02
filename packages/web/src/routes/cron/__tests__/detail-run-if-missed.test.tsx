@@ -161,3 +161,54 @@ describe("a catch-up in the run history", () => {
     expect(await screen.findByText("Catch-up for Today, 9:00 AM")).toBeDefined()
   })
 })
+
+describe("what a job does with missed times", () => {
+  const EVERY = "Run every missed time, one at a time"
+  const AGE = "Skip missed times older than this many days"
+  const age = () => screen.getByRole("spinbutton", { name: AGE }) as HTMLInputElement
+
+  it("is not asked of a job that does not run late", async () => {
+    getCronJobs.mockResolvedValue([base])
+    renderDetail()
+    await screen.findByRole("switch", { name: SWITCH })
+    expect(screen.queryByRole("switch", { name: EVERY })).toBeNull()
+    expect(screen.queryByRole("spinbutton", { name: AGE })).toBeNull()
+  })
+
+  it("saves the every-time switch", async () => {
+    getCronJobs.mockResolvedValue([{ ...base, runIfMissed: true }])
+    updateCronJob.mockReturnValue(new Promise(() => {}))
+    renderDetail()
+    fireEvent.click(await screen.findByRole("switch", { name: EVERY }))
+    await waitFor(() => expect(checked(EVERY)).toBe(true))
+    expect(updateCronJob).toHaveBeenCalledWith("chore", { runEveryMissed: true })
+  })
+
+  it("saves the age limit on leaving the field, and null when it is emptied", async () => {
+    getCronJobs.mockResolvedValue([{ ...base, runIfMissed: true, missedMaxAgeDays: 7 }])
+    updateCronJob.mockReturnValue(new Promise(() => {}))
+    renderDetail()
+    await screen.findByRole("switch", { name: EVERY })
+    expect(age().value).toBe("7")
+    fireEvent.blur(age())
+    fireEvent.change(age(), { target: { value: "90" } })
+    expect(updateCronJob).not.toHaveBeenCalled()
+    fireEvent.blur(age())
+    await waitFor(() => expect(updateCronJob).toHaveBeenCalledWith("chore", { missedMaxAgeDays: 90 }))
+    await waitFor(() => expect(age().value).toBe("90"))
+    fireEvent.change(age(), { target: { value: "" } })
+    fireEvent.keyDown(age(), { key: "Enter" })
+    await waitFor(() => expect(updateCronJob).toHaveBeenLastCalledWith("chore", { missedMaxAgeDays: null }))
+  })
+
+  it("goes back and says why when the limit is refused", async () => {
+    getCronJobs.mockResolvedValue([{ ...base, runIfMissed: true }])
+    updateCronJob.mockRejectedValue(new Error("missedMaxAgeDays must be a whole number of days from 1 to 366"))
+    renderDetail()
+    await screen.findByRole("switch", { name: EVERY })
+    fireEvent.change(age(), { target: { value: "900" } })
+    fireEvent.blur(age())
+    expect((await screen.findByRole("alert")).textContent).toContain("from 1 to 366")
+    expect(age().value).toBe("")
+  })
+})

@@ -69,7 +69,7 @@ async function callHandler(job: CronJob & { action: CronAction }, trigger: CronA
   }
 }
 
-export async function runActionJob(job: CronJob & { action: CronAction }, opts: RunActionJobOptions): Promise<void> {
+export async function runActionJob(job: CronJob & { action: CronAction }, opts: RunActionJobOptions): Promise<boolean> {
   const startTime = Date.now();
   logger.info(`Cron job "${job.name}" (${job.id}) starting the ${job.action} action (${opts.trigger})`);
   const result = await callHandler(job, opts.trigger);
@@ -87,4 +87,5 @@ export async function runActionJob(job: CronJob & { action: CronAction }, opts: 
   const line = `Cron job "${job.name}" (${job.action}) ${result.status === "success" ? "completed" : "failed"} in ${durationMs}ms: ${result.summary}`;
   if (result.status === "success") logger.info(line);
   else logger.warn(line);
+  return result.status === "success";
 }

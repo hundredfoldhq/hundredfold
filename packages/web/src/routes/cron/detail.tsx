@@ -18,12 +18,13 @@ import {
   actionLabel,
   displayNameOf,
   runTimestamp,
-  ToggleSwitch,
   type CronJobWire,
   type CronRunWire,
 } from "./shared"
 import { RunRow } from "./run-row"
-import { useJobSwitch } from "./use-job-switch"
+import { useJobSetting } from "./use-job-setting"
+import { OverviewRow, SwitchRow } from "./overview-row"
+import { MissedRunRows } from "./missed-runs"
 import { Banner } from "@/components/ui/banner"
 import { InlineMessage } from "@/components/ui/inline-message"
 
@@ -52,44 +53,11 @@ function DetailSkeleton() {
   )
 }
 
-function OverviewRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-h-[48px] items-center gap-3 border-t border-[var(--separator)] px-4 py-2 first:border-t-0">
-      <span className="w-24 flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{label}</span>
-      <span className="flex min-w-0 items-center gap-2 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
-        {children}
-      </span>
-    </div>
-  )
-}
-
-/** An Overview row for one of the job's yes-or-no settings, saying why when a save fails. */
-function SwitchRow({ label, text, testId, checked, save, onChange = (value) => save.mutate(value) }: {
-  label: string
-  text: string
-  testId: string
-  checked: boolean
-  save: ReturnType<typeof useJobSwitch>
-  onChange?: (value: boolean) => void
-}) {
-  return (
-    <OverviewRow label={label}>
-      <ToggleSwitch checked={checked} onChange={onChange} label={text} />
-      <span data-testid={testId}>{text}</span>
-      {save.isError && (
-        <InlineMessage level="error" size="caption" as="span">
-          {save.error instanceof Error ? save.error.message : "Couldn't change it"}
-        </InlineMessage>
-      )}
-    </OverviewRow>
-  )
-}
-
 type SaveSwitch = (value: boolean, callbacks: { onSuccess?: () => void; onError?: (error: Error) => void }) => void
 
-/** Why the last enable or disable was refused. It stays until the switch is pressed again, or until a save of the Todo
- *  switch that was pressed with it on screen goes through. */
-function useToggleRefusal(saveEnabled: SaveSwitch, saveTodo: SaveSwitch) {
+/** Why the last enable or disable was refused. It stays until the switch is pressed again, or until a save of another of
+ *  the job's settings that was made with it on screen goes through. */
+function useToggleRefusal(saveEnabled: SaveSwitch) {
   // An object per refusal, so that a save takes away the one it was pressed under and no later one with the same words.
   const [refusal, setRefusal] = useState<{ why: string } | null>(null)
   // The switch stays in the title bar however far down the page is, so a refusal is brought into view.
@@ -101,11 +69,12 @@ function useToggleRefusal(saveEnabled: SaveSwitch, saveTodo: SaveSwitch) {
     setRefusal(null)
     saveEnabled(enabled, { onError: (error) => setRefusal({ why: error.message || "Couldn't change it" }) })
   }
-  const onKeepTodo = (keep: boolean) => {
+  // Asked as another setting is saved: what it gives back takes away the refusal that was on screen at the press.
+  const onSaved = () => {
     const shown = refusal
-    saveTodo(keep, { onSuccess: () => setRefusal((latest) => (latest === shown ? null : latest)) })
+    return () => setRefusal((latest) => (latest === shown ? null : latest))
   }
-  return { refusal, refusalRef, onToggle, onKeepTodo }
+  return { refusal, refusalRef, onToggle, onSaved }
 }
 
 export default function CronDetailPage() {
@@ -136,13 +105,11 @@ export default function CronDetailPage() {
   const org = useQuery({ queryKey: ["org"], queryFn: api.getOrg, staleTime: 60_000 })
   const byName = useMemo(() => new Map((org.data?.employees ?? []).map((e) => [e.name, e])), [org.data])
 
-  const toggle = useJobSwitch(id, "enabled")
+  const toggle = useJobSetting(id, "enabled")
   // "Keep a Todo for each run": on unless the job says `todo: false`, as every job always has.
-  const keepTodo = useJobSwitch(id, "todo")
-  // "Run late if a scheduled time is missed": off unless the job says `runIfMissed: true`.
-  const runIfMissed = useJobSwitch(id, "runIfMissed")
+  const keepTodo = useJobSetting(id, "todo")
 
-  const { refusal, refusalRef, onToggle, onKeepTodo } = useToggleRefusal(toggle.mutate, keepTodo.mutate)
+  const { refusal, refusalRef, onToggle, onSaved } = useToggleRefusal(toggle.mutate)
 
   const { trigger, triggered } = useTriggerCronJob(id)
 
@@ -246,17 +213,11 @@ export default function CronDetailPage() {
                       text="Keep a Todo for each run"
                       testId="cron-keep-todo-text"
                       checked={job.todo !== false && !job.problem?.includes("todo must")}
-                      onChange={onKeepTodo}
-                      save={keepTodo}
+                      onChange={(keep) => keepTodo.mutate(keep, { onSuccess: onSaved() })}
+                      error={keepTodo.error}
                     />
                   )}
-                  <SwitchRow
-                    label="Missed runs"
-                    text="Run late if a scheduled time is missed"
-                    testId="cron-run-if-missed-text"
-                    checked={job.runIfMissed === true}
-                    save={runIfMissed}
-                  />
+                  <MissedRunRows id={id} job={job} onSaved={onSaved} />
                   <OverviewRow label="Status">
                     <span className={job.enabled ? "text-[var(--success-soft-foreground)]" : "text-[var(--text-tertiary)]"}>
                       {job.enabled ? "Enabled" : "Disabled"}

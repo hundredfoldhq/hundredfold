@@ -25,6 +25,10 @@ export interface SlotRecord {
   zone: string;
   /** Every scheduled time at or before this instant is dealt with. */
   through: string;
+  /** The age limit `through` was last brought up to, in days. */
+  maxAgeDays?: number;
+  /** The last run claimed, which names its chat. */
+  lastFire?: string;
   inFlight?: InFlightRun;
   /** A run that never started, waiting to be claimed once more. */
   retry?: { slot: string; fireIso: string };
@@ -44,6 +48,7 @@ const hasInstants = (value: unknown, fields: string[]): boolean =>
 
 function isRecordShape(value: unknown): value is SlotRecord {
   return isObject(value) && typeof value.schedule === "string" && typeof value.zone === "string" && isInstant(value.through)
+    && (value.maxAgeDays === undefined || typeof value.maxAgeDays === "number") && (value.lastFire === undefined || isInstant(value.lastFire))
     && hasInstants(value.inFlight, ["fireIso", "slot", "previous"]) && hasInstants(value.retry, ["fireIso", "slot"]);
 }
 

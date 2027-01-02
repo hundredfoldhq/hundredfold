@@ -94,7 +94,7 @@ describe('gateway boot ordering', () => {
   });
 
   it('lets cron jobs catch up only once the gateway can run a turn, after listen and the resume nudges', () => {
-    const ready = callIndex('  schedulerReady(getSessionBySessionKey);');
+    const ready = callIndex('  schedulerReady(findCronRunChat);');
 
     expect(ready).toBeGreaterThan(callIndex('server.listen(port, host)'));
     expect(ready).toBeGreaterThan(callIndex('  resumeRestartInterruptedSessions(restartRecordGateway);'));

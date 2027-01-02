@@ -1,23 +1,25 @@
 /**
- * Jobs with `runIfMissed`: a scheduled time that passed without a run is run once, late. A record of the times already dealt
- * with is kept on disk (slot-store.ts). The node-cron tick, the check at boot and a sweep each minute all go through one
+ * Jobs with `runIfMissed`: a scheduled time that passed without a run is run late, once for all that passed, or with
+ * `runEveryMissed` once for each, oldest first and one run at a time. A record of the times already dealt with is kept on
+ * disk (slot-store.ts). The node-cron tick, the check at boot, the end of a run and a sweep each minute all go through one
  * function, which claims the due times on disk before it starts the run, so no time is run twice.
  */
 import type { CronCatchUp, CronJob } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
-import { dueSlots, SLOT_LOOKBACK_MS, type DueSlots } from "./due-slots.js";
+import { DAY_MS, dueSlots, type DueSlots } from "./due-slots.js";
 import { updateSlots, type InFlightRun, type SlotRecord, type Slots } from "./slot-store.js";
-import { cronRunsIfMissed } from "./job-flags.js";
+import { cronMissedMaxAgeDays, cronRunsEveryMissed, cronRunsIfMissed } from "./job-flags.js";
 import { isUnreadable } from "./unreadable-jobs.js";
 import { hasRunLogEntry } from "./run-log.js";
 import { appendRunLog } from "./jobs.js";
 import { cronSessionKey } from "./session-key.js";
 
-/** Start one run. Settles when the run has, however it ended. */
-export type LaunchRun = (job: CronJob, fireIso: string, catchUp: CronCatchUp | undefined) => Promise<void>;
+/** Start one run. Settles when the run has, however it ended: false when it failed. */
+export type LaunchRun = (job: CronJob, fireIso: string, catchUp: CronCatchUp | undefined) => Promise<boolean | void>;
 
-/** The chat filed under a session key. Handed in by the gateway, so the scheduler does not load the session registry. */
-export type FindSession = (sessionKey: string) => { id: string } | undefined;
+/** The chat filed under a session key, and whether it is still working (a turn going, or one about to be resumed). Handed in
+ *  by the gateway, so the scheduler does not load the session registry. */
+export type FindSession = (sessionKey: string) => { id: string; busy?: boolean } | undefined;
 
 const SWEEP_MS = 60_000;
 /** A time this far behind is a missed one, not a tick that ran a moment late. */
@@ -38,6 +40,8 @@ let sweep: NodeJS.Timeout | undefined;
 let lastRunsUnsettled = false;
 /** The record could not be read when the jobs last changed, so the sweep has to bring it in line with them. */
 let reconcileOwed = false;
+/** The run of each job that this process has going, by its fire time. */
+const running = new Map<string, string>();
 /** Up to when each job's window was already found empty, so a sweep does not scan it again. */
 const scanned = new Map<string, { through: number; upTo: number }>();
 
@@ -78,6 +82,7 @@ export function stopMissedRuns(): void {
   armed = new Map();
   listed = undefined;
   scanned.clear();
+  running.clear();
 }
 
 function stopSweep(): void {
@@ -129,13 +134,25 @@ function reconcileAll(now: number): void {
 function baseline(slots: Slots, job: CronJob, now: number): boolean {
   const record = slots.get(job.id);
   const zone = zoneOf(job);
-  if (record && record.schedule === job.schedule && record.zone === zone) return false;
+  const maxAgeDays = cronMissedMaxAgeDays(job);
+  if (record && record.schedule === job.schedule && record.zone === zone) return applyMaxAge(record, maxAgeDays, now);
   slots.set(job.id, {
     schedule: job.schedule,
     zone,
     through: iso(now),
+    maxAgeDays,
+    ...(record?.lastFire ? { lastFire: record.lastFire } : {}),
     ...(record?.inFlight ? { inFlight: { ...record.inFlight, previous: iso(now) } } : {}),
   });
+  return true;
+}
+
+/** What was already too old under the limit until now stays dealt with, so raising the limit brings nothing back. */
+function applyMaxAge(record: SlotRecord, maxAgeDays: number, now: number): boolean {
+  const was = record.maxAgeDays ?? maxAgeDays;
+  if (record.maxAgeDays === maxAgeDays) return false;
+  record.through = iso(Math.max(Date.parse(record.through), now - was * DAY_MS));
+  record.maxAgeDays = maxAgeDays;
   return true;
 }
 
@@ -148,6 +165,7 @@ function claim(job: CronJob, now: number): InFlightRun | undefined {
     const record = slots.get(job.id)!;
     const through = Date.parse(record.through);
     if (through > now) return resetIfFarAhead(record, job, now);
+    if (cronRunsEveryMissed(job) && stillRunning(job.id, record)) return false;
     due = scan(job, through, now);
     if (!due) return false;
     run = claimRun(record, job, due, now);
@@ -155,6 +173,12 @@ function claim(job: CronJob, now: number): InFlightRun | undefined {
   });
   if (run && due) logClaim(job, run, due, now);
   return run;
+}
+
+/** Whether the job's last run is still going, here or in a chat a restart is bringing back. */
+function stillRunning(jobId: string, record: SlotRecord): boolean {
+  if (running.has(jobId)) return true;
+  return record.lastFire !== undefined && findSession!(cronSessionKey(jobId, record.lastFire))?.busy === true;
 }
 
 function resetIfFarAhead(record: SlotRecord, job: CronJob, now: number): boolean {
@@ -166,28 +190,41 @@ function resetIfFarAhead(record: SlotRecord, job: CronJob, now: number): boolean
 
 function scan(job: CronJob, through: number, now: number): DueSlots | undefined {
   const seen = scanned.get(job.id);
-  const from = seen && seen.through === through && seen.upTo <= now ? seen.upTo : through;
-  const { due, cutShort } = dueSlots(job.schedule, job.timezone?.trim(), from, now);
-  if (cutShort) logger.info(`Cron job ${label(job)} last ran up to ${iso(through)}; times more than 31 days old are not looked at`);
+  const after = seen && seen.through === through && seen.upTo <= now ? seen.upTo : through;
+  const days = cronMissedMaxAgeDays(job);
+  const window = { after, now, lookback: days * DAY_MS, firstOnly: cronRunsEveryMissed(job) };
+  const { due, cutShort } = dueSlots(job.schedule, job.timezone?.trim(), window);
+  if (cutShort) logger.info(`Cron job ${label(job)} last ran up to ${iso(through)}; times more than ${days} day(s) old are not looked at`);
   if (due) scanned.delete(job.id);
   else scanned.set(job.id, { through, upTo: now });
   return due ?? undefined;
 }
 
+/** The claim that takes in the lost time is its second try, under the same identity, so what the first try made is reused. */
+function lostRun(record: SlotRecord, job: CronJob, due: DueSlots, now: number): SlotRecord["retry"] {
+  if (!record.retry) return undefined;
+  const at = Date.parse(record.retry.slot);
+  const taken = cronRunsEveryMissed(job)
+    ? at === due.oldest
+    : at > Math.max(Date.parse(record.through), now - cronMissedMaxAgeDays(job) * DAY_MS);
+  return taken ? record.retry : undefined;
+}
+
 function claimRun(record: SlotRecord, job: CronJob, due: DueSlots, now: number): InFlightRun {
   const lateness = now - due.oldest;
   const isCatchUp = due.oldest < readyAt! || lateness >= LATE_MS;
-  // The claim whose window holds the lost time is its second try, under the same identity, so what the first try made is reused.
-  const lost = record.retry && Date.parse(record.retry.slot) > Math.max(Date.parse(record.through), now - SLOT_LOOKBACK_MS) ? record.retry : undefined;
+  const slot = cronRunsEveryMissed(job) ? due.oldest : due.newest;
+  const lost = lostRun(record, job, due, now);
   const run: InFlightRun = {
     fireIso: lost?.fireIso ?? iso(now),
-    slot: iso(due.newest),
+    slot: iso(slot),
     previous: record.through,
     retry: lost !== undefined,
-    ...(isCatchUp ? { catchUp: { scheduledFor: iso(due.newest), missed: due.count } } : {}),
+    ...(isCatchUp ? { catchUp: { scheduledFor: iso(slot), missed: due.count } } : {}),
     ...(job.action ? { action: true as const } : {}),
   };
   record.through = run.slot;
+  record.lastFire = run.fireIso;
   record.inFlight = run;
   delete record.retry;
   return run;
@@ -195,17 +232,31 @@ function claimRun(record: SlotRecord, job: CronJob, due: DueSlots, now: number):
 
 function logClaim(job: CronJob, run: InFlightRun, due: DueSlots, now: number): void {
   if (run.catchUp) {
-    const seconds = Math.round((now - due.newest) / 1000);
-    logger.warn(`Cron job ${label(job)} missed ${due.count} scheduled time(s); running once for ${run.slot}, ${seconds}s late`);
+    const seconds = Math.round((now - Date.parse(run.slot)) / 1000);
+    const which = cronRunsEveryMissed(job) ? "is running each missed time in turn; now" : `missed ${due.count} scheduled time(s); running once for`;
+    logger.warn(`Cron job ${label(job)} ${which} ${run.slot}, ${seconds}s late`);
   } else if (due.count > 1) {
     logger.warn(`Cron job "${job.name}" coalesced ${due.count} missed executions into one fire`);
   }
 }
 
 function start(job: CronJob, run: InFlightRun): void {
-  launch!(job, run.fireIso, run.catchUp)
-    .catch((err) => logger.error(`Cron job "${job.name}" crashed: ${err instanceof Error ? err.message : err}`))
-    .finally(() => settle(job.id, run.fireIso));
+  running.set(job.id, run.fireIso);
+  void launch!(job, run.fireIso, run.catchUp)
+    .catch((err) => {
+      logger.error(`Cron job "${job.name}" crashed: ${err instanceof Error ? err.message : err}`);
+      return false;
+    })
+    .then((ok) => ended(job.id, run.fireIso, ok !== false));
+}
+
+/** A job running each missed time goes straight on to the next. After a failure the sweep does, so that a backlog which only
+ *  fails is not gone through at once. */
+function ended(jobId: string, fireIso: string, ok: boolean): void {
+  settle(jobId, fireIso);
+  if (running.get(jobId) === fireIso) running.delete(jobId);
+  const job = armed.get(jobId);
+  if (ok && job && cronRunsEveryMissed(job)) setImmediate(() => checkMissedRun(jobId));
 }
 
 /** The run ended, well or not: it happened, and is not tried again. */

@@ -804,6 +804,11 @@ export interface CronJob {
   /** Whether a scheduled time that passed without a run (the gateway stopped, the host asleep) is run once, late
    *  (cron/catch-up.ts). Left out or `false`, it is skipped, as every job always has been. */
   runIfMissed?: boolean;
+  /** With `runIfMissed`: every missed time is run, oldest first, and no run of the job starts while another is going.
+   *  Left out or `false`, the missed times are made up by one run. */
+  runEveryMissed?: boolean;
+  /** With `runIfMissed`: a missed time older than this many days is not run. Left out, 31. */
+  missedMaxAgeDays?: number;
   /** The prompt a fire routes to an engine session. Not used by an `action`
    *  job, whose prompt is empty. */
   prompt: string;

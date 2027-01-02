@@ -8,9 +8,7 @@ const SECOND_MS = 1_000;
 const MINUTE_MS = 60 * SECOND_MS;
 /** A zone's offset only ever changes on one of these boundaries, so it is looked up once for each. */
 const BLOCK_MS = 15 * MINUTE_MS;
-const DAY_MS = 24 * 60 * MINUTE_MS;
-/** Nothing older than this is looked at. */
-export const SLOT_LOOKBACK_MS = 31 * DAY_MS;
+export const DAY_MS = 24 * 60 * MINUTE_MS;
 
 /** The scheduled times of a window, as instants in milliseconds. */
 export interface DueSlots {
@@ -85,8 +83,8 @@ function isSecondPass(at: number, offsetAt: (at: number) => number): boolean {
   return before > offset && offsetAt(at - (before - offset)) === before;
 }
 
-function matchesMinute(fields: Fields, wall: number): boolean {
-  if (!fields.minutes.has(String(Math.floor(wall / MINUTE_MS) % 60))) return false;
+/** Whether the date and hour of a wall-clock time are scheduled ones. */
+function matchesHour(fields: Fields, wall: number): boolean {
   const date = new Date(wall);
   return fields.hours.has(String(date.getUTCHours()))
     && fields.days.has(String(date.getUTCDate()))
@@ -94,29 +92,48 @@ function matchesMinute(fields: Fields, wall: number): boolean {
     && fields.weekdays.has(String(date.getUTCDay()));
 }
 
+/** The start of each minute in `[from, to]` whose wall-clock time in `timezone` is a scheduled one. */
+function* scheduledMinutes(fields: Fields, timezone: string | undefined, from: number, to: number): Generator<number> {
+  const offsetAt = offsetReader(timezone);
+  for (let minute = Math.floor(from / MINUTE_MS) * MINUTE_MS; minute <= to; minute += MINUTE_MS) {
+    const wall = minute + offsetAt(minute);
+    if (!matchesHour(fields, wall)) {
+      // The wall clock's date and hour hold for a whole block, so the rest of this one cannot match either.
+      minute = Math.floor(minute / BLOCK_MS) * BLOCK_MS + BLOCK_MS - MINUTE_MS;
+      continue;
+    }
+    if (!fields.minutes.has(String(Math.floor(wall / MINUTE_MS) % 60))) continue;
+    if (timezone && isSecondPass(minute, offsetAt)) continue;
+    yield minute;
+  }
+}
+
 /**
- * The scheduled times of `schedule` in `(after, now]`, read on the wall clock of `timezone` (the host's when there is none).
+ * The scheduled times of `schedule` in `(after, now]`, leaving out any more than `lookback` milliseconds old, read on the wall clock of `timezone` (the host's when there is none).
  * A time the clock skips in spring is none. A time it shows twice in autumn counts once for a named zone and twice for the
  * host's, which is what the live scheduler does with each.
  *
  * The wall clock is worked out here and not by node-cron, which rebuilds it through a string the host's own clock changes
  * can move when the host and the job are in different zones.
  */
-export function dueSlots(schedule: string, timezone: string | undefined, after: number, now: number): DueScan {
-  const from = Math.max(after, now - SLOT_LOOKBACK_MS);
+export function dueSlots(
+  schedule: string,
+  timezone: string | undefined,
+  { after, now, lookback, firstOnly = false }: { after: number; now: number; lookback: number; firstOnly?: boolean },
+): DueScan {
+  const from = Math.max(after, now - lookback);
+  const cutShort = from > after;
   const fields = fieldsOf(schedule);
-  const offsetAt = offsetReader(timezone);
   let due: DueSlots | null = null;
-  for (let minute = Math.floor(from / MINUTE_MS) * MINUTE_MS; minute <= now; minute += MINUTE_MS) {
-    if (!matchesMinute(fields, minute + offsetAt(minute))) continue;
-    if (timezone && isSecondPass(minute, offsetAt)) continue;
+  for (const minute of scheduledMinutes(fields, timezone, from, now)) {
     for (const second of fields.seconds) {
       const at = minute + second * SECOND_MS;
       if (at <= from || at > now) continue;
       due ??= { oldest: at, newest: at, count: 0 };
       due.newest = at;
       due.count += 1;
+      if (firstOnly) return { due, cutShort };
     }
   }
-  return { due, cutShort: from > after };
+  return { due, cutShort };
 }

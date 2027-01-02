@@ -63,7 +63,7 @@ export async function runCronJob(
   config: HundredfoldConfig,
   connectors: Map<string, Connector>,
   opts?: RunCronJobOptions,
-): Promise<void> {
+): Promise<boolean> {
   const catchUp = opts?.catchUp ? { catchUp: opts.catchUp } : {};
   // A built-in action runs in the gateway: no session, no Todo, no prompt.
   if (job.action) {
@@ -81,7 +81,7 @@ export async function runCronJob(
     record({ timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: engineError });
     opts?.emit?.("cron:run-finished", { jobId: job.id, status: "error" });
     logger.error(message);
-    return;
+    return false;
   }
   // The same for a `todo` or `runIfMissed` that is neither true nor false: this job is refused, and says why. No other job is.
   const flagProblem = cronFlagProblem(job);
@@ -89,7 +89,7 @@ export async function runCronJob(
     record({ timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: flagProblem });
     opts?.emit?.("cron:run-finished", { jobId: job.id, status: "error" });
     logger.error(`Cron job "${job.name}" (${job.id}) cannot run: ${flagProblem}`);
-    return;
+    return false;
   }
   logger.info(`Cron job "${job.name}" (${job.id}) starting`);
 
@@ -293,7 +293,7 @@ export async function runCronJob(
       opts?.emit?.("cron:run-finished", { jobId: job.id, status: "error" });
       logger.error(`Cron job "${job.name}" failed after ${durationMs}ms: ${message}`);
       await sendFailureAlert(message);
-      return;
+      return false;
     }
 
     record({
@@ -326,6 +326,7 @@ export async function runCronJob(
         }
       }
     }
+    return true;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     record({
@@ -339,5 +340,6 @@ export async function runCronJob(
     logger.error(`Cron job "${job.name}" failed: ${message}`);
 
     await sendFailureAlert(message);
+    return false;
   }
 }
