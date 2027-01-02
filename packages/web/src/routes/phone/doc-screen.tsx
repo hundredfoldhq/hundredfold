@@ -79,7 +79,7 @@ export function DocScreen({ doc, tabId, state, search }: DocScreenProps) {
   const named = useBoardTabNames([tabId])
   const title = named({ id: tabId, title: tabTitle(tabId, state) }).title
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-background">
+    <div data-shell="sheet" className="relative flex h-full min-h-0 flex-col">
       {own ? null : <PhoneNavBar title={title} menu={<DocMenu />} />}
       <div
         data-testid="phone-screen-doc"

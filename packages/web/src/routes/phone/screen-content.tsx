@@ -48,7 +48,7 @@ const REST = APP_ROUTES.filter((route) => route.id !== 'chat' && route.id !== 'm
 function OtherRoute() {
   const pushed = useHeaderHasBack()
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
+    <div data-shell="sheet" className="relative flex h-full min-h-0 flex-col">
       {pushed ? <PhoneNavBar title={null} compose={false} /> : null}
       <div className={pushed ? `flex min-h-0 flex-1 flex-col overflow-y-auto ${UNDER_NAV_BAR}` : 'flex min-h-0 flex-1 flex-col overflow-y-auto'}>
         <InTab>

@@ -130,6 +130,9 @@ export function PhoneNavBar({ title, subtitle, chatId = null, menu, compose = tr
   )
 }
 
+/* Each screen's root is a sheet (`data-shell="sheet"`), whose surface the page painted on a phone. It is the screen's
+ * and not the stack's, so that a board, which drops the sheet, drops only its own. */
+
 /** What a screen's body leaves clear for the header, and for the bottom bar on the bottom screen. */
 export const UNDER_NAV_BAR = 'pt-[calc(var(--safe-top)+48px)]'
 export const OVER_BOTTOM_BAR = 'pb-[calc(49px+max(var(--safe-bottom),6px))]'

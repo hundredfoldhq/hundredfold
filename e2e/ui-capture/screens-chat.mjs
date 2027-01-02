@@ -336,7 +336,8 @@ export const CHAT_SCREENS = [
     ready: PLAN_READY,
     prepare: async (page) => {
       await openChatMenu(page)
-      await page.getByText('Open beside').locator('visible=true').first().waitFor({ timeout: 5_000 })
+      // A phone's menu has Search and nothing to open beside; a pane's menu has the other.
+      await page.getByRole('menuitem', { name: /Search|Open beside/ }).locator('visible=true').first().waitFor({ timeout: 5_000 })
       await page.waitForTimeout(500)
     },
   },

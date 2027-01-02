@@ -11,7 +11,8 @@ const settingsSection = (id) => ({
   name: `settings-section-${id}`,
   title: `Settings, ${id}`,
   url: () => `/settings/${id}`,
-  readyLocator: (page) => page.locator(`[data-settings-section="${id}"]`),
+  // On a phone the list under the pushed section holds a section pane too, out of sight.
+  readyLocator: (page) => page.locator(`[data-settings-section="${id}"]`).locator('visible=true').first(),
   prepare: async (page) => { await page.waitForTimeout(600) },
 })
 

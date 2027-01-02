@@ -75,7 +75,7 @@ export function ListScreen({ consoles }: { consoles: boolean }) {
   const screen = usePhoneScreen()!
   const pushed = screen.depth > 0
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div data-shell="sheet" className="flex h-full min-h-0 flex-col">
       {pushed ? <PhoneNavBar title={null} compose={false} /> : null}
       <div className={pushed ? `flex min-h-0 flex-1 flex-col ${UNDER_NAV_BAR}` : 'flex min-h-0 flex-1 flex-col'}>
         {/* Under a header the safe area is the header's. */}

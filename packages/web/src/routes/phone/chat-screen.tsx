@@ -265,7 +265,7 @@ function Chat(chat: ChatScreenProps) {
   const { controls } = identity
 
   return (
-    <div className="chat-pills-layout relative flex h-full min-h-0 flex-col overflow-hidden bg-background" data-floating-header="">
+    <div data-shell="sheet" className="chat-pills-layout relative flex h-full min-h-0 flex-col overflow-hidden" data-floating-header="">
       <div aria-hidden data-chat-top-scrim data-chat-scrim-flat={controls.effectiveViewMode === 'cli' ? '' : undefined} className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[var(--chat-top-scrim)]" />
       <PhoneNavBar
         title={identity.title}
