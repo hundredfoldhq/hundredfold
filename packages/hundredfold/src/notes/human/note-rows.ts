@@ -69,6 +69,9 @@ export function dropNewNote(db: Database, noteId: string): void {
   }).immediate()
 }
 
+/** What an account that has been removed is shown as: in a note's history, and as the owner of one that has lost its own. */
+const FORMER_OWNER = { id: "", name: "Former member" }
+
 /** Who a person's change is by: the account where there is one, since `@operator` is every owner until it is confirmed. */
 export const writerOf = (slots: readonly string[]): string => slots.find((slot) => slot.startsWith("user:")) ?? slots[0]!
 
@@ -76,7 +79,7 @@ export const writerOf = (slots: readonly string[]): string => slots.find((slot) 
 export function nameOfWriter(db: Database, writer: string, operatorName: string): string {
   if (writer === OPERATOR_ASSIGNEE) return operatorName
   const userId = memberIdOf(writer)
-  return userId === undefined ? writer : (getUserById(db, userId)?.displayName ?? "Somebody")
+  return userId === undefined ? writer : (getUserById(db, userId)?.displayName ?? FORMER_OWNER.name)
 }
 
 interface Row {
@@ -138,7 +141,8 @@ export function listedNotes(
       preview: previewOf(row.body ?? ""),
       hasCanvas: row.hasCanvas === 1,
       role,
-      ...(role !== "owner" && theirs ? { owner: { id: memberIdOf(row.owner!) ?? row.owner!, name: theirs.name } } : {}),
+      // Whoever had it is gone: it is still somebody else's to the reader, and is not listed as their own.
+      ...(role !== "owner" ? { owner: theirs ? { id: memberIdOf(row.owner!) ?? row.owner!, name: theirs.name } : FORMER_OWNER } : {}),
       locked: row.locked !== 0,
       closedToAgents: !(row.open === 1 && theirs?.opens),
       // Only the owner is ever given a deleted note.

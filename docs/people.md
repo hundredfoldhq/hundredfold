@@ -81,7 +81,7 @@ Before you add a second owner, confirm which account is yours. Otherwise they ca
 | **Agents** | Allows them agents of their own, with a limit |
 | **Sessions** | Shows where they are signed in, and signs them out |
 | **Disable** | Locks them out and keeps the account |
-| **Remove** | Deletes the account. Their Todos and comments stay, shown as from a former member |
+| **Remove** | Deletes the account. Their Todos and comments stay, shown as from a former member. Their [notes](notes.md#when-an-account-changes) are deleted, except those they shared |
 
 To take someone off one board only, use **Remove** in that board's **Share board** dialog. A change of role applies on their next click.
 

@@ -37,7 +37,7 @@ function NoteCard({ note }: { note: ShelfNote }) {
       </span>
       <span className="line-clamp-3 break-words text-pretty text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{note.preview || "No additional text"}</span>
       <span className="mt-auto flex items-center gap-1.5 pt-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-        {note.owner ? <HumanAvatar name={note.owner.name} size={18} round /> : null}
+        {note.owner && note.owner.id !== "" ? <HumanAvatar name={note.owner.name} size={18} round /> : null}
         <span className="min-w-0 flex-1 truncate">{note.owner?.name ?? (note.folder || "My notes")}</span>
         <span className="shrink-0 tabular-nums">{formatChanged(note.updatedAt)}</span>
       </span>

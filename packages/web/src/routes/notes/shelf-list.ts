@@ -14,8 +14,8 @@ export interface ShelfNote {
   folder: string
   updatedAt: string
   look: NoteLook
-  /** Whose it is, for a note shared with the reader. */
-  owner?: { name: string }
+  /** Whose it is, for a note shared with the reader. `id` is "" where the account it was has been removed. */
+  owner?: { id?: string; name: string }
   locked?: boolean
   closedToAgents?: boolean
   deleted?: boolean

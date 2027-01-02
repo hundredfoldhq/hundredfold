@@ -140,7 +140,7 @@ function NoteRow({ note, depth, openId, touch }: RowContext & { note: ShelfNote;
       <span className="sr-only">{`${NOTE_LOOK_NAMES[note.look]}: `}</span>
       <RowWords note={note} />
       <NoteMarks note={note} />
-      {note.owner && <HumanAvatar name={note.owner.name} size={18} round />}
+      {note.owner && note.owner.id !== "" && <HumanAvatar name={note.owner.name} size={18} round />}
     </Link>
   )
 }

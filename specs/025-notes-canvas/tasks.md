@@ -339,7 +339,7 @@ trial of all of it but the canvas line has run (research.md, section 11). It is 
       apps, one line more: "They will be able to tell which apps are in it."
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
-- [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
+- [x] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
       Each of these, and confirming the operator, tells open pages of the notes it touches, so that the line under the title
       and the sidebar are right at once in both directions: who has lost a note, and who can read it now. It goes by the one
       watch of account changes there is (`G/accounts/board-members.ts`), not a second. Removing an account also deletes its

@@ -33,6 +33,8 @@ export interface SocketWorld {
   /** A page that has the document. */
   open: (who: Person, noteId: string) => Promise<Page>
   share: (noteId: string, who: Person, role: "read" | "edit") => void
+  /** One more account, let in by an invite: an instance owner, or a member of `ops`. */
+  join: (email: string, role: "owner" | "member") => Promise<Person>
   /** Shuts every page the world made. */
   closePages: () => void
   /** Stops the gateway, once however often it is asked. */
@@ -120,6 +122,9 @@ export async function startSocketWorld(): Promise<SocketWorld> {
       await one.load()
       return one
     },
+    join: (email, role) => (role === "owner"
+      ? accept("/api/people/invites", { instanceRole: "owner" }, email)
+      : accept("/api/boards/ops/invites", { role: "collaborator" }, email)),
     share: (noteId, who, role) => void db.prepare(
       "INSERT OR REPLACE INTO human_note_people (note_id, person, role, since) VALUES (?, ?, ?, ?)")
       .run(noteId, who.slot, role, new Date().toISOString()),
