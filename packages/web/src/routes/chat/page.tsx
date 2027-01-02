@@ -1040,7 +1040,7 @@ function ChatPage() {
   const showPhonePane = useCallback(() => setMobileView('chat'), [])
   const phone = usePhoneWorkspace({
     mobile: viewport.mobile, workingSet, onList: viewport.mobile && onMobileList, onChatRoute, selectedIdRef, navigate, handleSelect,
-    selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
+    selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane, releasePicker: releaseMobilePicker,
     sessions: sessionsQuery.data, subscribe,
   })
   // A tab's actions for what names it from outside the panes (the consoles list's menu): its rename and its pin.
