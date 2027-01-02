@@ -197,7 +197,7 @@ test('the wheel is the canvas\'s until the app is in use', async ({ browser }) =
 })
 
 test('in use it stands in front of everything, and not before or after', async ({ browser }) => {
-  const { context, page, note, gateway, ids, doc, ...app } = await canvas(browser)
+  const { context, page, note, gateway, ids, ...app } = await canvas(browser)
   const [x, y] = xywh(gateway, ids[0]!) as [number, number]
   drawShape(gateway, [x + 300, y + 200, 300, 300])
   const card = putCard(gateway, [x + 300, y - 20, 300, 180])

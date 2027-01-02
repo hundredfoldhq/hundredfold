@@ -83,27 +83,49 @@ function sizeNow(std: BlockStdScope, { id, props }: BlockSnapshot): Size {
   return { width: width || FIRST.width, height }
 }
 
+/** What a dragged block is let go in, and what it stands before there, or null at the end. */
+interface Into {
+  parent: BlockModel
+  before: BlockModel | null
+}
+
+/** Out of another note: the same app, and nothing else of its block. */
+function addDragged(std: BlockStdScope, block: BlockSnapshot, { parent, before }: Into, xywh: string | null, size: Size): void {
+  const place = placeIn(block)
+  if (!place) return
+  if (xywh) addApp(std, place, xywh)
+  else std.store.addBlock(APP_BLOCK as never, { ...place, ...size } as never, parent, before ? parent.children.indexOf(before) : undefined)
+}
+
 /** Puts a dragged app on the canvas or in a card, as one step to undo with the rest of the drop. */
-function putDragged(std: BlockStdScope, block: BlockSnapshot, parent: BlockModel, before: BlockModel | null): void {
+function putDragged(std: BlockStdScope, block: BlockSnapshot, into: Into): void {
   const { store } = std
+  const { parent, before } = into
   const size = sizeNow(std, block)
   const [x = 0, y = 0] = JSON.parse(String(block.props.xywh)) as number[]
-  const onCanvas = parent.flavour === 'affine:surface'
+  const xywh = parent.flavour === 'affine:surface' ? boxed(x, y, size) : null
   const model = store.getModelById(block.id)
-  const place = placeIn(block)
-  if (!model) {
-    // Out of another note.
-    if (place && onCanvas) addApp(std, place, boxed(x, y, size))
-    else if (place) store.addBlock(APP_BLOCK as never, { ...place, ...size } as never, parent, before ? parent.children.indexOf(before) : undefined)
-    return
-  }
-  const leavesCanvas = !onCanvas && model.parent?.flavour === 'affine:surface'
+  if (!model) return addDragged(std, block, into, xywh, size)
+  const { layer, selection } = std.get(GfxControllerIdentifier)
   store.transact(() => {
-    if (onCanvas) store.updateBlock(model, { xywh: boxed(x, y, size), index: std.get(GfxControllerIdentifier).layer.generateIndex() })
-    else if (leavesCanvas) store.updateBlock(model, { xywh: ON_PAGE, ...size })
+    if (xywh) store.updateBlock(model, { xywh, index: layer.generateIndex() })
+    else if (model.parent?.flavour === 'affine:surface') store.updateBlock(model, { xywh: ON_PAGE, ...size })
     store.moveBlocks([model], parent, before, before !== null)
   })
-  if (onCanvas) std.get(GfxControllerIdentifier).selection.set({ elements: [model.id], editing: false })
+  if (xywh) selection.set({ elements: [model.id], editing: false })
+}
+
+/** Takes the apps out of what is dropped, and has `drop` see to the rest. */
+async function putApps(std: BlockStdScope, what: SliceSnapshot, into: Into, drop: (rest: SliceSnapshot) => Promise<Dropped | null | undefined>) {
+  const apps = what.content.filter(({ flavour }) => flavour === APP_BLOCK)
+  const others = what.content.filter((block) => !apps.includes(block))
+  // With words among them they go into a card together, as the editor moves them.
+  if (!apps.length || (others.length && into.parent.flavour !== 'affine:surface')) return drop(what)
+  for (const app of apps) putDragged(std, app, into)
+  if (!others.length) return null
+  const put = await drop({ ...what, content: others })
+  // In the order they were asked for, as the editor goes by it.
+  return put && { content: what.content.map(({ id }) => put.content.find((block) => block.id === id) ?? { id: '', flavour: '' }) }
 }
 
 /** The editor's handle would give an app the size of a link's card. */
@@ -114,17 +136,9 @@ export function appsByHandle(std: BlockStdScope): () => void {
     if (!handle) return
     const drop = handle._dropToModel
     handle._dropToModel = async (what, parentId, index) => {
+      const rest = (blocks: SliceSnapshot) => drop.call(handle, blocks, parentId, index)
       const parent = parentId ? store.getModelById(parentId) : null
-      const apps = what.content.filter(({ flavour }) => flavour === APP_BLOCK)
-      if (!parent || !apps.length) return drop.call(handle, what, parentId, index)
-      const before = index === undefined ? null : (parent.children[index] ?? null)
-      const others = what.content.filter((block) => !apps.includes(block))
-      if (others.length && parent.flavour !== 'affine:surface') return drop.call(handle, what, parentId, index)
-      for (const app of apps) putDragged(std, app, parent, before)
-      if (!others.length) return null
-      const put = await drop.call(handle, { ...what, content: others }, parentId, index)
-      // In the order they were asked for, as the editor goes by it.
-      return put && { content: what.content.map(({ id }) => put.content.find((block) => block.id === id) ?? { id: '', flavour: '' }) }
+      return parent ? putApps(std, what, { parent, before: parent.children[index ?? -1] ?? null }, rest) : rest(what)
     }
   }
   const root = store.root

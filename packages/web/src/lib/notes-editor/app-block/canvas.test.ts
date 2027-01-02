@@ -36,7 +36,7 @@ const kept = (id: string) => doc.getMap<Y.Map<unknown>>('blocks').get(id)!.toJSO
 function editor() {
   const passed: string[][] = []
   const handle = {
-    async _dropToModel(what: SliceSnapshot) {
+    async _dropToModel(what: SliceSnapshot, _parent: string, _index?: number): Promise<unknown> {
       passed.push(what.content.map(({ id }) => id))
       return { content: what.content.map(({ id, flavour }) => ({ id, flavour })) }
     },

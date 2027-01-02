@@ -23,8 +23,21 @@ interface AppBarProps {
   actions: NoteAppActions | null
 }
 
+/** How large it is and where it stands, on the page, for somebody who cannot drag. */
+function OnPage({ actions, choose }: { actions: NoteAppActions; choose(act: () => void): () => void }) {
+  return (
+    <>
+      {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
+      <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
+    </>
+  )
+}
+
 function More({ row, name, part, onKeep, onCanvas, actions }: AppBarProps & { actions: NoteAppActions }) {
   const other = part === "page" ? "panel" : "page"
+  const both = row?.hasPage && row.hasPanel
   const chose = useRef(false)
   const choose = (act: () => void) => () => {
     chose.current = true
@@ -42,15 +55,10 @@ function More({ row, name, part, onKeep, onCanvas, actions }: AppBarProps & { ac
         <Button variant="ghost" size="icon-xs" aria-label={`More for ${name}`}><MoreHorizontal size={16} className="size-4" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {row?.hasPage && row.hasPanel && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
+        {both && <DropdownMenuItem onClick={choose(() => actions.change({ part: other }))}>{`Show its ${other}`}</DropdownMenuItem>}
         {onKeep && <DropdownMenuItem onClick={choose(onKeep)}>Always open here</DropdownMenuItem>}
-        {!onCanvas && <>
-          {SIZES.map(([label, width, height]) => <DropdownMenuItem key={label} onClick={choose(() => actions.change({ width, height }))}>{label}</DropdownMenuItem>)}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={!actions.canMove(-1)} onClick={choose(() => actions.move(-1))}>Move up</DropdownMenuItem>
-          <DropdownMenuItem disabled={!actions.canMove(1)} onClick={choose(() => actions.move(1))}>Move down</DropdownMenuItem>
-        </>}
-        {(!onCanvas || onKeep || (row?.hasPage && row.hasPanel)) && <DropdownMenuSeparator />}
+        {!onCanvas && <OnPage actions={actions} choose={choose} />}
+        {(!onCanvas || both || onKeep) && <DropdownMenuSeparator />}
         <DropdownMenuItem onClick={choose(actions.remove)}>Remove from the note</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

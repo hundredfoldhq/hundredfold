@@ -1,7 +1,7 @@
 /** Putting a custom app in a note: dragged from the rail between two lines, or from the `/` menu. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser } from '@playwright/test'
 import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
 import { noteTools } from './agent-tools'
 import { box, carry, emptyPage, hold, onCanvas, order, putApp, serveApps } from './app-notes'
