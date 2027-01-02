@@ -120,3 +120,47 @@ for (const theme of ['dark', 'light']) {
     await first.context.close()
   })
 }
+
+test('every kind of shape made from a shape’s own arrow is an outline with words in its ink', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
+  await newOwnNote(page)
+  await expect(tabOf(page)).toHaveAttribute('data-note-ready', 'true', { timeout: 30_000 })
+  await tabOf(page).getByRole('button', { name: 'Show as canvas' }).click()
+  await expect(bar(page)).toBeVisible()
+  await page.waitForTimeout(1500)
+  await bar(page).getByRole('button', { name: 'Shape', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Blue' }).click()
+  await page.keyboard.press('Escape')
+  await drag(page, [430, 300], [550, 380])
+
+  const shapes = () => page.evaluate(() => {
+    const { gfx } = document.querySelector('[data-note-tab] affine-edgeless-root') as unknown as { gfx: { gfxElements: { type?: string; filled: boolean; strokeColor: unknown; color: unknown }[] } }
+    return gfx.gfxElements.filter((one) => one.type === 'shape').map(({ filled, strokeColor, color }) => ({ filled, strokeColor, color }))
+  })
+  const panel = page.locator('edgeless-auto-complete-panel edgeless-tool-icon-button').filter({ visible: true })
+  const kinds: string[] = []
+  for (let at = 0; ; at++) {
+    await bar(page).getByRole('button', { name: 'Select', exact: true }).click()
+    await page.mouse.click(1000, 800)
+    await page.mouse.click(430, 340)
+    const arrow = (await page.locator('edgeless-auto-complete .edgeless-auto-complete-arrow').nth(1).boundingBox())!
+    await drag(page, [arrow.x + arrow.width / 2, arrow.y + arrow.height / 2], [720 + (at % 3) * 180, 300 + Math.floor(at / 3) * 170])
+    await expect(panel.first()).toBeVisible()
+    const names = await panel.evaluateAll((buttons) => buttons.map((button) => String((button as unknown as { tooltip: string }).tooltip)))
+    // A card and a frame are offered after the shapes, and have no fill or ink of their own.
+    if (at >= names.length || /note|card|frame/i.test(names[at]!)) break
+    const before = (await shapes()).length
+    await panel.nth(at).click()
+    await expect.poll(async () => (await shapes()).length, { message: names[at] }).toBe(before + 1)
+    await page.keyboard.press('Escape')
+    kinds.push(names[at]!)
+  }
+  expect(kinds.length, kinds.join()).toBeGreaterThanOrEqual(5)
+  const [drawn, ...made] = await shapes()
+  for (const [index, shape] of made.entries()) expect(shape, kinds[index]).toEqual({ filled: false, strokeColor: drawn!.strokeColor, color: drawn!.strokeColor })
+  await first.context.close()
+})

@@ -58,7 +58,8 @@ const TOOL_NAMES: Record<string, CanvasTool> = {
   frame: 'frame',
 }
 
-const SHAPES: ShapeKind[] = ['rect', 'ellipse', 'diamond']
+/** Each kind of shape the editor keeps a look for: the bar's three, and two more that a shape's own arrows offer. */
+const SHAPES = ['rect', 'ellipse', 'diamond', 'triangle', 'roundedRect'] as const
 
 /** What is drawn next takes these, whatever the editor would have given it. */
 function record(std: BlockStdScope, colour: CanvasColour, penWidth: number): void {
