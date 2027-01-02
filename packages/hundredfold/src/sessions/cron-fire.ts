@@ -1,5 +1,5 @@
-import { getSession, getSessionDeliveryByQueueItemId, RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, updateSession, type UpdateSessionFields } from "./registry.js";
-import { RESTART_RESUME_DELIVERY_KIND } from "./restart-resume-window.js";
+import { getSession, getSessionBySessionKey, getSessionDeliveryByQueueItemId, RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, updateSession, type UpdateSessionFields } from "./registry.js";
+import { awaitsRestartResume, RESTART_RESUME_DELIVERY_KIND } from "./restart-resume-window.js";
 import { getQueueItem } from "./queue-item-registry.js";
 import { parseMetaColumn } from "./message-row.js";
 import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
@@ -43,6 +43,13 @@ const NOTICE_KINDS = new Set([
 export const CRON_ANSWER_NOTE =
   "This chat is a scheduled job's run, and your reply to this message is what gets posted to the job's delivery channel. " +
   "Make it the complete answer, even if you already gave it in this chat.";
+
+/** The chat of one run, and whether it is still working: its turn is going or waits on a limit, or a restart is to resume it. */
+export function findCronRunChat(sessionKey: string): { id: string; busy: boolean } | undefined {
+  const session = getSessionBySessionKey(sessionKey);
+  if (!session) return undefined;
+  return { id: session.id, busy: session.status === "running" || session.status === "waiting" || awaitsRestartResume(session) };
+}
 
 /** Record that the session's current attempt is carrying the run of a job that delivers somewhere. Any other chat owes nobody. */
 export function markCronFireAttempt(session: Session): Session {

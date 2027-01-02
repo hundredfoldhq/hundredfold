@@ -31,6 +31,15 @@ function safeTimestamp(value: unknown): string | number | undefined {
   return SAFE_TIMESTAMP_RE.test(value) ? value : undefined;
 }
 
+/** Both halves or neither: the scheduled time a late run was for, and how many had passed. */
+function safeCatchUp(value: unknown): { scheduledFor: string; missed: number } | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { scheduledFor, missed } = value as Record<string, unknown>;
+  const at = safeTimestamp(scheduledFor);
+  if (typeof at !== "string" || typeof missed !== "number" || !Number.isInteger(missed) || missed < 1) return undefined;
+  return { scheduledFor: at, missed };
+}
+
 export function summarizeCronRun(run: unknown): Record<string, unknown> {
   if (!run || typeof run !== "object" || Array.isArray(run)) return {};
   const src = run as Record<string, unknown>;
@@ -46,6 +55,8 @@ export function summarizeCronRun(run: unknown): Record<string, unknown> {
   if (status !== undefined) out.status = status;
   const durationMs = safeNumber(src.durationMs);
   if (durationMs !== undefined) out.durationMs = durationMs;
+  const catchUp = safeCatchUp(src.catchUp);
+  if (catchUp !== undefined) out.catchUp = catchUp;
 
   return out;
 }

@@ -1,5 +1,6 @@
 import { assertBoundCaller, gatewayGet, HundredfoldMcpToolError, type HundredfoldMcpTool } from "./toolkit.js";
 import { summarizeCronRun } from "../cron/run-summary.js";
+import { shownMissedSettings } from "../cron/job-flags.js";
 
 const FILTER_CHAR_CAP = 256;
 const CRON_RUN_LIMIT_DEFAULT = 10;
@@ -49,6 +50,7 @@ function shapeCronJob(job: Record<string, unknown>): Record<string, unknown> {
     // A built-in gateway action (e.g. "board-walk") runs instead of a prompt.
     action: job.action ?? null,
     ...(typeof job.todo === "boolean" ? { todo: job.todo } : {}),
+    ...shownMissedSettings(job),
     ...(typeof job.problem === "string" ? { problem: job.problem } : {}),
     // Already scrubbed server-side by the gateway read tier (cron-api.ts).
     lastRun: job.lastRun ?? null,

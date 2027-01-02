@@ -45,6 +45,9 @@ when you save the file.
 | `prompt` | What to send |
 | `delivery` | Where to post the reply: the name of a [connector](connectors.md) and a channel. Without it, the reply stays in the run's chat |
 | `todo` | `false` stops the job making a Todo for each run |
+| `runIfMissed` | `true` runs the job late when a scheduled time is missed. Off by default. See [Missed times](#missed-times) |
+| `runEveryMissed` | With `runIfMissed`: `true` runs every missed time, one after another, instead of the newest alone |
+| `missedMaxAgeDays` | With `runIfMissed`: a missed time older than this many days is not run. A whole number from 1 to 366, 31 by default |
 
 If you leave out `delivery`, the job uses `cron.defaultDelivery` from `config.yaml` when that is set.
 
@@ -54,10 +57,44 @@ Open **Cron**. The **Jobs** tab lists every job by agent, with its next run. The
 
 - Use the switch beside a job to pause it or turn it back on.
 - Open a job to see its schedule, its next run and its run history. Select a run to open its chat.
+- On a job's page, turn on **Run late if a scheduled time is missed** for work that must not be skipped. Two more settings then
+  appear: **Run every missed time, one at a time**, and how old a missed time may be.
 - Press **Run now** to run it immediately. The schedule does not change.
 - To change the prompt or the schedule, ask an agent or edit the file.
 
 From a connected chat app, `/cron list`, `/cron run <name>`, `/cron enable <name>` and `/cron disable <name>` do the same.
+
+## Missed times
+
+A time can be missed because the gateway was stopped, restarting or upgrading, or the host was asleep or off. By default the job
+waits for its next time. With `runIfMissed` on, it runs late, as soon as the scheduler can run it, and the run history marks that
+run as a catch-up with the time it was for.
+
+- However many times were missed, the job runs once, for the newest, unless `runEveryMissed` is on.
+- A missed time older than 31 days is not run. Set `missedMaxAgeDays` to change that for a job. Raising it does not bring back a
+  time that was already too old.
+- A run that started is not repeated, even if it failed. If a restart cuts it off, the gateway resumes its chat instead.
+- A restart resumes up to 10 chats, cron runs and others together. A run beyond that is neither resumed nor run again. The same
+  goes for any run when `gateway.resumeInterruptedSessions` is `false`.
+- A new, re-enabled or rescheduled job does not make up earlier times. A disabled job never catches up.
+- If you edit `jobs.json` while the gateway is stopped, it sees only the file as it is at the next start. A job you turned off and on
+  again in between still catches up.
+- **Run now** does not count as the scheduled run.
+- With a `timezone`, a time skipped by the clocks going forward is not run, and a time repeated when they go back runs once.
+
+### Run every missed time
+
+With `runEveryMissed` also on, each missed time gets its own run, oldest first, until the job has caught up.
+
+- Only one scheduled run of the job goes at a time. A time that comes due while a run is still going waits for it, on an ordinary
+  day too.
+- The next run starts when the one before it ends. After a run that failed, it starts within a minute, for the next time: the
+  failed one is not tried again.
+- The age limit still applies, so a long backlog of slow runs can lose its oldest times.
+- There is no limit on the number of runs other than the age limit. A job that runs every minute can queue 1,440 for each day
+  missed, each with its own chat, Todo and reply.
+- To drop what is left, turn the job off or change its schedule. Turning only `runEveryMissed` off makes up what is left with one
+  run, for the newest.
 
 ## Todos for each run
 
@@ -90,7 +127,7 @@ If you delete it, it does not come back.
 
 ## Limits
 
-- A run that was due while the gateway was stopped is not made up later.
+- A run that was due while the gateway was stopped is not made up later, unless the job has [`runIfMissed`](#missed-times) on.
 - A cron job cannot use an agent that belongs to a [personal board](private-boards.md). Use a repeating Todo on that board.
 - It also cannot use an agent in a [scoped department](departments.md).
 

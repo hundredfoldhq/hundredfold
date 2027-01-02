@@ -801,6 +801,14 @@ export interface CronJob {
   /** Whether each run keeps a Todo on the company board (cron/job-todo.ts). Left out, or `true`, it does, as every job always has;
    *  `false` keeps none: the run history and the chat are all a run leaves. */
   todo?: boolean;
+  /** Whether a scheduled time that passed without a run (the gateway stopped, the host asleep) is run once, late
+   *  (cron/catch-up.ts). Left out or `false`, it is skipped, as every job always has been. */
+  runIfMissed?: boolean;
+  /** With `runIfMissed`: every missed time is run, oldest first, and no run of the job starts while another is going.
+   *  Left out or `false`, the missed times are made up by one run. */
+  runEveryMissed?: boolean;
+  /** With `runIfMissed`: a missed time older than this many days is not run. Left out, 31. */
+  missedMaxAgeDays?: number;
   /** The prompt a fire routes to an engine session. Not used by an `action`
    *  job, whose prompt is empty. */
   prompt: string;
@@ -811,6 +819,14 @@ export interface CronJob {
    *  `effortLevel` for the sessions they start, the board walk `employee` too,
    *  and neither delivers. */
   action?: CronAction;
+}
+
+/** What the history entry of a run that was late for its scheduled time says about it (cron/catch-up.ts). */
+export interface CronCatchUp {
+  /** ISO. The scheduled time it is the run of. */
+  scheduledFor: string;
+  /** Scheduled times that had passed, this one among them. */
+  missed: number;
 }
 
 /** The built-in actions a cron job can run. */

@@ -248,3 +248,60 @@ describe("a job that keeps no Todo (T111)", () => {
     expect(listed.find((job) => job.id === "nightly")).not.toHaveProperty("problem");
   });
 });
+
+describe("a job that runs when its time was missed", () => {
+  const rows = async () => (await call("GET", "/api/cron")).body as Array<Record<string, unknown>>;
+
+  it("is saved with runIfMissed and read back with it, on create and on change, and other jobs read as before", async () => {
+    const created = await call("POST", "/api/cron", { id: "late", name: "Late", schedule: "0 4 * * 1", prompt: "x", runIfMissed: true });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ id: "late", runIfMissed: true });
+    expect((await rows()).find((job) => job.id === "late")).toMatchObject({ runIfMissed: true });
+    expect((await call("PUT", "/api/cron/late", { runIfMissed: false })).body).toMatchObject({ runIfMissed: false });
+    expect((await rows()).find((job) => job.id === "late")).toMatchObject({ runIfMissed: false });
+    expect((await rows()).find((job) => job.id === "nightly")).not.toHaveProperty("runIfMissed");
+  });
+
+  it("refuses a value that is not true or false, on create and on change", async () => {
+    for (const value of ["true", 1, null]) {
+      const created = await call("POST", "/api/cron", { id: "typo", name: "Typo", schedule: "0 4 * * 1", prompt: "x", runIfMissed: value });
+      expect(created.status).toBe(400);
+      expect(created.body).toMatchObject({ error: expect.stringContaining("runIfMissed must be true or false") });
+      expect((await call("PUT", "/api/cron/nightly", { runIfMissed: value })).status).toBe(400);
+    }
+    expect(await rows()).not.toContainEqual(expect.objectContaining({ id: "typo" }));
+  });
+
+  it("names every bad field of a job edited by hand, and shows no runIfMissed for it", async () => {
+    const fs = await import("node:fs");
+    const { home } = await import("./domain-router-home.js");
+    const jobs = JSON.parse(fs.readFileSync(home.cronJobs, "utf8"));
+    fs.writeFileSync(home.cronJobs, JSON.stringify([...jobs, { id: "by-hand", name: "By hand", enabled: true, schedule: "0 4 * * 1", prompt: "x", todo: "no", runIfMissed: "yes" }]));
+    const listed = (await rows()).find((job) => job.id === "by-hand")!;
+    expect(listed.problem).toMatch(/todo must be true or false.*runIfMissed must be true or false/);
+    expect(listed).not.toHaveProperty("runIfMissed");
+  });
+});
+
+describe("how a job makes up missed times", () => {
+  const row = async (id: string) => ((await call("GET", "/api/cron")).body as Array<Record<string, unknown>>).find((job) => job.id === id);
+  const job = { name: "Each", schedule: "0 4 * * 1", prompt: "x", runIfMissed: true };
+
+  it("saves and reads back runEveryMissed and the age limit, and null goes back to the default", async () => {
+    expect((await call("POST", "/api/cron", { ...job, id: "each", runEveryMissed: true, missedMaxAgeDays: 90 })).status).toBe(201);
+    expect(await row("each")).toMatchObject({ runEveryMissed: true, missedMaxAgeDays: 90 });
+    expect((await call("PUT", "/api/cron/each", { runEveryMissed: false, missedMaxAgeDays: null })).status).toBe(200);
+    expect(await row("each")).toMatchObject({ runEveryMissed: false });
+    expect(await row("each")).not.toHaveProperty("missedMaxAgeDays");
+    expect(await row("nightly")).not.toHaveProperty("runEveryMissed");
+  });
+
+  it("refuses an age limit that is not a whole number of days from 1 to 366", async () => {
+    for (const missedMaxAgeDays of [0, 1.5, 367, "7"]) {
+      const created = await call("POST", "/api/cron", { ...job, id: "bad", missedMaxAgeDays });
+      expect(created.status).toBe(400);
+      expect(created.body).toMatchObject({ error: expect.stringContaining("from 1 to 366") });
+    }
+    expect((await call("PUT", "/api/cron/nightly", { runEveryMissed: "yes" })).status).toBe(400);
+  });
+});

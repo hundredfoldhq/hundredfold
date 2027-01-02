@@ -105,7 +105,7 @@ async function loopback(url: string, init: { method: string; headers: Record<str
 }
 
 let fires = 0;
-async function fire(delivery: CronDelivery | null = DELIVERY): Promise<{ session: Session; done: Promise<void> }> {
+async function fire(delivery: CronDelivery | null = DELIVERY): Promise<{ session: Session; done: Promise<boolean> }> {
   const job = { id: "nightly", name: "Nightly", enabled: true, schedule: "0 3 * * *", prompt: "Report.", todo: false, ...(delivery ? { delivery } : {}) } as CronJob;
   const fireIso = new Date(Date.UTC(2030, 0, 1, 3, 0, ++fires)).toISOString();
   const runs = prompts.length;

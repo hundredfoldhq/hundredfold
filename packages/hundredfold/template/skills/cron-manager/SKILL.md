@@ -32,6 +32,9 @@ Use `list_cron_jobs` for current definitions and `get_cron_run_history` for exec
 - `model` is optional and must be supported by the selected engine.
 - `employee` and `delivery` are optional; `prompt` is required, except on an `action` job.
 - `todo` is optional. A job with a prompt makes a Todo for each run; `"todo": false` makes none (the run history and the chat remain), which suits a chore nobody needs a Todo for. Only `true` or `false` are valid. Never name a person's own agent on a job: it is refused (`409 personal_employee`); use a repeating Todo in their personal department.
+- `runIfMissed` is optional and off by default. `true` runs the job late when a scheduled time was missed (gateway stopped or upgrading, host asleep or off). Offer it when the user says a job must not be skipped. It runs once for the newest missed time. A run that started is not repeated, even if it failed. A restart resumes up to 10 of the chats it cut off, cron runs and others together; a run beyond that, or any run with `gateway.resumeInterruptedSessions: false`, is neither resumed nor run again. A new, re-enabled or rescheduled job does not make up earlier times, a disabled job never catches up, and **Run now** does not count as the scheduled run. With a `timezone`, a time skipped by the clocks going forward is not run, and one repeated when they go back runs once.
+- `runEveryMissed: true` (with `runIfMissed`) runs each missed time instead, oldest first, one run at a time, including times that come due while a run is still going. Offer it when every occurrence matters, and say that a long backlog is many runs (up to 1,440 for each day missed, for a job that runs every minute); turning the job off drops what is left.
+- `missedMaxAgeDays` (with `runIfMissed`) is how old a missed time may be and still run: a whole number from 1 to 366, 31 when left out.
 
 ## Built-in action jobs
 

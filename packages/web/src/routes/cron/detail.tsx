@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { useTriggerCronJob } from "@/hooks/use-cron"
 import {
@@ -18,11 +18,13 @@ import {
   actionLabel,
   displayNameOf,
   runTimestamp,
-  ToggleSwitch,
   type CronJobWire,
   type CronRunWire,
 } from "./shared"
 import { RunRow } from "./run-row"
+import { useJobSetting } from "./use-job-setting"
+import { OverviewRow, SwitchRow } from "./overview-row"
+import { MissedRunRows } from "./missed-runs"
 import { Banner } from "@/components/ui/banner"
 import { InlineMessage } from "@/components/ui/inline-message"
 
@@ -51,22 +53,11 @@ function DetailSkeleton() {
   )
 }
 
-function OverviewRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-h-[48px] items-center gap-3 border-t border-[var(--separator)] px-4 py-2 first:border-t-0">
-      <span className="w-24 flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{label}</span>
-      <span className="flex min-w-0 items-center gap-2 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
-        {children}
-      </span>
-    </div>
-  )
-}
-
 type SaveSwitch = (value: boolean, callbacks: { onSuccess?: () => void; onError?: (error: Error) => void }) => void
 
-/** Why the last enable or disable was refused. It stays until the switch is pressed again, or until a save of the Todo
- *  switch that was pressed with it on screen goes through. */
-function useToggleRefusal(saveEnabled: SaveSwitch, saveTodo: SaveSwitch) {
+/** Why the last enable or disable was refused. It stays until the switch is pressed again, or until a save of another of
+ *  the job's settings that was made with it on screen goes through. */
+function useToggleRefusal(saveEnabled: SaveSwitch) {
   // An object per refusal, so that a save takes away the one it was pressed under and no later one with the same words.
   const [refusal, setRefusal] = useState<{ why: string } | null>(null)
   // The switch stays in the title bar however far down the page is, so a refusal is brought into view.
@@ -78,18 +69,18 @@ function useToggleRefusal(saveEnabled: SaveSwitch, saveTodo: SaveSwitch) {
     setRefusal(null)
     saveEnabled(enabled, { onError: (error) => setRefusal({ why: error.message || "Couldn't change it" }) })
   }
-  const onKeepTodo = (keep: boolean) => {
+  // Asked as another setting is saved: what it gives back takes away the refusal that was on screen at the press.
+  const onSaved = () => {
     const shown = refusal
-    saveTodo(keep, { onSuccess: () => setRefusal((latest) => (latest === shown ? null : latest)) })
+    return () => setRefusal((latest) => (latest === shown ? null : latest))
   }
-  return { refusal, refusalRef, onToggle, onKeepTodo }
+  return { refusal, refusalRef, onToggle, onSaved }
 }
 
 export default function CronDetailPage() {
   const params = useParams<{ id: string }>()
   const id = params.id ? decodeURIComponent(params.id) : ""
   const navigate = useNavigate()
-  const qc = useQueryClient()
   const now = useMemo(() => new Date(), [])
 
   // The read tier has no single-job GET; the list query is the source of truth
@@ -114,40 +105,11 @@ export default function CronDetailPage() {
   const org = useQuery({ queryKey: ["org"], queryFn: api.getOrg, staleTime: 60_000 })
   const byName = useMemo(() => new Map((org.data?.employees ?? []).map((e) => [e.name, e])), [org.data])
 
-  const toggle = useMutation({
-    mutationFn: (enabled: boolean) => api.updateCronJob(id, { enabled }),
-    onMutate: async (enabled) => {
-      await qc.cancelQueries({ queryKey: ["cron-jobs"] })
-      const prev = qc.getQueryData(["cron-jobs"])
-      qc.setQueryData(["cron-jobs"], (old: unknown) =>
-        Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === id ? { ...j, enabled } : j)) : old,
-      )
-      return { prev }
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData(["cron-jobs"], ctx.prev)
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
-  })
-
+  const toggle = useJobSetting(id, "enabled")
   // "Keep a Todo for each run": on unless the job says `todo: false`, as every job always has.
-  const keepTodo = useMutation({
-    mutationFn: (keep: boolean) => api.updateCronJob(id, { todo: keep }),
-    onMutate: async (keep) => {
-      await qc.cancelQueries({ queryKey: ["cron-jobs"] })
-      const prev = qc.getQueryData(["cron-jobs"])
-      qc.setQueryData(["cron-jobs"], (old: unknown) =>
-        Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === id ? { ...j, todo: keep, problem: undefined } : j)) : old,
-      )
-      return { prev }
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData(["cron-jobs"], ctx.prev)
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
-  })
+  const keepTodo = useJobSetting(id, "todo")
 
-  const { refusal, refusalRef, onToggle, onKeepTodo } = useToggleRefusal(toggle.mutate, keepTodo.mutate)
+  const { refusal, refusalRef, onToggle, onSaved } = useToggleRefusal(toggle.mutate)
 
   const { trigger, triggered } = useTriggerCronJob(id)
 
@@ -205,6 +167,12 @@ export default function CronDetailPage() {
                 </Banner>
               )}
 
+              {job.problem && (
+                <Banner level="error" className="mt-4">
+                  {job.problem}
+                </Banner>
+              )}
+
               <section className="mt-8">
                 <div className="flex items-baseline gap-2 px-2 pb-2">
                   <h2 className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">
@@ -240,23 +208,16 @@ export default function CronDetailPage() {
                     <OverviewRow label="Next run">{formatRunTime(next.getTime(), now)}</OverviewRow>
                   )}
                   {!job.action && (
-                    <OverviewRow label="Todo">
-                      <ToggleSwitch
-                        checked={job.todo !== false && !job.problem}
-                        onChange={onKeepTodo}
-                        label="Keep a Todo for each run"
-                      />
-                      <span data-testid="cron-keep-todo-text">Keep a Todo for each run</span>
-                      {job.problem && (
-                        <InlineMessage level="error" size="caption" as="span">{job.problem}</InlineMessage>
-                      )}
-                      {keepTodo.isError && (
-                        <InlineMessage level="error" size="caption" as="span">
-                          {keepTodo.error instanceof Error ? keepTodo.error.message : "Couldn't change it"}
-                        </InlineMessage>
-                      )}
-                    </OverviewRow>
+                    <SwitchRow
+                      label="Todo"
+                      text="Keep a Todo for each run"
+                      testId="cron-keep-todo-text"
+                      checked={job.todo !== false && !job.problem?.includes("todo must")}
+                      onChange={(keep) => keepTodo.mutate(keep, { onSuccess: onSaved() })}
+                      error={keepTodo.error}
+                    />
                   )}
+                  <MissedRunRows id={id} job={job} onSaved={onSaved} />
                   <OverviewRow label="Status">
                     <span className={job.enabled ? "text-[var(--success-soft-foreground)]" : "text-[var(--text-tertiary)]"}>
                       {job.enabled ? "Enabled" : "Disabled"}
@@ -299,7 +260,7 @@ export default function CronDetailPage() {
                 ) : (
                   <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary" data-testid="cron-runs">
                     {runs.map((run, i) => (
-                      <RunRow key={`${runTimestamp(run) ?? "run"}-${i}`} run={run} now={now} />
+                      <RunRow key={`${runTimestamp(run) ?? "run"}-${i}`} run={run} now={now} timezone={job.timezone} />
                     ))}
                   </div>
                 )}

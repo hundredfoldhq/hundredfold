@@ -80,6 +80,17 @@ describe("cost + cron tools — schemas and belt registration", () => {
   });
 });
 
+describe("list_cron_jobs — runIfMissed", () => {
+  it("is shown only for a job that sets a boolean", async () => {
+    const job = { name: "Daily", schedule: "0 8 * * *", enabled: true };
+    const body = [{ ...job, id: "on", runIfMissed: true }, { ...job, id: "off", runIfMissed: false }, { ...job, id: "none" }];
+    const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body } : { status: 200, body: { series: [] } }));
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as { cronJobs: Array<Record<string, unknown>> };
+    expect(listed.cronJobs.map((row) => row.runIfMissed)).toEqual([true, false, undefined]);
+    expect(listed.cronJobs[2]).not.toHaveProperty("runIfMissed");
+  });
+});
+
 describe("list_cron_jobs — the repeating Todos that start an agent (T111)", () => {
   const row = { id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: { freq: "daily", interval: 1 }, fixedTime: "09:30", paused: false, nextAt: "2027-01-05T09:30:00.000Z", secret: "left out" };
 

@@ -39,3 +39,26 @@ describe("summarizeCronRun sessionId", () => {
     });
   });
 });
+
+describe("summarizeCronRun catchUp", () => {
+  const catchUp = { scheduledFor: "2027-05-01T09:00:00.000Z", missed: 2 };
+
+  it("passes both halves through, and nothing else that came with them", () => {
+    expect(summarizeCronRun({ catchUp: { ...catchUp, prompt: "private" } })).toEqual({ catchUp });
+  });
+
+  it("drops it unless both halves are what they should be", () => {
+    for (const bad of [
+      "yes",
+      [catchUp],
+      { missed: 2 },
+      { ...catchUp, scheduledFor: "yesterday" },
+      { ...catchUp, scheduledFor: 1_800_000_000_000 },
+      { ...catchUp, missed: 0 },
+      { ...catchUp, missed: 1.5 },
+      { ...catchUp, missed: "2" },
+    ]) {
+      expect(summarizeCronRun({ catchUp: bad }), JSON.stringify(bad)).toEqual({});
+    }
+  });
+});
