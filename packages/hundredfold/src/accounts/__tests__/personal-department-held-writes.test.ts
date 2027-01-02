@@ -502,6 +502,31 @@ describe("whose a held session's retry key is: one chat's, for one kind of reque
     expect(held.status, held.text).toBe(201);
   });
 
+  it("answers a create retried from when keys were the member's, by what its member may read now, and writes nothing", async () => {
+    const chat = heldSession(cleo, PLANNER);
+    const actor = `user:${cleo.userId}`;
+    const { createWorkItemIdempotent } = await import("../../work-items/create-idempotency.js");
+    const { keyDigest, scopedKey } = await import("../member-input.js");
+    const { memberSourceRef } = await import("../../work-items/member-identity.js");
+    // As a held create stored it then.
+    const { item } = createWorkItemIdempotent({
+      title: "Made before", body: null, department: cleoBoard, createdOnBoard: cleoBoard, source: "connector",
+      sourceRef: memberSourceRef(cleo.userId, `held-${chat}-${keyDigest("made-before")}`), parentId: null, createdBy: actor,
+    }, scopedKey(actor, "made-before"), { autoStart: false });
+    h.db.prepare("INSERT INTO work_item_auto_start (work_item_id, auto_start, updated_at) VALUES (?, 1, ?)").run(item.id, item.createdAt);
+    const autoStart = () => h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(item.id);
+
+    const again = await create(chat, "Made before", "made-before");
+    expect([again.status, again.body.replayed, again.body.workItem?.id], again.text).toEqual([200, true, item.id]);
+    const other = await create(chat, "Asked differently", "made-before");
+    expect([other.status, other.body.code], other.text).toEqual([409, "todo_create_idempotency_conflict"]);
+    h.db.prepare("UPDATE work_items SET department = 'elsewhere', status = 'done', body = 'Written since' WHERE id = ?").run(item.id);
+    const gone = await create(chat, "Made before", "made-before");
+    expect(gone.status, gone.text).toBe(404);
+    expect(gone.text).not.toContain("Written since");
+    expect([autoStart(), count("Made before"), count("Asked differently")]).toEqual([1, 1, 0]);
+  });
+
   it("keeps each chat's edit keys apart", async () => {
     const [one, two] = [heldSession(cleo, PLANNER), heldSession(cleo, PLANNER)];
     const rename = async (chat: string, title: string) => {

@@ -24,7 +24,7 @@ import { memberSourceRef } from "../../work-items/member-identity.js";
 import { actorSession } from "../../work-items/origin.js";
 import { writeTodoPerson } from "../../work-items/todo-people.js";
 import {
-  WorkItemIdempotencyConflictError, WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
+  WorkItemIdempotencyConflictError, WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemBySourceRef, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
   type CreateWorkItemInput, type ListWorkItemsFilter, type WorkItem,
 } from "../../work-items/store.js";
 import { BLOCK_KINDS } from "../../work-items/blocks.js";
@@ -251,7 +251,7 @@ function createRequest(held: HeldContext, body: Record<string, unknown>): Create
 
 /** The row a create writes: the session that wrote it is in the reference, which the label of its author is read from (held/annotation.ts). */
 function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWorkItemInput {
-  const unique = input.key ? keyDigest(input.key) : Math.random().toString(36).slice(2, 10);
+  const unique = input.key ? `create-${keyDigest(input.key)}` : Math.random().toString(36).slice(2, 10);
   const filed = writeProjectOf(held.req);
   return {
     ...(filed ? { projectId: filed.projectId } : {}),
@@ -263,13 +263,26 @@ function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWo
   };
 }
 
+/**
+ * A keyed create, at most once. A receipt was once kept under the member's key alone, with the chat named only in the
+ * Todo's reference, so a create retried from then is answered by it. It is asked only where such a Todo stands: the
+ * member's own creates are still kept that way.
+ */
+function createOnce(held: HeldContext, row: CreateWorkItemInput, key: string) {
+  const extras = { autoStart: false };
+  const earlier = memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(key)}`);
+  const made = getWorkItemBySourceRef("connector", earlier)
+    && priorIdempotentCreate({ ...row, sourceRef: earlier }, scopedKey(actorOfHeld(held), key), extras);
+  return made ? { item: made, replayed: true } : createWorkItemIdempotent(row, chatKey(held, "create", key), extras);
+}
+
 /** The write itself: the grant and the tree read again in its own transaction, and an auto-start row so the board walk can never take it up. */
 function storeCreate(held: HeldContext, db: DatabaseType, request: CreateRequest) {
   const { input, parent, board } = request;
   const actor = actorOfHeld(held);
   if (parent) assertWritableTodo(db, held.userId, parent.id); else assertCollaborator(db, held.userId, board);
   const row = createRow(held, request);
-  const result = input.key ? createWorkItemIdempotent(row, chatKey(held, "create", input.key), { autoStart: false }) : { item: createWorkItem(row), replayed: false };
+  const result = input.key ? createOnce(held, row, input.key) : { item: createWorkItem(row), replayed: false };
   if (result.replayed) assertVisibleTodo(db, held.userId, result.item);
   else {
     writeAutoStartRow(db, result.item.id, false, result.item.createdAt);
