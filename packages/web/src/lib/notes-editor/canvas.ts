@@ -204,6 +204,40 @@ function chosenAndWithin(std: BlockStdScope): Set<string> {
 }
 
 /**
+ * The editor gathers a card's arrows to remove with it before it asks for the card. `spare` is told of a card that
+ * stays, and keeps its arrows, save those being removed themselves.
+ */
+function arrowsStayWithTheirCard(std: BlockStdScope) {
+  const surface = std.store.getModelsByFlavour('affine:surface')[0] as SurfaceBlockModel | undefined
+  const deleteElement = surface?.deleteElement
+  const spared = new Set<string>()
+  if (surface) surface.deleteElement = (id) => { if (!spared.has(id)) deleteElement!.call(surface, id) }
+  // What is being removed: the list handed over, as by the eraser, which chooses nothing, or else what is chosen.
+  const crud = std.get(EdgelessCRUDIdentifier)
+  const { deleteElements } = crud
+  let handed: Set<string> | undefined
+  crud.deleteElements = (elements) => {
+    handed = new Set(elements.map((thing) => thing.id))
+    deleteElements.call(crud, elements)
+    handed = undefined
+  }
+  return {
+    spare(card: string) {
+      const going = handed ?? chosenAndWithin(std)
+      for (const arrow of surface?.getConnectors(card) ?? []) {
+        // Not one that is being removed itself, or whose other end is.
+        if (![arrow.id, arrow.source.id, arrow.target.id].some((id) => id && id !== card && going.has(id))) spared.add(arrow.id)
+      }
+      queueMicrotask(() => spared.clear())
+    },
+    stop() {
+      crud.deleteElements = deleteElements
+      if (surface) surface.deleteElement = deleteElement!
+    },
+  }
+}
+
+/**
  * A card the page shows holds what is written in the note, so the canvas cannot remove it: not by a key, the eraser, a
  * menu, a cut or a frame's removal. The arrows on a card that stays, stay too (what a cut copies is in `clip.ts`). A
  * card made here is for the canvas alone, a copy of that one as well, which would otherwise say everything twice on the
@@ -213,26 +247,14 @@ export function theNotesCardStays(std: BlockStdScope): () => void {
   const { store } = std
   const { deleteBlock } = store
   const history = store.history.undoManager
-  const surface = store.getModelsByFlavour('affine:surface')[0] as SurfaceBlockModel | undefined
-  const deleteElement = surface?.deleteElement
-  // The editor gathers a card's arrows to remove with it before it asks for the card. Those of a card that stays are kept.
-  const spared = new Set<string>()
-  if (surface) surface.deleteElement = (id) => { if (!spared.has(id)) deleteElement!.call(surface, id) }
-  const spare = (card: string) => {
-    const going = chosenAndWithin(std)
-    for (const arrow of surface?.getConnectors(card) ?? []) {
-      // Not one that was chosen itself, or whose other end goes.
-      if (![arrow.id, arrow.source.id, arrow.target.id].some((id) => id && id !== card && going.has(id))) spared.add(arrow.id)
-    }
-    queueMicrotask(() => spared.clear())
-  }
+  const arrows = arrowsStayWithTheirCard(std)
   store.deleteBlock = (model, options) => {
     const block = typeof model === 'string' ? store.getModelById(model) : model
     if (block && holdsThePage(block)) {
       // The eraser fades what it is about to take.
       const drawn = std.view.getBlock(block.id)
       if (drawn) drawn.style.opacity = '1'
-      spare(block.id)
+      arrows.spare(block.id)
       return
     }
     deleteBlock.call(store, model, options)
@@ -248,7 +270,7 @@ export function theNotesCardStays(std: BlockStdScope): () => void {
   return () => {
     made.unsubscribe()
     store.deleteBlock = deleteBlock
-    if (surface) surface.deleteElement = deleteElement!
+    arrows.stop()
   }
 }
 
