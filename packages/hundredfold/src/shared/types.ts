@@ -113,6 +113,9 @@ export interface StreamDelta {
   /** The pictures a tool result carried, in memory. The session's stream writer stores them as files and
    *  puts their references on `toolDetail.images`; they never leave the gateway on a stream event. */
   toolImages?: ToolImage[];
+  /** Set on a `text` delta that opens a row of its own, with no tool call between it and the text before: a note
+   *  to the user and the answer that follows it in one message. */
+  startsBlock?: boolean;
   /** Set on a `tool_use` made inside a sub-agent (a sidechain) rather than by
    *  the session's main agent. Persisted on the tool row's meta. */
   sidechain?: boolean;

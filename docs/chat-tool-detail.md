@@ -33,6 +33,9 @@ read it.
 
 This works for Claude on the gateway's own machine and for opencode. Claude on a [remote host](remote-execution.md) doesn't send it.
 
+The short notes Claude writes to you between steps aren't reasoning. They show as ordinary messages, as they do in the CLI view. From
+a remote host each one appears when the tool call it introduces starts.
+
 To stop Claude sending its reasoning, set this in `config.yaml`:
 
 ```yaml

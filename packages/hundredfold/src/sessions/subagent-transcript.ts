@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { SubagentEntry, SubagentTranscriptResponse } from "../shared/subagent-transcript.js";
+import { claudeSaidText } from "../engines/claude-progress-notes.js";
 import { mergeToolDetail, redactedInputStart, redactedStart, toolEndDetail, toolOutputText, toolStartDetail } from "../shared/tool-detail.js";
 
 /** What the gateway reads of a transcript, from its end: a long sub-agent is shown from where this starts. */
@@ -78,7 +79,8 @@ function addToolResult(fold: Fold, block: Raw, id: string): void {
 }
 
 function addBlock(fold: Fold, role: "user" | "assistant", block: Raw, at: string | null): void {
-  if (block.type === "text" && typeof block.text === "string") addText(fold, role, block.text, at);
+  const said = claudeSaidText(block);
+  if (said) addText(fold, role, said, at);
   else if (block.type === "tool_use" && typeof block.id === "string") addToolUse(fold, block, block.id, at);
   else if (block.type === "tool_result" && typeof block.tool_use_id === "string") addToolResult(fold, block, block.tool_use_id);
 }

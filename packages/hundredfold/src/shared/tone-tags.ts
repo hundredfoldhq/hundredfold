@@ -124,7 +124,16 @@ class ToneTagStream {
   }
 
   private text(delta: StreamDelta): void {
-    for (const piece of this.filter.push(delta.content)) this.send(piece.type === "text" ? { ...delta, content: piece.content } : piece);
+    const { startsBlock, ...rest } = delta;
+    if (startsBlock) this.endBlock();
+    let opens = startsBlock;
+    for (const piece of this.filter.push(delta.content)) {
+      if (piece.type !== "text") this.send(piece);
+      else {
+        this.send({ ...rest, content: piece.content, ...(opens ? { startsBlock: true } : {}) });
+        opens = false;
+      }
+    }
   }
 
   /** It replaces the block, whose tones were passed on as they streamed. */

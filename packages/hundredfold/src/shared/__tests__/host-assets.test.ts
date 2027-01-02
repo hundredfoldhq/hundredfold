@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -6,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { namesFor } from "../codename.js";
-import { hostAssetStamp, readHostAsset, relayStampShellCheck, renderHostAsset } from "../host-assets.js";
+import { hostAssetStamp, RELAY_REVISION, readHostAsset, relayStampShellCheck, renderHostAsset } from "../host-assets.js";
 import { OLD } from "../legacy/names.js";
 
 const RELAY = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "assets", "hook-relay.mjs");
@@ -19,7 +20,12 @@ describe("rendering the hook relay", () => {
     const lines = readHostAsset(RELAY, acme).split("\n");
     expect(lines[0]).toBe("#!/usr/bin/env node");
     expect(lines[1]).toBe(hostAssetStamp(acme));
-    expect(lines[1]).toBe("// codename: acme");
+    expect(lines[1]).toBe(`// codename: acme relay: ${RELAY_REVISION}`);
+  });
+
+  it("carries a revision that moves with the asset, so a changed relay reaches a host that has an older one", () => {
+    // Failing here means the asset changed: set RELAY_REVISION to the value expected below.
+    expect(RELAY_REVISION).toBe(createHash("sha256").update(fs.readFileSync(RELAY)).digest("hex").slice(0, 12));
   });
 
   it("leaves no placeholder behind", () => {
@@ -94,9 +100,10 @@ describe("telling a stale relay from a current one on a remote host", () => {
     expect(present(relayStampShellCheck(quote, acme))).toEqual(["asset=hook-relay.mjs", "asset=remote-trust-seed.mjs"]);
   });
 
-  it("asks for nothing while the codename is unchanged, so every copy that exists is current", () => {
-    expect(relayStampShellCheck(quote, same)).toBe("");
-    fs.writeFileSync(path.join(root, "hook-relay.mjs"), "// relay\n");
+  it("counts an older relay of the same codename as missing too", () => {
+    fs.writeFileSync(path.join(root, "hook-relay.mjs"), `#!/usr/bin/env node\n// codename: ${same.codename}\n`);
+    expect(present(relayStampShellCheck(quote, same))).toEqual([]);
+    fs.writeFileSync(path.join(root, "hook-relay.mjs"), readHostAsset(RELAY, same));
     expect(present(relayStampShellCheck(quote, same))).toEqual(["asset=hook-relay.mjs"]);
   });
 });

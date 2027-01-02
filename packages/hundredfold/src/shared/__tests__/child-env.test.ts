@@ -25,7 +25,7 @@ describe("buildEngineChildEnv", () => {
 
   it("still scrubs the engine-private keys", () => {
     const env = buildEngineChildEnv(
-      { HUNDREDFOLD_HOME_IDENTITY: "x", HUNDREDFOLD_TAKE_PORT: "1", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", KEEP: "yes" },
+      { HUNDREDFOLD_HOME_IDENTITY: "x", HUNDREDFOLD_TAKE_PORT: "1", HUNDREDFOLD_RELAY_SAID: "1", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", KEEP: "yes" },
       { scrubClaudeCode: true },
     );
     expect(env).toEqual({ KEEP: "yes" });

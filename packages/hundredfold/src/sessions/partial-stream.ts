@@ -211,7 +211,7 @@ export function createPartialStreamWriter(sessionId: string, attemptToken = ""):
         }
         return foldThinking(delta);
       }
-      if ((delta.type === "text" || delta.type === "text_snapshot") && curRole === "thinking") endRun();
+      if ((delta.type === "text" || delta.type === "text_snapshot") && (curRole === "thinking" || (delta.startsBlock && curText))) endRun();
       // A result's pictures become files, and the call's card links to them. A result no open call answers has no card to carry them.
       if (delta.type === "tool_result" && toolImages?.length && openToolIndex(delta) >= 0) {
         const images = storeToolImages(sessionId, toolImages);
