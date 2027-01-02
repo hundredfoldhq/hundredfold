@@ -11,6 +11,11 @@ export class IdRanges {
   private readonly clients = new Map<number, Range[]>()
   private readonly unsorted = new Set<number>()
 
+  /** Whether it holds nothing. */
+  get none(): boolean {
+    return !this.clients.size
+  }
+
   add([client, clock]: UnitId, length = 1): void {
     const list = this.clients.get(client)
     if (!list) return void this.clients.set(client, [[clock, clock + length]])
@@ -83,6 +88,14 @@ export class IdRanges {
     }
     if (at < id[1] + length) found.push([at, id[1] + length])
     return found
+  }
+
+  /** How many of the `length` ids from `id` on are held, or not, as `id` is. */
+  alike([client, clock]: UnitId, length: number): number {
+    const list = this.of(client)
+    const next = list[this.from(list, clock)]
+    if (!next) return length
+    return Math.min(length, next[0] > clock ? next[0] - clock : next[1] - clock)
   }
 
   has(id: UnitId): boolean {

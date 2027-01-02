@@ -125,7 +125,7 @@ describe("stopping", () => {
     expect(stopKey("release-agent")).toBe("release-agent")
     expect(stopWords("release-agent", named)).toMatchObject({ stop: "Stop Release agent", letBack: "Let Release agent back" })
     expect(stopKey("An agent")).toBe("@unnamed")
-    expect(stopWords("@unnamed", named)).toMatchObject({ stop: "Stop agents without a name in this note", letBack: "Let agents without a name in this note back" })
+    expect(stopWords("@unnamed", named)).toMatchObject({ stop: "Stop unnamed agents", letBack: "Let unnamed agents back" })
   })
 })
 

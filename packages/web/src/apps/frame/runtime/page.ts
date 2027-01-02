@@ -71,8 +71,10 @@ function forwardKey(link: FrameLink, event: KeyboardEvent, { strokes, platform }
 }
 
 /** Follows what has the focus in here, which the frame loses when the dashboard takes the focus back; returns what puts it back. */
-export function followFocus(): () => void {
+export function followFocus(): (since?: number) => void {
   let last: HTMLElement | null = null
+  /** What last lost it in here, for whatever reason, and when. */
+  let lost: { element: HTMLElement | null; at: number } = { element: null, at: -Infinity }
   document.addEventListener('focusin', (event) => {
     last = event.target instanceof HTMLElement ? event.target : null
   }, true)
@@ -80,6 +82,7 @@ export function followFocus(): () => void {
   // says at once after the field does.
   let forget: ReturnType<typeof setTimeout> | undefined
   document.addEventListener('focusout', () => {
+    lost = { element: last, at: Date.now() }
     forget = setTimeout(() => {
       if (document.activeElement !== last) last = null
     })
@@ -91,7 +94,9 @@ export function followFocus(): () => void {
       if (document.activeElement instanceof HTMLIFrameElement) last = document.activeElement
     })
   })
-  return () => {
+  return (since) => {
+    // The dashboard took it, and nobody left it: this may be heard after the frame has the keyboard again, and has forgotten.
+    if (lost.at >= (since ?? Infinity)) last ??= lost.element
     // A frame is still the active element when the keyboard comes back to this page, and is not given it again as it is.
     if (last instanceof HTMLIFrameElement && document.activeElement === last) last.blur()
     // Not if the app has moved it since.

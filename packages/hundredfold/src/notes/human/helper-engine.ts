@@ -7,7 +7,7 @@ import { compress, NoteHistory, uncompress, Watched } from "./helper-history.js"
 import { NoteDoc, type Log } from "./helper-note.js"
 import type { Answer, Kind, Results, ToHelper } from "./helper-protocol.js"
 import { undoRecords } from "./helper-undo.js"
-import { WORKS, type Works } from "./helper-works.js"
+import { drawnVersion, WORKS, type Works } from "./helper-works.js"
 import { searchText, type SearchText } from "./live-words.js"
 import type { AfterUpdate } from "./live-types.js"
 import { restoreState } from "./restore.js"
@@ -17,10 +17,12 @@ export interface EngineOptions {
   /** The step for words that arrive late: `forwardLate` unless another is given. */
   afterUpdate?: AfterUpdate
   works?: Works
+  /** A client id for what code writes, asked for at each load: a random one unless it is given. */
+  writer?: () => number
 }
 
 type Of<K extends Kind> = ToHelper & { kind: K }
-type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean">]: (held: Held, message: Of<K>) => Results[K] }
+type Handlers = { [K in Exclude<Kind, "load" | "drop" | "clean" | "draw">]: (held: Held, message: Of<K>) => Results[K] }
 
 interface Held {
   doc: NoteDoc
@@ -59,6 +61,7 @@ export class Engine {
       return {}
     }
     if (message.kind === "clean") return clean(message)
+    if (message.kind === "draw") return draw(message)
     const held = this.notes.get(message.note)
     if (!held) throw new Error(`Note ${message.note} has not been loaded`)
     const handle = this.handlers[message.kind] as (held: Held, message: ToHelper) => Results[Kind]
@@ -69,7 +72,7 @@ export class Engine {
     this.notes.delete(note)
     let doc: NoteDoc
     try {
-      doc = new NoteDoc(note, parts, this.log)
+      doc = new NoteDoc(note, parts, this.log, this.options.writer)
     } catch (error) {
       return { unsound: String(error) }
     }
@@ -151,22 +154,23 @@ export class Engine {
     return { made, history: made.length ? history.written(recorder, undefined) : undefined, ...doc.seen(words) }
   }
 
-  private undo({ doc, history }: Held, { by, target, later, earlier, words }: Of<"undo">): Results["undo"] {
+  private undo({ doc, history }: Held, { by, target, later, earlier, watch, words }: Of<"undo">): Results["undo"] {
     const undone = undoRecords(doc, { target, later, earlier }, this.log)
     if (!("made" in undone)) return undone
     const { made, records, left, exact } = undone
     const kept = records.flatMap((record) => history.made(record, by, true) ?? [])
-    return { made, history: kept, left, exact, ...doc.seen(words) }
+    return { made, history: kept, left, exact, ...doc.found(() => history.all(), watch), ...doc.seen(words) }
   }
 
-  private restore({ doc, history }: Held, { by, state, parts, words }: Of<"restore">): Results["restore"] {
+  private restore({ doc, history }: Held, { by, state, parts, watch, words }: Of<"restore">): Results["restore"] {
     const { recorder, stated } = recorded()
     // Never refused for size: it puts back what the note held.
     const { admitted } = doc.commit({ unbounded: true, partOf: { late: { recorder }, copied: [] } }, (copy) => {
       stated.copies.push(...restoreState(copy, uncompress(state, parts)).copies)
     })
     if (!("made" in admitted)) return { refused: "refused" in admitted ? admitted.refused : "unreadable" }
-    return { made: admitted.made, history: history.written(recorder, by, true), ...doc.seen(words) }
+    const kept = history.written(recorder, by, true)
+    return { made: admitted.made, history: kept, ...doc.found(() => history.all(), watch), ...doc.seen(words) }
   }
 
   private tidy(doc: NoteDoc): Results["tidy"] {
@@ -198,6 +202,17 @@ function clean({ state, parts }: Of<"clean">): Results["clean"] {
   for (const part of partsOf(state, parts)) Y.applyUpdate(doc, part)
   dropEmptyMarks(doc)
   return { state: compress(Y.encodeStateAsUpdate(doc)), words: wordsOf(doc) }
+}
+
+/** Caught here: a version that cannot be drawn says nothing against the note, which may be loaded. */
+function draw({ note, state, parts }: Of<"draw">): Results["draw"] {
+  try {
+    const doc = new Y.Doc()
+    for (const part of partsOf(state, parts)) Y.applyUpdate(doc, part)
+    return drawnVersion(doc, note)
+  } catch {
+    return { unreadable: true }
+  }
 }
 
 /** A recorder of one write by code, told of the copies it says it made. */

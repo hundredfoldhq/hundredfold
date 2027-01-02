@@ -43,6 +43,8 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold:notes:last-location:v1",
   // Which of the gateway's note shelves and folders were left open.
   "hundredfold:notes-folds:v1",
+  // The last change of an agent's seen in each note, by account.
+  "hundredfold:notes-seen",
   "hundredfold-todos-tab-location",
   "hundredfold-board-filters",
   "hundredfold-command-recent",
@@ -52,6 +54,8 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-workspace-empty",
   // The apps, icons and order the navigation was last drawn from (nav-cache.ts).
   "hundredfold-nav-cache",
+  // The jobs and hooks the row about notes was dismissed over, by id or name.
+  "hundredfold:notes-kept-out-dismissed:v1",
 ] as const
 
 export const PROFILE_BOUND_PREFIXES = [

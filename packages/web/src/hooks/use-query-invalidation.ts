@@ -6,6 +6,7 @@ import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
 import { HUMAN_NOTES_KEY, HUMAN_SEARCH_KEY } from '@/routes/notes/people'
+import { KEPT_OUT_KEY } from '@/routes/notes/take-on/api'
 import { GLOBAL_SEARCH_KEY } from '@/components/global-search/use-global-search'
 import type { GlobalSearchWire } from '@/lib/search-api'
 import type { HumanNote } from '@/routes/notes/types'
@@ -54,6 +55,8 @@ function handleCompanyChanged(
   // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
   if (entity === 'calendar' && p.kind === 'notice') presentNotice(p.notice)
   else if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
+  // Which account is the operator's decides which jobs and hooks are kept from the operator's notes.
+  if (entity === 'calendar' && p.kind === 'account') pending.add('kept-out')
   // An entry written, changed or gone, by an agent or by anyone: the page reads what it shows again. A frame names no
   // text, and one with no id stands for many entries, so nothing is patched from it.
   if (entity === 'memory') pending.add('memory')
@@ -199,6 +202,9 @@ export function useQueryInvalidation() {
             break
           case 'departments':
             qc.invalidateQueries({ queryKey: ['departments'] })
+            break
+          case 'kept-out':
+            qc.invalidateQueries({ queryKey: KEPT_OUT_KEY })
             break
           case 'memory':
             // 'memory-access' in the same flush reads everything this would.
@@ -360,6 +366,7 @@ export function useQueryInvalidation() {
           break
         case 'cron:reloaded':
           pendingRef.current.add('cron')
+          pendingRef.current.add('kept-out')
           break
         case GATEWAY_EVENTS.cronRunFinished:
           pendingRef.current.add(`cron-run:${payload.jobId}`)
@@ -380,6 +387,7 @@ export function useQueryInvalidation() {
           pendingRef.current.add('status')
           // Hooks live in config.yaml: an edit or an enabled toggle changes the list.
           pendingRef.current.add('hooks')
+          pendingRef.current.add('kept-out')
           break
         case GATEWAY_EVENTS.hooksRun:
           pendingRef.current.add('hooks')
@@ -415,6 +423,7 @@ export function useQueryInvalidation() {
     // Who can read a note, and which notes there are.
     qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
     qc.invalidateQueries({ queryKey: GLOBAL_SEARCH_KEY })
+    qc.invalidateQueries({ queryKey: KEPT_OUT_KEY })
     scheduleFlushRef.current()
   }, [connectionSeq, qc])
 }

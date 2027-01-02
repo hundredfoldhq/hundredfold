@@ -22,7 +22,7 @@ import { joinNoteBehind, NOTE_UNRECORDED, type BehindBoth } from "../calendar/pr
 import { noteBehindTodos } from "../notes/human/chat-people.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
-import { handOver } from "./hand-over.js";
+import { storeMarked } from "./hand-over.js";
 import type { ApiContext } from "./api.js";
 
 /**
@@ -60,14 +60,11 @@ export type TodoSessionDelivery = {
   marksFrom?: string;
   /** The session whose words the message carries: its private marks go with them, in the write that stores them (FR-078). */
   wordsOf?: string;
+  /** The private boards the message says something of, marked on the chat in the same write (FR-078). */
+  boards?: readonly string[];
 } &
   /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
   BehindBoth;
-
-/** `write`, with the marks of the session whose words it stores passed on to the session `to` names (`hand-over.ts`). */
-function withMarksOf<T>(wordsOf: string | undefined, write: () => T, to: (written: T) => string | undefined): T {
-  return wordsOf ? handOver({ kind: "session", callerId: wordsOf }, write, (written) => [to(written)]) : write();
-}
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
  *  session is detached from the Todo or the Todo's private board is closed to it. Only the first reached the session. */
@@ -114,7 +111,7 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
       ...(delivery.reachRunningTurn ? { reachRunningTurn: true as const } : {}),
     },
   };
-  const claim = withMarksOf(delivery.wordsOf,
+  const claim = storeMarked(delivery,
     () => claimMarked(identity, cap, delivery.marksFrom ?? delivery.from),
     (made) => (made.claimed ? session.id : undefined));
   const claimed = claim.delivery;
@@ -199,7 +196,7 @@ function planSpawn(context: ApiContext, input: WakeOnTodoInput, employee: Employ
 function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null, spawn: Spawn): Session {
   const sessionKey = employee ? `todo:${input.workItemId}:${employee.name}:${crypto.randomUUID()}` : rootTodoSessionKey(input.workItemId);
   // The brief may be another chat's words (a comment's, a task's): the row is written with its note marks or not at all.
-  const session = withMarksOf(input.wordsOf, () => initDb().transaction(() => {
+  const session = storeMarked(input, () => initDb().transaction(() => {
     const created = createSession({
       engine: spawn.engineName,
       source: "web",

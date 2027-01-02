@@ -42,6 +42,7 @@ import { memberStartRefusal, ownEmployeeRefusal, startPuttingInProgress } from "
 import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { listSessionsByWorkItem } from "../../sessions/registry.js";
+import { isExecutionAttempt } from "../../work-items/link-role.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { actorOfHeld, behindOf, noteBehindOf, starterOf, type HeldContext } from "./context.js";
 
@@ -548,7 +549,11 @@ export { NOT_ON_THE_LIST };
 
 // ---- delegating ----------------------------------------------------------------------------------------
 
-interface DelegateRequest { task: string; employee: string; title: unknown; workItemId: unknown; key: unknown }
+interface DelegateRequest {
+  task: string; employee: string; title: unknown; workItemId: unknown; key: unknown;
+  /** A delegation sent again after its start failed, which goes on with the Todo it made: that Todo's body is the task. */
+  resumed?: true;
+}
 
 /** What a delegation asks for, judged; undefined (answered) for any other. */
 function delegateRequest(held: HeldContext, body: Record<string, unknown>): DelegateRequest | undefined {
@@ -608,15 +613,38 @@ function delegatedAt(held: HeldContext, request: DelegateRequest, personal: stri
   return unrunnable ? void json(held.res, unrunnable.body, unrunnable.status) : { item };
 }
 
-/** A delegation sent again with the key of one that was made is answered as the first was: the Todo it made and the session it started, and nothing more. */
-function replayedDelegation(held: HeldContext, request: DelegateRequest): boolean {
-  if (request.workItemId !== undefined || typeof request.key !== "string" || !request.key.trim()) return false;
-  const prior = getWorkItemBySourceRef("connector", memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(request.key)}`));
-  if (!prior) return false;
-  // The Todo was made by this delegation and started at once: the session it started is the oldest one on it.
-  const session = [...listSessionsByWorkItem(prior.id)].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+/** The Todo an earlier delegation with this key made, if one did. */
+function delegatedBefore(held: HeldContext, { workItemId, key }: DelegateRequest): WorkItem | undefined {
+  if (workItemId !== undefined || typeof key !== "string" || !key.trim()) return undefined;
+  return getWorkItemBySourceRef("connector", memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(key)}`)) ?? undefined;
+}
+
+/**
+ * Whether the start of an earlier delegation is still owed: its Todo waits where it was made, given to the same agent, and no
+ * session was ever started to work it. A Todo somebody has since closed, moved on or given away is not started again.
+ */
+function startOwed(prior: WorkItem, { employee }: DelegateRequest): boolean {
+  return prior.status === "backlog" && prior.assignee === employee && !listSessionsByWorkItem(prior.id).some(isExecutionAttempt);
+}
+
+/** A delegation sent again with the key of one that was started is answered as the first was: the Todo it made and the session it started, and nothing more. */
+function answerReplay(held: HeldContext, prior: WorkItem): void {
+  // The Todo was made by this delegation and started at once: the session it started is the oldest that worked it.
+  const session = listSessionsByWorkItem(prior.id).filter(isExecutionAttempt).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   json(held.res, { workItemId: prior.id, sessionId: session?.id ?? null, employee: prior.assignee, status: session?.status ?? null, title: prior.title, replayed: true }, 200);
-  return true;
+}
+
+/** The delegation to carry out, which for one whose start failed is a delegation of the Todo it already made; undefined (answered) for a replay. */
+function stillToMake(held: HeldContext, request: DelegateRequest): DelegateRequest | undefined {
+  const prior = delegatedBefore(held, request);
+  if (!prior) return request;
+  if (!startOwed(prior, request)) return void answerReplay(held, prior);
+  return { ...request, workItemId: prior.id, resumed: true };
+}
+
+/** The task, for the brief of a Todo that was there before the delegation and is about something else. */
+function taskOnTodo({ task, resumed }: DelegateRequest, named: WorkItem | undefined): { promptSuffix?: string } {
+  return named && !resumed ? { promptSuffix: `The task you are delegated:\n${task}` } : {};
 }
 
 /**
@@ -626,11 +654,12 @@ function replayedDelegation(held: HeldContext, request: DelegateRequest): boolea
 export async function delegateTodo(held: HeldContext): Promise<void> {
   const body = await readBody(held);
   if (!body || refuseFields(held, body, new Set(["task", "employee", "title", "workItemId", "idempotencyKey"]))) return;
-  const request = delegateRequest(held, body);
-  if (!request) return;
+  const asked = delegateRequest(held, body);
+  if (!asked) return;
   const personal = personalBoardFor(held.db, held.person);
   if (personal === undefined) return json(held.res, { error: "its person has no personal board" }, 403);
-  if (replayedDelegation(held, request)) return;
+  const request = stillToMake(held, asked);
+  if (!request) return;
   const judged = delegatedAt(held, request, personal);
   if (!judged) return;
   const { item } = judged;
@@ -644,7 +673,7 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
       return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false }) ?? base;
     }).immediate());
     const started = startPuttingInProgress(target, held.context, {
-      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held), wordsOf: held.session.id, ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held), wordsOf: held.session.id, ...taskOnTodo(request, item), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);

@@ -9,7 +9,7 @@
  */
 import type * as Y from "yjs"
 import type { Span, ChangeRecord, Left } from "./change-types.js"
-import type { NamedRead, NamedWrite } from "./helper-works.js"
+import type { DrawnVersion, NamedRead, NamedWrite } from "./helper-works.js"
 import type { Completion, Stated } from "./change-record.js"
 import type { Taken } from "./taken-out.js"
 
@@ -108,6 +108,8 @@ export interface Written<T> {
 export interface Arrival {
   /** The page's mark: the update holds what one thing a person did made, and nothing else (P5). */
   oneAction?: boolean
+  /** It is what a page had on connecting: what it kept while away, and its answer to the gateway's sync. */
+  returning?: boolean
   /**
    * The listener of the connection it came on. Handed back with the change, so that a connection is not sent its own,
    * and what waits from a connection is dropped when its listener goes.
@@ -159,6 +161,11 @@ export type Applied =
  */
 export type Refusal = "id" | "large" | "worn" | "unreadable" | "gone" | "busy" | "denied" | "spent" | "closed"
 
+export interface Placed {
+  id: string
+  text: string
+}
+
 export interface Listener {
   /**
    * A change to the document, at once: a page's update, code's, a repair's, an undo's, forwarded words. It is what the
@@ -176,6 +183,13 @@ export interface Listener {
    * connections is listening, nobody is told.
    */
   unplaced?(items: readonly Unplaced[]): void
+  /**
+   * Words told in `unplaced` that are now in the note, wholly or in part: what is still not, by the id they were told
+   * under, and "" where that is nothing. To their typist, and to nobody else.
+   */
+  placed?(items: readonly Placed[]): void
+  /** Every name their words may be stored under, where `placed` is to go by more than the one they listen as. */
+  names?(): readonly string[]
   /** The note has been discarded. Nothing more will be heard. */
   gone?(): void
   /** An agent's save has changed the note and is committed, for a page to show that it was here and in which blocks. */
@@ -202,12 +216,21 @@ export interface Aftermath {
   /**
    * In order. Each is its writer's: not always whoever sent the update, as the late one can be the replacement. One that
    * throws or is refused is left out and logged, the rest are made, and what it says `otherwise` is reported with
-   * `unplaced`.
+   * `unplaced`. What it says `then` is reported only if the write is in the note.
    */
-  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[]; own?: true }[]
+  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[]; then?: Unplaced[]; own?: true }[]
   unplaced: Unplaced[]
   /** What to add to the record of the update, asked once the writes are in, of the note as it is then. */
   complete?: (note: Y.Doc) => Completion
+  /** Which of these characters, reported earlier as put nowhere, can be seen in it by then. */
+  found?: (watch: readonly Watched[]) => Span[]
+}
+
+/** Characters reported as put nowhere. */
+export interface Watched {
+  units: Span[]
+  /** What they are, in that order: said only to whoever sends the update at hand, of what was reported to them. */
+  text?: string
 }
 
 export interface Unplaced {
@@ -232,13 +255,19 @@ export interface Arrived {
    * has dropped it. Its deletions may name what was long gone.
    */
   update: Uint8Array
+  /** The update as the page sent it, with what the note had of it already. */
+  sent: Uint8Array
   /** The units it added. Only these are words that may be moved. */
   added: Span[]
   /** What it took out that its sender had not seen, asked while the words were still there. */
   taken: Taken
   by: Author
+  /** What has been reported so far. */
+  watch?: readonly Watched[]
   /** The update holds what one thing a person did made, and nothing else. */
   oneAction?: boolean
+  /** It is what a page had on connecting (`Arrival`). */
+  returning?: boolean
   /**
    * What has been done to the note and is still kept, oldest first, the changes still being made included, each with who
    * made it. The last is the change the arrived update is part of, with what that has put in the note and taken out so
@@ -277,6 +306,11 @@ export interface LiveHistory {
   undo(changeId: string, by: Author, may: () => boolean, since: string):
     Promise<Undid | { refused: Refusal } | NotUndone | undefined>
   versions(may: () => boolean, since: string): VersionEntry[] | undefined
+  /**
+   * One version drawn as text, with nothing of the note changed. Undefined for one that is not there for this reader,
+   * asked again with `may` once it is drawn.
+   */
+  look(versionId: string, by: Author, may: () => boolean, since: string): Promise<SeenVersion | undefined>
   /**
    * Makes the note hold what the version held, as one change. Keeps a version first. Never refused for size. A note that
    * cannot be opened has the version put in place of what is stored: there is then nothing to undo, and `document` goes up.
@@ -319,6 +353,8 @@ export interface ChangeEntry {
   undoable: boolean
   /** Where no record of it could be made: the version that holds the note as it was before what is missing. */
   version: string | null
+  /** An edit that put nothing in and set nothing: all it did was take out. */
+  removedOnly?: true
 }
 
 /**
@@ -335,6 +371,11 @@ export interface VersionEntry {
   id: string
   at: string
 }
+
+/**
+ * A version as it is looked at. With no `markdown`, `problem` says why: restoring it may work all the same.
+ */
+export type SeenVersion = VersionEntry & (DrawnVersion | { markdown: null; problem: "unreadable" | "busy" | "spent" })
 
 export interface Returned {
   id: string

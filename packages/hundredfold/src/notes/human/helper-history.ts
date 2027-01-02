@@ -9,7 +9,7 @@ import type { ChangeRecord } from "./change-types.js"
 import type { Kept, Traced } from "./helper-protocol.js"
 import type { Log, Recorder, Recording } from "./helper-note.js"
 import type { Author, Recorded } from "./live-types.js"
-import { blocksIn, hasSteps, pack, partsOf, traceOf, unpack, UNRECORDED } from "./record-codec.js"
+import { blocksIn, effectOf, hasSteps, pack, partsOf, traceOf, unpack, UNRECORDED } from "./record-codec.js"
 
 /** A version as it is kept, and as it comes back. */
 export const compress = (state: Uint8Array): Uint8Array => deflateRawSync(state, { level: 1 })
@@ -21,13 +21,13 @@ export function uncompress(kept: Uint8Array, lengths?: readonly number[]): Uint8
 export function keptOf(record: ChangeRecord): Kept {
   const { data, size } = pack(record)
   return {
-    record: data, trace: pack(traceOf(record)).data, size, blocks: blocksIn(record), shown: hasSteps(record),
+    record: data, trace: pack(traceOf(record)).data, size, blocks: blocksIn(record), shown: hasSteps(record), effect: effectOf(record),
   }
 }
 
 /** Whether there is anything in the record worth keeping. */
-const says = ({ steps, copies, gone, carried }: ChangeRecord): boolean =>
-  steps.length > 0 || copies.length > 0 || !!gone?.length || !!carried?.length
+const says = ({ steps, copies, gone, carried, moved, same }: ChangeRecord): boolean =>
+  steps.length > 0 || copies.length > 0 || !!gone?.length || !!carried?.length || !!moved?.length || !!same?.length
 
 /**
  * The record of one update, without what it altered as it was, which only the record of the whole change holds. Its blocks
@@ -175,6 +175,11 @@ export class NoteHistory {
   private remember({ trace }: Kept, by: Author | undefined, restores?: true): void {
     if (this.past) this.past.push({ by, restores, record: unpack(trace)! })
     else this.traces.push({ trace, by, restores })
+  }
+
+  /** Everything done to the note that is known, what is still being done too. */
+  all(): Recorded[] {
+    return [...this.over(), ...[...this.open.values()].map(({ by, recorder }) => ({ by, record: recorder.record() }))]
   }
 
   /** What an update of this author's, part of the change `id`, is recorded by. */

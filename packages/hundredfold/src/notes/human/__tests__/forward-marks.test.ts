@@ -5,6 +5,7 @@
 import * as Y from "yjs"
 import { beforeAll, describe, expect, it } from "vitest"
 import { forwardLate } from "../forward.js"
+import { giveMarks } from "../forward-marks.js"
 import { takenOut, type Taken } from "../taken-out.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
 import { arrive, change, openGateway } from "./forward-world.js"
@@ -226,7 +227,7 @@ describe("records that cannot be read", () => {
     })
     Y.applyUpdate(server, update)
     const done = forwardLate({
-      noteId: "note", doc: server, update, added, taken, by: { person: "cam" },
+      noteId: "note", doc: server, update, sent: update, added, taken, by: { person: "cam" },
       records: () => {
         throw new Error("unreadable")
       },
@@ -265,5 +266,23 @@ describe.each(["constructor", "toString", "__proto__"])("late words with a mark 
     expect(read(s.world.server, "two")).toEqual(seen)
     expect(s.gateway.unplaced).toEqual([])
     closeWorld(s.world)
+  })
+})
+
+describe("marks put on words just written", () => {
+  it("go to each of them where it stands, past what has been erased", () => {
+    const doc = new Y.Doc()
+    const text = doc.getText("words")
+    text.insert(0, "aaaaaaa")
+    text.delete(0, 1)
+    /** One letter written at `at`, which is to be bold. */
+    const bold = (at: number) => {
+      const clock = Y.getState(doc.store, doc.clientID)
+      text.insert(at, "x")
+      return { clock, length: 1, marks: { bold: true } }
+    }
+    giveMarks(text, doc.clientID, [bold(2), bold(5)])
+    const marked = { insert: "x", attributes: { bold: true } }
+    expect(text.toDelta()).toEqual([{ insert: "aa" }, marked, { insert: "aa" }, marked, { insert: "aa" }])
   })
 })

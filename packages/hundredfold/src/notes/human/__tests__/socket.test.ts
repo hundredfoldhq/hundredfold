@@ -13,6 +13,7 @@ import type { Faults } from "./in-process.js"
 import type { NoteSockets } from "../socket.js"
 import { MAX_UNSENT_BYTES } from "../socket-load.js"
 import { stepOne, updateOf, type Page } from "./socket-client.js"
+import { answerFrame } from "../socket-frames.js"
 import type { SocketWorld } from "./socket-world.js"
 
 /**
@@ -554,6 +555,89 @@ describe("words that arrive for a place somebody removed", () => {
     const id = page.notices("unplaced")[0]!.items[0]!.id
     expect(page.notices("unplaced")[0]!.items).toEqual([{ id, block: expect.any(String), text: "nowhere-to-go" }])
     expect(kept).toEqual([id])
+  })
+
+  it("are taken back from their typist's open page once they are in the note after all, and from no other", async () => {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "edit")
+    const mine = await w.open(w.op, note)
+    const theirs = await w.open(w.mo, note)
+    await Promise.all([mine.load(), theirs.load()])
+    // As it was before they typed, which is what the removal is made on.
+    const before = new Y.Doc()
+    Y.applyUpdate(before, Y.encodeStateAsUpdate(theirs.doc))
+    type(mine, "back-again")
+    await mine.saved(1)
+    const made: Uint8Array[] = []
+    before.on("update", (update: Uint8Array) => made.push(update))
+    const [block] = [...blocks.blocks(before)].find(([, one]) => one.get("sys:flavour") === "affine:paragraph")!
+    before.transact(() => {
+      for (const one of blocks.blocks(before).values()) {
+        const list = one.get("sys:children") as Y.Array<string>
+        const at = list.toArray().indexOf(block)
+        if (at >= 0) list.delete(at, 1)
+      }
+      blocks.blocks(before).delete(block)
+    })
+    theirs.send(noteFrame(NOTE_FRAME.update, made[0]!))
+    await mine.until(() => mine.notices("unplaced").length > 0)
+    const id = mine.notices("unplaced")[0]!.items[0]!.id
+    const { changes } = (await w.request(w.op, "GET", `/api/human-notes/${note}/changes`)).body as { changes: { id: string; by: string }[] }
+    const removal = changes.find((one) => one.by === "mo")!
+    await w.request(w.op, "POST", `/api/human-notes/${note}/changes/${removal.id}/undo`)
+    await mine.until(() => mine.notices("placed").length > 0)
+    expect(mine.notices("placed")).toEqual([{ type: "placed", items: [{ id, text: "" }] }])
+    expect(theirs.notices("placed")).toEqual([])
+  })
+
+  it("are not said to be in the note to a typist who may no longer have it", async () => {
+    const note = await w.make(w.op)
+    w.share(note, w.mo, "edit")
+    const typist = await w.open(w.mo, note)
+    const remover = await w.open(w.op, note)
+    await Promise.all([typist.load(), remover.load()])
+    const before = new Y.Doc()
+    Y.applyUpdate(before, Y.encodeStateAsUpdate(remover.doc))
+    type(typist, "back-again")
+    await typist.saved(1)
+    const made: Uint8Array[] = []
+    before.on("update", (update: Uint8Array) => made.push(update))
+    const [block] = [...blocks.blocks(before)].find(([, one]) => one.get("sys:flavour") === "affine:paragraph")!
+    before.transact(() => {
+      for (const one of blocks.blocks(before).values()) {
+        const list = one.get("sys:children") as Y.Array<string>
+        const at = list.toArray().indexOf(block)
+        if (at >= 0) list.delete(at, 1)
+      }
+      blocks.blocks(before).delete(block)
+    })
+    remover.send(noteFrame(NOTE_FRAME.update, made[0]!))
+    await typist.until(() => typist.notices("unplaced").length > 0)
+    const { changes } = (await w.request(w.op, "GET", `/api/human-notes/${note}/changes`)).body as { changes: { id: string; by: string }[] }
+    // The last of them: the note's making is its owner's too.
+    const removal = changes.at(-1)!
+    // The row just goes, and the page has not been found out yet when the words are back.
+    w.db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(note)
+    await w.request(w.op, "POST", `/api/human-notes/${note}/changes/${removal.id}/undo`)
+    expect(await typist.closed).toBe(NOTE_CLOSE.denied)
+    expect(typist.notices("placed")).toEqual([])
+    expect(await drawn(note)).toContain("back-again")
+  }, 20_000)
+
+  it("count as what a page had on connecting until it has answered the gateway's sync", async () => {
+    const { Note } = await import("../live-note.js")
+    const applied = vi.spyOn(Note.prototype, "apply")
+    const note = await w.make(w.op)
+    const page = await w.open(w.op, note)
+    await page.load()
+    type(page, "first")
+    await page.saved(1)
+    page.send(answerFrame(Y.encodeStateAsUpdate(page.doc)))
+    await page.saved(2)
+    type(page, "later")
+    await page.saved(3)
+    expect(applied.mock.calls.map(([, , how]) => how.returning)).toEqual([true, true, false])
+    applied.mockRestore()
   })
 
   it("hand each typist their own letters and the block's id, and nothing else of the note", async () => {

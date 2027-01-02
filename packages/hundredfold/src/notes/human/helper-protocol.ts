@@ -6,8 +6,9 @@
  * what it was doing if it ends. Every note the gateway speaks of has been given to it with `load` first.
  */
 import type { Left, Span } from "./change-types.js"
+import type { DrawnVersion } from "./helper-works.js"
 import type { SearchText } from "./live-words.js"
-import type { Author, Refusal, Unplaced } from "./live-types.js"
+import type { Author, Refusal, Unplaced, Watched } from "./live-types.js"
 import type { Break } from "./repair.js"
 
 /**
@@ -32,6 +33,8 @@ export interface Kept {
   blocks: string[]
   /** It holds something to list and undo. */
   shown: boolean
+  /** What it did: record-codec.ts, `PUT_IN` and `TAKEN_OUT`. */
+  effect: number
 }
 
 /** What late words read of one change that is over. */
@@ -58,6 +61,8 @@ export type ToHelper = { note: string } & (
   | { kind: "sync"; stateVector?: Uint8Array }
   /** A kept version with the marks that mark nothing taken out, to be stored. Needs no note loaded. */
   | { kind: "clean"; state: Uint8Array; parts?: number[] }
+  /** A kept version drawn as text, to be looked at. Needs no note loaded, and changes none. */
+  | { kind: "draw"; state: Uint8Array; parts?: number[] }
   | {
     kind: "apply"
     update: Uint8Array
@@ -65,8 +70,12 @@ export type ToHelper = { note: string } & (
     /** The change still being typed that it is part of. */
     change: string
     oneAction: boolean
-    /** Characters reported to the sender as put nowhere: which of them this update names as deleted is asked. */
-    watch?: Span[]
+    returning?: boolean
+    /**
+     * Characters reported as put nowhere: asked are which of them this update names as deleted, and which the note has
+     * by now under another id.
+     */
+    watch?: Watched[]
     /** How many writers this update may add. */
     room: number
     /** The note is near what can be loaded: nothing is taken that adds to it. */
@@ -82,9 +91,9 @@ export type ToHelper = { note: string } & (
    * Takes a change back: its records, the newest first, and every other record made since the first of them, the oldest
    * first. `earlier` is the traces of those made before.
    */
-  | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; earlier: Uint8Array[]; words: boolean }
+  | { kind: "undo"; by: Author; target: Uint8Array[]; later: Uint8Array[]; earlier: Uint8Array[]; watch?: Watched[]; words: boolean }
   /** Makes the note hold what a kept version held. */
-  | { kind: "restore"; by: Author; state: Uint8Array; parts?: number[]; words: boolean }
+  | { kind: "restore"; by: Author; state: Uint8Array; parts?: number[]; watch?: Watched[]; words: boolean }
   /** Takes out formatting that marks nothing. */
   | { kind: "tidy" }
   /**
@@ -114,6 +123,8 @@ export interface Part {
   made: Uint8Array[]
   /** What is reported in its place if it cannot be committed. */
   otherwise?: Unplaced[]
+  /** What is reported once it is committed. */
+  then?: Unplaced[]
   /** Its record, if it is kept out of the history and has one of its own. */
   history?: Kept
 }
@@ -126,6 +137,8 @@ export interface AppliedUpdate extends Seen {
   unplaced: Unplaced[]
   /** Those of `watch` that the sender has removed by this one thing they did. */
   removed?: Span[]
+  /** Those of `watch` that can be seen in the note again. */
+  found?: Span[]
   /** How many writers the update added. */
   writers: number
   /** What this update did, for the change it is part of. `UNRECORDED` where no record of it could be made. */
@@ -153,8 +166,10 @@ export interface Results {
    * `history`: what the undo did, a record for each it took back. `unreadable`: a record of the change could not be;
    * `gap`: one made since could not.
    */
-  undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
-  restore: (Seen & { made: Uint8Array[]; history?: Kept }) | { refused: Refusal }
+  undo: (Seen & { made: Uint8Array[]; history: Kept[]; found?: Span[]; left: Left[]; exact: boolean }) | { refused: Refusal } | { gap: true }
+  restore: (Seen & { made: Uint8Array[]; history?: Kept; found?: Span[] }) | { refused: Refusal }
+  /** `unreadable`: it cannot be drawn. */
+  draw: DrawnVersion | { unreadable: true }
   tidy: Seen & { made: Uint8Array[] }
   /** `files`: the sources of the files it holds, where it is to be kept. */
   version: Seen & { state?: Uint8Array; files?: string[] }

@@ -1,8 +1,9 @@
 /** Reads what one closing transaction did to a note. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Cut, GoneText, Mark, Path, Snap, Span, Step, UnitId } from "./change-types.js"
+import type { Cut, GoneText, Mark, Path, Snap, Step, UnitId } from "./change-types.js"
 import type { TextRun } from "./change-match.js"
+import { orderOf } from "./kept-order.js"
 import {
   addSpan,
   append,
@@ -10,8 +11,8 @@ import {
   createdBefore,
   eachSpan,
   entry,
+  InForce,
   itemValue,
-  formatted,
   markOn,
   runsOf,
   snapshot,
@@ -24,6 +25,7 @@ import {
   type Stretch,
   type Visible,
 } from "./change-values.js"
+import { spend } from "./change-work.js"
 import { IdRanges } from "./id-ranges.js"
 import { ChildList, listOn } from "./change-list.js"
 import type { Blocks } from "./change-tree.js"
@@ -137,9 +139,28 @@ function readMapKeys(map: Y.Map<unknown>, path: Path, keys: Set<string | null>, 
   }
 }
 
-/** The formatting in force after an item, seen the way it is or is not part of. */
-const through = (attributes: Record<string, unknown>, item: Y.Item, seen: boolean): Record<string, unknown> =>
-  seen && item.content instanceof Y.ContentFormat ? formatted(attributes, item.content) : attributes
+/** The formatting in force, as it was and as it is, and the marks that are not the same both ways. */
+class BothWays {
+  private readonly old = new InForce()
+  private readonly now = new InForce()
+  private readonly apart = new Set<string>()
+
+  apply(format: Y.ContentFormat, inOld: boolean, inNow: boolean): void {
+    if (inOld) this.old.apply(format)
+    if (inNow) this.now.apply(format)
+    if (isDeepStrictEqual(this.old.of(format.key), this.now.of(format.key))) this.apart.delete(format.key)
+    else this.apart.add(format.key)
+  }
+
+  get before(): Record<string, unknown> {
+    return this.old.attributes
+  }
+
+  /** The same object as `before` where nothing differs, which nobody then has to compare mark by mark. */
+  get after(): Record<string, unknown> {
+    return (this.apart.size ? this.now : this.old).attributes
+  }
+}
 
 /** A stretch of one item, as it was, as it is, or both. */
 interface Seen {
@@ -162,13 +183,11 @@ function partsBut(item: Y.Item, skip?: ReadonlySet<string>): [from: number, to: 
 
 /** Every countable unit, seen both ways, in document order, but for those in `skip`. */
 function* bothViews(type: Sequence, was: Visible, is: Visible, skip?: ReadonlySet<string>): Generator<Seen> {
-  let before: Record<string, unknown> = {}
-  let after: Record<string, unknown> = {}
+  const force = new BothWays()
   for (let item = type._start; item; item = item.right) {
     const inOld = was(item)
     const inNow = is(item)
-    before = through(before, item, inOld)
-    after = through(after, item, inNow)
+    if (item.content instanceof Y.ContentFormat) force.apply(item.content, inOld, inNow)
     if (!item.countable || (!inOld && !inNow)) continue
     const content = stretchOf(item)
     const { client, clock } = item.id
@@ -176,8 +195,8 @@ function* bothViews(type: Sequence, was: Visible, is: Visible, skip?: ReadonlySe
       const value = to - from === item.length ? content : content.slice(from, to)
       const stretch = { client, clock: clock + from, value }
       yield {
-        old: inOld ? { ...stretch, attributes: before } : undefined,
-        now: inNow ? { ...stretch, attributes: after } : undefined,
+        old: inOld ? { ...stretch, attributes: force.before } : undefined,
+        now: inNow ? { ...stretch, attributes: force.after } : undefined,
       }
     }
   }
@@ -256,7 +275,9 @@ export function marksOf(stayed: Kept[]): Mark[] {
   for (const one of stayed) {
     const { old, now } = one
     if (old.attributes === now.attributes) continue
-    for (const key of new Set([...Object.keys(old.attributes), ...Object.keys(now.attributes)])) {
+    const keys = new Set([...Object.keys(old.attributes), ...Object.keys(now.attributes)])
+    spend(keys.size >> 3)
+    for (const key of keys) {
       const before = markOn(old.attributes, key)
       const after = markOn(now.attributes, key)
       if (!isDeepStrictEqual(before, after)) addMark(marks, one, key, before, after)
@@ -380,23 +401,6 @@ function homeOf(blocks: Blocks, struct: Y.Item): { block: string; path: string[]
   return item?.parentSub ? { block: item.parentSub, path } : null
 }
 
-/** The ids of `type` in their order, and which of them were gone before `tr` took the text out. */
-function orderOf(type: Y.Text, tr: Y.Transaction): Pick<GoneText, "order" | "erased"> {
-  const order: Span[] = []
-  const erased: [number, number][] = []
-  let at = 0
-  for (let one: Y.Item | null = type._start; one; one = one.right) {
-    addSpan(order, [one.id.client, one.id.clock], one.length)
-    if (one.deleted && !Y.isDeleted(tr.deleteSet, one.id)) {
-      const last = erased.at(-1)
-      if (last && last[0] + last[1] === at) last[1] += one.length
-      else erased.push([at, one.length])
-    }
-    at += one.length
-  }
-  return erased.length ? { order, erased } : { order }
-}
-
 /** The order of the ids in each text `tr` took out of the note. Read before Yjs drops it, as the rest is. */
 export function removedTexts(blocks: Blocks, tr: Y.Transaction): GoneText[] {
   const gone: GoneText[] = []
@@ -406,7 +410,7 @@ export function removedTexts(blocks: Blocks, tr: Y.Transaction): GoneText[] {
     // An empty one too: its id is all that says where words typed into it were going.
     if (!(type instanceof Y.Text)) return
     const home = homeOf(blocks, struct)
-    if (home) gone.push({ ...home, text: [struct.id.client, struct.id.clock], ...orderOf(type, tr) })
+    if (home) gone.push({ ...home, text: [struct.id.client, struct.id.clock], ...orderOf(type, (item) => item.deleted && !Y.isDeleted(tr.deleteSet, item.id)) })
   })
   return gone
 }

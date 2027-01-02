@@ -7,6 +7,7 @@ import { isDate } from "../calendar/time.js";
 import { initDb } from "../shared/db.js";
 import {
   armDispatchSchedule,
+  recordArmMarks,
   armedDispatchOf,
   disarmDispatchSchedule,
   dispatchViewOf,
@@ -117,14 +118,25 @@ function writeStart(db: DatabaseType, id: string, startAt: string | null, dateOn
   return moved;
 }
 
+/** Who a dispatch is armed by and for which account. */
+export interface Armer {
+  by: string;
+  userId?: string | undefined;
+  person?: RequestPerson | undefined;
+  /** The session the gateway's token came with: its private marks go with the start when it comes (FR-078). */
+  marksOf?: string | undefined;
+}
+
 /** Arm the dispatch for a start date: the date and the arm in one transaction, with the event. A repeat reschedules. */
-export function scheduleDispatch(item: WorkItem, start: DispatchStart, armedBy: string, userId: string | undefined, person?: RequestPerson): { scheduled: true; workItemId: string; at: string } {
+export function scheduleDispatch(item: WorkItem, start: DispatchStart, { by: armedBy, userId, person, marksOf }: Armer): { scheduled: true; workItemId: string; at: string } {
   const db = initDb();
   const { named: at } = start;
   db.transaction(() => {
     const previous = scheduledDispatchOf(db, item.id);
     const startMoved = writeStart(db, item.id, start.startAt, start.dateOnly);
-    armDispatchSchedule(db, item.id, armedBy, (person ? recordedPerson(person) : userId) ?? null);
+    const armedAt = new Date();
+    armDispatchSchedule(db, item.id, armedBy, (person ? recordedPerson(person) : userId) ?? null, armedAt);
+    if (marksOf) recordArmMarks(db, { workItemId: item.id, armedAt: armedAt.toISOString() }, marksOf);
     appendWorkItemEvent({
       workItemId: item.id,
       kind: "dispatch_scheduled",

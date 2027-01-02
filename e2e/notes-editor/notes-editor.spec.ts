@@ -97,6 +97,7 @@ async function open(page: Page, query = ''): Promise<void> {
   await expect(page.locator('editor-host')).toBeVisible()
   // Its widgets, the slash menu among them, attach after it shows. Keys typed before that are only text.
   await page.locator('editor-host').evaluate((host) => (host as unknown as { updateComplete: Promise<unknown> }).updateComplete)
+  if (query.includes('mode=canvas')) await expect(page.locator('body[data-looked]')).toBeAttached()
 }
 
 const blocks = (page: Page) => page.evaluate(() => window.notesEditor.blocks().map((block) => block.replace('affine:', '')))
@@ -347,19 +348,21 @@ async function toolbarOffers(page: Page): Promise<{ buttons: string[]; more: str
   return { buttons, more: await offered(page, 'affine-toolbar-widget editor-menu-action') }
 }
 
-/** Adds a file or a picture to the canvas from the card tool's menu, and leaves the pointer tool on. */
-async function addToCanvas(page: Page, entry: 'Image' | 'File', file: { name: string; mimeType: string; buffer: Buffer }) {
+/** Pastes a file onto the canvas, which is how a picture or a file gets there. */
+async function addToCanvas(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
   await open(page, '?empty=1&mode=canvas')
-  await page.locator('edgeless-note-senior-button edgeless-toolbar-button').click()
-  const chooser = page.waitForEvent('filechooser')
-  await page.locator('edgeless-note-menu edgeless-tool-icon-button').nth(entry === 'Image' ? 0 : 2).click()
-  await (await chooser).setFiles(file)
+  await page.mouse.click(1150, 700)
+  await page.evaluate(({ name, type, bytes }) => {
+    const data = new DataTransfer()
+    data.items.add(new File([new Uint8Array(bytes)], name, { type }))
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true, composed: true }))
+  }, { name: file.name, type: file.mimeType, bytes: [...file.buffer] })
 }
 
 const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Heading 5', 'Heading 6']
 const LISTS = ['Bulleted List', 'Numbered List', 'To-do List']
 
-test('the slash menu and the card menu offer what a note can hold and nothing else', async ({ page }) => {
+test('the slash menu offers what a note can hold and nothing else', async ({ page }) => {
   await open(page, '?empty=1')
   await writeOnLastLine(page, 'Offered ')
   await type(page, '/')
@@ -380,19 +383,13 @@ test('the slash menu and the card menu offer what a note can hold and nothing el
   expect([...withSubMenu].filter((name) => name.startsWith('Heading'))).toEqual(HEADINGS)
   // The 27 above and the three headings the submenu adds.
   expect(withSubMenu.size).toBe(30)
-
-  await open(page, '?empty=1&mode=canvas')
-  const tool = page.locator('edgeless-note-senior-button')
-  // The button's own picture: a card with text and one with a heading, and none with a link.
-  await expect(tool.locator('.link')).toHaveCSS('display', 'none')
-  await tool.locator('edgeless-toolbar-button').click()
-  await expect
-    .poll(() => offered(page, 'edgeless-note-menu edgeless-tool-icon-button'))
-    .toEqual(sorted(['Image', 'File', 'Text', ...HEADINGS, 'Code Block', 'Quote', ...LISTS]))
 })
 
+/** The colours a shape may have, which stand where the editor's picker of any colour did. */
+const INKS = ['Blue', 'Green', 'Grey', 'Red', 'Yellow']
 const COPIES = ['copy', 'duplicate']
-const ORDER = ['create-frame', 'bring-to-front', 'bring-forward', 'send-backward', 'send-to-back', ...COPIES]
+/** Over something on the canvas: no frame is made round it there, and `Duplicate` is the only way to copy it. */
+const ORDER = ['bring-to-front', 'bring-forward', 'send-backward', 'send-to-back', 'duplicate']
 
 test('no toolbar offers a link card, an embedded view, a database or a file to open', async ({ page }) => {
   await page.route(/\.example|workers\.dev/, (route) => route.abort())
@@ -416,28 +413,28 @@ test('no toolbar offers a link card, an embedded view, a database or a file to o
   await page.locator('affine-attachment').click()
   expect(await toolbarOffers(page)).toEqual(only(['Rename', 'replace', 'download', 'caption', 'More'], [...COPIES, 'refresh', 'delete']))
 
-  await addToCanvas(page, 'Image', { name: 'dot.png', mimeType: 'image/png', buffer: PIXEL })
-  expect(await toolbarOffers(page)).toEqual(only(['download', 'caption', 'draw-connector', 'lock', 'More'], [...ORDER, 'reload', 'delete']))
+  await addToCanvas(page, { name: 'dot.png', mimeType: 'image/png', buffer: PIXEL })
+  expect(await toolbarOffers(page)).toEqual(only(['download', 'caption', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']))
 
-  await addToCanvas(page, 'File', { name: 'paper.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+  await addToCanvas(page, { name: 'paper.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
   await page.locator('affine-edgeless-attachment').click()
-  expect(await toolbarOffers(page)).toEqual(only(['replace', 'download', 'caption', 'draw-connector', 'lock', 'Card style', 'More'], [...ORDER, 'reload', 'delete']))
+  expect(await toolbarOffers(page)).toEqual(only(['replace', 'download', 'caption', 'draw-connector', 'lock', 'Card style', 'More'], [...ORDER, 'delete']))
 
   await open(page, '?mode=canvas')
   // A shape, which names no choice of typeface.
   await page.mouse.click(770, 110)
   expect(await toolbarOffers(page)).toEqual(
-    only(['Switch shape type', 'Color', 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']),
+    only(['Switch shape type', ...INKS, 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']),
   )
 
   await open(page, '?mode=canvas')
   await page.locator('affine-frame-title').click()
-  expect(await toolbarOffers(page)).toEqual(only(['rename', 'ungroup', 'Background', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']))
+  expect(await toolbarOffers(page)).toEqual(only(['rename', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']))
 
   await open(page, '?mode=canvas')
   await page.mouse.click(829, 230)
   expect(await toolbarOffers(page)).toEqual(
-    only(['Stroke style', 'Start point style', 'flip-direction', 'End point style', 'Shape', 'text', 'lock', 'More'], [...ORDER, 'delete']),
+    only([...INKS, 'Start point style', 'flip-direction', 'End point style', 'Shape', 'text', 'lock', 'More'], [...ORDER, 'delete']),
   )
 })
 
@@ -531,23 +528,13 @@ test('nothing offers to draw by hand, a shape or connector stored that way inclu
   })
   await page.mouse.click(770, 110)
   expect((await toolbarOffers(page)).buttons).toEqual(
-    sorted(['Switch shape type', 'Color', 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More']),
+    sorted(['Switch shape type', ...INKS, 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More']),
   )
   await open(page, '?mode=canvas')
   await page.mouse.click(829, 230)
   expect((await toolbarOffers(page)).buttons).toEqual(
-    sorted(['Stroke style', 'Start point style', 'flip-direction', 'End point style', 'Shape', 'text', 'lock', 'More']),
+    sorted([...INKS, 'Start point style', 'flip-direction', 'End point style', 'Shape', 'text', 'lock', 'More']),
   )
-
-  // The menus of the two tools.
-  for (const [tool, entries] of [
-    ['edgeless-shape-tool-button', ['Square', 'Ellipse', 'Diamond', 'Triangle', 'Rounded rectangle']],
-    ['edgeless-connector-tool-button', ['Curve', 'Elbowed', 'Straight']],
-  ] as const) {
-    await open(page, '?empty=1&mode=canvas')
-    await page.locator(tool).click({ position: { x: 20, y: 10 } })
-    await expect.poll(() => offered(page, 'edgeless-slide-menu edgeless-tool-icon-button, edgeless-connector-menu edgeless-tool-icon-button')).toEqual(sorted([...entries]))
-  }
 })
 
 /** The words of the first card's blocks, in their order. */
@@ -889,17 +876,6 @@ async function expectThemed(target: Locator): Promise<void> {
   await expect.poll(() => target.evaluate((element) => getComputedStyle(element).getPropertyValue('--affine-primary-color').trim())).not.toBe('')
 }
 
-/** Drags `from` out to `to`, looks at what is on screen on the way, and lets go. */
-async function dragOut(page: Page, from: Locator, to: [number, number], meanwhile: () => Promise<void> = async () => {}): Promise<void> {
-  const box = (await from.boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2, box.y - 40, { steps: 5 })
-  await page.mouse.move(...to, { steps: 10 })
-  await meanwhile()
-  await page.mouse.up()
-}
-
 // What each opens is checked after the test: nothing may show outside the roots.
 test('every menu, pop-up and tip of a page opens inside the places the styles reach', async ({ page }) => {
   await page.route(/\.example|workers\.dev/, (route) => route.abort())
@@ -969,29 +945,6 @@ test('every menu, toolbar and drag preview of a canvas opens inside the places t
     await openEveryDropDown(page)
   }
 
-  // The zoom bar's list.
-  // At this width it is a button that opens them.
-  await open(page, '?mode=canvas')
-  await page.locator('zoom-bar-toggle-button .toggle-button').click()
-  await expect(page.locator('.blocksuite-portal edgeless-zoom-toolbar')).toBeVisible()
-
-  // Each tool's menu, and what is dragged from one onto the canvas.
-  await open(page, '?empty=1&mode=canvas')
-  for (const tool of ['edgeless-default-tool-button', 'edgeless-pen-tool-button', 'edgeless-eraser-tool-button', 'edgeless-connector-tool-button', 'edgeless-frame-tool-button']) {
-    await page.locator(tool).click({ position: { x: 20, y: 10 } })
-    await page.keyboard.press('Escape')
-  }
-  await page.locator('edgeless-shape-tool-button').click({ position: { x: 20, y: 10 } })
-  await expect(page.locator('edgeless-slide-menu edgeless-tool-icon-button').first()).toBeVisible()
-  await page.keyboard.press('Escape')
-  await dragOut(page, page.locator('edgeless-shape-tool-button'), [600, 400], async () => {
-    // What is dragged comes with a `<style>` of its own, which is held like the rest.
-    const itsStyle = () => page.evaluate(() => [...document.querySelectorAll('style')].map((style) => style.textContent!).find((text) => text.includes('transition-wrapper')))
-    await expect.poll(itsStyle).toContain(':where(.human-note')
-  })
-  await expect.poll(() => drawn(page)).toContain('shape')
-  await page.locator('edgeless-note-senior-button edgeless-toolbar-button').click()
-  await expect(page.locator('edgeless-note-menu')).toBeVisible()
   // A card's words, taken by their handle and dragged over the canvas.
   await open(page, '?mode=canvas')
   await intoFirstCard(page)
@@ -1151,6 +1104,7 @@ test('the app\u2019s global styles change the editor only as meant', async ({ pa
     await leaveOnlyTheme(page)
     const alone = await editorStyles(page)
     expect(alone.map((one) => one.name)).toEqual(withApp.map((one) => one.name))
-    expect(unmeant(withApp, alone)).toEqual([])
+    // The sheet over a card is rounded for whatever zoom it was last drawn at, which drawing the page again changes.
+    expect(unmeant(withApp, alone).filter((line) => !/^div\.affine-note-mask \{ border-\S+-radius:/.test(line))).toEqual([])
   }
 })

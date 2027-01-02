@@ -7,8 +7,9 @@ import { ChangeRecorder } from "../change-record.js"
 import type { ChangeRecord, Step } from "../change-types.js"
 import { endChange, sweepHistory, writeHistory } from "../history-store.js"
 import { FROM_THE_START } from "../access.js"
-import { NoteHistory } from "../helper-history.js"
+import { compress, NoteHistory } from "../helper-history.js"
 import { MOST_TOGETHER, thatCopied, together } from "../helper-undo.js"
+import { drawnVersion } from "../helper-works.js"
 import { GUARD } from "../live-guard.js"
 import type { Author, LiveNote, LiveNotes, Undid, Unplaced } from "../live.js"
 import { Unwritten } from "../live-unwritten.js"
@@ -48,6 +49,8 @@ beforeEach(() => {
   live = testNotes(db, {
     dies: (message) => faults.dies?.(message),
     takes: (message) => faults.takes?.(message),
+    sees: (message) => faults.sees?.(message),
+    lasts: (message) => faults.lasts?.(message),
   }, helpers)
 })
 afterEach(async () => {
@@ -177,6 +180,106 @@ describe("what a change is", () => {
     const [change] = edits(note)
     expect(change).toMatchObject({ by: "scribe", sessionId: "session-1", endedAt: expect.any(String) })
     expect(recordsOf(change.id)).toBe(1)
+  })
+  it("says so while the edit is still being typed, before its record is made whole", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("hello world"))
+    await pass(6 * MINUTE)
+    await say(note, page, erase(10, 1), erase(9, 1))
+    await pass(250)
+    expect(edits(note).at(-1)).toMatchObject({ endedAt: null, removedOnly: true })
+    await say(note, page, type("d"))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBeUndefined()
+  })
+
+  it("does not say so of an edit that typed before it took out, or part of which could not be recorded", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, type("hello world"))
+    await pass(6 * MINUTE)
+    await say(note, page, type("more"))
+    await pass(250)
+    await say(note, page, erase(0, 2))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBeUndefined()
+    await pass(6 * MINUTE)
+    await say(note, page, erase(0, 2))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBe(true)
+    // What the second part did is not known.
+    brokenRecorder()
+    await say(note, page, erase(0, 2))
+    await pass(250)
+    expect(edits(note).at(-1)!.removedOnly).toBeUndefined()
+  })
+
+  it("says it of no undo, even one that only takes out", async () => {
+    const { note, page } = await fresh()
+    await say(note, page, (doc) => addParagraph(doc, "second", "another line"))
+    await pass(6 * MINUTE)
+    await undone(note, edits(note).at(-1)!.id)
+    await pass(250)
+    const undo = note.changes(yes, FROM_THE_START)!.find((change) => change.kind === "undo")
+    expect(undo).toBeDefined()
+    expect(undo!.removedOnly).toBeUndefined()
+  })
+
+  it("says of an edit that all it did was take out, and of no other", async () => {
+    const { id, note, page } = await fresh()
+    const shape = () => new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,1,1]"]])
+    const edit: Array<[boolean, (doc: Y.Doc) => void]> = [
+      [false, type("hello brave new world")],
+      [true, erase(5, 6)],
+      [false, (doc) => textOf(doc, "first").format(0, 5, { bold: true })],
+      [false, (doc) => addParagraph(doc, "second", "another line")],
+      [true, (doc) => doc.transact(() => {
+        blocks(doc).delete("second")
+        children(doc, "note").delete(1, 1)
+      })],
+      // What holds no text is taken out all the same: a divider, a picture, a shape, a table's row.
+      [false, (doc) => void addBlock(doc, "line", "affine:divider", "note")],
+      [true, (doc) => doc.transact(() => {
+        blocks(doc).delete("line")
+        children(doc, "note").delete(1, 1)
+      })],
+      [false, (doc) => void addBlock(doc, "shot", "affine:image", "note", { "prop:sourceId": "a-picture" })],
+      [true, (doc) => doc.transact(() => {
+        blocks(doc).delete("shot")
+        children(doc, "note").delete(1, 1)
+      })],
+      [false, (doc) => void elements(doc).set("round", shape())],
+      [true, (doc) => void elements(doc).delete("round")],
+      [false, (doc) => void addBlock(doc, "grid", "affine:table", "note", { "prop:rows.a.order": "a0", "prop:columns.c.order": "a0" })],
+      [true, (doc) => blocks(doc).get("grid")!.delete("prop:rows.a.order")],
+      [false, (doc) => doc.transact(() => {
+        textOf(doc, "first").delete(0, 2)
+        textOf(doc, "first").insert(0, "and typed")
+      })],
+      // Taking out beside something that puts in nothing new to read: a box ticked, words made bold, a block moved.
+      [false, (doc) => void addBlock(doc, "box", "affine:list", "note", { "prop:checked": false })],
+      [false, (doc) => doc.transact(() => {
+        textOf(doc, "first").delete(0, 1)
+        blocks(doc).get("box")!.set("prop:checked", true)
+      })],
+      [false, (doc) => doc.transact(() => {
+        textOf(doc, "first").delete(0, 1)
+        textOf(doc, "first").format(0, 3, { italic: true })
+      })],
+      [false, (doc) => doc.transact(() => {
+        textOf(doc, "first").delete(0, 1)
+        const under = children(doc, "note")
+        under.delete(under.toArray().indexOf("box"), 1)
+        under.insert(0, ["box"])
+      })],
+    ]
+    for (const [, one] of edit) {
+      await say(note, page, one)
+      await pass(6 * MINUTE)
+    }
+    expect(edits(note).map((change) => change.removedOnly ?? false)).toEqual(edit.map(([only]) => only))
+    // Kept beside the change as it is made, so that listing unpacks no record.
+    db.prepare("UPDATE human_note_records SET record = x'ff', trace = x'ff' WHERE note_id = ?").run(id)
+    expect(edits(note).map((change) => change.removedOnly ?? false)).toEqual(edit.map(([only]) => only))
   })
 })
 
@@ -727,6 +830,124 @@ describe("versions", () => {
   })
 })
 
+describe("looking at a version", () => {
+  /** A note with words, and a version of them. */
+  async function kept(): Promise<{ note: LiveNote; version: string }> {
+    const { note, page } = await fresh()
+    await say(note, page, type("kept words"))
+    await pass(11 * MINUTE)
+    await page.open(note)
+    await say(note, page, type(" and more"))
+    await pass(250)
+    return { note, version: note.versions(yes, FROM_THE_START)!.at(-1)!.id }
+  }
+  const look = (note: LiveNote, version: string) => note.look(version, OTHER, yes, FROM_THE_START)
+  const drawings = (): { count: number } => {
+    const seen = { count: 0 }
+    faults.sees = (message) => void (message.kind === "draw" && seen.count++)
+    return seen
+  }
+
+  it("draws those asked at once one at a time, and stops at what one person may have of the helper", async () => {
+    const { note, version } = await kept()
+    const seen = drawings()
+    faults.takes = (message) => (message.kind === "draw" ? GUARD.budgetMs / 2 + 1 : undefined)
+    const answers = await Promise.all(Array.from({ length: 5 }, () => look(note, version)))
+    expect(answers.map((answer) => (answer!.markdown === null ? answer!.problem : answer!.markdown)))
+      .toEqual(["kept words", "kept words", "spent", "spent", "spent"])
+    expect(seen.count).toBe(2)
+  })
+
+  it("never closes the note, however the helper ends at it and whatever ends it besides", async () => {
+    const { note, version } = await kept()
+    faults.dies = (message) => (message.kind === "draw" ? { how: "cpu" } : undefined)
+    expect(await look(note, version)).toMatchObject({ markdown: null, problem: "unreadable" })
+    // Two loads short of what closes a note.
+    helpers.at(-1)!.end("crash")
+    let loads = 0
+    faults.dies = (message) => (message.kind === "load" && loads++ === 0 ? { how: "crash" } : undefined)
+    await note.stateVector(PERSON)
+    expect(await note.stateVector(PERSON)).toHaveProperty("stateVector")
+  })
+
+  it("counts the restart against whoever looked, who is turned away once their time is spent", async () => {
+    const { note, version } = await kept()
+    faults.dies = (message) => (message.kind === "draw" ? { how: "killed" } : undefined)
+    for (let i = 0; i <= GUARD.budgetMs / GUARD.restartMs; i++) {
+      expect(await look(note, version)).toMatchObject({ markdown: null, problem: "busy" })
+    }
+    expect(await look(note, version)).toMatchObject({ markdown: null, problem: "spent" })
+  })
+
+  it("says busy, and draws it the next time, where the helper was killed or ran out of patience", async () => {
+    const { note, version } = await kept()
+    for (const how of ["slow", "killed"] as const) {
+      faults.dies = (message) => (message.kind === "draw" ? { how } : undefined)
+      expect(await look(note, version)).toMatchObject({ markdown: null, problem: "busy" })
+      faults.dies = undefined
+      expect(await look(note, version)).toMatchObject({ markdown: "kept words" })
+    }
+  })
+
+  it("draws it again where the helper ended at another's doing", async () => {
+    const { note, version } = await kept()
+    const other = await fresh()
+    const seen = drawings()
+    faults.lasts = (message) => (message.note === other.id ? 1_000 : undefined)
+    const held = other.note.diff(PERSON, yes).catch(() => {})
+    await pass(0)
+    const looked = look(note, version)
+    await pass(0)
+    faults.lasts = undefined
+    helpers.at(-1)!.end("crash")
+    expect(await looked).toMatchObject({ markdown: "kept words" })
+    await pass(1_000)
+    await held
+    // The helper that ended never took it.
+    expect(seen.count).toBe(1)
+  })
+
+  it("mends in what it draws a tree that was kept broken", async () => {
+    const { note, version } = await kept()
+    const doc = new Y.Doc()
+    writeStart(doc)
+    addParagraph(doc, "twice", "listed twice")
+    children(doc, "note").push(["twice"])
+    db.prepare("UPDATE human_note_versions SET state = ?, parts = NULL WHERE id = ?")
+      .run(compress(Y.encodeStateAsUpdate(doc)), version)
+    expect(await look(note, version)).toMatchObject({ markdown: "listed twice" })
+  })
+
+  it("says what of a version its text leaves out, wherever in the note that is", () => {
+    const of = (put: (doc: Y.Doc) => void): [boolean, boolean] => {
+      const doc = new Y.Doc()
+      writeStart(doc)
+      put(doc)
+      const { canvas, omitted } = drawnVersion(doc, "n")
+      return [canvas, omitted]
+    }
+    const onCanvas = (flavour: string, props: Record<string, unknown> = {}) => (doc: Y.Doc) => void addBlock(doc, "put", flavour, "surface", props)
+    const card = (inside: string) => (doc: Y.Doc) => {
+      addBlock(doc, "card", "affine:note", "page", { "prop:displayMode": "edgeless" })
+      addBlock(doc, "put", inside, "card", { "prop:text": new Y.Text("on a card") })
+    }
+    expect({
+      nothing: of(() => {}),
+      element: of((doc) => void elements(doc).set("shape", new Y.Map<unknown>([["type", "shape"], ["xywh", "[0,0,1,1]"]]))),
+      frame: of(onCanvas("affine:frame", { "prop:title": new Y.Text("A frame") })),
+      app: of(onCanvas("affine:embed-app", { "prop:app": "meal-prep" })),
+      picture: of(onCanvas("affine:image", { "prop:sourceId": "a-picture" })),
+      bookmark: of(onCanvas("affine:bookmark")),
+      nested: of((doc) => void addBlock(doc, "put", "affine:bookmark", "first")),
+      onCard: of(card("affine:paragraph")),
+      oddOnCard: of(card("affine:bookmark")),
+    }).toEqual({
+      nothing: [false, false], element: [true, false], frame: [true, false], app: [true, false], picture: [true, true],
+      bookmark: [true, true], nested: [false, true], onCard: [true, false], oddOnCard: [true, true],
+    })
+  })
+})
+
 describe("a version that ends the helper as it is made ready for a closed note", () => {
   it.each(["killed", "slow"] as const)("is counted against who restores it, where the helper is %s", async (how) => {
     const { note, page } = await fresh()
@@ -1098,7 +1319,7 @@ describe("an undo that has been done", () => {
 describe("ending a change", () => {
   it("remembers where its first record stood, however often it is ended", async () => {
     const { id } = await fresh()
-    const row = { record: Uint8Array.of(1), trace: Uint8Array.of(1), size: 1, blocks: [], shown: true }
+    const row = { record: Uint8Array.of(1), trace: Uint8Array.of(1), size: 1, blocks: [], shown: true, effect: 0 }
     const change = { id: "twice", by: PERSON, kind: "edit" as const, startedAt: new Date().toISOString() }
     const more = () => writeHistory(db, id, [{ change, ...row }], [])
     const held = () => db.prepare("SELECT num, since FROM human_note_records WHERE change_id = 'twice'").all()
@@ -1350,7 +1571,7 @@ describe("what waits to be written", () => {
     expect(waiting.trim(1, "user:1")).toBe(false)
     expect(waiting.length).toBe(1)
     // A report to be taken back is kept as one to be made is.
-    waiting.add({ made: [Uint8Array.of(0, 0)], seq: 3, by: "user:1", retracted: [{ id: "r", text: "" }] })
+    waiting.add({ made: [Uint8Array.of(0, 0)], seq: 3, by: "user:1", retracted: [{ id: "r", person: "user:1", text: "", units: [] }] })
     expect(waiting.trim(1, "user:1")).toBe(false)
     expect(waiting.length).toBe(2)
   })

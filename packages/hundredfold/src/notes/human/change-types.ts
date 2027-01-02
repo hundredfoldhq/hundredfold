@@ -178,8 +178,8 @@ export interface Before {
 
 /**
  * The order of the ids in a text that is no longer in the note, the erased ones too, and no content: what was
- * typed in it and arrives late is placed by it. With `after` or `before`, ids to be listed beside that one, in a
- * text recorded earlier.
+ * typed in it and arrives late is placed by it. With `after` or `before`, ids typed between
+ * those two, in a text recorded earlier.
  */
 export interface GoneText {
   block: string
@@ -190,8 +190,26 @@ export interface GoneText {
   order: Span[]
   /** Those of them that had been erased before the text went: where each stretch starts in `order`, and its length. */
   erased?: [at: number, length: number][]
+  /** Those of them that are format marks and no characters, in the same way. */
+  marks?: [at: number, length: number][]
+  /**
+   * What each stretch was typed between, null for an end of the text, where that is not the one before it in `order` and
+   * the one after its ids in a row. By it others typed at the same spot are put in the order every page has them in.
+   */
+  typed?: [at: number, length: number, origin: UnitId | null, right: UnitId | null][]
   after?: UnitId
   before?: UnitId
+  /** Ids typed there while the text was empty, in the same way: they name no other. */
+  alone?: true
+}
+
+/**
+ * Second copies the gateway took out in one write: from each character that went to the one that stays, and when. An
+ * erasure of the one that stays, by somebody who may have seen both, is offered to its typist (`forward.ts`).
+ */
+export interface Twins {
+  at: number
+  pairs: Copy[]
 }
 
 export interface ChangeRecord {
@@ -214,6 +232,17 @@ export interface ChangeRecord {
    * taken out already it leaves the original out too.
    */
   carried?: Copy[]
+  /**
+   * Known only once the change was in, and read only by what places late words. `moved`: what each action of it took out
+   * and wrote again, where its own record has no copy, one list for each. `same`: what it wrote or took out
+   * and was not written again, because the note had the character under that other id.
+   */
+  moved?: Copy[][]
+  same?: Copy[]
+  /** The characters the gateway wrote for late words that came with the change, whoever's they are. */
+  forwarded?: Span[]
+  /** What the gateway took a second copy of out, as part of the change. */
+  twins?: Twins[]
   /** Its copies were all said by the code that wrote, as an undo's are, not read off the text. */
   stated?: true
 }

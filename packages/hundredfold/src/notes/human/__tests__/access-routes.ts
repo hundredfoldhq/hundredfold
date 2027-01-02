@@ -39,6 +39,8 @@ const CHECKED: Array<[string, RouteEntry]> = [
     /api/human-notes /api/human-notes/: /api/human-notes/:/restore /api/human-notes/:/access /api/human-notes/:/people/:`),
   ...list("checked", "a note's changes, which name a chat to somebody who may open it, and a copy of the note", `
     /api/human-notes/:/changes /api/human-notes/:/copy`),
+  ...list("checked", "an earlier version of a note as text, for who may read that much of it", `
+    /api/human-notes/:/versions/:`),
   ...list("checked", "the shared file store: a file is read by whoever may read a chat that holds it", `
     /api/files /api/files/: /api/files/:/meta /api/files/read`),
   ...list("checked", "a board member's own chats", `
@@ -97,6 +99,8 @@ const NOTHING: Array<[string, RouteEntry]> = [
     /api/cron /api/cron/: /api/cron/:/trigger /api/cron/series /api/hooks /api/hooks/:/enabled /api/hooks/runs/:
     /api/board-walk /api/board-walk/ticks /api/board-walk/turn/: /api/auto-dispatch /api/auto-dispatch/usage
     /api/internal/held/tools-served /api/internal/hook`),
+  ...list("nothing", "taking a text on, which shows the operator the words of jobs, hooks and Todos, and no word of a note or a chat", `
+    /api/instruction-authors /api/instruction-authors/todo/: /api/instruction-authors/:/:/own`),
   ...list("nothing", "the calendar, which holds Todos, busy time and its runs' records", `
     /api/calendar /api/calendar/blocks /api/calendar/blocks/: /api/calendar/bring-over /api/calendar/busy /api/calendar/busy/:
     /api/calendar/changes /api/calendar/changes/:/undo /api/calendar/changes/seen /api/calendar/config

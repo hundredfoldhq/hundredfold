@@ -136,7 +136,7 @@ function connectFrame(seat: Seat, spec: FrameSpec, deps: Omit<BrokerDeps, 'store
   channel.port1.onmessage = (event) => broker.receive(event.data)
   // `*` because the frame's origin is its own and unnameable. The ports reach that one document and nothing else.
   seat.page()!.contentWindow!.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2, reports.port2])
-  post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook(), keys: frameKeys(), storage: storage.read() })
+  post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, inNote: !!spec.guest, state: getHostState(), look: readLook(), keys: frameKeys(), storage: storage.read() })
   const stopState = subscribeHostState((state) => post({ type: 'state', state }))
   const stopLook = watchLook((look) => {
     seat.match()
@@ -213,7 +213,7 @@ function lineTo(seat: Seat, spec: FrameSpec) {
     afresh(): void {
       connects = 0
     },
-    refocus: () => connected?.post({ type: 'refocus' }),
+    refocus: (since?: number) => connected?.post({ type: 'refocus', since }),
     ask: (what: FrameAsk) => connected?.ask(what),
     setPath(next: string): void {
       if (next === path) return
@@ -223,13 +223,14 @@ function lineTo(seat: Seat, spec: FrameSpec) {
   }
 }
 
-function personAt(seat: Seat, line: ReturnType<typeof lineTo>, name: string, grabbing: () => void): Person {
+function personAt(seat: Seat, line: ReturnType<typeof lineTo>, { name, guest }: FrameSpec, grabbing: () => void): Person {
   const edges = edgesOf(seat.element, name)
   const person = watchPerson(seat.element, {
     grabbing,
     refocus: line.refocus,
     ask: () => line.ask('inner'),
     inside: edges.stops,
+    using: guest?.using,
     give: seat.held ? () => seat.page()?.focus() : undefined,
   })
   return {
@@ -264,7 +265,7 @@ export function mountAppFrame(seat: Seat, spec: FrameSpec): MountedFrame & { sea
     spec.onDone?.(STOPPED[reason])
   }
   const watch = watchOver(seat, line, stop)
-  const person = personAt(seat, line, spec.name, () => stop('keyboard'))
+  const person = personAt(seat, line, spec, () => stop('keyboard'))
   const restart = () => {
     const inUse = person.holds()
     line.close()

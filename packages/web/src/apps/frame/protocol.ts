@@ -63,10 +63,11 @@ export interface FrameError {
 }
 
 export type ToFrame =
-  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook; keys: FrameKeys; storage: FrameStorage }
+  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; inNote: boolean; state: HostState; look: FrameLook; keys: FrameKeys; storage: FrameStorage }
   | { type: 'path'; path: string }
-  /** The focus that was taken from the frame is its own again: what had it in there may have it back. */
-  | { type: 'refocus' }
+  /** The focus that was taken from the frame is its own again: what had it in there may have it back. `since`: when the dashboard took it
+   *  from the frame just now to give it again, by the computer's clock, which is the same in both. */
+  | { type: 'refocus'; since?: number }
   | { type: 'look'; look: FrameLook }
   | { type: 'state'; state: HostState }
   /** The same app wrote in another of its frames. */

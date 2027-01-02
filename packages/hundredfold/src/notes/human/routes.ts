@@ -13,7 +13,7 @@ import { appReader, audienceOf, mayActOnNote, reachableNotes, UNNAMED_AGENT } fr
 import { appStart, appStartsOf } from "./app-starts.js"
 import { copy } from "./copy-routes.js"
 import { tellNoteChanged } from "./events.js"
-import { changes, dismiss, restoreVersion, undo, versions } from "./history-routes.js"
+import { changes, dismiss, restoreVersion, undo, version, versions } from "./history-routes.js"
 import { markdownOfNote, startOfNote, titleOfNote, type DrawnNote, type Refusal } from "./live.js"
 import {
   addNote, departmentsOf, dropNewNote, isDeleted, letAgentBack, listedNotes, markDeleted, markRestored, peopleOf, setFolder,
@@ -36,7 +36,7 @@ const MARKS = ["<mark>", "</mark>"] as const
 
 type OnNote = "read" | "change" | "delete" | "restore" | "settings" | "changes" | "versions" | "copy" | "appStart"
 /** What is asked about one thing that belongs to a note, which the address names as well. */
-type OnPart = "stop" | "letBack" | "share" | "unshare" | "undo" | "restoreVersion" | "dismiss"
+type OnPart = "stop" | "letBack" | "share" | "unshare" | "undo" | "version" | "restoreVersion" | "dismiss"
 export type NoteRoute =
   | { kind: "list" }
   | { kind: "make" }
@@ -60,6 +60,7 @@ const PARTS: ReadonlyArray<[method: string, path: string, kind: OnPart]> = [
   ["PUT", "/api/human-notes/:id/people/:part", "share"],
   ["DELETE", "/api/human-notes/:id/people/:part", "unshare"],
   ["POST", "/api/human-notes/:id/changes/:part/undo", "undo"],
+  ["GET", "/api/human-notes/:id/versions/:part", "version"],
   ["POST", "/api/human-notes/:id/versions/:part/restore", "restoreVersion"],
   ["DELETE", "/api/human-notes/:id/unplaced/:part", "dismiss"],
 ]
@@ -328,6 +329,7 @@ const ON_NOTE: Record<OnNote | OnPart, NoteWork> = {
   share,
   unshare,
   undo,
+  version,
   restoreVersion,
   dismiss,
 }

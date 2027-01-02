@@ -174,6 +174,31 @@ change. `hundredfold app list` shows every app, and `hundredfold app <id> help` 
 
 To move an app in the sidebar, on the phone's bottom bar or in **More**, use the navigation lists in [Settings](workspace.md).
 
+## Put an app in a note
+
+An app can stand among the words of one of [your own notes](notes.md), and it works there as it does in its tab.
+
+- **Put it in:** drag the app's icon from the sidebar to where you want it in the note. A line shows where it will go. Dropped near
+  the sides or the foot of the note, it opens beside the note instead. Or type `/` in the note and pick the app by its name, which
+  is the way on a phone. You can also ask an agent to put it there.
+- **Use it:** press in it. Your keys are then the app's, and nothing in the note changes. **Escape** brings you back to the note.
+- **Resize it:** drag its right or bottom edge, or the corner. Its menu has **Small**, **Medium** and **Large**.
+- **Move it:** point at it and drag the handle at its left, or choose **Move up** or **Move down** in its menu. A moved app starts
+  again, so what was typed in it and not saved is gone.
+- **Take it out:** choose **Remove from the note** in its menu. The app itself and its data stay.
+
+Putting an app in, moving it, resizing it and taking it out can each be undone, and everybody with the note open sees them.
+
+An app in a note opens at its first page. To have it open at another, go there in the app and choose **Always open here** in its
+menu. Other readers then press **Start** once, and after that it starts by itself for them in that note. When somebody changes the page, it
+waits for them again.
+
+Sharing a note shows which apps are in it, to people who can't use them too. They see a box in the app's place, and the rest of the note
+works as before.
+
+In a note an app's page runs in the same sandboxed frame as in the Linux and phone apps, in the browser too. What an app can't do
+there, below, it can't do in a note.
+
 ## In the Linux and phone apps
 
 The Linux, Android, iPhone and iPad apps run your apps like the browser does: the page, the panel, palette commands, shared
