@@ -58,14 +58,16 @@ const TOOL_NAMES: Record<string, CanvasTool> = {
   frame: 'frame',
 }
 
-const SHAPES: ShapeKind[] = ['rect', 'ellipse', 'diamond']
+/** Each kind of shape the editor keeps a look for: the bar's three, and two more that a shape's own arrows offer. */
+const SHAPES = ['rect', 'ellipse', 'diamond', 'triangle', 'roundedRect'] as const
 
 /** What is drawn next takes these, whatever the editor would have given it. */
 function record(std: BlockStdScope, colour: CanvasColour, penWidth: number): void {
   const props = std.get(EditPropsStore)
   const value = CANVAS_INKS[colour]
-  // No fill, so that what is shown under the pointer is the outline that will be drawn.
-  for (const shape of SHAPES) props.recordLastProps(`shape:${shape}`, { fillColor: 'transparent', strokeColor: value, filled: false, shapeStyle: ShapeStyle.General })
+  // No fill, so that what is shown under the pointer is the outline that will be drawn. Words typed in it take the
+  // same pair: the editor's own is one dark ink for both grounds.
+  for (const shape of SHAPES) props.recordLastProps(`shape:${shape}`, { fillColor: 'transparent', strokeColor: value, color: value, filled: false, shapeStyle: ShapeStyle.General })
   props.recordLastProps('connector', { stroke: value, mode: ConnectorMode.Curve })
   props.recordLastProps('brush', { color: value, lineWidth: penWidth as LineWidth })
 }
